@@ -15,7 +15,10 @@ import {
   mayReadItemCosts,
   recordWithoutFields,
 } from './item-costs.js';
-import { startTells } from '../../canonical-model/src/role-reads.js';
+import {
+  markUpFields,
+  startTells,
+} from '../../canonical-model/src/role-reads.js';
 import {
   fieldsHiddenFromRoles,
   pricesShownToRoles,
@@ -215,6 +218,30 @@ function startedValues(
       ),
   );
   return [...live, ...former];
+}
+
+/** READ-SCOPE-1: the fields that say what is put on top of a cost to make this
+ * price, by its rule now and by the rules it had before. */
+export function markUpsOf(
+  view: RequestRuntimeView,
+  fieldId: string,
+): readonly string[] {
+  return [
+    ...new Set([
+      ...(view.formerStarts ?? [])
+        .filter((rule) => rule.fieldId === fieldId)
+        .flatMap(({ markUp }) => markUp),
+      ...rowsAt(view.projections.operation.payload, 'operations')
+        .flatMap(
+          (operation) =>
+            startingValues(
+              rowsAt(operation.inputContract, 'resolvedValues') as never,
+            ) as readonly CompiledStartingValue[],
+        )
+        .filter((rule) => rule.fieldId === fieldId)
+        .flatMap(markUpFields),
+    ]),
+  ];
 }
 
 /**

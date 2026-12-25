@@ -551,9 +551,15 @@ export class PostgresMoveApprovalService {
     // request to them, in the list, in the history and where they decide.
     const mine = new Map<string, boolean>();
     if (this.mayTouch)
-      for (const { recordType, recordId } of found)
-        if (!mine.has(recordId))
-          mine.set(recordId, await this.mayTouch(view, recordType, recordId));
+      await Promise.all(
+        [...new Map(found.map((one) => [one.recordId, one])).values()].map(
+          async ({ recordType, recordId }) =>
+            mine.set(
+              recordId,
+              await this.mayTouch!(view, recordType, recordId),
+            ),
+        ),
+      );
     const rows = found.filter(({ recordId }) => mine.get(recordId) !== false);
     // Resolve display labels outside the worklist transaction, as its viewer.
     const queries =

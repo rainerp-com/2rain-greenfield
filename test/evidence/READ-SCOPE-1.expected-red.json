@@ -455,8 +455,8 @@
       "name": "read-scope-tick-on-own-records",
       "claim": "A price shown on a role’s own records is not shown on everybody’s through another role.",
       "file": "packages/runtime/src/role-reads.ts",
-      "original": "      (!own(role) || roles.every(own)),",
-      "replacement": "      (!own(role) || roles.some(own)),",
+      "original": "        roles.every((other) => own(other) === own(role))),",
+      "replacement": "        roles.some((other) => own(other) === own(role))),",
       "test": {
         "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "a price shown on the own records"
@@ -483,6 +483,59 @@
           "file": "test/postgres/role-hidden-starts.test.ts",
           "name": "and stays so when the rule is taken off",
           "expected": "custom_jobs_lines_selling_price"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-together-they-tell-the-cost",
+      "claim": "What all roles of a person give together decides: who sees the mark-up through another role is not shown the price.",
+      "file": "packages/runtime/src/role-reads.ts",
+      "original": "        if (markUp.every((id) => unseen.includes(id))) shown.add(fieldId);",
+      "replacement": "        if (markUp.every((id) => unseen.includes(id) || id)) shown.add(fieldId);",
+      "test": {
+        "files": ["test/postgres/role-shown-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shown-prices.test.ts",
+          "name": "who also sees the mark-up is not shown the price",
+          "expected": "32"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-step-value-unseen",
+      "claim": "No yes to a waiting step of a workflow with a value this person may not see.",
+      "file": "apps/web/src/workflow-approvals.ts",
+      "original": "          (seen?.withheldFieldIds !== undefined || (await refusal(seen))));",
+      "replacement": "          (seen?.withheldFieldIds === null || (await refusal(seen))));",
+      "test": {
+        "files": ["test/unit/approval-read-state.test.ts"],
+        "namePattern": "READ-SCOPE-1: a waiting step"
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-read-state.test.ts",
+          "name": "READ-SCOPE-1: a waiting step with a value this person may not see has neither that value, a summary nor Approve; somebody else’s is not there",
+          "expected": "an unseen value was approved"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-step-by-the-same-question",
+      "claim": "A waiting step of a workflow is read by the question that requests on records ask.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "        const kept = named.filter((id) => !hidden.has(id));",
+      "replacement": "        const kept = named.filter((id) => id || hidden.has(id));",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"],
+        "namePattern": "a waiting step of a workflow"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "a waiting step of a workflow is read as a request is",
+          "expected": "120"
         }
       ]
     }

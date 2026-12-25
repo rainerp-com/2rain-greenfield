@@ -294,6 +294,22 @@ export interface RecordApprovalGateway {
       readonly companyId?: string | null;
     },
   ): Promise<readonly RecordApprovalRequest[]>;
+  /**
+   * READ-SCOPE-1: a waiting step of a workflow as this person may read it, by
+   * the same questions as a request on a record: without the values they may
+   * not see, which it names; null when its record is somebody else's.
+   */
+  readStep?(
+    view: RequestRuntimeView,
+    step: {
+      readonly operationId: string;
+      readonly companyId: string | null;
+      readonly input: unknown;
+    },
+  ): Promise<{
+    readonly input: unknown;
+    readonly withheldFieldIds?: readonly string[];
+  } | null>;
   decide(
     view: RequestRuntimeView,
     approvalId: string,

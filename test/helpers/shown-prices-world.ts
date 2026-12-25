@@ -27,15 +27,24 @@ export async function technicianOf(w: ProofWorld) {
   });
   const give = await rolesOf(w.pool, at, at.principalId);
   /** Ben is a technician in these companies, and has no cost right. */
-  const technician = async (company: string | null = null) => {
-    await give({ company, without: ['vendor_bill_read'] });
+  const technician = async (
+    company: string | null = null,
+    /** One more role, with this right alone. */
+    also?: string,
+  ) => {
+    await give(
+      { company, without: ['vendor_bill_read'] },
+      ...(also ? [{ company, only: [also] }] : []),
+    );
     await w.pool.query(
       `UPDATE platform.current_policy_roles r
           SET role_key = 'staff-business:technician:' || r.role_id::text
          FROM platform.current_policy_memberships m
         WHERE (m.tenant_id, m.environment_id, m.role_id) = (r.tenant_id, r.environment_id, r.role_id)
           AND (r.tenant_id, r.environment_id) = ($1, $2)
-          AND m.principal_id = $3 AND m.revoked_at IS NULL`,
+          AND m.principal_id = $3 AND m.revoked_at IS NULL
+          AND (SELECT count(*) FROM platform.current_policy_permission_grants g
+                WHERE g.role_id = r.role_id) > 1`,
       [at.tenantId, at.environmentId, at.principalId],
     );
   };

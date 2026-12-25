@@ -517,6 +517,7 @@ test('where a value came from is asked of the right that reads that record, not 
               sources: ['northstar.app:entity.custom_visit'],
               from: ['cost'],
               copies: [],
+              markUp: [],
               prices: [],
             },
           ],

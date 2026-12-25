@@ -163,6 +163,22 @@ test(
           },
         );
 
+        await t.test(
+          'who also sees the mark-up is not shown the price',
+          async () => {
+            await technician(null, `${BANDS}_read`);
+            const band = await read(BANDS, mark);
+            assert.equal(number(band.values[PERCENT]), 60);
+            const line32 = await read(PARTS, line);
+            assert.equal(line32.values[ITEM_PRICE], undefined);
+            assert.ok(line32.withheldFieldIds?.includes(ITEM_PRICE));
+            const seen = await page();
+            assert.doesNotMatch(seen, /(?<!\d)32\.00/u);
+            await technician();
+            assert.deepEqual(await prices(), [32, 64, 64]);
+          },
+        );
+
         await t.test('another role is not shown it by this tick', async () => {
           await give({ company: null, without: ['vendor_bill_read'] });
           assert.deepEqual(await prices(), HIDDEN);

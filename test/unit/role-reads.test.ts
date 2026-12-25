@@ -362,7 +362,7 @@ test('a price made of a cost is shown by a tick, and the mark-up is hidden with 
   const words = roleReadLines(before.authored, authored).join('\n');
   assert.match(
     words,
-    /Access change: “Technician” sees “Item price” of [^ ]+ and what is worked out from it \(“Item amount”, “Items total”\), also without the right to see what it is made of\. The cost, the mark-up and the note of where the price came from stay hidden from this role\..* Somebody who hears the mark-up can work the cost out from the price\./u,
+    /Access change: “Technician” sees “Item price” of [^ ]+ and what is worked out from it \(“Item amount”, “Items total”\), also without the right to see what it is made of\. The cost, the mark-up and the note of where the price came from stay hidden from this role\..* Who sees the mark-up, through another role or once it is given back, does not see the price this way.* If the price ever started from the cost itself, with no mark-up between, it stays hidden\./u,
   );
   assert.match(
     words,
@@ -590,12 +590,20 @@ test('a price shown on the own records of one role is not shown on everybody’s
   const ofType = [
     entry('technician', { own, shownFieldIds: [ITEM_PRICE] }),
     entry('helper', { own }),
+    entry('planner', {
+      own: { ...own, relationId: relation(`${JOBS}_planner`) },
+    }),
     entry('foreman', { shownFieldIds: [ITEM_PRICE] }),
   ];
   const shows = (...roles: string[]) =>
     rolesShowPrice(ofType, ITEM_PRICE, roles);
   assert.equal(shows('technician'), true);
   assert.equal(shows('technician', 'helper'), true);
+  assert.equal(
+    shows('technician', 'planner'),
+    false,
+    'the jobs they plan are other jobs',
+  );
   assert.equal(shows('technician', 'clerk'), false, 'a clerk reads them all');
   assert.equal(shows('clerk'), false);
   assert.equal(shows('clerk', 'foreman'), true);

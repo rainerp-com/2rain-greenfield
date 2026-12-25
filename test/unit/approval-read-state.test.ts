@@ -186,3 +186,60 @@ test('review M2-b, M2-d: the workflow approval page hides the summary and inputs
   );
   assert.equal(decided, 2);
 });
+
+test('READ-SCOPE-1: a waiting step with a value this person may not see has neither that value, a summary nor Approve; somebody else’s is not there', async () => {
+  const plan: ApprovalPlan = {
+    runId: '00000000-0000-4000-8000-000000000001',
+    cursor: 0,
+    fence: '7',
+    digest: 'a'.repeat(64),
+    companyId: null,
+    operationId: 'northstar.app:operation.custom_pay_note_update',
+    summary: 'Raise Ben to 42/h',
+    input: { recordId: 'rec-1', patch: { rate: '42', note: 'New' } },
+  };
+  const decided: string[] = [];
+  const service: WorkflowApprovalsService = {
+    worklist: async () => ({ approvals: [plan], suspended: [] }),
+    decide: async (_actor, _selection, decision) => {
+      decided.push(decision);
+      return true;
+    },
+    remedy: async () => null,
+  };
+  const press = (
+    action: string,
+    asRead: (one: ApprovalPlan) => Promise<ApprovalPlan | null>,
+  ) =>
+    loadWorkflowApprovals(
+      {} as never,
+      service,
+      {
+        action,
+        runId: plan.runId,
+        cursor: '0',
+        fence: plan.fence,
+        digest: plan.digest,
+      },
+      async () => 'read',
+      asRead,
+    );
+  const unseen = async (one: ApprovalPlan) => ({
+    ...one,
+    summary: '',
+    input: { recordId: 'rec-1', patch: { note: 'New' } },
+    withheldFieldIds: ['rate'],
+  });
+  const page = await press('approve', unseen);
+  assert.deepEqual(decided, [], 'an unseen value was approved');
+  assert.equal(page.message?.code, 'WORKFLOW_APPROVAL_REFUSED');
+  assert.doesNotMatch(JSON.stringify(page.worklist.approvals), /42/u);
+  await press('decline', unseen);
+  assert.deepEqual(decided, ['DECLINED']);
+  for (const action of ['approve', 'decline']) {
+    const none = await press(action, async () => null);
+    assert.equal(none.message?.code, 'WORKFLOW_APPROVAL_REFUSED');
+    assert.deepEqual(none.worklist.approvals, []);
+  }
+  assert.deepEqual(decided, ['DECLINED'], 'somebody else’s was decided');
+});

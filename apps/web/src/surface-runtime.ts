@@ -2,6 +2,7 @@ import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-r
 import {
   hasOwnRecords,
   keptFromRoles,
+  tickedPrices,
   roleHiddenFieldIds,
 } from '../../../packages/runtime/src/role-reads.js';
 import { ownStart } from './own-record-words.js';
@@ -10543,6 +10544,11 @@ function withheldFieldsNote(
         withheldFieldIds.filter((id) => forRole.has(id)),
         NOT_SHOWN_FOR_ROLE,
       ),
+      // The company shows this price to some role; here is why not to them.
+      ...said(
+        withheldFieldIds.filter((id) => tickedPrices(view).has(id)),
+        'shown to a chosen role without its cost, but not to somebody who also sees the mark-up it is made with, or who has another role that reads it',
+      ),
     ].join(' '),
   )}</p>`;
 }
@@ -15931,11 +15937,11 @@ function renderApprovalPlan(plan: ApprovalPlan): string {
     digest: plan.digest,
   };
   return `<article class="panel" data-workflow-approval>
-    <h3>${plan.valuesHidden ? title : escapeHtml(plan.summary)}</h3>
+    <h3>${plan.valuesHidden ? title : escapeHtml(plan.summary || 'A step of a workflow')}</h3>
     <dl><dt>Company</dt><dd>${plan.companyId === null ? 'Tenant-wide' : `<code>${escapeHtml(plan.companyId)}</code>`}</dd>
         <dt>Operation</dt><dd><code>${escapeHtml(plan.operationId)}</code></dd></dl>
     <h4>Exact inputs</h4>
-    ${plan.valuesHidden ? `<p data-approval-values-hidden>Not shown: ${hidden}.</p><p data-approval-read-required>${escapeHtml(refusal)}</p>${(plan.readRefused ?? 'policy') === 'policy' ? `<p data-approval-read-change>${escapeHtml(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}` : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>`}
+    ${plan.valuesHidden ? `<p data-approval-values-hidden>Not shown: ${hidden}.</p><p data-approval-read-required>${escapeHtml(refusal)}</p>${(plan.readRefused ?? 'policy') === 'policy' ? `<p data-approval-read-change>${escapeHtml(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}` : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>${plan.withheldFieldIds ? `<p data-approval-value-hidden>${escapeHtml(APPROVAL_VALUE_HIDDEN_SENTENCE)}</p>` : ''}`}
     <form action="${WORKFLOW_APPROVALS_HREF}" method="post">
       ${Object.entries(identity)
         .map(
@@ -15943,7 +15949,7 @@ function renderApprovalPlan(plan: ApprovalPlan): string {
             `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`,
         )
         .join('')}
-      ${plan.valuesHidden ? '' : '<button name="action" value="approve">Approve</button>'}
+      ${plan.valuesHidden || plan.withheldFieldIds ? '' : '<button name="action" value="approve">Approve</button>'}
       <button name="action" value="decline">Decline</button>
     </form>
   </article>`;

@@ -580,6 +580,51 @@ export function composeServingGateways(
         ),
       );
     },
+    async readStep(view, { operationId, companyId, input }) {
+      const effect = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find((operation) => operation.operationId === operationId)?.effect;
+      if (!isRecord(input)) return { input };
+      if (
+        effect &&
+        'entity' in effect &&
+        effect.kind !== 'createRecordEffect' &&
+        typeof input.recordId === 'string' &&
+        !(await operationGateway.mayTouchRecord(
+          view as Parameters<typeof operationGateway.mayTouchRecord>[0],
+          effect.entity.targetId,
+          input.recordId,
+        ))
+      )
+        return null;
+      const held = new Set<string>();
+      const read: Record<string, unknown> = { ...input };
+      // The values stand under `patch`, `values` or `arguments`, or bare.
+      for (const [key, values] of [['', input], ...Object.entries(input)]) {
+        if (!isRecord(values)) continue;
+        const named = Object.keys(values);
+        const hidden = await fieldsWithheldFrom(
+          policy,
+          view,
+          named,
+          undefined,
+          companyId ? [companyId] : [],
+        ).catch(() => guardedFieldIds(view));
+        const kept = named.filter((id) => !hidden.has(id));
+        if (kept.length === named.length) continue;
+        named.filter((id) => hidden.has(id)).forEach((id) => held.add(id));
+        if (key === '')
+          named.filter((id) => hidden.has(id)).forEach((id) => delete read[id]);
+        else
+          read[key as string] = Object.fromEntries(
+            kept.map((id) => [id, values[id]]),
+          );
+      }
+      return {
+        input: read,
+        ...(held.size ? { withheldFieldIds: [...held] } : {}),
+      };
+    },
     async decide(view, approvalId, decision, reason) {
       const context = trustedContextForRequestRuntimeView(view);
       const item = (await approvals.worklist(view, context)).find(

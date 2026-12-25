@@ -11,7 +11,7 @@ import {
   type CurrentPolicyGateway,
   type RequestRuntimeView,
 } from './request-runtime-view.js';
-import { followed, workedOut } from './agreed-prices.js';
+import { followed, markUpsOf, workedOut } from './agreed-prices.js';
 import { pinnedRecordReadQuery } from './record-read-state.js';
 import { QUERY_POLICY_INPUT_VERSION } from './semantic-query-gateway.js';
 
@@ -243,7 +243,7 @@ export async function fieldsHiddenFromRoles(
 /**
  * Whether somebody with these roles, all of which read the type, is shown a
  * price without its cost. A role that is shown it on its own records only
- * counts when none of the others reads more than its own.
+ * counts when all the others read no more than the same own ones.
  */
 export function rolesShowPrice(
   ofType: readonly CompiledRoleRead[],
@@ -251,18 +251,29 @@ export function rolesShowPrice(
   roles: readonly string[],
 ): boolean {
   const own = (roleKey: string) =>
-    ofType.some((one) => one.roleKey === roleKey && one.own !== null);
+    ofType.find((one) => one.roleKey === roleKey)?.own?.relationId;
   return roles.some(
     (role) =>
       ofType.some(
         (one) => one.roleKey === role && one.shownFieldIds?.includes(fieldId),
       ) &&
-      (!own(role) || roles.every(own)),
+      (own(role) === undefined ||
+        roles.every((other) => own(other) === own(role))),
   );
 }
 
-/** The prices made of a cost that this person sees through a role the company
- * shows them to, in every company the read is about. */
+/** The prices some role of the release is shown without their cost. */
+export const tickedPrices = (view: RequestRuntimeView): ReadonlySet<string> =>
+  new Set(
+    roleReadsOfView(view).flatMap(({ shownFieldIds = [] }) => shownFieldIds),
+  );
+
+/**
+ * The prices made of a cost that this person sees through a role the company
+ * shows them to, in every company the read is about. What all their roles give
+ * TOGETHER decides: with the mark-up of the price the cost could be worked
+ * out, so whoever sees that, through whichever role, is not shown the price.
+ */
 export async function pricesShownToRoles(
   policy: CurrentPolicyGateway,
   view: RequestRuntimeView,
@@ -278,8 +289,16 @@ export async function pricesShownToRoles(
     for (const fieldId of new Set(
       ofType.flatMap(({ shownFieldIds = [] }) => shownFieldIds),
     ))
-      if (!somewhere((roles) => !rolesShowPrice(ofType, fieldId, roles)))
-        shown.add(fieldId);
+      if (!somewhere((roles) => !rolesShowPrice(ofType, fieldId, roles))) {
+        const markUp = markUpsOf(view, fieldId);
+        const unseen = await fieldsHiddenFromRoles(
+          policy,
+          view,
+          markUp,
+          companies,
+        );
+        if (markUp.every((id) => unseen.includes(id))) shown.add(fieldId);
+      }
   }
   return shown;
 }

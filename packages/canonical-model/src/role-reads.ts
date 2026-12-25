@@ -397,7 +397,9 @@ export function markedUpPrices(
 }
 
 /** The fields that say how much is put on top of a cost. */
-export const markUpFields = ({ bands }: StartingValueDeclaration) =>
+export const markUpFields = ({
+  bands,
+}: Pick<StartingValueDeclaration, 'bands'>): readonly string[] =>
   bands ? [bands.upToFieldId, bands.percentFieldId] : [];
 
 export const declaresRoleReads = (definition: unknown): boolean =>

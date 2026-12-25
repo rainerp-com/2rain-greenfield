@@ -7,6 +7,7 @@ import {
   type CompiledStartingValue,
   type StartingValueDeclaration,
 } from '../../canonical-model/src/starting-value-schema.js';
+import { markUpFields } from '../../canonical-model/src/role-reads.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import type {
   FormerStart,
@@ -194,6 +195,7 @@ export function startsIn(state: Uint8Array): readonly FormerStart[] {
       ]),
       from: Object.freeze([...from]),
       copies: Object.freeze([...all(startingValueCopies(rule))]),
+      markUp: Object.freeze(markUpFields(rule)),
       prices: Object.freeze(
         [...from]
           .filter((id) => money.has(id) && owner.has(id))

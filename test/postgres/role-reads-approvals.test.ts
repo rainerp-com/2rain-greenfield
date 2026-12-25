@@ -272,6 +272,31 @@ test('a request tells no hidden value, and who does not see it cannot say yes', 
   assert.match(words, /denied/u);
 });
 
+test('a waiting step of a workflow is read as a request is', async () => {
+  const w = await world();
+  const step = (recordId: string) =>
+    w.approvals(w.ben, (gateway, view) =>
+      gateway.readStep!(view, {
+        operationId: `${N}operation.${JOB}_update`,
+        companyId: COMPANY,
+        input: {
+          recordId,
+          patch: { [ESTIMATE]: '120', [field(`${JOB}_name`)]: 'Alpha two' },
+        },
+      }),
+    );
+  assert.deepEqual(await step(w.mine), {
+    input: {
+      recordId: w.mine,
+      patch: { [field(`${JOB}_name`)]: 'Alpha two' },
+    },
+    withheldFieldIds: [ESTIMATE],
+  });
+  // Somebody else's is nothing to him, as one that does not exist.
+  assert.equal(await step(w.hers), null);
+  assert.equal(await step(randomUUID()), null);
+});
+
 test('a saved job given to somebody else is gone from the sight of who gave it', async () => {
   const w = await world();
   const operationId = `${N}operation.${JOB}_set_technician`;

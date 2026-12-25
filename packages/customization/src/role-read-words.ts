@@ -108,7 +108,7 @@ export function roleReadLines(from: unknown, to: unknown): string[] {
           made.length
             ? ` and what is worked out from it (${quoted(made.map(field))})`
             : ''
-        }, also without the right to see what it is made of. The cost, the mark-up and the note of where the price came from stay hidden from this role. It stays so when the price later starts from nothing. Somebody who hears the mark-up can work the cost out from the price. This holds in the companies where somebody has this role, as soon as it goes live.`,
+        }, also without the right to see what it is made of. The cost, the mark-up and the note of where the price came from stay hidden from this role. It stays so when the price later starts from nothing. Who sees the mark-up, through another role or once it is given back, does not see the price this way: with both the cost could be worked out. Somebody who only hears the mark-up can still do so. If the price ever started from the cost itself, with no mark-up between, it stays hidden. This holds in the companies where somebody has this role, as soon as it goes live.`,
       );
     }
     const taken = newly(was.shown, now.shown);
@@ -120,7 +120,7 @@ export function roleReadLines(from: unknown, to: unknown): string[] {
       lines.push(
         now.own === undefined
           ? `Access change: ${role} sees all records of ${type} again that its permissions let it read, not only its own.`
-          : `Access change: ${role} sees only those records of ${type}, with their lines, that name the signed-in person as “${relationLabels(to as Record<string, unknown>)(now.own)}”. Lists, counts and sums cover only these; a total that another record adds up over them is not shown at all; a link to another one says that it is not visible, without its name; and nothing can be done with another one. A person whose sign-in is linked to nobody sees none. ${everyone}`,
+          : `Access change: ${role} sees only those records of ${type}, with their lines, that name the signed-in person as “${relationLabels(to as Record<string, unknown>)(now.own)}”. Lists, counts and sums cover only these; a total that another record adds up over them is not shown at all; a link to another one says that it is not visible, without its name; and nothing can be done with another one. Requests for approval on the records of others do not reach this role either: somebody else must be able to decide them. A person whose sign-in is linked to nobody sees none. ${everyone}`,
       );
     return lines;
   });
