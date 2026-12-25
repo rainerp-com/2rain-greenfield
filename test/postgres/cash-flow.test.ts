@@ -291,6 +291,7 @@ test(
             assert.match(
               (await page()).text,
               /the first 50 of 51: 1 more are counted above and not listed/u,
+              'the entries that are not listed are not counted',
             );
             const theirs = await page(inside, last, other as never);
             assert.match(theirs.text, /9,999\.00/u);

@@ -323,9 +323,7 @@ test(
             assert.equal(company.outcome, 'succeeded');
             await w.openBooks(other);
             const theirs = await w.bill(b, 'Theirs', '40', today(), other);
-            const own = (await w.documents(BILL_TYPE)).find(
-              (x) => x.name === 'F',
-            )!.id;
+            const own = await w.bill(b, 'G', '7');
             const before = (await payments()).length;
             const crossed = await w.visit(page, {
               [`bill_${theirs}`]: '2',
@@ -351,10 +349,14 @@ test(
               booksStep: 'pay',
             });
             assert.equal(slipped.status, 422);
-            assert.match(slipped.text, /Nothing was paid yet/u);
+            assert.match(
+              slipped.text,
+              /Nothing was paid yet/u,
+              'the review did not leave the bill of this company open',
+            );
             assert.equal((await payments()).length, before);
             assert.equal((await bills()).Theirs, '40 open');
-            assert.equal((await bills()).F, '5 open');
+            assert.equal((await bills()).G, '7 open');
           },
         );
 

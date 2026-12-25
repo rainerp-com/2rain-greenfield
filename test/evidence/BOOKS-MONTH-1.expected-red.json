@@ -201,6 +201,11 @@
           "file": "test/postgres/payment-run.test.ts",
           "name": "one review with a total for each supplier; reading it changes nothing",
           "expected": "reading the review paid"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a bill of another company sent with a run is refused, and stays open",
+          "expected": "the review did not leave the bill of this company open"
         }
       ]
     },
@@ -218,6 +223,11 @@
           "file": "test/postgres/payment-run.test.ts",
           "name": "a bill paid meanwhile is left out in words, and the rest needs a new yes",
           "expected": "a bill paid meanwhile was not named"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a bill of another company sent with a run is refused, and stays open",
+          "expected": "a bill of another company was read into a run"
         }
       ]
     },
@@ -274,6 +284,11 @@
           "file": "test/postgres/cash-flow.test.ts",
           "name": "a voided payment is taken off where it stood",
           "expected": "the payment does not stand where it was made"
+        },
+        {
+          "file": "test/postgres/cash-flow.test.ts",
+          "name": "an entry for several kinds is not sorted; one side by side is, each by its own amount",
+          "expected": "an entry for several kinds was sorted"
         }
       ]
     },
@@ -291,6 +306,11 @@
           "file": "test/postgres/cash-flow.test.ts",
           "name": "an entry for several kinds is not sorted; one side by side is, each by its own amount",
           "expected": "an entry for several kinds was sorted"
+        },
+        {
+          "file": "test/postgres/cash-flow.test.ts",
+          "name": "another currency stands apart; another company is not here",
+          "expected": "the entries that are not listed are not counted"
         }
       ]
     },
