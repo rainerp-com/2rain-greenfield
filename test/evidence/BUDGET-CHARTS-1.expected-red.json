@@ -309,8 +309,8 @@
       "name": "paste-stored-already-named",
       "claim": "A month that has a budget gets no second one.",
       "file": "apps/web/src/budget-paste.ts",
-      "original": "    if (stored.some(({ recordId }) => recordId === id)) done.add(id);\n    else",
-      "replacement": "    if (stored.length) done.add(id);\n    else",
+      "original": "    if (!found.length) continue;\n    const id",
+      "replacement": "    if (found.length < 99) continue;\n    const id",
       "test": {
         "files": ["test/unit/budget-paste.test.ts"]
       },
@@ -318,7 +318,7 @@
         {
           "file": "test/unit/budget-paste.test.ts",
           "name": "a budget that is stored already is named; the same press is not",
-          "expected": "already"
+          "expected": "stands already"
         }
       ]
     },
