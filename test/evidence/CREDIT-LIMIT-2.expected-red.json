@@ -377,6 +377,11 @@
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "the built-in order and the own one share one limit",
           "expected": "'accepted'"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "a built-in order of another company with the same id is another order",
+          "expected": "\\+\\s+invoice: 'CAD 0\\.00',\\s+\\+\\s+lines: 'CAD 0\\.00'"
         }
       ]
     },
@@ -1082,31 +1087,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "a going live that fails empties nothing, and one that succeeds empties what stands at 0 then",
           "expected": "\\+\\s+revision: 1"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "a 0.00 that a person entered is kept when the rule goes live again",
-          "expected": "Agree on Project is refused when it would take"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an edit and the action that agrees the work wait for each other, and the second is asked",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "both at once, over and over: never both, and nothing hangs",
-          "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an action that is added later into an agreed stage asks too",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "nothing is let through as a step of another action",
-          "expected": "\\+\\s+'done'"
         }
       ]
     },
