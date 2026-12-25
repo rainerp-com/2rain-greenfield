@@ -232,3 +232,91 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) =
       (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), pg_current_xact_id())
       AND s.began_at = transaction_timestamp() $$;
+
+-- 3. A cash flow statement, read from the entries of the company's own money accounts: kind cash and kind
+--    undeposited funds, so money received counts on the day it is received and banking it later is a move
+--    between own accounts. For one entry, `net` is what it changes on those accounts together: a transfer is
+--    nothing. A net goes to the kind of the other lines when they all stand on one side (each its own amount)
+--    or all are of one kind; else nobody can say what the money was for, and it stands as `mixed`, by entry
+--    number. A mirror (a void, a reversal) is taken off on the side where its original stood.
+--    Opening and closing are summed from the accounts alone, apart from the kinds, so the check is one.
+--    The gate is that of the other statements (ledger_report_access). It posts nothing.
+CREATE FUNCTION platform.ledger_cash_flow_page(company uuid, released uuid, pinned_fence bigint, epoch text, since_day date, through_day date)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  books date; closed date; answer jsonb; BEGIN
+  IF platform.ledger_report_access(company, released, pinned_fence, epoch) IS NOT TRUE THEN RETURN NULL; END IF;
+  SELECT c.books_start, c.closed_through INTO books, closed FROM platform.ledger_companies c
+    WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
+  IF books IS NULL THEN RETURN NULL; END IF;
+  through_day := coalesce(through_day, north_star_internal.ledger_business_day(company, statement_timestamp()));
+  since_day := coalesce(since_day, date_trunc('month', through_day)::date);
+  IF NOT isfinite(through_day) OR NOT isfinite(since_day) OR since_day > through_day THEN RETURN NULL; END IF;
+  WITH money AS (
+    SELECT a.account_id, a.account_code, a.label FROM platform.ledger_accounts a
+      WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company)
+        AND a.kind_role_id IN ('northstar.ledger:role.cash', 'northstar.ledger:role.undeposited_funds')
+  ), own AS (
+    SELECT l.entry_id, l.account_id, l.currency_code, x.accounting_date AS day,
+        CASE l.side WHEN 'D' THEN l.amount::numeric ELSE -l.amount::numeric END AS net
+      FROM platform.ledger_lines l JOIN money m USING (account_id)
+      JOIN platform.ledger_entries x USING (tenant_id, environment_id, company_id, entry_id, currency_code)
+      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND x.accounting_date <= through_day
+  ), accounts AS (
+    SELECT o.currency_code, m.account_code AS code, m.label, coalesce(sum(o.net) FILTER (WHERE o.day < since_day), 0) AS opening,
+        coalesce(sum(o.net) FILTER (WHERE o.day >= since_day AND o.net > 0), 0) AS debits,
+        coalesce(-sum(o.net) FILTER (WHERE o.day >= since_day AND o.net < 0), 0) AS credits, sum(o.net) AS closing
+      FROM own o JOIN money m USING (account_id) GROUP BY 1, 2, 3
+  ), moved AS (
+    SELECT o.entry_id, o.currency_code, x.entry_number, x.accounting_date AS day, sum(o.net) AS net,
+        x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse') AS mirror
+      FROM own o JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (t, e, o.entry_id)
+      WHERE o.day >= since_day GROUP BY 1, 2, 3, 4, 6 HAVING sum(o.net) <> 0
+  ), others AS (
+    -- What stands against the money: positive where it brought money in.
+    SELECT v.entry_id, v.currency_code, v.entry_number, v.day, v.net, v.mirror,
+        CASE l.side WHEN 'C' THEN l.amount::numeric ELSE -l.amount::numeric END AS brought,
+        CASE split_part(a.kind_role_id, ':role.', 2)
+          WHEN 'receivable' THEN 'customers' WHEN 'customer_deposits' THEN 'customers' WHEN 'customer_credit' THEN 'customers'
+          WHEN 'deferred_revenue' THEN 'customers' WHEN 'revenue' THEN 'customers' WHEN 'discounts_given' THEN 'customers'
+          WHEN 'payable' THEN 'suppliers' WHEN 'supplier_prepayments' THEN 'suppliers' WHEN 'supplier_credit' THEN 'suppliers'
+          WHEN 'accrued_liability' THEN 'suppliers'
+          WHEN 'expense' THEN 'costs' WHEN 'cost_of_sales' THEN 'costs' WHEN 'other_expense' THEN 'costs' WHEN 'bank_fees' THEN 'costs'
+          WHEN 'prepaid_expense' THEN 'costs'
+          WHEN 'tax_payable' THEN 'tax' WHEN 'tax_recoverable' THEN 'tax'
+          WHEN 'fixed_asset' THEN 'assets' WHEN 'loan' THEN 'loans' WHEN 'owner_equity' THEN 'owner'
+          WHEN 'other_income' THEN 'otherIncome' WHEN 'other_current_liability' THEN 'held' WHEN 'opening_balance' THEN 'opening'
+          -- No kind of its own: under the name of the account.
+          ELSE 'account ' || a.account_code || ' ' || a.label END AS kind
+      FROM moved v JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id) = (t, e, v.entry_id)
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, l.account_id)
+      WHERE l.account_id NOT IN (SELECT m.account_id FROM money m)
+  ), sorted AS (
+    SELECT o.*, (bool_and(o.brought > 0) OVER w OR bool_and(o.brought < 0) OVER w) AS one_side,
+        min(o.kind) OVER w = max(o.kind) OVER w AS one_kind FROM others o WINDOW w AS (PARTITION BY o.entry_id)
+  ), parts AS (
+    SELECT s.currency_code, CASE WHEN s.one_side OR s.one_kind THEN s.kind ELSE 'mixed' END AS kind, s.entry_id, s.entry_number, s.day, s.mirror,
+        sum(s.brought) AS amount FROM sorted s GROUP BY 1, 2, 3, 4, 5, 6
+  ), kinds AS (
+    SELECT p.currency_code, p.kind,
+        coalesce(sum(p.amount) FILTER (WHERE (p.amount > 0) <> p.mirror), 0) AS came,
+        coalesce(-sum(p.amount) FILTER (WHERE (p.amount > 0) = p.mirror), 0) AS went
+      FROM parts p WHERE p.amount <> 0 GROUP BY 1, 2
+  )
+  SELECT CASE WHEN (SELECT count(*) FROM accounts) + (SELECT count(*) FROM kinds) > 500 THEN '{"kind":"narrow"}'::jsonb
+    ELSE jsonb_build_object('kind', 'cashFlow', 'from', to_char(since_day, 'YYYY-MM-DD'), 'through', to_char(through_day, 'YYYY-MM-DD'),
+      'booksStart', to_char(books, 'YYYY-MM-DD'), 'closedThrough', to_char(closed, 'YYYY-MM-DD'),
+      'accounts', coalesce((SELECT jsonb_agg(jsonb_build_object('currency', a.currency_code, 'minorUnit', u.minor_unit, 'code', a.code,
+          'label', a.label, 'opening', a.opening::text, 'debits', a.debits::text, 'credits', a.credits::text, 'closing', a.closing::text)
+          ORDER BY a.currency_code COLLATE "C", a.code COLLATE "C") FROM accounts a JOIN platform.ledger_currencies u USING (currency_code)
+          WHERE a.opening <> 0 OR a.debits <> 0 OR a.credits <> 0), '[]'),
+      'kinds', coalesce((SELECT jsonb_agg(jsonb_build_object('currency', k.currency_code, 'minorUnit', u.minor_unit, 'kind', k.kind,
+          'came', k.came::text, 'went', k.went::text) ORDER BY k.currency_code COLLATE "C", k.kind COLLATE "C")
+          FROM kinds k JOIN platform.ledger_currencies u USING (currency_code)), '[]'),
+      'mixed', coalesce((SELECT jsonb_agg(m.words ORDER BY m.n) FROM (SELECT jsonb_build_object('entry', p.entry_number::text,
+          'day', to_char(p.day, 'YYYY-MM-DD'), 'currency', p.currency_code, 'minorUnit', u.minor_unit, 'amount', p.amount::text) AS words,
+          row_number() OVER (ORDER BY p.entry_number) AS n FROM parts p JOIN platform.ledger_currencies u USING (currency_code)
+          WHERE p.kind = 'mixed' AND p.amount <> 0 ORDER BY p.entry_number LIMIT 50) m), '[]')) END INTO answer;
+  RETURN answer; END $$;
+REVOKE ALL ON FUNCTION platform.ledger_cash_flow_page(uuid, uuid, bigint, text, date, date) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.ledger_cash_flow_page(uuid, uuid, bigint, text, date, date) TO north_star_runtime;

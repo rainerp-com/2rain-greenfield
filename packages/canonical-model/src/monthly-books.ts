@@ -10,12 +10,17 @@ import { active, rows, target } from './record-fact.js';
  *
  * - `repeatingJournal`: a journal that stands ready again each month.
  * - `paymentRun`: several supplier bills paid with one yes, beside a payment type.
+ * - `cashFlow`: a cash flow statement, beside the company whose books they are.
  */
 
 /** A lower runtime does not know the key and would show none of the pages. */
 export const MONTHLY_BOOKS_OPERATION_READER = 227;
 
-export const MONTHLY_BOOK_PARTS = ['repeatingJournal', 'paymentRun'] as const;
+export const MONTHLY_BOOK_PARTS = [
+  'repeatingJournal',
+  'paymentRun',
+  'cashFlow',
+] as const;
 export const LEDGER_CASH_ROLE = 'northstar.ledger:role.cash' as const;
 export type MonthlyBookPart = (typeof MONTHLY_BOOK_PARTS)[number];
 export interface MonthlyBookEntry {
@@ -111,6 +116,11 @@ export function monthlyBookHosts(def: unknown): MonthlyBookHost[] {
       );
   }
   for (const entityId of paymentRunTypes(def)) add('paymentRun', entityId);
+  for (const query of rows(def, 'queries')) {
+    const model = query.readModel as { resultFields?: Row } | undefined;
+    if (active(query) && model?.resultFields?.incomeStatement !== undefined)
+      add('cashFlow', target(query.sourceEntity));
+  }
   return hosts;
 }
 

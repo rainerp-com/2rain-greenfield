@@ -46,6 +46,8 @@ import {
   BOOKS,
   BOOKS_STEP,
   cannotRepeat,
+  CASH,
+  cashFlowTables,
   closedWords,
   dayOfMonth,
   dueBy,
@@ -55,6 +57,7 @@ import {
   isMonth,
   lineWords,
   madeWords,
+  mixedWords,
   money,
   monthWords,
   MOST_MONTHS,
@@ -69,6 +72,7 @@ import {
   tickedBills,
   typedRepeat,
   type BooksLink,
+  type CashFlowGateway,
   type PaymentRunGateway,
   type RepeatingJournalsGateway,
 } from './monthly-books.js';
@@ -1153,6 +1157,8 @@ export interface SurfaceRuntimeGateways {
   readonly repeatingJournals?: RepeatingJournalsGateway;
   /** BOOKS-MONTH-1: several supplier bills paid with one yes. */
   readonly paymentRun?: PaymentRunGateway;
+  /** BOOKS-MONTH-1: the cash flow statement of one company. */
+  readonly cashFlow?: CashFlowGateway;
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -3522,7 +3528,6 @@ async function renderSurfaceRuntimeWithDataInContext(
     // BOOKS-MONTH-1: the parts beside a List or a record.
     if (
       data.status === 'READY' &&
-      legalEntitySelection.length === 1 &&
       declaresMonthlyBooks(view.projections.surface.payload) &&
       !url.searchParams.has('print')
     ) {
@@ -3530,7 +3535,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         view,
         gateways,
         selection,
-        legalEntitySelection[0]!,
+        legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null,
         data.records[0],
       );
       if (books.length) data = { ...data, books };
@@ -8238,6 +8243,103 @@ async function paymentRunPage(
   }
 }
 
+/** "Cash flow statement" of one company, beside its record page. */
+async function cashFlowPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const gateway = gateways.cashFlow;
+  const entityId = surfaceSourceEntityId(view, selected);
+  const company = url.searchParams.get('record') ?? '';
+  if (
+    !gateway ||
+    entityId === null ||
+    selected.surfaceRole !== 'record' ||
+    !booksPart(view, 'cashFlow', selected) ||
+    !UUID_PATTERN.test(company)
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const shell = (body: string, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      body,
+      workspaceContext,
+    ),
+  });
+  const back = `<p><a href="${escapeHtml(surfaceHref(selected, company, false, { view, legalEntitySelection: [] }))}">Back to the company</a></p>`;
+  const [from, through] = ['from', 'through'].map(
+    (name) => url.searchParams.get(name) || undefined,
+  );
+  const wrong =
+    [from, through].some((day) => day !== undefined && !isDay(day)) ||
+    (from !== undefined && through !== undefined && from > through);
+  const flow = wrong
+    ? null
+    : await gateway.read(view, entityId, company, {
+        ...(from !== undefined && { from }),
+        ...(through !== undefined && { through }),
+      });
+  if (!wrong && flow === null)
+    return shell(
+      `<section class="panel" role="alert"><h1>Cash flow statement</h1><p>There is nothing to show: the books of this company have not started by that day, or you may not read them.</p></section>${back}`,
+      (await gateway.mayRead(view, entityId, company)) ? 200 : 403,
+    );
+  const shown = flow === null || flow === 'narrow' ? null : flow;
+  const form = `<form method="get" action="/">${[...url.searchParams]
+    .filter(([name]) => name !== 'from' && name !== 'through')
+    .map(([name, value]) => buyingHidden(escapeHtml(name), value))
+    .join(
+      '',
+    )}<p><label>From <input type="date" name="from" value="${escapeHtml(shown?.from ?? from ?? '')}"></label> <label>Through <input type="date" name="through" value="${escapeHtml(shown?.through ?? through ?? '')}"></label> <button type="submit">Show</button></p></form>`;
+  if (!shown)
+    return shell(
+      `${buyingHeading('Cash flow statement')}${buyingNotes([wrong ? 'Give the first and the last day, the first one not after the last.' : 'There are too many accounts to show at once. Choose a shorter period.'], 'Not shown')}${form}${back}`,
+      422,
+    );
+  const table = (
+    heads: readonly string[],
+    rows: readonly (readonly string[])[],
+  ) =>
+    readyTable(
+      heads,
+      rows.map(
+        (row, at) =>
+          `<tr>${row
+            .map((value, i) =>
+              readyCell(
+                heads[i]!,
+                at === rows.length - 1
+                  ? `<strong>${escapeHtml(value)}</strong>`
+                  : escapeHtml(value),
+              ),
+            )
+            .join('')}</tr>`,
+      ),
+    );
+  const tables = cashFlowTables(shown);
+  const mixed = mixedWords(shown);
+  return shell(
+    `${buyingHeading('Cash flow statement')}${form}<p>${escapeHtml(`${shown.from} to ${shown.through}. Books start ${shown.booksStart}, closed through ${shown.closedThrough ?? 'no day yet'}.`)}</p>${
+      tables.length
+        ? tables
+            .map(
+              (one) =>
+                `${booksPanel(`Money in and out, ${one.currency}`, `${table(['Kind', 'In', 'Out', 'Together'], one.kinds)}<p${one.balanced ? '' : ' role="alert"'}>${escapeHtml(one.check)}</p>`)}${booksPanel(`The accounts, ${one.currency}`, table(['Account', 'At the start', 'Movement', 'At the end'], one.accounts))}`,
+            )
+            .join('')
+        : '<p>No money moved up to this day.</p>'
+    }${mixed.length ? booksPanel('Not sorted', `<p>These entries hold money for more than one kind, so nobody can say which part was for what. They are counted under their own name.</p>${booksList(mixed)}`) : ''}<p>From the entries of the company’s own cash, bank and undeposited accounts, by the day of each entry. Money received counts on the day it is received; banking it, or moving it between own accounts, counts nowhere. A voided payment is taken off on the day it was voided, on the side where it stood.</p>${back}`,
+  );
+}
+
 /** One address for each part; another word is no page. */
 const booksPage: typeof repeatingJournalsPage = async (...at) => {
   const part = at[4].searchParams.get(BOOKS);
@@ -8245,7 +8347,9 @@ const booksPage: typeof repeatingJournalsPage = async (...at) => {
     ? repeatingJournalsPage(...at)
     : part === PAY
       ? paymentRunPage(...at)
-      : renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+      : part === CASH && at[6] === null
+        ? cashFlowPage(at[0], at[1], at[2], at[4], at[5])
+        : renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
 };
 
 /** What a field that is not copied is called, from its own name. */
@@ -8262,12 +8366,28 @@ async function booksLinks(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
   selection: SelectedSurface,
-  company: string,
+  /** The one company chosen; null with none or several. */
+  company: string | null,
   record: SemanticRecordDto | undefined,
 ): Promise<readonly BooksLink[]> {
   const { selected, surfaces } = selection;
   const links: BooksLink[] = [];
   const entityId = surfaceSourceEntityId(view, selected);
+  // The company's own page: its record is the company.
+  if (
+    gateways.cashFlow &&
+    entityId !== null &&
+    selected.surfaceRole === 'record' &&
+    record &&
+    !record.archived &&
+    booksPart(view, 'cashFlow', selected) &&
+    (await gateways.cashFlow.mayRead(view, entityId, record.recordId))
+  )
+    links.push({
+      href: `${surfaceHref(selected, record.recordId, false, { view, legalEntitySelection: company === null ? [] : [company] })}&${BOOKS}=${CASH}`,
+      label: 'Cash flow statement',
+    });
+  if (company === null) return links;
   if (
     gateways.repeatingJournals &&
     booksPart(view, 'repeatingJournal', selected)

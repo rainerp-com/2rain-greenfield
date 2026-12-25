@@ -401,6 +401,7 @@ export async function startComposedApplication(
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           repeatingJournals: runtime.repeatingJournals,
           paymentRun: runtime.paymentRun,
+          cashFlow: runtime.cashFlow,
         }),
         whoHas: runtime.whoHas,
         stockTracking: runtime.stockTracking,

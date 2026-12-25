@@ -16,6 +16,7 @@ import type {
   RepeatingJournals,
   RepeatWords,
 } from '../../../packages/postgres-provider/src/repeating-journals.js';
+import type { CashFlow } from '../../../packages/postgres-provider/src/cash-flow-read.js';
 import type {
   OpenBill,
   PaymentRun,
@@ -34,6 +35,7 @@ export const BOOKS = 'books';
 export const BOOKS_STEP = 'booksStep';
 export const REPEAT = 'repeat';
 export const PAY = 'pay';
+export const CASH = 'cash';
 /** Drafts one press makes. The next press makes the next ones. */
 export const MOST_MONTHS = 25;
 
@@ -66,6 +68,20 @@ export interface RepeatingJournalsGateway {
     company: string,
     wanted: MonthToMake,
   ): Promise<MonthMade | 'withheld'>;
+}
+
+export interface CashFlowGateway {
+  mayRead(
+    view: RequestRuntimeView,
+    entityId: string,
+    company: string,
+  ): Promise<boolean>;
+  read(
+    view: RequestRuntimeView,
+    entityId: string,
+    company: string,
+    period: { readonly from?: string; readonly through?: string },
+  ): Promise<CashFlow | 'narrow' | null>;
 }
 
 export interface PaymentRunGateway {
@@ -383,3 +399,90 @@ export function runRefusal(error: unknown): string {
     'it was refused. Make this payment on its own form to see why.'
   );
 }
+
+// ---- The cash flow statement -------------------------------------------------
+const KINDS: readonly (readonly [string, string])[] = [
+  ['customers', 'Customers and sales'],
+  ['suppliers', 'Suppliers'],
+  ['costs', 'Costs paid directly'],
+  ['tax', 'Sales tax'],
+  ['assets', 'Equipment and other fixed assets'],
+  ['loans', 'Loans'],
+  ['owner', 'Owner'],
+  ['otherIncome', 'Other income'],
+  ['held', 'Money held and other debts'],
+  ['opening', 'Opening balances entered in this period'],
+];
+const minor = (value: bigint, unit: number) => {
+  const digits = String(value < 0n ? -value : value).padStart(unit + 1, '0');
+  const whole = unit ? digits.slice(0, -unit) : digits;
+  return `${value < 0n ? '-' : ''}${moneyText(unit ? `${whole}.${digits.slice(-unit)}` : whole)}`;
+};
+const kindName = (kind: string) =>
+  KINDS.find(([key]) => key === kind)?.[1] ??
+  (kind === 'mixed'
+    ? 'Not sorted: one entry for several kinds'
+    : `Not sorted: ${kind.replace(/^account /u, '')}`);
+
+export interface CashFlowTable {
+  readonly currency: string;
+  readonly kinds: readonly (readonly string[])[];
+  readonly accounts: readonly (readonly string[])[];
+  readonly check: string;
+  readonly balanced: boolean;
+}
+/** One statement for each currency, and the check that ties it to the books:
+ * the kinds and the accounts were summed apart from each other. */
+export function cashFlowTables(flow: CashFlow): CashFlowTable[] {
+  const currencies = [
+    ...new Set([...flow.accounts, ...flow.kinds].map((one) => one.currency)),
+  ].sort();
+  return currencies.map((currency) => {
+    const accounts = flow.accounts.filter((a) => a.currency === currency);
+    const kinds = flow.kinds.filter((k) => k.currency === currency);
+    const unit = (accounts[0] ?? kinds[0])!.minorUnit;
+    const sum = (values: readonly string[]) =>
+      values.reduce((all, one) => all + BigInt(one), 0n);
+    const words = (value: bigint) => minor(value, unit);
+    const opening = sum(accounts.map((a) => a.opening));
+    const closing = sum(accounts.map((a) => a.closing));
+    const came = sum(kinds.map((k) => k.came));
+    const went = sum(kinds.map((k) => k.went));
+    const place = (kind: string) => {
+      const at = KINDS.findIndex(([key]) => key === kind);
+      return at < 0 ? KINDS.length : at;
+    };
+    const balanced = opening + came - went === closing;
+    return {
+      currency,
+      kinds: [
+        ...[...kinds]
+          .sort((a, b) => place(a.kind) - place(b.kind))
+          .map((k) => [
+            kindName(k.kind),
+            words(BigInt(k.came)),
+            words(BigInt(k.went)),
+            words(BigInt(k.came) - BigInt(k.went)),
+          ]),
+        ['Movement', words(came), words(went), words(came - went)],
+      ],
+      accounts: [
+        ...accounts.map((a) => [
+          `${a.code} ${a.label}`,
+          words(BigInt(a.opening)),
+          words(BigInt(a.closing) - BigInt(a.opening)),
+          words(BigInt(a.closing)),
+        ]),
+        ['Together', words(opening), words(closing - opening), words(closing)],
+      ],
+      check: `${words(opening)} at the start, ${came - went < 0n ? 'less' : 'plus'} ${words(came - went < 0n ? went - came : came - went)} of movement, is ${words(opening + came - went)}. The accounts hold ${words(closing)}${balanced ? ', the same.' : ': the two do not agree. Tell whoever keeps the books.'}`,
+      balanced,
+    };
+  });
+}
+/** Entries nobody could sort, by their number. */
+export const mixedWords = (flow: CashFlow) =>
+  flow.mixed.map(
+    (m) =>
+      `Journal entry ${m.entry} of ${m.day}: ${m.currency} ${minor(BigInt(m.amount), m.minorUnit)}`,
+  );
