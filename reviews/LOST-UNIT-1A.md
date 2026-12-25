@@ -1,93 +1,94 @@
 Verdict: REVISE
-280d8d92ebdbfba979c4cbaed50006ecd47cd8cb
+20cbac50ef7cec67235e80a488914c2a696c9f2f
 
-Round 1. Base 28e63b0b0. Read only; nothing was run. The packet record docs/execution/packets/LOST-UNIT-1A.md
-does not exist at this SHA, so code and tests were judged, not claims. No later commit was on the branch.
+# Round 2 (this SHA)
+
+Read only; nothing was run. Diff read: 280d8d92e to 20cbac50ef. One later commit, 0f3ab52434, is on the branch;
+it was not judged. Rates used below: 100.00 a day, 500.00 a week; replacement price 2,000.00.
+
+## The points of round 1
+
+- M1 done. 0294:153 no longer drops booking_stock_paired; the trigger and its constraint are in the snapshot again, with the
+  WHEN of 0293. The function skips only the two events of a report (loss_event), and loss_report_complete checks those.
+- M2 done for the invoice of the press, wrong in what the page says (M5) and in one case of a late hand-over (M6).
+  Minimum one week, out 1 December 09:00, lost 2 December: pressed 20 or 4 December, 200.00 both times, and
+  "it would add 300.00, not charged". Undo: the minimum counts again (the flag goes with the report).
+- M3 done. The report's id is in the draft's fence (sameFence). Agreed 1 to 11 December, draft 800.00, lost 3 December: the old
+  line is withdrawn, 300.00 drafted and issued. After the undo the fence is without it, so 800.00 again; a second report has another
+  id, so 300.00 again. loss-report-dates tests the first two.
+- M4 done by settled answer 21. Out 8 December 09:00, lost 10 December: pressed that day 08:00 it is 200.00 and the page says
+  "until 08:00, as with a Return pressed now"; pressed on the 11th it is 300.00, "until the end of 10 December". The minute is
+  not in the compared figures, the amounts are.
+- O1, O2, O3, O4 done. O2: the reads of a costed take are asked first and by the same list for the names. O3: the four
+  controls find their text once and still remove the same protection. O4: one read for a page.
+- O5 done as far as it can be: 21 controls, and a test that the real sign-in is not given the press. The refusal of an unknown cost
+  in a company with stock in its books stays untested; the record says why.
 
 ## Blocking, MONEY OR STOCK
 
-M1. The migration removes the commit guard that keeps bookings and stock together, for every company.
-db/migrations/0294_loss_reports.sql:153 has `DROP TRIGGER booking_stock_paired ON platform.booking_history;` and
-no CREATE follows. In 0293 the same line (154) is followed by CREATE CONSTRAINT TRIGGER (155-158); that half was
-lost in the restatement. db/schema.snapshot.json agrees: the trigger and its constraint are in the base and gone here.
-The restated function is right, but nothing calls it any more.
-Example: a pump that cost 1,250.00 is with a customer. A return that reaches the booking engine without its stock
-transfer (what unit-stock-custody.test.ts:437-456 does) now commits: the booking says returned, stock still says
-"With customers". Before, the commit was refused with booking.stockTransferRequired. The same holds for a hand-over,
-an exchange, a corrected time, and a return under a release that no longer links the role to stock. The normal buttons
-move the stock themselves; this was the last check behind them.
-Fix: add the CREATE CONSTRAINT TRIGGER of 0293 again, with the same WHEN, and regenerate the snapshot.
-Tests that should already be red: unit-stock-custody (:353 disables a trigger that no longer exists, :447, :454),
-unit-exchange (:456, :488), hire-corrections-edges (:124, :286), unit-stock-costs (:542). They were not run for "code final".
-
-M2. A minimum is still charged after the loss (settled answer 20), and the page says nothing of it.
-"minimum" occurs nowhere in loss-report.ts, the page or the tests. billing-quote.ts only moves the AGREED end
-(earlierEnd). packages/domain/src/billing/arrears.ts:405-411 and service-use.ts:205 then take the later of the return
-and the end of earlyReturn.minimumTerm; minimumMoney and minimumDuration (cover.ts:541) and a fee's minimumTerm
-also still apply.
-Example: 100.00 a day, 500.00 a week, minimum one week. Out 1 December 09:00, lost 2 December, pressed 20 December.
-Owed: 2 days, 200.00. Invoiced: 500.00, so 300.00 too much. Pressed on 4 December the invoice carries no rent at all
-("No rent is left to bill until that day") and a later Generate bills 500.00.
-Fix: with a standing loss report, rate without any minimum, and say before the yes that the minimum was not reached
-and is not charged. Test both dates above, a money minimum, and the undo (the minimum counts again).
-
-M3. Rent past the loss that is already on a DRAFT is issued by the press, unnamed, when the price rule bills by the
-agreed dates. The fit allows such a rule (loss-report.ts of canonical-model: `useSource &&`), and Customize offers it (a price
-rule without a booked role). Its draft is only redrafted when the record's revision or use cursor moves (sameFence,
-billing-charge-set.ts:176). A loss moves neither for this rule. Generate then finds less owed than drafted;
-because `corrected` is set for a loss (billing-generate.ts:1166) that is "settled", nothing is due, and the draft stays
-as it was. loss-report.ts takes it as onDrafts[0] and issues it. `past` (about line 1298) counts only lines that were
-issued before, so the "too much" section stays empty.
-Example: agreed 1 to 11 December at 100.00 a day, 500.00 a week: draft of 800.00 made on 12 December. On 16 December the
-unit is reported lost on 3 December. Owed 300.00; the press issues 800.00, 500.00 too much, and does not name it.
-Fix: make the loss part of the fence (for example its loss id), so the draft is stale and drafted again; or withdraw
-draft lines whose period ends after the loss. Test: this case, and its undo.
-Not affected: rules that bill from hand-over to return. Their cursor moves with the return, so the draft is redrafted.
-The lane's draft test (loss-report-billed) uses such a rule, and a week that ended before the loss.
+M5. The page says a minimum "is not charged" when an issued invoice already charged it, and names no invoice.
+Came with the repair (before it the minimum stayed owed, so nothing was too much).
+loss-report.ts:1318 and :1382: chargeNow gets the words "too much", but they are shown only if `past.length`, and `past` holds only
+lines whose period ENDS after the loss. A minimum charge is billed whole on the first periodic invoice (quote.ts, the
+enrollment floor), whose period can end before the loss. chargedComponents then takes that minimum away.
+sayMinimumLeft (billing-quote.ts:1221) compares two prices and never looks at what is billed.
+Example: billed every seven days in arrears, minimum duration 14 days (1,000.00). Out 1 December 09:00. The invoice for 1 to 8 December is
+issued: 1,000.00. Lost 9 December, pressed 12 December. Owed until the loss: 9 days, 700.00. Billed: 1,000.00, so 300.00 too much.
+The page shows no "Rent already billed" part, and says: "The price has a minimum that was not reached: it would add CAD 300.00.
+Rent stops on the loss date, so that is not charged." The person says yes and believes nothing has to be credited.
+Settled answer 22 wants it named with number and amount before the yes. The record's own charge says 300.00 too much only afterwards.
+Where a line does pass the loss (the same hire, lost 3 December) both sentences stand together and contradict: 700.00 too much, and
+the same 700.00 "not charged".
+Fix: show `over` whenever the engine says too much, naming the issued invoices that carry this rule's rent; and take what is
+billed above the rent until the loss off `minimumLeft`. Test: the example, and minimumMoney on the first weekly invoice.
+Such a minimum is not in the price form; it is set by a price rule written out, as in M2 and in the lane's own DATES_STEPS.
 
 ## Not blocking, MONEY OR STOCK
 
-M4. A loss reported for TODAY is charged only until the minute of the press (loss_begin: `least(at, end of day)`), while
-the page says "that day is charged". Out 8 December 09:00, lost 10 December: pressed that day at 08:00 it is 2 days, 200.00;
-pressed the next day it is 3 days, 300.00. Settled answer 1 reads "the loss date itself is charged", but also "as with a Return
-today", which is what happens. Either charge through the end of the loss day, or make the sentence true. Needs a ruling.
+M6. Whether a minimum duration "had run out" is counted from the agreed start, also where the prices count from the hand-over.
+Came with the repair. chargedComponents (quote.ts:525) makes its calendar from `evidence.anchor`; under `serviceTerm`, the usual
+window of a day, week and four-week price, the engine prices that minimum from the first charged moment (`opening`).
+Example: minimum five days. Agreed from 1 December 09:00, handed over 3 December 09:00, lost 6 December, pressed 10 December. Used: 4 days,
+400.00. From 1 December the five days end on 6 December 09:00, before the loss, so the minimum is kept: 500.00 is issued, 100.00 more,
+and the page says nothing. From the hand-over they end on 8 December. Needs a hand-over a day or more late and a loss in that gap.
+Fix: use the opening of the pricing window where there is one stretch.
 
 ## Not blocking, OTHER
 
-O1. apps/web/src/loss-report.ts, lossRefusalWords: a person reads "LossAsk somebody who may do all of it." (a rename hit the text).
-O2. Settled answer 7: requireRights asks only each button's own permission. By the record of COST-HIDDEN-1 a costed take also asks
-for a set of reads. Somebody without those is refused by the step itself, with the sentence of O1 and without the name of who
-can confirm; and loss_who_may may name a colleague who lacks the same reads. No test covers this person.
-O3. Four older controls no longer find their text (count 1 in the base, 0 here), so they prove nothing until pointed again:
-batch-258-press-asks-for-a-second-connection, gp1-second-connection, hc1-sum-off-for-a-rule, document-post-line-freeze.
-O4. Shared cost: billing now reads platform.loss_ended once for every record it rates, for every company, also without
-"Report lost", and one by one on list pages where the terms were made one read. Ask only when the design declares a report.
-O5. Not proven by any test or control: this packet has no expected-red file yet; the refusal of a unit whose cost is not known in a
-company that keeps stock in its books (only the company without books is tested); that the feature is closed in the real sign-in.
+O6. Missed in round 1. A unit handed over before its agreed start and lost before it cannot be reported under a rule by the agreed
+dates (or one that charges from the agreed start): "its end is not after its start". Nothing wrong is posted; the way out, changing
+the start of the record, is not said for the agreed dates.
 
-## Read and found in order
+## Worked out by hand and right
 
-- Restated functions against their last text: booking_effective_instant (0059), booking_resource_blocked and
-  booking_blocked_members (0131), booking_check_handover (0088), booking_stock_paired's body (0293): only the named additions.
-- New functions: search_path set, revoked from PUBLIC, tenant from the trusted context; loss_reports has forced row security, no table grant.
-- Loss date: future, before the hand-over, and before THIS unit went out after an exchange are refused; the older-than-the-role
-  exception holds for that one transaction and instant.
-- One transaction; request key and one standing report per unit are unique; every figure is in the digest compared under the locks.
-- Entry amounts, tax code and income account come from the rent rule; the unit leaves from where its hand-over put it, checked at commit.
-- Undo: void, put-back, booking open; refused for a payment or a credit, also a later credit on an earlier invoice.
-- Rights: no new permission or role; the named role only narrows. Later bookings a person may not see are told with dates only.
-- Closed in the real sign-in by reading: pilot-composition-root.ts passes no lossReports.
-- No industry word in runtime code. The five re-pointed controls in 0294 match once each, but M1 makes three stock ones red without them.
+- Billed ahead, every seven days: lost on day 3 of 1 to 21 December, draft of 1,000.00 becomes 300.00; on an issued 500.00 the rent is
+  nothing and 200.00 is named.
+- Weekly, first week issued, lost on day 3: only the price is billed, 200.00 named with its invoice. A credit then holds the undo.
+- A minimum for each pricing window: the ended window keeps it, the window of the loss does not.
+- Undo: invoice void, unit back at the same cents, booking open. Report again: new fence, same amounts, one new slip.
+- Other companies and rules: without a standing report `withoutMinimum` is never set and chargedComponents, floorIn and the
+  fence give what they gave; the plan digest is untouched. Another company: tenant from the trusted context, as before.
+- Rights: chargeNow now also refuses a person who may not see prices, in words, and tells no figure.
+- Tests: none weaker. "Half a report" moved to the end on a unit of its own; the new tests fail without the repairs (by reading).
 
 ## Not verified
 
-- Nothing was run: no test, control, browser journey, snapshot or type check.
-- Lock order under load: the press locks the record and unit rows before the booking diary, loss_reopen the diary first. A clash would be
-  refused in words ("try again"), not posted; two different actions at once on one unit are not tested.
-- The permissions a costed take asks for (O2) are taken from the COST-HIDDEN-1 record, not traced in code.
-- A due date typed on a draft weeks ago, when the press takes that draft over and dates it today.
-- Whether a record page of another company can show the loss notice (dates only).
+- No test, control, browser, snapshot or type check was run. The lane's own figures (52 of 52, 21 controls) are claims.
+- M5 and M6 are worked out from the code, not shown by a run.
+- A rule that gives unused paid time back together with a loss; a due date typed on a draft that the press takes over; lock order under load.
+- The merge gap the record names (a lost unit merged into another can be booked): known, not counted here.
 
-## Count
+## Count, round 2 only
 
-Money or stock: 3 blocking, 1 not blocking. Other: 0 blocking, 5 not blocking.
+Money or stock: 1 blocking (M5, came with the repair), 1 not blocking (M6, came with the repair).
+Other: 0 blocking, 1 not blocking (O6, there in round 1, missed then).
+
+# Round 1 (280d8d92ebdbfba979c4cbaed50006ecd47cd8cb), REVISE, in short
+
+Money or stock: 3 blocking (M1 the commit guard booking_stock_paired dropped; M2 a minimum charged after the loss; M3 a draft under a
+rule by agreed dates issued whole), 1 not blocking (M4 the loss of today). Other: 0 blocking, 5 not blocking (O1 a broken
+sentence; O2 sight of cost; O3 four older controls without text; O4 one read for every record; O5 proofs missing).
+The full text of round 1 is in the earlier version of this file on the review branch.
+
+In round 1, by accident, a search showed one line of the orchestrator's notes saying that hidden examples exist and how many. No example,
+and nothing of any other packet, was opened. In round 2 nothing of the kind was seen.
