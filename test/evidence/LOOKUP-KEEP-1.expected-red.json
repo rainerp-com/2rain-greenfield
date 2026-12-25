@@ -286,8 +286,8 @@
       "name": "start-empties-what-is-hidden",
       "claim": "Emptied by a person who may not see it, a value stays as it is.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    Object.entries(input.patch).filter(([id]) => !left.has(id)),",
-      "replacement": "    Object.entries(input.patch).filter(([id]) => id !== '' || !left.has(id)),",
+      "original": "    ...(input.expectedRevision === null ? [] : (request.emptiedUnseen ?? [])),\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
@@ -374,6 +374,11 @@
           "file": "test/postgres/starting-values-agreed.test.ts",
           "name": "an approved change writes what was approved and nothing else",
           "expected": "85"
+        },
+        {
+          "file": "test/postgres/starting-values-agreed.test.ts",
+          "name": "nobody approves that a price goes which they may not see",
+          "expected": "85"
         }
       ]
     },
@@ -442,6 +447,57 @@
           "file": "test/postgres/starting-values-agreed.test.ts",
           "name": "nobody approves that a price goes which they may not see",
           "expected": "valueHidden"
+        }
+      ]
+    },
+    {
+      "name": "start-count-tells-the-price",
+      "claim": "A count of the lines above an amount is withheld with the price.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "        total.filter ?? null,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "a count of the lines above an amount is guarded as the amount is",
+          "expected": "dear"
+        }
+      ]
+    },
+    {
+      "name": "start-tells-where-it-came-from",
+      "claim": "With the rule off, where a value came from is told only to who may read that.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "      !(await mayReadSources(policy, view, rule))\n",
+      "replacement": "      !(await mayReadSources(policy, view, { ...rule, sources: [] }))\n",
+      "test": {
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-agreed.test.ts",
+          "name": "the rule is off: where a value came from is told to who may read that",
+          "expected": "plus 60 %"
+        }
+      ]
+    },
+    {
+      "name": "start-card-tells-the-price",
+      "claim": "The card of a request does not tell a price the reader may not see.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "          await fieldsWithheldFrom(policy, view, named).catch(() =>",
+      "replacement": "          await fieldsWithheldFrom(policy, view, []).catch(() =>",
+      "test": {
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-agreed.test.ts",
+          "name": "nobody approves that a price goes which they may not see",
+          "expected": "Hourly price not shown to you"
         }
       ]
     },

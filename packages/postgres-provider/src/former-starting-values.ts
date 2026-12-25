@@ -187,6 +187,11 @@ export function startsIn(state: Uint8Array): readonly FormerStart[] {
       fieldId: rule.fieldId,
       basisFieldId: rule.basisFieldId,
       referenceValueFieldId: rule.referenceValueFieldId,
+      sources: Object.freeze([
+        ...new Set(
+          startingValueReads(rule).flatMap((id) => owner.get(id) ?? []),
+        ),
+      ]),
       from: Object.freeze([...from]),
       copies: Object.freeze([...all(startingValueCopies(rule))]),
       prices: Object.freeze(

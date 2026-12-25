@@ -22,6 +22,7 @@ import {
 } from './role-reads.js';
 import type {
   CurrentPolicyGateway,
+  FormerStart,
   RequestRuntimeView,
 } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
@@ -341,10 +342,48 @@ async function mayReadAgreedPrices(
 export function guardedFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
   const costs = costFieldIds(view);
   const prices = agreedPriceFieldIds(view);
+  const evidence = (view.formerStarts ?? []).flatMap(evidenceOf);
   const roles = roleHiddenFieldIds(view);
-  return prices.size || roles.size
-    ? new Set([...costs, ...prices, ...roles])
+  return prices.size || evidence.length || roles.size
+    ? new Set([...costs, ...prices, ...evidence, ...roles])
     : costs;
+}
+
+/** What says where a value came from, and what it was then. */
+const evidenceOf = (rule: FormerStart): readonly string[] => [
+  rule.basisFieldId,
+  rule.referenceValueFieldId,
+];
+
+/**
+ * LOOKUP-KEEP-1: while a rule is on, a role that reads its evidence must read
+ * what it is made of, or the change is refused. Nothing asks that of a role
+ * once the rule is off, so the read asks the person: every record type the
+ * value was looked up in. One the release does not have is read by nobody.
+ */
+async function mayReadSources(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  { sources }: FormerStart,
+): Promise<boolean> {
+  const queries = rowsAt(view.projections.query.payload, 'queries');
+  const reads = new Map<string, string>();
+  for (const source of sources) {
+    const read = queries.find(
+      (q) =>
+        q.queryType === 'get' &&
+        q.lifecycle === 'active' &&
+        !q.readModel &&
+        q.sourceEntityId === source,
+    );
+    if (
+      typeof read?.permissionId !== 'string' ||
+      typeof read.queryId !== 'string'
+    )
+      return false;
+    reads.set(read.permissionId, read.queryId);
+  }
+  return holdsReads(policy, view, reads);
 }
 
 /**
@@ -372,6 +411,14 @@ export async function fieldsWithheldFrom(
     if (noCosts) costFieldIds(view, shown).forEach((id) => hidden.add(id));
     if (noPrices)
       agreedPriceFieldIds(view, shown).forEach((id) => hidden.add(id));
+  }
+  for (const rule of view.formerStarts ?? []) {
+    const evidence = evidenceOf(rule).filter((id) => !hidden.has(id));
+    if (
+      namesField(named, new Set(evidence)) &&
+      !(await mayReadSources(policy, view, rule))
+    )
+      evidence.forEach((id) => hidden.add(id));
   }
   // READ-SCOPE-1: what the company hides from a role of this person.
   for (const id of await fieldsHiddenFromRoles(policy, view, named, companies))

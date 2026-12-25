@@ -67,6 +67,12 @@ export interface RecordApprovalRequest {
    */
   readonly valuesHidden?: true;
   /**
+   * LOOKUP-KEEP-1: the fields of `input` this reader may not see on the record
+   * either (what an item costs, an agreed price, what tells them). Their
+   * values are absent; what is decided is what is stored, server side.
+   */
+  readonly withheldFieldIds?: readonly string[];
+  /**
    * BATCH-250A fix (review M2-c): why the values are hidden. `policy` (current
    * policy refused the read) is "may not read"; `unavailable` is any other
    * failure to read it, said apart and never as "may not read"; `undeclared`
@@ -221,6 +227,43 @@ export function withoutHiddenValues(
   void linkedSteps;
   void resolvedDateTimes;
   return { ...rest, input: null };
+}
+
+/** The proposed values of a request, by field. */
+export const proposedValues = ({
+  kind,
+  input,
+}: Pick<RecordApprovalRequest, 'input' | 'kind'>): Readonly<
+  Record<string, ImmutableJsonValue>
+> => {
+  const values = kind === 'change' ? input?.patch : input;
+  return values && typeof values === 'object' && !Array.isArray(values)
+    ? (values as Readonly<Record<string, ImmutableJsonValue>>)
+    : {};
+};
+
+/** LOOKUP-KEEP-1: the request without `hidden`, and which of them it names. */
+export function withoutWithheldValues(
+  request: RecordApprovalRequest,
+  hidden: ReadonlySet<string>,
+): RecordApprovalRequest {
+  const values = proposedValues(request);
+  const withheld = Object.keys(values).filter((id) => hidden.has(id));
+  if (!withheld.length) return request;
+  const without = (all: Readonly<Record<string, ImmutableJsonValue>>) =>
+    Object.fromEntries(Object.entries(all).filter(([id]) => !hidden.has(id)));
+  const { resolvedDateTimes } = request;
+  return {
+    ...request,
+    input:
+      request.kind === 'change'
+        ? { ...request.input, patch: without(values) }
+        : without(values),
+    ...(resolvedDateTimes
+      ? { resolvedDateTimes: without(resolvedDateTimes) }
+      : {}),
+    withheldFieldIds: withheld,
+  };
 }
 
 export interface RecordApprovalGateway {

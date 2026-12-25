@@ -281,6 +281,8 @@ export interface FormerStart {
   readonly fieldId: string;
   readonly basisFieldId: string;
   readonly referenceValueFieldId: string;
+  /** The record types whose fields it looked at. */
+  readonly sources: readonly string[];
   /** Every field the value was made from, however many steps away. */
   readonly from: readonly string[];
   /** Those among them it may be a plain copy of, with no mark-up between. */

@@ -10,6 +10,8 @@ import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
+import { standardCostFieldIds } from '../../packages/canonical-model/src/item-costs.js';
+import { guardedFieldIds } from '../../packages/runtime/src/agreed-prices.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   declaresStartingValues,
@@ -373,4 +375,65 @@ test('the approver reads what it starts as, and that it then stays', () => {
   );
   assert.match(text, /changes no saved record/u);
   assert.deepEqual(startingValueChangeSentences(after, after), []);
+});
+
+test('whoever takes the rule off reads what stays hidden', () => {
+  const on = (one: Json) => normal(authored(one)) as unknown as Json;
+  const off = (one: Json) =>
+    startingValueChangeSentences(
+      on(one),
+      normal(authored()) as unknown as Json,
+    ).join('\n');
+  // A price agreed with a customer guards the amount itself.
+  assert.match(
+    off(hourlyRule),
+    /“Hourly price” on Jobs no longer starts as .* Saved records keep their values\. What it started as until now stays hidden: .* sees neither this field nor what shows where it came from, on new records too\./u,
+  );
+  // What was looked up on a type the company built guards what tells it.
+  assert.match(
+    off(sellingRule),
+    /What shows where a saved value came from stays hidden from a person who may not read the records it was looked up in\. The value itself is shown/u,
+  );
+});
+
+test('a count of the lines above an amount is guarded as the amount is', () => {
+  const N = 'northstar.app:';
+  const item = `${N}entity.item`;
+  const cost = standardCostFieldIds(item)[0]!;
+  const view = {
+    projections: {
+      query: {
+        payload: {
+          queries: [
+            { sourceEntityId: item },
+            {
+              rollups: [
+                {
+                  fieldId: 'dear',
+                  operator: 'count',
+                  filter: { left: { kind: 'field', fieldId: 'f' } },
+                },
+                { fieldId: 'all', operator: 'count' },
+              ],
+            },
+          ],
+        },
+      },
+      operation: {
+        payload: {
+          operations: [
+            {
+              inputContract: {
+                resolvedValues: [rule({ sourceFieldId: cost })],
+              },
+            },
+          ],
+        },
+      },
+      surface: { payload: {} },
+    },
+  } as never;
+  const guarded = guardedFieldIds(view);
+  for (const id of ['f', 'b', 'k', 'dear']) assert.ok(guarded.has(id), id);
+  assert.ok(!guarded.has('all'));
 });

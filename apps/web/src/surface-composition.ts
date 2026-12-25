@@ -8968,6 +8968,17 @@ export function recordApprovalFacts(
                   : JSON.stringify(value);
             return row(label, display, ` data-approval-field="${h(field)}"`);
           })
+          .concat(
+            (request.withheldFieldIds ?? []).map((field) =>
+              row(
+                request.reviewedLine?.fieldLabels?.[field] ??
+                  labels.get(field) ??
+                  field.split(':field.').at(-1)!.replaceAll('_', ' '),
+                NAME_NOT_SHOWN,
+                ' data-approval-field-withheld',
+              ),
+            ),
+          )
           .join('')
       : request.valuesHidden
         ? row(
