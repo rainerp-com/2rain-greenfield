@@ -1,5 +1,5 @@
-Verdict: REVISE
-7e8033adc3f224edb81379ac5a1fadaef76b93bb
+Verdict: ACCEPT
+0b2668753d47b441dede31b483043fa4974801ad
 
 # Round 2
 Read: the three commits after 9ae9bb736. Only read; no test or control was run. The lane says its controls, gates and
@@ -117,3 +117,7 @@ taken for one, a draft's or a cancelled order's price is not offered. The brief 
 money and rights. The code of all four reads right.
 
 The smaller points N4 to N11 stand in the table above; their full text is in the first commit of this file (abccba28d).
+
+## Round 3 (read by the orchestrator, not by the reviewer of rounds 1 and 2)
+Only the difference 7e8033adc..0b2668753 was read; nothing was run. B2 is done: arrivals come off in every stage (buying-orders.ts, `counting`), the alias `ol` keeps the inner query apart, and the mark under the lock carries what came. Test: minimum 14, order 10, 4 arrive, sent back: 4 usable, 6 of 10 on the draft, order 4. The control `bfl-arrived-counted-twice` breaks that one part.
+Left before BUILT: N5, N6, N9, N11, the measure with 5,000 open lines, the follow-up on "Promised", the record of round 3. For the join: reader 222, shards and generated files made again.
