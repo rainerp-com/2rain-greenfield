@@ -124,7 +124,7 @@
         {
           "file": "test/postgres/direct-delivery-doors.test.ts",
           "name": "what changed since it was read is not carried out",
-          "expected": "Missing expected rejection"
+          "expected": "goods for the customer were put on the shelf"
         }
       ]
     },

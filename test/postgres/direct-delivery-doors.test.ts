@@ -396,6 +396,23 @@ test(
                   },
                 }),
               );
+              // Read for the shelf, and for the customer by the time of the yes
+              // (nobody can mark it so while the order waits; written by hand).
+              const plain = await d.job('Job C2', [[item, '1', false]], false);
+              const shelf = await ordered('Order C2', item, [
+                [plain.lines[0]!, '1'],
+              ]);
+              const early = await d.review(RECEIVE, await shelf.truck(['1']));
+              const lines = w.table(entity(`${JOB}_lines`));
+              await pool.query(
+                `UPDATE ${lines.name} SET ${lines.column(DIRECT)}=true WHERE record_id=$1`,
+                [plain.lines[0]!],
+              );
+              await assert.rejects(
+                d.confirm(RECEIVE, early),
+                /no longer matches/u,
+                'goods for the customer were put on the shelf',
+              );
               await w.move(JOB, job.recordId, 'cancel');
               await assert.rejects(d.confirm(RECEIVE, read));
               assert.deepEqual(await d.moved(item), []);
