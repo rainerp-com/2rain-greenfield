@@ -19,6 +19,7 @@ import {
   companyBudgetOf,
 } from './company-budget.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
+import { DUE_TERMS_OPERATION_READER, declaresDueTerms } from './due-terms.js';
 import {
   OWN_NUMBERING_OPERATION_READER,
   declaresOwnNumbering,
@@ -589,6 +590,9 @@ export function postingOperationReaderFloors(
     declared.push(DOCUMENT_SENDING_OPERATION_READER);
   // MONEY-ASKS-1: nor that held money is a part of the price.
   if (declaresHeldPrice(revision)) declared.push(HELD_PRICE_OPERATION_READER);
+  // CUSTOMER-TERMS-1: a runtime below this rung would issue without the due
+  // date the release declares.
+  if (declaresDueTerms(revision)) declared.push(DUE_TERMS_OPERATION_READER);
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);

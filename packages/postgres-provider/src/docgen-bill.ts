@@ -36,6 +36,7 @@ import {
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
+import { DueTermsRefusal } from './due-terms.js';
 import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -188,6 +189,12 @@ function refused(reason: string): never {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
 }
+
+/** CUSTOMER-TERMS-1: days to pay that cannot be told refuse the press. */
+const dueRefused = (error: unknown): never => {
+  if (error instanceof DueTermsRefusal) return refused(error.message);
+  throw error;
+};
 
 /**
  * The refusals of one press as the page can show them (plain-refusals.ts
@@ -2084,6 +2091,7 @@ export async function executeBill(
       // SECTIONS-ONE-BILL-1: shares of records that belong to one and the same
       // record stand on one draft; two jobs of one customer keep two.
       let joined: string | undefined;
+      let apart = false;
       const aboveNow = async () =>
         (
           await withModuleRuntimeRole(client, () =>
@@ -2121,7 +2129,16 @@ export async function executeBill(
           counterpartyId: party!,
           currency: currency!,
           above,
-        });
+          pressed: { entityId: source.entityId, recordId: sourceId },
+          onApart: () => (apart = true),
+        }).catch(dueRefused);
+        if (joined === undefined && apart)
+          notes.push({
+            text: `${recordName} has a draft of its own: what belongs together with it has other days to pay.`,
+            plain:
+              'This record has a draft of its own: what belongs together with it has other days to pay.',
+            about: [],
+          });
       }
       const documentId = ownDraft ?? joined;
       // A removed draft's own line goes with it, in its own type's table.

@@ -220,6 +220,7 @@ import {
   type StepDraftLines,
   type StepFigures,
   StepOutcomeChanged,
+  withDueDate,
 } from './step-actions.js';
 import {
   otherHalves,
@@ -978,6 +979,10 @@ export interface OperationReview {
   /** CREDIT-PART-1: the summary names credit of the customer on no invoice, so
    * no words after it suggest a refund as if none had been given. */
   readonly otherCreditNamed?: true;
+  /** CUSTOMER-TERMS-1: when it is due and who said it, for the person who
+   * issues it. A list tells the date among its own facts instead: the approver
+   * may not be allowed to read who said it, and the total did not change. */
+  readonly dueWords?: string;
 }
 
 export function requiresIssueReview(
@@ -3072,7 +3077,7 @@ export class SemanticOperationGateway {
         ),
       };
     }
-    const review = await executor.prepareIssueReview({
+    const { dueWords, ...read } = await executor.prepareIssueReview({
       ...(access && application
         ? {
             targetIssueSourceRead: access.read,
@@ -3088,7 +3093,10 @@ export class SemanticOperationGateway {
       recordId,
       company,
     });
-    if (!rendered) return { review, grant: '' };
+    if (!rendered) return { review: read, grant: '' };
+    const review = dueWords
+      ? { ...read, summary: `${read.summary} ${dueWords}` }
+      : read;
     return {
       review,
       grant: await this.mediation.renderConfirmationGrant(
@@ -4669,12 +4677,15 @@ export class SemanticOperationGateway {
             day: maker.day ?? null,
             ...(step.tells
               ? {
-                  issued: await this.#describeIssued(
-                    own,
-                    operation,
-                    step.tells,
-                    recordId,
-                    company,
+                  issued: withDueDate(
+                    await this.#describeIssued(
+                      own,
+                      operation,
+                      step.tells,
+                      recordId,
+                      company,
+                    ),
+                    review.input,
                   ),
                 }
               : {}),

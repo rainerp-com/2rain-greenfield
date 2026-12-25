@@ -173,6 +173,7 @@ const suiteDefinitions = [
       'test/unit/declare-clock-stages-customize.test.ts',
       'test/unit/declare-cost-plan-customize.test.ts',
       'test/unit/declare-document-email-customize.test.ts',
+      'test/unit/declare-due-terms-customize.test.ts',
       'test/unit/declare-held-money-customize.test.ts',
       'test/unit/declare-journal-tax-customize.test.ts',
       'test/unit/declare-labour-cost-customize.test.ts',

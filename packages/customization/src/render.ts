@@ -180,6 +180,7 @@ import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { orderedCostSentences } from './apply/declare-ordered-cost.js';
 import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
 import { openingBillsSentences } from './apply/opening-bills.js';
+import { dueTermsSentences } from './due-terms-offers.js';
 import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
 import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
@@ -890,6 +891,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // CUSTOMER-TERMS-1: when an invoice or bill is due.
+  lines.push(
+    ...dueTermsSentences(from as unknown as Json, to as unknown as Json),
+  );
   // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
   for (const sentence of orderedCostSentences(
     from as unknown as Json,

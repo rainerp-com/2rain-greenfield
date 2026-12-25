@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { COST_HOLDING_ROLES } from './recognition.js';
+import { dueTermsSchema, type DueTerms } from './due-terms.js';
 import { returnedGoodsDeclaration } from './open-item-returned-goods.js';
 
 /**
@@ -102,6 +103,8 @@ export interface OpenItemDeclaration {
    * Absent, both figures are shown and nothing is refused.
    */
   readonly heldAs?: 'partOfPrice' | undefined;
+  /** CUSTOMER-TERMS-1: the days to pay its due date is worked out from. */
+  readonly dueTerms?: DueTerms | undefined;
 }
 
 export interface OpenItemApplicationDeclaration {
@@ -256,6 +259,7 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
       .optional(),
     sending: z.enum(['marked', 'notMarked']).optional(),
     heldAs: z.literal('partOfPrice').optional(),
+    dueTerms: dueTermsSchema(canonicalId).optional(),
   });
   const application: z.ZodType<OpenItemApplicationDeclaration> = z.strictObject(
     {

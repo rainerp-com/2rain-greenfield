@@ -409,7 +409,8 @@ export function textLength(entity: Entity, fieldId: string): number {
  * shared name when they are all part of it. An answer that cannot be had is
  * a no.
  */
-const mayRead = async (
+/** Whether the person may read these fields of a record type. */
+export const mayRead = async (
   view: RequestRuntimeView,
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
   company: string,

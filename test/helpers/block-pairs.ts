@@ -108,6 +108,7 @@ export const BLOCKS = {
       'declareOpenItemApplication',
       'declareOpenItemCarryIn',
       'declareHeldMoney',
+      'declareDueTerms',
     ],
     engines: ['open-item', 'settlement'],
   },

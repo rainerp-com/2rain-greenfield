@@ -431,6 +431,11 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   // Carry-in only: a due date and the old system's gross, never posted.
   dueDateFieldId: 'free',
   legacyGrossFieldId: 'free',
+  // CUSTOMER-TERMS-1: read when it is issued, stored then as its due date.
+  daysFieldId: 'free',
+  endOfNextMonthFieldId: 'free',
+  // What the owner calls the record asked: words, no field.
+  name: 'structural',
   // Not record fields.
   entityId: 'structural',
   entity: 'structural',
