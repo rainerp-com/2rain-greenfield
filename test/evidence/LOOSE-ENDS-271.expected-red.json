@@ -66,7 +66,8 @@
       "original": "            AND (NOT n.t ? 'approved' OR north_star_internal.time_approved(h,entered.since))\n",
       "replacement": "            AND NOT n.t ? 'approved'\n",
       "test": {
-        "files": ["test/postgres/merge-clocked-time.test.ts"]
+        "files": ["test/postgres/merge-clocked-time.test.ts"],
+        "namePattern": "^(clocked time stands in the way|CLOCK-CLOSED-1)"
       },
       "kills": [
         {
@@ -184,7 +185,8 @@
       "original": "          firstStage(entities.find(({ entityId: id }) => id === type)),\n",
       "replacement": "          undefined,\n",
       "test": {
-        "files": ["test/postgres/clock-over.test.ts"]
+        "files": ["test/postgres/clock-over.test.ts"],
+        "namePattern": "^the database knows the first stage"
       },
       "kills": [
         {

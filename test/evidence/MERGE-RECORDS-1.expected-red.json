@@ -681,7 +681,8 @@
       "original": "        WHERE n.t IS NOT NULL AND EXISTS (SELECT FROM platform.time_entry_heads h",
       "replacement": "        WHERE false AND EXISTS (SELECT FROM platform.time_entry_heads h",
       "test": {
-        "files": ["test/postgres/merge-clocked-time.test.ts"]
+        "files": ["test/postgres/merge-clocked-time.test.ts"],
+        "namePattern": "^clocked time stands in the way of a merge"
       },
       "kills": [
         {
