@@ -10,6 +10,7 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { journalTaxKind } from './declare-journal-tax.js';
 import { budgetKind } from './declare-budget.js';
 import { orderedCostKind } from './declare-ordered-cost.js';
 import { firstPageKind } from './declare-first-page.js';
@@ -41,6 +42,7 @@ import { openingBillsKind } from './opening-bills.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { journalTaxKind } from './declare-journal-tax.js';
 export { budgetKind } from './declare-budget.js';
 export { orderedCostKind } from './declare-ordered-cost.js';
 export { firstPageKind } from './declare-first-page.js';
@@ -101,6 +103,7 @@ export const CHANGE_KINDS = Object.freeze([
   clockStagesKind,
   timeCorrectionsKind,
   dayClockKind,
+  journalTaxKind,
   budgetKind,
   openingBillsKind,
   orderedCostKind,

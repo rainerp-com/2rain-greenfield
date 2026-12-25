@@ -3,6 +3,9 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 
+import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
+import { taxAnswers } from './tax-answers.js';
+import { billProofs, proofWords } from './tax-proofs.js';
 import {
   cleanOldNumber,
   CARRY_IN_BINDING_VERSION,
@@ -33,6 +36,7 @@ import { docgenLineNumberFieldId } from '../../canonical-model/src/document-gene
 import {
   lineExemptions,
   TAX_CODE_PATTERN,
+  taxLineFieldIds,
   type LineExemption,
 } from '../../canonical-model/src/document-tax.js';
 import {
@@ -476,6 +480,13 @@ function decimal(value: bigint, scale: number): string {
   const whole = digits.slice(0, digits.length - scale);
   const fraction = digits.slice(digits.length - scale);
   return `${negative ? '-' : ''}${whole}${scale > 0 ? `.${fraction}` : ''}`;
+}
+
+/** A drafted line as a refusal names it. */
+interface NamedLine {
+  readonly record_id: string;
+  readonly name: string | null;
+  readonly number: string | null;
 }
 
 /** A line as the tax assessment takes it (TAX-2). */
@@ -1825,6 +1836,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let taxLines: TaxLine[] = [];
     let lineRows: readonly { record_id: string; revision: string }[] = [];
     let lineSetDigest: string | undefined;
+    let named: readonly NamedLine[] = [];
     if (item.lines) {
       const lineEntity = this.#storage.entity(binding.item.lines!.entityId);
       const lineText = (fieldId: string | undefined) =>
@@ -1869,6 +1881,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       }
       if (lines.rows.length === 0) return refused('openItem.noLines');
       lineRows = lines.rows;
+      named = lines.rows;
       total = 0n;
       for (const line of lines.rows) {
         const amount = units(line.amount, scale);
@@ -1885,12 +1898,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // TAX-2: every line names its code from its STORED field; a blank
       // code refuses by name and is never taxed as nothing. SALES-TAX-T3A: a
       // credit of invoice lines names none, the database reads the invoice's.
-      const blank = tax?.fromInvoice
-        ? []
-        : lines.rows
-            .filter((line) => tax && !line.tax_code?.trim())
-            // As a person counts them; the rows come in the order of their IDs.
-            .sort(byLineNumber);
+      // SALES-TAX-T4A: with tax rules a blank code is theirs to answer.
+      const blank =
+        tax?.fromInvoice || tax?.rules
+          ? []
+          : lines.rows
+              .filter((line) => tax && !line.tax_code?.trim())
+              // As a person counts them; the rows come in the order of their IDs.
+              .sort(byLineNumber);
       if (blank.length)
         return refusedInWords(
           'openItem.lineTaxCodeMissing',
@@ -1939,7 +1954,57 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )
         ).rows[0]
       : undefined;
-    return { row, total, stored, taxLines, lineRows, lineSetDigest };
+    return { row, total, stored, taxLines, lineRows, lineSetDigest, named };
+  }
+
+  /**
+   * SALES-TAX-T4A: on a type with tax rules one database check answers for
+   * every line of the draft just read, however it arrived, and says why where
+   * it cannot. The header is locked, and no rule of the company is entered
+   * from here until the transaction ends.
+   */
+  async #byTaxRules<
+    T extends {
+      readonly taxLines: readonly TaxLine[];
+      readonly named: readonly NamedLine[];
+    },
+  >(
+    client: PoolClient,
+    view: Execution['view'],
+    binding: OpenItemIssueBinding,
+    company: string,
+    recordId: string,
+    draft: T,
+  ): Promise<T> {
+    if (!binding.tax?.rules) return draft;
+    const answers = await taxAnswers(
+      client,
+      view,
+      binding.item.entityId,
+      recordId,
+      company,
+    );
+    const lines = [...draft.named].sort(byLineNumber).map((line) => ({
+      ...line,
+      answer: answers.get(line.record_id),
+    }));
+    if (answers.size !== lines.length || lines.some((line) => !line.answer))
+      return refused('openItem.linesChanged');
+    const words = taxAnswerRefusal(
+      lines.map(({ name, number, answer }) => ({
+        name,
+        number,
+        answer: answer!,
+      })),
+    );
+    if (words) return refusedInWords('openItem.lineTaxAnswer', words);
+    return {
+      ...draft,
+      taxLines: draft.taxLines.map((line) => ({
+        ...line,
+        code: answers.get(line.lineId)!.code!,
+      })),
+    };
   }
 
   /** STEPS-2 (c): told beside the review by a list that issues. */
@@ -2384,7 +2449,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       async (client) => {
         // Line writers lock their parent FOR SHARE. Hold the conflicting header lock
         // through the preview so its SQL plan and this revision set describe one draft.
-        const draft = await withModuleRuntimeRole(client, async () => {
+        const drafted = await withModuleRuntimeRole(client, async () => {
           const row = (
             await client.query<Row>(
               `SELECT * FROM ${item.table} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4 AND archived_at IS NULL FOR NO KEY UPDATE`,
@@ -2407,8 +2472,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             row,
           );
         });
-        if (!draft) return undefined;
-        const owner = String(draft.row[unquote(item.company)]);
+        if (!drafted) return undefined;
+        const owner = String(drafted.row[unquote(item.company)]);
+        const draft = await this.#byTaxRules(
+          client,
+          view,
+          binding,
+          owner,
+          recordId,
+          drafted,
+        );
         goods = await this.#returnedQuantity(
           client,
           request,
@@ -2435,6 +2508,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         let columns: string[] = [];
         let rows: string[][] = [];
         let postingDigest: string | undefined;
+        // SALES-TAX-T5: a credit of invoice lines follows its invoice instead.
+        const held =
+          binding.tax?.direction === 'output' && !binding.tax.fromInvoice
+            ? await billProofs(client, {
+                releaseId: view.release.releaseId,
+                operationId: definition.operationId,
+                recordId,
+                company: owner,
+                day:
+                  draft.stored?.tax_point ??
+                  draft.stored?.document_date ??
+                  null,
+                codes: draft.taxLines.map(({ code }) => code),
+              })
+            : undefined;
         if (binding.bindingVersion === 'openItem.issue/v2') {
           const { plan } = (
             await client.query<{
@@ -2447,12 +2535,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 postingDigest: string;
                 otherCredits?: readonly CountedCredit[];
                 returnedGoods?: CreditedGoods;
+                /** SALES-TAX-T7A: each tax typed as printed, and ours. */
+                printedTax?: readonly {
+                  name: string;
+                  printed: string;
+                  computed: string;
+                }[];
                 creditedClaims?: readonly CreditedClaim[];
                 recognition?: {
                   lines: {
                     roleId: string;
                     amount: string;
                     periods: { month: string; date: string; amount: string }[];
+                    /** JOB-MARK-1: the record every month is booked on. */
+                    costObject?: { recordId: string };
                   }[];
                 };
                 legs: {
@@ -2531,17 +2627,25 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (target && plan.disposition !== 'posted')
             return refused('openItem.postingRequired');
           detail = `Account map ${plan.mapVersion}. ${plan.disposition === 'booksNotStarted' ? 'Books have not started. No journal entry.' : plan.disposition === 'zeroTotal' ? 'Zero total. No journal entry.' : ''}`;
+          for (const { name, printed, computed } of plan.printedTax ?? [])
+            detail +=
+              printed === computed
+                ? ` ${name} is ${currency} ${printed}, as printed.`
+                : ` ${name} is ${currency} ${printed} as printed; our own figure is ${computed}.`;
           // DEFERRED-REVENUE-1: the frozen schedule the digest covers.
           const role = binding.item.posting?.counterRole.recognition as
             { readonly holdingRoleId?: string } | undefined;
           for (const line of plan.recognition?.lines ?? []) {
             const first = line.periods[0];
             const last = line.periods.at(-1);
+            const on = line.costObject
+              ? ` on Record ${line.costObject.recordId}`
+              : '';
             if (first && last && role?.holdingRoleId !== undefined)
               // PREPAID-SPREAD-1: equal shares; odd cents fall inside the row.
-              detail += ` ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)} waits in ${plan.legs.find((leg) => leg.roleId === role.holdingRoleId)?.label ?? 'the chosen asset account'} and is booked as a cost in ${String(line.periods.length)} monthly ${line.periods.length === 1 ? 'share' : 'shares'}, ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}: ${monthlyShares(line, (amount) => decimal(BigInt(amount), plan.minorUnit))}. Each month waits for a yes on the company page.`;
+              detail += ` ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)} waits in ${plan.legs.find((leg) => leg.roleId === role.holdingRoleId)?.label ?? 'the chosen asset account'} and is booked as a cost${on} in ${String(line.periods.length)} monthly ${line.periods.length === 1 ? 'share' : 'shares'}, ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}: ${monthlyShares(line, (amount) => decimal(BigInt(amount), plan.minorUnit))}. Each month waits for a yes on the company page.`;
             else if (first && last)
-              detail += ` Deferred ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)}, recognized monthly over ${String(line.periods.length)} periods from ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}.`;
+              detail += ` Deferred ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)}, recognized monthly${on} over ${String(line.periods.length)} periods from ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}.`;
           }
           columns = [
             'Account',
@@ -2594,9 +2698,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                     base,
                   })),
                 ),
-                JSON.stringify(
-                  draft.taxLines.flatMap((line) => line.exemptions),
-                ),
+                JSON.stringify([
+                  ...draft.taxLines.flatMap((line) => line.exemptions),
+                  ...(held?.exemptions ?? []),
+                ]),
               ],
             )
           ).rows[0]!;
@@ -2613,6 +2718,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             decimal(units(c.recoverable, scale)!, scale),
           ]);
         }
+        if (held?.proofs.length)
+          detail =
+            `${detail} ${proofWords(held.proofs, binding.tax?.effect === 'credit')}`.trim();
         if (target && credit && reviewedSource) {
           const source = this.#storage.item(target.apply.source);
           const fields = target.apply.source;
@@ -3335,7 +3443,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Header lock first; a line writer takes the header FOR SHARE before its
     // line (the parent guard), so the line set is frozen from here on, and
     // no line is ever locked after a header.
-    const header = await withModuleRuntimeRole(client, async () => {
+    const read = await withModuleRuntimeRole(client, async () => {
       const row = await this.#lock(
         client,
         request,
@@ -3357,6 +3465,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         prepared.arguments.lineSetDigest,
       );
     });
+    const header = await this.#byTaxRules(
+      client,
+      request.view,
+      binding,
+      prepared.company,
+      prepared.recordId,
+      read,
+    );
     const twice = await this.#costedTwice(
       client,
       request.view,
@@ -3405,6 +3521,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           JSON.stringify(header.taxLines.flatMap((line) => line.exemptions)),
         ],
       );
+      // Why each line has its code, kept with the bill (SALES-TAX-T4A).
+      if (tax.rules)
+        await client.query(
+          'SELECT platform.open_item_keep_tax_rules($1,$2,$3)',
+          [grant, prepared.company, prepared.recordId],
+        );
       const assessment = assessed.rows[0]?.assessment;
       const subtotal = units(assessment?.subtotal ?? null, scale);
       const taxed = units(assessment?.taxTotal ?? null, scale);
@@ -4637,6 +4759,14 @@ export type OpenItemIssueBinding = Extract<
   { bindingVersion: 'openItem.issue/v1' | 'openItem.issue/v2' }
 >;
 
+/** SALES-TAX-T4A: a code and its reason as a person typed them, and the kind
+ * where the button names none. Never checked here: Issue does. */
+export interface TaxChoice {
+  readonly code: string | null;
+  readonly reason: string | null;
+  readonly kind: string | null;
+}
+
 export interface SuppliedLine {
   readonly lineId: string;
   /** Amount in minor units of two decimals (cents). */
@@ -4645,6 +4775,16 @@ export interface SuppliedLine {
   readonly roleId?: string | undefined;
   /** The tax code, on a taxed type: written exactly as given. */
   readonly taxCode?: string | undefined;
+  /** SALES-TAX-T4A: the kind of line the company's tax rules answer for. */
+  readonly taxKind?: string | undefined;
+  /** What a person chose on the line this one replaces (`keepTaxChoices`). */
+  readonly taxChoice?: TaxChoice | undefined;
+  /**
+   * SALES-TAX-T4A: the withdrawn line this one goes on from where it stands for
+   * none (`replaces`): the same charge over some of the same time. Its words are
+   * not kept, the tax code a person chose for that charge is.
+   */
+  readonly goesOnFrom?: string | undefined;
   /**
    * X5-DOCGEN slice 2 (A11): plain line cells copied from the supplier's
    * source, the same field IDs on every line of one supply (null is blank).
@@ -4751,7 +4891,10 @@ export interface SuppliedDraft {
  */
 export function suppliedLineCells(
   issue: OpenItemIssueBinding,
-  line: Pick<SuppliedLine, 'roleId' | 'taxCode'>,
+  line: Pick<
+    SuppliedLine,
+    'roleId' | 'taxCode' | 'taxKind' | 'taxChoice' | 'cells'
+  >,
 ): readonly { readonly fieldId: string; readonly value: string | null }[] {
   const cells: { fieldId: string; value: string | null }[] = [];
   const role = issue.item.posting?.counterRole;
@@ -4768,11 +4911,90 @@ export function suppliedLineCells(
       return refused('openItem.supplyTaxCodeMissing');
     cells.push({
       fieldId: issue.tax.lineTaxCodeFieldId!,
-      value: line.taxCode ?? null,
+      // Also a code a person cleared: the button does not put it back.
+      value: line.taxChoice ? line.taxChoice.code : (line.taxCode ?? null),
     });
-  } else if (line.taxCode !== undefined)
+    // SALES-TAX-T4A: every line of one supply writes the same cells. A button
+    // that copies the kind from its record does so with its other cells.
+    const { rules } = issue.tax;
+    if (!rules && line.taxKind !== undefined)
+      return refused('openItem.supplyTaxCodeUnbound');
+    if (rules) {
+      if (!line.cells?.some(({ fieldId }) => fieldId === rules.lineKindFieldId))
+        cells.push({
+          fieldId: rules.lineKindFieldId,
+          value: line.taxKind ?? line.taxChoice?.kind ?? null,
+        });
+      cells.push({
+        fieldId: rules.lineReasonFieldId,
+        value: line.taxChoice?.reason ?? null,
+      });
+    }
+  } else if (line.taxCode !== undefined || line.taxKind !== undefined)
     return refused('openItem.supplyTaxCodeUnbound');
   return cells;
+}
+
+/**
+ * SALES-TAX-T4A: a tax code and its reason are a person's choice, so they stay
+ * when the button drafts the line again, whatever it bills now, as long as the
+ * line is of the same kind. Where they cannot stay they are returned, so that
+ * the press can name them. A code is a person's when it has a reason, when it
+ * was typed over what the button wrote, or when the button writes none.
+ */
+export function keepTaxChoices(
+  supply: Pick<SuppliedDraft, 'issue' | 'lines'>,
+  old: readonly string[],
+  cell: (lineId: string, fieldId: string) => string | null,
+  chosenOn: (lineId: string) => readonly string[],
+): {
+  readonly lines: readonly SuppliedLine[];
+  readonly dropped: readonly string[];
+} {
+  const { tax } = supply.issue;
+  if (!tax?.rules || tax.lineTaxCodeFieldId === undefined)
+    return { lines: supply.lines, dropped: [] };
+  const { lineKindFieldId, lineReasonFieldId } = tax.rules;
+  const codeFieldId = tax.lineTaxCodeFieldId;
+  const choice = (lineId: string, wrote: string | undefined) => {
+    const code = cell(lineId, codeFieldId);
+    const reason = cell(lineId, lineReasonFieldId);
+    const own =
+      reason !== null ||
+      (code !== null &&
+        (wrote === undefined || chosenOn(lineId).includes(codeFieldId)));
+    return own ? { code, reason, kind: cell(lineId, lineKindFieldId) } : null;
+  };
+  const say = ({ code, reason }: TaxChoice) =>
+    [code, reason].filter(Boolean).join(', ');
+  const dropped: string[] = [];
+  const replaced = new Set<string>();
+  const lines = supply.lines.map((line) => {
+    const lineId = line.replaces?.lineId ?? line.goesOnFrom;
+    if (lineId === undefined || !old.includes(lineId)) return line;
+    replaced.add(lineId);
+    const found = choice(lineId, line.taxCode);
+    if (!found) return line;
+    const names =
+      line.taxKind ??
+      line.cells?.find(({ fieldId }) => fieldId === lineKindFieldId)?.value ??
+      null;
+    if (
+      names !== null &&
+      names.trim().toLowerCase() !== (found.kind ?? '').toLowerCase()
+    ) {
+      dropped.push(say(found));
+      return line;
+    }
+    return { ...line, taxChoice: found };
+  });
+  for (const lineId of old) {
+    if (replaced.has(lineId)) continue;
+    // Taken off: only what has a reason or was typed is known to be a person's.
+    const found = choice(lineId, '');
+    if (found) dropped.push(say(found));
+  }
+  return { lines, dropped };
 }
 
 /**
@@ -4815,6 +5037,7 @@ async function keepTypedWords(
   const words = lineWordFields(view, lineEntity);
   const read = new Set([
     binding.lines.amountFieldId,
+    ...(supply.issue.tax?.rules ? taxLineFieldIds(supply.issue.tax) : []),
     ...words,
     ...supply.lines.flatMap((line) => [
       ...suppliedLineCells(supply.issue, line).map((cell) => cell.fieldId),
@@ -4850,6 +5073,14 @@ async function keepTypedWords(
       claimed: at.get(row.record_id)!,
       current: Number(row.revision),
     })),
+  );
+  // SALES-TAX-T4A: first the tax code a person chose, so that what is compared
+  // below is the line as it will be written.
+  const chosen = keepTaxChoices(
+    supply,
+    old,
+    (lineId, fieldId) => rows.get(lineId)?.cells[fieldId]?.trim() || null,
+    (lineId) => edits.get(lineId)?.chosen ?? [],
   );
   // The claim as it was recorded: the records it bills, and, on a line that
   // took typed words over from an earlier one, what the button said there.
@@ -4887,7 +5118,7 @@ async function keepTypedWords(
     (units(a, binding.scale) !== null &&
       units(a, binding.scale) === units(b, binding.scale));
   // What each line would keep, were nothing it says or bills another now.
-  const kept = supply.lines.flatMap((line) => {
+  const kept = chosen.lines.flatMap((line) => {
     const lineId = line.replaces?.lineId ?? '';
     const row = rows.get(lineId);
     const mine = typedOn(lineId);
@@ -4980,7 +5211,7 @@ async function keepTypedWords(
     )
       another.add(lineId);
   }
-  const typed = supply.lines.map((line) => {
+  const typed = chosen.lines.map((line) => {
     const found = kept.find((one) => one.line === line.lineId);
     return !found || another.has(found.old)
       ? []
@@ -4992,11 +5223,11 @@ async function keepTypedWords(
   // Every line of one supply writes the same fields.
   const fields = [
     ...new Set([
-      ...(supply.lines[0]?.cells ?? []).map((cell) => cell.fieldId),
+      ...(chosen.lines[0]?.cells ?? []).map((cell) => cell.fieldId),
       ...typed.flat().map((cell) => cell.fieldId),
     ]),
   ];
-  const lines = supply.lines.map((line, k) => ({
+  const lines = chosen.lines.map((line, k) => ({
     ...line,
     ...(fields.length && {
       cells: fields.map((fieldId) => {
@@ -5012,7 +5243,7 @@ async function keepTypedWords(
     }),
   }));
   const carried = new Set(
-    supply.lines.flatMap((line, k) =>
+    chosen.lines.flatMap((line, k) =>
       typed[k]!.length && line.replaces ? [line.replaces.lineId] : [],
     ),
   );
@@ -5024,7 +5255,7 @@ async function keepTypedWords(
       return text && text !== says ? [text] : [];
     });
   const drafted = new Map(
-    supply.lines.flatMap((line) =>
+    chosen.lines.flatMap((line) =>
       line.replaces ? [[line.replaces.lineId, line] as const] : [],
     ),
   );
@@ -5035,6 +5266,7 @@ async function keepTypedWords(
     gone: old
       .filter((lineId) => !drafted.has(lineId))
       .flatMap((lineId) => lost(lineId)),
+    codes: chosen.dropped,
   };
   const said = new Map(
     kept
@@ -5365,6 +5597,8 @@ export async function suppliedLineStates(
        * a supplier compares them with what it would supply now. */
       readonly roleId: string | null;
       readonly taxCode: string | null;
+      readonly taxKind: string | null;
+      readonly taxReason: string | null;
       readonly archived: boolean;
       readonly documentArchived: boolean;
       readonly documentDraft: boolean;
@@ -5390,6 +5624,8 @@ export async function suppliedLineStates(
       revision: string;
       role: string | null;
       tax_code: string | null;
+      tax_kind: string | null;
+      tax_reason: string | null;
       archived: boolean;
       document_archived: boolean;
       state: string | null;
@@ -5400,6 +5636,8 @@ export async function suppliedLineStates(
       `SELECT l.record_id::text, l.revision::text, l.archived_at IS NOT NULL AS archived,
               ${lineText(item.posting?.counterRole.lineRoleFieldId)} AS role,
               ${lineText(issue.tax?.lineTaxCodeFieldId)} AS tax_code,
+              ${lineText(issue.tax?.rules?.lineKindFieldId)} AS tax_kind,
+              ${lineText(issue.tax?.rules?.lineReasonFieldId)} AS tax_reason,
               h.archived_at IS NOT NULL AS document_archived,
               h.${target.column(item.stateFieldId)}::text AS state,
               h.${target.counterparty}::text AS party,
@@ -5436,6 +5674,8 @@ export async function suppliedLineStates(
           : Number(row.revision),
         roleId: row.role === '' ? null : row.role,
         taxCode: row.tax_code === '' ? null : row.tax_code,
+        taxKind: row.tax_kind === '' ? null : row.tax_kind,
+        taxReason: row.tax_reason?.trim() ? row.tax_reason : null,
         archived: row.archived,
         documentArchived: row.document_archived,
         documentDraft: row.state === item.states.draft,

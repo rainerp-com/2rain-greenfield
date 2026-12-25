@@ -72,7 +72,12 @@ import {
   storedPressNotes,
 } from '../../runtime/src/press-notes.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
-import { droppedWordsNotes, NOTHING_DROPPED } from './supplied-line-words.js';
+import {
+  alsoDropped,
+  anythingDropped,
+  droppedWordsNotes,
+  NOTHING_DROPPED,
+} from './supplied-line-words.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -570,6 +575,7 @@ async function draftLineClassifications(
   (componentId: string) => {
     readonly roleId?: string | undefined;
     readonly taxCode?: string | null | undefined;
+    readonly taxKind?: string | undefined;
   }
 > {
   const fields = [
@@ -609,11 +615,12 @@ async function draftLineClassifications(
     return {
       roleId: entry?.roleId,
       taxCode:
-        code === undefined
+        code === undefined || 'kind' in code
           ? undefined
           : 'code' in code
             ? code.code
             : (stored.get(code.fieldId) ?? null),
+      ...(code && 'kind' in code && { taxKind: code.kind }),
     };
   };
 }
@@ -1138,7 +1145,12 @@ export async function reviewChargeBinding(
             // SALES-TAX-T3A: a charge that names no code leaves it to a person.
             (issued.tax !== undefined &&
               classify(line.componentId).taxCode !== undefined &&
-              now.taxCode !== classify(line.componentId).taxCode)),
+              // SALES-TAX-T4A: another code that stands with a person's reason
+              // is no edit of what the button claimed.
+              now.taxReason === null &&
+              now.taxCode !== classify(line.componentId).taxCode) ||
+            (classify(line.componentId).taxKind !== undefined &&
+              now.taxKind !== classify(line.componentId).taxKind)),
         fence: line.fence,
       };
     }),
@@ -2010,6 +2022,34 @@ const replacedCharge = (
       }
     : undefined;
 };
+/**
+ * SALES-TAX-T4A: the one withdrawn line of the same charge whose time the new
+ * line bills too, where its days changed (a return put right, an agreed end
+ * moved). Two of them say nothing: no tax code is chosen between them.
+ */
+export const chargeGoesOnFrom = (
+  line: {
+    readonly componentId: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+  },
+  withdrawn: readonly string[],
+  stored: readonly {
+    readonly lineId: string;
+    readonly componentId: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+  }[],
+): string | undefined => {
+  const was = stored.filter(
+    (x) =>
+      withdrawn.includes(x.lineId) &&
+      x.componentId === line.componentId &&
+      Date.parse(x.periodStart) < Date.parse(line.periodEnd) &&
+      Date.parse(line.periodStart) < Date.parse(x.periodEnd),
+  );
+  return was.length === 1 ? was[0]!.lineId : undefined;
+};
 /** EARLY-OUT-1: a plan whose service starts at an early hand-over. */
 const chargesFromHandOver = (plan: ChargePlan) =>
   billingEvidenceQuery(plan.bindings?.arrearsSource)?.earlyHandOver ===
@@ -2778,7 +2818,9 @@ function generateExecutor(
                   quantity,
                 }) =>
                   lines.map((line) => {
-                    const { roleId, taxCode } = classify(line.componentId);
+                    const { roleId, taxCode, taxKind } = classify(
+                      line.componentId,
+                    );
                     // A blank stored code is refused by name, nothing drafted.
                     if (taxCode === null)
                       throw named(
@@ -2800,8 +2842,14 @@ function generateExecutor(
                         },
                         exchanged.get(plan.id)!,
                       ),
+                      goesOnFrom: chargeGoesOnFrom(
+                        line,
+                        set.withdraw,
+                        storedLines,
+                      ),
                       ...(roleId !== undefined && { roleId }),
                       ...(taxCode !== undefined && { taxCode }),
+                      ...(taxKind !== undefined && { taxKind }),
                       ...(wordsFields.length && {
                         cells: wordsFields.map((fieldId) => ({
                           fieldId,
@@ -2859,10 +2907,7 @@ function generateExecutor(
                 ),
                 documentDate,
               });
-              dropped = {
-                anew: [...dropped.anew, ...written.wordsDropped.anew],
-                gone: [...dropped.gone, ...written.wordsDropped.gone],
-              };
+              dropped = alsoDropped(dropped, written.wordsDropped);
               for (const [lineId, words] of written.said)
                 said.set(lineId, words);
               for (const supply of invoice.supplies)
@@ -3051,7 +3096,7 @@ function generateExecutor(
               recordId,
               status,
               documentId,
-              ...((dropped.anew.length || dropped.gone.length || other.size) &&
+              ...((anythingDropped(dropped) || other.size) &&
                 storedPressNotes([
                   ...sayFor(
                     droppedWordsNotes(dropped, issued.item.lines!.entityId),

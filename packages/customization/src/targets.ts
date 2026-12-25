@@ -4,6 +4,7 @@ import {
   type SalesTaxLineMaker,
   type SalesTaxTarget,
 } from './document-tax-draft.js';
+import { taxRulesTargets, type TaxRulesTarget } from './tax-rules-draft.js';
 import type { StartingValueOffer } from './starting-value-offers.js';
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
@@ -25,6 +26,7 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { JournalTaxOffer } from './change-kinds/declare-journal-tax.js';
 import type { BudgetOffer } from './change-kinds/declare-budget.js';
 import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
 import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
@@ -327,6 +329,8 @@ export interface CustomizationTargets {
   readonly timeBilling?: readonly TimeBillingTarget[];
   /** SALES-TAX-T3A: invoices the sales tax form can turn on, with their credits. */
   readonly salesTax?: readonly SalesTaxTarget[];
+  /** SALES-TAX-T4A: taxed invoices whose lines the company's rules can answer. */
+  readonly taxRules?: readonly TaxRulesTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
@@ -447,6 +451,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly journalTaxOffers?: readonly JournalTaxOffer[];
   readonly budgetOffers?: readonly BudgetOffer[];
   readonly orderedCostOffers?: readonly OrderedCostOffer[];
   readonly firstPageOffers?: readonly FirstPageOffer[];
@@ -2311,6 +2316,7 @@ function formOffers(definition: unknown): {
   wordedButtons?: readonly WordedButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
+  taxRules?: readonly TaxRulesTarget[];
   salesTax?: readonly SalesTaxTarget[];
   madeTotals?: readonly MadeTotalOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
@@ -2408,6 +2414,7 @@ function formOffers(definition: unknown): {
   );
   const collect = safe('collect', () => collectTargets(definition), []);
   const salesTax = safe('sales tax', () => salesTaxTargets(definition), []);
+  const taxRules = safe('tax rules', () => taxRulesTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
     () => documentGenerationTargets(definition),
@@ -2461,6 +2468,7 @@ function formOffers(definition: unknown): {
     ...(madeTotals.length ? { madeTotals } : {}),
     ...(collect.length ? { collect } : {}),
     ...(salesTax.length ? { salesTax } : {}),
+    ...(taxRules.length ? { taxRules } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),

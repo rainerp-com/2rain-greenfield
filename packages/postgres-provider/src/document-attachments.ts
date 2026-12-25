@@ -1055,7 +1055,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
    * PAPERS-LINKED-1: the records that link here now, or stand under one that
    * does, are exactly those the paper was made from, unchanged since the read.
    * Answers them with the stored values that the paper shows or counts, which
-   * is what a signature compares later (`document_path_unchanged`, 0318).
+   * is what a signature compares later (`document_path_unchanged`, 0324).
    */
   private async pathRecords(
     client: PoolClient,
@@ -1100,7 +1100,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       return {
         fieldId,
         alias: `was_${String(index)}`,
-        // The same spelling as 0318, whatever zone the session is in.
+        // The same spelling as 0324, whatever zone the session is in.
         text: /^timestamp.*with time zone|^timestamptz/u.test(postgresqlType)
           ? `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`
           : `${column}::text`,

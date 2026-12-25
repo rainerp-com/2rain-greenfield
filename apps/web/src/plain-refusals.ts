@@ -155,6 +155,8 @@ export function plainRefusalSentence(error: unknown): string | null {
       'openItem.lineTaxCodeMissing',
       // MONEY-ASKS-1: a deposit above what its record is worth.
       'openItem.holdAboveWorth',
+      // SALES-TAX-T4A: those the company's tax rules have no answer for.
+      'openItem.lineTaxAnswer',
     ].includes(error.message) &&
     error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
     'sentence' in error &&

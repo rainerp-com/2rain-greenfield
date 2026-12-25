@@ -1,3 +1,4 @@
+import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -277,7 +278,7 @@ export function wordedButtons(source: unknown): WordedButton[] {
         taken: [
           item.lines!.amountFieldId,
           item.posting?.counterRole.lineRoleFieldId,
-          tax?.lineTaxCodeFieldId,
+          ...taxLineFieldIds(tax),
           ...copy.map((m) => m.to),
         ],
         ...(target.kind === 'bill' && { makes: target.documentEntityId }),

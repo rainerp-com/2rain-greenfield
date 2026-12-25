@@ -1,3 +1,7 @@
+import {
+  taxReasonRows,
+  type TaxReasons,
+} from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import { startsAsNote } from './starting-value-words.js';
 import {
@@ -67,9 +71,13 @@ import type {
 import { LATE_PARAMETER, LATE_REFUSALS, lateWords } from './step-late.js';
 import {
   accountOf,
+  answerWords,
   claimsBack,
+  customerName,
   daysWords,
   placeName,
+  proofDays,
+  PROOF_WORDS,
   stillMissing,
   taxHref,
   taxName,
@@ -80,6 +88,7 @@ import {
   versionWords,
   whenWords,
   whoWords,
+  type DraftProof,
   type TaxForm,
   type TaxPage,
   type TaxUse,
@@ -225,6 +234,32 @@ import {
   type OpenAccounts,
   type OpenAccountsAsk,
 } from './open-accounts.js';
+import {
+  bareNote,
+  brokenSentence,
+  earlyNote,
+  leftOverSentence,
+  madeAt,
+  narrowSentence,
+  openedNote,
+  originWords,
+  TAX_ACCOUNT_COLUMNS,
+  TAX_COLUMNS,
+  TAX_COUNTING,
+  TAX_FIGURE_WORDS,
+  TAX_HAND_NOTE,
+  TAX_REPORT_PARAMETER,
+  TAX_REPORT_REFUSALS,
+  TAX_REPORT_TITLE,
+  TAX_SALES_ROWS,
+  taxReportName,
+  taxReportHref,
+  unpostedWords,
+  type TaxReport,
+  type TaxReportAnswer,
+  type TaxReportAsk,
+  TIE_WARNING,
+} from './tax-report.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
@@ -729,6 +764,10 @@ export type SurfaceDataRenderState =
       readonly reversalsWaiting?: ReversalsWaiting;
       /** HAS-NOW-1: who has this record now, and what it still has. */
       readonly hasNow?: HasNowPanel;
+      /** SALES-TAX-T4A: why each line of this bill has its tax code. */
+      readonly taxReasons?: TaxReasons;
+      /** SALES-TAX-T5: taxes the customer of this draft is not charged. */
+      readonly draftProofs?: readonly DraftProof[];
       /** SMALL-GAPS-271: ordered for this record and not billed yet. */
       readonly ordered?: RecordOrdered;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
@@ -6550,12 +6589,95 @@ function taxAccounts(page: TaxMain): string {
   return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. Choosing one is the same as “Put account”, with the same right.</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
 }
 
+/** SALES-TAX-T4A: which code a line gets, by its kind and its place. */
+function taxRules(page: TaxMain): string {
+  const { settings } = page;
+  const rows = settings.rules.map((one) => [
+    escapeHtml(one.kind),
+    escapeHtml(placeName(settings, one.placeId)),
+    escapeHtml(answerWords(one.code)),
+    escapeHtml(
+      one.counts
+        ? daysWords(one.effectiveFrom, one.until)
+        : `from ${one.effectiveFrom}, but a newer rule took its place`,
+    ),
+    escapeHtml(
+      `${whoWords(one.enteredBy, page.principalId)}, ${whenWords(one.enteredAt)}`,
+    ),
+    one.counts && one.until === null
+      ? taxLink(
+          page,
+          'rule',
+          'Enter it again',
+          { rule: one.ruleId },
+          `${one.kind}, ${placeName(settings, one.placeId)}`,
+        )
+      : '',
+  ]);
+  return `<section class="panel" data-tax-rules><h2>Tax rules of ${escapeHtml(page.company.label)}</h2><p>A rule says which tax code one kind of line gets in one place, from a day. It counts for invoices that work with tax rules; you turn that on in Customize. A line without a rule is never guessed: its invoice waits.</p>${
+    rows.length
+      ? taxTable(
+          [
+            'Kind of line',
+            'Place',
+            'Tax code',
+            'Counts',
+            'Entered by',
+            'Change',
+          ],
+          rows,
+        )
+      : '<p>No tax rule yet.</p>'
+  }<p>${
+    settings.places.length && settings.codes.some((one) => one.active)
+      ? taxLink(page, 'rule', 'Add a tax rule')
+      : 'A rule needs a place and a tax code. Add those first.'
+  }</p></section>`;
+}
+
+/** SALES-TAX-T5: which customers are not charged a tax, and why. */
+function taxProofs(page: TaxMain): string {
+  const { settings, proofs } = page;
+  const rows = proofs.proofs.map((one) => [
+    escapeHtml(customerName(proofs, one.customerId)),
+    escapeHtml(taxName(settings, one.componentId)),
+    escapeHtml(one.proof),
+    escapeHtml(proofDays(one.effectiveFrom, one.effectiveTo)),
+    one.effectiveTo === one.effectiveFrom
+      ? ''
+      : taxLink(
+          page,
+          'proofEnd',
+          one.effectiveTo === null ? 'Enter its last day' : 'End it earlier',
+          { held: one.proofId, customer: one.customerId },
+          one.proof,
+        ),
+  ]);
+  const search =
+    proofs.count > 0 || proofs.search
+      ? `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${TAX_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(page.company.recordId)}"><label>Proofs of customer<input name="proofsOf" maxlength="64" autocomplete="off" value="${escapeHtml(proofs.search)}"></label><button type="submit">Find</button></form>`
+      : '';
+  const none = proofs.search
+    ? proofs.more
+      ? 'No proof of the first customers with this name.'
+      : 'No proof of a customer with this name.'
+    : 'No proof yet: every customer is charged every tax.';
+  return `<section class="panel" data-tax-proofs><h2>Customers without a tax, for ${escapeHtml(page.company.label)}</h2><p>While a proof counts, a bill of this company to that customer is issued without that tax and prints the number or paper as the reason. Another company needs its own proof.</p>${search}${rows.length ? taxTable(['Customer', 'Not charged', 'Number or paper', 'Counts', 'Change'], rows) : `<p>${none}</p>`}${proofs.more ? '<p>There are more customers with this in their name than were looked at. Type more of the name.</p>' : ''}${proofs.count > rows.length ? `<p>${String(rows.length)} of ${String(proofs.count)} are shown. Find a customer by name to see the others.</p>` : ''}<p>${
+    settings.taxes.length
+      ? taxLink(page, 'proof', 'Add a proof')
+      : 'There is no tax yet. Once a tax is in a tax code, you can add a proof.'
+  }</p></section>`;
+}
+
 const TAX_CHANGES: Readonly<Record<string, string>> = {
   putCode: 'Tax code',
   putPlace: 'Place',
   nameTax: 'Name of a tax',
   putRegistration: 'Tax number',
   correctNumber: 'Tax number corrected',
+  putRule: 'Tax rule',
+  putProof: 'Customer without a tax',
+  endProof: 'Proof ended',
   starter: 'Starter',
 };
 function taxHistory(page: TaxMain): string {
@@ -6565,19 +6687,29 @@ function taxHistory(page: TaxMain): string {
       (one) =>
         page.allCompanies ||
         one.action === 'putRegistration' ||
-        one.action === 'correctNumber',
+        one.action === 'correctNumber' ||
+        one.action === 'putRule' ||
+        one.action === 'putProof' ||
+        one.action === 'endProof',
     )
     .map((one) => {
       const details = one.details as {
-        readonly code?: string;
+        readonly code?: string | null;
+        readonly kind?: string;
+        readonly placeId?: string;
+        readonly effectiveFrom?: string;
         readonly label?: string;
         readonly registrationId?: string;
         readonly registrationNumber?: string;
         readonly effectiveTo?: string;
+        readonly customerId?: string;
+        readonly proof?: string;
         readonly version?: { readonly effectiveFrom?: string };
         readonly prior?: {
           readonly label?: string;
           readonly registrationNumber?: string;
+          readonly proof?: string;
+          readonly effectiveFrom?: string;
         };
       };
       const number = page.settings.numbers.find(
@@ -6585,12 +6717,22 @@ function taxHistory(page: TaxMain): string {
       )?.registrationNumber;
       const before = details.prior?.label ?? details.prior?.registrationNumber;
       const what = [
-        details.code,
+        ...(one.action === 'putRule'
+          ? [
+              `“${details.kind ?? ''}” in ${placeName(page.settings, details.placeId ?? '')} from ${details.effectiveFrom ?? ''}: ${answerWords(details.code ?? null)}`,
+            ]
+          : [details.code]),
         details.label,
         details.registrationNumber ?? number,
         details.version?.effectiveFrom &&
           `rates from ${details.version.effectiveFrom}`,
-        details.effectiveTo && 'last day entered',
+        details.customerId && page.proofs.names.get(details.customerId),
+        details.proof ?? details.prior?.proof,
+        details.effectiveTo &&
+          (one.action === 'endProof' &&
+          details.effectiveTo === details.prior?.effectiveFrom
+            ? 'taken back from its first day'
+            : 'last day entered'),
         before && `before: ${before}`,
       ]
         .filter(Boolean)
@@ -6717,6 +6859,60 @@ function taxFormBody(page: TaxFormPage): string {
           title: 'Enter the last day of a tax number',
           html: `${keep('number')}<p>${escapeHtml(settings.numbers.find((one) => one.registrationId === values.number)?.registrationNumber ?? '')}</p>${date('last', 'Last day it counts')}`,
         };
+      case 'rule':
+        return {
+          title: 'Enter a tax rule',
+          html: `${input('kind', 'Kind of line, in the words your charges and invoices use', 120)}<label class="tax-field">Place<select name="place">${taxOptions(places, values.place ?? '', 'Choose a place')}</select></label><label class="tax-field">Tax code<select name="answer">${taxOptions(
+            [
+              ...settings.codes
+                .filter((one) => one.active)
+                .map((one) => ({
+                  id: one.code,
+                  label: `${one.code} · ${one.label}`,
+                })),
+              // A code is written in capitals, so this is never one.
+              { id: 'none', label: 'No answer: the invoice waits' },
+            ],
+            values.answer ?? '',
+            'Choose a tax code',
+          )}</select></label>${date('from', 'First day this rule counts')}`,
+        };
+      case 'proof': {
+        const { search = '', found = [], more = false } = page.customers ?? {};
+        return {
+          title: 'Add a proof that a customer is not charged a tax',
+          html: `<label class="tax-field">Part of the customer’s name<input name="find" maxlength="64" value="${escapeHtml(search)}" autocomplete="off"></label><p><button class="secondary-action" type="submit" name="taxStep" value="find">Find</button></p><label class="tax-field">Customer<select name="customer">${taxOptions(
+            found.map((one) => ({
+              id: `${one.entityId}|${one.recordId}`,
+              label: one.detail ? `${one.name} · ${one.detail}` : one.name,
+            })),
+            values.customer ?? '',
+            found.length ? 'Choose a customer' : 'No customer found',
+          )}</select></label>${more ? '<p>There are more customers. Type part of the name and press Find.</p>' : ''}<label class="tax-field">Tax that is not charged<select name="tax">${taxOptions(
+            settings.taxes.map((one) => ({
+              id: one.componentId,
+              label: taxName(settings, one.componentId),
+            })),
+            values.tax ?? '',
+            'Choose a tax',
+          )}</select></label>${input('proof', 'Number or paper', 200)}<p>${escapeHtml(PROOF_WORDS.printed)} ${escapeHtml(PROOF_WORDS.everything)}</p>${date('from', 'First day it counts')}${date('last', 'Last day it counts, empty if there is none')}`,
+        };
+      }
+      case 'proofEnd': {
+        const { ending } = page;
+        return {
+          title: 'End a proof',
+          html: ending
+            ? `<input type="hidden" name="held" value="${escapeHtml(ending.proof.proofId)}"><input type="hidden" name="customer" value="${escapeHtml(ending.proof.customerId)}"><p>${escapeHtml(`“${ending.proof.proof}”, ${ending.name}, ${taxName(settings, ending.proof.componentId)}, ${proofDays(ending.proof.effectiveFrom, ending.proof.effectiveTo)}`)}</p><fieldset><legend>This proof</legend>${radio(
+                'how',
+                [
+                  ['last', 'has a last day'],
+                  ['never', 'never counted: take it back from its first day'],
+                ],
+              )}</fieldset>${date('last', 'Last day it counts')}`
+            : '',
+        };
+      }
       case 'account': {
         const tax = values.tax ?? '';
         const use = values.use === 'paid' ? 'paid' : 'collected';
@@ -6779,7 +6975,7 @@ export function taxSettingsBody(
         '',
       )}<p><button class="primary-action" type="submit" name="taxStep" value="confirm">${escapeHtml(shown.yes)}</button> <a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId }))}">No, go back</a></p></form></section>`;
   }
-  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxHistory(page)}`;
+  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxProofs(page)}${taxHistory(page)}`;
 }
 
 /** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
@@ -6924,6 +7120,28 @@ export function renderHasNow(context: SurfaceComponentContext): string {
     ? `<section class="panel" data-still-has><h2>What this record has now</h2>${now.has.map((line) => said(line, hasWords(line))).join('')}</section>`
     : '';
   return who + has;
+}
+
+/** SALES-TAX-T4A: the tax code of each line of this bill, and why. */
+export function renderTaxReasons(context: SurfaceComponentContext): string {
+  const reasons =
+    context.data?.status === 'READY' ? context.data.taxReasons : undefined;
+  if (!reasons?.lines.length) return '';
+  return `<section class="panel" data-tax-reasons="${reasons.issued ? 'issued' : 'draft'}"><h2>Tax code of each line</h2>${htmlTable(
+    reasons.issued
+      ? 'As it was when the invoice was issued'
+      : 'As it stands now; it is worked out again when the invoice is issued',
+    ['Line', 'Tax code', 'Why'],
+    taxReasonRows(reasons).map((row) => [...row]),
+  )}</section>`;
+}
+
+/** SALES-TAX-T5: said on the draft, before anybody types a code without tax. */
+export function renderDraftProofs(context: SurfaceComponentContext): string {
+  const proofs =
+    context.data?.status === 'READY' ? context.data.draftProofs : undefined;
+  if (!proofs?.length) return '';
+  return `<section class="panel" data-draft-proofs><h2>Tax this customer is not charged</h2><ul>${proofs.map((one) => `<li>${escapeHtml(`${one.taxName}: “${one.proof}”`)}</li>`).join('')}</ul><p>${escapeHtml(PROOF_WORDS.codes)}</p></section>`;
 }
 
 /** PART-FOR-JOB-1: which record each line of this order is bought for. */
@@ -7385,6 +7603,18 @@ export function profitabilityCoverage(
   );
 }
 
+/** JOB-MARK-1: a month of an invoice or bill line counts that line. */
+function countedSources(
+  report: AvailableProfitAndLoss,
+): AvailableProfitAndLoss['sources'] {
+  const { sources, postings } = report;
+  return sources &&
+    !sources.includes('document') &&
+    postings?.some((line) => line.kind === 'recognition')
+    ? [...sources, 'document']
+    : sources;
+}
+
 // JOB-PROFITABILITY-1: revenue and cost by account group, the margin, and the
 // posted lines behind them. The server withholds all of it unless it ties.
 export function renderRecordProfitability(
@@ -7401,7 +7631,7 @@ export function renderRecordProfitability(
       '<p class="profitability-coverage">' +
       escapeHtml(
         profitabilityCoverage(
-          report.sources,
+          countedSources(report),
           report.partsNotIncluded,
           report.putBacksWaiting,
           subject,
@@ -7415,7 +7645,7 @@ export function renderRecordProfitability(
     '<p class="profitability-coverage">' +
     escapeHtml(
       profitabilityCoverage(
-        report.sources,
+        countedSources(report),
         report.partsNotIncluded,
         report.putBacksWaiting,
         subject,
@@ -7633,6 +7863,8 @@ function renderSections(context: SurfaceComponentContext): string {
         renderHeldInPart(context.data.heldInPart) +
         renderHasNow(context) +
         renderPurposes(context) +
+        renderTaxReasons(context) +
+        renderDraftProofs(context) +
         renderGiven(context) +
         renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
@@ -10909,6 +11141,231 @@ export function openAccountsBody(
   return {
     title,
     html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}`,
+  };
+}
+
+/* SALES-TAX-T8: the tax report. Its words are in `tax-report.ts`. */
+type TaxReportLinks = {
+  /** The name of a type of document, and the page of one of them. */
+  readonly typeName: (type: string) => string;
+  readonly link: (type: string, record: string) => string | null;
+};
+
+function taxDocumentHtml(
+  document: TaxReport['broken'][number]['document'],
+  { typeName, link }: TaxReportLinks,
+  none: string,
+): string {
+  if (!document) return escapeHtml(none);
+  const name = `${typeName(document.type)} ${document.number ?? ''}`.trim();
+  const href = link(document.type, document.record);
+  return href
+    ? `<a href="${escapeHtml(href)}">${escapeHtml(name)}</a>`
+    : escapeHtml(name);
+}
+
+/** Said above every figure: the books agree, or what does not, by name. */
+function taxTieHtml(report: TaxReport, links: TaxReportLinks): string {
+  if (report.ties)
+    return report.accounts.length
+      ? '<p role="status" data-tax-tie="agrees">The tax of these bills agrees with the tax accounts in the books.</p>'
+      : '<p role="status" data-tax-tie="empty">No tax account moved in this period.</p>';
+  const more = report.brokenCount - report.broken.length;
+  return `<section class="print-section" role="alert" data-tax-tie="differs"><h2>Does not agree with the books</h2><p>${TIE_WARNING}</p><ul>${report.accounts
+    .filter((row) => !zeroAmount(row.difference))
+    .map(
+      (row) =>
+        `<li data-tax-account-differs>${escapeHtml(leftOverSentence(row))}</li>`,
+    )
+    .join('')}${report.broken
+    .map((row) => {
+      // The sentence is escaped whole; its first words become the link.
+      const [, after] = escapeHtml(brokenSentence(row, '\u0000')).split(
+        '\u0000',
+      );
+      return `<li data-tax-broken="${row.why}">${escapeHtml(row.day)}: ${taxDocumentHtml(row.document, links, 'A document you may not open')}${after ?? ''}</li>`;
+    })
+    .join(
+      '',
+    )}${more > 0 ? `<li>And ${String(more)} more.</li>` : ''}</ul></section>`;
+}
+
+/** Bills older than the books: named once, with what to ask the accountant. */
+function taxEarlyHtml(report: TaxReport, links: TaxReportLinks): string {
+  if (!report.earlyCount) return '';
+  const more = report.earlyCount - report.early.length;
+  return `<section class="print-section" data-tax-early><h2>Older than the books</h2><p>${escapeHtml(earlyNote(report.meta.booksStart))}</p><ul>${report.early
+    .map(
+      (row) =>
+        `<li>${escapeHtml(row.day)}: ${taxDocumentHtml(row.document, links, 'A document you may not open')}, ${escapeHtml(row.currency)} ${escapeHtml(groupedAmount(row.stored))}</li>`,
+    )
+    .join(
+      '',
+    )}${more > 0 ? `<li>And ${String(more)} more.</li>` : ''}</ul></section>`;
+}
+
+const taxCountingHtml = () =>
+  `<section class="print-section" data-tax-counting><h2>${TAX_COUNTING.title}</h2><p>${TAX_COUNTING.lead}</p><ul>${TAX_COUNTING.points.map((point) => `<li>${point}</li>`).join('')}</ul></section>`;
+
+function taxUnpostedHtml(report: TaxReport, links: TaxReportLinks): string {
+  const { unposted } = report;
+  if (!unposted)
+    return '<p data-tax-unposted="unknown">Issued documents without an entry in the books could not be counted.</p>';
+  if (!unposted.counts.length)
+    return '<p data-tax-unposted="none">Every document issued in this period is in the books.</p>';
+  const all = unposted.counts.reduce((sum, row) => sum + row.count, 0);
+  return `<section class="print-section" data-tax-unposted="some"><h2>Issued, but not in the books</h2><p>Nothing here is counted above.</p><ul>${unposted.counts
+    .map(
+      (row) =>
+        `<li>${escapeHtml(currencyName(row.currency))}: ${String(row.count)} ${escapeHtml(unpostedWords(row.reason))}.</li>`,
+    )
+    .join(
+      '',
+    )}</ul><p>${unposted.rows.map((row) => taxDocumentHtml(row.document, links, 'A document you may not open')).join(', ')}${all > unposted.rows.length ? `, and ${String(all - unposted.rows.length)} more` : ''}</p></section>`;
+}
+
+/** The body of the page, or of its print. */
+export function taxReportBody(
+  ask: TaxReportAsk,
+  answer: TaxReportAnswer | null,
+  companies: readonly { readonly recordId: string; readonly label: string }[],
+  links: TaxReportLinks,
+): { readonly title: string; readonly html: string } {
+  const company =
+    companies.find((c) => c.recordId === ask.company)?.label ?? '';
+  const report = answer?.kind === 'report' ? answer : null;
+  const from = report?.meta.from ?? ask.from ?? '';
+  const through = report?.meta.through ?? ask.through ?? '';
+  const at: TaxReportAsk = { ...ask, from, through, page: 1, output: 'page' };
+  const known = companies.some((c) => c.recordId === ask.company);
+  const form = `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${TAX_REPORT_PARAMETER}" value="">${
+    companies.length
+      ? `<label>Company <select name="company" required>${known ? '' : '<option value="">Choose a company</option>'}${companies
+          .map(
+            (c) =>
+              `<option value="${escapeHtml(c.recordId)}"${c.recordId === ask.company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`,
+          )
+          .join('')}</select></label>`
+      : `<input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}">`
+  }<label>From <input type="date" name="from" value="${escapeHtml(from)}"></label><label>Through <input type="date" name="through" value="${escapeHtml(through)}"></label><button type="submit">Show</button></form>`;
+  if (!report)
+    return {
+      title: TAX_REPORT_TITLE,
+      html: `<header><h1>${TAX_REPORT_TITLE}</h1></header>${form}${answer && answer.kind !== 'report' ? `<p role="alert" data-tax-report="${answer.kind}">${escapeHtml(answer.kind === 'narrow' ? narrowSentence(answer) : TAX_REPORT_REFUSALS[answer.kind])}</p>` : '<p>Choose a company.</p>'}`,
+    };
+  const print = ask.output === 'print';
+  const named: TaxReportLinks = print ? { ...links, link: () => null } : links;
+  const amount = (value: string, behind?: TaxReportAsk['behind']) => {
+    const shown = escapeHtml(groupedAmount(value));
+    return `<td class="print-amount">${behind && !print ? `<a href="${escapeHtml(taxReportHref({ ...at, behind }))}">${shown}</a>` : shown}</td>`;
+  };
+  const heads = (names: readonly string[], plain: number) =>
+    names
+      .map(
+        (name, n) =>
+          `<th scope="col"${n < plain ? '' : ' class="print-amount"'}>${escapeHtml(name)}</th>`,
+      )
+      .join('');
+  const { behind } = ask;
+  const tax = report.taxes.find(
+    (row) => row.tax === behind?.tax && row.currency === behind.currency,
+  );
+  const account = report.accounts.find(
+    (row) => row.account === behind?.account,
+  );
+  const title =
+    behind && report.behind
+      ? `${TAX_FIGURE_WORDS[behind.figure]}${account ? `: account ${account.code} ${account.label}` : TAX_SALES_ROWS.some((name) => name === behind.figure) ? '' : `: ${tax ? taxReportName(tax) : (behind.tax ?? 'Tax not named')}`}`
+      : TAX_REPORT_TITLE;
+  const tie = taxTieHtml(report, named);
+  let body: string;
+  if (behind && report.behind) {
+    const { rows, sum, count, page, pages } = report.behind;
+    body = count
+      ? `<section class="print-section" data-tax-behind><h2>${escapeHtml(behind.currency)}</h2><div class="print-table"><table><thead><tr>${heads(['Date', 'Document', 'What', 'Entry', 'Amount'], 4)}</tr></thead><tbody>${rows
+          .map(
+            (row) =>
+              `<tr><td>${escapeHtml(row.day)}</td><th scope="row">${taxDocumentHtml(row.document, named, row.source ? 'A document you may not open' : 'Journal entry')}</th><td>${escapeHtml(originWords(row))}</td><td>${escapeHtml(row.entry ?? '')}</td>${amount(row.amount)}</tr>`,
+          )
+          .join(
+            '',
+          )}</tbody><tfoot><tr><th scope="row" colspan="4">Total of all ${String(count)}</th>${amount(sum)}</tr></tfoot></table></div></section>${
+          pages > 1 && !print
+            ? `<p>Page ${String(page)} of ${String(pages)}${[page - 1, page + 1]
+                .filter((n) => n >= 1 && n <= pages)
+                .map(
+                  (n) =>
+                    ` · <a href="${escapeHtml(taxReportHref({ ...at, page: n }))}">${n < page ? 'Previous' : 'Next'}</a>`,
+                )
+                .join('')}</p>`
+            : ''
+        }`
+      : '<p>Nothing is behind this figure in this period.</p>';
+  } else {
+    const currencies = Object.keys(report.currencies).sort();
+    body =
+      currencies
+        .map((currency) => {
+          const code = escapeHtml(currency);
+          const taxes = report.taxes.filter((row) => row.currency === currency);
+          const accounts = report.accounts.filter(
+            (row) => row.currency === currency,
+          );
+          const sales = report.sales.find((row) => row.currency === currency);
+          return `<section class="print-section" data-tax-currency="${code}"><h2>${code}</h2>${
+            taxes.length
+              ? `<div class="print-table"><table data-tax-table="taxes"><thead><tr>${heads(['Tax', 'Place', ...TAX_COLUMNS.map((c) => TAX_FIGURE_WORDS[c])], 2)}</tr></thead><tbody>${taxes
+                  .map(
+                    (row) =>
+                      `<tr><th scope="row">${escapeHtml(taxReportName(row))}</th><td>${escapeHtml(row.place ?? '')}</td>${TAX_COLUMNS.map(
+                        (figure) =>
+                          amount(row[figure], {
+                            figure,
+                            currency,
+                            tax: row.tax,
+                            account: null,
+                          }),
+                      ).join('')}</tr>`,
+                  )
+                  .join(
+                    '',
+                  )}</tbody></table></div><p>${escapeHtml(TAX_HAND_NOTE)}</p>`
+              : ''
+          }${sales ? `<h3>Sales</h3><div class="print-table"><table data-tax-table="sales"><tbody>${TAX_SALES_ROWS.map((figure) => `<tr><th scope="row">${TAX_FIGURE_WORDS[figure]}</th>${amount(sales[figure], { figure, currency, tax: null, account: null })}</tr>`).join('')}</tbody></table></div>${sales.bareCount ? `<p data-tax-bare>${escapeHtml(bareNote(sales.bareCount))}</p>` : ''}` : ''}${
+            accounts.length
+              ? `<h3>Compared with the books</h3><div class="print-table"><table data-tax-table="accounts"><thead><tr>${heads(['Account', ...TAX_ACCOUNT_COLUMNS.map((c) => TAX_FIGURE_WORDS[c]), 'Left over'], 1)}</tr></thead><tbody>${accounts
+                  .map(
+                    (row) =>
+                      `<tr><th scope="row">${escapeHtml(row.code)} ${escapeHtml(row.label)}</th>${TAX_ACCOUNT_COLUMNS.map(
+                        (figure) =>
+                          amount(row[figure], {
+                            figure,
+                            currency,
+                            tax: null,
+                            account: row.account,
+                          }),
+                      ).join('')}${amount(row.difference)}</tr>`,
+                  )
+                  .join('')}</tbody></table></div>`
+              : ''
+          }</section>`;
+        })
+        .join('') || '<p>No sale and no bill with tax in this period.</p>';
+    body += taxEarlyHtml(report, named) + taxUnpostedHtml(report, named);
+  }
+  const facts = `${escapeHtml(company)}${company ? ' · ' : ''}${escapeHtml(from)} to ${escapeHtml(through)} · ${escapeHtml(report.meta.zone)}`;
+  const guidance = `${taxCountingHtml()}<p>${escapeHtml(madeAt(report))}. Nothing is filed from here.</p>`;
+  const opened = report.meta.opened
+    ? `<p data-tax-opened>${openedNote(ask.through)}</p>`
+    : '';
+  if (print)
+    return {
+      title,
+      html: `<article class="print-document" data-tax-report="print"><header class="print-header"><p class="eyebrow">${escapeHtml(company)}</p><h1>${escapeHtml(title)}</h1><p>${escapeHtml(from)} to ${escapeHtml(through)}</p></header>${tie}${body}<footer class="print-footer">${guidance}<p class="print-guidance">Use your browser's Print command to print this report or save it as PDF.</p></footer></article>`,
+    };
+  return {
+    title,
+    html: `<header><h1>${escapeHtml(title)}</h1><p>${facts}</p></header><p>${behind ? `<a href="${escapeHtml(taxReportHref({ ...at, behind: null }))}">${TAX_REPORT_TITLE}</a> · ` : ''}<a href="${escapeHtml(taxReportHref({ ...at, output: 'print' }))}">Print</a> · <a download href="${escapeHtml(taxReportHref({ ...at, output: 'csv' }))}">Export CSV</a></p>${behind ? '' : form + opened}${tie}${body}${guidance}`,
   };
 }
 

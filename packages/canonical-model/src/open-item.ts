@@ -18,6 +18,8 @@ import {
   DocumentTaxBinding,
   TAX_CODE_PATTERN,
   type DocumentTaxIssuer,
+  isTaxKind,
+  taxLineFieldIds,
 } from './document-tax.js';
 import type {
   OpenItemApplicationDeclaration,
@@ -134,7 +136,7 @@ export function declaresDocumentSending(definition: unknown): boolean {
  * MONEY-ASKS-1: money that is said to be a part of the price. A runtime below
  * this rung does not know the key and would refuse the catalog.
  */
-export const HELD_PRICE_OPERATION_READER = 232;
+export const HELD_PRICE_OPERATION_READER = 234;
 
 /** True when any kind of held money is said to be a part of the price. */
 export function declaresHeldPrice(definition: unknown): boolean {
@@ -980,6 +982,10 @@ export function bindOpenItems(
   // Every item type numbers in the same companies, so one prefix is one series.
   const prefixes = new Map<string, string>();
   const issuers = new Map<string, DocumentTaxIssuer>();
+  // SALES-TAX-T4A: the fields a tax rule's words may name a line's number by.
+  const numberedLines = new Set<string>(
+    v6.fields.filter((f) => f.lifecycle === 'active').map((f) => f.fieldId),
+  );
   const postings = v6.openItemPostings ?? [];
   // These optional sibling declarations are independently versioned.
   const siblings = v6 as typeof v6 & {
@@ -1656,7 +1662,18 @@ export function bindOpenItems(
         stateFieldId,
       ],
       lineEntityId: lines?.entityId,
+      ...(lines &&
+        numberedLines.has(
+          `${lines.entityId.replace(':entity.', ':field.')}_line_number`,
+        ) && {
+          lineNumberFieldId: `${lines.entityId.replace(':entity.', ':field.')}_line_number`,
+        }),
       scale: scale!,
+      // SALES-TAX-T7A: a credit for goods sent back gives back its bill's tax.
+      ...(item.returned ? { takesInvoiceLines: true } : {}),
+      ...(binding.posting && postingFloor >= MAPPED_POSTING_OPERATION_READER
+        ? { posts: true }
+        : {}),
     });
     operationBindings.set(item.issue.operationId, {
       bindingVersion:
@@ -2500,12 +2517,7 @@ export function draftLinesProblem(
     def.fields.find(
       (f) => f.fieldId === fieldId && f.entity.targetId === lineEntityId,
     );
-  for (const fieldId of [
-    roleFieldId,
-    codeFieldId,
-    tax?.lineExemptionReasonFieldId,
-    tax?.lineExemptComponentsFieldId,
-  ])
+  for (const fieldId of [roleFieldId, ...taxLineFieldIds(tax)])
     if (fieldId !== undefined) {
       const field = lineField(fieldId);
       if (field && 'defaultValue' in field && field.defaultValue !== undefined)
@@ -2544,6 +2556,14 @@ export function draftLinesProblem(
       if (!code) continue;
       if ('code' in code && !TAX_CODE_PATTERN.test(code.code))
         return { message: 'a literal tax code is a catalog code' };
+      // SALES-TAX-T4A: a kind is answered by the company's rules, so its type
+      // must ask them.
+      if ('kind' in code && (!tax?.rules || !isTaxKind(code.kind)))
+        return {
+          message: tax?.rules
+            ? 'a kind of line is a short text without spaces around it'
+            : 'a kind of line needs a document type that works with tax rules',
+        };
       if ('fieldId' in code) {
         const field = def.fields.find(
           (f) =>
@@ -2579,12 +2599,7 @@ export function draftLinesProblem(
       field?.lifecycle !== 'active' ||
       field.fieldType.kind !== 'textFieldType' ||
       field.fieldType.maximumLength < BILLING_LINE_WORDS_LIMIT ||
-      [
-        roleFieldId,
-        codeFieldId,
-        tax?.lineExemptionReasonFieldId,
-        tax?.lineExemptComponentsFieldId,
-      ].includes(wordsFieldId)
+      [roleFieldId, ...taxLineFieldIds(tax)].includes(wordsFieldId)
     )
       return {
         message:
@@ -2595,6 +2610,7 @@ export function draftLinesProblem(
     written: [
       ...(roleFieldId !== undefined ? [roleFieldId] : []),
       ...(codeFieldId !== undefined ? [codeFieldId] : []),
+      ...(tax?.rules ? [tax.rules.lineKindFieldId] : []),
       ...(wordsFieldId !== undefined ? [wordsFieldId] : []),
     ],
   };

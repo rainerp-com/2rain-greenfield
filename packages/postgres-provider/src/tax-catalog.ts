@@ -102,10 +102,20 @@ export interface TaxCodeInForce {
 /**
  * putCode: a code, and a version of its rates from a day; putPlace: a place, or
  * its corrected name; nameTax: a tax's corrected name; putRegistration: a
- * company's number, or its last day; correctNumber: a mistyped number.
+ * company's number, or its last day; correctNumber: a mistyped number; putRule
+ * (SALES-TAX-T4A): which code one kind of line gets in one place, from a day;
+ * putProof (SALES-TAX-T5): why one customer is not charged a tax; endProof: its
+ * last day.
  */
 export type TaxAction =
-  'putCode' | 'putPlace' | 'nameTax' | 'putRegistration' | 'correctNumber';
+  | 'putCode'
+  | 'putPlace'
+  | 'nameTax'
+  | 'putRegistration'
+  | 'correctNumber'
+  | 'putRule'
+  | 'putProof'
+  | 'endProof';
 
 export interface TaxReview {
   readonly reviewId: string;
@@ -137,6 +147,44 @@ export interface TaxVersion {
   }[];
 }
 
+/** SALES-TAX-T4A: one rule of one company, newest first in `TaxSettings`. */
+export interface TaxRule {
+  readonly ruleId: string;
+  readonly version: number;
+  readonly kind: string;
+  readonly placeId: string;
+  readonly effectiveFrom: string;
+  /** The day a newer rule for the same kind and place takes over. */
+  readonly until: string | null;
+  /** False when a newer rule starts on or before this one's day. */
+  readonly counts: boolean;
+  /** Null: from this day there is no answer. */
+  readonly code: string | null;
+  readonly enteredAt: string;
+  readonly enteredBy: string;
+}
+/** SALES-TAX-T5: why one customer of one company is not charged one tax. */
+export interface TaxProof {
+  readonly proofId: string;
+  readonly customerEntityId: string;
+  readonly customerId: string;
+  readonly componentId: string;
+  /** The number or paper as the company wrote it: the reason on a bill. */
+  readonly proof: string;
+  readonly effectiveFrom: string;
+  /** The first day that no longer counts; its first day: it never counted. */
+  readonly effectiveTo: string | null;
+  readonly enteredAt: string;
+  readonly enteredBy: string;
+}
+export interface TaxProofs {
+  /** The record types a bill to a customer names as its customer. */
+  readonly customerTypes: readonly string[];
+  readonly count: number;
+  /** At most 100, those without a last day first. */
+  readonly proofs: readonly TaxProof[];
+}
+
 /** What the Sales tax page shows for one company. */
 export interface TaxSettings {
   readonly companyId: string;
@@ -163,6 +211,7 @@ export interface TaxSettings {
     readonly effectiveFrom: string;
     readonly effectiveTo: string | null;
   }[];
+  readonly rules: readonly TaxRule[];
   /** The newest 200 changes; `details.prior` holds what a correction replaced. */
   readonly history: readonly {
     readonly at: string;
@@ -248,16 +297,40 @@ export class PostgresTaxCatalog {
       async (client) => {
         const row = (
           await client.query<{
-            settings: Omit<TaxSettings, 'accounts'>;
+            settings: Omit<TaxSettings, 'accounts' | 'rules'>;
+            rules: TaxSettings['rules'];
             accounts: TaxSettings['accounts'];
           }>(
             `SELECT platform.tax_settings_read($1::uuid) AS settings,
+                    platform.tax_rules_read($1::uuid) AS rules,
                     platform.ledger_tax_accounts($1::uuid) AS accounts`,
             [companyId],
           )
         ).rows[0]!;
-        return { ...row.settings, accounts: row.accounts };
+        return { ...row.settings, rules: row.rules, accounts: row.accounts };
       },
+    );
+  }
+
+  /** One company's proofs: of these customers, or of all of them (null). */
+  readProofs(
+    view: RequestRuntimeView,
+    companyId: string,
+    customers: readonly string[] | null,
+  ): Promise<TaxProofs> {
+    if (!UUID.test(companyId) || customers?.some((id) => !UUID.test(id)))
+      throw new TaxCatalogRefusal('tax.readUnavailable');
+    return this.read(
+      view,
+      TAX_REGISTRATION_READ_BINDING,
+      companyId,
+      async (client) =>
+        (
+          await client.query<{ r: TaxProofs }>(
+            'SELECT platform.tax_proofs_read($1::uuid,$2::uuid[]) AS r',
+            [companyId, customers],
+          )
+        ).rows[0]!.r,
     );
   }
 
@@ -350,7 +423,11 @@ export class PostgresTaxCatalog {
   }
 
   private writeBinding(action: TaxAction) {
-    return action === 'putRegistration' || action === 'correctNumber'
+    return action === 'putRegistration' ||
+      action === 'correctNumber' ||
+      action === 'putRule' ||
+      action === 'putProof' ||
+      action === 'endProof'
       ? TAX_REGISTRATION_WRITE_BINDING
       : TAX_CATALOG_WRITE_BINDING;
   }

@@ -206,6 +206,8 @@ const agreementPatches = (
 export interface BillingDraftsOptions {
   /** The open-item fixture's document tax (fee note and credit note). */
   readonly tax?: 'receivable';
+  /** BATCH-272: the note's lines take their code from the company's rules. */
+  readonly taxRules?: true;
   /** The open-item fixture's posting (the fee note's line role is its item). */
   readonly posting?: boolean;
   /** A second component: the waiver, 10 percent of time. */
@@ -554,6 +556,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
       options.possession?.meter ?? false,
     ),
     ...(options.tax && { tax: options.tax }),
+    ...(options.taxRules && { taxRules: true }),
     ...(options.posting && { posting: true }),
   });
   let authored = opened.authored;

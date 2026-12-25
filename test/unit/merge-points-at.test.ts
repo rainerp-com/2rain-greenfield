@@ -43,6 +43,8 @@ const ASKED: Answers = {
     time_entry_heads`),
   'an asset still in the books: `require_record_archivable`': words(`
     fixed_assets`),
+  'a proof that a customer is not charged a tax: `tax_proof_stands`': words(`
+    tax_customer_proofs`),
   'what an issued invoice line took up: `open_item_line_invoiced`, `require_record_archivable`':
     words(`
     open_item_supplied_lines`),
@@ -195,7 +197,8 @@ const NO_RECORD = [
     customization_upgrade_refusals customization_upgrades dated_factors
     discussion_notice_occurrences document_attachment_audit
     document_tax_component_totals document_tax_line_components
-    document_tax_lines document_tax_withdrawals document_tolerances
+    document_tax_line_rules document_tax_lines document_tax_withdrawals
+    document_tolerances
     environments fixed_asset_account_settings fixed_asset_runs
     fresh_tenant_install_evidence
     fresh_tenant_intermediate_release_admissions
@@ -206,7 +209,7 @@ const NO_RECORD = [
     ledger_approval_grants ledger_balances ledger_chart_starter_accounts
     ledger_companies ledger_core_roles ledger_currencies
     ledger_dimension_sets ledger_entry_counters
-    ledger_intercompany_accounts ledger_intercompany_reversals
+    ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
     ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
     open_item_number_counters progress_chain_releases receipt_key_events
@@ -244,7 +247,7 @@ const NO_RECORD = [
     stock_document_routes stock_tracking_switches task_journal_steps
     tax_catalog_codes tax_catalog_receipts tax_catalog_reviews
     tax_catalog_version_components tax_catalog_versions tax_components
-    tax_jurisdictions tax_places tax_registrations tax_starter_codes
+    tax_jurisdictions tax_places tax_registrations tax_rules tax_starter_codes
     tax_starter_components tax_starter_rates tenant_fixture_records
     tenant_release_admissions tenant_release_artifact_links
     tenant_release_chunk_links tenant_release_projection_links

@@ -147,7 +147,7 @@
     {
       "name": "not-billed-again-billed",
       "claim": "Work that a void left as not to be billed is billed by no button until it is taken back.",
-      "file": "db/migrations/0317_void_asks.sql",
+      "file": "db/migrations/0323_void_asks.sql",
       "original": "    IF g.input#>>'{arguments,again}' = 'notBilled' THEN\n",
       "replacement": "    IF false THEN\n",
       "test": {
@@ -218,7 +218,7 @@
     {
       "name": "void-words-to-another-company",
       "claim": "Why a document was voided is not told to a reader of another company.",
-      "file": "db/migrations/0317_void_asks.sql",
+      "file": "db/migrations/0323_void_asks.sql",
       "original": "      AND x.company_id = ANY(companies) AND x.record_id = ANY(records) $$;",
       "replacement": "      AND x.record_id = ANY(records) $$;",
       "test": {
@@ -252,7 +252,7 @@
     {
       "name": "waived-goods-block-the-rest",
       "claim": "Goods that came back of a bill that was let go do not hold back what was taken since: the database too.",
-      "file": "db/migrations/0317_void_asks.sql",
+      "file": "db/migrations/0323_void_asks.sql",
       "original": "        AND NOT EXISTS (SELECT FROM north_star_internal.open_item_lines_let_go(ARRAY[c.line_id]))\n",
       "replacement": "",
       "test": {

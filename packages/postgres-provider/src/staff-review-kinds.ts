@@ -54,6 +54,7 @@ export const STAFF_KINDS_NEVER_OPENED: readonly string[] = Object.freeze([
   'endPostingRule',
   'declareOpenItemPosting',
   'declareDocumentTax',
+  'declareJournalTax',
   // Customer links and their signatures.
   'declareCustomerLink',
   'amendSignatureConsent',
@@ -237,7 +238,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
  *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
  *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
- * and BATCH-268, money, asked by the same function (last text: migration 0303):
+ * and BATCH-268, money, asked by the same function (last text: migration 0320):
  *   pricedBy       prices that differ by the record, its type or the customer
  *   fillGaps       a price that was left out comes from the price for everyone
  * and COUNT-BOOKS-1, no part of a design at all: whether a count, scrap or
@@ -314,8 +315,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
  * shares, a credit for unused or corrected time, time that is not charged,
  * booked hours that change, a hand-over put right, a rule that prepares its own
- * drafts, a bill's cost spread over months, a customer link that stays open for
- * days. No name opens them inside a set.
+ * drafts, a bill's cost or an invoice's income spread over months, a customer
+ * link that stays open for days. No name opens them inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -332,9 +333,9 @@ const onNoForm = (change: unknown): boolean => {
             carries(one, part),
           )) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
-        // PREPAID-SPREAD-1: costs that are booked over months.
+        // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
         (one.kind === 'declareOpenItemPosting' &&
-          carries(one, 'spreadCosts')) ||
+          (carries(one, 'spreadCosts') || carries(one, 'recognizeOverTime'))) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         (one.kind === 'declareCustomerLink' &&
           Number(

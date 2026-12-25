@@ -2,7 +2,7 @@
 
 Status: BUILDING, round 2 (gates running)
 CI tier: pending full
-Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Critical: migration `0318_papers_linked` (rights and freshness of a printed file). Reader rung `LINKED_PAPER_SURFACE_READER` 223, shards 451, 452, 456: provisional. PROOF-2 list, MAKE 10 and 17.
+Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Critical: migration `0324_papers_linked` (rights and freshness of a printed file). Reader rung `LINKED_PAPER_SURFACE_READER` 223, shards 451, 452, 456: provisional. PROOF-2 list, MAKE 10 and 17.
 
 ## Start
 - **Existed:** a paper printed the record's own fields and its own lines (`document-templates.ts`), kept the rows and revisions it was made from (0060), and every door asked one SQL check. The record's read already worked out its totals and named those it withheld.

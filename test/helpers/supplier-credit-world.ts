@@ -67,14 +67,17 @@ export async function withSupplierCredit(
   slug: string,
   run: (world: CreditWorld) => Promise<void>,
   books = true,
+  /** SALES-TAX-T7A: the same design with more changes on top of it. */
+  { compiled }: { compiled: unknown } = supplierCreditApplication(),
 ) {
-  const { compiled } = supplierCreditApplication();
   await withEphemeralPostgres(
     slug,
     async ({ connection, pool }) => {
       const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
       const runtime = await createComposedApplicationRuntime({
-        compiledApplication: compiled,
+        compiledApplication: compiled as ReturnType<
+          typeof supplierCreditApplication
+        >['compiled'],
         databaseUrl,
         tenantSlug: slug,
         migrationsDirectory: resolve('db/migrations'),
@@ -103,13 +106,15 @@ export async function withSupplierCredit(
   );
 }
 
-async function prepare(
+export async function prepare(
   runtime: Awaited<ReturnType<typeof createComposedApplicationRuntime>>,
   pool: Pool,
   databaseUrl: string,
   database: string,
   slug: string,
   books: boolean,
+  /** The application brought the seed's own records already. */
+  seeded = false,
 ) {
   const world = worldOver(runtime, database, databaseUrl, slug);
   const scope = (
@@ -157,7 +162,10 @@ async function prepare(
     assert.equal(made.outcome, 'succeeded', kind);
     return recordId;
   };
-  const location = await master('location');
+  const location = seeded
+    ? seed.find((r) => r.operationId === `${NS}operation.location_create`)!
+        .recordId
+    : await master('location');
   /** LOT-SERIAL-2: `by` follows it by lot ('batch') or serial number. */
   const item = (sku: string, by?: 'batch' | 'unit') =>
     master('item', {
@@ -358,11 +366,19 @@ async function prepare(
   type Bought = Awaited<ReturnType<typeof buy>>;
   const draftBill = async (
     bought: Bought,
-    lines: readonly { quantity: string; price: string; amount: string }[],
+    lines: readonly {
+      quantity: string;
+      price: string;
+      amount: string;
+      /** SALES-TAX-T7A: its tax code, and the arrival line it bills. */
+      code?: string;
+      of?: number;
+    }[],
+    header: Values = {},
   ) => {
     const bill = await create(
       T.bill,
-      { name: 'Bill', currency: 'CAD', document_date: dayOf() },
+      { name: 'Bill', currency: 'CAD', document_date: dayOf(), ...header },
       { supplier: bought.supplierId },
     );
     for (const [i, line] of lines.entries())
@@ -374,11 +390,12 @@ async function prepare(
           unit: 'EA',
           price: line.price,
           amount: line.amount,
+          ...(line.code && { tax_code: line.code }),
         },
         {
           parent: bill,
-          request: bought.orderLines[i]!,
-          delivery: bought.lines[i]!,
+          request: bought.orderLines[line.of ?? i]!,
+          delivery: bought.lines[line.of ?? i]!,
           product: bought.itemId,
         },
       );

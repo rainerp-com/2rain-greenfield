@@ -15,7 +15,7 @@ import type { OpenItemTypeBinding } from './open-item.js';
  */
 export const BILL_AGAIN_CAPABILITY =
   'northstar.openitem:capability.open_item_bill_again';
-/** Fixed here and in 0317, which finds the Void by taking it off. */
+/** Fixed here and in 0323, which finds the Void by taking it off. */
 export const BILL_AGAIN_SUFFIX = '.bill_again';
 export const BILL_AGAIN_LABEL = 'Bill it again';
 export const VOID_REASON_MAXIMUM = 500;

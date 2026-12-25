@@ -8,6 +8,24 @@ import { z } from 'zod';
  * side are read from that role, never repeated here, so two declarations of
  * one fact cannot disagree.
  */
+/**
+ * SALES-TAX-T4A: the company's own rules name the tax code of a line, by its
+ * kind and its place. The rules are data of the company, entered on the Sales
+ * tax page; here stand only the fields they are read from.
+ */
+export interface DocumentTaxRulesDeclaration {
+  /** A text field of the line: what kind of line it is, in the owner's word. */
+  readonly lineKindFieldId: string;
+  /** A text field of the line: why a person chose another code than the rule's. */
+  readonly lineReasonFieldId: string;
+  /** A text field of the document: its place, for a line whose source has none. */
+  readonly placeFieldId: string;
+  /** A text field of a record type lines are drafted from: the place there. */
+  readonly sources?:
+    | readonly { readonly entityId: string; readonly fieldId: string }[]
+    | undefined;
+}
+
 export interface DocumentTaxDeclaration {
   readonly schemaVersion: 'v6';
   /** The document type; it carries an issuing role with lines. */
@@ -29,7 +47,43 @@ export interface DocumentTaxDeclaration {
   readonly taxPointFieldId?: string | undefined;
   /** The core-written tax total of the document, at its money scale. */
   readonly taxTotalFieldId: string;
+  /** SALES-TAX-T4A: absent, a line's code is only ever its own. */
+  readonly rules?: DocumentTaxRulesDeclaration | undefined;
+  /**
+   * SALES-TAX-T7A, a supplier's document only: a text field of the document
+   * with the tax as its paper prints it, one figure for each tax by its name.
+   * The figure stands instead of ours while it differs by at most the limit,
+   * in the currency's smallest unit. The limit is the company's own entry.
+   */
+  readonly printedTaxFieldId?: string | undefined;
+  readonly printedTaxLimitMinor?: number | undefined;
 }
+
+/**
+ * The fields that say why a person chose another code than the rule's. Nothing
+ * but a person's own typing ever writes one: no default, fill, copy, step or
+ * import, or a bill would keep a reason that nobody gave. (A starting value is
+ * an amount, never a text.)
+ */
+export function taxReasonFieldIds(revision: unknown): ReadonlySet<string> {
+  const taxes = (
+    revision as {
+      readonly documentTaxes?:
+        | readonly {
+            readonly rules?: DocumentTaxRulesDeclaration | undefined;
+          }[]
+        | undefined;
+    } | null
+  )?.documentTaxes;
+  return new Set(
+    (taxes ?? []).flatMap(({ rules }) =>
+      rules ? [rules.lineReasonFieldId] : [],
+    ),
+  );
+}
+
+/** The highest limit a company can write down (0317 compares whole cents). */
+export const PRINTED_TAX_LIMIT_MAXIMUM = 9999;
 
 export function documentTaxSchemas(canonicalId: z.ZodType<string>) {
   const declaration: z.ZodType<DocumentTaxDeclaration> = z.strictObject({
@@ -40,6 +94,26 @@ export function documentTaxSchemas(canonicalId: z.ZodType<string>) {
     lineExemptComponentsFieldId: canonicalId.optional(),
     taxPointFieldId: canonicalId.optional(),
     taxTotalFieldId: canonicalId,
+    rules: z
+      .strictObject({
+        lineKindFieldId: canonicalId,
+        lineReasonFieldId: canonicalId,
+        placeFieldId: canonicalId,
+        sources: z
+          .array(
+            z.strictObject({ entityId: canonicalId, fieldId: canonicalId }),
+          )
+          .min(1)
+          .max(16)
+          .optional(),
+      })
+      .optional(),
+    printedTaxFieldId: canonicalId.optional(),
+    printedTaxLimitMinor: z
+      .int()
+      .min(0)
+      .max(PRINTED_TAX_LIMIT_MAXIMUM)
+      .optional(),
   });
   return {
     documentTaxes: z.array(declaration).min(1).max(64).optional(),

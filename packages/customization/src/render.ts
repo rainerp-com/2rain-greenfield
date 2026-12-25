@@ -4,6 +4,7 @@ import {
   type PaperDefinition,
 } from '../../canonical-model/src/linked-paper.js';
 import { partlySeenFigures } from './linked-paper-words.js';
+import type { DocumentTaxRulesDeclaration } from '../../canonical-model/src/document-tax-schema.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
 import { compiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
@@ -371,6 +372,9 @@ export interface DiffDefinition extends LayoutDefinition {
     readonly lineExemptComponentsFieldId?: string | undefined;
     readonly taxPointFieldId?: string | undefined;
     readonly taxTotalFieldId: string;
+    readonly rules?: DocumentTaxRulesDeclaration | undefined;
+    readonly printedTaxFieldId?: string | undefined;
+    readonly printedTaxLimitMinor?: number | undefined;
   }[];
   readonly entities: readonly Json[];
   readonly fields: readonly Json[];
@@ -470,6 +474,23 @@ const NO_TAX_CODE =
   ', without a tax code: whoever issues it is stopped until one is typed on the line';
 
 /** The charges and buttons of one definition that draft lines of a taxed type of `to`. */
+/** What whoever approves reads when tax rules are turned on. */
+function taxRulesSentence(
+  labels: {
+    readonly field: (fieldId: string) => string;
+    readonly entity: (entityId: string) => string;
+  },
+  entityId: string,
+  rules: DocumentTaxRulesDeclaration,
+): string {
+  const name = (fieldId: string) => `“${labels.field(fieldId)}”`;
+  const places = (rules.sources ?? []).map(
+    (source) =>
+      `${name(source.fieldId)} of the “${labels.entity(source.entityId)}” it was drafted from`,
+  );
+  return `Each line of “${labels.entity(entityId)}” takes its tax code from the company's own tax rules, by its kind in ${name(rules.lineKindFieldId)} and its place: ${[...places, `${name(rules.placeFieldId)} of the document`].join(', else ')}. The rules are entered on the Sales tax page and start empty. A line without an answer stops the issue, by name; nothing is guessed. A person may choose another code only with a reason in ${name(rules.lineReasonFieldId)}. The rule or the reason is kept with the issued document, and whoever may read the document reads it, with the place. What is issued already stays as it is; open drafts are asked the rules.`;
+}
+
 function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
   return (to.documentTaxes ?? []).flatMap(({ entityId }) =>
     documentTaxLineMakers(
@@ -804,16 +825,20 @@ export function renderReleaseDiff(input: {
         ...(drafted?.roleId ? [`posting role “${drafted.roleId}”`] : []),
         ...(code && 'code' in code
           ? [`tax code “${code.code}” for every company`]
-          : code
+          : code && 'kind' in code
             ? [
-                `the tax code stored in “${String(to.fields.find((f) => f.fieldId === code.fieldId)?.label ?? code.fieldId)}” on the billed record`,
+                `the kind of line “${code.kind}”, which each company's tax rules answer`,
               ]
-            : []),
+            : code
+              ? [
+                  `the tax code stored in “${String(to.fields.find((f) => f.fieldId === code.fieldId)?.label ?? code.fieldId)}” on the billed record`,
+                ]
+              : []),
       ];
       lines.push(
         `Component “${c.id}”. ${terms} Tax classification “${c.taxClassification}”.` +
           (classes.length
-            ? ` Drafted lines carry ${classes.join(' and ')}${code ? '; issue taxes the code, never the classification' : ''}.`
+            ? ` Drafted lines carry ${classes.join(' and ')}${code ? `; issue taxes ${'kind' in code ? 'what the rules answer' : 'the code'}, never the classification` : ''}.`
             : ''),
       );
     }
@@ -1338,9 +1363,25 @@ export function renderReleaseDiff(input: {
   // and overbooking of a named resource, added, changed or retired.
   lines.push(...resourcePlanChangeSentences(from, to));
   for (const tax of to.documentTaxes ?? []) {
-    if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
+    const before = from.documentTaxes?.find((t) => t.entityId === tax.entityId);
+    if (before) {
+      if (before.printedTaxLimitMinor !== tax.printedTaxLimitMinor)
+        lines.push(
+          `Changes how far a printed tax on “${entityLabel(to, tax.entityId)}” may differ from the platform's figure: ${before.printedTaxLimitMinor === undefined ? 'until now it could not be typed' : `until now ${String(before.printedTaxLimitMinor)} cents`}, now at most ${String(tax.printedTaxLimitMinor)} cents. The figure typed in ${name(tax.printedTaxFieldId!)} is then owed and claimed.`,
+        );
+      continue;
+    }
     // SALES-TAX-T3A: a credit of invoice lines gives back what they bore.
+    if (
+      tax.lineTaxCodeFieldId === undefined &&
+      to.openItems?.some((i) => i.entityId === tax.entityId && i.returned)
+    ) {
+      lines.push(
+        `Adds tax to “${entityLabel(to, tax.entityId)}”: a credit for goods sent back gives back the tax the bill of those goods was issued with, at the rates stored with that bill, and all credits together never more than the bill's tax. The platform writes ${name(tax.taxTotalFieldId)} at issue; nobody enters it. A bill issued before this change has no tax, so its credit gives none back.`,
+      );
+      continue;
+    }
     if (tax.lineTaxCodeFieldId === undefined) {
       lines.push(
         `Adds tax to “${entityLabel(to, tax.entityId)}”: a credit gives back the tax the invoice it names was issued with, at the rates stored with that invoice, and all credits together never more than the invoice's tax. The platform writes ${name(tax.taxTotalFieldId)} at issue; nobody enters it. An invoice issued before this change has no tax, so its credit gives none back.`,
@@ -1348,17 +1389,37 @@ export function renderReleaseDiff(input: {
       continue;
     }
     lines.push(
-      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters. A line without a tax code stops the issue, by name. What is issued already stays as it is; open drafts ask for a code.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
+      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters. A line without a tax code stops the issue, by name. What is issued already stays as it is; open drafts ask for a code.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}${tax.printedTaxFieldId === undefined ? '' : ` In ${name(tax.printedTaxFieldId)} a person may type each tax as the supplier's paper prints it; that figure is then owed and claimed, when it differs from the platform's by at most ${String(tax.printedTaxLimitMinor)} cents, and a larger difference is refused.`}`,
+    );
+  }
+  // SALES-TAX-T4A: a document whose lines the company's own rules answer for.
+  for (const tax of to.documentTaxes ?? []) {
+    if (
+      !tax.rules ||
+      from.documentTaxes?.some((t) => t.entityId === tax.entityId && t.rules)
+    )
+      continue;
+    lines.push(
+      taxRulesSentence(
+        {
+          field: (id) => fieldLabel(to, id),
+          entity: (id) => entityLabel(to, id),
+        },
+        tax.entityId,
+        tax.rules,
+      ),
     );
   }
   // SALES-TAX-T3A: the tax code of a charge or button that was there before.
   const codesBefore = new Map(
     taxLineCodes(from, to).map(({ maker, code }) => [maker, code]),
   );
-  for (const { maker, label, code, type } of taxLineCodes(to, to))
+  for (const { maker, label, code, kind, type } of taxLineCodes(to, to))
     if (codesBefore.has(maker) && code && codesBefore.get(maker) !== code)
       lines.push(
-        `${label} drafts its lines on “${entityLabel(to, type)}” with tax code ${code}. What it drafted before takes the code when it is pressed again; an issued line keeps what it has.`,
+        kind !== undefined
+          ? `${label} drafts its lines on “${entityLabel(to, type)}” as “${kind}”, and the company's tax rules name the code${codesBefore.get(maker) === undefined ? '' : `, instead of always ${codesBefore.get(maker)!}`}. What it drafted before follows when it is pressed again; an issued line keeps what it has.`
+          : `${label} drafts its lines on “${entityLabel(to, type)}” with tax code ${code}. What it drafted before takes the code when it is pressed again; an issued line keeps what it has.`,
       );
   for (const match of to.documentMatches ?? []) {
     if (from.documentMatches?.some((m) => m.entityId === match.entityId))
@@ -3197,9 +3258,11 @@ function billingBindingSentence(
           : []),
         ...(code && 'code' in code
           ? [`tax ${code.code}`]
-          : code
-            ? [`tax from “${label(to.fields, 'fieldId', code.fieldId)}”`]
-            : []),
+          : code && 'kind' in code
+            ? [`tax by the rules for “${code.kind}”`]
+            : code
+              ? [`tax from “${label(to.fields, 'fieldId', code.fieldId)}”`]
+              : []),
       ];
       return `${entry.componentId}${classes.length ? ' → ' + classes.join(', ') : ''}`;
     });
@@ -5112,7 +5175,9 @@ function documentGenerationSentence(
         : ''
       : 'code' in lines.taxCode
         ? `, tax ${lines.taxCode.code}`
-        : `, tax code from ${named(lines.taxCode.fieldId)}`;
+        : 'kind' in lines.taxCode
+          ? `, tax by the rules for “${lines.taxCode.kind}”`
+          : `, tax code from ${named(lines.taxCode.fieldId)}`;
     const copied = lines.copy?.length
       ? `, copying ${and(lines.copy.map((m) => `${named(m.from)} into ${named(m.to)}`))}`
       : '';

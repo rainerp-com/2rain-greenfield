@@ -189,7 +189,7 @@ export type CustomerLinkDefinition = z.infer<
 
 /**
  * The right to show one field to a customer; `customer_disclose_permission`
- * (0318) says the same. A record's stage has an ID of its own kind.
+ * (0324) says the same. A record's stage has an ID of its own kind.
  */
 export const customerDisclosePermission = (fieldId: string): string =>
   fieldId

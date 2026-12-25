@@ -382,6 +382,8 @@ async function worldOf(
       amount: string,
       date = today(),
       company: string = COMPANY,
+      /** BATCH-272: its tax code, where bills have tax. */
+      code?: string,
     ) {
       const own = (local: string) => `${NS}:field.custom_office_bill_${local}`;
       const recordId = randomUUID();
@@ -406,6 +408,7 @@ async function worldOf(
           [own('lines_line_number')]: '1',
           [own('lines_item')]: name,
           [own('lines_amount')]: amount,
+          ...(code && { [own('lines_tax_code')]: code }),
         },
         relations: {
           [`${NS}:relation.custom_office_bill_lines_parent`]: recordId,
