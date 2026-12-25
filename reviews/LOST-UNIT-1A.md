@@ -1,94 +1,86 @@
-Verdict: REVISE
-20cbac50ef7cec67235e80a488914c2a696c9f2f
+Verdict: ACCEPT
+6146bf3d82016421cff7b3b69e2ee2d957c0e49a
 
-# Round 2 (this SHA)
+# Round 3 (this SHA)
 
-Read only; nothing was run. Diff read: 280d8d92e to 20cbac50ef. One later commit, 0f3ab52434, is on the branch;
-it was not judged. Rates used below: 100.00 a day, 500.00 a week; replacement price 2,000.00.
+Read only; nothing was run. Diff read: 20cbac50ef to 6146bf3d82 (nothing later on the branch). Migration 0294 and the schema
+snapshot did not change in it. Rates used below: 100.00 a day, 500.00 a week; replacement price 2,000.00.
 
-## The points of round 1
+## The points of round 2
 
-- M1 done. 0294:153 no longer drops booking_stock_paired; the trigger and its constraint are in the snapshot again, with the
-  WHEN of 0293. The function skips only the two events of a report (loss_event), and loss_report_complete checks those.
-- M2 done for the invoice of the press, wrong in what the page says (M5) and in one case of a late hand-over (M6).
-  Minimum one week, out 1 December 09:00, lost 2 December: pressed 20 or 4 December, 200.00 both times, and
-  "it would add 300.00, not charged". Undo: the minimum counts again (the flag goes with the report).
-- M3 done. The report's id is in the draft's fence (sameFence). Agreed 1 to 11 December, draft 800.00, lost 3 December: the old
-  line is withdrawn, 300.00 drafted and issued. After the undo the fence is without it, so 800.00 again; a second report has another
-  id, so 300.00 again. loss-report-dates tests the first two.
-- M4 done by settled answer 21. Out 8 December 09:00, lost 10 December: pressed that day 08:00 it is 200.00 and the page says
-  "until 08:00, as with a Return pressed now"; pressed on the 11th it is 300.00, "until the end of 10 December". The minute is
-  not in the compared figures, the amounts are.
-- O1, O2, O3, O4 done. O2: the reads of a costed take are asked first and by the same list for the names. O3: the four
-  controls find their text once and still remove the same protection. O4: one read for a page.
-- O5 done as far as it can be: 21 controls, and a test that the real sign-in is not given the press. The refusal of an unknown cost
-  in a company with stock in its books stays untested; the record says why.
+- M5 done. billing-generate.ts (afterLoss) now measures what stands billed above the rent until the loss, and loss-report.ts:1326
+  names every issued invoice of that price rule, whatever its period. Minimum 14 days, 1 to 8 December issued at 1,000.00, lost
+  9 December: 9 days, 700.00 owed; the page names the invoice and 300.00 too much, and says nothing of "not charged" (1,000 - 700 = 300 the
+  minimum adds, less 300 billed above = 0). Lost 3 December: 300.00 owed, 700.00 too much, one sentence. On a draft: 700.00 is issued
+  and "it would add 300.00, not charged" is true. A minimum in money goes the same way.
+- M6 done. quote.ts (untilLoss) asks the end of the minimum from the window in which the price counts it (durationEnd, taken out of
+  durationFloor with the same arithmetic). Agreed 1, out 3, lost 6 December, five days: they end on 8 December, so 400.00, and the page says
+  100.00 is not charged. Under windows of the calendar the minimum counts from the window, as the engine prices it.
+- O6 done for a rule by agreed dates and one that charges from the agreed start: reported with no rent; 500.00 on a draft is withdrawn, 500.00
+  already issued is named as too much. Refused in words that say what to change: a price with a fee or meter, and the choice
+  "ask for the start to be changed first". That is a fair reading of the owner's own choice; see M7 for one hole in it.
 
-## Blocking, MONEY OR STOCK
+## Blocking
 
-M5. The page says a minimum "is not charged" when an issued invoice already charged it, and names no invoice.
-Came with the repair (before it the minimum stayed owed, so nothing was too much).
-loss-report.ts:1318 and :1382: chargeNow gets the words "too much", but they are shown only if `past.length`, and `past` holds only
-lines whose period ENDS after the loss. A minimum charge is billed whole on the first periodic invoice (quote.ts, the
-enrollment floor), whose period can end before the loss. chargedComponents then takes that minimum away.
-sayMinimumLeft (billing-quote.ts:1221) compares two prices and never looks at what is billed.
-Example: billed every seven days in arrears, minimum duration 14 days (1,000.00). Out 1 December 09:00. The invoice for 1 to 8 December is
-issued: 1,000.00. Lost 9 December, pressed 12 December. Owed until the loss: 9 days, 700.00. Billed: 1,000.00, so 300.00 too much.
-The page shows no "Rent already billed" part, and says: "The price has a minimum that was not reached: it would add CAD 300.00.
-Rent stops on the loss date, so that is not charged." The person says yes and believes nothing has to be credited.
-Settled answer 22 wants it named with number and amount before the yes. The record's own charge says 300.00 too much only afterwards.
-Where a line does pass the loss (the same hire, lost 3 December) both sentences stand together and contradict: 700.00 too much, and
-the same 700.00 "not charged".
-Fix: show `over` whenever the engine says too much, naming the issued invoices that carry this rule's rent; and take what is
-billed above the rent until the loss off `minimumLeft`. Test: the example, and minimumMoney on the first weekly invoice.
-Such a minimum is not in the price form; it is set by a price rule written out, as in M2 and in the lane's own DATES_STEPS.
+None.
 
 ## Not blocking, MONEY OR STOCK
 
-M6. Whether a minimum duration "had run out" is counted from the agreed start, also where the prices count from the hand-over.
-Came with the repair. chargedComponents (quote.ts:525) makes its calendar from `evidence.anchor`; under `serviceTerm`, the usual
-window of a day, week and four-week price, the engine prices that minimum from the first charged moment (`opening`).
-Example: minimum five days. Agreed from 1 December 09:00, handed over 3 December 09:00, lost 6 December, pressed 10 December. Used: 4 days,
-400.00. From 1 December the five days end on 6 December 09:00, before the loss, so the minimum is kept: 500.00 is issued, 100.00 more,
-and the page says nothing. From the hand-over they end on 8 December. Needs a hand-over a day or more late and a loss in that gap.
-Fix: use the opening of the pricing window where there is one stretch.
+M7. Under "Ask for the start to be changed first" (what a price rule has when nothing is chosen) the outcome depends on the day of the press.
+readServiceUseArrearsCycle (billing-quote.ts) answers "nothing due" before the agreed start is reached, so the refusal is never asked.
+Example: agreed from 12 December, handed over 8 December 09:00, lost 9 December. Pressed 13 December: refused, "change the start"; then
+2 days, 200.00, are billed. Pressed 10 December: reported at once without rent, and the page says "No rent is owed until then: its price rule charges
+no time before it was lost." That rule does not say so; it leaves it open. A fee rule by use has the same gap.
+It does not stay hidden: from 12 December the record's own charge says that the start must be changed. The missing rent was there in earlier
+rounds (missed then); the untrue sentence came with the repair.
+Fix: with a standing loss, ask serviceUseRefusal and the fee question also before the agreed start; or say in that case that the rent is open.
 
 ## Not blocking, OTHER
 
-O6. Missed in round 1. A unit handed over before its agreed start and lost before it cannot be reported under a rule by the agreed
-dates (or one that charges from the agreed start): "its end is not after its start". Nothing wrong is posted; the way out, changing
-the start of the record, is not said for the agreed dates.
+O7. The "Already billed" part has one fixed heading and ending for every message of the engine. When the engine says something is OWED, they
+contradict it. Example: the week of 500.00 is issued and 300.00 of it credited, then lost on day 3: 300.00 owed, 200.00 stands. The
+page reads "HI-1 already bills more than the rent ... bill CAD 100.00 by hand ... give the customer a credit note afterwards". Amounts are right.
+The ending was there in earlier rounds (missed then); the heading came with the repair. Also: where all rent billed before the agreed start is too
+much, the page still says "Rent is charged until the end of" that day beside "costs CAD 0.00".
+O8. The record's gate figures are those of round 2; it says the gates of this commit still run. The two new test files and four new
+controls have no result in it yet. Write them in before the batch.
 
 ## Worked out by hand and right
 
-- Billed ahead, every seven days: lost on day 3 of 1 to 21 December, draft of 1,000.00 becomes 300.00; on an issued 500.00 the rent is
-  nothing and 200.00 is named.
-- Weekly, first week issued, lost on day 3: only the price is billed, 200.00 named with its invoice. A credit then holds the undo.
-- A minimum for each pricing window: the ended window keeps it, the window of the loss does not.
-- Undo: invoice void, unit back at the same cents, booking open. Report again: new fence, same amounts, one new slip.
-- Other companies and rules: without a standing report `withoutMinimum` is never set and chargedComponents, floorIn and the
-  fence give what they gave; the plan digest is untouched. Another company: tenant from the trusted context, as before.
-- Rights: chargeNow now also refuses a person who may not see prices, in words, and tells no figure.
-- Tests: none weaker. "Half a report" moved to the end on a unit of its own; the new tests fail without the repairs (by reading).
+- Lost today, out 8 December 09:00, pressed 10 December 08:00: 200.00, "until 08:00"; pressed the next day: 300.00, "until the end of" the 10th.
+- Minimum one week, lost on day 2: 200.00, pressed early or late. Ran out before the loss: kept.
+- Draft of 800.00 by agreed dates, lost on day 3: withdrawn, 300.00 issued. Drafts of a week: the ended one stays an amount, the open one is cut.
+- Rent billed past the loss: 500.00 issued, lost on day 3: 200.00 named, not netted. In advance: the same.
+- Undo: invoice void, slip put back at its cents, booking open, drafts stale again; report again: same amounts, one new slip. A voided invoice
+  is not named the second time (released lines are left out).
+- A price changed in the middle of a hire: the component without its minimum goes into that calculation too, and into earlier periods.
+- Other companies: untilLoss, floorIn, chargedComponents and endedBeforeStart return the old value unless a report stands. Without one,
+  dates in the wrong order are refused as before (tested). No right, role, posting, lock or SQL changed in this round.
+- Guards: only the additions of round 1 in the five restated functions; the trigger stands.
+- Tests: none weaker. Controls: every text in 0294 is found once; the three older entries that changed only got one more
+  test that must turn red. Every shard number of the CI list is still there, with 365 and 366 added.
 
 ## Not verified
 
-- No test, control, browser, snapshot or type check was run. The lane's own figures (52 of 52, 21 controls) are claims.
-- M5 and M6 are worked out from the code, not shown by a run.
+- No test, control, browser, snapshot or type check was run. M7 and O7 are worked out from the code.
 - A rule that gives unused paid time back together with a loss; a due date typed on a draft that the press takes over; lock order under load.
-- The merge gap the record names (a lost unit merged into another can be booked): known, not counted here.
+- The merge gap the record names (a lost unit merged into another can be booked): known, not counted.
 
-## Count, round 2 only
+## Count, round 3 only
 
-Money or stock: 1 blocking (M5, came with the repair), 1 not blocking (M6, came with the repair).
-Other: 0 blocking, 1 not blocking (O6, there in round 1, missed then).
+Money or stock: 0 blocking, 1 not blocking (M7: missed earlier, its sentence came with the repair).
+Other: 0 blocking, 2 not blocking (O7: missed earlier, its heading came with the repair; O8: new this round).
+
+# Round 2 (20cbac50ef7cec67235e80a488914c2a696c9f2f), REVISE, in short
+
+Money or stock: 1 blocking (M5, a minimum already billed was called "not charged"), 1 not blocking (M6, a minimum counted from the
+agreed start). Other: 0 blocking, 1 not blocking (O6, lost before the agreed start). M1 to M4 and O1 to O5 were found done.
 
 # Round 1 (280d8d92ebdbfba979c4cbaed50006ecd47cd8cb), REVISE, in short
 
 Money or stock: 3 blocking (M1 the commit guard booking_stock_paired dropped; M2 a minimum charged after the loss; M3 a draft under a
 rule by agreed dates issued whole), 1 not blocking (M4 the loss of today). Other: 0 blocking, 5 not blocking (O1 a broken
 sentence; O2 sight of cost; O3 four older controls without text; O4 one read for every record; O5 proofs missing).
-The full text of round 1 is in the earlier version of this file on the review branch.
 
 In round 1, by accident, a search showed one line of the orchestrator's notes saying that hidden examples exist and how many. No example,
-and nothing of any other packet, was opened. In round 2 nothing of the kind was seen.
+and nothing of any other packet, was opened. In rounds 2 and 3 nothing of the kind was seen.
