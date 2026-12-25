@@ -4,7 +4,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | Piece | Batch | State |
 |---|---|---|
 | HIRE-FAULTS-2 | 271 | ACCEPTED at b0bc1da5c; its six small points come after it |
-| BUDGET-CHARTS-1 | 271 | ACCEPTED at bbd2dc1e0; four small points in 067f2a9db |
+| BUDGET-CHARTS-1 | 271 | ACCEPTED, small points read too: 067f2a9db or later |
 | MONEY-ASKS-1 | 271 | in review, second round |
 | BILLED-STANDS-1 | 271 | in review, second round |
 | SECTIONS-ONE-BILL-1 | 271 | in review, second round |
@@ -13,7 +13,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | WAITING-STOCK-1 | 271 | in review, second round |
 | LOOSE-ENDS-271 | 271 | in review, second round |
 | MADE-PLAN-1 | 271 | in review, second round |
-| PAPERS-LINKED-1 | 271 | in review, first round |
+| PAPERS-LINKED-1 | 271 | in review, second round |
 | TAKEN-LINE-1 | 271 | being built |
 | MOVE-IN-1 | 271 | being built |
 | SMALL-GAPS-271 | 271 | being built |
@@ -39,3 +39,4 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 - WAITING-STOCK-1: what TAKEN-LINE-1 frees goes through passOn; crossings also with SHOP-STOCK-1, MOVE-IN-1; PROOF-2 rows MAKE 24 (its shop names the first step) and REPAIR S32.
 - LOOSE-ENDS-271: docgen-time.ts with BILLED-STANDS-1, MONEY-ASKS-1; surface-composition.ts with BILLED-STANDS-1, SHOP-STOCK-1, SMALL-GAPS-271; line-host.test.ts with SMALL-GAPS-271; serving-gateways.ts with six lanes. After the join run every test that starts a clock.
 - MADE-PLAN-1: readers 227 to 229 collide with T4A, T7A; storedInvoiceLinesSql is shared: test with SECTIONS-ONE-BILL-1 and BILLED-STANDS-1; line-stock.ts with TAKEN-LINE-1, WAITING-STOCK-1.
+- PAPERS-LINKED-1: staff_member_closed_part, transition_guard_signature, contact_version_allowed from their last text; moves by MONEY-ASKS-1 or SECTIONS-ONE-BILL-1 on a linked section must not void a signed paper when nothing printed changed.
