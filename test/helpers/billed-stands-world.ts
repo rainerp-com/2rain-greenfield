@@ -2,7 +2,14 @@
  * BILLED-STANDS-1: a day on the repairs and projects of
  * `billed-stands-fixture.ts`, by the operations their pages press.
  */
-import { AGREED, COSTS, CREDIT, REPAIR } from './billed-stands-fixture.js';
+import {
+  AGREED,
+  COSTS,
+  CREDIT,
+  PHASE,
+  PHASE_PRICE,
+  REPAIR,
+} from './billed-stands-fixture.js';
 import assert from 'node:assert/strict';
 
 import pg from 'pg';
@@ -128,6 +135,44 @@ export async function standsWorld(w: MakeWorld) {
         { from: fromState.targetId, to: toState.targetId, cancels: false },
       );
     });
+  /** What a person, the assistant and an approver read before this move. */
+  const warned = (type: string, id: string, action: string) =>
+    w.app.runtime.entry.run(manager, (view) =>
+      w.app.runtime.operationGateway.previewMoveWarnings(
+        view,
+        `${N}operation.${type}_action_${action}`,
+        id,
+        COMPANY,
+      ),
+    );
+  /** The buttons whose lines are still on a draft of this record. */
+  const drafted = async (type: string, id: string) =>
+    (
+      await w.app.runtime.entry.run(manager, (view) =>
+        w.app.runtime.unbilledLines.drafted(view, COMPANY, {
+          entityId: entity(type),
+          recordId: id,
+        }),
+      )
+    ).map((one) => one.slice(one.indexOf(type) + type.length + 1));
+  /** A phase in work at an agreed price, billed up to a percent and issued. */
+  const phase = async (name: string, agreed: string, upTo: string) => {
+    const id = await w.create(PHASE, { name, currency: 'CAD' }, { customer });
+    const line = await w.create(
+      PHASE_PRICE,
+      { line_number: '1', work: name, agreed },
+      { parent: id },
+    );
+    await w.move(PHASE, id, 'start');
+    const { documentId } = (
+      await w.press(`${PHASE}_bill_generate`, {
+        ...(await w.onRecord(PHASE, id)),
+        shares: [{ lineId: line, upTo }],
+      })
+    ).capabilityResult as { documentId: string };
+    await o.issue(documentId);
+    return { id, bill: documentId };
+  };
   /** The move with the answer a page sends along with the yes. */
   const closed = async (
     type: string,
@@ -280,6 +325,9 @@ export async function standsWorld(w: MakeWorld) {
     voidedForGood,
     withoutRead,
     rest,
+    warned,
+    drafted,
+    phase,
     closed,
     keptRest,
   };

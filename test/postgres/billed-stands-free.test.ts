@@ -8,15 +8,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  AGREED,
   FITTED,
   FITTING,
   FREE_STEPS,
   LOANER,
   OUTSIDE,
   PERMIT,
+  PHASE,
   REPAIR,
 } from '../helpers/billed-stands-fixture.js';
 import { standsWorld } from '../helpers/billed-stands-world.js';
+import { BILL } from '../helpers/proof2-make-contract.js';
 import { refused } from '../helpers/proof2-make-deal.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 
@@ -169,6 +172,69 @@ test('ordinary work goes on', { timeout: 1_200_000 }, (t) =>
           });
         });
         assert.equal(await o.state(REPAIR, one.id), 'closed');
+      },
+    );
+
+    await t.test(
+      'what an unmarked design lets go is said with the amount or the bill',
+      async () => {
+        const one = await o.phase('South', '2000', '40');
+        const number = await o.number(one.bill);
+        const rest = 'Not billed yet: CAD 1,200.00 of South (40 % is billed).';
+        assert.deepEqual(
+          await o.warned(PHASE, one.id, 'close'),
+          [rest],
+          'closed at 800.00 of 2,000.00 without a word',
+        );
+        await o.withoutRead(BILL, async () =>
+          assert.deepEqual(await o.warned(PHASE, one.id, 'close'), [
+            'A part of an agreed price is not billed yet. You may not see which.',
+          ]),
+        );
+        await o.move(PHASE, one.id, 'close');
+        assert.deepEqual(await o.warned(PHASE, one.id, 'open_again'), []);
+        assert.deepEqual(
+          await o.warned(PHASE, one.id, 'back_to_quote'),
+          [
+            `Issued bill ${number} stands on this record or on what belongs to it, and stays owed.`,
+          ],
+          'a quote again with a bill, without a word',
+        );
+        await o.withoutRead(BILL, async () => {
+          const [said] = await o.warned(PHASE, one.id, 'back_to_quote');
+          assert.match(said!, /^An issued bill stands/u);
+        });
+        await o.move(PHASE, one.id, 'back_to_quote');
+        // All of it billed: nothing to say.
+        const two = await o.phase('North', '500', '100');
+        assert.deepEqual(await o.warned(PHASE, two.id, 'close'), []);
+      },
+    );
+
+    await t.test(
+      'a draft made before the price was agreed is taken off by its button',
+      async () => {
+        const one = await o.repair('Early', ['54']);
+        await o.move(REPAIR, one.id, 'open');
+        const draft = (await o.billCosts(one.id)).documentId;
+        assert.deepEqual(await o.drafted(REPAIR, one.id), ['bill_generate']);
+        await o.create(
+          AGREED,
+          { line_number: '1', work: 'Agreed price', agreed: '150' },
+          { parent: one.id },
+        );
+        assert.deepEqual(
+          await o.drafted(REPAIR, one.id),
+          ['bill_generate'],
+          'its button is gone while 54.00 is on a draft',
+        );
+        await refused(o.billCosts(one.id));
+        assert.deepEqual(await o.drafted(REPAIR, one.id), []);
+        assert.notEqual(
+          await issueSaid(draft),
+          'done',
+          '54.00 is owed beside 150.00',
+        );
       },
     );
   }),

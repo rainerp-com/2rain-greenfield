@@ -24,6 +24,7 @@ import {
   isFinished,
   restKept,
   restsOn,
+  toldMove,
   type BilledRestYes,
   type RestAsked,
   type StageBook,
@@ -539,6 +540,70 @@ export async function restAsked(
   };
 }
 
+/** The lists whose types those words are told from. */
+export const toldReads = (
+  view: View,
+  storage: StorageTargetPayloadV1,
+): readonly string[] => [
+  ...billListsOf(view),
+  ...plainListsOf(
+    view,
+    new Set(
+      storage.relations.flatMap((r) =>
+        agreedParents(view).has(r.relationId) ? [r.sourceEntityId] : [],
+      ),
+    ),
+  ),
+];
+/** Whether this move is one a person is told of before the yes. */
+export function toldOf(
+  view: View,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  move: BilledWrite['move'] & object,
+) {
+  const own = stageBook(view, storage, entityId);
+  return own && toldMove(own, move);
+}
+/** What a person reads before the yes to a move that is let go although work
+ * is billed: this design does not say that it closes it or takes it back.
+ * Read only; null when nothing is billed. */
+export async function toldBefore(
+  scope: StandsScope,
+  record: { readonly entityId: string; readonly recordId: string },
+  told: 'rest' | 'stands',
+  reader: InvoiceReader,
+): Promise<string | null> {
+  const { client, storage, view, company } = scope;
+  const lines = await billedLines(
+    scope,
+    await withWhatBelongs(scope, record, false),
+  );
+  if (told === 'rest') {
+    const rest = await restOf(scope, lines);
+    if (!rest.length) return null;
+    return (await opensEach(restReads(view, rest), (queryId) =>
+      reader.mayOpen(queryId, company),
+    ))
+      ? BILLED_STANDS.rest(rest)
+      : BILLED_STANDS.restHidden;
+  }
+  const stands = lines.filter((line) => line.stands);
+  if (!stands.length) return null;
+  return BILLED_STANDS.stays(
+    await invoiceNamed(
+      client,
+      storage,
+      {
+        operation: view.projections.operation.payload,
+        query: view.projections.query.payload,
+      },
+      stands.map((line) => line.lineId),
+      reader,
+    ),
+  );
+}
+
 /** The record types that an action of theirs let on because of this link. */
 function boundBy(
   view: View,
@@ -835,6 +900,8 @@ export async function agreedPriceOf(
   readonly button: string;
   /** A part of it is on an issued bill. */
   readonly billed: boolean;
+  /** Every line with such a price. */
+  readonly lineIds: readonly string[];
 } | null> {
   for (const agreed of agreedLines(view, storage, record.entityId)) {
     const { relationId, amountFieldId, lines } = agreed;
@@ -853,6 +920,7 @@ export async function agreedPriceOf(
         entityId: lines.entityId,
         name: rows[0].name?.trim() || 'a line of it',
         button: agreed.button,
+        lineIds: rows.map(({ id }) => id),
         billed: (
           await asRuntime(client, () =>
             client.query<{ issued: boolean }>(

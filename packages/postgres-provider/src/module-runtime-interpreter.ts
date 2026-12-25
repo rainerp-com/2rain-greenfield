@@ -58,7 +58,12 @@ import {
   requireNotInvoiced,
   standsOnInvoice,
 } from './docgen-invoiced-guard.js';
-import { refuseBilledMove } from './billed-stands.js';
+import {
+  refuseBilledMove,
+  toldBefore,
+  toldOf,
+  toldReads,
+} from './billed-stands.js';
 import {
   BILLED_REST,
   BILLED_REST_KEPT,
@@ -2539,6 +2544,36 @@ export class PostgresModuleRuntimeInterpreter
         );
         for (const { definition: declared, recordId } of looked) {
           const definition = saysWhoWaits(operations, declared);
+          // BILLED-STANDS-1: what is billed, or not billed yet, where the
+          // design does not say that this move closes it or takes it back.
+          const { effect } = definition;
+          const move = effect.kind === 'transitionStateEffect' && {
+            from: effect.fromStateId,
+            to: effect.toStateId,
+            cancels: effect.cancels === true,
+          };
+          const { view, company } = request;
+          const told =
+            move &&
+            company &&
+            toldOf(view, storage, effect.entity.targetId, move);
+          if (told) {
+            const granted = await readable(
+              new Map(toldReads(view, storage).map((id) => [id, id])),
+            );
+            const said = await withModuleRuntimeRole(client, () =>
+              toldBefore(
+                { client, storage, view, company },
+                { entityId: effect.entity.targetId, recordId },
+                told,
+                {
+                  company: () => Promise.resolve(company),
+                  mayOpen: (queryId) => Promise.resolve(granted.has(queryId)),
+                },
+              ),
+            );
+            if (said) warnings.push(said);
+          }
           const credit = creditLimitsOf(definition);
           const conditions = conditionsOf(definition, 'warn').filter(
             (condition) => condition.kind !== 'creditLimit',

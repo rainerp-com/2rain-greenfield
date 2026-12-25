@@ -2514,6 +2514,7 @@ export class SemanticOperationGateway {
     );
     if (
       (!ends &&
+        !billsWork(view) &&
         ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
           (d) =>
             (d.effect as { conditions?: unknown }).conditions ||
@@ -6021,6 +6022,19 @@ const parentGuardsByCatalog = new WeakMap<
   readonly RegisteredOperationDefinition[],
   readonly SemanticOperationParentGuard[]
 >();
+
+/** BILLED-STANDS-1: a design with a button that bills records: a move of one
+ * may have something billed, or not billed yet, to say before the yes. */
+const billsWork = (view: IssuedRequestRuntimeView): boolean =>
+  (
+    (
+      view.projections.surface.payload as {
+        readonly documentGenerations?: readonly {
+          readonly target?: { readonly kind?: string };
+        }[];
+      } | null
+    )?.documentGenerations ?? []
+  ).some(({ target }) => target?.kind === 'bill');
 
 /** BOOKING-EDGES-1: a cancelling move or an archive of a record whose linked
  * steps may have taken another one: whatever it has, it lets go. */

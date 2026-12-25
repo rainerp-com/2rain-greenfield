@@ -770,6 +770,66 @@ export function unbilledLinesRead(
       }
     },
 
+    /** BILLED-STANDS-1: the buttons of a record that put lines on a draft which
+     * is still there, also where the record changed since: Issue then says to
+     * press the button. */
+    async drafted(
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+    ): Promise<readonly string[]> {
+      const blockId = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).flatMap((o) =>
+        o.lifecycle === 'active' &&
+        'timeClock' in o &&
+        o.timeClock?.entityId === record.entityId
+          ? [o.timeClock.blockId]
+          : [],
+      )[0];
+      return reading(view, async (client, storage) => {
+        const found: string[] = [];
+        for (const button of billButtonsOf(view, record.entityId)) {
+          const { target, operationId } = button;
+          if (target.kind !== 'bill') continue;
+          const issue = invoiceTypes(view).find(
+            ({ item }) => item.entityId === target.documentEntityId,
+          );
+          const prefix =
+            target.lines.kind === 'time'
+              ? blockId &&
+                timeSupplyKeyPrefix(record.entityId, blockId, record.recordId)
+              : billKeyPrefix(button, target, record.recordId);
+          if (!issue || !prefix) continue;
+          const { rows } = await client.query<{
+            line_id: string;
+            line_revision: string;
+          }>(
+            `SELECT line_id::text, line_revision::text
+               FROM platform.open_item_supplied_by_key_prefix($1,$2,$3)
+              WHERE NOT released AND NOT issued`,
+            [DOCGEN_CAPABILITY, company, prefix],
+          );
+          const now = await suppliedLineStates(
+            client,
+            storage,
+            issue,
+            { tenantId: view.tenantId, environmentId: view.environmentId },
+            rows.map((row) => row.line_id),
+            suppliedClaims(view, rows),
+          );
+          if (
+            [...now.values()].some(
+              (line) =>
+                line.documentDraft && !line.documentArchived && !line.archived,
+            )
+          )
+            found.push(operationId);
+        }
+        return found;
+      });
+    },
+
     /** The live drafts of a record that can be issued in some stages only. */
     async drafts(
       view: RequestRuntimeView,

@@ -12,7 +12,9 @@ import test from 'node:test';
 import { chromium } from '@playwright/test';
 
 import {
+  AGREED,
   LOANER,
+  PHASE,
   REPAIR,
   STANDS_STEPS,
 } from '../helpers/billed-stands-fixture.js';
@@ -171,6 +173,61 @@ test('billed work, on its page', { timeout: 900_000 }, (t) =>
         assert.equal(await o.state(LOANER, loaner), 'back');
         assert.equal((await o.keptRest(one.id)).length, 2);
       });
+      await t.test(
+        'where no stage is marked, the page says it and lets go',
+        async () => {
+          const part = await o.phase('South', '2000', '40');
+          await visit(PHASE, part.id);
+          assert.match(
+            await press('Close'),
+            /Not billed yet: CAD 1,200\.00 of South \(40 % is billed\)\. You can still confirm\./u,
+          );
+          await press('Confirm Close');
+          assert.equal(await o.state(PHASE, part.id), 'closed');
+          await visit(PHASE, part.id);
+          assert.match(
+            await press('Back to quote'),
+            new RegExp(
+              `Issued bill ${await o.number(part.bill)} stands on this record .* You can still confirm`,
+              'u',
+            ),
+          );
+          await press('Confirm Back to quote');
+          assert.equal(await o.state(PHASE, part.id), 'new');
+        },
+      );
+      await t.test(
+        'a draft from before the agreed price leaves by its own button',
+        async () => {
+          const early = await o.repair('Early', ['54']);
+          await o.move(REPAIR, early.id, 'open');
+          await o.billCosts(early.id);
+          await o.create(
+            AGREED,
+            { line_number: '1', work: 'Agreed price', agreed: '150' },
+            { parent: early.id },
+          );
+          assert.match(
+            await visit(REPAIR, early.id),
+            /What “Bill costs” drafted before is still on a draft bill\. Press it to take it off/u,
+          );
+          assert.equal(await offered('Bill time'), 0);
+          await press('Bill costs');
+          await press('Review Bill costs');
+          await page
+            .locator('main')
+            .getByRole('button', { name: /^Confirm/u })
+            .first()
+            .click();
+          await page.waitForLoadState('load');
+          assert.match(
+            await said(),
+            /Removed Cost 1 on Early from its open invoice\. Early has an agreed price/u,
+          );
+          await visit(REPAIR, early.id);
+          assert.equal(await offered('Bill costs'), 0, 'its line is off');
+        },
+      );
     } finally {
       await browser.close();
     }

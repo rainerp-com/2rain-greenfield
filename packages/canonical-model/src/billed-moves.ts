@@ -13,7 +13,12 @@
  *   finished work again is none: more is done and billed after (182.00, then
  *   68.00). A stage some way goes round (a pause, a shortcut) is not earlier.
  */
-import { isCalledOff, type StageMove } from './bill-stages.js';
+import {
+  chosenBillStages,
+  hasStageMeaning,
+  isCalledOff,
+  type StageMove,
+} from './bill-stages.js';
 
 /** Another type's records a move waits for: at least one. The stages it waits
  * for say which link counts, never which record is still live. */
@@ -123,6 +128,108 @@ export function billedMove(
 }
 
 /**
+ * What a person reads before the yes to a move that is let go only because its
+ * design does not say what it does. Nothing is refused or asked for it.
+ *
+ * - `rest`: into a stage in which no button bills the rest of an agreed price,
+ *   or, for work billed by what belongs to it, one that only leads back;
+ * - `stands`: to the first stage, with something issued.
+ */
+export function toldMove(
+  book: StageBook,
+  move: StageMove,
+): 'rest' | 'stands' | null {
+  const { from, to } = move;
+  if (from === to || isCancelled(book, from) || billedMove(book, move))
+    return null;
+  if (to === book.initial) return 'stands';
+  const unbilled = book.agreed.length
+    ? !book.agreed.some((stages) => !stages || stages.includes(to))
+    : onward(book, to).every((next) => liesBefore(book, next, to));
+  return unbilled ? 'rest' : null;
+}
+
+type Json = Readonly<Record<string, unknown>>;
+const rows = (value: unknown): Json[] =>
+  Array.isArray(value) ? (value as Json[]) : [];
+const targetOf = (value: unknown) =>
+  String((value as Json | undefined)?.targetId ?? '');
+/**
+ * For the approver: where a missing mark alone decides that a move of billed
+ * work is only told of. `closes`: with the mark Success on `to` it asks why the
+ * rest is never billed; `turnsBack`: with In progress on `from` it is refused.
+ */
+export function unmarkedMoves(
+  definition: unknown,
+  entityId: string,
+): readonly {
+  readonly would: 'closes' | 'turnsBack';
+  readonly from: string;
+  readonly to: string;
+}[] {
+  const { stateMachines, surfaces, documentGenerations } = (definition ??
+    {}) as Json;
+  const machine = rows(stateMachines).find(
+    (m) => m.lifecycle !== 'retired' && targetOf(m.entity) === entityId,
+  );
+  const bills = rows(documentGenerations).filter(
+    (one) =>
+      one.sourceEntityId === entityId && (one.target as Json).kind === 'bill',
+  ) as unknown as Parameters<typeof chosenBillStages>[0][];
+  if (!machine || !bills.length) return [];
+  const moves = rows(machine.transitions).map((t) => ({
+    from: targetOf(t.fromState),
+    to: targetOf(t.toState),
+    cancels: t.meaning === 'cancels',
+    waitsFor: [],
+  }));
+  const means: StageBook['means'] = (state, meaning) =>
+    hasStageMeaning(surfaces, state, meaning);
+  const book: StageBook = {
+    initial: targetOf(machine.initialState),
+    moves,
+    means,
+    buttons: bills.map(chosenBillStages),
+    agreed: bills
+      .filter(
+        ({ target }) =>
+          (target as { readonly lines?: { readonly share?: unknown } }).lines
+            ?.share !== undefined,
+      )
+      .map(chosenBillStages),
+  };
+  const marked = (state: string, as: 'success' | 'inProgress'): StageBook => ({
+    ...book,
+    means: (at, meaning) =>
+      at === state ? meaning === as : means(at, meaning),
+  });
+  const labels = new Map(
+    rows(machine.states).map((s) => [
+      String(s.stateId),
+      String(s.label ?? s.stateId),
+    ]),
+  );
+  const named = (would: 'closes' | 'turnsBack', { from, to }: StageMove) => ({
+    would,
+    from: labels.get(from) ?? from,
+    to: labels.get(to) ?? to,
+  });
+  return moves.flatMap((move) => {
+    const told = toldMove(book, move);
+    if (
+      told === 'rest' &&
+      book.agreed.length &&
+      billedMove(marked(move.to, 'success'), move) === 'closes'
+    )
+      return [named('closes', move)];
+    return told === 'stands' &&
+      billedMove(marked(move.from, 'inProgress'), move) === 'turnsBack'
+      ? [named('turnsBack', move)]
+      : [];
+  });
+}
+
+/**
  * What a record had to have to come to this stage: the links by which every
  * way there from the first stage waits for at least one record. A stage that
  * one action reaches without waiting rests on nothing.
@@ -207,6 +314,14 @@ export const BILLED_STANDS = Object.freeze({
   /** Line by line: what will not be billed once the record is closed. */
   rest: (lines: readonly UnbilledRest[]): string =>
     `Not billed yet: ${listed(lines.map((one) => `${one.left} of ${one.name} (${one.percent} % is billed)`))}.`,
+  /** The same to a person who may not read those lines and their bills. */
+  restHidden:
+    'A part of an agreed price is not billed yet. You may not see which.',
+  /** Before the yes to a move that goes on with something issued. */
+  stays: (bills: readonly string[] | null): string => {
+    const which = bills === null ? 'an issued bill' : listed(bills);
+    return `${which.charAt(0).toUpperCase()}${which.slice(1)} ${bills !== null && bills.length > 1 ? 'stand' : 'stands'} on this record or on what belongs to it, and ${bills !== null && bills.length > 1 ? 'stay' : 'stays'} owed.`;
+  },
   restAsk: 'Why will this never be billed?',
   restWithheld: (move: string): string =>
     `“${move}” cannot go ahead: a part of an agreed price is not billed, and you may not see which. Ask someone who may read these lines and their bills. Nothing was changed.`,
@@ -252,6 +367,9 @@ export const BILLED_STANDS = Object.freeze({
     billed: boolean,
   ): string =>
     `${subject} has an agreed price (${line}), which covers its work, so nothing is billed beside it. To bill an extra, add it beside that price as a line of its own with its own price and press “${button}”. To bill the work itself instead, ${billed ? 'void the bills of the agreed price, then remove it' : 'remove the agreed price'}.`,
+  /** Beside those words: what these buttons put on a draft before. */
+  onDraft: (buttons: readonly string[]): string =>
+    `What ${listed(buttons.map((one) => `“${one}”`))} drafted before is still on a draft bill. Press ${buttons.length > 1 ? 'them' : 'it'} to take it off.`,
   /** `records` and `bills` are null for whoever may not read them. */
   laterShares: (
     records: readonly string[] | null,

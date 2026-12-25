@@ -369,8 +369,8 @@
       "name": "bst-agreed-job-never-closes",
       "claim": "Work that is live today goes on: parts of a job at an agreed price are covered by it, so the job closes.",
       "file": "packages/postgres-provider/src/parts-out.ts",
-      "original": "  for (const one of covered ? [] : units) {\n",
-      "replacement": "  for (const one of units) {\n",
+      "original": "  if (covered) byLine.clear();\n",
+      "replacement": "  if (covered && !agreed) byLine.clear();\n",
       "test": {
         "files": ["test/postgres/parts-settled.test.ts"]
       },
@@ -379,6 +379,40 @@
           "file": "test/postgres/parts-settled.test.ts",
           "name": "BILLED-STANDS-1: an agreed price covers the parts; an hourly order beside it still waits for them",
           "expected": "a job at an agreed price waits for parts that no button bills"
+        }
+      ]
+    },
+    {
+      "name": "bst-agreed-price-only-typed",
+      "claim": "Money: a price that was only typed covers nothing. Without it a job closes with 150.00 agreed and nothing billed, against the rule of its owner.",
+      "file": "packages/postgres-provider/src/parts-out.ts",
+      "original": "    ).some((line) => line.share && line.stands);\n",
+      "replacement": "    ).every((line) => line.lineId);\n",
+      "test": {
+        "files": ["test/postgres/parts-settled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "BILLED-STANDS-1: an agreed price covers the parts; an hourly order beside it still waits for them",
+          "expected": "closed with 150.00 agreed and nothing billed"
+        }
+      ]
+    },
+    {
+      "name": "bst-let-go-in-silence",
+      "claim": "Money: what an unmarked design lets go is said before the yes: 1,200.00 of 2,000.00 not billed, or the bill that stays.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            if (said) warnings.push(said);\n",
+      "replacement": "            if (said && !told) warnings.push(said);\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "what an unmarked design lets go is said with the amount or the bill",
+          "expected": "closed at 800.00 of 2,000.00 without a word"
         }
       ]
     },

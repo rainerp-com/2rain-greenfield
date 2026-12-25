@@ -69,6 +69,8 @@ const agreedButton = (authored: unknown) => {
     lineBillingKey(offers[0]!),
     'Bill agreed price',
     {},
+    undefined,
+    [`${NS}state.${ORDER}_open`],
   );
   const taken = new Set(
     (authored as { operations: { operationId: string }[] }).operations.map(
@@ -361,15 +363,35 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
             'accepted',
             'parts were billed beside the agreed price',
           );
-          const drafted = await world.invoke(agreedPress, {
-            recordId: fixed.id,
-            expectedRevision: await revision(ORDER, fixed.id),
-            shares: [{ lineId: fixed.line, upTo: '100' }],
-          } as never);
-          await issue(
-            (drafted.capabilityResult as { documentId: string }).documentId,
-            '150',
+          const upTo = async (percent: string) =>
+            (
+              (
+                await world.invoke(agreedPress, {
+                  recordId: fixed.id,
+                  expectedRevision: await revision(ORDER, fixed.id),
+                  shares: [{ lineId: fixed.line, upTo: percent }],
+                } as never)
+              ).capabilityResult as { documentId: string }
+            ).documentId;
+          const first =
+            'Close is not possible now. Order fixed has an agreed price that is on no issued invoice, and parts from stock that it covers. Press “Bill agreed price” and issue the invoice first. Nothing was changed.';
+          assert.equal(
+            await move('close', fixed.id),
+            first,
+            'closed with 150.00 agreed and nothing billed',
           );
+          assert.equal(await stop('close', fixed.id), first);
+          const part = await upTo('40');
+          assert.equal(await move('close', fixed.id), first, 'by a draft');
+          await issue(part, '60');
+          assert.match(
+            await move('close', fixed.id),
+            /Not billed yet: CAD 90\.00 of All of it \(40 % is billed\)/u,
+            'a job at an agreed price waits for parts that no button bills',
+          );
+          await voided(BILL, part);
+          assert.equal(await move('close', fixed.id), first, 'by a void bill');
+          await issue(await upTo('100'), '150');
           assert.equal(
             await move('close', fixed.id),
             'accepted',
