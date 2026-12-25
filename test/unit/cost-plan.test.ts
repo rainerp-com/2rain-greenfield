@@ -173,7 +173,9 @@ test('opened again at other prices: still 12.25 more than the first plan, the la
   );
   assert.equal(gone.rows.at(-1)!.at(-1), 'CAD 12.25 more');
   assert.ok(
-    gone.notes.some((n) => /2027-03-05: the difference is not known/u.test(n)),
+    gone.notes.some((n) =>
+      /2027-03-05: the difference is not known \(/u.test(n),
+    ),
   );
 });
 
@@ -274,4 +276,37 @@ test('two items that became one are one row', () => {
     'CAD 46.25',
     'CAD 2.25 more',
   ]);
+});
+
+test('a change of the hours of work is a change of the plan', () => {
+  const work = (quantity: string) => ({
+    item: 'w',
+    quantity,
+    left: 'notStocked' as const,
+    measure: 'HR',
+  });
+  const { notes } = costPlanWords(
+    standing({
+      names: { p: 'P · Tube', q: 'Q · Plate', w: 'W · Welding' },
+      plan: { ...first, lines: [p, q, work('6')] },
+      later: [{ day: '2027-03-03', lines: [p, q, work('8')] }],
+    }),
+  );
+  assert.ok(
+    notes.includes(
+      'Plan changed on 2027-03-03: its cost is the same (W · Welding 8 HR instead of 6 HR). The cost is still compared with the first.',
+    ),
+    notes.join('\n'),
+  );
+});
+
+test('opened first without any part, it says so', () => {
+  const { rows, notes } = costPlanWords(
+    standing({ ...spent, plan: { ...first, lines: [] }, later: [first] }),
+  );
+  assert.equal(rows.at(-1)!.at(-1), 'CAD 56.25 more');
+  assert.ok(
+    notes.some((n) => /^It had no parts when it was opened first/u.test(n)),
+  );
+  assert.ok(notes.some((n) => /CAD 44\.00 more than the first/u.test(n)));
 });

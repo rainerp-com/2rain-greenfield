@@ -19,6 +19,7 @@ import {
  * and a shortcut past both. Names are test cases only.
  */
 export const KIT = 'custom_kit_builds';
+export const REPAIR = 'custom_repairs';
 export const YARD_PLAN = {
   kind: 'declareMadePlan',
   entity: entity(KIT),
@@ -34,24 +35,42 @@ export const YARD_COST = {
   keeping: 'whenOpened',
   stage: `${ns}state.${KIT}_open`,
 } as const;
+/** Records whose lines take stock at cost and have a field called "Unit". The
+ * Builder's form names no unit of the stock; `named` says that this is it. */
+const taking = (label: string, linesLabel: string, named: boolean) =>
+  function draft(authored: Json) {
+    const change = draftLinkedDocument(
+      authored,
+      entity('location'),
+      label,
+      'exactDecimal',
+      {
+        linesLabel,
+        valueLabel: 'Count',
+        columns: [{ label: 'Unit', format: 'shortCode' }],
+        reference: { label: 'Product', target: entity('item') },
+        stock: 'demandAndTakeWithCost',
+        recordCost: true,
+      },
+    ) as { patches: { kind: string; lines?: string }[] };
+    return {
+      ...change,
+      patches: change.patches.flatMap((one) =>
+        named && one.kind === 'declareLineStock'
+          ? [{ ...one, unit: field(`${KIT}_lines_unit`) }]
+          : // The stock lists count four kinds of record; repairs are no fifth.
+            !named && one.kind === 'declareItemFlow'
+            ? []
+            : [one],
+      ),
+    };
+  };
 export function yardDesign(): Json {
   const base = withoutPlan();
   const steps: readonly ((authored: Json) => unknown)[] = [
-    (authored) =>
-      draftLinkedDocument(
-        authored,
-        entity('location'),
-        'Kit builds',
-        'exactDecimal',
-        {
-          linesLabel: 'Contents',
-          valueLabel: 'Count',
-          columns: [{ label: 'Unit', format: 'shortCode' }],
-          reference: { label: 'Product', target: entity('item') },
-          stock: 'demandAndTakeWithCost',
-          recordCost: true,
-        },
-      ),
+    taking('Kit builds', 'Contents', true),
+    // A third trade: a building repairer, whose "Unit" can be a flat.
+    taking('Repairs', 'Materials', false),
     () => ({
       kind: 'addLink',
       entity: entity(KIT),
@@ -94,6 +113,11 @@ export function yardDesign(): Json {
     }),
     () => YARD_PLAN,
     () => YARD_COST,
+    () => ({
+      ...YARD_COST,
+      entity: entity(REPAIR),
+      stage: `${ns}state.${REPAIR}_open`,
+    }),
   ];
   return steps.reduce<Json>(
     (authored, step) => changed(authored, step(authored) as CustomizationPatch),

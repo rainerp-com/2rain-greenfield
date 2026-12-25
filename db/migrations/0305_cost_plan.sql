@@ -8,8 +8,9 @@
 -- shown beside it with its day and what changed, never in its place.
 --
 -- Only an item the business keeps in stock is planned, for nothing else can be taken from it: work and services
--- on the lines are kept by name and quantity ("left": "notStocked") and are in neither figure. A line in another
--- unit than its item's own has no known cost ("left": "unit"); taking it is refused until the line is changed.
+-- on the lines are kept by name and quantity ("left": "notStocked") and are in neither figure. Where the design names
+-- the unit of the lines, one in another unit than its item's own has no known cost ("left": "unit"), and taking it is
+-- refused until the line is changed; where it names none, a line counts in the item's own unit, as taking it does.
 --
 -- Worked out here from the stored rows alone; the caller names a record and nothing else. Read beside what the
 -- record really cost, from the closed list of sources of 0288 (parts taken less put back, never what it makes;
@@ -72,9 +73,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   SELECT r#>>'{relationColumn,physicalName}',(SELECT x FROM jsonb_array_elements(plan->'entities') x WHERE x->>'entityId'=r->>'targetEntityId')
     INTO item_col,item FROM jsonb_array_elements(plan->'relations') r WHERE r->>'relationId'=host->>'item';
   SELECT k->>'physicalName' INTO needed_col FROM jsonb_array_elements(line->'columns') k WHERE k->>'canonicalFieldId'=host->>'quantity';
-  -- The unit the design names, else the line's own "Unit", as the plan for made parts reads it.
-  SELECT k->>'physicalName' INTO unit_col FROM jsonb_array_elements(line->'columns') k
-    WHERE k->>'canonicalFieldId'=coalesce(host->>'unit',replace(host->>'lineEntity',':entity.',':field.')||'_unit');
+  -- Only the unit the design names; without one a line is in its item's own unit, as Take counts it.
+  SELECT k->>'physicalName' INTO unit_col FROM jsonb_array_elements(line->'columns') k WHERE k->>'canonicalFieldId'=host->>'unit';
   SELECT k->>'physicalName' INTO policy_col FROM jsonb_array_elements(item->'columns') k WHERE k->>'canonicalFieldId' LIKE '%:field.item_inventory_policy';
   SELECT k->>'physicalName' INTO base_col FROM jsonb_array_elements(item->'columns') k WHERE k->>'canonicalFieldId' LIKE '%:field.item_base_unit';
   SELECT string_agg(format('%L,i.%I',upper(right(k->>'canonicalFieldId',3)),k->>'physicalName'),',') INTO standards
@@ -93,13 +93,13 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       SELECT n.item,n.quantity,n.measure,CASE WHEN NOT n.stocked THEN jsonb_strip_nulls(jsonb_build_object(''left'',''notStocked'',''measure'',coalesce(n.measure,n.base)))
           WHEN n.measure IS NOT NULL THEN jsonb_build_object(''left'',''unit'',''measure'',n.measure)
           ELSE north_star_internal.cost_plan_unit($3,n.item,n.standards) END AS cost FROM (
-        SELECT l.%1$I AS item,coalesce(i.%8$I::text=$5,false) AS stocked,i.%9$I::text AS base,CASE WHEN %7$s<>i.%9$I::text THEN %7$s END AS measure,
+        SELECT l.%1$I AS item,coalesce(i.%8$I::text=$5,false) AS stocked,i.%9$I::text AS base,CASE WHEN lower(%7$s)<>lower(btrim(i.%9$I::text)) THEN %7$s END AS measure,
             coalesce(jsonb_strip_nulls(jsonb_build_object(%5$s)),''{}'') AS standards,sum(l.%2$I) AS quantity
           FROM north_star_module.%3$I l JOIN north_star_module.%6$I i ON (i.tenant_id,i.environment_id,i.record_id)=(l.tenant_id,l.environment_id,l.%1$I)
           WHERE (l.tenant_id,l.environment_id,l.legal_entity_id,l.%4$I)=($1,$2,$3,$4) AND l.archived_at IS NULL
           GROUP BY 1,2,3,4,5 HAVING sum(l.%2$I)>0) n) p',
     item_col,needed_col,line->>'physicalTableName',parent_col,coalesce(standards,''),item->>'physicalTableName',
-    CASE WHEN unit_col IS NULL THEN 'NULL::text' ELSE format('nullif(l.%I::text,'''')',unit_col) END,policy_col,base_col)
+    CASE WHEN unit_col IS NULL THEN 'NULL::text' ELSE format('nullif(btrim(l.%I::text),'''')',unit_col) END,policy_col,base_col)
     INTO found USING t,e,c,record,split_part(entity,':',1)||':option.item_inventory_policy_stocked';
   INSERT INTO platform.cost_plans(tenant_id,environment_id,company_id,plan_id,entity_id,record_id,state_id,kept_at,lines)
     VALUES (t,e,c,gen_random_uuid(),entity,record,state,statement_timestamp(),found);
@@ -138,6 +138,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     UNION SELECT m.item_id FROM platform.inventory_movement_facts m
       WHERE (m.tenant_id,m.environment_id,m.company_id,m.cost_object_entity_id,m.cost_object_record_id)=(t,e,c,entity,record)) x;
   SELECT coalesce(jsonb_object_agg(i,coalesce(north_star_internal.inventory_merged_into(t,e,plan,item->>'entityId',i),i)),'{}') INTO stands FROM unnest(ids) i;
+  -- What it makes, merged into another or named by the one that stayed, is still what it makes.
+  kinds:=kinds||ARRAY(SELECT v FROM (SELECT north_star_internal.inventory_merged_into(t,e,plan,item->>'entityId',k) AS v FROM unnest(kinds) k) x WHERE v IS NOT NULL);
+  kinds:=kinds||ARRAY(SELECT s.key::uuid FROM jsonb_each_text(stands) s WHERE s.value::uuid=ANY(kinds));
   EXECUTE format('SELECT coalesce(jsonb_object_agg(i.record_id::text,concat_ws('' · '',i.%I,i.%I)),''{}'') FROM north_star_module.%I i
       WHERE (i.tenant_id,i.environment_id)=($1,$2) AND i.record_id<>ALL($4) AND i.record_id IN (SELECT v::uuid FROM jsonb_each_text($3) s(k,v))',
     (SELECT k->>'physicalName' FROM jsonb_array_elements(item->'columns') k WHERE k->>'canonicalFieldId' LIKE '%:field.item_sku'),

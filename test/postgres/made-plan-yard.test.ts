@@ -1,4 +1,4 @@
-// postgres-suite: postgres-491 (estimate 190 s)
+// postgres-suite: postgres-491 (estimate 230 s)
 /**
  * MADE-PLAN-1, parts 1 and 2, in a second trade: a rental yard puts kits for
  * its own fleet together. By hand: 5 kits wanted, 1 on the shelf, 1 being laid
@@ -8,12 +8,13 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import type { CostPlanStanding } from '../../packages/canonical-model/src/cost-plan.js';
 import { buyingPages, type Page } from '../helpers/buying-orders-pages.js';
-import { KIT, yardDesign } from '../helpers/made-plan-yard.js';
+import { KIT, REPAIR, yardDesign } from '../helpers/made-plan-yard.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { partForRecordBooks } from '../helpers/part-for-record-books.js';
-import { companyDay } from '../helpers/part-for-record-designs.js';
+import { companyDay, entity } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -37,7 +38,14 @@ test(
           pool,
         );
         try {
-          await partForRecordBooks(w, pool);
+          const { books } = await partForRecordBooks(w, pool);
+          const [kits, repairs] = [KIT, REPAIR].map((type) =>
+            deriveLineStockIds(entity(`${type}_lines`)),
+          ) as [
+            ReturnType<typeof deriveLineStockIds>,
+            ReturnType<typeof deriveLineStockIds>,
+          ];
+          await books.enable(repairs.issueOperationId);
           const p = buyingPages(w, pool, 'plan');
           const m = madeSteps(w);
           const figures = (page: Page, sku: string) => {
@@ -179,6 +187,64 @@ test(
                 { item: cable, quantity: '2', left: 'unit', measure: 'BOX' },
                 'boxes are planned as if they were cables',
               );
+              // The design names the unit of these lines, so Take refuses.
+              await assert.rejects(
+                w.press(kits.takeOperationId, { recordId: short }),
+              );
+              // Another way to write the same unit is the same unit.
+              const typed = await build('Kits, third', '1', [
+                [cable, '4', ' ea'],
+              ]);
+              await w.move(KIT, typed, 'lay_out');
+              await w.move(KIT, typed, 'start');
+              assert.deepEqual(
+                (await standing(typed)).plan!.lines.map((l) => l.minor),
+                ['600'],
+              );
+            },
+          );
+
+          await t.test(
+            'where the design names no unit, a field called Unit means nothing',
+            async () => {
+              const bolt = await w.item('BOLT', { standard_cost_cad: '2' });
+              const filter = await w.item('FILTER', { standard_cost_cad: '4' });
+              await m.stock(bolt, '10', '2');
+              await m.stock(filter, '3', '4');
+              const { recordId: repair } = await w.world.create(
+                REPAIR,
+                { name: 'Flat 7' },
+                { location: w.main },
+              );
+              for (const [k, [product, count, unit]] of (
+                [
+                  [bolt, '10', 'ea'],
+                  [filter, '3', 'Unit 7'],
+                ] as const
+              ).entries())
+                await w.world.create(
+                  `${REPAIR}_lines`,
+                  {
+                    line_number: String(k + 1),
+                    description: 'Material',
+                    count,
+                    unit,
+                  },
+                  { parent: repair, product },
+                );
+              await w.move(REPAIR, repair, 'open');
+              const slip = w.succeeded(
+                await w.press(repairs.takeOperationId, { recordId: repair }),
+              );
+              await w.posted(repairs.issueOperationId, slip.recordId);
+              const { plan, parts } = (await w.world.read(REPAIR, repair))
+                .costPlan as Available;
+              const minor = (
+                of: readonly { item: string; minor?: string | null }[],
+              ) =>
+                [bolt, filter].map((i) => of.find((l) => l.item === i)?.minor);
+              assert.deepEqual(minor(plan!.lines), ['2000', '1200']);
+              assert.deepEqual(minor(parts), ['2000', '1200']);
             },
           );
 

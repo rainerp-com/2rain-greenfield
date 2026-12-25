@@ -109,17 +109,41 @@ test('5,201 lines of one order among 50,000 of others: read by the order, and qu
   t.diagnostic(
     `the order with 5,201 lines: ${String(page.ms)} ms; 25 orders of a page: ${String(list.ms)} ms, before there were 55,200 lines ${String(alone.ms)} ms`,
   );
-  // By the order: the plan of the one read never walks the whole type.
-  const { rows: plan } = await w.pool.query<{ 'QUERY PLAN': string }>(
-    `EXPLAIN SELECT line_id FROM platform.open_item_supplied_lines s
-      WHERE (s.tenant_id, s.environment_id, s.legal_entity_id) = ($1, $2, $3)
-        AND s.supplier = 'northstar.docgen:capability.generate' AND s.consume_once AND s.released_at IS NULL
-        AND north_star_internal.supply_key_record(s.supply_key) = '${few.id}'`,
-    w.scope,
+  // By the order: how the database really walks the function the page asks.
+  const walked: string[] = [];
+  const db = await w.pool.connect();
+  const heard = (notice: { message?: string | undefined }) =>
+    walked.push(notice.message ?? '');
+  db.on('notice', heard);
+  try {
+    await db.query('BEGIN');
+    await db.query("LOAD 'auto_explain'");
+    for (const [name, value] of [
+      ['auto_explain.log_min_duration', '0'],
+      ['auto_explain.log_nested_statements', 'on'],
+      ['auto_explain.log_level', 'notice'],
+      ['north_star.tenant_id', w.scope[0]],
+      ['north_star.environment_id', w.scope[1]],
+    ])
+      await db.query('SELECT set_config($1, $2, true)', [name, value]);
+    const { rows: read } = await db.query(
+      `SELECT * FROM platform.open_item_supplied_by_record('northstar.docgen:capability.generate', $1, $2, $3)`,
+      [w.scope[2], 'northstar.app:entity.custom_work_order', order.id],
+    );
+    assert.equal(read.length, 5201);
+  } finally {
+    await db.query('ROLLBACK');
+    db.off('notice', heard);
+    db.release();
+  }
+  const own = walked.filter((plan) =>
+    plan.includes('FROM platform.open_item_supplied_lines s'),
   );
+  assert.equal(own.length, 1, walked.join('\n'));
   assert.match(
-    plan.map((r) => r['QUERY PLAN']).join('\n'),
+    own[0]!,
     /open_item_supplied_lines_record/u,
+    'the lines of every order are walked through',
   );
   assert.ok(
     list.ms < alone.ms * 3 + 1000,

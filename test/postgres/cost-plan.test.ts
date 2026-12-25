@@ -18,6 +18,7 @@ import {
   field,
   JOB,
   ns,
+  relation,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
@@ -314,6 +315,35 @@ test(
               assert.match(
                 await page(job),
                 /NEW · Sample NEW (?:2 \+ 3|3 \+ 2) CAD 10\.00 5 CAD 10\.00 CAD 0\.00/u,
+              );
+            },
+          );
+
+          await t.test(
+            'what it makes, merged before any was finished, stays out',
+            async () => {
+              const set = await w.item('PLATE', { standard_cost_cad: '5' });
+              const old = await w.item('RACK');
+              const stays = await w.item('RACK-2');
+              await w.shelf([[set, '2', '5']]);
+              const { recordId: made } = await w.making('Job 5', old, '2', [
+                [set, '2'],
+                [old, '1'],
+              ]);
+              await pretendMerged(old, stays);
+              const planned = async () =>
+                (await standing(made)).plan!.lines.map((l) => l.item);
+              assert.deepEqual(await planned(), [set]);
+              // Also when the job names the item that stayed.
+              const jobs = w.table(entity(JOB));
+              await pool.query(
+                `UPDATE ${jobs.name} SET ${jobs.link(relation(`${JOB}_makes`))} = $1 WHERE record_id = $2`,
+                [stays, made],
+              );
+              assert.deepEqual(
+                await planned(),
+                [set],
+                'the merged item is planned as a part',
               );
             },
           );

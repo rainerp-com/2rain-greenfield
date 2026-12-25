@@ -555,6 +555,57 @@
           "expected": "addDerivedValue"
         }
       ]
+    },
+    {
+      "name": "cp-unit-guessed",
+      "claim": "Where the design names no unit, a field called Unit means nothing: 10 bolts typed as \"ea\" are 20.00 planned and 20.00 taken (RULE J).",
+      "file": "db/migrations/0305_cost_plan.sql",
+      "original": "WHERE k->>'canonicalFieldId'=host->>'unit';",
+      "replacement": "WHERE k->>'canonicalFieldId'=coalesce(host->>'unit',replace(host->>'lineEntity',':entity.',':field.')||'_unit');",
+      "test": {
+        "files": ["test/postgres/made-plan-yard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan-yard.test.ts",
+          "name": "where the design names no unit, a field called Unit means nothing",
+          "expected": "undefined"
+        }
+      ]
+    },
+    {
+      "name": "cp-merged-goods-planned",
+      "claim": "What the record makes stays out of its plan when that item was merged into another before any was finished.",
+      "file": "db/migrations/0305_cost_plan.sql",
+      "original": "  kinds:=kinds||ARRAY(SELECT s.key::uuid FROM jsonb_each_text(stands) s WHERE s.value::uuid=ANY(kinds));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/cost-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "what it makes, merged before any was finished, stays out",
+          "expected": "the merged item is planned as a part"
+        }
+      ]
+    },
+    {
+      "name": "mt-read-by-type",
+      "claim": "What a record was billed is read through the index by the record, not through every line of its type.",
+      "file": "db/migrations/0306_made_total.sql",
+      "original": "      AND north_star_internal.supply_key_record(s.supply_key)=record::text\n",
+      "replacement": "      AND s.supply_key::jsonb->>3=record::text\n",
+      "test": {
+        "files": ["test/postgres/made-totals-many.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-totals-many.test.ts",
+          "name": "5,201 lines of one order among 50,000 of others: read by the order, and quickly",
+          "expected": "the lines of every order are walked through"
+        }
+      ]
     }
   ]
 }

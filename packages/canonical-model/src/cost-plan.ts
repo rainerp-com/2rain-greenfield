@@ -124,7 +124,10 @@ function changedSince(
   later: KeptPlan,
   name: (id: string) => string,
 ): string {
-  const [was, is] = [compared(first), compared(later)];
+  // Work is compared with no cost, and is part of the plan all the same.
+  const [was, is] = [first, later].map((plan) =>
+    Map.groupBy(plan.lines, (l) => l.item),
+  ) as [ReturnType<typeof compared>, ReturnType<typeof compared>];
   const all = (lines: readonly PlanLine[] | undefined) =>
     (lines ?? []).map(howMany).join(' + ');
   const why = [...new Set([...was.keys(), ...is.keys()])]
@@ -161,7 +164,13 @@ function changedSince(
           )
           .join(', ')
       : 'the difference is not known';
-  return `Plan changed on ${later.day}: ${sums} than the first (${why.join('; ')}). The cost is still compared with the first.`;
+  const same =
+    before &&
+    now &&
+    [...new Set([...before.keys(), ...now.keys()])].every(
+      (c) => (before.get(c)?.minor ?? 0n) === (now.get(c)?.minor ?? 0n),
+    );
+  return `Plan changed on ${later.day}: ${same ? 'its cost is the same' : before && now ? `${sums} than the first` : sums} (${why.join('; ')}). The cost is still compared with the first.`;
 }
 
 export function costPlanWords(
@@ -317,6 +326,9 @@ export function costPlanWords(
       plan
         ? `Planned on ${plan.day}, when it was opened first, at each item’s standard cost, or at its average in stock where it has none.`
         : 'No plan was kept: it is not opened yet, or was opened before plans were kept.',
+      ...(plan && !planned.size
+        ? ['It had no parts when it was opened first, so everything is more.']
+        : []),
       ...(plan ? later.map((one) => changedSince(plan, one, name)) : []),
       ...(noCost.length
         ? [
