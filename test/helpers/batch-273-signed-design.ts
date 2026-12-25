@@ -137,6 +137,17 @@ export function signedDesign() {
         ),
     },
   ];
-  const { authored, changes } = composeSteps(steps);
-  return { authored, papers, patches: changes.map(({ patch }) => patch) };
+  // As a person's form drafts them: the service records its own choices itself.
+  const patches: unknown[] = [];
+  const { authored } = composeSteps(
+    steps.map(({ name, draft }) => ({
+      name,
+      draft: (before) => {
+        const drafted = draft(before);
+        patches.push(drafted);
+        return drafted;
+      },
+    })),
+  );
+  return { authored, papers, patches };
 }
