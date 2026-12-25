@@ -58,7 +58,12 @@ export const BLOCKS = {
     engines: [],
   },
   approval: { label: 'Approvals', kinds: ['requireApproval'], engines: [] },
-  step: { label: 'Linked steps', kinds: ['addLinkedStep'], engines: [] },
+  step: {
+    label: 'Linked steps',
+    // RECORD-FOLLOWS-1: a press that also makes, moves or calls off a record.
+    kinds: ['addLinkedStep', 'declareFollower'],
+    engines: [],
+  },
   booking: {
     label: 'Bookings',
     kinds: [

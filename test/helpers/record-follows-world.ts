@@ -32,11 +32,12 @@ interface PressOptions {
 export async function followsWorld(
   run: (world: FollowsWorld) => Promise<void>,
   slug = 'record-follows',
+  release = followsRelease(),
 ): Promise<void> {
   await withEphemeralPostgres(slug, async ({ connection: c, pool: admin }) => {
     const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
     const app = await startComposedApplication({
-      compiledApplication: followsRelease(),
+      compiledApplication: release,
       databaseUrl,
       port: 0,
       tenantSlug: slug,
@@ -103,6 +104,49 @@ async function worldOf(
         app.runtime.operationMediation.issueInvocation(view, 'UI', COMPANY),
       ),
     );
+  /** An action that does steps: reviewed, read and confirmed as its page does. */
+  const pressSteps = async (type: string, recordId: string, action: string) =>
+    as('manager', async (view) => {
+      const operationId = act(type, action);
+      const ui = (follows?: string) =>
+        app.runtime.operationMediation.issueInvocation(
+          view,
+          'UI',
+          undefined,
+          undefined,
+          follows,
+        );
+      const prepared = await gateway.prepareMoveReview(
+        view,
+        ui(),
+        operationId,
+        recordId,
+        COMPANY,
+      );
+      if (!prepared.grant)
+        throw new Error(JSON.stringify(prepared.review).slice(0, 900));
+      const request = {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId,
+        input: prepared.input!,
+        confirmationGrant: prepared.grant,
+      };
+      const asked = await gateway.previewFollows(
+        view,
+        { ...request, idempotencyKey: randomUUID() },
+        ui(),
+      );
+      const result = await gateway.invoke(
+        view,
+        { ...request, idempotencyKey: randomUUID() },
+        ui(asked?.digest),
+      );
+      return {
+        read: asked?.sentences ?? [],
+        notes: (result.capabilityResult as { notes?: string[] } | undefined)
+          ?.notes,
+      };
+    });
   const press = async (
     operationId: string,
     input: Values,
@@ -279,6 +323,7 @@ async function worldOf(
     as,
     read,
     press,
+    pressSteps,
     add,
     line,
     edit,
