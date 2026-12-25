@@ -45,7 +45,7 @@ export const FollowerPatch = z.strictObject({
   kind: z.literal('declareFollower'),
   /** The first record's type, and the button on it that makes the follower. */
   entity: draftId,
-  button: draftId,
+  madeBy: draftId,
   remove: z.literal('yes').optional(),
   dateFrom: draftId.optional(),
   dateTo: draftId.optional(),
@@ -195,12 +195,12 @@ export const followerKind = defineChangeKind({
   drafter: {
     input: FollowerPatch,
     guidance:
-      'Use declareFollower when one record of a type must always have one record of another type that goes with it: a job on the day a line ends, a test at the end of a repair, an assembly order once a part reaches a stage. `button` is the declareDocumentGeneration action (repeat once, with a link back) on `entity` that makes it; add that button first when there is none, and let it copy the date. `dateFrom` is the date of `entity` that makes it needed and `dateTo` the date of the follower that moves with it; `stages` are the stages of `entity` in which it is needed; give one of the two or both. `above` is a link of `entity` to a record that must be in one of `aboveStages` as well (the order a line belongs to). `follows` are the stages of the follower in which it still follows (its first one when left out); in any other it is started and left alone. `callOff` are its actions from those stages to a called off stage, one for each, `takeUp` the one back. A date with a time cannot be followed. `withoutRight: "goOn"` lets the first record be saved by somebody who may not make the follower, and says what was not made; otherwise that press is refused. Naming the same `button` again changes the entry; `remove: "yes"` takes it off. It adds no permission. Nothing runs by itself: the follower is made, moved or called off inside the press of a person who reads it first, and one that was started, billed or planned on another day by hand is left alone.',
+      'Use declareFollower when one record of a type must always have one record of another type that goes with it: a job on the day a line ends, a test at the end of a repair, an assembly order once a part reaches a stage. `madeBy` is the declareDocumentGeneration action (repeat once, with a link back) on `entity` that makes it; add that button first when there is none, and let it copy the date. `dateFrom` is the date of `entity` that makes it needed and `dateTo` the date of the follower that moves with it; `stages` are the stages of `entity` in which it is needed; give one of the two or both. `above` is a link of `entity` to a record that must be in one of `aboveStages` as well (the order a line belongs to). `follows` are the stages of the follower in which it still follows (its first one when left out); in any other it is started and left alone. `callOff` are its actions from those stages to a called off stage, one for each, `takeUp` the one back. A date with a time cannot be followed. `withoutRight: "goOn"` lets the first record be saved by somebody who may not make the follower, and says what was not made; otherwise that press is refused. Naming the same `madeBy` again changes the entry; `remove: "yes"` takes it off. It adds no permission. Nothing runs by itself: the follower is made, moved or called off inside the press of a person who reads it first, and one that was started, billed or planned on another day by hand is left alone.',
     examples: [
       {
         kind: 'declareFollower',
         entity: 'northstar.app:entity.custom_example_line',
-        button: 'northstar.app:operation.custom_example_line_visit_generate',
+        madeBy: 'northstar.app:operation.custom_example_line_visit_generate',
         dateFrom: 'northstar.app:field.custom_example_line_ends_on',
         dateTo: 'northstar.app:field.custom_example_visit_day',
         callOff: [
@@ -282,7 +282,7 @@ export const followerKind = defineChangeKind({
     ],
     offerInput: (offer) => ({
       entity: (offer as FollowerOffer).entityId,
-      button: (offer as FollowerOffer).button,
+      madeBy: (offer as FollowerOffer).button,
     }),
     offerLabel: (offer) => {
       const { label, followerLabel, buttonLabel, now } = offer as FollowerOffer;

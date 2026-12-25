@@ -36,13 +36,13 @@ export function applyFollower(
       readonly sourceEntityId: string;
       readonly target?: { readonly entityId?: string };
     }[]
-  ).find(({ operationId }) => operationId === patch.button);
+  ).find(({ operationId }) => operationId === patch.madeBy);
   if (button?.sourceEntityId !== patch.entity)
     return fail(`Choose a button of ${String(entity.label)}.`);
   const followers = [
     ...((authored.recordFollowers ?? []) as unknown as RecordFollower[]),
   ];
-  const known = followers.findIndex((one) => one.operationId === patch.button);
+  const known = followers.findIndex((one) => one.operationId === patch.madeBy);
   if (patch.remove) {
     if (known < 0) return fail('No record follows by this button.');
     followers.splice(known, 1);
@@ -59,7 +59,7 @@ export function applyFollower(
       String(button.target?.entityId),
     );
     const follower: RecordFollower = {
-      operationId: patch.button,
+      operationId: patch.madeBy,
       ...(patch.dateFrom && patch.dateTo
         ? { date: { from: patch.dateFrom, to: patch.dateTo } }
         : {}),

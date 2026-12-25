@@ -2112,7 +2112,7 @@ part(
   {
     kind: 'declareFollower',
     entity: entity(ORDER),
-    button: `northstar.app:operation.${ORDER}_${JOB.replace('custom_', '')}_generate`,
+    madeBy: `northstar.app:operation.${ORDER}_${JOB.replace('custom_', '')}_generate`,
     stages: [state(`${ORDER}_agreed`)],
   },
   { needs: ['raise.once', 'stages'] },

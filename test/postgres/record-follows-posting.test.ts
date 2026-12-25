@@ -66,7 +66,7 @@ const design = (): Json =>
     {
       kind: 'declareFollower',
       entity: entity(ARRIVAL),
-      button: `${ns}operation.custom_arrivals_inspection_generate`,
+      madeBy: `${ns}operation.custom_arrivals_inspection_generate`,
       stages: [`${ns}state.${ARRIVAL}_received`],
     },
     // Goods taken for a job have a note, also those that never touch our shelf.
@@ -99,7 +99,7 @@ const design = (): Json =>
     {
       kind: 'declareFollower',
       entity: STOCK.slipEntityId,
-      button: `${slip('operation')}_delivery_note_generate`,
+      madeBy: `${slip('operation')}_delivery_note_generate`,
       stages: [`${slip('state')}_taken`],
     },
   ].reduce<Json>((release, patch) => changed(release, patch), withDirect());

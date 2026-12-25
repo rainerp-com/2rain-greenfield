@@ -63,7 +63,7 @@ test('three trades take the part; without it a design keeps its bytes; taken off
     {
       kind: 'declareFollower',
       entity: id('entity', LINE),
-      button: generate(LINE, 'collection'),
+      madeBy: generate(LINE, 'collection'),
       remove: 'yes',
     },
   ]);
@@ -149,7 +149,7 @@ test('records do not follow one another in a circle, nor more than three deep', 
   const follow = (from: string, to: string, stage: string): Json => ({
     kind: 'declareFollower',
     entity: id('entity', from),
-    button: generate(from, to),
+    madeBy: generate(from, to),
     stages: [id('state', `${from}_${stage}`)],
   });
   const circle = [

@@ -75,7 +75,7 @@ const STEPS: readonly Step[] = [
   step('It follows', {
     kind: 'declareFollower',
     entity: entity(VISIT),
-    button: `${N}operation.custom_visits_repairs_generate`,
+    madeBy: `${N}operation.custom_visits_repairs_generate`,
     dateFrom: field(`${VISIT}_wanted_on`),
     dateTo: field(`${REPAIR}_day`),
     follows: ['draft', 'open'].map((one) => `${N}state.${REPAIR}_${one}`),

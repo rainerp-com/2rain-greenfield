@@ -378,8 +378,7 @@
     ["time.job","calc.totalTime","raise.once","stage.plain","step.follows","step.clock"],
     ["raise.once","stage.plain","step.follows","booking.tracked","step.handOver","step.return"],
     ["stage.plain","approval.order","role.new","raise.once","step.follows","approval.role"],
-    ["books.bill","price.day","price.prepared","raise.once","stage.plain","step.follows","view.charge"],
-    ["raise.once","stage.plain","step.follows","paper.template","paper.decide","paper.decideDays"]
+    ["books.bill","price.day","price.prepared","raise.once","stage.plain","step.follows","view.charge"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -3165,6 +3164,10 @@
     {"first":"calc.totalLinked","second":"step.follows","where":"compiler","at":"step.follows","says":"A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. “Make job” makes Jobs itself. Total records that people add themselves, or take that action off first."},
     {"first":"step.follows","second":"approval.edits","where":"saved","at":"approval.edits","says":"CUSTOMIZE_FOLLOWER_INVALID: Changes of “Orders” wait for an approval, and whoever approves one does not read what follows it. Take that approval off, or do without a Jobs that follows."},
     {"first":"role.own","second":"step.follows","where":"saved","at":"raise.once","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: a button that makes another record or an invoice (“Make job”) would still show, or use, those of others. Take that part off first, or give the role all records."},
-    {"first":"step.follows","second":"calc.totalLinked","where":"compiler","at":"calc.totalLinked","says":"A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. “Make job” makes Jobs itself. Total records that people add themselves, or take that action off first."}
+    {"first":"step.follows","second":"calc.totalLinked","where":"compiler","at":"calc.totalLinked","says":"A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. “Make job” makes Jobs itself. Total records that people add themselves, or take that action off first."},
+    {"first":"step.follows","second":"paper.decide","where":"saved","at":"paper.decide","says":"CUSTOMIZE_FOLLOWER_INVALID: By “Order for the customer” the customer moves an Orders from “Draft” to “Agreed”, and nobody of the company then reads that a Jobs follows. Choose stages that this answer does not change, or do without one of the two."},
+    {"first":"paper.decideDays","second":"step.follows","where":"saved","at":"step.follows","says":"CUSTOMIZE_FOLLOWER_INVALID: By “Order for the customer” the customer moves an Orders from “Draft” to “Agreed”, and nobody of the company then reads that a Jobs follows. Choose stages that this answer does not change, or do without one of the two."},
+    {"first":"paper.decide","second":"step.follows","where":"saved","at":"step.follows","says":"CUSTOMIZE_FOLLOWER_INVALID: By “Order for the customer” the customer moves an Orders from “Draft” to “Agreed”, and nobody of the company then reads that a Jobs follows. Choose stages that this answer does not change, or do without one of the two."},
+    {"first":"step.follows","second":"paper.decideDays","where":"saved","at":"paper.decideDays","says":"CUSTOMIZE_FOLLOWER_INVALID: By “Order for the customer” the customer moves an Orders from “Draft” to “Agreed”, and nobody of the company then reads that a Jobs follows. Choose stages that this answer does not change, or do without one of the two."}
   ]
 }

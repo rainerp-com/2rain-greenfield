@@ -35,7 +35,7 @@ export const REMINDERS: readonly Step[] = [
   step('A reminder follows', {
     kind: 'declareFollower',
     entity: entity(BILL),
-    button: `${N}operation.${BILL}_reminder_generate`,
+    madeBy: `${N}operation.${BILL}_reminder_generate`,
     stages: ['open', 'partially_settled', 'settled'].map(
       (one) => `${N}state.${BILL}_${one}`,
     ),

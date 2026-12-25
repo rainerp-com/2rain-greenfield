@@ -195,7 +195,7 @@ export const followButtons = (): Json[] => [
 export const lineFollower = (extra: Json = {}): Json => ({
   kind: 'declareFollower',
   entity: entity(LINE),
-  button: generate(LINE, 'collection'),
+  madeBy: generate(LINE, 'collection'),
   dateFrom: id('field', `${LINE}_stops_on`),
   dateTo: id('field', 'collection_day'),
   above: id('relation', `${LINE}_parent`),
@@ -210,7 +210,7 @@ export const lineFollower = (extra: Json = {}): Json => ({
 export const checkFollower = (): Json => ({
   kind: 'declareFollower',
   entity: entity('collection'),
-  button: generate('collection', 'check'),
+  madeBy: generate('collection', 'check'),
   dateFrom: id('field', 'collection_day'),
   dateTo: id('field', 'check_on'),
   stages: ['planned', 'scheduled', 'under_way'].map((stage) =>
@@ -222,7 +222,7 @@ export const checkFollower = (): Json => ({
 export const testFollower = (extra: Json = {}): Json => ({
   kind: 'declareFollower',
   entity: entity('repair'),
-  button: generate('repair', 'test'),
+  madeBy: generate('repair', 'test'),
   dateFrom: id('field', 'repair_promised'),
   dateTo: id('field', 'test_day'),
   stages: [id('state', 'repair_agreed')],
@@ -234,7 +234,7 @@ export const testFollower = (extra: Json = {}): Json => ({
 export const assemblyFollower = (extra: Json = {}): Json => ({
   kind: 'declareFollower',
   entity: entity('unit'),
-  button: generate('unit', 'assembly'),
+  madeBy: generate('unit', 'assembly'),
   stages: [id('state', 'unit_painting')],
   callOff: [act('assembly', 'call_off')],
   ...extra,
