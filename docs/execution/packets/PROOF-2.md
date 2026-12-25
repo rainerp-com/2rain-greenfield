@@ -1,7 +1,7 @@
 # PROOF-2 — every scenario of hiring, making and repairing, run on a database
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/PROOF-2` from `origin/main` 28e63b0b0. Tests and lists only: no product file, migration, reader, permission or dependency changes.
 
 ## Start

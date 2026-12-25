@@ -1,7 +1,7 @@
 # ROLE-CHOICES-1 — A company ticks, for each of its own roles, what that role may see and do with shared lists, stock, files and report figures
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/ROLE-CHOICES-1` from `origin/main` 28e63b0b0. Critical: rights. Migration 0294 and operation reader 219 on this branch; the join gives both their numbers. Design read by `claude/review-ROLE-CHOICES-1`: ACCEPT, D1 to D7; full review round 1: REVISE, B1 to B3 and the smaller points; each answered below; round 2: ACCEPT, with R1 and R2, both done. The owner's yes of 24 December: each company decides for itself, off until chosen, read in words by the approver.
 
 ## Missing, slice
