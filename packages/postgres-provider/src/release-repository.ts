@@ -33,7 +33,9 @@ import {
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
+import { companyRuleProblem } from '../../canonical-model/src/company-rule.js';
 import { compiledLinkedSteps } from '../../canonical-model/src/linked-step.js';
+import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
   hasOpenItemAccounts,
@@ -79,6 +81,7 @@ import {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
+  LINE_TIME_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -121,6 +124,10 @@ import {
   hasLedgerDimensions,
   LEDGER_DIMENSION_QUERY_READER,
 } from '../../canonical-model/src/ledger-dimension.js';
+import {
+  hasPostingRules,
+  POSTING_RULE_QUERY_READER,
+} from '../../canonical-model/src/posting-rule.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
@@ -151,7 +158,14 @@ import {
   RECORD_TEMPLATE_OPERATION_READER,
 } from '@north-star/canonical-model';
 import { recordTemplateDeclarationProblem } from './record-template-admission.js';
-import { billingReleaseMismatch } from '../../canonical-model/src/billing.js';
+import {
+  billingReleaseMismatch,
+  RUNNING_CHARGE_SURFACE_READER,
+} from '../../canonical-model/src/billing.js';
+import {
+  listNeedsRunningChargeReader,
+  surfacesShowTotals,
+} from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   popupDeclarationProblem,
@@ -194,6 +208,7 @@ import {
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
   LIST_FILTER_SURFACE_READER,
+  SHOWN_TOTAL_SURFACE_READER,
   listNeedsListFilterReader,
   isViewerOperand,
   UNIQUE_SCOPE_SURFACE_READER,
@@ -860,6 +875,37 @@ function verifyCompiledRelease(
     throw integrity(
       'LIST_FILTER_READER_MISMATCH',
       'The list-filter declaration and surface reader floor disagree.',
+    );
+  // RUNNING-CHARGE: a running charge column needs the reader that reads it.
+  const hasRunningCharge =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    layoutDefinition.surfaces.some(
+      (surface: unknown) =>
+        isRecord(surface) && listNeedsRunningChargeReader(surface.list),
+    );
+  if (
+    hasRunningCharge
+      ? surfaceFloor < RUNNING_CHARGE_SURFACE_READER
+      : surfaceFloor === RUNNING_CHARGE_SURFACE_READER
+  )
+    throw integrity(
+      'RUNNING_CHARGE_READER_MISMATCH',
+      'The running charge declaration and surface reader floor disagree.',
+    );
+  // TOTALS-SHOWN-1: a shown total needs the reader that reads it.
+  const showsTotals =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    surfacesShowTotals(layoutDefinition.surfaces);
+  if (
+    showsTotals
+      ? surfaceFloor < SHOWN_TOTAL_SURFACE_READER
+      : surfaceFloor === SHOWN_TOTAL_SURFACE_READER
+  )
+    throw integrity(
+      'SHOWN_TOTAL_READER_MISMATCH',
+      'The shown totals and the surface reader floor disagree.',
     );
   if (
     hasOpenItemAccounts(layoutDefinition)
@@ -1633,11 +1679,17 @@ function verifyCompiledRelease(
         'MOVE_APPROVAL_PROJECTION_CONTRACT_MISMATCH',
         'move or change approvals disagree with the released declarations',
       );
-    // LINKED-STEP S1: every compiled step is the one the stored definition
-    // derives, both ways, so catalog bytes can neither drop nor widen a step.
-    const steps = compiledLinkedSteps(
+    const listed = mergedSteps(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
+    // COMPANY-RULES-1: the closed list of what a rule may ask for, and where a
+    // rule may stand, is asked again of what is stored, whoever compiled it.
+    const ruleProblem = companyRuleProblem(listed);
+    if (ruleProblem)
+      throw integrity('COMPANY_RULE_NOT_ADMITTED', ruleProblem.rule);
+    // LINKED-STEP S1: every compiled step is the one the stored definition
+    // derives, both ways, so catalog bytes can neither drop nor widen a step.
+    const steps = compiledLinkedSteps(listed);
     const catalogSteps = (
       Array.isArray(catalog?.operations)
         ? (catalog.operations as unknown[])
@@ -1919,6 +1971,7 @@ function verifyFormulaProjectionReference(
           filteredAggregates: false,
           nestedAggregates: false,
           timeAggregates: false,
+          lineTimeAggregates: false,
           aggregateGates: false,
         };
   const catalogQueryFloor = Math.max(
@@ -1928,9 +1981,11 @@ function verifyFormulaProjectionReference(
     hasRecordInquiries(normalized) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,
     hasLedgerDimensions(normalized) ? LEDGER_DIMENSION_QUERY_READER : 0,
+    hasPostingRules(normalized) ? POSTING_RULE_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+    lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingWindow(normalized) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(normalized)
@@ -2634,6 +2689,7 @@ function lineTotalsFloors(
   readonly filteredAggregates: boolean;
   readonly nestedAggregates: boolean;
   readonly timeAggregates: boolean;
+  readonly lineTimeAggregates: boolean;
   readonly aggregateGates: boolean;
 } {
   const floors = lineTotalsReaderFloors(definition);

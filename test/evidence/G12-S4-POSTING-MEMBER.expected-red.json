@@ -6,8 +6,8 @@
       "name": "g12-s4-single-plan",
       "claim": "Display and grant use one posting preview in the preparing request.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "        review.input,\n        reviewedGrant,",
-      "replacement": "        (await executor.prepareIssueReview({view,context:trustedContextForRequestRuntimeView(view),definition,readBackDefinition,recordId,company})).input,\n        reviewedGrant,",
+      "original": "          review.input,\n          reviewedGrant,",
+      "replacement": "          (await executor.prepareIssueReview({view,context:trustedContextForRequestRuntimeView(view),definition,readBackDefinition,recordId,company})).input,\n          reviewedGrant,",
       "test": {
         "files": ["test/postgres/open-item-issue-confirmation.test.ts"],
         "namePattern": "the Issue task binds exactly the four displayed legs and reopens review after a remap"

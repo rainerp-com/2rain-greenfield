@@ -341,10 +341,14 @@ export interface ScheduleRunContext {
 /** A host-registered kind (§2.2). SCHED-2a registers none outside tests. */
 export interface ScheduleKindHandler {
   readonly id: string;
+  /**
+   * Null when the handler handed its lease back with its place kept: there is no
+   * ending to store, and the occurrence is claimed again (DAILY-STEP).
+   */
   run(
     occurrence: ClaimedOccurrence,
     context: ScheduleRunContext,
-  ): Promise<ScheduleOutcome>;
+  ): Promise<ScheduleOutcome | null>;
 }
 
 export interface ScheduleWorkPort {
@@ -377,6 +381,11 @@ export interface ScheduleWorkOptions {
   readonly monotonic?: () => number;
   readonly maxOccurrencesPerPass?: number;
   readonly passBudgetMs?: number;
+  /**
+   * A handler's own limit, in place of what is left of the pass; the pass budget
+   * then only decides whether another one starts. Well inside the lease.
+   */
+  readonly handlerLimitMs?: number;
 }
 
 /** A handler still running when the pass budget ends is cut off (amendment 22). */
@@ -461,8 +470,9 @@ export async function runSchedulePass(
             idempotencyKey: (step) => scheduleIdempotencyKey(occurrence, step),
           };
           const kind = kinds.get(occurrence.kind);
-          const remaining = budget - (monotonic() - started);
-          let outcome: ScheduleOutcome;
+          const remaining =
+            options.handlerLimitMs ?? budget - (monotonic() - started);
+          let outcome: ScheduleOutcome | null;
           try {
             outcome = kind
               ? await withDeadline(
@@ -475,6 +485,7 @@ export async function runSchedulePass(
             failures.push(error);
             continue;
           }
+          if (outcome === null) continue;
           // A finish that raises is this occurrence's failure, not the scope's.
           try {
             if (await port.finish(occurrence, outcome)) finished += 1;

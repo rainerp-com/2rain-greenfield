@@ -159,13 +159,13 @@ export function countLifecycleLines(
       cap: { kind: 'storedField', fieldId: cap.quantity },
     };
   } else {
-    const fed = consumer(cap.kind === 'reduce' ? cap.of : cap.from);
+    const fed = consumer(cap.kind === 'net' ? cap.from : cap.of);
     if (!fed)
       return invalid(
         'Choose an earlier record type that counts this same source line.',
       );
     const prior = measures.find((m) => m.id === fed.measureId)!;
-    if (cap.kind === 'reduce') measure = prior;
+    if (cap.kind !== 'net') measure = prior;
     else {
       const minus = cap.minus && consumer(cap.minus);
       if (
@@ -190,7 +190,8 @@ export function countLifecycleLines(
       };
     }
   }
-  if (cap.kind !== 'reduce') measures.push(measure);
+  const shared = cap.kind === 'reduce' || cap.kind === 'again';
+  if (!shared) measures.push(measure);
   links.push({
     id: id('link'),
     measureId: measure.id,
@@ -238,7 +239,7 @@ export function countLifecycleLines(
     schemaVersion: version,
     targetId: get(type)?.queryId,
   });
-  if (cap.kind === 'reduce') {
+  if (shared) {
     // A later credit changes the read authority of this measure and every
     // measure whose cap reads it. Keep all previous dependencies.
     const related = new Set(

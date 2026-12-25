@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "HELD-SESSION-2",
+  "entries": [
+    {
+      "name": "hs2-ended-session-decides",
+      "claim": "A session whose time runs out while its save waits decides nothing more (silent harm: a signed-out person’s price is saved).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      await verifyHeldStaffSession(client, context);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/held-session.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/held-session.test.ts",
+          "name": "a session that ends while the save waits decides nothing",
+          "expected": "an expired session still decided inside its save"
+        }
+      ]
+    },
+    {
+      "name": "hs2-typed-price-without-permission",
+      "claim": "The permission to type a price is still decided, live, on the held connection (silent harm: a wider grant).",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            decision.decision === 'ALLOW' && decision.policyVersion === epoch\n",
+      "replacement": "            decision.policyVersion === epoch\n",
+      "test": {
+        "files": ["test/postgres/held-session.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/held-session.test.ts",
+          "name": "typing a price over a looked-up price",
+          "expected": "a price was typed without the permission"
+        }
+      ]
+    },
+    {
+      "name": "hs2-fill-asks-elsewhere",
+      "claim": "A line fill decides its linked reads on the connection that holds the session.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            const reads = await this.#decideOnWrite(client, context, () =>\n              this.#authorizeValidationReads(\n                writer,\n                derived.input,\n                scope.company,\n              ),\n            );\n",
+      "replacement": "            const reads = await this.#authorizeValidationReads(\n              writer,\n              derived.input,\n              scope.company,\n            );\n",
+      "test": {
+        "files": ["test/postgres/held-session.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/held-session.test.ts",
+          "name": "filling lines whose rule reads a linked record",
+          "expected": "one of its checks would have waited for the save itself"
+        }
+      ]
+    },
+    {
+      "name": "hs2-unit-asks-elsewhere",
+      "claim": "A quantity’s unit is decided on the connection that holds the session.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      this.#decideOnWrite(client, context, () => decide(queryId, company));\n",
+      "replacement": "      decide(queryId, company);\n",
+      "test": {
+        "files": ["test/postgres/held-session.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/held-session.test.ts",
+          "name": "a quantity entered in a unit",
+          "expected": "one of its checks would have waited for the save itself"
+        }
+      ]
+    },
+    {
+      "name": "hs2-total-asks-elsewhere",
+      "claim": "A rule’s total is decided on the connection that holds the session.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        ? this.#decideOnWrite(client, request.context, () =>\n            this.#authorizeAggregateRead(\n              request,\n              queryId,\n              permissionId,\n              legalEntityId,\n            ),\n          )\n",
+      "replacement": "        ? this.#authorizeAggregateRead(\n            request,\n            queryId,\n            permissionId,\n            legalEntityId,\n          )\n",
+      "test": {
+        "files": ["test/postgres/held-session.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/held-session.test.ts",
+          "name": "a rule that reads a total",
+          "expected": "one of its checks would have waited for the save itself"
+        }
+      ]
+    },
+    {
+      "name": "hs2-wait-for-itself",
+      "claim": "A second write of one session from inside the first is refused at once instead of waiting for ever.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "      held.open &&\n      held.client !== client &&\n",
+      "replacement": "      !held.open &&\n      held.client !== client &&\n",
+      "test": {
+        "files": ["test/postgres/staff-signin.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-signin.test.ts",
+          "name": "staff sessions derive one live scoped principal at entry and again at the protected write",
+          "expected": "a second write of one session waited for the first"
+        }
+      ]
+    },
+    {
+      "name": "hs2-wait-without-end",
+      "claim": "A staff request never waits without end for a row another request holds.",
+      "file": "apps/api/src/pilot-composition-root.ts",
+      "original": "        lock_timeout: lockWaitMilliseconds,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-signin.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-signin.test.ts",
+          "name": "staff sessions derive one live scoped principal at entry and again at the protected write",
+          "expected": "400ms"
+        }
+      ]
+    }
+  ]
+}

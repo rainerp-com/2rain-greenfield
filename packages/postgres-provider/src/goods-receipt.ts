@@ -15,6 +15,13 @@ import type { InventoryAdjustmentPostingCommandV1 } from './inventory-posting-se
 export const RECEIVING_CAPABILITY_ID =
   'northstar.purchasing:capability.receiving' as const;
 export const RECEIVING_CAPABILITY_VERSION = 1 as const;
+/**
+ * SUPPLIER-RETURN-1. Sending received goods back is its own capability, so its
+ * right can be explicit-only: no role with every permission receives it. The
+ * posting itself runs in the receiving family.
+ */
+export const SUPPLIER_RETURN_CAPABILITY_ID =
+  'northstar.returns:capability.supplier_return' as const;
 export interface GoodsReceiptLine {
   readonly receiptLineId: string;
   readonly orderLineId: string;
@@ -26,13 +33,15 @@ export interface GoodsReceiptLine {
   readonly unitCost: string | null;
   readonly currency: string | null;
   readonly reversalOfMovementId: string | null;
+  /** LOT-SERIAL-2: the lot or serial, as typed; present for a tracked item. */
+  readonly trackingNumber?: string;
 }
 export interface GoodsReceiptCommand extends Omit<
   InventoryAdjustmentPostingCommandV1,
   'transactionId' | 'sourceType' | 'lines'
 > {
   readonly sourceType: 'goodsReceipt';
-  readonly kind: 'initial' | 'correction' | 'reversal';
+  readonly kind: 'initial' | 'correction' | 'reversal' | 'supplierReturn';
   readonly receiptNumber: string;
   readonly orderId: string;
   readonly locationId: string;
@@ -48,6 +57,14 @@ export interface DerivedGoodsReceiptCommand extends Omit<
     readonly transactionLineId: string;
   })[];
 }
+
+/** Each command kind and the released option that stores it. */
+export const RECEIPT_KIND_OPTIONS = Object.freeze({
+  initial: 'initial',
+  correction: 'correction',
+  reversal: 'reversal',
+  supplierReturn: 'supplier_return',
+} as const satisfies Record<GoodsReceiptCommand['kind'], string>);
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Relation = StorageTargetPayloadV1['relations'][number];
@@ -220,6 +237,31 @@ export function receiptLineColumn(
     stockLineColumn(binding, name) ??
     receiptColumn(binding.line, 'goods_receipt_line_' + name)
   );
+}
+
+/** LOT-SERIAL-2: null where the release or the chosen line has no such field. */
+export function receiptLineNumberColumn(
+  binding: ReceiptBinding,
+): string | null {
+  return binding.stockLineColumns
+    ? null
+    : (binding.line.columns.find((entry) =>
+        entry.canonicalFieldId.endsWith(
+          ':field.goods_receipt_line_tracking_number',
+        ),
+      )?.physicalName ?? null);
+}
+
+/** A stored number as typed; empty, blank and absent all read as none. */
+export function receiptLineNumber(
+  binding: ReceiptBinding,
+  row: ReceiptRow,
+): string | null {
+  const column = receiptLineNumberColumn(binding);
+  const value = column === null ? null : row[column];
+  return value === null || value === undefined || String(value).trim() === ''
+    ? null
+    : String(value);
 }
 
 export function receiptColumn(entity: Entity, suffix: string): string {
@@ -464,7 +506,11 @@ export async function lockReceipt(
     ['number', command.receiptNumber],
     [
       'kind',
-      receiptOption(binding.receipt, 'goods_receipt_kind', command.kind),
+      receiptOption(
+        binding.receipt,
+        'goods_receipt_kind',
+        RECEIPT_KIND_OPTIONS[command.kind],
+      ),
     ],
     ['location_id', command.locationId],
     ['reason_code', command.reason.code],
@@ -544,6 +590,11 @@ export async function lockReceipt(
         'INVENTORY_TRANSACTION_STATE_CONFLICT',
         'Receipt quantity changed',
       );
+    if (receiptLineNumber(binding, stored) !== (line.trackingNumber ?? null))
+      throw receiptError(
+        'INVENTORY_TRANSACTION_STATE_CONFLICT',
+        'Receipt line lot or serial number changed',
+      );
     const cost = stored[receiptLineColumn(binding, 'unit_cost')];
     if (
       line.costStatus === 'absent'
@@ -602,6 +653,66 @@ export async function receivedLedger(
   };
 }
 
+/**
+ * SUPPLIER-RETURN-1. What the order line's live bills already claim. Every
+ * bill writer locks the order row before it reads what was received, and the
+ * return holds that row here, so neither can act on the other's stale figure.
+ */
+async function billedOnOrderLine(
+  client: PoolClient,
+  binding: ReceiptBinding,
+  context: TrustedRequestContext,
+  legalEntityId: string,
+  orderLineId: string,
+): Promise<bigint> {
+  const ns = binding.order.entityId.split(':')[0]!;
+  const entity = (local: string) =>
+    binding.target.entities.find((e) => e.entityId === `${ns}:entity.${local}`);
+  const bill = entity('vendor_bill');
+  const line = entity('vendor_bill_line');
+  // A release without supplier bills has nothing billed.
+  if (!bill && !line) return 0n;
+  const link = (local: string, target: Entity) => {
+    const found = binding.target.relations.filter(
+      (r) => r.relationId === `${ns}:relation.${local}`,
+    );
+    if (
+      found.length !== 1 ||
+      found[0]!.sourceEntityId !== line?.entityId ||
+      found[0]!.targetEntityId !== target.entityId
+    )
+      throw receiptError(
+        'INVENTORY_POSTING_STORAGE_INVALID',
+        'Supplier bills must name the order line they bill',
+      );
+    return quoteReceiptIdentifier(found[0]!.relationColumn.physicalName);
+  };
+  if (!bill?.legalEntity || !line?.legalEntity)
+    throw receiptError(
+      'INVENTORY_POSTING_STORAGE_INVALID',
+      'Supplier bills and their lines must be released together',
+    );
+  // Every state but draft and void counts, so a new live state is never
+  // mistaken for an unbilled one.
+  const result = await client.query<{ quantity: string }>(
+    `SELECT coalesce(sum(l.${quoteReceiptIdentifier(receiptColumn(line, 'vendor_bill_line_quantity'))}),0)::text AS quantity
+      FROM ${receiptTable(line)} l JOIN ${receiptTable(bill)} b ON b.tenant_id=l.tenant_id AND b.environment_id=l.environment_id
+        AND b.${quoteReceiptIdentifier(bill.legalEntity.column)}=l.${quoteReceiptIdentifier(line.legalEntity.column)} AND b.record_id=l.${link('vendor_bill_line_bill', bill)}
+      WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.${quoteReceiptIdentifier(line.legalEntity.column)}=$3
+        AND l.${link('vendor_bill_line_order_line', binding.orderLine)}=$4 AND l.archived_at IS NULL AND b.archived_at IS NULL
+        AND b.${quoteReceiptIdentifier(receiptColumn(bill, 'vendor_bill_state'))} NOT IN ($5,$6)`,
+    [
+      context.tenantId,
+      context.environmentId,
+      legalEntityId,
+      orderLineId,
+      receiptOption(bill, 'vendor_bill_state', 'draft'),
+      receiptOption(bill, 'vendor_bill_state', 'void'),
+    ],
+  );
+  return receiptQuantity(result.rows[0]!.quantity);
+}
+
 export async function assertReceiptBounds(
   client: PoolClient,
   binding: ReceiptBinding,
@@ -650,6 +761,26 @@ export async function assertReceiptBounds(
           attemptedQuantity: receiptDecimal(attempted),
         },
       );
+    if (command.kind === 'supplierReturn') {
+      const billed = await billedOnOrderLine(
+        client,
+        binding,
+        context,
+        command.legalEntityId,
+        id,
+      );
+      if (result < billed)
+        throw receiptError(
+          'SUPPLIER_RETURN_ALREADY_BILLED',
+          'The supplier has already billed these goods. Only goods that are received and not yet billed can be sent back.',
+          {
+            orderLineId: id,
+            receivedBefore: ledger.quantity,
+            billedQuantity: receiptDecimal(billed),
+            attemptedQuantity: receiptDecimal(-attempted),
+          },
+        );
+    }
   }
 }
 

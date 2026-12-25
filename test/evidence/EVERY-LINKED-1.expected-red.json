@@ -1,0 +1,457 @@
+{
+  "version": 1,
+  "packet": "EVERY-LINKED-1",
+  "entries": [
+    {
+      "name": "el-earlier-bills-not-taken-off",
+      "claim": "Wrong amount: a bill takes what the typed percent comes to, less what the live bills of the line charge. Without it the second bill of a phase of 10,000.00 is 10,000.00 again.",
+      "file": "packages/canonical-model/src/bill-share.ts",
+      "original": "  const minor = shareCents(agreedMinor, upTo) - billed.minor;\n",
+      "replacement": "  const minor = shareCents(agreedMinor, upTo);\n",
+      "test": {
+        "files": ["test/unit/bill-share.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-share.test.ts",
+          "name": "an amount below what is billed never gives a negative step",
+          "expected": "overbilled"
+        },
+        {
+          "file": "test/unit/bill-share.test.ts",
+          "name": "any order of bills and voids: never above the agreed amount, exact at 100 %",
+          "expected": "the bills are not that percent of the agreed amount"
+        }
+      ]
+    },
+    {
+      "name": "el-deposit-above-agreed",
+      "claim": "Wrong amount: a deposit above the agreed amount of its line is refused, never spread over the bills.",
+      "file": "packages/canonical-model/src/bill-share.ts",
+      "original": "  if (deposit < 0n || deposit > agreedMinor)\n",
+      "replacement": "  if (deposit < 0n)\n",
+      "test": {
+        "files": ["test/unit/bill-share.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-share.test.ts",
+          "name": "an amount below what is billed never gives a negative step",
+          "expected": "depositInvalid"
+        }
+      ]
+    },
+    {
+      "name": "el-older-runtime-shares",
+      "claim": "An older release: a design that bills in shares asks for a reader that knows them. An older one would ignore the key and bill the whole line.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "          ? DOCGEN_SHARE_SURFACE_READER\n",
+      "replacement": "          ? 1\n",
+      "test": {
+        "files": ["test/unit/bill-share.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-share.test.ts",
+          "name": "Customize lists it, the approver reads it, the binder refuses what it cannot keep",
+          "expected": "a runtime that knows no shares could serve this release"
+        }
+      ]
+    },
+    {
+      "name": "el-one-share-by-two-buttons",
+      "claim": "Two people at once: a share starts where the live shares of its line end. Two buttons that both read \"nothing billed\" would both bill 40 % and the customer pays the same work twice.",
+      "file": "db/migrations/0280_supplied_shares.sql",
+      "original": "    RAISE EXCEPTION 'openItem.supplyShareMoved'; END IF;\n",
+      "replacement": "    NULL; END IF;\n",
+      "test": {
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "two share buttons at once: one of them bills the 40 %",
+          "expected": "one share was billed by two buttons"
+        }
+      ]
+    },
+    {
+      "name": "el-whole-beside-share",
+      "claim": "Billed twice: a line is billed whole or in shares, never both, whoever is first and also when both presses read that it is free.",
+      "file": "db/migrations/0280_supplied_shares.sql",
+      "original": "        AND (w.share_line_id IS NULL) <> (n.share_line_id IS NULL)\n",
+      "replacement": "        AND false\n",
+      "test": {
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "a share and the whole line at once: one of them bills it",
+          "expected": "a line was billed whole and in shares"
+        }
+      ]
+    },
+    {
+      "name": "el-figures-not-frozen",
+      "claim": "The figures of a bill are those of the press that made it: percent, agreed amount, amount and deposit part of a supplied line never change.",
+      "file": "db/migrations/0280_supplied_shares.sql",
+      "original": "     AND (NEW.share_line_id, NEW.share_from, NEW.share_percent, NEW.share_agreed_minor, NEW.share_minor, NEW.share_deposit_agreed_minor, NEW.share_deposit_minor)\n       IS NOT DISTINCT FROM (OLD.share_line_id, OLD.share_from, OLD.share_percent, OLD.share_agreed_minor, OLD.share_minor, OLD.share_deposit_agreed_minor, OLD.share_deposit_minor)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "the figures kept with a bill never change, not even by hand",
+          "expected": "a figure of a bill was changed after it"
+        }
+      ]
+    },
+    {
+      "name": "el-shares-of-another-company",
+      "claim": "Crossed company: what a line was billed for is read in its own company only.",
+      "file": "db/migrations/0280_supplied_shares.sql",
+      "original": "      AND s.legal_entity_id = company AND s.share_line_id = ANY(lines)",
+      "replacement": "      AND s.share_line_id = ANY(lines)",
+      "test": {
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "another company is told of no share",
+          "expected": "the bills of one company were told to another"
+        }
+      ]
+    },
+    {
+      "name": "el-hidden-bill-told",
+      "claim": "The page tells what bills charge only to a person who may read every kind of bill the figures come from.",
+      "file": "packages/postgres-provider/src/billed-shares-read.ts",
+      "original": "    toldFrom: [...toldFrom],\n",
+      "replacement": "    toldFrom: [],\n",
+      "test": {
+        "files": ["test/postgres/billed-shares.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "who may not read the bills is told no figure",
+          "expected": "a figure was told to somebody who may not read the bills"
+        }
+      ]
+    },
+    {
+      "name": "el-rest-lost-from-sight",
+      "claim": "What is not billed yet stays in sight: after 4,000.00 of 10,000.00 the Close and Issue pages say 6,000.00, never \"nothing left\".",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "        if (share || (await anyInShares(view, company, lines))) {\n",
+      "replacement": "        if (!share && (await anyInShares(view, company, lines))) {\n",
+      "test": {
+        "files": ["test/postgres/billed-shares.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "the first press bills 40 %, the second the rest, and each bill keeps its figures",
+          "expected": "what is not billed yet went out of sight"
+        },
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "one line now, the other later; a deposit above its amount is refused",
+          "expected": "what is left of two lines is wrong"
+        },
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "the rest of a line stays in its currency and with its customer",
+          "expected": "the rest is told in another currency or not at all"
+        },
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "who may not read the bills is told no figure",
+          "expected": "a figure was told to somebody who may not read the bills"
+        }
+      ]
+    },
+    {
+      "name": "el-free-line-archived",
+      "claim": "Billed twice: a line that \"Bill lines\" put on an issued invoice is held also where the design declares no lock. Free, it is typed again and billed a second time.",
+      "file": "packages/postgres-provider/src/docgen-invoiced-guard.ts",
+      "original": "      sources.length || lines.length\n",
+      "replacement": "      sources.length\n",
+      "test": {
+        "files": ["test/postgres/billed-charge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-charge.test.ts",
+          "name": "\"Bill lines\" without a declared lock: a line on an issued invoice is not changed in what was billed and not archived, so it is billed once; after a void it is free",
+          "expected": "an amount on an issued invoice was changed on its line"
+        }
+      ]
+    },
+    {
+      "name": "el-deposit-called-used",
+      "claim": "Only money really applied may read as applied: the part of the deposit a bill should take is told apart from what a person applied to it.",
+      "file": "packages/postgres-provider/src/billed-shares-read.ts",
+      "original": "        appliedMinor: row.issued ? money : null,\n",
+      "replacement": "        appliedMinor: row.issued ? BigInt(row.deposit ?? '0') : null,\n",
+      "test": {
+        "files": ["test/postgres/billed-shares-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares-money.test.ts",
+          "name": "a share, its deposit really applied and a part of it credited: the page and the books agree",
+          "expected": "the page called a deposit used that nobody applied"
+        }
+      ]
+    },
+    {
+      "name": "el-credit-not-said",
+      "claim": "Billed so far is never silent about a credit note: 1,000.00 credited of a bill of 4,000.00 is said on the page.",
+      "file": "packages/postgres-provider/src/billed-shares-read.ts",
+      "original": "        creditedMinor: credited.get(row.line_id) ?? 0n,\n",
+      "replacement": "        creditedMinor: 0n,\n",
+      "test": {
+        "files": ["test/postgres/billed-shares-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares-money.test.ts",
+          "name": "a share, its deposit really applied and a part of it credited: the page and the books agree",
+          "expected": "the page is silent about a credit"
+        }
+      ]
+    },
+    {
+      "name": "el-open-task-made",
+      "claim": "A closed job keeps no open task: one that is made on it later is refused.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  await requireStays(client, storage, catalog, entity.entityId, input.recordId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/record-stays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "after it closed: made, reopened, brought back and stepped are refused; a finished one may come",
+          "expected": "an open task was made on a closed job"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "at the same moment, whichever comes first: never a closed job with an open task",
+          "expected": "both went through"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "a task made or reopened while the job closes waits for it, and is then refused",
+          "expected": "is finished, and it was finished only because"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "without the rule, after a rollback, a task may come again",
+          "expected": "is finished, and it was finished only because"
+        }
+      ]
+    },
+    {
+      "name": "el-finished-task-reopened",
+      "claim": "A closed job keeps no open task: a finished one is not reopened behind it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    await requireStays(\n      client,\n      storage,\n      request.view.projections.operation.payload,\n",
+      "replacement": "    if (definition.effect.kind === 'restoreRecordEffect') await requireStays(\n      client,\n      storage,\n      request.view.projections.operation.payload,\n",
+      "test": {
+        "files": ["test/postgres/record-stays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "after it closed: made, reopened, brought back and stepped are refused; a finished one may come",
+          "expected": "a task of a closed job was reopened"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "\"Reopen both\" takes the job back in the same press; a task open before the rule is not trapped",
+          "expected": "is finished, and it was finished only because"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "a check that is a line of the job: named when open, and not reopened once it is closed",
+          "expected": "a check of a closed job was opened again"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "at the same moment, whichever comes first: never a closed job with an open task",
+          "expected": "both went through"
+        },
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "a task made or reopened while the job closes waits for it, and is then refused",
+          "expected": "a task was reopened without waiting"
+        }
+      ]
+    },
+    {
+      "name": "el-reopened-by-a-race",
+      "claim": "Never a closed job with an open task by a race: whoever writes the task waits for the job that is closing, then reads its stage.",
+      "file": "packages/postgres-provider/src/record-stays.ts",
+      "original": "        ${writes ? 'FOR NO KEY UPDATE' : 'FOR SHARE'}`,\n",
+      "replacement": "        ${writes ? 'FOR NO KEY UPDATE' : ''}`,\n",
+      "test": {
+        "files": ["test/postgres/record-stays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "a task made or reopened while the job closes waits for it, and is then refused",
+          "expected": "a task was reopened without waiting"
+        }
+      ]
+    },
+    {
+      "name": "el-old-task-trapped",
+      "claim": "A task that was open before the rule came is not trapped: it can be noted on, moved on and finished.",
+      "file": "packages/postgres-provider/src/record-stays.ts",
+      "original": "    .filter((one) => !before.some(sameAs(one)))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/record-stays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-stays.test.ts",
+          "name": "\"Reopen both\" takes the job back in the same press; a task open before the rule is not trapped",
+          "expected": "it was finished only because"
+        }
+      ]
+    },
+    {
+      "name": "el-merged-while-open",
+      "claim": "Merging two customers is refused while a part of a line is not billed: a line billed to 40 % is not finished, and 6,000.00 of it would be lost with the customer.",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "original": "        ' OR b.' +\n",
+      "replacement": "        ' OR false AND b.' +\n",
+      "test": {
+        "files": ["test/postgres/billed-shares.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "two customers are not merged while 6,000.00 of a line is still to bill",
+          "expected": "a line billed to 40 % was taken for finished"
+        }
+      ]
+    },
+    {
+      "name": "el-above-the-caps",
+      "claim": "Wrong amount: the database itself lets no share stand above 100 %, above the agreed amount, a cent short at 100 %, or above the agreed deposit, whoever asks.",
+      "file": "db/migrations/0280_supplied_shares.sql",
+      "original": "    RAISE EXCEPTION 'openItem.supplyOverAgreed'; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "the database itself: no share above 100 %, the amount or the deposit, none in another currency or to another customer",
+          "expected": "the database let a share stand: above 100 %"
+        }
+      ]
+    },
+    {
+      "name": "el-two-currencies",
+      "claim": "Wrong amount: the database lets no line be billed CAD 4,000.00 and then USD 6,000.00, which would read as 10,000.00.",
+      "file": "db/migrations/0280_supplied_shares.sql",
+      "original": "        AND (c.currency <> n.currency OR ",
+      "replacement": "        AND (",
+      "test": {
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "the database itself: no share above 100 %, the amount or the deposit, none in another currency or to another customer",
+          "expected": "the database let one line be billed in two currencies"
+        }
+      ]
+    },
+    {
+      "name": "el-two-customers",
+      "claim": "Crossed customer: the database lets the rest of a line go only to the customer who was billed the first part.",
+      "file": "db/migrations/0280_supplied_shares.sql",
+      "original": "c.currency <> n.currency OR north_star_internal.open_item_party_now(c.counterparty_id)\n          <> north_star_internal.open_item_party_now(n.counterparty_id))",
+      "replacement": "c.currency <> n.currency)",
+      "test": {
+        "files": ["test/postgres/billed-shares-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares-buttons.test.ts",
+          "name": "the database itself: no share above 100 %, the amount or the deposit, none in another currency or to another customer",
+          "expected": "the database let one line be billed to two customers"
+        }
+      ]
+    },
+    {
+      "name": "el-press-other-party",
+      "claim": "The press says in words which bill holds the first part, before it asks the database: currency and customer of the rest are those of what is billed.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            (row) => row.currency !== currency || row.party !== party,\n",
+      "replacement": "            (row) => row.currency !== currency && row.party !== party,\n",
+      "test": {
+        "files": ["test/postgres/billed-shares.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "the rest of a line stays in its currency and with its customer",
+          "expected": "one line was billed in two currencies"
+        },
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "a customer who is merged into another one is the same customer",
+          "expected": "is billed to another customer already"
+        }
+      ]
+    },
+    {
+      "name": "el-merged-customer-forgotten",
+      "claim": "A customer who was merged into another one is the same customer: the rest of a line is still billed after the merge.",
+      "file": "db/migrations/0280_supplied_shares.sql",
+      "original": "    IF leads IS NULL OR leads = ANY(seen) THEN RETURN here; END IF;\n",
+      "replacement": "    IF true THEN RETURN here; END IF;\n",
+      "test": {
+        "files": ["test/postgres/billed-shares.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares.test.ts",
+          "name": "a customer who is merged into another one is the same customer",
+          "expected": "is billed to another customer already"
+        }
+      ]
+    },
+    {
+      "name": "el-credit-as-deposit",
+      "claim": "Only money received reads as applied: a credit note of 1,000.00 is never told as money that takes the deposit off.",
+      "file": "packages/postgres-provider/src/billed-shares-read.ts",
+      "original": "    isMoneyReceived(operation.openItem.source)\n",
+      "replacement": "    (isMoneyReceived(operation.openItem.source) || true)\n",
+      "test": {
+        "files": ["test/postgres/billed-shares-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-shares-money.test.ts",
+          "name": "a share, its deposit really applied and a part of it credited: the page and the books agree",
+          "expected": "a credit note was told as deposit money"
+        }
+      ]
+    }
+  ]
+}

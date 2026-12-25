@@ -1,0 +1,11 @@
+{
+  "packet": "STEPS-1",
+  "rationale": {
+    "unobserved": "STEPS-1 lets an action do a short list of steps, lets a move of the list stay undone (whenRefused 'goOn', its only value) and lets an engine action act on the record itself (relationId left out). No first-party sample declares any of them; the step-list and step-catalog unit tests place them through Customize, compile them, pin their rung and refuse each rule of a list, and the PostgreSQL files test/postgres/step-list.test.ts and test/postgres/step-actions.test.ts confirm them on tenant-built records through a released list."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].relationId.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].whenRefused",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].whenRefused.$presence"
+  ]
+}

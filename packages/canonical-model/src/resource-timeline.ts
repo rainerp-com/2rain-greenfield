@@ -1,5 +1,6 @@
 import type { TimelineBody } from './resource-timeline-schema.js';
 export * from './resource-timeline-schema.js';
+import { workPlanProblem } from './work-plan-binding.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import {
   collectionBindingConflicts,
@@ -15,12 +16,18 @@ import { BOOKING_WINDOW_BINDING } from './booking.js';
 
 export const RESOURCE_TIMELINE_READER = 79;
 export const BOOKING_TIMELINE_READER = 80;
+/** SHOP-PLAN-1: a timeline whose bars are worked out, not typed. An older
+ * runtime does not know the source and is refused by the floor. */
+export const WORK_PLAN_READER = 207;
 export const timelineDigest = (body: TimelineBody) =>
   canonicalizeAndHash(body).contentHash;
 export function timelineReader(body: TimelineBody) {
-  return body.sources[0]?.kind === 'bookingSlot'
-    ? BOOKING_TIMELINE_READER
-    : RESOURCE_TIMELINE_READER;
+  const kind = body.sources[0]?.kind;
+  return kind === 'plannedWork'
+    ? WORK_PLAN_READER
+    : kind === 'bookingSlot'
+      ? BOOKING_TIMELINE_READER
+      : RESOURCE_TIMELINE_READER;
 }
 export function timelineProblem(
   model: BoardSource & { relations?: readonly Record<string, unknown>[] },
@@ -79,7 +86,10 @@ export function timelineProblem(
       (field.fieldType as { kind?: string }).kind !== s.resourceTitle.fieldType
     )
       return s.resourceTitle.fieldId;
-    if (s.kind === 'relatedInterval') {
+    if (s.kind === 'plannedWork') {
+      const problem = workPlanProblem(model, body, s);
+      if (problem) return problem;
+    } else if (s.kind === 'relatedInterval') {
       const rel = model.relations?.find(
         (r) => r.relationId === s.relationId && r.lifecycle === 'active',
       );

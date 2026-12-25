@@ -6,6 +6,8 @@ import {
   type CollectChoiceInput,
   type CollectTarget,
 } from '../../../packages/customization/src/collect-draft.js';
+import type { LineWords } from '../../../packages/customization/src/document-generation.js';
+import { WORDS_NONE } from '../../../packages/customization/src/line-words-draft.js';
 import { parseFormula } from '../../../packages/customization/src/formula-text.js';
 import { escapeHtml } from './html.js';
 
@@ -226,8 +228,79 @@ function sourceSlot(t: CollectTarget, k: number): string {
     t.taxed
       ? `<label>Tax code <input name="${escapeHtml(`${p}tax`)}" maxlength="64"></label>`
       : '',
+    wordsControls(t, p),
     copies,
   ].join('')}</fieldset>`;
+}
+
+/**
+ * INVOICE-WORDS-1: what the line of each collected record says. What fits is
+ * filled in: the record's own name, written in the first free text field.
+ */
+function wordsControls(t: CollectTarget, p: string): string {
+  const offers = t.records.flatMap((r) => (r.words ? [{ r, w: r.words }] : []));
+  if (!offers.length) return '';
+  const own = offers.flatMap(({ r, w }) =>
+    w.own.map((c) =>
+      option(`own${SEP}${c.id}`, `${r.label} · its own ${c.label}`),
+    ),
+  );
+  const links = offers.flatMap(({ r, w }) =>
+    w.links.map((l) =>
+      option(
+        `link${SEP}${l.relation}`,
+        `${r.label} · the name of its ${l.label}`,
+      ),
+    ),
+  );
+  const into = new Map(
+    offers.flatMap(({ w }) => w.into.map((c) => [c.id, c.label] as const)),
+  );
+  return [
+    select(
+      `${p}words`,
+      'Words on the invoice line',
+      [option(WORDS_NONE, 'None: only the amount'), ...own, ...links].join(''),
+      'What fits: the record’s own name',
+    ),
+    select(
+      `${p}words into`,
+      'written in the line’s',
+      [...into].map(([id, label]) => option(id, label)).join(''),
+      'First free text field',
+    ),
+  ].join('');
+}
+
+/** The words of one record type as the form chose them. */
+function wordsChosen(
+  target: CollectTarget | undefined,
+  entity: string,
+  from: string,
+  into: string,
+): { words?: LineWords | null } {
+  if (from === WORDS_NONE) return { words: null };
+  const offer = target?.records.find((r) => r.entity === entity)?.words;
+  if ((!from && !into) || !offer) return {};
+  const [kind = '', id = ''] = from.split(SEP);
+  const link = offer.links.find((l) => l.relation === id);
+  if (kind === 'link' && !link)
+    throw new Error('Choose words of the record type that is collected.');
+  return {
+    words: {
+      ...offer.suggested,
+      ...(from && { own: undefined, link: undefined }),
+      into: into || offer.suggested.into,
+      ...(kind === 'own' && { own: id }),
+      ...(link && {
+        link: {
+          relation: link.relation,
+          name: link.name,
+          ...(link.code && { code: link.code }),
+        },
+      }),
+    },
+  };
 }
 
 export function collectForms(targets: readonly CollectTarget[]): string {
@@ -350,6 +423,12 @@ export function collectSubmission(
       ...(role && { roleId: role }),
       ...(tax && { taxCode: { code: tax } }),
       ...(copy.length && { copy }),
+      ...wordsChosen(
+        target,
+        entity,
+        value(`${p}words`),
+        value(`${p}words into`),
+      ),
     });
   }
   return {

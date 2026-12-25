@@ -47,6 +47,19 @@ const flowCookie = '__Host-contact-flow',
 // reader can still sign; enrollment and redeem pages keep ten minutes.
 export const CONTACT_SESSION_SECONDS = 86400,
   CONTACT_FLOW_SECONDS = 600;
+// LINK-DAYS-1: said on the page of a link that asks for an answer, to the
+// signed-in person of that link only.
+const asks = {
+  changed:
+    'This has changed since the link was sent, so this version can no longer be approved or declined. A new link follows from the person who sent it.',
+  passkey:
+    'To approve or decline today, open the link in your message again and confirm with your passkey.',
+};
+/** What stands beside the task of such a link (platform.contact_task). */
+interface LinkBeside {
+  readonly asks?: keyof typeof asks;
+  readonly until?: string;
+}
 const expiredFlow = 'This page was open too long. Reload the page, then sign.';
 const script = `
 let fragment,reviewed,proofs;
@@ -57,8 +70,12 @@ const form=document.querySelector('form'),status=document.querySelector('[role=s
 const post=(path,body)=>fetch(path,{method:'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','x-contact-csrf':document.querySelector('meta[name=csrf]').content},body:JSON.stringify(body)});
 const decided=r=>{status.textContent=(r.outcome==='approve'?'Approved':'Declined')+' · Decision receipt '+r.decision+' · '+r.decidedAt;
   form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.remove());};
+const asks=${JSON.stringify(asks)};
+const owed=(why,kept)=>{reviewed=proofs=null;form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=true);
+  if(kept)status.prepend(asks[why]+' ');else status.textContent=asks[why];};
 // A lost response or a reload shows the decision already stored for this invitation.
 const stored=async()=>{if(!form.querySelector('[value=approve]'))return false;const r=await post(location.pathname.replace('/task/','/receipt/'),{});
+  if(r.status===409){owed((await r.json()).asks);return true;}
   if(!r.ok)return false;decided(await r.json());return true;};
 stored().catch(()=>false);
 // Sign links: read, consent, typed name, passkey; then the stored receipt state.
@@ -77,16 +94,20 @@ const signing=async()=>{const r=await post(to('signing'),{});if(!r.ok)throw 0;co
   form.querySelector('#consent-title').textContent=c.consent.title;form.querySelector('#consent-text').textContent=c.consent.text;
   form.querySelector('#consent-meta').textContent=[c.slotLabel,c.signerLabel,c.capacityLabel,'Consent revision '+c.consent.revision,'Document '+c.pdfSha256+'…'].filter(Boolean).join(' · ');
   show('#signing',true);};
+// Pressing the invitation again on the device that opened it returns to the open page.
+const again=async token=>{try{const g=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).grant,to='/task/'+encodeURIComponent(g);
+  if(!(await fetch(to,{credentials:'same-origin',redirect:'error'})).ok)return false;fragment=null;location.replace(to);return true;}catch{return false;}};
 form.addEventListener('submit',async e=>{
   e.preventDefault();capture();form.querySelectorAll('button').forEach(b=>b.disabled=true);status.replaceChildren();
   try {
     const enroll=location.pathname==='/enroll', token=fragment?.get(enroll?'enroll':'invite');
     if(token){
-      const start=await post('/begin',{token,enroll}); if(!start.ok) throw 0;
+      const start=await post('/begin',{token,enroll});
+      if(!start.ok){if(!enroll&&await again(token))return;throw 0;}
       const options=await start.json();
       const cred=enroll?await navigator.credentials.create({publicKey:PublicKeyCredential.parseCreationOptionsFromJSON(options)}):
         await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)});
-      const finish=await post('/finish',{token,credential:cred.toJSON()});if(!finish.ok) throw 0;
+      const finish=await post('/finish',{token,credential:cred.toJSON()});if(!finish.ok){if(!enroll&&await again(token))return;throw 0;}
       fragment=null;
       if(enroll){status.textContent='Passkey enrolled. Open the separate invitation to read your update.';form.hidden=true;return;}
       location.replace('/task/'+(await finish.json()).grant);return;
@@ -112,7 +133,8 @@ form.addEventListener('submit',async e=>{
       if(!reviewed||!proofs?.[choice]){status.textContent='Review the issued version first.';return;}
       const sent=await post(location.pathname.replace('/task/','/decide/'),{choice,reviewed,key,proof:proofs[choice]});
       if(!sent.ok){if(await stored().catch(()=>false))return;
-        if(sent.status===409&&(await sent.json()).review){reviewed=proofs=null;
+        const why=sent.status===409?await sent.json():{};if(why.asks){owed(why.asks);return;}
+        if(why.review){reviewed=proofs=null;
           form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=true);
           status.textContent='This review has expired. Press Review issued version to read it again, then decide.';return;}
         throw 0;}
@@ -124,7 +146,8 @@ form.addEventListener('submit',async e=>{
     proofs={approve:read.headers.get('x-decision-approve'),decline:read.headers.get('x-decision-decline')};
     a.href=url;a.download='published-update.pdf';a.textContent='Save this published update';status.append(a);a.click();
     status.append(document.createTextNode(' · Access receipt '+read.headers.get('x-access-receipt')));
-    if(proofs.approve&&proofs.decline) form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=false);
+    const why=read.headers.get('x-decision-asks');if(why)owed(why,true);
+    if(proofs?.approve&&proofs.decline) form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=false);
     if(sign)await signing();
   }catch(error){status.textContent=typeof error==='string'?error:'This request is unavailable. Contact the person who issued it.';}
   finally{form.querySelectorAll('button').forEach(b=>b.disabled=false);}
@@ -343,6 +366,14 @@ export function contactHandler(
       },
     };
   };
+  /** The task of this session's own link, and what is said beside it. */
+  const taskOf = async (scope: unknown[]) => {
+    const { rows } = await reader.query<{
+      task: Record<string, unknown> & { link?: LinkBeside };
+    }>('SELECT task FROM platform.contact_task($1,$2,$3,$4,$5)', scope);
+    const { link, ...task } = rows[0]?.task ?? {};
+    return { link, task };
+  };
   return async (req: IncomingMessage, res: ServerResponse) => {
     secureResponse(res);
     try {
@@ -391,19 +422,18 @@ export function contactHandler(
         let action =
           path === '/enroll' ? 'Create passkey' : 'Continue with passkey';
         let decide = false,
-          sign = false;
+          sign = false,
+          until = '';
         if (task) {
-          const result = await reader.query<{ task: unknown }>(
-            'SELECT task FROM platform.contact_task($1,$2,$3,$4,$5)',
-            [
-              realm.tenantId,
-              realm.environmentId,
-              digest(handle!),
-              realm.generation,
-              address[2],
-            ],
-          );
-          const descriptor = ContactTaskSchema.parse(result.rows[0]?.task);
+          const shown = await taskOf([
+            realm.tenantId,
+            realm.environmentId,
+            digest(handle!),
+            realm.generation,
+            address[2],
+          ]);
+          const descriptor = ContactTaskSchema.parse(shown.task);
+          until = shown.link?.until ?? '';
           title = descriptor.decision.label;
           if (isUploadTask(descriptor)) {
             check(uploads);
@@ -428,7 +458,7 @@ export function contactHandler(
         );
         res.setHeader('content-type', 'text/html; charset=utf-8');
         res.end(
-          `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="${csrf(task ? handle! : flow)}"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/contact.css"><script src="/contact.js" defer></script></head><body><main data-archetype="task"><h1>${escapeHtml(title)}</h1><p role="status"></p><p id="signed" aria-live="polite"></p><form${sign ? ' class="sign"' : ''}><button value="read">${action}</button>${decide ? '<button value="approve" hidden>Approve this version</button><button value="decline" hidden>Decline this version</button>' : ''}${sign ? '<section id="signing" hidden><h2 id="consent-title"></h2><p id="consent-text"></p><p id="consent-meta"></p><label>Type your full name<input name="name" maxlength="200" autocomplete="name"></label><button value="sign">Sign</button></section><button value="bundle" hidden>Download signed receipt</button><button value="reload" hidden>Reload</button>' : ''}</form></main></body></html>`,
+          `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="${csrf(task ? handle! : flow)}"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/contact.css"><script src="/contact.js" defer></script></head><body><main data-archetype="task"><h1>${escapeHtml(title)}</h1>${until ? `<p>Open until ${escapeHtml(until)}.</p>` : ''}<p role="status"></p><p id="signed" aria-live="polite"></p><form${sign ? ' class="sign"' : ''}><button value="read">${action}</button>${decide ? '<button value="approve" hidden>Approve this version</button><button value="decline" hidden>Decline this version</button>' : ''}${sign ? '<section id="signing" hidden><h2 id="consent-title"></h2><p id="consent-text"></p><p id="consent-meta"></p><label>Type your full name<input name="name" maxlength="200" autocomplete="name"></label><button value="sign">Sign</button></section><button value="bundle" hidden>Download signed receipt</button><button value="reload" hidden>Reload</button>' : ''}</form></main></body></html>`,
         );
         return;
       }
@@ -480,7 +510,20 @@ export function contactHandler(
               digest(decline),
             ],
           );
-          if (opened.rows[0]?.opened === true) {
+          const owed =
+            opened.rows[0]?.opened === true
+              ? (
+                  await taskOf([
+                    realm.tenantId,
+                    realm.environmentId,
+                    digest(handle),
+                    realm.generation,
+                    address[2],
+                  ])
+                ).link?.asks
+              : undefined;
+          if (owed) res.setHeader('x-decision-asks', owed);
+          else if (opened.rows[0]?.opened === true) {
             res.setHeader('x-decision-approve', approve);
             res.setHeader('x-decision-decline', decline);
           }
@@ -771,6 +814,12 @@ export function contactHandler(
               ],
         );
         const row = result.rows[0];
+        const owed = row ? undefined : (await taskOf(scope)).link?.asks;
+        if (owed) {
+          res.statusCode = 409;
+          json(res, { asks: owed });
+          return;
+        }
         if (!row && !receipt) {
           // Only this session's own used or expired challenge asks for a new
           // review; every other refusal stays the generic one.

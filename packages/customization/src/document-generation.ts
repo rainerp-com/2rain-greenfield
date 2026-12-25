@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   CanonicalIdSchema,
   CanonicalSignedDecimalStringSchema,
@@ -40,7 +42,35 @@ const role = z.union([
 const earned = z.union([
   z.strictObject({ kind: z.literal('field'), fieldId: id }),
   z.strictObject({ kind: z.literal('pressDay') }),
+  // BILL-TAKEN-1: the day each quantity was taken; only with `taken` lines.
+  z.strictObject({ kind: z.literal('taken') }),
+  // HOURS-TO-BILL-1: the last day a line's time was worked; only with `time`.
+  z.strictObject({ kind: z.literal('worked') }),
 ]);
+/**
+ * INVOICE-WORDS-1: what each drafted line says, written into the text field
+ * `into`: the billed row's `own` text when it has any, else the name (and
+ * code) of the record it links to. Absent: the line says nothing by itself.
+ */
+export const LineWordsSchema = z.strictObject({
+  into: id,
+  own: id.optional(),
+  link: z
+    .strictObject({ relation: id, name: id, code: id.optional() })
+    .optional(),
+});
+export interface LineWords {
+  readonly into: string;
+  readonly own?: string | undefined;
+  readonly link?:
+    | {
+        readonly relation: string;
+        readonly name: string;
+        readonly code?: string | undefined;
+      }
+    | undefined;
+}
+
 const lineSource = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('relation'),
@@ -49,8 +79,62 @@ const lineSource = z.discriminatedUnion('kind', [
     role: role.optional(),
     taxCode: tax.optional(),
     copy: map.optional(),
+    words: LineWordsSchema.optional(),
+    /**
+     * EVERY-LINKED-1: billed in shares of `amount`, up to the percent typed at
+     * each press; `deposit` is an amount agreed ahead, taken off in step;
+     * `describe` a text field of the invoice line that says the share.
+     */
+    share: z.strictObject({ deposit: id.optional(), describe: id }).optional(),
     /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
     lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
+  }),
+  /**
+   * BILL-TAKEN-1: what the lines of `relation` took from stock, once per
+   * slip line, times `price` (an amount of the line for one stock unit).
+   * `total` is the line's typed total, compared and never billed; `describe`
+   * is a text field of the invoice line that says quantity, unit and slip.
+   */
+  z.strictObject({
+    kind: z.literal('taken'),
+    relation: id,
+    price: id,
+    total: id.optional(),
+    describe: id.optional(),
+    role: role.optional(),
+    taxCode: tax.optional(),
+    copy: map.optional(),
+  }),
+  /**
+   * HOURS-TO-BILL-1: the time people clocked on the source record, at a
+   * selling `rate` per hour: a number of the record, of a record it links to
+   * (`via`), or `value` of the one row of an owner-built `table` that names
+   * the person (`person`, a link of the row) and equals the record's own
+   * values (`match`). `describe` is a text field of the invoice line.
+   */
+  z.strictObject({
+    kind: z.literal('time'),
+    rate: z.union([
+      z.strictObject({ fieldId: id }),
+      z.strictObject({ via: id, fieldId: id }),
+      z.strictObject({
+        table: id,
+        value: id,
+        person: id.optional(),
+        match: z
+          .array(z.strictObject({ table: id, record: id }))
+          .min(1)
+          .max(4)
+          .optional(),
+      }),
+    ]),
+    rounding: z.enum(['exact', 'quarterHourUp']),
+    detail: z.enum(['entry', 'person', 'total']),
+    /** Only time that ended before the record entered one of these states. */
+    approved: z.strictObject({ states: z.array(id).min(1).max(12) }).optional(),
+    describe: id,
+    role: z.strictObject({ roleId: id }).optional(),
+    taxCode: tax.optional(),
   }),
 ]);
 
@@ -108,6 +192,7 @@ const billableSource = z.strictObject({
   roleId: id.optional(),
   taxCode: tax.optional(),
   copy: map.min(1).optional(),
+  words: LineWordsSchema.optional(),
 });
 
 export const RecordedGenerationIdsSchema = z.strictObject({
@@ -144,6 +229,17 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
            * of the new line ("order only what the job is short of").
            */
           short: z.strictObject({ needed: id, have: id, into: id }).optional(),
+          /** SUPPLIER-CREDIT-1: a link on the new line to the line it is of. */
+          backLink: id.optional(),
+        })
+        .optional(),
+      /** MAKE-STOCK-1: one line of the new record, from this record's own
+       * fields and links, counted in the unit of the item it links to. */
+      ownLine: z
+        .strictObject({
+          to: id,
+          map: map.min(1),
+          unit: z.strictObject({ into: id, item: id }).optional(),
         })
         .optional(),
       /**
@@ -151,7 +247,18 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
        * the header map may then copy the line's fields and links.
        */
       perLine: z.strictObject({ relation: id }).optional(),
+      /**
+       * MANY-MAKERS-1: one record per record that names this one by `link`,
+       * is in one of `states` and has none yet; the header map may then copy
+       * the linked record's fields and links, and `backLink` names it.
+       */
+      perLinked: z
+        .strictObject({ link: id, states: z.array(id).min(1).max(12) })
+        .optional(),
       repeat: z.enum(['once', 'eachPress']).default('once'),
+      /** SUPPLIER-CREDIT-1: a date and time of the new record that is the
+       * moment the button is pressed. */
+      stamp: id.optional(),
     }),
     z.strictObject({
       kind: z.literal('bill'),
@@ -167,6 +274,23 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       holdStates: z.array(id).max(12).optional(),
       gatherFrom: z.union([z.literal('self'), id]).optional(),
     }),
+    // RETURN-CREDIT-1: pressed on a record whose lines take stock (`take`)
+    // and are billed; drafts a credit note for what came back. `quantity`
+    // and `describe` are a number and a text of the credit note's lines.
+    z.strictObject({
+      kind: z.literal('credit'),
+      document: id,
+      take: id,
+      quantity: id,
+      describe: id.optional(),
+    }),
+    // CREDIT-AHEAD-1: pressed on a record whose time is billed in advance by
+    // a rule that gives back what was not used; drafts that credit note.
+    z.strictObject({
+      kind: z.literal('unusedTime'),
+      document: id,
+      describe: id.optional(),
+    }),
     // BILLABLE-SOURCES-1: pressed on a draft invoice (`source`), collects
     // the open billable records of up to 8 types for its customer, currency
     // and period, one line per record, each billed once.
@@ -174,6 +298,15 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       kind: z.literal('collect'),
       period: z.strictObject({ from: id, to: id }),
       sources: z.array(billableSource).min(1).max(8),
+    }),
+    // INVOICE-WORDS-1: what the lines of a billing button that is already
+    // live say (null: nothing). `billed` is its line table link, or the
+    // record type it collects. The button, its amounts and its right stay.
+    z.strictObject({
+      kind: z.literal('words'),
+      button: id,
+      billed: id,
+      words: LineWordsSchema.nullable(),
     }),
   ]),
   /** Recorded once before the change is saved; never authored. */
@@ -194,40 +327,91 @@ const local = (entityId: string) =>
     .join('.')
     .replace(/^custom_/u, '');
 
-/** The stem every derived ID carries: source and target, unprefixed. */
-export function generationStem(patch: DeclareDocumentGeneration): string {
+/** The line table, or the linked records, a button reads one by one, if any. */
+export function generationLineTable(
+  target: DeclareDocumentGeneration['target'],
+): string | undefined {
+  if (target.kind === 'create')
+    return (
+      target.lines?.from ?? target.perLine?.relation ?? target.perLinked?.link
+    );
+  return target.kind === 'bill' && target.lines.kind !== 'time'
+    ? target.lines.relation
+    : undefined;
+}
+
+/** A stem in its 64 characters; a longer one keeps its difference as a hash. */
+const fitted = (stem: string): string =>
+  stem.length <= 64
+    ? stem
+    : `${stem.slice(0, 55).replace(/_+$/u, '')}_${createHash('sha256').update(stem).digest('hex').slice(0, 8)}`;
+
+/**
+ * The stem every derived ID carries: source and target, unprefixed; and, for
+ * a second button between the same two types (MANY-MAKERS-1, `beside`), the
+ * line table it reads.
+ */
+export function generationStem(
+  patch: DeclareDocumentGeneration,
+  beside = false,
+): string {
   const to =
     patch.target.kind === 'create'
       ? patch.target.entity
-      : patch.target.kind === 'bill'
+      : patch.target.kind === 'bill' ||
+          patch.target.kind === 'credit' ||
+          patch.target.kind === 'unusedTime'
         ? patch.target.document
         : undefined;
-  return (
+  const whole =
     to === undefined
       ? `${local(patch.source)}_collect`
-      : `${local(patch.source)}_${local(to)}`
-  )
-    .slice(0, 64)
-    .replace(/_+$/u, '');
+      : `${local(patch.source)}_${local(to)}`;
+  const table = beside ? generationLineTable(patch.target) : undefined;
+  if (table !== undefined)
+    return fitted(`${whole}_from_${local(table).replace(/_parent$/u, '')}`);
+  const stem = whole.slice(0, 64).replace(/_+$/u, '');
+  // HOURS-TO-BILL-1: the same record may bill its lines and its time onto one
+  // invoice type, by two buttons.
+  if (patch.target.kind === 'bill' && patch.target.lines.kind === 'time')
+    return `${stem.slice(0, 59).replace(/_+$/u, '')}_time`;
+  // CREDIT-AHEAD-1: beside a credit for goods onto the same credit note.
+  return patch.target.kind === 'unusedTime'
+    ? `${stem.slice(0, 57).replace(/_+$/u, '')}_unused`
+    : stem;
 }
 
+/**
+ * The IDs of a button, given `taken` operation IDs: the second one between
+ * two types is named after its own line table (MANY-MAKERS-1). Whether a
+ * second one is allowed is for apply to say, not for its name.
+ */
 export function deriveGenerationIds(
   patch: DeclareDocumentGeneration,
+  taken: (operationId: string) => boolean = () => false,
 ): RecordedGenerationIds {
   const namespace = patch.source.split(':')[0] ?? '';
-  const stem = generationStem(patch);
-  return RecordedGenerationIdsSchema.parse({
-    stem,
-    operationId: `${namespace}:operation.custom_${stem}_generate`,
-    permissionId: `${namespace}:permission.custom_${stem}_generate`,
-  });
+  const ids = (stem: string) =>
+    RecordedGenerationIdsSchema.parse({
+      stem,
+      operationId: `${namespace}:operation.custom_${stem}_generate`,
+      permissionId: `${namespace}:permission.custom_${stem}_generate`,
+    });
+  const first = ids(generationStem(patch));
+  return taken(first.operationId) && generationLineTable(patch.target)
+    ? ids(generationStem(patch, true))
+    : first;
 }
 
 /** Bind the IDs once, before persistence (replay parses them verbatim). */
 export function recordGenerationIds(
   patch: DeclareDocumentGeneration,
+  taken?: (operationId: string) => boolean,
 ): DeclareDocumentGeneration {
-  return patch.ids ? patch : { ...patch, ids: deriveGenerationIds(patch) };
+  // Words on a live button name that button and make nothing of their own.
+  return patch.ids || patch.target.kind === 'words'
+    ? patch
+    : { ...patch, ids: deriveGenerationIds(patch, taken) };
 }
 
 /** An authored member (drafter, screen, HTTP) never carries `ids`. */

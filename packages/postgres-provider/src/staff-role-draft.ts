@@ -1,11 +1,13 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import {
+  SHARED_NAMES_PERMISSION_ID,
   canonicalize,
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
 import {
   composeStaffRole,
+  rolesMissingRead,
   staffRoleChoices,
   type StaffRolePermissionChoice,
   type StaffRoleTerms,
@@ -15,9 +17,19 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import type { PostgresCustomizationService } from './customization-service.js';
+import type {
+  PostgresCustomizationService,
+  StaffReviewSubmit,
+  StaffReviewWithheld,
+} from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
-import { submitConfirmedStaffChange } from './staff-refund-draft.js';
+import {
+  staffReviewNotSent,
+  staffReviewOffer,
+  staffSaveWaits,
+  submitConfirmedStaffChange,
+  type StaffReviewNotSent,
+} from './staff-refund-draft.js';
 import {
   ACTIVE_STAFF_DEFINITION_SQL,
   pairedBuilderEntity,
@@ -27,6 +39,8 @@ import {
 export interface StaffRoleDraftRequest {
   readonly label: string;
   readonly permissionIds: readonly string[];
+  /** SHARED-NAMES-1 */
+  readonly sharedNames?: boolean;
 }
 
 /** What the people who hold the role now would lose (narrowing ruling). */
@@ -46,6 +60,7 @@ export type StaffRoleDraftResult =
       readonly choices: readonly StaffRolePermissionChoice[];
       /** A saved role (from either channel) the form reopens with. */
       readonly saved?: StaffRoleDraftRequest;
+      readonly unread?: ReturnType<typeof rolesMissingRead>;
     }
   | {
       readonly status: 'preview';
@@ -55,6 +70,7 @@ export type StaffRoleDraftResult =
         /** Present for a changed role; null when the count was unreadable. */
         readonly losses?: StaffRoleHolderLosses | null;
       };
+      readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly draft: {
         readonly token: string;
         save(token: string): Promise<
@@ -66,8 +82,12 @@ export type StaffRoleDraftResult =
               readonly status: 'saved' | 'reused';
               readonly reviewToken: string;
             }
+          | { readonly status: 'saved' | 'reused'; readonly withheld: string }
+          | StaffReviewNotSent
         >;
-        submit?(token: string): Promise<'submitted' | 'stale' | 'refused'>;
+        submit?(
+          token: string,
+        ): Promise<'submitted' | 'stale' | 'refused' | StaffReviewNotSent>;
       };
     };
 
@@ -93,31 +113,51 @@ export type StaffRoleDraftResult =
  * single company does.
  */
 function heldScopes(
-  rows: readonly { company: string | null; permission_id: string }[],
+  rows: readonly {
+    company: string | null;
+    permission_id: string;
+    /** SHARED-NAMES-1: held in a role that sees the shared names. */
+    names: boolean;
+  }[],
 ) {
   const everywhere = new Set<string>();
   const companies = new Map<string, Set<string>>();
+  // SHARED-NAMES-1: what a person may put in a role that sees shared names:
+  // what they hold everywhere, or in a role that sees those names itself.
+  const seeing = new Map<string, Set<string>>();
   for (const row of rows) {
     if (row.company === null) everywhere.add(row.permission_id);
     else {
       const set = companies.get(row.company) ?? new Set<string>();
       set.add(row.permission_id);
       companies.set(row.company, set);
+      if (row.names) {
+        const named = seeing.get(row.company) ?? new Set<string>();
+        named.add(row.permission_id);
+        seeing.set(row.company, named);
+      }
     }
   }
-  const scopes: ReadonlySet<string>[] = [
+  const scopesOf = (
+    held: ReadonlyMap<string, ReadonlySet<string>>,
+  ): readonly ReadonlySet<string>[] => [
     everywhere,
-    ...[...companies.values()].map(
+    ...[...held.values()].map(
       (company) => new Set([...everywhere, ...company]),
     ),
   ];
+  const scopes = scopesOf(companies);
+  const naming = scopesOf(seeing);
   return {
     offered: new Set(
       rows.map((row) => row.permission_id),
     ) as ReadonlySet<string>,
-    within(selection: readonly unknown[]): ReadonlySet<string> {
+    within(
+      selection: readonly unknown[],
+      sharedNames = false,
+    ): ReadonlySet<string> {
       return (
-        scopes.find((scope) =>
+        (sharedNames ? naming : scopes).find((scope) =>
           selection.every((id) => typeof id === 'string' && scope.has(id)),
         ) ?? everywhere
       );
@@ -131,7 +171,9 @@ export function staffRoleDraft(
   drafts: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
-    readonly submit?: PostgresCustomizationService['prepareStaffReview'];
+    readonly submit?: StaffReviewSubmit;
+    /** Review r2 R4: the sentence shown in place of "Send for review". */
+    readonly withheld?: StaffReviewWithheld;
     /** Review fix S1: required; the composer never previews uncounted. */
     readonly losses: PostgresCustomizationService['staffRoleHolderLosses'];
   },
@@ -167,8 +209,12 @@ export function staffRoleDraft(
         const held = await client.query<{
           company: string | null;
           permission_id: string;
+          names: boolean;
         }>(
-          `SELECT DISTINCT m.legal_entity_id::text AS company, g.permission_id
+          `SELECT DISTINCT m.legal_entity_id::text AS company, g.permission_id,
+                  EXISTS (SELECT FROM platform.current_policy_permission_grants mark
+                    WHERE (mark.tenant_id, mark.environment_id, mark.role_id) = (r.tenant_id, r.environment_id, r.role_id)
+                      AND mark.permission_id = '${SHARED_NAMES_PERMISSION_ID}' AND mark.revoked_at IS NULL) AS names
              FROM platform.current_policy_memberships m
              JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
              JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
@@ -232,10 +278,20 @@ export function staffRoleDraft(
     )
       return null;
     const choices = staffRoleChoices(definition, source.held.offered);
+    // BATCH-250A fix (ruling): existing roles that may write an owner-built
+    // record but not view it, named on the roles page; nothing is widened.
+    const unread = rolesMissingRead(
+      definition as unknown as Record<string, unknown>,
+    );
     if (request === undefined) {
       for (const patch of source.saved) {
         const role = (patch as { kind?: unknown; role?: unknown }).role as
-          { label?: unknown; applicationPermissions?: unknown } | undefined;
+          | {
+              label?: unknown;
+              applicationPermissions?: unknown;
+              sharedNames?: unknown;
+            }
+          | undefined;
         if ((patch as { kind?: unknown }).kind !== 'saveStaffRole' || !role)
           continue;
         if (
@@ -247,10 +303,11 @@ export function staffRoleDraft(
         const choice = {
           label: role.label,
           permissionIds: role.applicationPermissions as string[],
+          ...(role.sharedNames === true && { sharedNames: true }),
         };
         const rebuilt = composeStaffRole(
           definition,
-          source.held.within(choice.permissionIds),
+          source.held.within(choice.permissionIds, choice.sharedNames === true),
           choice,
         );
         if (
@@ -263,19 +320,21 @@ export function staffRoleDraft(
           entityLabel: paired.label,
           choices,
           saved: choice,
+          unread,
         };
       }
-      return { status: 'ready', entityLabel: paired.label, choices };
+      return { status: 'ready', entityLabel: paired.label, choices, unread };
     }
     const composed = composeStaffRole(
       definition,
       source.held.within(
         Array.isArray(request.permissionIds) ? request.permissionIds : [],
+        request.sharedNames === true,
       ),
       request,
     );
     if (composed.status !== 'proposed')
-      return { status: 'invalid', entityLabel: paired.label, choices };
+      return { status: 'invalid', entityLabel: paired.label, choices, unread };
     // Narrowing ruling: the preview says how many people lose what when a
     // narrower version goes live. Nobody gains an added permission then.
     // Review fix S1 / ruling 2: a count that cannot be read is null, and the
@@ -286,11 +345,19 @@ export function staffRoleDraft(
         .losses(
           context,
           composed.terms.roleKey,
-          composed.change.role.applicationPermissions,
+          composed.change.role.sharedNames
+            ? [
+                ...composed.change.role.applicationPermissions,
+                SHARED_NAMES_PERMISSION_ID,
+              ]
+            : composed.change.role.applicationPermissions,
         )
         .catch(() => null);
       const labelOf = new Map<string, string>(
         definition.permissions.map((p) => [p.permissionId, p.label] as const),
+      ).set(
+        SHARED_NAMES_PERMISSION_ID,
+        'The names of records every company shares',
       );
       losses = counted && {
         people: counted.people,
@@ -338,6 +405,7 @@ export function staffRoleDraft(
       status: 'preview',
       entityLabel: paired.label,
       choices,
+      unread,
       role: {
         ...composed.terms,
         ...(losses !== undefined && { losses }),
@@ -348,23 +416,29 @@ export function staffRoleDraft(
           if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
           if (!timingSafeEqual(Buffer.from(supplied, 'hex'), token))
             return 'stale' as const;
-          const outcome = await drafts.write(
-            composed.change,
-            context,
-            generation,
-          );
+          let outcome: Awaited<ReturnType<typeof drafts.write>>;
+          try {
+            outcome = await drafts.write(composed.change, context, generation);
+          } catch (error) {
+            const waits = submit && staffSaveWaits(error);
+            if (waits) return waits;
+            throw error;
+          }
           if (outcome.status === 'drafted') {
             const status = outcome.reused
               ? ('reused' as const)
               : ('saved' as const);
             if (!submit) return status;
-            return {
+            return staffReviewOffer(
               status,
-              reviewToken:
+              outcome.patchId,
+              context,
+              drafts.withheld,
+              () =>
                 outcome.patchId +
                 '.' +
                 reviewSignature(outcome.patchId).toString('hex'),
-            };
+            );
           }
           return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
             ? ('stale' as const)
@@ -408,6 +482,8 @@ export function staffRoleDraft(
                 return error.code === 'CUSTOMIZE_DRAFT_STALE'
                   ? ('stale' as const)
                   : ('refused' as const);
+              const notSent = staffReviewNotSent(error);
+              if (notSent) return notSent;
               throw error;
             }
           },

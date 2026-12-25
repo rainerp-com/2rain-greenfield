@@ -8,11 +8,13 @@ import {
 import {
   CONDITION_TRIGGER_READER,
   ENGINE_FACT_TRIGGER_READER,
+  ENGINE_HAPPENED_TRIGGER_READER,
   ENGINE_TRANSITION_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
   RECORD_TRANSITIONED_TRIGGER_READER,
   SCHEDULED_FIELD_TRIGGER_READER,
 } from './workflows.js';
+import { TIME_CLOCK_STATE_FACT } from './time-clock.js';
 import type { WorkflowScheduleFieldTarget } from './workflow-schedule.js';
 import type { WorkflowConditionFieldTarget } from './workflow-condition.js';
 
@@ -91,19 +93,27 @@ export const WORKFLOW_TRIGGER_READER = Object.freeze({
 /** The highest member rung a set of workflow triggers needs. */
 export function workflowTriggerReaderFloor(
   triggers: readonly WorkflowTrigger[],
-  engineMoves: readonly { readonly recordTypeId: string }[] = [],
+  engineMoves: readonly {
+    readonly recordTypeId: string;
+    readonly reader?: number;
+  }[] = [],
 ): number {
   return Math.max(
     0,
     ...triggers.map((trigger) =>
       typeof trigger === 'string'
         ? 0
-        : trigger.kind === 'recordTransitioned' &&
-            engineMoves.some(
-              (move) => move.recordTypeId === trigger.recordTypeId,
+        : trigger.kind === 'recordTransitioned'
+          ? Math.max(
+              WORKFLOW_TRIGGER_READER.recordTransitioned,
+              ...engineMoves
+                .filter((move) => move.recordTypeId === trigger.recordTypeId)
+                .map((move) => move.reader ?? ENGINE_TRANSITION_TRIGGER_READER),
             )
-          ? ENGINE_TRANSITION_TRIGGER_READER
-          : WORKFLOW_TRIGGER_READER[trigger.kind],
+          : trigger.kind === 'engineFactChanged' &&
+              trigger.factId === TIME_CLOCK_STATE_FACT
+            ? ENGINE_HAPPENED_TRIGGER_READER
+            : WORKFLOW_TRIGGER_READER[trigger.kind],
     ),
   );
 }

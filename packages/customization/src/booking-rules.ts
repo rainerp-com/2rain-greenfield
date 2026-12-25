@@ -12,6 +12,12 @@ import {
 import { z } from 'zod';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 import { bookingAvailabilitySelectionId } from './booking-slot.js';
+import {
+  askedStep,
+  asksWhoHas,
+  keepsQuestion,
+  liveMoveSteps,
+} from './linked-step.js';
 
 const id: z.ZodType<string, string> = CanonicalIdSchema;
 const blockKind = 'declareResourceBlock';
@@ -39,10 +45,29 @@ const header = { targetId: id, declarationRevision: id };
  * resource's `plan` (working calendar, days off, capacity, overbooking;
  * BookingResourcePlan). A status block alone keeps its bytes.
  */
+/**
+ * BOOKING-EDGES-1 (round 6): a status that stops bookings decides what a
+ * linked step means for who has the resource. For each action that already
+ * does a step between two of these statuses, the owner's answer: does its
+ * record still have the resource afterwards? Absent in a rule made before.
+ */
+const stepAnswers = z
+  .array(
+    z.strictObject({
+      entity: id,
+      action: z.string().trim().min(1).max(80),
+      link: id,
+      keeps: z.boolean(),
+    }),
+  )
+  .min(1)
+  .max(60);
+export type StepAnswer = z.infer<typeof stepAnswers>[number];
 const blockChoices = contract
   .extend({
     predicate: BookingResourceBlocks.optional(),
     plan: BookingResourcePlan.optional(),
+    steps: stepAnswers.optional(),
   })
   .refine(
     (c) => c.predicate !== undefined || c.plan !== undefined,
@@ -79,8 +104,13 @@ export const ResourceBlockDraft = z.strictObject({
       /** A required choice field (or the state) and the values that block. */
       fieldId: id.optional(),
       values: BookingResourceBlocks.shape.values.optional(),
+      /** HIRE-RIGHT-1: of `values`, those that let a booking for later be
+       * made; the hand-over still waits. */
+      later: BookingResourceBlocks.shape.later,
       /** RESOURCE-ALLOCATION-1: working hours, days off, capacity, overbooking. */
       plan: BookingResourcePlan.optional(),
+      /** The answer for each listed step that asks (`steps` of the resource). */
+      steps: stepAnswers.optional(),
     }),
     z.strictObject({ action: retire, resourceEntity: id }),
   ]),
@@ -125,10 +155,39 @@ function revision(
   targetId: string,
   choices: NonNullable<Patch['choices']>,
 ) {
+  // The answers for steps in use are not part of a rule's identity: a later
+  // step changes who asks, and taking the rule off must still name it.
+  const identity = { ...choices } as Row;
+  delete identity.steps;
   const digest = createHash('sha256')
-    .update(canonicalize([kind, targetId, choices]))
+    .update(canonicalize([kind, targetId, identity]))
     .digest('hex');
   return targetId.split(':')[0] + ':revision.booking_rule_' + digest;
+}
+
+/** Why a status is not offered for later bookings. */
+export const LATER_NOT_OFFERED = (status: string) =>
+  `“${status}” cannot be booked for later: no action leads out of it, so what is in it stays there.`;
+
+/**
+ * HIRE-RIGHT-1: the stages a unit can come back from. One without a way out
+ * ("written off") keeps it for good, so nothing is booked on it for later;
+ * which of the others really pass is the owner's to say. A choice field has no
+ * ways out to look at, so it offers none.
+ */
+function passingStates(source: Catalog, resourceEntity: string): string[] {
+  return (source.stateMachines ?? [])
+    .filter((m) => active(m) && target(m.entity) === resourceEntity)
+    .flatMap((m) => {
+      const left = new Set(
+        ((m.transitions ?? []) as Row[])
+          .filter(active)
+          .map((move) => target(move.fromState)),
+      );
+      return (m.states as Row[])
+        .map((state) => String(state.stateId))
+        .filter((state) => left.has(state));
+    });
 }
 
 /** The materialized state field of a lifecycle (apply/lifecycle.ts). */
@@ -175,6 +234,91 @@ function timeOffSources(source: Catalog, resourceEntity: string) {
         : [];
     });
 }
+
+/** The live steps that move a record of this type, whose meaning its rule
+ * decides. `answered`: the present rule asks about it, and this is its answer. */
+function blockSteps(source: Catalog, resourceEntity: string) {
+  return liveMoveSteps(source)
+    .filter((step) => step.targetEntityId === resourceEntity && !step.cancels)
+    .map((step) => ({
+      entity: step.entity,
+      record: step.record,
+      action: step.action,
+      link: step.link,
+      operationLabel: step.operationLabel,
+      target: step.target,
+      from: step.edge.from,
+      to: step.edge.to,
+      ...(asksWhoHas(step) ? { answered: step.keeps } : {}),
+      laterFrom: step.laterFrom,
+    }));
+}
+type BlockStep = ReturnType<typeof blockSteps>[number];
+
+/** The steps a rule with these statuses must have an answer for. */
+export function askedByBlock(
+  { steps }: { readonly steps: readonly BlockStep[] },
+  predicate: { readonly values: readonly string[] } | undefined,
+): readonly BlockStep[] {
+  const stopped = new Set(predicate?.values ?? []);
+  return steps.filter((s) => stopped.has(s.from) && stopped.has(s.to));
+}
+/** What is proposed for a step the new list asks about: that its record keeps
+ * the resource, only when a later action of it moves it on from a stage of
+ * that very list. */
+export const proposesToKeep = (
+  { laterFrom }: Pick<BlockStep, 'laterFrom'>,
+  predicate: { readonly values: readonly string[] } | undefined,
+): boolean => laterFrom.some((from) => predicate?.values.includes(from));
+const answers = (
+  a: Pick<StepAnswer, 'entity' | 'action' | 'link'>,
+  b: typeof a,
+) =>
+  a.entity === b.entity &&
+  a.link === b.link &&
+  a.action.trim().toLowerCase() === b.action.trim().toLowerCase();
+
+/** The answers of a rule: given now, or as the live rule already has them.
+ * A step without one stops the change, by name. */
+function answersFor(
+  t: { readonly label: string; readonly steps: readonly BlockStep[] },
+  predicate: z.infer<typeof BookingResourceBlocks> | undefined,
+  given: readonly StepAnswer[] = [],
+): StepAnswer[] | undefined {
+  const asked = askedByBlock(t, predicate);
+  const idle = given.find((g) => !asked.some((step) => answers(g, step)));
+  if (idle)
+    throw new Error(
+      `“${idle.action}” does not go between two of the stages in which ${t.label} cannot be booked, so there is nothing to say about who has the ${t.label} afterwards.`,
+    );
+  const open = asked.filter(
+    (step) =>
+      step.answered === undefined && !given.some((g) => answers(g, step)),
+  );
+  if (open.length) throw new Error(unansweredSteps(t.label, open));
+  return asked.length
+    ? asked
+        .map((step) => ({
+          entity: step.entity,
+          action: step.action,
+          link: step.link,
+          keeps:
+            given.find((g) => answers(g, step))?.keeps ??
+            step.answered === true,
+        }))
+        .sort((a, b) =>
+          `${a.entity} ${a.action} ${a.link}`.localeCompare(
+            `${b.entity} ${b.action} ${b.link}`,
+          ),
+        )
+    : undefined;
+}
+
+export const unansweredSteps = (
+  label: string,
+  steps: readonly Parameters<typeof askedStep>[0][],
+) =>
+  `This changes what ${steps.length === 1 ? 'an action' : 'some actions'} in use ${steps.length === 1 ? 'does' : 'do'}: ${steps.map(askedStep).join('; ')}. ${steps.length === 1 ? 'It goes' : 'Each goes'} between two stages in which ${label} cannot be booked. Say yes or no for ${steps.length === 1 ? 'it' : 'each'}. ${keepsQuestion(label)}`;
 
 export function bookingRuleTargets(source: Catalog) {
   const operations = (source.operations ?? [])
@@ -308,6 +452,7 @@ export function bookingRuleTargets(source: Catalog) {
     return [
       {
         resourceEntity,
+        steps: blockSteps(source, resourceEntity),
         carrier: 'resourceBlocks' as const,
         label: label(resourceEntity),
         anchors: ops.map((o) => o.binding),
@@ -328,6 +473,10 @@ export function bookingRuleTargets(source: Catalog) {
             b.operation === 'hold' &&
             b.kind === 'unit',
         ),
+        // HIRE-RIGHT-1: only where every booking names the one it takes.
+        laterValues: ops.every(({ b }) => b.kind === 'unit')
+          ? passingStates(source, resourceEntity)
+          : [],
         capacityFields: source.fields
           .filter(
             (f) =>
@@ -384,6 +533,7 @@ export function bookingRuleTargets(source: Catalog) {
       return [
         {
           resourceEntity: memberEntity,
+          steps: blockSteps(source, memberEntity),
           carrier: 'memberBlocks' as const,
           label: label(memberEntity),
           anchors: ops.map((o) => o.binding),
@@ -392,6 +542,7 @@ export function bookingRuleTargets(source: Catalog) {
           // A class member carries no plan (named resources only).
           planAnchor: undefined as string | undefined,
           canPlan: false,
+          laterValues: [] as string[],
           capacityFields: [] as { fieldId: string; label: string }[],
           timeOffSources: [] as ReturnType<typeof timeOffSources>,
           current:
@@ -518,7 +669,7 @@ function invalidBlockField(
 ) {
   const field = offer.fields.find((f) => f.fieldId === predicate.fieldId);
   if (!field) return predicate.fieldId;
-  return predicate.values.find(
+  return [...predicate.values, ...(predicate.later ?? [])].find(
     (id) => !field.values.some((v) => v.valueId === id),
   );
 }
@@ -556,6 +707,7 @@ function blockChoicesFor(
   op: Bind,
   predicate: z.infer<typeof BookingResourceBlocks> | undefined,
   plan?: z.infer<typeof BookingResourcePlan>,
+  steps?: readonly StepAnswer[],
 ) {
   return {
     anchors: [op],
@@ -564,9 +716,11 @@ function blockChoicesFor(
       predicate: {
         fieldId: predicate.fieldId,
         values: ordered(predicate.values),
+        ...(predicate.later && { later: ordered(predicate.later) }),
       },
     }),
     ...(plan && { plan }),
+    ...(steps?.length && { steps: [...steps] }),
   };
 }
 
@@ -617,11 +771,15 @@ export function draftResourceBlock(
     throw new Error(
       'Choose an offered resource with the requested rule state.',
     );
-  const pred =
+  const pred: z.infer<typeof BookingResourceBlocks> | undefined =
     d.action === 'retire'
       ? t.current!.predicate
       : d.fieldId !== undefined || d.values !== undefined
-        ? BookingResourceBlocks.parse({ fieldId: d.fieldId, values: d.values })
+        ? BookingResourceBlocks.parse({
+            fieldId: d.fieldId,
+            values: d.values,
+            ...(d.later && { later: d.later }),
+          })
         : undefined;
   const plan =
     d.action === 'retire'
@@ -647,6 +805,15 @@ export function draftResourceBlock(
     throw new Error(
       `${optional.label} can be left empty, so it cannot decide whether ${t.label} is down. Make it required, or use ${t.label}'s status.`,
     );
+  if (pred?.later && d.action === 'declare') {
+    const lasting = pred.later.find((v) => !t.laterValues.includes(v));
+    if (lasting !== undefined) {
+      const name =
+        t.fields.flatMap((f) => f.values).find((v) => v.valueId === lasting)
+          ?.label ?? 'That';
+      throw new Error(LATER_NOT_OFFERED(name));
+    }
+  }
   if (problem)
     throw new Error(
       'Choose an offered field and its choice value IDs. Unavailable ID: ' +
@@ -658,7 +825,13 @@ export function draftResourceBlock(
       ? undefined
       : t.anchors.find((a) => a.operationId === t.planAnchor)) ??
     t.anchors[0]!;
-  const choices = blockChoicesFor(t, op, pred, plan);
+  const choices = blockChoicesFor(
+    t,
+    op,
+    pred,
+    plan,
+    d.action === 'retire' ? undefined : answersFor(t, pred, d.steps),
+  );
   return {
     kind: blockKind,
     targetId: t.resourceEntity,
@@ -679,16 +852,48 @@ export function draftResourcePlanChange(
   resourceEntity: string,
   plan: z.infer<typeof BookingResourcePlan> | undefined,
 ): z.infer<typeof ResourceBlockPatch>[] {
+  return draftResourceRuleChange(offers, resourceEntity, (current) => ({
+    predicate: current?.predicate,
+    plan,
+  }));
+}
+
+/**
+ * BOOKING-EDGES-1 (round 6): "When can {resource} not be booked?": the status
+ * block alone, its plan kept. A live step whose meaning the new list leaves
+ * open needs `steps` (askedByBlock lists them); one that asked before keeps
+ * its answer unless a new one is given, so an answer is changed here too.
+ */
+export function draftResourceStatusChange(
+  offers: BookingRuleTargets,
+  resourceEntity: string,
+  predicate: z.infer<typeof BookingResourceBlocks> | undefined,
+  steps?: readonly StepAnswer[],
+): z.infer<typeof ResourceBlockPatch>[] {
+  return draftResourceRuleChange(
+    offers,
+    resourceEntity,
+    (current) => ({ predicate, plan: current?.plan }),
+    steps,
+  );
+}
+
+interface RuleTerms {
+  readonly predicate?: z.infer<typeof BookingResourceBlocks> | undefined;
+  readonly plan?: z.infer<typeof BookingResourcePlan> | undefined;
+}
+function draftResourceRuleChange(
+  offers: BookingRuleTargets,
+  resourceEntity: string,
+  next: (current: RuleTerms | undefined) => RuleTerms,
+  steps?: readonly StepAnswer[],
+): z.infer<typeof ResourceBlockPatch>[] {
   const t = offers.blocks.find((b) => b.resourceEntity === resourceEntity);
   if (!t) throw new Error('Choose an offered resource.');
   const current = t.current as
-    | {
-        operationId: string;
-        predicate?: z.infer<typeof BookingResourceBlocks>;
-        plan?: z.infer<typeof BookingResourcePlan>;
-      }
-    | undefined;
-  if (!current && !plan)
+    (RuleTerms & { readonly operationId: string }) | undefined;
+  const { predicate, plan } = next(current);
+  if (!current && !plan && !predicate)
     throw new Error(`${t.label} has no availability rule to retire.`);
   const declare = (targets: BookingRuleTargets) =>
     draftResourceBlock(targets, {
@@ -696,11 +901,13 @@ export function draftResourcePlanChange(
       resourceBlock: {
         action: 'declare',
         resourceEntity,
-        ...(current?.predicate && {
-          fieldId: current.predicate.fieldId,
-          values: [...current.predicate.values],
+        ...(predicate && {
+          fieldId: predicate.fieldId,
+          values: [...predicate.values],
+          ...(predicate.later && { later: [...predicate.later] }),
         }),
         ...(plan && { plan }),
+        ...(steps?.length && { steps: [...steps] }),
       },
     });
   if (!current) return [declare(offers)];
@@ -708,7 +915,7 @@ export function draftResourcePlanChange(
     kind: blockKind,
     resourceBlock: { action: 'retire', resourceEntity },
   });
-  if (!plan && !current.predicate) return [retired];
+  if (!plan && !predicate) return [retired];
   // The declaration again, as if the rule were already retired; the status
   // block keeps the anchor it had.
   const anchors = [
@@ -832,11 +1039,19 @@ export function applyBookingRule(
     if (problem) return problem;
     const planProblem = p.choices.plan && invalidPlan(t, p.choices.plan);
     if (planProblem) return planProblem;
+    const { steps } = p.choices;
     if (
-      canonicalize(blockChoicesFor(t, op, pred, p.choices.plan)) !==
+      canonicalize(blockChoicesFor(t, op, pred, p.choices.plan, steps)) !==
       canonicalize(p.choices)
     )
       return op.operationId;
+    try {
+      // An answer names a step that asks; one that is missing is refused
+      // where the change is saved (`undecidedSteps`), never on a replay.
+      if (steps) answersFor({ ...t, steps: answeredAll(t.steps) }, pred, steps);
+    } catch (error) {
+      return (error as Error).message;
+    }
   } else {
     const t = offers.eligibility.find((t) => t.holdOperationId === p.targetId);
     if (!t || t.current) return p.targetId;
@@ -863,11 +1078,63 @@ export function applyBookingRule(
     }
     if (carrier === 'resourceBlocks')
       growAvailability(authored, p.targetId, predicate.fieldId);
+    if ('steps' in p.choices)
+      for (const answer of p.choices.steps ?? []) saySteps(authored, answer);
   }
   if ('plan' in p.choices && p.choices.plan)
     return applyResourcePlan(authored, p.targetId, p.choices.plan);
   return null;
 }
+
+const answeredAll = (steps: readonly BlockStep[]) =>
+  steps.map((step) => ({ ...step, answered: step.answered ?? false }));
+/** The owner's word on the step of one action: it says `keeps`, or nothing. */
+export function saySteps(authored: Row, answer: StepAnswer) {
+  for (const machine of authored.stateMachines as Row[]) {
+    if (!active(machine) || target(machine.entity) !== answer.entity) continue;
+    for (const move of machine.transitions as Row[])
+      if (answers({ ...answer, action: String(move.label) }, answer))
+        for (const step of (move.linkedSteps ?? []) as Row[]) {
+          // STEPS-1: a hand-over over the same link says nothing of it.
+          if (step.operationKind !== 'move' || step.relationId !== answer.link)
+            continue;
+          delete step.keeps;
+          if (answer.keeps) step.keeps = true;
+        }
+  }
+}
+
+/**
+ * The steps a change of the rules leaves unsaid: they go between two stages
+ * that stop bookings since this change, and neither the rule nor the action's
+ * own change says who has the resource afterwards. One that was so before the
+ * change is as it was: a live design is never in the way.
+ */
+export function undecidedSteps(
+  before: ReadonlySet<string>,
+  authored: unknown,
+  p: Patch,
+): string | null {
+  if (p.kind !== blockKind || !p.choices?.predicate) return null;
+  const given = p.choices.steps ?? [];
+  const open = liveMoveSteps(authored).filter(
+    (step) =>
+      step.targetEntityId === p.targetId &&
+      asksWhoHas(step) &&
+      !before.has(stepKey(step)) &&
+      !given.some((g) => answers(g, step)),
+  );
+  return open.length ? unansweredSteps(open[0]!.target, open) : null;
+}
+const stepKey = (step: { stepId: string; operation: string }) =>
+  `${step.stepId} ${step.operation}`;
+/** The steps that ask in this design, whether or not anybody was asked. */
+export const askingSteps = (authored: unknown): ReadonlySet<string> =>
+  new Set(
+    liveMoveSteps(authored)
+      .filter((step) => asksWhoHas(step))
+      .map(stepKey),
+  );
 
 /**
  * RESOURCE-ALLOCATION-1 (review fix): the plan rides every unit Hold of the

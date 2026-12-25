@@ -81,13 +81,25 @@ export interface BoundValidationAggregate {
  * `definition` is the field's compiled file policy (field plus categories),
  * so a version the current policy no longer admits never counts.
  */
-export interface BoundGuardEvidence {
+export interface BoundFileEvidence {
   readonly fieldId: string;
   readonly definition: {
     readonly fields: readonly unknown[];
     readonly categories: readonly unknown[];
   };
 }
+
+/**
+ * SIGNED-MOVE-1: the named signature slot of the guarded record is signed: a
+ * complete, unvoided signature on a document printed from the record as it is
+ * stored now (`north_star_internal.transition_guard_signature`).
+ */
+export interface BoundSignatureEvidence {
+  readonly kind: 'signature';
+  readonly fieldId: string;
+}
+
+export type BoundGuardEvidence = BoundFileEvidence | BoundSignatureEvidence;
 
 export interface BoundFormulaValidation {
   readonly rule: FormulaValidationRule;
@@ -114,7 +126,7 @@ export interface BoundFormulaValidation {
    * the operation floor rises with it (A11).
    */
   readonly resultPolicy?: 'trueOnly';
-  /** X3 A9: governed file evidence the guard reads, by field. */
+  /** X3 A9: governed file or signature evidence the guard reads, by field. */
   readonly evidence?: readonly BoundGuardEvidence[];
 }
 
@@ -676,6 +688,70 @@ export function hasTransitionGuards(definition: unknown): boolean {
   );
 }
 
+/**
+ * SIGNED-MOVE-1: a runtime below this rung would refuse every move that waits
+ * for a signature as malformed, or read no evidence for it; a release with
+ * one is refused below it instead.
+ */
+export const SIGNED_MOVE_OPERATION_READER = 146;
+
+/** The field a rule asks to be signed, when its whole predicate is that. */
+export function requiredFieldOfRule(rule: unknown): string | null {
+  const predicate = (rule as { predicate?: unknown } | undefined)?.predicate as
+    | {
+        kind?: unknown;
+        operand?: { kind?: unknown; select?: unknown; fieldId?: unknown };
+      }
+    | undefined;
+  return predicate?.kind === 'required' &&
+    predicate.operand?.kind === 'field' &&
+    predicate.operand.select === 'value' &&
+    typeof predicate.operand.fieldId === 'string'
+    ? predicate.operand.fieldId
+    : null;
+}
+
+/** The guards of a definition that wait for a signature slot. */
+export function signedMoveGuards(definition: unknown): readonly {
+  readonly ruleId: string;
+  readonly targetId: string;
+  readonly fieldId: string;
+  readonly boundOperationIds: readonly string[];
+}[] {
+  if (!hasTransitionGuards(definition)) return [];
+  const { documentFields, formulaRules, operations } = definition as {
+    documentFields?: unknown;
+    formulaRules: readonly FormulaValidationRule[];
+    operations: Revision['operations'];
+  };
+  if (!Array.isArray(documentFields)) return [];
+  const slots = new Set(
+    (documentFields as { type?: unknown; fieldId?: unknown }[])
+      .filter(({ type }) => type === 'signature')
+      .map(({ fieldId }) => fieldId),
+  );
+  return formulaRules.flatMap((rule) => {
+    const fieldId = requiredFieldOfRule(rule);
+    return fieldId !== null &&
+      slots.has(fieldId) &&
+      isTransitionGuard(rule, { operations })
+      ? [
+          {
+            ruleId: rule.ruleId,
+            targetId: rule.targetId,
+            fieldId,
+            boundOperationIds: rule.boundOperationIds,
+          },
+        ]
+      : [];
+  });
+}
+
+/** Whether a definition has a move that waits for a signature. */
+export function declaresSignedMove(definition: unknown): boolean {
+  return signedMoveGuards(definition).length > 0;
+}
+
 /** The active (not retired) state machines of one record type. */
 function activeMachines(
   revision: Partial<Pick<Revision, 'stateMachines'>>,
@@ -1030,6 +1106,7 @@ function bindPredicate(
   const documents = revision as {
     readonly documentFields?: readonly {
       readonly type?: string;
+      readonly lifecycle?: string;
       readonly entityId: string;
       readonly fieldId: string;
       readonly allowedCategoryIds?: readonly string[];
@@ -1058,6 +1135,20 @@ function bindPredicate(
         },
       ]),
   );
+  // SIGNED-MOVE-1: an active signature slot of this record type is evidence
+  // of its own kind, for a move guard only (`check` reads it under `guard`).
+  for (const {
+    entityId,
+    fieldId,
+    lifecycle,
+    type,
+  } of documents.documentFields ?? [])
+    if (
+      entityId === targetId &&
+      type === 'signature' &&
+      lifecycle !== 'retired'
+    )
+      evidenceFields.set(fieldId, { kind: 'signature', fieldId });
   const evidence = new Map<string, BoundGuardEvidence>();
   // X3 A8: a lifecycle state is an enum of declared state IDs. In a guard it
   // compares (equal / not equal) with one of its own machine's state IDs.

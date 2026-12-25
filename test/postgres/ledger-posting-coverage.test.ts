@@ -1,4 +1,4 @@
-// postgres-suite: postgres-63 (estimate 100 s)
+// postgres-suite: postgres-444 (estimate 89 s)
 /**
  * ACCT-DOC-COVERAGE (slice S0 of ACCT-DOC-POSTING): the one generic count of
  * issued money documents with no journal entry, by reason, on PostgreSQL.
@@ -36,12 +36,12 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { utcDay } from '../helpers/one-day.js';
 
 const FROM = '2020-01-01';
 const TO = '2099-12-31';
 /** A UTC civil day `days` from now; windows around it absorb a calendar zone. */
-const offset = (days: number) =>
-  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+const offset = utcDay;
 
 test(
   'ACCT-DOC-COVERAGE: issued documents with no journal entry',

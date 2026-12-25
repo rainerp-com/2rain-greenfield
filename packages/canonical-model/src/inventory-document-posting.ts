@@ -4,6 +4,10 @@ import {
   STOCK_VALUED_BINDING_VERSION,
   STOCK_RECEIVE_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
+  STOCK_TRANSFER_BINDING_VERSION,
+  STOCK_PART_RETURN_BINDING_VERSION,
+  STOCK_SEND_BACK_BINDING_VERSION,
+  STOCK_FINISH_BINDING_VERSION,
 } from './document-posting-schema.js';
 import type {
   DocumentPostingEngine,
@@ -75,6 +79,25 @@ export function stockReceiveMembers(namespace: string) {
     },
   };
 }
+/** SUPPLIER-CREDIT-1: goods an owner-built return sends back leave under a role
+ * and a type of their own, projected only for a release that declares one. */
+export function stockSendBackMembers(namespace: string) {
+  const prior = stockReceiveMembers(namespace);
+  const option = namespace + ':option.';
+  return {
+    ...prior,
+    movement: {
+      ...prior.movement,
+      sendBack: option + roster.documentMembers.movement.sendBack,
+      takeBack: option + roster.documentMembers.movement.takeBack,
+    },
+    transaction: {
+      ...prior.transaction,
+      sendBack: option + roster.documentMembers.transaction.sendBack,
+      takeBack: option + roster.documentMembers.transaction.takeBack,
+    },
+  };
+}
 export const STOCK_ISSUE_OPERATION_READER = 26;
 
 export const STOCK_RETURN_OPERATION_READER = 27;
@@ -83,6 +106,25 @@ export const STOCK_VALUED_OPERATION_READER = 28;
 
 export const STOCK_RECEIVE_OPERATION_READER = 123;
 export const STOCK_PRICED_RECEIVE_OPERATION_READER = 125;
+
+/** UNIT-STOCK-1: a runtime below this rung would hand a unit over without
+ * moving its stock. */
+export const STOCK_TRANSFER_OPERATION_READER = 143;
+
+/** RETURN-PART-1: a runtime below this rung would put a whole issue back
+ * where its return names a part. */
+export const STOCK_PART_RETURN_OPERATION_READER = 145;
+
+/** LOT-SERIAL-2: a runtime below this rung would move a line's stock without
+ * the lot or serial number the line names. */
+export const STOCK_NUMBER_OPERATION_READER = 155;
+
+/** SUPPLIER-CREDIT-1: a runtime below this rung cannot send an arrival back. */
+export const STOCK_SEND_BACK_OPERATION_READER = 158;
+
+/** MAKE-STOCK-1: a runtime below this rung cannot put finished goods into
+ * stock at what their order cost. Provisional, renumbered at merge. */
+export const STOCK_FINISH_OPERATION_READER = 201;
 
 export function declaresDocumentStock(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;
@@ -95,7 +137,11 @@ export function declaresDocumentStock(operation: object): boolean {
       block.bindingVersion === STOCK_RETURN_BINDING_VERSION ||
       block.bindingVersion === STOCK_VALUED_BINDING_VERSION ||
       block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION ||
-      block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION)
+      block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION ||
+      block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION ||
+      block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION ||
+      block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION ||
+      block.bindingVersion === STOCK_FINISH_BINDING_VERSION)
   );
 }
 
@@ -170,6 +216,14 @@ export const INVENTORY_DOCUMENT_POSTING_ENGINE: DocumentPostingEngine = {
       companyOwnedTarget: true,
       required: true,
     },
+    // LOT-SERIAL-2: the lot or serial number this line moves. A document
+    // without the field refuses an item followed by number, in words.
+    trackingNumber: {
+      scope: 'line',
+      valueClass: 'text',
+      required: false,
+      omittable: true,
+    },
   },
 };
 
@@ -183,6 +237,60 @@ export const INVENTORY_DOCUMENT_V2_ENGINE: DocumentPostingEngine = {
       valueClass: 'link',
       companyOwnedTarget: true,
       required: true,
+    },
+  },
+};
+
+/** SUPPLIER-CREDIT-1: the return names the arrival it sends back out of. */
+export const INVENTORY_SEND_BACK_ENGINE: DocumentPostingEngine = {
+  ...INVENTORY_DOCUMENT_POSTING_ENGINE,
+  bindingVersion: STOCK_SEND_BACK_BINDING_VERSION,
+  returnRoles: {
+    effectiveAt: { scope: 'header', valueClass: 'instant', required: true },
+    originalReceipt: {
+      scope: 'header',
+      valueClass: 'link',
+      companyOwnedTarget: true,
+      required: true,
+    },
+  },
+};
+
+/**
+ * UNIT-STOCK-1: the unit's three links; nothing is on a line. UNIT-LINK-LATER-1:
+ * each must be bound, and may be one a record can leave empty (a type already in
+ * use). The hand-over then refuses the empty one before anything is booked
+ * (`currentUnit`); no other stock engine accepts such a link.
+ */
+export const INVENTORY_STOCK_TRANSFER_ENGINE: DocumentPostingEngine = {
+  bindingVersion: STOCK_TRANSFER_BINDING_VERSION,
+  capabilityId: roster.capabilityId,
+  legacyRoute: legacyInventoryRoute,
+  roles: {
+    item: {
+      scope: 'header',
+      valueClass: 'link',
+      targetFamily: 'item',
+      required: false,
+    },
+    location: {
+      scope: 'header',
+      valueClass: 'link',
+      targetFamily: 'location',
+      required: false,
+    },
+    outLocation: {
+      scope: 'header',
+      valueClass: 'link',
+      targetFamily: 'location',
+      required: false,
+    },
+    // LOT-SERIAL-2: the unit's own number, so nobody types it twice.
+    trackingNumber: {
+      scope: 'header',
+      valueClass: 'text',
+      required: false,
+      omittable: true,
     },
   },
 };

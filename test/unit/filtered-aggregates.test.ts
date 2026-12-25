@@ -262,7 +262,7 @@ test('G13 fix round B6: a total over records a server writer inserts itself (inv
   });
   refuses(
     posted,
-    'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.',
+    'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. “inventory transaction post” does not say which records it makes, so Inventory movement counts as made by it. Total records that people add themselves, or take that action off first.',
     'the posting writer inserts movements without holding the line maximum',
   );
 });

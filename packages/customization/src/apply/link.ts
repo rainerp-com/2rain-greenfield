@@ -1,13 +1,6 @@
 import { changeMemberTitle } from '../change-member.js';
 import { recordLink } from '../../../canonical-model/src/record-expansion.js';
-import {
-  MAXIMUM_LINE_RELATIONS,
-  type LayoutDefinition,
-} from '@north-star/canonical-model';
-import {
-  placeAddedLayoutField,
-  reseatAdoptedLayouts,
-} from '../layout-revision.js';
+import { MAXIMUM_LINE_RELATIONS } from '@north-star/canonical-model';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -20,9 +13,9 @@ import {
   linkTarget,
   recordComposition,
 } from './editor.js';
+import { placeAddedField } from './place-field.js';
 import {
   type Json,
-  LIST_COLUMN_DISPLAY_LIMIT,
   type Outcome,
   RECORD_ACTION_DISPLAY_LIMIT,
   RECORD_FIELD_DISPLAY_LIMIT,
@@ -50,7 +43,7 @@ export const REQUIRED_LINK_LATER_CAPABILITY =
 export function addLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     ADD_LINK_LATER_CAPABILITY,
-    'A link can be added when a record type is first created, or later to a record type or line table you built, or to a company document such as a sales or purchase order (optional only, to a record type you built)',
+    'A link can be added when a record type is first created, or later to a record type or line table you built, or to a built-in document such as a sales or purchase order, or a shared built-in record such as an item or location (optional only, to a record type you built)',
   );
 }
 
@@ -82,6 +75,33 @@ export function linkableBuiltInHeader(
   return ['form', 'detail', 'list'].every((role) =>
     surfaces.has(`${namespace}:surface.${local}_${role}`),
   );
+}
+
+/**
+ * EXT-FIELDS-1: a shared built-in record (read in every company, such as an
+ * item or a location) the owner may link FROM. Admitted by shape, as above,
+ * with a declared list. Its link points only to a shared record type the owner
+ * built:
+ * a link to one company's record would show that company's record in the
+ * others.
+ */
+export function linkableSharedBuiltIn(
+  authored: Readonly<Json>,
+  entityId: string,
+): boolean {
+  if (isTenantId(entityId) || tierBoundary(entityId)) return false;
+  if (lineTableHeader(authored as Json, entityId)) return false;
+  const namespace = namespaceOf(authored as Json);
+  const local = localOf(entityId);
+  const get = list(authored as Json, 'queries').find(
+    (q) => q.queryId === `${namespace}:query.${local}_get`,
+  );
+  if (!get || get.legalEntityScope) return false;
+  const surface = (role: string) =>
+    list(authored as Json, 'surfaces').find(
+      (s) => s.surfaceId === `${namespace}:surface.${local}_${role}`,
+    );
+  return Boolean(surface('form') && surface('detail') && surface('list')?.list);
 }
 
 /** The local part every tenant-made ID on a built-in header starts with. */
@@ -118,9 +138,10 @@ export function checkCreateTimeLinks(
   const members = change.kind === 'changeSet' ? change.patches : [change];
   const headers = new Set(existingLineHeaders);
   const newTypes = new Set<string>();
-  const newLabels = new Set<string>();
+  const newLabels = new Set<readonly [string, string | undefined]>();
   for (const [memberIndex, member] of members.entries()) {
-    if (member.kind === 'addRecordType') newLabels.add(member.label);
+    if (member.kind === 'addRecordType')
+      newLabels.add([member.label, member.key]);
     if (member.kind === 'addLineTable') {
       newTypes.add(
         lineTableEntityId(
@@ -134,8 +155,8 @@ export function checkCreateTimeLinks(
       member.kind === 'addLink' &&
       !newTypes.has(member.entity) &&
       ![...newLabels].some(
-        (label) =>
-          recordTypeEntityId(member.entity.split(':', 1)[0]!, label) ===
+        ([label, key]) =>
+          recordTypeEntityId(member.entity.split(':', 1)[0]!, label, key) ===
           member.entity,
       )
     ) {
@@ -184,7 +205,9 @@ export function addLink(
   const detail = surface('detail');
   const listing = surface('list')?.list as Json | undefined;
   if (
-    (builtIn && !linkableBuiltInHeader(authored, patch.entity)) ||
+    (builtIn &&
+      !linkableBuiltInHeader(authored, patch.entity) &&
+      !linkableSharedBuiltIn(authored, patch.entity)) ||
     !form ||
     !detail ||
     !listing
@@ -200,6 +223,15 @@ export function addLink(
     return unsupported(
       'this link on a built-in record type',
       `A link on ${String(source.label)} is optional and points to a record type you built.`,
+    );
+  if (
+    builtIn &&
+    !linkableBuiltInHeader(authored, patch.entity) &&
+    target.companyOwnership === 'entityOwned'
+  )
+    return unsupported(
+      'a link from a shared record to a company record',
+      `${String(source.label)} is shared by every company, so its link points to a shared record type you built. ${String(target.label)} belongs to one company.`,
     );
   if (patch.required && patch.entity === patch.target)
     return unsupported(
@@ -223,7 +255,6 @@ export function addLink(
       'CUSTOMIZE_DUPLICATE_LABEL',
       'This record type already has a link with that name.',
     );
-  const columns = listing.columns as Json[];
   // Display rule (X10): a record type holds any number of links. The list shows
   // at most LIST_COLUMN_DISPLAY_LIMIT columns and the record page at most
   // RECORD_FIELD_DISPLAY_LIMIT entries by default; a link past either stays
@@ -261,8 +292,6 @@ export function addLink(
       RECORD_RELATED_DISPLAY_LIMIT &&
     fields.length < RECORD_FIELD_DISPLAY_LIMIT;
   const actions = composition.actions as Json[];
-  if (showOnPage)
-    fields.push({ ...column, reference: reference(targetLabel.getQueryId) });
   if (showOnPage && actions.length < RECORD_ACTION_DISPLAY_LIMIT)
     actions.push({
       actionId: `${namespace}:action.${idLocal}_open_${slug(patch.label)}`,
@@ -282,16 +311,6 @@ export function addLink(
         record: { source: 'record', field: relationId },
       },
     });
-  if (columns.length < LIST_COLUMN_DISPLAY_LIMIT)
-    columns.push({
-      ...column,
-      orderKey: nextOrder(columns),
-      reference: reference(targetLabel.queryId),
-      relation: true,
-      priority: columns.length,
-      role: 'value',
-      sortable: true,
-    });
   if (form.documentEditor)
     appendEditorLink(
       form.documentEditor as Json,
@@ -304,8 +323,26 @@ export function addLink(
   // the record page may gain its composition with this link (it has none
   // until a link or lifecycle declares one), which changes every field's
   // contract, so its adopted layout is re-seated on the new base.
-  reseatAdoptedLayouts(authored as unknown as LayoutDefinition, detail);
-  placeAddedLayoutField(authored as unknown as LayoutDefinition, relationId);
+  placeAddedField(authored, {
+    fieldId: relationId,
+    reseat: detail,
+    ...(showOnPage && {
+      page: {
+        compositions: [composition],
+        column: { ...column, reference: reference(targetLabel.getQueryId) },
+      },
+    }),
+    list: {
+      declared: listing,
+      column: {
+        ...column,
+        reference: reference(targetLabel.queryId),
+        relation: true,
+        role: 'value',
+        sortable: true,
+      },
+    },
+  });
   return null;
 }
 
@@ -398,22 +435,26 @@ function addLineLink(
         },
       },
     ];
-  const columns = dataset.columns as Json[];
-  columns.push({
-    columnId: `${namespace}:column.${lineLocal}_link_${slug(patch.label)}`,
-    field: relationId,
-    label: patch.label,
-    orderKey: nextOrder(columns),
-    reference: {
-      query: {
-        kind: 'queryReference',
-        schemaVersion: version,
-        targetId: targetLabel.queryId,
-      },
-      labelField: {
-        kind: 'fieldReference',
-        schemaVersion: version,
-        targetId: targetLabel.fieldId,
+  placeAddedField(authored, {
+    fieldId: relationId,
+    rows: {
+      columns: dataset.columns as Json[],
+      column: {
+        columnId: `${namespace}:column.${lineLocal}_link_${slug(patch.label)}`,
+        field: relationId,
+        label: patch.label,
+        reference: {
+          query: {
+            kind: 'queryReference',
+            schemaVersion: version,
+            targetId: targetLabel.queryId,
+          },
+          labelField: {
+            kind: 'fieldReference',
+            schemaVersion: version,
+            targetId: targetLabel.fieldId,
+          },
+        },
       },
     },
   });
@@ -433,7 +474,9 @@ export function linkableLaterTypes(authored: Json): Set<string> {
       .map((entity) => String(entity.entityId))
       .filter(
         (entityId) =>
-          isTenantId(entityId) || linkableBuiltInHeader(authored, entityId),
+          isTenantId(entityId) ||
+          linkableBuiltInHeader(authored, entityId) ||
+          linkableSharedBuiltIn(authored, entityId),
       ),
   );
 }

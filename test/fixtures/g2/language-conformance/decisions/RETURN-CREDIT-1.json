@@ -1,0 +1,9 @@
+{
+  "packet": "RETURN-CREDIT-1",
+  "rationale": {
+    "unobserved": "RETURN-CREDIT-1 lets a document generation draft a credit note for billed goods that came back (target.kind credit): the credit type, the Take whose returns it reads, the number each credit line stores, and optionally the text that says what came back. No corpus package declares one. test/unit/return-credit.test.ts covers the setting, the shared binder, the compiled declaration and the arithmetic; test/postgres/return-credit.test.ts, -edges, -left-out and -numbers run it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.describeFieldId.$presence"
+  ]
+}

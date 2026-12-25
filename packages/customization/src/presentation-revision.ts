@@ -23,6 +23,7 @@ import type {
   ValidationPredicate,
   ValidationScalar,
 } from '../../canonical-model/src/formula-validation.js';
+import { withoutEdges } from '../../canonical-model/src/linear-text.js';
 import { SurfacePresentationRevisionSchema } from '../../canonical-model/src/schemas.js';
 
 /** UI-CUSTOM-1: the persisted member, the revision plus its kind. */
@@ -167,11 +168,10 @@ export const PresentationDraftSchema = z.strictObject({
 export type PresentationDraft = z.infer<typeof PresentationDraftSchema>;
 
 const slug = (text: string) =>
-  text
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/gu, '_')
-    .replaceAll(/^_+|_+$/gu, '')
-    .slice(0, 60) || 'rule';
+  withoutEdges(text.toLowerCase().replaceAll(/[^a-z0-9]+/gu, '_'), '_').slice(
+    0,
+    60,
+  ) || 'rule';
 
 function literal(operand: PresentationOperand, raw: string): ValidationScalar {
   const type = operand.type;

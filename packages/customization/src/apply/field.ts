@@ -2,8 +2,6 @@
  * Customize patch application, field (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import { placeAddedLayoutField } from '../layout-revision.js';
-import type { LayoutDefinition } from '@north-star/canonical-model';
 import type {
   CustomField,
   CustomizationPatch,
@@ -17,23 +15,20 @@ import {
   declareDefaultList,
   longTextFields,
 } from './editor.js';
+import { placeAddedField, type Placement } from './place-field.js';
 import {
-  LOGICAL_TYPES,
   declareLogicalFields,
   fieldDefinition,
   uniqueFieldProblem,
 } from './field-definition.js';
 import {
   type Json,
-  LIST_COLUMN_DISPLAY_LIMIT,
   type Outcome,
-  RECORD_FIELD_DISPLAY_LIMIT,
   TENANT_LOCAL_PREFIX,
   isTenantId,
   list,
   localOf,
   namespaceOf,
-  nextOrder,
   push,
   refusal,
   slug,
@@ -116,15 +111,6 @@ export function addField(
   }
   const boundary = tierBoundary(entityId);
   if (boundary) return boundary;
-  if (field.type in LOGICAL_TYPES) {
-    // CUSTOMIZE-6 named gaps: a first-party record type's amounts are bound
-    // by its own report source and storage, and line fields follow lines.
-    if (!isTenantId(entityId))
-      return unsupported(
-        'decimal, money, quantity, currency and long-text fields on built-in record types',
-        'Add these fields to your own record types for now.',
-      );
-  }
   const lineHeader = lineTableHeader(authored, entityId);
   // BUILTIN-LINKS-2 (owner ruling 4): a text field that holds another
   // record's ID is filled with the ordinary record picker (search by name),
@@ -179,11 +165,17 @@ export function addField(
       'The line editor or the related list has reached its field display limit.',
     );
   const entityLocal = localOf(entityId);
+  // FIELD-ID-CHOICE-1: an explicit key (chosen once, when drafted) replaces
+  // the label's own identity; without one this is the label's, as before.
+  const identity =
+    patch.kind === 'addField' && patch.key !== undefined
+      ? patch.key
+      : slug(field.label);
   const fieldLocal = dateTime
     ? localOf(dateTime.fieldId)
     : isTenantId(entityId)
-      ? `${entityLocal}_${slug(field.label)}`
-      : `${TENANT_LOCAL_PREFIX}${entityLocal}_${slug(field.label)}`;
+      ? `${entityLocal}_${identity}`
+      : `${TENANT_LOCAL_PREFIX}${entityLocal}_${identity}`;
   const namespace = namespaceOf(authored);
   const fieldId =
     dateTime?.fieldId ?? address?.fieldId ?? `${namespace}:field.${fieldLocal}`;
@@ -319,28 +311,28 @@ export function addField(
     ];
   }
   // A tenant record type's own list shows the new field as a column.
+  let listed: Placement['list'];
+  const compositions: Json[] = [];
   if (!bindExisting && (address || isTenantId(entityId))) {
     for (const surface of list(authored, 'surfaces')) {
       const declared = surface.list as Json | undefined;
       if (
         surface.surfaceId !== `${namespace}:surface.${entityLocal}_list` ||
-        !declared ||
-        (declared.columns as Json[]).length >= LIST_COLUMN_DISPLAY_LIMIT
+        !declared
       ) {
         continue;
       }
-      const columns = declared.columns as Json[];
-      columns.push({
-        columnId: `${namespace}:list_column.${entityLocal}_list_${dateTime ? fieldLocal : address ? slug(field.label) : fieldLocal.slice(entityLocal.length + 1)}`,
-        field: fieldId,
-        label: field.label.trim(),
-        orderKey:
-          Math.max(0, ...columns.map((column) => Number(column.orderKey))) + 10,
-        priority: columns.length,
-        role: 'value',
-        sortable: !address,
-        ...(field.type === 'date' ? { format: 'date' } : {}),
-      });
+      listed = {
+        declared,
+        column: {
+          columnId: `${namespace}:list_column.${entityLocal}_list_${dateTime ? fieldLocal : address ? slug(field.label) : fieldLocal.slice(entityLocal.length + 1)}`,
+          field: fieldId,
+          label: field.label.trim(),
+          role: 'value',
+          sortable: !address,
+          ...(field.type === 'date' ? { format: 'date' } : {}),
+        },
+      };
     }
   }
   const family = list(authored, 'surfaces').filter((surface) =>
@@ -380,20 +372,7 @@ export function addField(
         }) as Json;
         ((form.fields ??= []) as Json[]).push(presentation);
       }
-      const composition = surface.composition as Json | undefined;
-      if (
-        composition &&
-        (composition.fields as Json[]).length < RECORD_FIELD_DISPLAY_LIMIT
-      ) {
-        const fields = composition.fields as Json[];
-        fields.push({
-          columnId: `${namespace}:column.${fieldLocal}`,
-          field: fieldId,
-          label: field.label.trim(),
-          orderKey: nextOrder(fields),
-          showWhenEmpty: true,
-        });
-      }
+      if (surface.composition) compositions.push(surface.composition as Json);
       // A generic list (Party) already shows its selected fields. Declare
       // those columns before offering additional ones through Arrange.
       if (surface.surfaceRole === 'list' && !surface.list) {
@@ -449,16 +428,20 @@ export function addField(
       (lineHeader.editor.lineFields as Json[]).push(
         editorField(added, longTextFields(authored)),
       );
-    if (lineHeader.dataset) {
-      const columns = lineHeader.dataset.columns as Json[];
-      columns.push({
-        columnId: `${namespace}:column.${fieldLocal}`,
-        field: fieldId,
-        label: field.label.trim(),
-        orderKey: nextOrder(columns),
-      });
-    }
   }
-  placeAddedLayoutField(authored as unknown as LayoutDefinition, fieldId);
+  const column = {
+    columnId: `${namespace}:column.${fieldLocal}`,
+    field: fieldId,
+    label: field.label.trim(),
+  };
+  placeAddedField(authored, {
+    fieldId,
+    ...(listed && { list: listed }),
+    page: { compositions, column: { ...column, showWhenEmpty: true } },
+    ...(lineHeader?.dataset &&
+      !bindExisting && {
+        rows: { columns: lineHeader.dataset.columns as Json[], column },
+      }),
+  });
   return null;
 }

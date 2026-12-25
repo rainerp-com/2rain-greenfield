@@ -1,5 +1,7 @@
 import {
   CanonicalModelError,
+  HELD_MONEY_ROLE,
+  PRICE_DIFFERENCE_ROLE,
   postedDeliveryPath,
 } from '@north-star/canonical-model';
 import { catalogDefinition } from '../document-generation-draft.js';
@@ -91,6 +93,9 @@ const targetOf = (value: unknown) => (value as Json | undefined)?.targetId;
  * its target, every such application drawing on a posted receivable credit
  * whose customer link names the same record type as the refund's. Every
  * other receivable debit keeps income roles only.
+ * DEPOSIT-HOLD-1: the held-money liability alone, under the same rule and
+ * only where every such application is a target issue, so money is never
+ * shown as held without the credit that funds it.
  */
 function creditRefund(
   authored: Json,
@@ -104,7 +109,7 @@ function creditRefund(
     patch.lineChoosesAccount ||
     patch.stockLines ||
     patch.receiptComparison ||
-    patch.defaultRoleId !== CASH ||
+    (patch.defaultRoleId !== CASH && patch.defaultRoleId !== HELD_MONEY_ROLE) ||
     patch.allowedRoleIds.length !== 1 ||
     ((authored.documentTaxes ?? []) as Json[]).some(
       (tax) => tax.entityId === patch.entity,
@@ -147,11 +152,32 @@ function creditRefund(
         credit.direction === 'receivable' &&
         credit.side === 'credit' &&
         posted(credit.entityId) &&
-        party(credit) === customer
+        party(credit) === customer &&
+        (patch.defaultRoleId === CASH || application.targetIssue !== undefined)
       );
     })
   );
 }
+
+/**
+ * PREPAID-SPREAD-1: the company page's one run books costs as well now, so its
+ * words say so, in this company only. Without the part they keep their bytes.
+ */
+function sayCostsToo(authored: Json) {
+  const label = 'Book the months that are due';
+  for (const operation of list(authored, 'operations'))
+    if (String(operation.operationId).endsWith(RUN)) operation.label = label;
+  for (const surface of list(authored, 'surfaces'))
+    for (const action of ((surface.composition as Json | undefined)?.actions ??
+      []) as Json[])
+      if (String(action.actionId).endsWith(':action' + RUN.slice(10)))
+        Object.assign(action, {
+          label,
+          description:
+            'Prepares one entry with every monthly share that is due: costs paid ahead go to their cost account, revenue over time to income. You read it before anything is booked. When nothing is due, a cost can be ended early here.',
+        });
+}
+const RUN = ':operation.bookkeeping_recognition_run';
 
 export function declareOpenItemPosting(
   authored: Json,
@@ -177,9 +203,21 @@ export function declareOpenItemPosting(
   )
     return reject('The direction, side or line type changed.');
   const { defaultRoleId, allowedRoleIds, lineChoosesAccount } = patch;
-  const roles = creditRefund(authored, patch, shape)
-    ? [...postingRoles(shape), CASH]
-    : postingRoles(shape);
+  const creditUse = creditRefund(authored, patch, shape);
+  // DEPOSIT-HOLD-1: the same rule admits the held-money liability, alone.
+  const held = creditUse && defaultRoleId === HELD_MONEY_ROLE;
+  // SUPPLIER-CREDIT-1: a credit for goods sent back books what is between on
+  // Price difference, and no other document may.
+  const goods = list(authored, 'openItems').some(
+    (i) => i.entityId === patch.entity && i.returned !== undefined,
+  );
+  const roles = goods
+    ? [PRICE_DIFFERENCE_ROLE]
+    : held
+      ? [HELD_MONEY_ROLE]
+      : creditUse
+        ? [...postingRoles(shape), CASH]
+        : postingRoles(shape);
   if (
     !allowedRoleIds.includes(defaultRoleId) ||
     new Set(allowedRoleIds).size !== allowedRoleIds.length ||
@@ -239,6 +277,24 @@ export function declareOpenItemPosting(
       'Recognition over time needs a lined invoice (a receivable charge).',
     );
   if (
+    patch.spreadCosts &&
+    (shape.direction !== 'payable' ||
+      shape.side !== 'debit' ||
+      !shape.lineEntityId ||
+      patch.recognizeOverTime ||
+      patch.creditsInvoiceRelationId ||
+      patch.stockLines ||
+      patch.receiptComparison)
+  )
+    return reject('Costs over several months need a lined supplier bill.');
+  if (
+    patch.spreadCosts &&
+    allowedRoleIds.some((id) => id === patch.spreadCosts)
+  )
+    return reject(
+      `A line cannot choose ${postingRoleLabel(patch.spreadCosts)} itself where costs paid ahead wait there. Take it off the roles, or let them wait in another account.`,
+    );
+  if (
     patch.creditsInvoiceRelationId &&
     (patch.recognizeOverTime ||
       patch.stockLines ||
@@ -266,9 +322,6 @@ export function declareOpenItemPosting(
       (op) =>
         ((op.documentPosting as Json | undefined)?.header as Json | undefined)
           ?.entity === entity,
-    ) ||
-    ((authored.postingRules ?? []) as Json[]).some(
-      (r) => r.sourceTypeId === entity,
     )
   )
     return reject('This type already declares a posting.');
@@ -307,7 +360,7 @@ export function declareOpenItemPosting(
     }
   }
   let recognition: Json | undefined;
-  if (patch.recognizeOverTime && shape.lineEntityId) {
+  if ((patch.recognizeOverTime || patch.spreadCosts) && shape.lineEntityId) {
     // The line dates the ledger reads: added here, found by label, so a
     // label already on the lines refuses as any field collision does.
     const lineEntity = shape.lineEntityId;
@@ -316,13 +369,19 @@ export function declareOpenItemPosting(
       type: 'date' | 'number';
       label: string;
     }[] = [
-      { key: 'startFieldId', type: 'date', label: 'Recognize from' },
+      {
+        key: 'startFieldId',
+        type: 'date',
+        label: patch.spreadCosts ? 'Cost from' : 'Recognize from',
+      },
       patch.recognizeOverTime === 'endDate'
         ? { key: 'endFieldId', type: 'date', label: 'Recognize until' }
         : {
             key: 'periodsFieldId',
             type: 'number',
-            label: 'Recognition periods',
+            label: patch.spreadCosts
+              ? 'Number of months'
+              : 'Recognition periods',
           },
     ];
     recognition = {};
@@ -339,6 +398,10 @@ export function declareOpenItemPosting(
             (f.entity as Json).targetId === lineEntity && f.label === label,
         )!.fieldId,
       );
+    }
+    if (patch.spreadCosts) {
+      recognition.holdingRoleId = patch.spreadCosts;
+      sayCostsToo(authored);
     }
   }
   authored.openItemPostings = [

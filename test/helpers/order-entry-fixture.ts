@@ -37,7 +37,12 @@ import {
  * products that a picker's first page cannot show them all.
  */
 export async function withOrderEntryFixture(
-  run: (fixture: Awaited<ReturnType<typeof seed>>) => Promise<void>,
+  run: (
+    fixture: Awaited<ReturnType<typeof seed>> & {
+      /** The database container, for `docker logs` (TASKS-SURVIVE-1). */
+      readonly containerName: string;
+    },
+  ) => Promise<void>,
   seedProfile: ComposedApplicationSeedProfile = 'demo',
   /**
    * Extra parties named "Paging match NNN", created through the governed
@@ -59,7 +64,7 @@ export async function withOrderEntryFixture(
 ) {
   await withEphemeralPostgres(
     'order-entry',
-    async ({ connection, pool }) => {
+    async ({ connection, containerName, pool }) => {
       const app = await startComposedApplication({
         ...(compiledApplication === undefined ? {} : { compiledApplication }),
         databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -72,7 +77,10 @@ export async function withOrderEntryFixture(
       });
       trackFixtureRequests(app.server);
       try {
-        await run(await seed(app, pool, lookupVolume, orderVolume));
+        await run({
+          ...(await seed(app, pool, lookupVolume, orderVolume)),
+          containerName,
+        });
       } finally {
         await closeFixtureApp(app, 'order-entry');
       }

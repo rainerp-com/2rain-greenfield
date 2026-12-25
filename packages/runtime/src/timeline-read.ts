@@ -13,6 +13,7 @@ import {
   SurfaceTimelineSchema,
   canonicalize,
   type SurfaceTimeline,
+  type WorkPlanPage,
 } from '@north-star/canonical-model';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -37,7 +38,12 @@ export interface TimelineRow extends WindowResource {
 export type TimelinePage = Omit<
   ResourceWindowPage,
   'segments' | 'resources' | 'incompleteFrom' | 'endCursor'
-> & { rows: TimelineRow[]; continuation: boolean };
+> & {
+  rows: TimelineRow[];
+  continuation: boolean;
+  /** SHOP-PLAN-1: the worked-out plan of a `plannedWork` timeline. */
+  plan?: WorkPlanPage;
+};
 const key = randomBytes(32);
 export function timelineToken(data: unknown) {
   const body = Buffer.from(JSON.stringify(data)).toString('base64url');

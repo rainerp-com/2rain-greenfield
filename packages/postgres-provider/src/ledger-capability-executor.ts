@@ -1,5 +1,6 @@
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { randomUUID } from 'node:crypto';
+import { costSpreadSentence } from '../../canonical-model/src/recognition.js';
 import { LEDGER_MAP_PUT_CAPABILITY } from '../../canonical-model/src/open-item.js';
 import {
   BANK_CAPABILITY_IDS,
@@ -11,9 +12,16 @@ import {
   FIXED_ASSET_ARGUMENTS,
   FIXED_ASSET_CAPABILITY_IDS,
 } from '../../canonical-model/src/fixed-asset-capabilities.js';
+import {
+  STOCK_COST_ACTS,
+  STOCK_COST_ARGUMENTS,
+  STOCK_COST_CAPABILITIES,
+  stockCostSentence,
+} from '../../canonical-model/src/stock-cost.js';
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
+  SpreadEndChoiceNeeded,
   type IssueReviewRequest,
   type OperationReview,
   type RegisteredCapabilityOperationAuthorization as Authorization,
@@ -34,6 +42,14 @@ import type {
 import type { CurrentPolicyPermissionBinding } from './current-policy.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type { PoolClient } from 'pg';
+import {
+  APPLY_REVERSAL,
+  REVERSAL_DIGEST,
+  reversalPressRefused,
+  reversalReview,
+  reversesByItself,
+  reviewedReversal,
+} from './journal-reversals.js';
 import { authorisedStockBooksSource } from './published-stock-books-choices.js';
 import {
   parseConfirmedAccount,
@@ -42,6 +58,12 @@ import {
   type ConfirmedAccount,
   type StockSetupSlot,
 } from './stock-setup-review.js';
+import {
+  TAX_CATALOG_READ_BINDING,
+  TAX_CATALOG_WRITE_BINDING,
+  TAX_REGISTRATION_READ_BINDING,
+  TAX_REGISTRATION_WRITE_BINDING,
+} from './tax-catalog.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -221,6 +243,8 @@ interface LedgerAction {
    * document whose stored company the ledger reads (the post).
    */
   readonly target: 'company' | 'document';
+  /** The ledger's read of a document's company, when not a staged post's. */
+  readonly companyOf?: string;
   /** A role must name this operation's permission itself. */
   readonly explicitRoleOnly?: boolean;
   /**
@@ -383,6 +407,25 @@ const fixedAssetAction = (
     ...(step === 'run' ? { fixedAssetRun: true } : {}),
   });
 
+/**
+ * FREIGHT-COST-1: a bill's cost added to stock, and its undo. The right is
+ * the operation's own permission on the bill's record type, given by name
+ * only; the ledger checks it (`stock_cost_target`), so no engine grant rides
+ * along.
+ */
+const STOCK_COST_ACTIONS: readonly LedgerAction[] = Object.freeze(
+  STOCK_COST_ACTS.map((act) =>
+    Object.freeze({
+      capabilityId: STOCK_COST_CAPABILITIES[act],
+      apply: `platform.ledger_apply_stock_cost_${act}`,
+      argumentKeys: STOCK_COST_ARGUMENTS[act],
+      engineGrants: Object.freeze([]),
+      target: 'document' as const,
+      companyOf: 'platform.stock_cost_company',
+    }),
+  ),
+);
+
 const FIXED_ASSET_ACTIONS: readonly LedgerAction[] = Object.freeze([
   fixedAssetAction('accounts', LEDGER_ASSETS_CONFIGURE_GRANT),
   fixedAssetAction('register', LEDGER_ASSETS_CONFIGURE_GRANT),
@@ -465,8 +508,20 @@ const ACCOUNT_PUT: LedgerAction = Object.freeze({
     'active',
     'expectedLabel',
     'expectedActive',
+    // SALES-TAX-T1: the account is also the one for this tax (0296).
+    'taxId',
+    'taxUse',
+    'expectedTaxAccount',
   ]),
-  engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+  // Owner, 2026-12-24: whoever may set up the accounts may enter tax rates and
+  // the company's tax numbers.
+  engineGrants: Object.freeze([
+    LEDGER_BOOKS_CONFIGURE_GRANT,
+    TAX_CATALOG_READ_BINDING,
+    TAX_CATALOG_WRITE_BINDING,
+    TAX_REGISTRATION_READ_BINDING,
+    TAX_REGISTRATION_WRITE_BINDING,
+  ]),
   target: 'company',
 });
 
@@ -583,7 +638,7 @@ const STOCK_SETUP: LedgerAction = Object.freeze({
 const RECOGNITION_RUN: LedgerAction = Object.freeze({
   capabilityId: LEDGER_RECOGNITION_RUN_CAPABILITY,
   apply: 'platform.ledger_apply_recognition_run',
-  argumentKeys: Object.freeze(['date', 'currency', 'digest']),
+  argumentKeys: Object.freeze(['date', 'currency', 'digest', 'ends']),
   engineGrants: Object.freeze([LEDGER_RECOGNITION_RUN_GRANT]),
   target: 'company',
 });
@@ -658,17 +713,25 @@ const INTERCOMPANY_REVERSE: LedgerAction = Object.freeze({
 });
 
 /**
- * REVERSE-1: the person confirms the automatic reversal with the original, so
- * the review names its date (D9 has no second confirm).
+ * REVERSE-1: the person confirms the reversal with the original, so the review
+ * names its date (D9 has no second confirm). SIGNIN-CARE-1: it says
+ * "automatically" only while the staff worker is seen to do so.
  */
-export function manualJournalSummary(plan: {
-  readonly date: string;
-  readonly reverseOn?: string | null;
-}): string {
+export function manualJournalSummary(
+  plan: {
+    readonly date: string;
+    readonly reverseOn?: string | null;
+  },
+  byItself = false,
+): string {
   return (
     'Post manual journal dated ' +
     plan.date +
-    (plan.reverseOn ? ', reversing automatically on ' + plan.reverseOn : '')
+    (plan.reverseOn
+      ? (byItself
+          ? ', reversing automatically on '
+          : ', to be reversed by hand on ') + plan.reverseOn
+      : '')
   );
 }
 
@@ -676,6 +739,58 @@ function refused(reason = 'ledger.invalidOperation'): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
+}
+
+/** PREPAID-SPREAD-1: what the ledger tells of a cost spread over months. */
+interface SpreadMonth {
+  readonly number: string | null;
+  readonly month: string;
+  readonly period: number;
+  readonly of: number;
+  readonly amount: string;
+}
+interface SpreadBill {
+  readonly recordId: string;
+  readonly number: string | null;
+  readonly currency: string;
+  readonly minorUnit: number;
+  readonly amount: string;
+  readonly months: number;
+  readonly last: string;
+}
+
+/** Minor units as a person reads them: 10000 with two decimals is 100.00. */
+function minorUnits(amount: string, scale: number): string {
+  if (scale === 0) return amount;
+  const digits = amount.padStart(scale + 1, '0');
+  return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+}
+
+/** Every share the entry books, by bill and month, before the person's yes. */
+function spreadSummary(run: {
+  readonly date: string;
+  readonly currency: string;
+  readonly minorUnit: number;
+  readonly costs: readonly SpreadMonth[];
+  readonly ends?: string;
+  readonly left: boolean;
+  readonly others: number;
+}): string {
+  const shown = run.costs.slice(0, 24);
+  const list = shown
+    .map(
+      (share) =>
+        `${share.number ?? 'a bill'}, ${share.month} (${String(share.period)} of ${String(share.of)}): ${minorUnits(share.amount, run.minorUnit)}`,
+    )
+    .join('; ');
+  const more = run.costs.length - shown.length;
+  const all = `${list}${more ? `; and ${String(more)} more` : ''}.`;
+  // The rest of one bill: its months, sorted, and what they come to.
+  const rest = run.costs.map((share) => share.month).sort();
+  const total = run.costs.reduce((sum, { amount }) => sum + BigInt(amount), 0n);
+  return run.ends !== undefined
+    ? `End this cost early: every month left is booked now, once, in one entry of ${run.date}. ${run.costs[0]?.number ?? 'This bill'}: ${rest[0]!} to ${rest.at(-1)!}, ${run.currency} ${minorUnits(String(total), run.minorUnit)} in all. No month of this bill comes after it.`
+    : `Book the months that are due through ${run.date} in ${run.currency}. Costs: ${all}${run.others ? ` Revenue recognized over time is in the same entry: ${String(run.others)} ${run.others === 1 ? 'move' : 'moves'}.` : ''}${run.left ? ' To end a cost early, book what is due first, then open this again.' : ''}`;
 }
 
 /** ME-3a: one review column per bound kind, in the binding's order. */
@@ -690,10 +805,23 @@ function dimensionColumns(definition: object): string[] {
   )
     return ['Cost object'];
   return binding.dimensions.map((d: { dimensionId: string }) =>
-    d.dimensionId === 'costObject'
-      ? 'Cost object'
-      : d.dimensionId.charAt(0).toUpperCase() +
-        d.dimensionId.slice(1).replace(/[A-Z]/gu, (c) => ' ' + c.toLowerCase()),
+    dimensionColumn(d.dimensionId),
+  );
+}
+
+function dimensionColumn(id: string): string {
+  return id === 'costObject'
+    ? 'Cost object'
+    : id.charAt(0).toUpperCase() +
+        id.slice(1).replace(/[A-Z]/gu, (c) => ' ' + c.toLowerCase());
+}
+
+/** SIGNIN-CARE-1: a confirmed review of the reversal, not of the journal. */
+function confirmsReversal(definition: object, args: unknown): boolean {
+  return (
+    declaresJournalCostObject(definition as never) &&
+    object(args) &&
+    REVERSAL_DIGEST in args
   );
 }
 
@@ -720,6 +848,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       !UUID.test(request.company)
     )
       return refused();
+    let notReady: unknown;
     const plan = await withTrustedRequestTransaction(
       this.service.pool,
       request.context,
@@ -741,14 +870,44 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
             request.recordId,
           ])
         ).rows[0]!.plan,
-    );
+    ).catch((error: unknown) => {
+      if ((error as Error).message !== 'ledger.notReady') throw error;
+      notReady = error;
+      return null;
+    });
+    // SIGNIN-CARE-1: a journal that is posted already has one thing left that
+    // its Post can do: put the reversal it named in the books, by hand.
+    if (!plan) {
+      const mirror = await reversalReview(this.service.pool, request.context, {
+        releaseId: request.view.release.releaseId,
+        operationId: request.definition.operationId,
+        company: request.company,
+        recordId: request.recordId,
+      });
+      if (!mirror) throw notReady;
+      if (mirror.state === 'posted') return refused('ledger.reversalPosted');
+      if (!mirror.due) return refused('ledger.reversalNotDue');
+      return reviewedReversal(
+        request.recordId,
+        mirror,
+        mirror.kinds.map(dimensionColumn),
+      );
+    }
     return {
       input: {
         recordId: request.recordId,
         expectedRevision: plan.revision,
         arguments: { postingDigest: plan.postingDigest },
       },
-      summary: manualJournalSummary(plan),
+      summary: manualJournalSummary(
+        plan,
+        plan.reverseOn !== undefined &&
+          (await withTrustedRequestTransaction(
+            this.service.pool,
+            request.context,
+            reversesByItself,
+          )),
+      ),
       columns: [
         'Account',
         'Debit ' + plan.currency,
@@ -795,7 +954,13 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
               closedThrough: string | null;
               rows: readonly { kind: string }[];
               legs: readonly Leg[];
+              /** PREPAID-SPREAD-1: these four only where costs are spread. */
+              minorUnit?: number;
+              costs?: readonly SpreadMonth[];
+              spreads?: readonly SpreadBill[];
+              ends?: string;
               latestRun: {
+                ended: string | null;
                 runId: string;
                 date: string;
                 currency: string;
@@ -803,21 +968,27 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
               } | null;
             };
           }>(
-            'SELECT platform.ledger_recognition_review($1,$2,$3,NULL,NULL) AS review',
+            'SELECT platform.ledger_recognition_review($1,$2,$3,NULL,NULL,$4) AS review',
             [
               request.company,
               request.view.release.releaseId,
               request.view.pointer.fence,
+              request.endsRecord ?? null,
             ],
           )
         ).rows[0]!.review,
     );
+    // PREPAID-SPREAD-1: a company with spread costs reads amounts as money;
+    // every other keeps the figures and words it had.
+    const { minorUnit } = review;
+    const money = (amount: string) =>
+      minorUnit === undefined ? amount : minorUnits(amount, minorUnit);
     const columns = ['Account', 'Debit', 'Credit'];
     const rows = (legs: readonly Leg[]) =>
       legs.map((leg) => [
         leg.code + ' ' + leg.label,
-        leg.side === 'D' ? leg.amount : '',
-        leg.side === 'C' ? leg.amount : '',
+        leg.side === 'D' ? money(leg.amount) : '',
+        leg.side === 'C' ? money(leg.amount) : '',
       ]);
     if (this.action === RECOGNITION_REVERSE) {
       const run = review.latestRun;
@@ -834,7 +1005,10 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           expectedRevision: review.revision,
           arguments: { runId: run.runId },
         },
-        summary: `Reverse the recognition run of ${run.date} in ${run.currency} (minor units)`,
+        summary:
+          minorUnit === undefined
+            ? `Reverse the recognition run of ${run.date} in ${run.currency} (minor units)`
+            : `Take back what was booked for ${run.date} in ${run.currency}, dated that same day. ${run.ended === null ? 'Its months can be booked again.' : `It ended ${run.ended} early: the months of that bill come back on their own days.`}`,
         columns,
         rows: rows(run.legs).map(([account, debit, credit]) => [
           account!,
@@ -843,7 +1017,32 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         ]),
       };
     }
-    if (review.rows.length === 0) return refused('recognition.nothingDue');
+    const { spreads = [], costs = [] } = review;
+    if (review.rows.length === 0) {
+      if (review.ends !== undefined)
+        return refused(costSpreadSentence('recognition.costEndUnavailable')!);
+      if (spreads.length > 0)
+        throw new SpreadEndChoiceNeeded(
+          'recognition.nothingDue',
+          spreads.map((bill) => ({
+            recordId: bill.recordId,
+            words: `${bill.number ?? 'A bill'}: ${bill.currency} ${minorUnits(bill.amount, bill.minorUnit)} left, ${String(bill.months)} ${bill.months === 1 ? 'month' : 'months'}, the last ${bill.last}`,
+          })),
+        );
+      return refused('recognition.nothingDue');
+    }
+    if (costs.length > 0) {
+      // A closed day is refused before anyone confirms (the writer refuses it
+      // again), and so is the rest of a bill whose earlier month is not booked.
+      if (review.closedThrough !== null && review.date <= review.closedThrough)
+        return refused(
+          `The books are closed through ${review.closedThrough}, so nothing can be booked on ${review.date}. Reopen that month on the company page first. Nothing was changed.`,
+        );
+      if (review.ends !== undefined && review.earlierOpen !== null)
+        return refused(
+          `The month of ${review.earlierOpen} is not booked yet. Book the months that are due first, then end the rest. Nothing was changed.`,
+        );
+    }
     const count = (kind: string) =>
       review.rows.filter((row) => row.kind === kind).length;
     return {
@@ -854,12 +1053,20 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           date: review.date,
           currency: review.currency,
           digest: review.digest,
+          ...(review.ends !== undefined && { ends: review.ends }),
         },
       },
-      summary:
-        `Recognize revenue in ${review.currency} through ${review.date} (minor units): ` +
-        `${count('recognize')} month shares, ${count('reduce')} credit reductions, ` +
-        `${count('undo') + count('restore')} undone after a void`,
+      summary: costs.length
+        ? spreadSummary({
+            ...review,
+            costs,
+            minorUnit: minorUnit!,
+            left: spreads.length > 0,
+            others: review.rows.length - costs.length,
+          })
+        : `Recognize revenue in ${review.currency} through ${review.date} (minor units): ` +
+          `${count('recognize')} month shares, ${count('reduce')} credit reductions, ` +
+          `${count('undo') + count('restore')} undone after a void`,
       columns,
       rows: rows(review.legs),
     };
@@ -869,7 +1076,11 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     const input = request.input;
     const args = object(input) ? input.arguments : undefined;
     const argumentKeys = declaresJournalCostObject(request.definition)
-      ? ['postingDigest']
+      ? [
+          confirmsReversal(request.definition, args)
+            ? REVERSAL_DIGEST
+            : 'postingDigest',
+        ]
       : this.action.argumentKeys;
     if (
       request.definition.effect.capability.targetId !== this.capabilityId ||
@@ -934,7 +1145,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       async (client) =>
         (
           await client.query<{ company: string | null }>(
-            'SELECT platform.ledger_document_company($1,$2,$3)::text AS company',
+            `SELECT ${this.action.companyOf ?? 'platform.ledger_document_company'}($1,$2,$3)::text AS company`,
             [
               request.view.release.releaseId,
               request.definition.operationId,
@@ -999,6 +1210,9 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         arguments: page.arguments as unknown as typeof ledgerInput,
       };
     }
+    const apply = confirmsReversal(request.definition, request.input.arguments)
+      ? APPLY_REVERSAL
+      : this.action.apply;
     await this.service.approvalPool.query(
       'SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
       [
@@ -1037,19 +1251,26 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         await this.action.review?.(client, request, company);
         const applied = appliedFacts(
           (
-            await client.query<{ result: unknown }>(
-              `SELECT ${this.action.apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
-              [
-                grant,
-                request.view.release.releaseId,
-                request.view.pointer.fence,
-                request.definition.operationId,
-                request.idempotencyKey,
-                request.channel,
-                request.policyVersion,
-                JSON.stringify(ledgerInput),
-              ],
-            )
+            await client
+              .query<{ result: unknown }>(
+                `SELECT ${apply}($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
+                [
+                  grant,
+                  request.view.release.releaseId,
+                  request.view.pointer.fence,
+                  request.definition.operationId,
+                  request.idempotencyKey,
+                  request.channel,
+                  request.policyVersion,
+                  JSON.stringify(ledgerInput),
+                ],
+              )
+              .catch((error: unknown) =>
+                apply === APPLY_REVERSAL
+                  ? reversalPressRefused(error)
+                  : bankedTwice(error),
+              )
+              .catch(stockCostRefused)
           ).rows[0]?.result,
         );
         const invocationId = applied.invocationId;
@@ -1192,6 +1413,36 @@ function appliedFacts(value: unknown): AppliedFacts {
   return value as unknown as AppliedFacts;
 }
 
+/**
+ * MONEY-TO-BANK-1: two deposits of one payment at the same moment both pass
+ * the apply's check, and the once-only index refuses the second. That is the
+ * apply's own refusal, a moment later, so it goes out under the same name.
+ */
+function bankedTwice(error: unknown): never {
+  if (
+    error instanceof Error &&
+    'code' in error &&
+    error.code === '23505' &&
+    'constraint' in error &&
+    error.constraint === 'bank_deposit_items_once'
+  )
+    refused('bank.receiptAlreadyDeposited');
+  throw error;
+}
+
+/**
+ * FREIGHT-COST-1: the ledger's named refusal in its own sentence. A changed
+ * review keeps its name: the page sends the person back to review again.
+ */
+function stockCostRefused(error: unknown): never {
+  const message = error instanceof Error ? error.message : '';
+  if (/\bstockCost\.reviewChanged\b/u.test(message))
+    refused('stockCost.reviewChanged');
+  const words = stockCostSentence(message);
+  if (words) refused(words);
+  throw error;
+}
+
 const factState = (value: string | null) =>
   value === null
     ? { state: 'ABSENT' as const }
@@ -1231,4 +1482,5 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(INTERCOMPANY_POST),
     ledgerFactory(INTERCOMPANY_REVERSE),
     ...FIXED_ASSET_ACTIONS.map(ledgerFactory),
+    ...STOCK_COST_ACTIONS.map(ledgerFactory),
   ]);

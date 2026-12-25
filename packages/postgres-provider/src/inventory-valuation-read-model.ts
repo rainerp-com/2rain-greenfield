@@ -1,3 +1,4 @@
+import type { Pool } from 'pg';
 import {
   orderReceiptOrigins,
   orderStockFieldId,
@@ -28,13 +29,26 @@ import {
 } from '../../runtime/src/list-behavior/index.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
+  add,
+  display,
+  neg,
   zero,
   exact,
   itemCostFigures,
+  landedCoverageSentence,
+  laterCostHeld,
+  laterCostWords,
+  positive,
   replayInventoryValue,
   type CostMovement,
+  type Fraction,
+  type FrozenCostBook,
+  type ItemValuation,
+  type ValuationEffect,
+  type ValuationReplay,
   type ReceiptCost,
 } from './inventory-valuation.js';
+import { readFrozenCostBook } from './frozen-cost-book.js';
 import {
   deriveShipmentCosts,
   deriveInvoiceCosts,
@@ -56,7 +70,7 @@ function valuationReader({
   definition,
   arguments: args,
   gateway,
-}: ModelContext) {
+}: Pick<ModelContext, 'view' | 'definition' | 'arguments' | 'gateway'>) {
   const model = definition.readModel!;
   const ns = definition.sourceEntityId.split(':')[0]!;
   const scope = definition.legalEntityScope;
@@ -148,7 +162,7 @@ function valuationReader({
     if (!answer) throw new Error(`Valuation relation is absent: ${local}`);
     return answer;
   };
-  return { ns, value, text, listAll, relation };
+  return { ns, company, value, text, listAll, relation };
 }
 
 async function valuationHistory(reader: ReturnType<typeof valuationReader>) {
@@ -214,9 +228,25 @@ async function valuationHistory(reader: ReturnType<typeof valuationReader>) {
   return { history, costs, replay: replayInventoryValue(history, costs) };
 }
 
+/** FREIGHT-COST-1: with no built-in bill to spread, an item whose arrivals
+ * were given a cost still says that it is in the value. */
+function withAddedCosts(replay: ValuationReplay, book: FrozenCostBook) {
+  const items = new Map(replay.items);
+  for (const { item } of book.added ?? []) {
+    const state = items.get(item);
+    if (state)
+      items.set(item, {
+        ...state,
+        landedCoverage: landedCoverageSentence(item, [], new Map(), book),
+      });
+  }
+  return { ...replay, items };
+}
+
 async function landedReplay(
   reader: ReturnType<typeof valuationReader>,
   input: Awaited<ReturnType<typeof valuationHistory>>,
+  book?: FrozenCostBook,
 ) {
   const { ns, value, text, listAll, relation } = reader;
   const live = (row: SemanticRecordDto) =>
@@ -231,7 +261,12 @@ async function landedReplay(
     ])
   ).filter(live);
   if (!bills.some((row) => exact(text(row, 'vendor_bill', 'charges')).n !== 0n))
-    return input.replay;
+    return book
+      ? withAddedCosts(
+          replayInventoryValue(input.history, input.costs, new Map(), book),
+          book,
+        )
+      : input.replay;
   const headers = new Map(bills.map((row) => [row.recordId, row]));
   const purchaseLines = new Map(
     (
@@ -335,6 +370,7 @@ async function landedReplay(
     input.history,
     input.costs,
     allocation.grossCharges,
+    book,
   );
   const items = new Map(replay.items);
   for (const item of new Set([
@@ -353,14 +389,202 @@ async function landedReplay(
       landedCoverage: reason
         ? `Unstated: ${reason}`
         : allocation.chargedItems.has(item)
-          ? 'Allocated by actual receipt value'
+          ? landedCoverageSentence(
+              item,
+              input.history,
+              allocation.grossCharges,
+              book,
+            )
           : 'No billed charges',
     });
   }
   return { ...replay, items };
 }
 
-export const inventoryValuationReadModel: SemanticQueryReadModelExecutor =
+/** Goods about to go back to the supplier: whole quantities, not negated. */
+export interface ProposedReturn {
+  readonly item: string;
+  readonly unit: string;
+  readonly quantity: string;
+  readonly movement: string;
+}
+/** An item whose value a proposed return would leave unstated, and why: what
+ * the goods leave at beside what is left, in one currency or uncosted units. */
+export interface UnstatedReturn {
+  readonly name: string;
+  readonly currency: string | null;
+  readonly leaving: string;
+  readonly held: string;
+}
+
+/** FREIGHT-COST-1: a later cost, such as freight, that stays on the goods still here. */
+export interface LaterCostLeft {
+  readonly name: string;
+  readonly later: string;
+  readonly units: string;
+}
+
+/** The released query that states one item's value, if this release has it:
+ * found by its read model, with the plain lists it is worked out from. */
+export function itemValueQuery(view: ModelContext['view']) {
+  const payload = view.projections.query.payload as {
+    queries?: readonly {
+      queryId?: unknown;
+      queryType?: unknown;
+      readModel?: { binding?: unknown };
+    }[];
+  } | null;
+  const found = payload?.queries?.find(
+    (query) =>
+      query.queryType === 'get' &&
+      query.readModel?.binding === VALUATION_ITEM_BINDING,
+  )?.queryId;
+  const definition =
+    typeof found === 'string'
+      ? registeredSemanticQueryFromPinnedView(view, found)
+      : undefined;
+  return definition?.queryType === 'get' && definition.legalEntityScope
+    ? { ...definition, legalEntityScope: definition.legalEntityScope }
+    : undefined;
+}
+
+/**
+ * SUPPLIER-RETURN-1: which items a return would leave without a value. Goods
+ * go back at the cost they came in at, so the return can take more than the
+ * average left for the item. Worked out by the same replay that states the
+ * value page, on the same authorised reads, with the return added at the end.
+ */
+export async function unstatedByReturn(
+  pool: Pool,
+  view: ModelContext['view'],
+  gateway: ModelContext['gateway'],
+  company: string,
+  lines: readonly ProposedReturn[],
+): Promise<readonly (UnstatedReturn | LaterCostLeft)[]> {
+  const definition = itemValueQuery(view);
+  // A release without the value page has no value to lose.
+  if (!definition) return [];
+  const { parameterId } = definition.legalEntityScope.operand;
+  const args = {
+    recordId: lines[0]!.item,
+    includeArchived: false,
+    [parameterId]: company,
+  };
+  // The page's own answer for one item: refused to a person who may not read
+  // item values, and it names the item.
+  const page = async (recordId: string) =>
+    (
+      await gateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: definition.queryId,
+        arguments: { ...args, recordId },
+      })
+    ).records[0];
+  await page(args.recordId);
+  const reader = valuationReader({
+    view,
+    definition,
+    arguments: args,
+    gateway,
+  });
+  const input = await valuationHistory(reader);
+  const book = await readFrozenCostBook(pool, view, company, input.history);
+  const last = (key: 'effectiveAt' | 'recordedAt') =>
+    input.history.reduce(
+      (latest, m) => (m[key] > latest ? m[key] : latest),
+      new Date().toISOString(),
+    );
+  const [effectiveAt, recordedAt] = [last('effectiveAt'), last('recordedAt')];
+  const proposed: CostMovement[] = lines.map((line, index) => ({
+    id: `\uffff${String(index)}`,
+    item: line.item,
+    unit: line.unit,
+    quantity: `-${line.quantity}`,
+    effectiveAt,
+    recordedAt,
+    sourceType: 'goodsReceipt',
+    sourceId: '\uffff',
+    sourceLine: `\uffff${String(index)}`,
+    role: 'supplier_return',
+    reversal: line.movement,
+  }));
+  const history = [...input.history, ...proposed];
+  const now = await landedReplay(reader, input, book);
+  const then = await landedReplay(
+    reader,
+    { ...input, history, replay: replayInventoryValue(history, input.costs) },
+    book,
+  );
+  const stated = (state: ItemValuation | undefined) =>
+    !!state?.complete && state.landedComplete !== false;
+  const found: (UnstatedReturn | LaterCostLeft)[] = [];
+  const laterCosts = book?.added?.length
+    ? laterCostHeld([...history, ...book.added], then.effects)
+    : undefined;
+  const named = async (item: string) => {
+    const row = await page(item);
+    const name = row && reader.value(row, 'item', 'name');
+    return typeof name === 'string' ? name : 'This product';
+  };
+  for (const item of new Set(lines.map((line) => line.item))) {
+    const [before, after] = [now.items.get(item), then.items.get(item)];
+    if (!before || !after || !stated(before)) continue;
+    if (stated(after)) {
+      const later = laterCostWords(laterCosts?.get(item));
+      if (later && positive(after.quantity))
+        found.push({
+          name: await named(item),
+          later,
+          units: display(after.quantity, 18, true),
+        });
+      continue;
+    }
+    const gone = proposed
+      .filter((m) => m.item === item)
+      .map((m) => then.effects.get(m.id)!);
+    const short = [...after.pools].find(
+      ([, pool]) =>
+        pool.quantity.n < 0n ||
+        pool.value.n < 0n ||
+        (!pool.quantity.n && pool.value.n !== 0n),
+    )?.[0];
+    const total = (of: (effect: ValuationEffect) => Fraction) =>
+      neg(gone.reduce((sum, effect) => add(sum, of(effect)), zero));
+    found.push({
+      name: await named(item),
+      ...(short === undefined
+        ? {
+            currency: null,
+            leaving: display(
+              total((e) => e.unvalued),
+              18,
+              true,
+            ),
+            held: display(before.unvalued, 18, true),
+          }
+        : {
+            currency: short,
+            leaving: display(
+              total((e) => e.pools.get(short)?.value ?? zero),
+              2,
+            ),
+            held: display(before.pools.get(short)?.value ?? zero, 2),
+          }),
+    });
+  }
+  return found;
+}
+
+/**
+ * OWNER-DISTRIBUTION-1: with a `pool`, the item page also reads the costs
+ * stored when stock was posted, so a receipt, issue or return of a record type
+ * built on Customize is stated at its posted cost; where the company keeps
+ * stock accounting, that is the figure in the ledger. Without one (or for an
+ * item with a cost the database withholds from this reader) those units stay
+ * stated as unvalued.
+ */
+export const inventoryValuationReadModel =
+  (pool?: Pool): SemanticQueryReadModelExecutor =>
   async (context) => {
     const { definition, result } = context;
     const model = definition.readModel!;
@@ -392,7 +616,16 @@ export const inventoryValuationReadModel: SemanticQueryReadModelExecutor =
     try {
       const input = await valuationHistory(reader);
       const { history } = input;
-      const replay = await landedReplay(reader, input);
+      const book =
+        pool && model.binding === VALUATION_ITEM_BINDING
+          ? await readFrozenCostBook(
+              pool,
+              context.view,
+              reader.company,
+              history,
+            )
+          : undefined;
+      const replay = await landedReplay(reader, input, book);
       if (model.binding === VALUATION_ITEM_BINDING)
         return emit((row) => {
           const figures = itemCostFigures(replay.items.get(row.recordId));
@@ -588,6 +821,6 @@ export const commercialReadModelWithInventoryCost: SemanticQueryReadModelExecuto
   async (context) => {
     const result = await commercialReadModel(context);
     return context.definition.readModel!.resultFields.cost_of_goods
-      ? inventoryValuationReadModel({ ...context, result })
+      ? inventoryValuationReadModel()({ ...context, result })
       : result;
   };

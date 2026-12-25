@@ -47,3 +47,10 @@ export const WORKFLOW_RUNTIME_CAPABILITY =
   'northstar.runtime:capability.workflow';
 /** A subscribed machine can also be moved by a governed engine writer. */
 export const ENGINE_TRANSITION_TRIGGER_READER = 73;
+/**
+ * HAPPENED-1: an automation that hears a slip or a return prepared by the
+ * draft step ("Taken", "Returned"), or a clock started or stopped. An older
+ * runtime knows neither the draft step's moves nor the clock's fact, so it
+ * refuses the release.
+ */
+export const ENGINE_HAPPENED_TRIGGER_READER = 172;

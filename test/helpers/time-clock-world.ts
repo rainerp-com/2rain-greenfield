@@ -7,7 +7,7 @@
  * injectable `north_star_internal.time_now()`.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { after, before } from 'node:test';
+import { after } from 'node:test';
 import pg from 'pg';
 
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -44,18 +44,17 @@ export const headers = (actor: DemoActor) => ({
   headers: { cookie: `northstar-demo-actor=${actor}` },
 });
 
-let worlds!: AgentWorlds;
-let release!: () => void;
-let running!: Promise<unknown>;
-before(async () => {
-  await new Promise<void>((ready, failed) => {
+let worlds: Promise<AgentWorlds> | undefined;
+let release: (() => void) | undefined;
+let running: Promise<unknown> | undefined;
+/** The file's one container, started by the first world that needs it. */
+const sharedWorlds = () =>
+  (worlds ??= new Promise<AgentWorlds>((ready, failed) => {
     running = withAgentWorlds('time-clock', async (w) => {
-      worlds = w;
-      ready();
+      ready(w);
       await new Promise<void>((done) => (release = done));
     }).catch(failed);
-  });
-});
+  }));
 const opened = new Set<TimeWorld>();
 after(async () => {
   for (const w of opened) await w.close();
@@ -147,8 +146,11 @@ export async function outcome(work: Promise<unknown>): Promise<string> {
 export async function timeWorld(
   name: string,
   compiled: unknown = timeClockRelease(),
+  /** A world the caller opened (and closes with this one) itself. */
+  own?: World,
 ): Promise<TimeWorld> {
-  const world = (await worlds.fresh(name, compiled)) as World;
+  const world =
+    own ?? ((await (await sharedWorlds()).fresh(name, compiled)) as World);
   const url = new URL(world.databaseUrl);
   const admin = new pg.Pool({ connectionString: world.databaseUrl, max: 4 });
   const runtimePool = new pg.Pool({

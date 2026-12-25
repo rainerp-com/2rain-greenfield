@@ -371,6 +371,19 @@ export interface CurrentPolicyDecision {
   readonly decision: 'ALLOW' | 'DENY';
   readonly decisionVersion: typeof CURRENT_POLICY_DECISION_VERSION;
   readonly policyVersion: string;
+  /**
+   * SHARED-NAMES-1: carried by a DENY only. The record stays refused, but one
+   * live role of the person names this read and may see shared names. Only a
+   * reader that hides every other field may act on it; to any other reader
+   * this decision is the refusal it says it is.
+   */
+  readonly namesOnly?: true;
+  /**
+   * COST-HIDDEN-1: carried by a DENY only, and only for a question about what
+   * items cost (`ITEM_COST_POLICY_INPUT_KIND`), which names no company: the
+   * companies in which the person holds this one read.
+   */
+  readonly heldLegalEntityIds?: readonly string[];
 }
 
 /**
@@ -445,6 +458,88 @@ const issuedPolicyDecisionRequests = new WeakMap<
   object,
   TrustedRequestContext
 >();
+
+/**
+ * BATCH-249G: one gateway invocation's live permission read (the ruling on
+ * S1: LIVE means read from the database after this invocation began and
+ * outside the page's snapshot, not one transaction per decision). The gateway
+ * opens one per invocation and hands it, explicitly, to the decisions it takes
+ * before its door; `door()` ends it. Nothing else reaches it: no ambient
+ * state, so no nested invocation, later step, request, person or view can be
+ * answered from it. The policy gateway decides what may share (never an AI
+ * employee, never a narrowed grant ceiling, never a decision on a record
+ * write's held client) and how the read is taken; this handle only scopes it.
+ */
+const takenInvocationReads = new WeakMap<object, Promise<unknown>>();
+
+export class InvocationDecisionRead {
+  #open = true;
+
+  constructor(readonly view: RequestRuntimeView) {}
+
+  get open(): boolean {
+    return this.#open;
+  }
+
+  /** The invocation reached its door: later decisions are read live again. */
+  door(): void {
+    this.#open = false;
+    takenInvocationReads.delete(this);
+  }
+
+  /** What the read is kept under: this invocation alone. */
+  #key(): object {
+    return this;
+  }
+
+  /** The invocation's one read, taken by its first sharing decision. */
+  shared<T>(read: () => Promise<T>): Promise<T> {
+    if (!this.#open)
+      throw new RequestRuntimeViewIntegrityError(
+        'an invocation decision read was used after its door',
+      );
+    const key = this.#key();
+    let taken = takenInvocationReads.get(key);
+    if (!taken) {
+      const reading = read();
+      taken = reading;
+      takenInvocationReads.set(key, reading);
+      // A failed read is never served to a later decision of this invocation.
+      reading.catch(() => {
+        if (takenInvocationReads.get(key) === reading)
+          takenInvocationReads.delete(key);
+      });
+    }
+    return taken as Promise<T>;
+  }
+}
+
+const requestInvocationReads = new WeakMap<object, InvocationDecisionRead>();
+
+/**
+ * Run one gateway invocation of `view` with a decision read of its own, ended
+ * when `work` settles (or earlier, at the door).
+ */
+export async function withInvocationDecisionRead<T>(
+  view: RequestRuntimeView,
+  work: (read: InvocationDecisionRead) => Promise<T>,
+): Promise<T> {
+  assertRequestRuntimeView(view);
+  const read = new InvocationDecisionRead(view);
+  try {
+    return await work(read);
+  } finally {
+    read.door();
+  }
+}
+
+/** The open invocation read a policy decision request may share, if any. */
+export function invocationDecisionReadOf(
+  request: CurrentPolicyDecisionRequest,
+): InvocationDecisionRead | null {
+  const read = requestInvocationReads.get(request);
+  return read?.open ? read : null;
+}
 const issuedLegalEntityReadScopes = new WeakMap<object, RequestRuntimeView>();
 const sha256Pattern = /^[0-9a-f]{64}$/;
 const uuidPattern =
@@ -611,13 +706,18 @@ function requestRuntimeViewRefusalCode(
  * ADR-0071: live per request for reads, live per call for writes -- inside a
  * page's read snapshot the gateway may decide a read from that snapshot's
  * grants, and the page is discarded if the live policy moved meanwhile; an
- * invocation's decision is always read live in its own transaction.
+ * invocation's decision is always read live, outside the page's snapshot,
+ * after the invocation began: the decisions before its door may share one
+ * such read (`InvocationDecisionRead`, passed by the gateway), never one taken
+ * before or after.
  */
 export async function authorizeCurrentPolicy(
   gateway: CurrentPolicyGateway,
   view: RequestRuntimeView,
   permissionId: string,
   decisionInput: ImmutableJsonValue,
+  /** BATCH-249G: the calling invocation's read, before its door only. */
+  invocationRead?: InvocationDecisionRead,
 ): Promise<CurrentPolicyDecision> {
   assertRequestRuntimeView(view);
   assertNonBlank(permissionId, 'permissionId');
@@ -640,6 +740,9 @@ export async function authorizeCurrentPolicy(
     );
   }
   issuedPolicyDecisionRequests.set(request, context);
+  // Only the invocation of this very view may share its read.
+  if (invocationRead?.open && invocationRead.view === view)
+    requestInvocationReads.set(request, invocationRead);
   const decision = await gateway.authorize(request);
   if (
     decision.decisionVersion !== CURRENT_POLICY_DECISION_VERSION ||
@@ -650,6 +753,14 @@ export async function authorizeCurrentPolicy(
     );
   }
   assertNonBlank(decision.policyVersion, 'policyVersion');
+  if (decision.namesOnly !== undefined && decision.decision !== 'DENY')
+    throw new RequestRuntimeViewIntegrityError(
+      'only a refusal can say that a name may be seen',
+    );
+  if (decision.heldLegalEntityIds !== undefined && decision.decision !== 'DENY')
+    throw new RequestRuntimeViewIntegrityError(
+      'only a refusal can say in which companies a read is held',
+    );
   return Object.freeze({ ...decision });
 }
 
@@ -932,12 +1043,15 @@ export function trustedContextForRequestRuntimeView(
 export async function issueRecordWriterChildView(
   parent: RequestRuntimeView,
   host: typeof recordWriterHost,
+  /** STEPS-1: derived from the press and the step; absent, a new one. */
+  requestId?: string,
 ) {
   if (host !== recordWriterHost)
     throw new TypeError('Record writer host required');
   const identity = trustedContextForRequestRuntimeView(parent);
   const context = await new AuthenticatedRequestEntryAdapter(
     async () => identity,
+    requestId === undefined ? undefined : () => requestId,
   ).enter({});
   const child = Object.freeze({ ...parent, requestId: context.requestId });
   issuedViews.add(child);

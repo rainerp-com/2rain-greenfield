@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
+import { reviewUnder2025c } from '../helpers/billing-zone-data-label.js';
 import type { BillingQuoteEvidence } from '../../packages/canonical-model/src/billing-evidence.js';
 import {
   bookingServiceUse,
@@ -175,6 +176,8 @@ function review(value: unknown, agreedEnd: string | null) {
     ),
     evidence,
     json: JSON.stringify(result),
+    // TIME-ZONE-DATA-1: the goldens below were measured under zone data 2025c.
+    json2025c: JSON.stringify(reviewUnder2025c(result)),
   };
 }
 const sha256 = (text: string) =>
@@ -204,7 +207,7 @@ test('the service-use protocol reproduces the Booking-adapter review byte for by
   ] as const) {
     const result = review(value, agreed(5));
     assert.ok(result.status === 'due');
-    assert.equal(sha256(result.json), expected, name);
+    assert.equal(sha256(result.json2025c), expected, name);
   }
 });
 

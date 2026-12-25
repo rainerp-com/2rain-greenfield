@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "packet": "BATCH-249E",
+  "entries": [
+    {
+      "name": "b249e-refused-is-never-running",
+      "claim": "Ruling 2: a Task whose step its own door refused is never 'running': Dismiss is offered at once (page and database), not after two minutes.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "         j.refused_run IS DISTINCT FROM j.next_run AND j.touched_at > clock_timestamp() - interval '2 minutes',",
+      "replacement": "         j.touched_at > clock_timestamp() - interval '2 minutes',",
+      "test": {
+        "files": ["test/postgres/tasks-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "rulings 1-2: a later step its door refused is recorded refused at once, never running or unknown; the page says was refused with its reason, done and not done, and offers Dismiss at once",
+          "expected": "a refused journal counts as unknown or running"
+        },
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "ruling 5: Finish on a refused Task is offered, runs the step again and is refused again; the Task stays refused and dismissable at once",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "b249e-restart-dismisses-own-refused",
+      "claim": "Ruling 3: the starter starts the same Task again at once; their refused journal is dismissed by the start with the Dismiss audit line.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "          journal.refusedReason != null &&\n          journal.startedByMe,\n      );",
+      "replacement": "          journal.refusedReason != null &&\n          journal.startedByMe &&\n          false,\n      );",
+      "test": {
+        "files": ["test/postgres/tasks-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "ruling 3: the starter starts the same Task again at once: their refused journal is dismissed with Dismiss's audit line and its typed values erased; another person's refused Task blocks no one and stays for its starter",
+          "expected": "the starter was locked out"
+        }
+      ]
+    },
+    {
+      "name": "b249e-others-refused-blocks-no-one",
+      "claim": "Ruling 3: another person's refused Task does not stop a Task being confirmed on the same record; it stays for its starter.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "                AND j.refused_run IS DISTINCT FROM j.next_run\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/tasks-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "ruling 3: the starter starts the same Task again at once: their refused journal is dismissed with Dismiss's audit line and its typed values erased; another person's refused Task blocks no one and stays for its starter",
+          "expected": "another person's journal went"
+        }
+      ]
+    },
+    {
+      "name": "b249e-no-refusal-over-a-receipt",
+      "claim": "Ruling 4: a refusal is never recorded for a step whose write committed under its own key (a receipt exists), so Dismiss never lists a done step as never done.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "      OR EXISTS (SELECT FROM platform.semantic_operation_receipts receipt",
+      "replacement": "      OR false AND EXISTS (SELECT FROM platform.semantic_operation_receipts receipt",
+      "test": {
+        "files": ["test/postgres/tasks-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "ruling 4 (database): a refusal is recorded only by the attempt that wrote the step last and only with no receipt under its key",
+          "expected": "refused over a receipt"
+        }
+      ]
+    },
+    {
+      "name": "b249e-no-refusal-over-a-later-attempt",
+      "claim": "Ruling 4: a refusal is recorded only by the attempt that wrote the step last; a Finish elsewhere that wrote it again (its write may be in flight) keeps the Task running, never refused.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "  IF j.next_run <> step_run OR j.step_attempt IS DISTINCT FROM attempt",
+      "replacement": "  IF j.next_run <> step_run",
+      "test": {
+        "files": ["test/postgres/tasks-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "ruling 4 (database): a refusal is recorded only by the attempt that wrote the step last and only with no receipt under its key",
+          "expected": "a stale attempt recorded refused"
+        },
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "R1 and question 2 (BATCH-249F, database): a second attempt at a step whose earlier attempt is unknown stores no attempt and can never be recorded refused; the restart dismisses refused journals only",
+          "expected": "recorded refused while an earlier attempt may commit"
+        }
+      ]
+    }
+  ]
+}

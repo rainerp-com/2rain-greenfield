@@ -16,6 +16,7 @@ import {
   declaresHeaderReads,
   HEADER_READ_OPERATION_READER,
 } from '../../packages/canonical-model/src/header-reads.js';
+import { guardRefusesState } from '../../packages/canonical-model/src/document-posting.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   bindLineTotals,
@@ -51,6 +52,7 @@ import {
   LINES,
   linkedReadsAuthored,
   linkedReadsPatched,
+  linkedReadsWithApprovedChanges,
   linkedReadsWithWriters,
   MEMBERS,
   PARENT,
@@ -319,6 +321,20 @@ test('G16-S2 amendment 3: a header inserted by document generation refuses the h
     applyRefusal(member, generated.authored as Authored),
     sentence,
     'a header the server writes directly was admitted as a header read',
+  );
+});
+
+test('LABOUR-COST-1: an "all" role does not read a header whose read is given by name only, so the stored copy is refused', () => {
+  const authored = linkedReadsPatched();
+  const header = (authored.permissions as Json[]).find(
+    (p) => p.permissionId === `${NS}:permission.custom_rental_contract_read`,
+  )!;
+  header.byNameOnly = true;
+  const member = required(times(f(QUANTITY_PER), headerPath(QUANTITY)));
+  assert.equal(
+    applyRefusal(member, authored),
+    'Everyone who can see Required must be able to see Quantity on Rental contract; give every role that reads the lines a read of Rental contract first.',
+    'line-totals assumed "all" holds a read given by name only',
   );
 });
 
@@ -1050,39 +1066,161 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     .filter((file) => /^(?:packages|apps)\/[^/]+\/src\//u.test(file))
     .sort();
   assert.deepEqual(files, [
+    // HIRE-CORRECT-1: whether two agreed dates were ever changed, yes or no.
+    'packages/postgres-provider/src/billing-corrected.ts',
+    'packages/postgres-provider/src/docgen-time.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
-    'packages/postgres-provider/src/release-verification-service.ts',
+    'packages/postgres-provider/src/open-accounts.ts',
+    'packages/postgres-provider/src/record-merge-state.ts',
+    'packages/postgres-provider/src/return-credit-plan.ts',
+    'packages/postgres-provider/src/step-notes.ts',
+    // STEPS-2: which presses posted, by their operation and key only.
+    'packages/postgres-provider/src/step-postings.ts',
+    'packages/postgres-provider/src/stock-number-trace.ts',
+    'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
+    'packages/postgres-provider/src/verification-leftovers.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
-  // PUBLISH-SPEED-3-CLEANUP: release verification asks, inside the database,
-  // whether a probe record's last change is its archive. Only that one fixed
-  // field is compared, and only the record's type and id come back.
-  const verification = readFileSync(files[1]!, 'utf8');
-  const probe = verification.slice(
-    verification.indexOf('async #refuseLiveProbeRecords('),
-    verification.indexOf('#candidatePolicy('),
-  );
-  assert.equal(
-    verification.split('trust_business_change_documents').length,
-    probe.split('trust_business_change_documents').length,
-    'release verification reads change documents outside its probe check',
+  // HIRE-CORRECT-1: it answers whether one of the declared date fields, chosen
+  // by a parameter, was changed. It selects a constant, and no value.
+  const corrected = readFileSync(files[0]!, 'utf8');
+  assert.deepEqual(
+    corrected.match(/\bd\.changes\b[^\n]*/gu),
+    ["d.changes) c WHERE c->>'fieldId'=ANY($5::text[])"],
+    'the correction of a bill reads a change document’s values elsewhere',
   );
   assert.match(
-    probe,
-    /client\.query<\{ record_type: string; record_id: string \}>/u,
+    corrected,
+    /`SELECT 1 FROM platform\.trust_business_change_documents d\n/u,
+    'the correction of a bill returns something of a change document',
   );
+  // LOT-SERIAL-2: which document moved a number: its type and ID, no value.
+  assert.doesNotMatch(readFileSync(files[8]!, 'utf8'), /\bchanges\b/u);
+  // STEPS-2: which documents a press posted: their operation, no value.
+  assert.doesNotMatch(readFileSync(files[7]!, 'utf8'), /\bchanges\b/u);
+  // RETURN-CREDIT-1: when a credit was issued, and whether a line has a first
+  // document of its own: its keys and the instant, no value.
+  assert.doesNotMatch(readFileSync(files[5]!, 'utf8'), /\bchanges\b/u);
+  // PUBLISH-SPEED-3-CLEANUP, moved by PUBLISH-RETRY-1 out of release
+  // verification into verification-leftovers.ts (BATCH-249): the probe
+  // leftover check takes from a change document only whether it archives the
+  // record (one fixed containment) and the legalEntityId it sets; the raw
+  // `changes` column never comes back.
+  const verification = readFileSync(files[11]!, 'utf8');
   assert.match(
-    probe,
-    /SELECT record_type, record_id FROM last\s+WHERE NOT changes @> '\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb/u,
-    'release verification returns more than a probe record’s type and id',
+    verification,
+    /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
   );
   assert.deepEqual(
-    probe.match(/\bchanges\b/gu),
-    ['changes', 'changes'],
+    verification.match(/\bd\.changes\b[^\n]*/gu),
+    ['d.changes @> ${ARCHIVES} AS archives,', 'd.changes) AS c'],
     'release verification reads a change document’s values elsewhere',
   );
+  assert.match(
+    verification,
+    /FROM jsonb_array_elements\(d\.changes\) AS c\n\s+WHERE c->>'fieldId' = 'legalEntityId'\n\s+LIMIT 1\) AS legal_entity_id,/u,
+    'release verification returns more than a probe record’s archive flag and legal entity',
+  );
+  assert.equal(
+    verification.match(/\bchanges\b(?=\s*(?:,|FROM|$))/gmu),
+    null,
+    'release verification returns a change document’s raw changes',
+  );
+  // AGEING-STATEMENTS-1 (BATCH-253): the open accounts page takes one value
+  // from a change document, the new state of the item's own lifecycle field,
+  // chosen by a parameter; the raw `changes` never come back.
+  const accounts = readFileSync(files[3]!, 'utf8');
+  assert.deepEqual(
+    accounts.match(/\.changes\b[^\n]*/gu),
+    ['.changes) c'],
+    'the open accounts page reads a change document’s values elsewhere',
+  );
+  assert.match(
+    accounts,
+    /\(SELECT c#>>'\{newState,value\}' FROM jsonb_array_elements\(d\.changes\) c\n\s+WHERE c->>'fieldId'=\$5 LIMIT 1\) AS state,/u,
+    'the open accounts page returns more than one declared field',
+  );
+  assert.match(accounts, /^\s+auditFieldId\(stateFieldId\),$/mu);
+  // MERGE-RECORDS-1: a merge reads back only the two values it wrote itself,
+  // from the documents that carry them: where the duplicate leads and its
+  // stock posting. The raw `changes` never come back.
+  const merges = readFileSync(files[4]!, 'utf8');
+  assert.deepEqual(
+    merges.match(/\.changes\b[^\n]*/gu),
+    [
+      '.changes) c) merged',
+      `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`,
+      // Whether a record was merged at all: no value comes back.
+      `.changes @> '[{"fieldId":"mergedInto"}]'::jsonb`,
+      // Whether goods that came back went on from it: no value comes back.
+      '.changes @> $4::jsonb LIMIT 1`,',
+    ],
+    'a merge reads a change document’s values elsewhere',
+  );
+  assert.deepEqual(
+    [...merges.matchAll(/c->>'fieldId'='(\w+)'/gu)].map((m) => m[1]),
+    ['mergedInto', 'mergedStock'],
+    'a merge returns more than where a duplicate leads',
+  );
+  // INVOICE-WORDS-1: the issue fence asks which fields of a drafted line
+  // changed since it was billed. The database compares the values; only the
+  // names of the changed fields come back.
+  const words = readFileSync(files[9]!, 'utf8');
+  assert.deepEqual(
+    words.match(/\.changes\b[^\n]*/gu),
+    ['.changes) c', '.changes) c', '.changes) c'],
+    'the issue fence reads a change document’s values elsewhere',
+  );
+  // Its two comparisons answer with a line’s ID, and with a count and a yes.
+  assert.deepEqual(words.match(/client\.query<\{ (?:line_id|told)[^}]*\}>/gu), [
+    'client.query<{ line_id: string }>',
+    'client.query<{ told: string; moved: boolean }>',
+  ]);
+  assert.match(
+    words,
+    /`SELECT DISTINCT a\.line_id\n\s+FROM jsonb_to_recordset\(/u,
+  );
+  assert.match(
+    words,
+    /`SELECT count\(DISTINCT d\.revision\)::text AS told,\n\s+coalesce\(bool_or\(EXISTS \(\n/u,
+  );
+  assert.match(
+    words,
+    /`SELECT d\.record_id, d\.revision::text,\n\s+array\(SELECT c->>'fieldId' FROM jsonb_array_elements\(d\.changes\) c\n/u,
+    'the issue fence returns more than the names of changed fields',
+  );
+  // HOURS-TO-BILL-1: billing approved time asks when a record entered its
+  // approved state: the new state of its own lifecycle field, chosen by a
+  // parameter, and the second it was recorded; nothing else comes back.
+  const billed = readFileSync(files[1]!, 'utf8');
+  assert.deepEqual(
+    billed.match(/\.changes\b[^\n]*/gu),
+    ['.changes) c'],
+    'billing time reads a change document’s values elsewhere',
+  );
+  assert.match(
+    billed,
+    /`SELECT c#>>'\{newState,value\}' AS state,\n\s+floor\(extract\(epoch FROM d\.recorded_at\)\)::text AS second\n\s+FROM platform\.trust_business_change_documents d\n/u,
+    'billing time returns more than one declared field',
+  );
+  assert.match(billed, / AND c->>'fieldId'=\$5\n/u);
+  assert.match(billed, /auditFieldId\(stateFieldId\)\]/u);
+  // STEPS-1: a repeated request says again which step stayed undone: the one
+  // member its own action stored under that step's ID, chosen by a parameter.
+  const undone = readFileSync(files[6]!, 'utf8');
+  assert.deepEqual(
+    undone.match(/\.changes\b[^\n]*/gu),
+    ['.changes) WITH ORDINALITY c(value, at)'],
+    'the notes of a step read a change document’s values elsewhere',
+  );
+  assert.match(
+    undone,
+    /`SELECT c\.value#>'\{newState,value,undone\}' AS undone\n\s+FROM platform\.trust_business_change_documents d,\n/u,
+    'the notes of a step return more than what stayed undone',
+  );
+  assert.match(undone, / AND c\.value->>'fieldId'=ANY\(\$4::text\[\]\)\n/u);
   const keys = new Set([
     'tenant_id',
     'environment_id',
@@ -1097,7 +1235,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(3)) {
+  for (const file of files.slice(11)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,
@@ -1150,4 +1288,121 @@ test('G16-S2 fix round 3: no approved change writes a header with lines (its edi
   );
   // A later state may be named, but no edit of the header holds there.
   assert.equal(gate('Released').status, 'applied');
+});
+
+test('BATCH-262: a header with lines whose edits are approved in a later stage does not compile, and no owner gets there another way', () => {
+  const sentence =
+    'What was approved, posted, signed or decided is never edited afterwards, so Rental contract cannot have both editing while it is “Released” and the approval of “Release”: take one of the two away.';
+  // The shape Customize cannot make: the edit held open in every stage.
+  const forced = linkedReadsWithApprovedChanges();
+  const compiled = compileRental(forced.authored, forced.permissionBindings);
+  assert.deepEqual(
+    compiled.status === 'compiled'
+      ? 'compiled'
+      : compiled.diagnostics.map((entry) => [entry.path, entry.rule]),
+    [['$.operations.precondition', sentence]],
+    'an approved change may write a header with lines',
+  );
+  // Without the approval of the move, the approval of the edits is named.
+  const alone = structuredClone(forced.authored) as Json;
+  for (const machine of alone.stateMachines as Json[])
+    for (const move of machine.transitions as Json[])
+      if ((machine.entity as Json).targetId === CONTRACT) delete move.approval;
+  const edits = compileRental(alone as Authored, forced.permissionBindings);
+  assert.deepEqual(
+    edits.status === 'compiled'
+      ? 'compiled'
+      : edits.diagnostics.map((entry) => entry.rule),
+    [
+      sentence.replace(
+        'the approval of “Release”',
+        'the approval of its edits',
+      ),
+    ],
+    'an approved change may write a header with lines',
+  );
+
+  // The approval first and the lines after it: the lines close the stage.
+  const [type, lines] = [`${NS}:entity.custom_jobs`, 'Parts'];
+  const parse = (patches: readonly unknown[]) =>
+    patches.map((patch) => customization.CustomizationPatchSchema.parse(patch));
+  const job = customization.applyCustomizationPatches(
+    linkedReadsPatched(),
+    parse([
+      {
+        kind: 'addRecordType',
+        label: 'Jobs',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: type,
+        initial: 'Draft',
+        states: [{ label: 'Draft' }, { label: 'Released' }],
+        transitions: [{ label: 'Release', from: 'Draft', to: 'Released' }],
+      },
+      {
+        kind: 'requireApproval',
+        entity: type,
+        changes: true,
+        whileIn: ['Released'],
+      },
+    ]),
+  );
+  assert.ok(job.status === 'applied', JSON.stringify(job));
+  const withLines = customization.applyCustomizationPatches(
+    job.authored,
+    parse([
+      {
+        kind: 'addLineTable',
+        entity: type,
+        label: lines,
+        fields: [{ label: 'Part', type: 'text' }],
+      },
+    ]),
+  );
+  assert.ok(withLines.status === 'applied', JSON.stringify(withLines));
+  /** The stages, past the first, in which a header with lines is edited. */
+  const open = (authored: Json) => {
+    const headers = new Set(
+      (authored.relations as Json[])
+        .filter((link) => link.ownership === 'parentScopedChild')
+        .map((link) => (link.targetEntity as Json).targetId),
+    );
+    return (authored.stateMachines as Json[])
+      .filter((machine) => headers.has((machine.entity as Json).targetId))
+      .map((machine) => {
+        const entity = (machine.entity as Json).targetId as string;
+        const edit = (authored.operations as Json[]).find(
+          ({ effect }) =>
+            (effect as Json).kind === 'updateRecordEffect' &&
+            ((effect as Json).entity as Json).targetId === entity,
+        )!;
+        const [app, local] = String(machine.machineId).split(':');
+        return [
+          entity.split(':entity.')[1],
+          (machine.states as Json[])
+            .filter(
+              ({ stateId }) =>
+                stateId !== (machine.initialState as Json).targetId &&
+                !guardRefusesState(
+                  edit.precondition,
+                  `${app!}:derived_state_field.${local!}`,
+                  String(stateId),
+                ),
+            )
+            .map(({ label }) => label),
+        ];
+      })
+      .sort();
+  };
+  // Nor a shipped one: each is edited in its first stage alone, and Customize
+  // neither adds a stage to it nor opens one.
+  assert.deepEqual(open(withLines.authored as Json), [
+    ['bookkeeping_draft', []],
+    ['custom_jobs', []],
+    ['purchase_order', []],
+    ['sales_order', []],
+  ]);
 });

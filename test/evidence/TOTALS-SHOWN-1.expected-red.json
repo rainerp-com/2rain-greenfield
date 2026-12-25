@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "packet": "TOTALS-SHOWN-1",
+  "entries": [
+    {
+      "name": "totals-shown-old-change-keeps-bytes",
+      "claim": "A change drafted before the choice existed replays to the bytes it always had: were a missing choice read as both places, a live design would replay to another release than the one approved.",
+      "file": "packages/customization/src/apply/derived-value.ts",
+      "original": "    if ('showOn' in value && value.showOn?.length)\n",
+      "replacement": "    if (!('showOn' in value))\n      placeTotal(authored, patch.entity, { fieldId, label }, ['page', 'list']);\n    if ('showOn' in value && value.showOn?.length)\n",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^a change drafted before the choice existed shows the total nowhere, keeps every surface byte, and the approver now reads so$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "a change drafted before the choice existed shows the total nowhere, keeps every surface byte, and the approver now reads so",
+          "expected": "an old change replays to other bytes"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-withheld-named",
+      "claim": "A total the reader may not read is named as not shown in its row, never replaced by a figure or a zero.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "      if (withheld(field)) return { missing: NAME_NOT_SHOWN };\n",
+      "replacement": "      if (withheld(field)) return '0.00';\n",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^one withheld total among others is named, never shown as a figure$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "one withheld total among others is named, never shown as a figure",
+          "expected": "not shown to you"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-hidden-column",
+      "claim": "When the lines may not be read at all, the column is left out: it does not stand there with empty or zero cells.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (record && !rows.size && !byRecord && fields.every(withheld))\n      return { hidden: new Set(fields), rows: new Map() };\n",
+      "replacement": "    if (record && !rows.size && !byRecord && fields.every(withheld))\n      return { hidden: new Set(), rows: new Map() };\n",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^a person without the right sees no column and no zero, and is asked about once$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "a person without the right sees no column and no zero, and is asked about once",
+          "expected": "order_total"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-own-currency",
+      "claim": "A money total reads in the currency of its own record: a fixed code would state a US dollar order in Canadian dollars.",
+      "file": "apps/web/src/field-value-format.ts",
+      "original": "  const suffix = logicalSuffix(measure, record, record);\n",
+      "replacement": "  const suffix = logicalSuffix(measure, record, record) && 'CAD';\n",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^money reads in the record’s own currency, a formula in the currency of its totals, a count and a ratio in none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "money reads in the record’s own currency, a formula in the currency of its totals, a count and a ratio in none",
+          "expected": "1,850\\.00 USD"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-own-type-only",
+      "claim": "A list column shows only a total of the list's own record type: a line's value or another type's total is refused when the design is built.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "    !totalFieldsOf(model, entityId).has(column.field)\n",
+      "replacement": "    totalFieldsOf(model, entityId).size === 0\n",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^a list cannot show another type’s total, a line’s value, or more rows than it reads$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "a list cannot show another type’s total, a line’s value, or more rows than it reads",
+          "expected": "admitted"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-reader-floor",
+      "claim": "A release that shows a total in a list or under its lines is refused to a runtime that cannot read it.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "    surfacesShowTotals(original.surfaces) ? SHOWN_TOTAL_SURFACE_READER : 0,\n",
+      "replacement": "    surfacesShowTotals(original.surfaces) ? 0 : 0,\n",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^a total stands under its lines on an arranged page and in the list; the reader floor and the approver’s text say so$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "a total stands under its lines on an arranged page and in the list; the reader floor and the approver’s text say so",
+          "expected": "falsy|SHOWN_TOTAL|false"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-assistant-same-change",
+      "claim": "The assistant's total is seen where the form's is: without its default the assistant would add a total nobody sees.",
+      "file": "packages/customization/src/ai-draft.ts",
+      "original": "      return [withTotalPlaces(req)];\n",
+      "replacement": "      return [req];\n",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^the form and the assistant’s tool input make the same change$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "the form and the assistant’s tool input make the same change",
+          "expected": "showOn"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-total-of-totals",
+      "claim": "A percent over a total of totals is a number: were the inner total's currency not followed, half would read as fifty dollars and the amount itself would lose its currency.",
+      "file": "apps/web/src/field-value-format.ts",
+      "original": "    const inner = ofRollup(total.aggregandTotal);\n",
+      "replacement": "    const inner: Measured = 'number';\n",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^compiled: a total of totals keeps its currency, and a share, a percent and a count have none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "compiled: a total of totals keeps its currency, and a share, a percent and a count have none",
+          "expected": "12,345\\.00 CAD"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-measure-unknown",
+      "claim": "Where the measure of one value cannot be told, a figure worked out from it names no currency instead of a guessed one.",
+      "file": "apps/web/src/field-value-format.ts",
+      "original": "?? measureOf(id) ?? 'unknown'",
+      "replacement": "?? measureOf(id) ?? 'number'",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^where one value’s measure cannot be told, nothing worked out from it names a currency$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "where one value’s measure cannot be told, nothing worked out from it names a currency",
+          "expected": "50\\.00 CAD"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-place-lost",
+      "claim": "The approver reads which place a later change takes away: without it a total leaves the list and the text only says that it stands on the page.",
+      "file": "packages/customization/src/render.ts",
+      "original": "...(oldLists.length && !lists.length ? ['in the list'] : []),",
+      "replacement": "...(oldLists.length && !lists.length ? [] : []),",
+      "test": {
+        "files": ["test/unit/totals-shown.test.ts"],
+        "namePattern": "^the approver reads which place a total loses, on the page or in the list$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/totals-shown.test.ts",
+          "name": "the approver reads which place a total loses, on the page or in the list",
+          "expected": "no longer in the list"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-release-floor",
+      "claim": "The release repository itself refuses a release that shows a total and claims a reader below it, whatever the compiler said.",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "      ? surfaceFloor < SHOWN_TOTAL_SURFACE_READER\n",
+      "replacement": "      ? surfaceFloor < 0\n",
+      "test": {
+        "files": ["test/postgres/report-admission.test.ts"],
+        "namePattern": "^release admission refuses a shown total below its reader rung, and the rung without a shown total$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-admission.test.ts",
+          "name": "release admission refuses a shown total below its reader rung, and the rung without a shown total",
+          "expected": "a total on the page: a disagreeing reader floor was not refused by its own check"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-only-asked",
+      "claim": "A total nobody asked for is named as withheld, not answered: were it answered, or a formula over it worked out, the read would cost what it was meant to save.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "    if (narrowed || (only && !only.has(rollup.fieldId))) {\n",
+      "replacement": "    if (narrowed) {\n",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^TOTALS-SHOWN-1: a read that shows some totals works out no other clocked one, and names each as withheld$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "TOTALS-SHOWN-1: a read that shows some totals works out no other clocked one, and names each as withheld",
+          "expected": "clock_entries"
+        }
+      ]
+    },
+    {
+      "name": "totals-shown-cost-total-named",
+      "claim": "A total over an item's cost reads “not shown to you” on the page, the words the list says, for a person without the right to costs.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "isTotal(view, column.field)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/totals-shown-cost.test.ts"],
+        "namePattern": "^a total over an item’s cost is not shown to a person without the cost right, in the same words on the page and in the list$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-shown-cost.test.ts",
+          "name": "a total over an item’s cost is not shown to a person without the cost right, in the same words on the page and in the list",
+          "expected": "not shown to you"
+        }
+      ]
+    }
+  ]
+}

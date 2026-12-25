@@ -23,7 +23,7 @@
     {
       "name": "owner-seat-tenant-predicate",
       "claim": "Re-syncing one tenant's owner seat never writes a grant into another tenant (crossed tenant boundary).",
-      "file": "db/migrations/0192_staff_owner_seat.sql",
+      "file": "db/migrations/0233_owner_document_grants.sql",
       "original": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND r.revoked_at IS NULL\n    ON CONFLICT DO NOTHING;",
       "replacement": "     WHERE r.role_key='staff-owner' AND r.revoked_at IS NULL\n    ON CONFLICT DO NOTHING;",
       "test": {

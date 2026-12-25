@@ -1,0 +1,24 @@
+{
+  "packet": "COMPANY-RULES-1",
+  "rationale": {
+    "unobserved": "COMPANY-RULES-1 lets a use of a logic block propose steps of one action instead of calculating (proposes: the action, a position, and one step for each yes-or-no answer). It is a customer's own opt-in member; the first-party release declares none and must not. test/unit/company-rule.test.ts places rules through Customize, compiles them, pins their reader rung, removes them to the earlier bytes and refuses by its reason every key of a step that a rule may not carry (setField, madeBy, whenRefused, keeps); test/postgres/company-rule-release.test.ts and company-rule-setup.test.ts draft, approve and activate one beside another customer."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.keeps",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.keeps.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.kind",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.madeBy.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.operationKind",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.operationKind.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.relationId.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.schemaVersion",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.setField.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.setField.value.kind",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.setField.value.value",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.time",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.whenLinkEmpty",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.whenRefused",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.whenRefused.$presence"
+  ]
+}

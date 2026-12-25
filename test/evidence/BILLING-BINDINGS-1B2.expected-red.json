@@ -88,8 +88,8 @@
       "name": "bb1b2-use-cursor-fence-removed",
       "claim": "A Return recorded while Generate runs (after its reviews read the possession, before its draft commits) refuses Generate billing.sourceChanged: the use cursor is compared after the draft header (silent harm: a draft priced on possession that has moved).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "            const use = reviewed.use;\n            if (use) {",
-      "replacement": "            const use = reviewed.use;\n            if (use && !use) {",
+      "original": "              const use = reviewed.use;\n              if (use) {",
+      "replacement": "              const use = reviewed.use;\n              if (use && !use) {",
       "test": {
         "files": ["test/postgres/billing-binding-possession.test.ts"]
       },
@@ -309,8 +309,8 @@
       "name": "bb1b2-use-read-from-anchor",
       "claim": "Fix round 2 R2: possession is read with no lower bound, so possession wholly before Starts at is refused by name (silent harm: the earlier possession dropped while a later booking bills).",
       "file": "packages/postgres-provider/src/billing-quote.ts",
-      "original": "      ...provider.window(SERVICE_USE_EARLIEST, evidence.asOf),",
-      "replacement": "      ...provider.window(evidence.anchor, evidence.asOf),",
+      "original": "    ...provider.window(SERVICE_USE_EARLIEST, evidence.asOf),",
+      "replacement": "    ...provider.window(evidence.anchor, evidence.asOf),",
       "test": {
         "files": ["test/postgres/billing-binding-possession.test.ts"]
       },

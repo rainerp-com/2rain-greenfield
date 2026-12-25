@@ -1,0 +1,996 @@
+{
+  "version": 1,
+  "packet": "FILL-FROM-FILE-2",
+  "entries": [
+    {
+      "name": "fill-page-never-saves",
+      "claim": "Nothing is saved without the person: the page only marks values; the Save is theirs.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "        undo.hidden = ours.size === 0;\n      } catch",
+      "replacement": "        undo.hidden = ours.size === 0;\n        form.requestSubmit();\n      } catch",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "in the browser the person sees each filled field, checks it and saves",
+          "expected": "the page saved without the person"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "the marks survive a refused save, so a guess never looks typed",
+          "expected": "the page saved without the person"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up is filled the same way, only where the person types",
+          "expected": "the pop-up sent itself"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "an edit that was saved carries no marks and is not called unsaved",
+          "expected": "the page saved without the person"
+        }
+      ]
+    },
+    {
+      "name": "fill-bank-field-never-offered",
+      "claim": "A file cannot steer a bank or payment terms field, whatever it says: the field is never offered.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      (placed === null || placed.has(fieldId)) &&\n      !isNeverFilled(fieldId, labelOf(fieldId)) &&\n",
+      "replacement": "      (placed === null || placed.has(fieldId)) &&\n",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "the page marks exactly the fields the reader is offered",
+          "expected": "the form offered a field the person may not fill from a file"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a file that gives orders changes only the fields of this form",
+          "expected": "the file filled a field this form does not offer"
+        }
+      ]
+    },
+    {
+      "name": "fill-route-uses-the-form-set",
+      "claim": "The route admits exactly the fields the form marks, never every field of the record.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      : fillableFieldIds(view, surface, operation!, formMode, labelOf),",
+      "replacement": "      : formFieldIds(surface),",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "the page marks exactly the fields the reader is offered",
+          "expected": "the reader was offered other fields than the form marks"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a file that gives orders changes only the fields of this form",
+          "expected": "the file filled a field this form does not offer"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a form whose owner hid the button reads nothing when asked directly",
+          "expected": "a form its owner closed to files was filled"
+        }
+      ]
+    },
+    {
+      "name": "fill-file-text-is-data",
+      "claim": "File text reaches the reader only as a data part, never in its instructions.",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "system: fillSystemPrompt(target.formName, target.fields, { cells }),",
+      "replacement": "system: fillSystemPrompt(target.formName + Buffer.from(files[0]!.bytes).toString('latin1'), target.fields, { cells }),",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a file that gives orders changes only the fields of this form",
+          "expected": "the file reached the instructions"
+        }
+      ]
+    },
+    {
+      "name": "fill-permission-before-read",
+      "claim": "A person who may not save the form has no file scanned or read.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  if (eligible !== 'eligible')\n    throw",
+      "replacement": "  if (eligible !== 'eligible' && false)\n    throw",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a person who may not save the form has no file read",
+          "expected": "a person who may not save the form had it filled"
+        }
+      ]
+    },
+    {
+      "name": "fill-page-company-only",
+      "claim": "The company is the page's, proved through the person's own entry; one the request names is never used.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    scope = company?.companyId ?? null;",
+      "replacement": "    scope = claim.get('company') ?? company?.companyId ?? null;",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a company the person cannot work in refuses before the file is read",
+          "expected": "a file was read for a company the person cannot work in"
+        }
+      ]
+    },
+    {
+      "name": "fill-edit-reads-the-record",
+      "claim": "An edit fill first reads the record as this person, in the page’s company.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  if (mode !== 'create') {",
+      "replacement": "  if (mode !== 'create' && false) {",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "an edit fill reads the record as this person first",
+          "expected": "a record this person cannot read was filled for edit"
+        }
+      ]
+    },
+    {
+      "name": "fill-hidden-form-closed",
+      "claim": "A form whose owner hid the button is closed to files, not only drawn without it.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  if (layout?.fillFromFile === false) return [];\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a form whose owner hid the button shows none",
+          "expected": "a hidden button was drawn"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a form whose owner hid the button reads nothing when asked directly",
+          "expected": "a form its owner closed to files was filled"
+        }
+      ]
+    },
+    {
+      "name": "fill-form-token",
+      "claim": "A signed-in fill carries the page’s own form token.",
+      "file": "apps/web/src/app-server.ts",
+      "original": "            if (request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)",
+      "replacement": "            if (!fills(url) && request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "an untrusted request, or one from outside the page, reads nothing",
+          "expected": "a request the page did not send was answered"
+        }
+      ]
+    },
+    {
+      "name": "fill-unsure-stays-empty",
+      "claim": "A value the reader is unsure of is named, never proposed.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "  if (o.confidence !== 'sure') return unsure('unsure');",
+      "replacement": "  if (o.confidence !== 'sure' && false) return unsure('unsure');",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a value nobody is sure of stays empty and is named, never proposed)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a value nobody is sure of stays empty and is named, never proposed",
+          "expected": "a value the reader was unsure of was proposed"
+        }
+      ]
+    },
+    {
+      "name": "fill-files-disagree",
+      "claim": "Two files that state different values leave the field empty.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "    if (earlier && earlier.value !== proposal.value)",
+      "replacement": "    if (earlier && earlier.value !== proposal.value && false)",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(two files that disagree leave the field empty)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "two files that disagree leave the field empty",
+          "expected": "one of two different amounts was chosen"
+        }
+      ]
+    },
+    {
+      "name": "fill-scan-verdict",
+      "claim": "A file the scanner does not clear never reaches the reader.",
+      "file": "packages/postgres-provider/src/file-intake.ts",
+      "original": "verdict.clean !== true || ",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a file the scanner does not clear is never handed to the reader)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a file the scanner does not clear is never handed to the reader",
+          "expected": "a file that failed its scan was read"
+        }
+      ]
+    },
+    {
+      "name": "fill-cell-not-model",
+      "claim": "A spreadsheet value is the named cell’s own, never the number the reader wrote.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "      value: taken.value,",
+      "replacement": "      value: String(o.value),",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(C7: a spreadsheet value is copied from the cell the model names, never from the model|cells reach fields of their own kind only)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "C7: a spreadsheet value is copied from the cell the model names, never from the model",
+          "expected": "the model’s number was used instead of the cell’s"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "cells reach fields of their own kind only",
+          "expected": "a cell did not reach a field of its kind"
+        }
+      ]
+    },
+    {
+      "name": "fill-thousands-separator",
+      "claim": "\"1,200\" is never read as 1.2 or 1200 unless its column proves which.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "      styles.get(c) === 'comma' &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a thousands separator is never read as a decimal point)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a thousands separator is never read as a decimal point",
+          "expected": "an ambiguous 1,200 was read as a number"
+        }
+      ]
+    },
+    {
+      "name": "fill-hidden-needs-its-reader",
+      "claim": "A release that hides the button is refused to a reader that would show it.",
+      "file": "packages/postgres-provider/src/layout-admission.ts",
+      "original": "      ? floor < LAYOUT_FILL_SURFACE_READER",
+      "replacement": "      ? false",
+      "test": {
+        "files": ["test/unit/form-fill-customize.test.ts"],
+        "namePattern": "^(only a reader that knows the choice may serve a form that hides the button)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-customize.test.ts",
+          "name": "only a reader that knows the choice may serve a form that hides the button",
+          "expected": "a reader that would show the hidden button may serve the release"
+        }
+      ]
+    },
+    {
+      "name": "fill-popup-person-types",
+      "claim": "A pop-up offers only the inputs the person types, never one the button fixes or takes from the record.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    .filter(({ source }) => source.kind === 'userEntry')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up is filled the same way, only where the person types",
+          "expected": "a pop-up offered an input the person does not type"
+        }
+      ]
+    },
+    {
+      "name": "fill-popup-never-fill",
+      "claim": "A pop-up never offers a bank or payment terms input either.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        !isNeverFilled(fieldId, labelOf(fieldId)) &&\n        isFillableKind(kinds",
+      "replacement": "        isFillableKind(kinds",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up is filled the same way, only where the person types",
+          "expected": "a pop-up offered an input the person does not type"
+        }
+      ]
+    },
+    {
+      "name": "fill-date-two-readings",
+      "claim": "A date its quote lets be read two ways says \"Check this\" and names both.",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "    : check(distinct(stated.flatMap((one) => one.readings)));",
+      "replacement": "    : proven(without(quote, stated));",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a date that can be read two ways is never shown as certain)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a date that can be read two ways is never shown as certain",
+          "expected": "a guessed day and month order was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-quote-carries-value",
+      "claim": "A date or time its quote does not state stays empty, however sure the reader is.",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "  if (holding.length === 0) return ABSENT;\n  return holding.some((one) => one.sure",
+      "replacement": "  if (holding.length === 0) return proven('');\n  return holding.some((one) => one.sure",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a date, time, choice or yes/no its quote does not carry stays empty)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a date, time, choice or yes/no its quote does not carry stays empty",
+          "expected": "a value its quote does not carry was filled"
+        }
+      ]
+    },
+    {
+      "name": "fill-guessed-choice",
+      "claim": "A choice the quote does not name says \"Check this\".",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "  if (named.length === 0) return check();",
+      "replacement": "  if (named.length === 0) return proven(field.label);",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a choice, yes/no or time is certain only in the file’s own words)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a choice, yes/no or time is certain only in the file’s own words",
+          "expected": "a guessed choice was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-dotted-thousand",
+      "claim": "\"1.200\" is never read as 1.2 in a file that writes, or may write, decimal commas.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "ambiguous.has(c) || (dotted.has(c) && readsTwoWays(value)),",
+      "replacement": "ambiguous.has(c),",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a dotted thousand is never read as a decimal where the file writes decimal commas)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a dotted thousand is never read as a decimal where the file writes decimal commas",
+          "expected": "an ambiguous 1.200 was read as 1.2"
+        }
+      ]
+    },
+    {
+      "name": "fill-marks-survive-refusal",
+      "claim": "A refused save keeps the marks: a guessed value never comes back looking typed.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "    if (kept && kept.key === key && refused) {",
+      "replacement": "    if (kept && kept.key === key && refused && false) {",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "the marks survive a refused save, so a guess never looks typed",
+          "expected": "a guessed value came back looking typed"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up is filled the same way, only where the person types",
+          "expected": "a pop-up came back without its marks"
+        }
+      ]
+    },
+    {
+      "name": "fill-record-link-never-offered",
+      "claim": "A field that picks another record is never offered to a file.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      !picksRecord.has(fieldId) &&\n      (placed ===",
+      "replacement": "      (placed ===",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a field that picks another record is not offered to a file",
+          "expected": "a file could choose another record"
+        }
+      ]
+    },
+    {
+      "name": "fill-other-currency-named",
+      "claim": "A spreadsheet amount whose heading, row, column, title or format names another currency says \"Check this\" and names it.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "      ...spoken.flatMap((heard) => currencyNotes(field, heard.currencies)),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(an amount in another currency than the field’s is never shown as certain|a currency, unit or scale in an Excel number format is kept and named)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "an amount in another currency than the field’s is never shown as certain",
+          "expected": "an amount in another currency was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a currency, unit or scale in an Excel number format is kept and named",
+          "expected": "an Excel currency format was thrown away"
+        }
+      ]
+    },
+    {
+      "name": "fill-excel-format-kept",
+      "claim": "The parser keeps what an Excel number format writes beside the digits.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "        ...(style?.words && { format: style.words }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a currency, unit or scale in an Excel number format is kept and named)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a currency, unit or scale in an Excel number format is kept and named",
+          "expected": "an Excel currency format was thrown away"
+        }
+      ]
+    },
+    {
+      "name": "fill-other-unit-named",
+      "claim": "A figure whose heading names another unit says \"Check this\" and names it.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "  const labels = shape.list ? [...headings, ...beside] : headings;",
+      "replacement": "  const labels: string[] = [];",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(another unit or a scale is never shown as certain)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "another unit or a scale is never shown as certain",
+          "expected": "a figure in another unit was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-scale-named",
+      "claim": "A figure the file counts in thousands says \"Check this\" and names it.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "      ...spoken.flatMap(scaleNotes),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(another unit or a scale is never shown as certain|a currency, unit or scale in an Excel number format is kept and named)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "another unit or a scale is never shown as certain",
+          "expected": "a figure in thousands was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a currency, unit or scale in an Excel number format is kept and named",
+          "expected": "a figure in thousands was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-one-of-several-rows",
+      "claim": "A number that could be another row’s says \"Check this\" and names its row.",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "    ...(records > 1\n",
+      "replacement": "    ...(records > 1_000\n",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a number that could come from another row names its row)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a number that could come from another row names its row",
+          "expected": "one of several rows was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-total-row-named",
+      "claim": "A value of a total row says that the row is a total.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "  return row?.cells.some((cell) => TOTAL",
+      "replacement": "  return row?.cells.every((cell) => TOTAL",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a number that could come from another row names its row)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a number that could come from another row names its row",
+          "expected": "a total was shown as a record"
+        }
+      ]
+    },
+    {
+      "name": "fill-other-row-named",
+      "claim": "A value from another row than the rest of the form says \"Check this\", whatever its kind.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "    if (!tied && same(place, main!)) return [];",
+      "replacement": "    if (tied || !same(place, main!) || true) return [];",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a value from another row than the rest of the form is named, whatever its kind)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a value from another row than the rest of the form is named, whatever its kind",
+          "expected": "a value from another row was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-dot-both-readings",
+      "claim": "\"1.200\" names both readings unless numbers of its own column prove one.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "  if (both[0] === both[1]) return null;",
+      "replacement": "  if (both[0] !== both[1] || true) return null;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a dotted thousand names both readings unless its own column proves one)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a dotted thousand names both readings unless its own column proves one",
+          "expected": "an ambiguous 1.200 was read as 1.2"
+        }
+      ]
+    },
+    {
+      "name": "fill-denied-choice",
+      "claim": "\"Not urgent\" or an unticked \"[ ] Survey\" is never shown as certain.",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "  if (named.length === 1 && DENIED.test(rest)) return check();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(two printed words, a denial or an empty box prove nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "two printed words, a denial or an empty box prove nothing",
+          "expected": "a denied or unanswered choice was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-both-words-printed",
+      "claim": "\"Paid: Yes | No\" is a form nobody filled in and proves neither.",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "(?:^|[:=?]\\s*)(yes",
+      "replacement": "(?:^|[:=?|]\\s*)(yes",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(two printed words, a denial or an empty box prove nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "two printed words, a denial or an empty box prove nothing",
+          "expected": "a denied or unanswered choice was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-part-of-word",
+      "claim": "Part of a word is never certain text.",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "      !edge(wanted.at(-1)!, words[end] ?? '') &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(part of a word or number is not certain text)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "part of a word or number is not certain text",
+          "expected": "part of a word was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-quote-other-currency",
+      "claim": "A number read by eye names another currency, unit or scale quoted beside it.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "isNumberKind(field) ? quoteNotes(field, snippet) : []",
+      "replacement": "[]",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a number read by eye names the other currency, unit or scale beside it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a number read by eye names the other currency, unit or scale beside it",
+          "expected": "the other currency was not named"
+        }
+      ]
+    },
+    {
+      "name": "fill-shared-sign-no-guess",
+      "claim": "The shared currency reader answers \"$\" as the sign, never as one country’s dollar.",
+      "file": "packages/runtime/src/file-words.mjs",
+      "original": "add(SIGNS.get(sign.toUpperCase()) ?? sign)",
+      "replacement": "add(SIGNS.get(sign.toUpperCase()) ?? 'USD')",
+      "test": {
+        "files": ["test/unit/file-words.test.ts"],
+        "namePattern": "^(one reader says which currency a text names)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-words.test.ts",
+          "name": "one reader says which currency a text names",
+          "expected": "a sign several currencies share was guessed"
+        }
+      ]
+    },
+    {
+      "name": "fill-shared-number-reader",
+      "claim": "The shared number reader never settles \"1.200\" on its own.",
+      "file": "packages/runtime/src/file-words.mjs",
+      "original": "    comma: COMMA.test(spaced)",
+      "replacement": "    comma: COMMA.test(spaced) && !DOT.test(spaced)",
+      "test": {
+        "files": ["test/unit/file-words.test.ts"],
+        "namePattern": "^(one reader says how a number is written, and \"1\\.200\" stays open)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-words.test.ts",
+          "name": "one reader says how a number is written, and \"1.200\" stays open",
+          "expected": "an open number was settled by a guess"
+        }
+      ]
+    },
+    {
+      "name": "fill-form-currency-told",
+      "claim": "The fill knows the currency the form draws beside the box.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        ? logical.currency.currencyCode\n",
+      "replacement": "        ? null\n",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a spreadsheet’s figures are compared with the currency and unit of the form",
+          "expected": "another currency or unit than the form’s was not named"
+        }
+      ]
+    },
+    {
+      "name": "fill-saved-edit-is-saved",
+      "claim": "An edit that was saved carries no marks and is not called unsaved.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "kept.key === key && refused) {",
+      "replacement": "kept.key === key) {",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "an edit that was saved carries no marks and is not called unsaved",
+          "expected": "a saved edit was called unsaved"
+        }
+      ]
+    },
+    {
+      "name": "fill-heading-unknown-word",
+      "claim": "One word of the heading that is not of the field’s label, currency or unit says \"Check this\" (a).",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "  if (!fitting.includes(field)) return [`its heading is “${clip(heading)}”`];",
+      "replacement": "  if (!fitting.includes(field)) return [];",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(a heading with one word the field does not have proves nothing|dates, choices and text follow the same rule as numbers|a yes or no is certain only under the whole question, and as answered|a PDF’s words follow the same rule: the quote names the field)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a heading with one word the field does not have proves nothing",
+          "expected": "a heading the field does not know was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "dates, choices and text follow the same rule as numbers",
+          "expected": "a heading the field does not know was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a yes or no is certain only under the whole question, and as answered",
+          "expected": "TRUE under Unpaid was shown as Paid"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a PDF’s words follow the same rule: the quote names the field",
+          "expected": "a quote about something else was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-list-row-name",
+      "claim": "In a file of names and values the row’s own name is judged as the heading (a).",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "    if (!fits(name))\n",
+      "replacement": "    if (!fits(name)) return said;\n    if (!fits(name))\n",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(in a file of names and values the row’s own name is the heading)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "in a file of names and values the row’s own name is the heading",
+          "expected": "a row whose name says another unit was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-answer-is-the-cell",
+      "claim": "An answer of the reader that differs from its cell says \"Check this\" (b).",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "    ...answerNotes(field, cell, taken.value, String(o.value ?? '').trim()),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(the reader’s own answer must be the cell, for every kind|a yes or no is certain only under the whole question, and as answered|a day without a time never states midnight)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "the reader’s own answer must be the cell, for every kind",
+          "expected": "an answer that differs from its cell was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a yes or no is certain only under the whole question, and as answered",
+          "expected": "an answer that differs from its cell was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a day without a time never states midnight",
+          "expected": "midnight was made up"
+        }
+      ]
+    },
+    {
+      "name": "fill-unit-beside-named",
+      "claim": "What a neighbour column says a figure counts is named, whatever its words (c).",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "    ...beside.slice(0, 2),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(what stands beside or above a figure and is not of this form is named)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "what stands beside or above a figure and is not of this form is named",
+          "expected": "a unit beside the number was not named"
+        }
+      ]
+    },
+    {
+      "name": "fill-one-place-only",
+      "claim": "With more than one file, sheet or page nothing is certain (d).",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "    ...placeNotes(files, file, { table }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(a value from another sheet or file than the form is never certain)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a value from another sheet or file than the form is never certain",
+          "expected": "the fee of another site was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-currency-reader-bounded",
+      "claim": "The currency reader looks at a bounded part of a cell, however long it is.",
+      "file": "packages/runtime/src/file-words.mjs",
+      "original": "  let rest = String(text).slice(0, 2000);",
+      "replacement": "  let rest = String(text);",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(a hostile cell of currency words costs no more than a short one)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a hostile cell of currency words costs no more than a short one",
+          "expected": "a longer cell of currency words took longer"
+        }
+      ]
+    },
+    {
+      "name": "fill-two-column-table-counted",
+      "claim": "In a sheet of two columns a value of the left column is a cell of a table: its rows are counted (d).",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "  if (names !== null && at !== names) {",
+      "replacement": "  if (names !== null) {",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(a sheet of two columns with several rows is a table: no row of it is certain)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a sheet of two columns with several rows is a table: no row of it is certain",
+          "expected": "one of several records of a two-column sheet was certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-list-every-row-a-name",
+      "claim": "A sheet is a list of names and values only when every row is one.",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "      ...(stray === null ? [] : [`the file also has a row “${clip(stray)}”`]),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(names and values need every name to be one: a row of something else is named)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "names and values need every name to be one: a row of something else is named",
+          "expected": "a table was read as a list of names and values"
+        }
+      ]
+    },
+    {
+      "name": "fill-heading-above-list-values",
+      "claim": "A heading above the values of a list is named, also beside the name of a field of the form.",
+      "file": "packages/runtime/src/file-proof.ts",
+      "original": "      !filled.some(\n",
+      "replacement": "      form.fitting(textOf(row.cells[names])).length === 0 &&\n      !filled.some(\n",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(the heading above a list’s values is judged, also beside a field’s name)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "the heading above a list’s values is judged, also beside a field’s name",
+          "expected": "a heading above the values was not named"
+        }
+      ]
+    },
+    {
+      "name": "fill-heading-of-another-drawn-field",
+      "claim": "A heading that names another field the form draws, also one no file fills, is no proof.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "  const drawn = [...fields, ...others];",
+      "replacement": "  const drawn = [...fields, ...others.slice(0, 0)];",
+      "test": {
+        "files": ["test/unit/form-fill-proof.test.ts"],
+        "namePattern": "^(a heading is judged by every field the form draws, also those no file fills|a column that is a field of the form says nothing about the figure beside it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a heading is judged by every field the form draws, also those no file fills",
+          "expected": "the name of another field of the form proved this one"
+        },
+        {
+          "file": "test/unit/form-fill-proof.test.ts",
+          "name": "a column that is a field of the form says nothing about the figure beside it",
+          "expected": "a known field of the form marked the figure beside it"
+        }
+      ]
+    },
+    {
+      "name": "fill-form-sends-every-name",
+      "claim": "The page hands the fill the names of every field it draws.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      .filter((fieldId) => !filled.has(fieldId))\n",
+      "replacement": "      .filter((fieldId) => !filled.has(fieldId) && fieldId === '')\n",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "headings are judged by every field the form draws, not only the fillable ones",
+          "expected": "a field the form draws was not known to the fill"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up is filled the same way, only where the person types",
+          "expected": "a field the pop-up draws was not known to the fill"
+        }
+      ]
+    }
+  ]
+}

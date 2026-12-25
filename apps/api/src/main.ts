@@ -3,7 +3,12 @@ import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 
 import { upgradeLogFields } from '@north-star/postgres-provider/customization-service';
+import { explainVerificationRefusal } from '@north-star/postgres-provider/verification-leftovers';
 import { workflowSchedulerConfig } from '@north-star/postgres-provider/workflow-worker';
+import {
+  refuseStaleNodeZoneData,
+  ZoneDataOutOfDate,
+} from '@north-star/postgres-provider/zone-data-guard';
 
 import { APPLICATION_IDS } from '../../../packages/domain/src/app/builder.js';
 
@@ -14,9 +19,12 @@ import {
   type RunningComposedApplication,
 } from './composition-root.js';
 
+// TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else.
+refuseStaleNodeZoneData();
+
 const execFileAsync = promisify(execFile);
 const postgresImage =
-  'postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777';
+  'postgres@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139';
 
 // Resolved BEFORE anything fallible runs, so a refused name never reaches the
 // point of creating a container. See dev-container.ts for why the prefix and
@@ -59,6 +67,12 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 try {
   const workflowScheduler = workflowSchedulerConfig(process.env);
+  // REPEAT-BILL-1: on the scheduler's own two logins, in the local demo only.
+  const prepare = process.env.NORTH_STAR_PREPARE_BILLS;
+  if (prepare !== undefined && prepare !== 'on' && prepare !== 'off')
+    throw new Error('NORTH_STAR_PREPARE_BILLS must be on or off');
+  if (prepare === 'on' && !workflowScheduler)
+    throw new Error('Preparing bills needs NORTH_STAR_WORKFLOW_SCHEDULER=on');
   const demoScanner = process.env.NORTH_STAR_DOCUMENT_DEMO_SCANNER === '1';
   if (demoScanner && !managesContainer)
     throw new Error('The demo scanner requires a managed local demo database.');
@@ -68,6 +82,9 @@ try {
     databaseUrl,
     ...(demoScanner ? { documentDemoScanner: true } : {}),
     ...(workflowScheduler ? { workflowScheduler } : {}),
+    ...(prepare === 'on' && workflowScheduler
+      ? { prepareBills: workflowScheduler }
+      : {}),
     host: process.env.HOST ?? '127.0.0.1',
     port: Number.parseInt(process.env.PORT ?? '4174', 10),
     ...(process.env.NORTH_STAR_ROLLBACK_RELEASE_ROOT !== undefined
@@ -78,8 +95,19 @@ try {
       process.env.NORTH_STAR_TENANT_SLUG ?? 'local-composed-application',
   });
 } catch (error) {
+  // PUBLISH-RETRY-1: a release verification refusal is logged first as a
+  // sentence that says what to do.
+  const refused = explainVerificationRefusal(error);
+  if (refused)
+    process.stderr.write(
+      `RELEASE_VERIFICATION_REFUSED ${refused.code}: ${refused.sentence}\n`,
+    );
+  // TIME-ZONE-DATA-1: a zone-data refusal is its own operator sentence, with
+  // no stack around it (as staff-main prints it).
   process.stderr.write(
-    `COMPOSED_APPLICATION_START_FAILED ${String(error instanceof Error ? error.stack : error)}\n`,
+    error instanceof ZoneDataOutOfDate
+      ? `${error.message}\n`
+      : `COMPOSED_APPLICATION_START_FAILED ${String(error instanceof Error ? error.stack : error)}\n`,
   );
   await shutdown(1);
 }

@@ -17,13 +17,17 @@ import {
   docgenLineUnit,
   docgenLineNumberFieldId,
   documentGenerationProblem,
+  lineStockBindings,
   normalizeApplicationPackage,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationLineWords,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import {
   deriveGenerationIds,
+  generationLineTable,
   type DeclareDocumentGeneration,
+  type LineWords,
 } from '../document-generation.js';
 import { relaxDraftedDocumentFields } from './billing-binding.js';
 import { recordComposition } from './editor.js';
@@ -76,13 +80,16 @@ function buildGeneration(
   probe: boolean,
 ): Outcome | null {
   const target = patch.target;
+  if (target.kind === 'words') return setLineWords(authored, patch, target);
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
   // BILLABLE-SOURCES-1: a collect button sits on the invoice type itself.
   const made =
     target.kind === 'create'
       ? target.entity
-      : target.kind === 'bill'
+      : target.kind === 'bill' ||
+          target.kind === 'credit' ||
+          target.kind === 'unusedTime'
         ? target.document
         : patch.source;
   const entities = rows(authored, 'entities');
@@ -120,7 +127,18 @@ function buildGeneration(
     { stamp?: string[] } | undefined;
 
   // Derived IDs: recorded ones are replayed verbatim, never re-derived.
-  const ids = patch.ids ?? deriveGenerationIds(patch);
+  const ids =
+    patch.ids ??
+    deriveGenerationIds(patch, (id) =>
+      operations.some((o) => o.operationId === id),
+    );
+  const beside = besideProblem(authored, patch, made, {
+    source: sourceLabel,
+    created: String(created.label),
+  });
+  if (beside) return beside;
+  const twice = probe ? billedOntoAnotherType(authored, patch) : null;
+  if (twice) return invalid(twice);
   const taken = (
     [
       ['Permission', 'permissions', 'permissionId', ids.permissionId],
@@ -160,7 +178,7 @@ function buildGeneration(
     // X5-DOCGEN-3b: a raise into a built-in record type (a purchase order)
     // is always confirmed by a person (design note §Walk, assistant).
     confirmation:
-      target.kind !== 'create' || builtInTarget
+      target.kind !== 'create' || builtInTarget || target.perLinked
         ? 'humanRequired'
         : (createOp.confirmation ?? 'none'),
     permission: ref('permissionReference', ids.permissionId),
@@ -172,6 +190,8 @@ function buildGeneration(
     },
   };
   delete operation.precondition;
+  // PAIRS-FIX-1: Edit's own approval stays on Edit; it is about edits.
+  delete operation.changeApproval;
   rows(work, 'operations').push(operation);
   const requirements = (work.capabilityRequirements ??= []) as Json[];
   if (!requirements.some((c) => c.capabilityId === DOCGEN_CAPABILITY))
@@ -207,11 +227,16 @@ function buildGeneration(
         ...(target.backLink && { backLinkRelationId: target.backLink }),
         ...(builtInTarget &&
           admission?.stamp?.length && { stampFieldIds: admission.stamp }),
+        ...(!builtInTarget &&
+          target.stamp && { stampFieldIds: [target.stamp] }),
         header: target.header,
         ...(target.lines && {
           lines: {
             fromRelationId: target.lines.from,
             toRelationId: target.lines.to,
+            ...(target.lines.backLink && {
+              backLinkRelationId: target.lines.backLink,
+            }),
             map: target.lines.map,
             ...(target.lines.short && {
               shortfall: {
@@ -222,8 +247,27 @@ function buildGeneration(
             }),
           },
         }),
+        ...(target.ownLine && {
+          ownLine: {
+            toRelationId: target.ownLine.to,
+            map: target.ownLine.map,
+            ...(target.ownLine.unit && {
+              unit: {
+                toFieldId: target.ownLine.unit.into,
+                itemRelationId: target.ownLine.unit.item,
+                baseUnitFieldId: `${patch.source.split(':')[0]!}:field.item_base_unit`,
+              },
+            }),
+          },
+        }),
         ...(target.perLine && {
           perLine: { relationId: target.perLine.relation },
+        }),
+        ...(target.perLinked && {
+          perLinked: {
+            relationId: target.perLinked.link,
+            stateIds: target.perLinked.states,
+          },
         }),
         repeat: target.repeat,
       },
@@ -244,6 +288,34 @@ function buildGeneration(
     for (const f of rows(work, 'fields'))
       if (f.fieldId === lineNumberId && f.presence === 'required')
         f.presence = 'optional';
+  } else if (target.kind === 'credit') {
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'credit',
+        documentEntityId: target.document,
+        takeOperationId: target.take,
+        quantityFieldId: target.quantity,
+        ...(target.describe && { describeFieldId: target.describe }),
+      },
+    };
+  } else if (target.kind === 'unusedTime') {
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'unusedTime',
+        documentEntityId: target.document,
+        ...(target.describe && { describeFieldId: target.describe }),
+      },
+    };
   } else {
     const bill = billDeclaration(work, patch, target);
     if (typeof bill === 'string') return invalid(bill);
@@ -304,10 +376,20 @@ function buildGeneration(
     label: patch.label,
     description:
       target.kind === 'create'
-        ? `Create a ${String(created.label)} from this ${sourceLabel}.`
+        ? target.perLinked
+          ? `Create a ${String(created.label)} for each linked record of this ${sourceLabel} that has none yet.`
+          : `Create a ${String(created.label)} from this ${sourceLabel}.`
         : target.kind === 'bill'
-          ? `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
-          : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
+          ? target.lines.kind === 'taken'
+            ? `Bill what this ${sourceLabel} took from stock and has not billed yet, onto a draft ${String(created.label)}.`
+            : target.lines.kind === 'time'
+              ? `Bill the time clocked on this ${sourceLabel} that is not billed yet, onto a draft ${String(created.label)}.`
+              : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
+          : target.kind === 'credit'
+            ? `Draft a ${String(created.label)} for billed goods of this ${sourceLabel} that came back. A person reads it and issues it.`
+            : target.kind === 'unusedTime'
+              ? `Draft a ${String(created.label)} for time of this ${sourceLabel} that was billed ahead and not used. A person reads it and issues it.`
+              : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: [],
@@ -340,6 +422,123 @@ function buildGeneration(
   if (!probe) for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
+
+/**
+ * MANY-MAKERS-1: a second button between the same two types reads a line table
+ * of its own and has a name of its own. One that reads the same lines, or
+ * none, would make the same thing twice.
+ */
+function besideProblem(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  made: string,
+  label: { readonly source: string; readonly created: string },
+): Outcome | null {
+  const { target: asked } = patch;
+  // Clocked time is no line table: it stands beside a button for lines.
+  if (
+    (asked.kind !== 'create' && asked.kind !== 'bill') ||
+    (asked.kind === 'bill' && asked.lines.kind === 'time')
+  )
+    return null;
+  const there = (
+    (authored.documentGenerations ??
+      []) as unknown as DocumentGenerationDeclaration[]
+  ).filter(
+    ({ sourceEntityId, target, operationId }) =>
+      sourceEntityId === patch.source &&
+      operationId !== patch.ids?.operationId &&
+      (target.kind === 'create' ? target.entityId : madeBy(target)) === made,
+  );
+  const own = generationLineTable(asked);
+  // Both raise one record from the whole of this one: then each says by its
+  // lines what it raised, and a button without any says all of it (0274).
+  const whole = (target: {
+    readonly perLine?: unknown;
+    readonly perLinked?: unknown;
+  }) => !target.perLine && !target.perLinked;
+  const twin = there.find((g) => {
+    const theirs = tableOf(g);
+    return (
+      g.target.kind !== asked.kind ||
+      theirs === own ||
+      ((theirs === undefined || own === undefined) &&
+        whole(g.target as object) &&
+        whole(asked as object))
+    );
+  });
+  if (twin)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `Permission ${twin.operationId.replace(':operation.', ':permission.')} already exists. ${label.source} already has a button that creates a ${label.created}.`,
+    );
+  const name = (text: string) => text.trim().toLowerCase();
+  const named = there.find((g) => name(g.label) === name(patch.label));
+  return named
+    ? refusal(
+        'CUSTOMIZE_DUPLICATE_LABEL',
+        `${label.source} already has a button called ${named.label} that creates a ${label.created}. Give this one a name of its own, so people can tell them apart.`,
+      )
+    : null;
+}
+
+/**
+ * MANY-MAKERS-1: a line is billed whole once, whatever type of invoice it
+ * goes on, so its table is not given a second button onto another type. Asked
+ * of a change that is being saved; what is live stays, and the database
+ * refuses the second bill (0275).
+ */
+export function billedOntoAnotherType(
+  authored: Json,
+  patch: { readonly kind: string },
+): string | null {
+  const { target } = patch as DeclareDocumentGeneration;
+  if (
+    patch.kind !== 'declareDocumentGeneration' ||
+    target.kind !== 'bill' ||
+    target.lines.kind !== 'relation'
+  )
+    return null;
+  const { relation, share } = target.lines;
+  const other = (
+    (authored.documentGenerations ??
+      []) as unknown as DocumentGenerationDeclaration[]
+  ).find(
+    (g) =>
+      g.target.kind === 'bill' &&
+      g.target.lines.kind === 'relation' &&
+      g.target.lines.relationId === relation &&
+      g.target.documentEntityId !== target.document &&
+      // EVERY-LINKED-1: two that bill shares add up to one line at most.
+      !(share && g.target.lines.share),
+  );
+  if (!other) return null;
+  const line = rows(authored, 'relations').find(
+    (r) => r.relationId === relation,
+  )?.sourceEntity as Json | undefined;
+  const label = rows(authored, 'entities').find(
+    (e) => e.entityId === line?.targetId,
+  )?.label;
+  return `${String(label ?? 'These lines')} are billed by ${other.label} already, onto another type of invoice, and a line is billed once. Choose lines of another table.`;
+}
+
+/** The invoice type a live bill of lines makes; clocked time is left out. */
+const madeBy = (target: DocumentGenerationDeclaration['target']) =>
+  target.kind === 'bill' && target.lines.kind !== 'time'
+    ? target.documentEntityId
+    : undefined;
+
+/** The line table a live button reads line by line, if it reads one. */
+const tableOf = ({
+  target,
+}: DocumentGenerationDeclaration): string | undefined =>
+  target.kind === 'create'
+    ? (target.lines?.fromRelationId ??
+      target.perLine?.relationId ??
+      target.perLinked?.relationId)
+    : target.kind === 'bill' && target.lines.kind !== 'time'
+      ? target.lines.relationId
+      : undefined;
 
 type BillMember = Extract<
   DeclareDocumentGeneration['target'],
@@ -377,6 +576,54 @@ function billDeclaration(
     ?.targetId;
   if (typeof lineEntityId !== 'string')
     return 'Choose an invoice type: a receivable with lines.';
+  const holdStates = bill.holdStates ?? patch.gate?.states;
+  const shared = {
+    kind: 'bill' as const,
+    documentEntityId: bill.document,
+    counterpartyRelationId: bill.counterparty,
+    currency: bill.currency,
+  };
+  const fence = bill.fence?.length ? { fenceFieldIds: bill.fence } : {};
+  if (bill.lines.kind === 'time') {
+    const { rate, approved, describe, ...time } = bill.lines;
+    // Approved time stays billed only while the record stays approved.
+    const held = bill.holdStates ?? approved?.states ?? patch.gate?.states;
+    return {
+      lineEntityId,
+      target: {
+        ...shared,
+        lines: {
+          ...time,
+          rate:
+            'table' in rate
+              ? {
+                  kind: 'lookup',
+                  tableEntityId: rate.table,
+                  valueFieldId: rate.value,
+                  ...(rate.person && { personRelationId: rate.person }),
+                  ...(rate.match && {
+                    match: rate.match.map((m) => ({
+                      tableKey: m.table,
+                      recordKey: m.record,
+                    })),
+                  }),
+                }
+              : 'via' in rate
+                ? {
+                    kind: 'linked',
+                    relationId: rate.via,
+                    fieldId: rate.fieldId,
+                  }
+                : { kind: 'field', fieldId: rate.fieldId },
+          ...(approved && { approvedStateIds: approved.states }),
+          describeFieldId: describe,
+        },
+        earned: bill.earned,
+        ...fence,
+        ...(held?.length && { holdStateIds: held }),
+      },
+    };
+  }
   const role = bill.lines.role;
   let compiledRole:
     | { roleId: string }
@@ -403,28 +650,124 @@ function billDeclaration(
     }
     compiledRole = { fieldId: role.fieldId, map };
   } else if (role) compiledRole = { roleId: role.roleId };
-  const holdStates = bill.holdStates ?? patch.gate?.states;
+  const extras = {
+    ...(compiledRole && { role: compiledRole }),
+    ...(bill.lines.taxCode && { taxCode: bill.lines.taxCode }),
+    ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
+  };
+  let compiledLines: Extract<
+    DocumentGenerationDeclaration['target'],
+    { kind: 'bill' }
+  >['lines'];
+  if (bill.lines.kind === 'taken') {
+    // The one live Take of this line table; the binder checks it again.
+    const relation = bill.lines.relation;
+    const take = lineStockBindings(work).find(
+      ({ binding }) => binding.host.lines === relation,
+    );
+    if (!take)
+      return 'These lines do not take from stock; choose lines that do.';
+    compiledLines = {
+      kind: 'taken',
+      takeOperationId: take.operationId,
+      relationId: relation,
+      priceFieldId: bill.lines.price,
+      ...(bill.lines.total && { totalFieldId: bill.lines.total }),
+      ...(bill.lines.describe && { describeFieldId: bill.lines.describe }),
+      ...extras,
+    };
+  } else
+    compiledLines = {
+      kind: 'relation',
+      relationId: bill.lines.relation,
+      amountFieldId: bill.lines.amount,
+      ...extras,
+      ...wordsDeclaration(bill.lines.words),
+      ...(bill.lines.share && {
+        share: {
+          ...(bill.lines.share.deposit && {
+            depositFieldId: bill.lines.share.deposit,
+          }),
+          describeFieldId: bill.lines.share.describe,
+        },
+      }),
+      ...(bill.lines.lock && { lock: bill.lines.lock }),
+    };
   return {
     lineEntityId,
     target: {
-      kind: 'bill',
-      documentEntityId: bill.document,
-      counterpartyRelationId: bill.counterparty,
-      currency: bill.currency,
-      lines: {
-        kind: 'relation',
-        relationId: bill.lines.relation,
-        amountFieldId: bill.lines.amount,
-        ...(compiledRole && { role: compiledRole }),
-        ...(bill.lines.taxCode && { taxCode: bill.lines.taxCode }),
-        ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
-        ...(bill.lines.lock && { lock: bill.lines.lock }),
-      },
+      ...shared,
+      lines: compiledLines,
       earned: bill.earned,
-      ...(bill.fence?.length && { fenceFieldIds: bill.fence }),
+      ...fence,
       ...(holdStates?.length && { holdStateIds: holdStates }),
     },
   };
+}
+
+/** INVOICE-WORDS-1: the words choice as the release stores it, or nothing. */
+const wordsDeclaration = (
+  words: LineWords | undefined,
+): { words?: DocumentGenerationLineWords } =>
+  words
+    ? {
+        words: {
+          toFieldId: words.into,
+          ...(words.own && { ownFieldId: words.own }),
+          ...(words.link && {
+            link: {
+              relationId: words.link.relation,
+              nameFieldId: words.link.name,
+              ...(words.link.code && { codeFieldId: words.link.code }),
+            },
+          }),
+        },
+      }
+    : {};
+
+/**
+ * INVOICE-WORDS-1: the words of a button that is already live, replaced or
+ * taken off. Nothing else of it changes: not its right, its amount, its tax
+ * nor where it is offered. Lines it drafted before say the new words at the
+ * next press, and an issued invoice never changes.
+ */
+function setLineWords(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'words' }>,
+): Outcome | null {
+  const work = structuredClone(authored);
+  const button = (
+    (work.documentGenerations ??
+      []) as unknown as DocumentGenerationDeclaration[]
+  ).find(
+    (g) =>
+      g.operationId === asked.button &&
+      g.sourceEntityId === patch.source &&
+      g.label === patch.label,
+  );
+  const { target } = button ?? {};
+  const holder =
+    target?.kind === 'collect'
+      ? target.sources.find((src) => src.entityId === asked.billed)
+      : target?.kind === 'bill' &&
+          target.lines.kind === 'relation' &&
+          target.lines.relationId === asked.billed
+        ? target.lines
+        : undefined;
+  if (!button || !holder)
+    return invalid('Choose a button that bills lines or collects records.');
+  const { words } = wordsDeclaration(asked.words ?? undefined);
+  const now = holder as { words?: DocumentGenerationLineWords };
+  if (words) now.words = words;
+  else delete now.words;
+  const problem = documentGenerationProblem(
+    normalizeApplicationPackage(work) as VersionedNormalizedApplicationPackage,
+    button,
+  );
+  if (problem) return invalid(problem);
+  authored.documentGenerations = work.documentGenerations;
+  return null;
 }
 
 type CollectMember = Extract<
@@ -512,6 +855,7 @@ function collectDeclaration(
         ...(src.roleId && { role: { roleId: src.roleId } }),
         ...(src.taxCode && { taxCode: src.taxCode }),
         ...(src.copy?.length && { copy: src.copy }),
+        ...wordsDeclaration(src.words),
       })),
     },
   };

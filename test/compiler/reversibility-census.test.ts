@@ -79,7 +79,9 @@ test('every first-party operation carries a declaration, and the canonical reade
   // eleven capability operations, join as none/outward the same way.
   // Batch 247: FIXED-ASSETS-WIRING-1's four fixed-asset Tasks, four capability
   // operations, join as none/outward the same way.
-  assert.equal(declaration.operations.length, 194);
+  // SUPPLIER-RETURN-1: goods sent back to the supplier, one capability
+  // operation, joins as none/outward the same way.
+  assert.equal(declaration.operations.length, 195);
   const amendment = declaration.operations.find(
     (entry) =>
       local(entry.operationId) === 'purchase_order_line_apply_amendment',
@@ -96,7 +98,7 @@ test('every first-party operation carries a declaration, and the canonical reade
     'exact/internal': 37,
     'exact/record': 69,
     'none/internal': 3,
-    'none/outward': 51,
+    'none/outward': 52,
     'residue/record': 34,
   });
   // A capability declares nothing yet, so it is the worst case.
@@ -438,7 +440,11 @@ test('census: the plain edits the derivation alone would let act at once, per op
   // line prices. X26 adds the draft supplier total. BOM-6a adds the item's
   // lead time and preferred supplier. REVERSE-1 adds the Books journal reverse-on date.
   // CUSTOM-RESERVATION-SOURCE-1 adds the reservation's held-for record and line.
-  assert.equal(total, 223);
+  // SUPPLIER-RETURN-1: Return to supplier depends on a receipt's kind, so that
+  // field no longer changes at once.
+  // LOT-SERIAL-2: an item's Tracking and the lot or serial number of a receipt,
+  // shipment, stock document and count line and of a hold (six fields).
+  assert.equal(total, 228);
   assert.ok(
     act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
   );

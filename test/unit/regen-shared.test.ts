@@ -17,6 +17,12 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 
 import { rewriteExact } from '../../scripts/renumber-shared.mjs';
+import {
+  inventoryAggregate,
+  postgresAggregate,
+  shardScript,
+  type GeneralShard,
+} from '../../scripts/postgres-shards.mjs';
 
 import {
   regenClassified,
@@ -63,7 +69,11 @@ const PRODUCERS = `export const reachabilityProducers = [
 ] as const;
 `;
 
-const pkg = (unit: string) =>
+// CI-SPEED-1: one general PostgreSQL shard, derived from its file's tag.
+const PG_SHARDS = [
+  { number: 1, seconds: 60, files: ['test/postgres/p.test.ts'] },
+] as const;
+const pkg = (unit: string, shards: readonly GeneralShard[] = PG_SHARDS) =>
   JSON.stringify(
     {
       name: 'fixture',
@@ -72,11 +82,23 @@ const pkg = (unit: string) =>
         'test:compiler':
           'bash run.sh compiler -- node --test test/compiler/c.test.ts',
         'test:integration': 'node --test "test/integration/**/*.test.ts"',
+        'test:postgres': postgresAggregate(shards),
+        ...Object.fromEntries(
+          shards.map(({ number }) => [
+            `test:postgres:${String(number)}`,
+            shardScript(number),
+          ]),
+        ),
+        'test:postgres:inventory': inventoryAggregate(shards),
       },
     },
     null,
     2,
   ) + '\n';
+const runMatrix = (numbers: readonly number[]) =>
+  `run() {\n  corepack pnpm test:contracts &&\n${numbers.map((n) => `  corepack pnpm test:postgres:${String(n)} &&\n`).join('')}  corepack pnpm test:postgres:composed\n}\n`;
+const ciWorkflow = (numbers: readonly number[]) =>
+  `jobs:\n  postgres:\n    strategy:\n      matrix:\n        shard:\n          [\n${numbers.map((n) => `            ${String(n)},\n`).join('')}          ]\n`;
 
 const LIVE_TARGET = `import { globSync, readdirSync, readFileSync } from 'node:fs';
 
@@ -167,6 +189,9 @@ const CURRENT = {
   'test/evidence/X.expected-red.json': JSON.stringify({
     entries: [{ file: 'db/migrations/0001_a.sql' }, { file: 'package.json' }],
   }),
+  'test/postgres/p.test.ts': '// postgres-suite: postgres-1 (estimate 60 s)\n',
+  'scripts/run-matrix.sh': runMatrix([1]),
+  '.github/workflows/ci.yml': ciWorkflow([1]),
 };
 
 test('hygiene inventory: each expectedFiles is the sorted glob, in its own array style', (t) => {
@@ -548,4 +573,41 @@ test('the committed tree is what regen-shared generates', () => {
     [],
     'shared derived values are stale: run node scripts/regen-shared.mjs',
   );
+});
+
+test('CI-SPEED-1: a new shard is its tag line alone; regen writes its script, both aggregates, the matrix runner and the CI matrix (longest first)', (t) => {
+  const tree = fixture(t, {
+    ...CURRENT,
+    'test/postgres/q.test.ts':
+      '// postgres-suite: postgres-2 (estimate 300 s)\n',
+  });
+  const check = tree.cli('--check');
+  assert.equal(check.status, 1, 'a new tag left every derived value current');
+  assert.equal(tree.cli().status, 0);
+  const shards: GeneralShard[] = [
+    ...PG_SHARDS,
+    { number: 2, seconds: 300, files: ['test/postgres/q.test.ts'] },
+  ];
+  assert.equal(
+    tree.read('package.json'),
+    pkg('test/unit/b.test.ts test/unit/a.test.ts', shards),
+  );
+  assert.equal(tree.read('scripts/run-matrix.sh'), runMatrix([1, 2]));
+  assert.equal(tree.read('.github/workflows/ci.yml'), ciWorkflow([2, 1]));
+  assert.equal(tree.cli('--check').status, 0);
+});
+
+test('CI-SPEED-1: removing the last file of a shard drops its script and matrix entry only with --accept-removals', (t) => {
+  const tree = fixture(t, {
+    ...CURRENT,
+    'test/postgres/p.test.ts':
+      '// postgres-suite: postgres-3 (estimate 60 s)\n',
+  });
+  const refused = tree.cli();
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr + refused.stdout, /drops test:postgres:1/u);
+  assert.equal(tree.read('scripts/run-matrix.sh'), runMatrix([1]));
+  assert.equal(tree.cli('--accept-removals').status, 0);
+  assert.equal(tree.read('.github/workflows/ci.yml'), ciWorkflow([3]));
+  assert.equal(tree.read('scripts/run-matrix.sh'), runMatrix([3]));
 });

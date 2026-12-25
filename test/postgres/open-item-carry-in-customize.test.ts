@@ -1,4 +1,4 @@
-// postgres-suite: postgres-87 (estimate 180 s)
+// postgres-suite: postgres-265 (estimate 149 s)
 /**
  * OO-2a fix round 2 on PostgreSQL: a shop's Customize change declaring
  * "Carry in" on an invoice type with a posting rule is drafted, approved and

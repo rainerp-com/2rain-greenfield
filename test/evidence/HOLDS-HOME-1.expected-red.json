@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "HOLDS-HOME-1",
+  "entries": [
+    {
+      "name": "holds-unchecked-without-shipment",
+      "file": "packages/postgres-provider/src/inventory-reconciliation-service.ts",
+      "claim": "The stock check looks at the holds of a release without shipments: were it to ask for a shipment first, a wrong balance would be passed over without a word.",
+      "original": "        if (fulfillment) {\n",
+      "replacement": "        if (fulfillment?.shipmentLine) {\n",
+      "test": {
+        "files": ["test/postgres/holds-without-shipment.test.ts"],
+        "namePattern": "^HOLDS-HOME-1: goods are held for a record in a release without a shipment$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/holds-without-shipment.test.ts",
+          "name": "the check finds a falsified balance and the rebuild mends it",
+          "expected": "the holds of a release without shipments were not checked"
+        }
+      ]
+    },
+    {
+      "name": "holds-not-rebuilt-without-shipment",
+      "file": "packages/postgres-provider/src/fulfillment-projections.ts",
+      "claim": "The rebuild writes the holds of a release without shipments: were it to ask for a shipment first, it would report 0 and leave a wrong balance.",
+      "original": "  if (!b) return 0;",
+      "replacement": "  if (!b?.shipmentLine) return 0;",
+      "test": {
+        "files": ["test/postgres/holds-without-shipment.test.ts"],
+        "namePattern": "^HOLDS-HOME-1: goods are held for a record in a release without a shipment$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/holds-without-shipment.test.ts",
+          "name": "the check finds a falsified balance and the rebuild mends it",
+          "expected": "the rebuild wrote no hold"
+        }
+      ]
+    },
+    {
+      "name": "shipped-part-of-a-hold-forgotten",
+      "file": "packages/postgres-provider/src/fulfillment-lifecycle.ts",
+      "claim": "Beside the built-in orders free stock is the same figure: were the part of a reservation that was shipped not taken off, 2 would read free where 3 are.",
+      "original": "              sum(l.quantity-coalesce(c.quantity,0)) AS quantity,",
+      "replacement": "              sum(l.quantity) AS quantity,",
+      "test": {
+        "files": ["test/postgres/holds-equal-figures.test.ts"],
+        "namePattern": "^HOLDS-HOME-1: free stock is the same figure, row by row, beside the built-in orders$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/holds-equal-figures.test.ts",
+          "name": "HOLDS-HOME-1: free stock is the same figure, row by row, beside the built-in orders",
+          "expected": "a free figure changed beside the built-in orders"
+        }
+      ]
+    },
+    {
+      "name": "last-piece-held-twice",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "Two people who hold the last piece at one moment: one gets it. Without the lock on the stock both would.",
+      "original": "  if (identities.length) await acquireStockIdentityLocks(client, identities);",
+      "replacement": "  if (identities.length > 99)\n    await acquireStockIdentityLocks(client, identities);",
+      "test": {
+        "files": ["test/postgres/holds-without-shipment.test.ts"],
+        "namePattern": "^HOLDS-HOME-1: goods are held for a record in a release without a shipment$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/holds-without-shipment.test.ts",
+          "name": "two connections hold the last piece, one gets it",
+          "expected": "the last piece was held twice"
+        }
+      ]
+    },
+    {
+      "name": "held-goods-taken-without-shipment",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "The posting kernel keeps what is held in a release without shipments: were it to ask for a shipment first, another record would take it.",
+      "original": "      shipment?.binding ?? binding.holds,",
+      "replacement": "      shipment?.binding ?? binding.fulfillment,",
+      "test": {
+        "files": ["test/postgres/holds-ordered-for-removed.test.ts"],
+        "namePattern": "^HOLDS-HOME-1: \"ordered for\" is taken off a design without the order-line link only when nothing is held$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/holds-ordered-for-removed.test.ts",
+          "name": "HOLDS-HOME-1: \"ordered for\" is taken off a design without the order-line link only when nothing is held",
+          "expected": "another job took a part that is held"
+        }
+      ]
+    },
+    {
+      "name": "held-number-free-without-shipment",
+      "file": "packages/postgres-provider/src/stock-numbers-read.ts",
+      "claim": "A number that is held is not offered in a release without shipments.",
+      "original": "        if (binding) {\n",
+      "replacement": "        if (binding?.shipmentLine) {\n",
+      "test": {
+        "files": ["test/postgres/holds-without-shipment.test.ts"],
+        "namePattern": "^HOLDS-HOME-1: goods are held for a record in a release without a shipment$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/holds-without-shipment.test.ts",
+          "name": "a number that is held is not free to take",
+          "expected": "a held number reads as free"
+        }
+      ]
+    },
+    {
+      "name": "half-a-hold-read-as-none",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "claim": "A release with a hold but not its balance is refused, never read as one in which nothing is held.",
+      "original": "    return invalidBinding('Expected one stock hold with its one balance');",
+      "replacement": "    return null;",
+      "test": {
+        "files": ["test/unit/stock-hold-binding.test.ts"],
+        "namePattern": "^HOLDS-HOME-1: half a hold, or two of one, is refused and never read as no holds$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-hold-binding.test.ts",
+          "name": "HOLDS-HOME-1: half a hold, or two of one, is refused and never read as no holds",
+          "expected": "a release without its reservation was read as one without holds"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "packet": "POSTING-RULES-3",
+  "entries": [
+    {
+      "name": "posting-rule-linked-move-runtime-backstop-off",
+      "claim": "Review M-2: a linked move never calls the posting kernel, so at run time it refuses to take a posting rule's post or reverse step or to move a record into or out of the posted state, even in a catalog the compiler would have refused.",
+      "file": "packages/postgres-provider/src/posting-rule-step.ts",
+      "original": "      rule.sourceTypeId === entityId &&",
+      "replacement": "      false &&",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "M-2"
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "the linked move refuses a ruled step at run time too (POSTING-RULES-3, review M-2)",
+          "expected": "a linked move took the deposit's forfeit past its posting rule at run time"
+        }
+      ]
+    },
+    {
+      "name": "posting-rule-ended-rule-releases-posted-record",
+      "claim": "Review M-3 ruling: a record that really posted under a posting rule stays held (its read values and stored formulas frozen, the rule's own sentence) after the owner ends the rule, until its reverse step.",
+      "file": "packages/canonical-model/src/posted-amounts.ts",
+      "original": "    if (!isRecord(rule) || !isRecord(rule.post)) continue;",
+      "replacement": "    if (!isRecord(rule) || !isRecord(rule.post) || rule.retired === true) continue;",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "a stored formula of a record that really posted under an ended rule was recalculated"
+        },
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "a ticket posted under its rule keeps its stored Total against a line move, also after the rule ended, until its reverse step (review R2)",
+          "expected": "a line move rewrote the stored total of a ticket posted under a rule ended later \\(review R2\\)"
+        }
+      ]
+    }
+  ]
+}

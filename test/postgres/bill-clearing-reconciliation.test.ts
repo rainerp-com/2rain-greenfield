@@ -1,4 +1,4 @@
-// postgres-suite: postgres-75 (estimate 76 s)
+// postgres-suite: postgres-178 (estimate 90 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -71,6 +71,7 @@ test('every receipt clearing account reconciles against its journal lines', asyn
           settled_minor: '0',
           unbilled_minor: '0',
           expected_minor: '0',
+          credit_expected_minor: '0',
           difference: '0',
           unmatched_count: '0',
           first_unmatched: null,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -396,7 +397,8 @@ test('a declared presentation compiles at reader rung 47 and admission refuses a
   const revision = patch(member(base, lowStock()));
   const compiled = await customization.compileInSandbox({
     acknowledgement,
-    base: authored,
+    // LOT-SERIAL-2: without the later rung the shipped number inputs need.
+    base: withoutNumberInputs(authored),
     chain: [patch(stockItem), revision],
     tip: customization.serializeRelease(tip),
   });

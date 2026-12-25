@@ -24,8 +24,8 @@
       "name": "builder-author-grant",
       "claim": "Server-side authoring requires the live unscoped author grant on direct navigation.",
       "file": "packages/postgres-provider/src/staff-field-preview.ts",
-      "original": "AND EXISTS (SELECT FROM platform.customization_permission_roles())`",
-      "replacement": "AND TRUE`",
+      "original": "            AND pointer.physical_fence = pointer.fence\n            AND EXISTS (SELECT FROM platform.customization_permission_roles())`",
+      "replacement": "            AND pointer.physical_fence = pointer.fence\n            AND TRUE`",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "staff field preview requires a live environment author and a readable record and leaves no stored changes"

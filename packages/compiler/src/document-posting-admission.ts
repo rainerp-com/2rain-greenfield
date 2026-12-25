@@ -1,4 +1,5 @@
 import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
+import { KERNEL_MOVED_MACHINES } from './workflows.js';
 import { physicalNameFor, postgresqlTypeFor } from './storage.js';
 import { orderStockLinesMatch } from './order-stock-lines.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
@@ -9,7 +10,10 @@ import {
 import { stockAccountingProblem } from '../../canonical-model/src/stock-accounting.js';
 import { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-object.js';
 import { ledgerDimensionCatalog } from '../../canonical-model/src/ledger-dimension.js';
-import { documentStockDependencies } from './document-stock-dependencies.js';
+import {
+  documentStockDependencies,
+  receiveMembers,
+} from './document-stock-dependencies.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   lineStockDeclarationProblem,
@@ -26,8 +30,13 @@ import {
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
   documentPostingDeclarationProblem,
+  type DocumentPostingContext,
   type DocumentPostingProblem,
 } from '../../canonical-model/src/document-posting.js';
+import {
+  postingRuleCatalog,
+  postingRuleProblem,
+} from '../../canonical-model/src/posting-rule.js';
 import {
   resolveLegalEntityFamily,
   resolveLegalEntityRelationSemantics,
@@ -370,7 +379,12 @@ export function documentPostingReleaseProblem(
       op,
       source?.sourceEntity.targetId ?? '',
     );
-    const key = op.stockBinding.familyId + '/' + op.stockBinding.effect;
+    // A receipt and its return share the route's effect, each once.
+    const key = [
+      op.stockBinding.familyId,
+      op.stockBinding.effect,
+      'capability' in op.effect ? op.effect.capability.targetId : '',
+    ].join('/');
     if (reason || bound.has(key))
       return {
         operationId: op.operationId,
@@ -412,9 +426,19 @@ export function documentPostingReleaseProblem(
       operationId: revision.package.packageId,
       reason: 'dimensionCatalog',
     };
+  // POSTING-RULES-1: the kernel posts exactly the rules the definition
+  // declares; a catalog that differs (or carries rules the definition does
+  // not) is refused.
+  if (
+    canonicalize(postingRuleCatalog(revision) ?? null) !==
+    canonicalize((record(queries) && queries.postingRules) || null)
+  )
+    return {
+      operationId: revision.package.packageId,
+      reason: 'postingRuleCatalog',
+    };
   if (!progressReferencesStored(revision, storage))
     return { operationId: revision.package.packageId, reason: 'dependencies' };
-  if (declared.length === 0 && !costObjects && !dimensions) return undefined;
   const entity = (id: string) =>
     revision.entities.find((e) => e.entityId === id);
   const owned = (id: string) => {
@@ -473,8 +497,7 @@ export function documentPostingReleaseProblem(
     };
   const storedRelation = (id: string) =>
     rows(storage, 'relations').find((r) => r.relationId === id);
-  const problem = documentPostingDeclarationProblem(revision, {
-    engines: DOCUMENT_POSTING_ENGINES,
+  const context: Omit<DocumentPostingContext, 'engines'> = {
     companyOwnedEntity: owned,
     targetFamily: (id) => {
       const target = entity(id);
@@ -522,6 +545,25 @@ export function documentPostingReleaseProblem(
         fk.targetColumns.includes('legal_entity_id')
       );
     },
+  };
+  // POSTING-RULES-1: a posting rule is proved at compile (balance, roles,
+  // stored amounts, named steps, company scope); the posting kernel reads its
+  // catalog (compared above) on the named step (migration 0210).
+  const rule = postingRuleProblem(revision, {
+    ...context,
+    // Fourth review: an engine-moved machine (its own state writer, outside
+    // the posting kernel) never carries a rule.
+    kernelMovedMachine: (machineId) =>
+      machineId.includes(':machine.') &&
+      KERNEL_MOVED_MACHINES.includes(
+        machineId.slice(machineId.indexOf(':machine.') + ':machine.'.length),
+      ),
+  });
+  if (rule) return { operationId: rule.ruleId, reason: rule.reason };
+  if (declared.length === 0 && !costObjects && !dimensions) return undefined;
+  const problem = documentPostingDeclarationProblem(revision, {
+    ...context,
+    engines: DOCUMENT_POSTING_ENGINES,
   });
   if (problem) return problem;
   const expected = documentStockDependencies(revision);
@@ -530,6 +572,11 @@ export function documentPostingReleaseProblem(
   const gets = rows(queries, 'queries');
   for (const o of expected?.operations ?? []) {
     const receive = o.block.effect === 'receive';
+    if (
+      o.block.effect === 'transfer' &&
+      o.reads.some((r) => !r.queryId || !r.permissionId || !r.resourceId)
+    )
+      return { operationId: o.operationId, reason: 'dependencies' };
     if (!receive && o.block.costing !== 'movingAverage') continue;
     for (const r of o.reads) {
       if (!r.queryId || !r.permissionId || !r.resourceId)
@@ -569,7 +616,8 @@ export function documentPostingReleaseProblem(
           reason: 'dependencies',
         };
     }
-    if (o.block.costing === 'actual') {
+    // MAKE-STOCK-1: finished goods state no price; the ledger works it out.
+    if (o.block.costing === 'actual' && !('gathers' in o.block)) {
       for (const id of [o.block.roles.unitCost, o.block.roles.currency]) {
         const field = revision.fields.find((f) => f.fieldId === id);
         const owner = field?.entity.targetId;
@@ -612,13 +660,11 @@ export function documentPostingReleaseProblem(
     }
   }
   if (storage === undefined) return undefined;
-  if (expected?.version === 8 || expected?.version === 9) {
+  const receives = receiveMembers(expected);
+  if (receives) {
     // The new movement and its companion must use their own enum members.
     // Check the concrete fields as well as the copy in the dependency set.
-    for (const member of [
-      expected.members.movement,
-      expected.members.transaction,
-    ]) {
+    for (const member of [receives.movement, receives.transaction]) {
       const columns = rows(storage, 'entities')
         .flatMap((entity) => rows(entity, 'columns'))
         .filter((c) => c.canonicalFieldId === member.field);

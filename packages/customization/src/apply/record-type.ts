@@ -30,10 +30,11 @@ export function addRecordType(
 ): Outcome | null {
   const { companyOwnership, fields, label } = patch;
   const namespace = namespaceOf(authored);
-  const local = `${TENANT_LOCAL_PREFIX}${slug(label)}`;
+  // FIELD-ID-CHOICE-1: an explicit key replaces the label's own identity.
+  const local = `${TENANT_LOCAL_PREFIX}${patch.key ?? slug(label)}`;
   const id = (kind: string, suffix = '') =>
     `${namespace}:${kind}.${local}${suffix}`;
-  const entityId = recordTypeEntityId(namespace, label);
+  const entityId = recordTypeEntityId(namespace, label, patch.key);
   // The one menu group every record type a tenant adds is listed under
   // (LOOK-1 round 2): declared by the expansion, never guessed from ids. Its
   // local id has a hyphen, which no record type's slug can produce.

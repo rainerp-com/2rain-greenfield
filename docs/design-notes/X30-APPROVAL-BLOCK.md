@@ -172,7 +172,9 @@ Move: `MODULE_MOVE_APPROVAL_REQUIRED`. Request: `MODULE_RECORD_NOT_FOUND`, `MODU
 `MODULE_MOVE_APPROVAL_NOT_DECLARED`, `MODULE_MOVE_APPROVAL_RELEASE_CHANGED`. Decide outcomes:
 `decided`, `notDecidable`, `selfRefused`, `alreadyDecided`, `stale`. Change: `MODULE_CHANGE_APPROVAL_REQUIRED`,
 `_STALE`, `_NOT_DECIDABLE`, `_SELF_REFUSED`, `_ALREADY_DECIDED`, `_ALREADY_PENDING`, `_NOT_NEEDED`,
-`_INPUT_INVALID`, `_APPLY_REQUIRED`.
+`_INPUT_INVALID`, `_APPLY_REQUIRED`. The sole-owner exception for designs (ADR-0006 amendment 2026-12-20)
+does not reach these business approvals: `selfRefused` still refuses a requester unless the block declares
+`requesterMayDecide`.
 
 ## (e) Customize `requireApproval` (X11)
 

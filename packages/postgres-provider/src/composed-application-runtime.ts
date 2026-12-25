@@ -1,9 +1,15 @@
+import { orderedForRead } from './ordered-for-read.js';
+import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
+import { releaseScopeLockKey } from './verification-leftovers.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import type { TimeClockGateway } from './time-clock.js';
+import type { DueAgainGateway } from './due-again-read.js';
+import type { OpenAccountsGateway } from './open-accounts.js';
+import type { RecordMergeGateway } from './record-merge.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -44,11 +50,16 @@ export {
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
+  byNameOnlyPermissions,
   CONTENT_HASH_ALGORITHM,
   canonicalize,
   canonicalizeAndHash,
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
+
+type ParsedApplicationOperations = ReturnType<
+  typeof parseNormalizedApplicationPackageJson
+>['operations'];
 import type {
   CompileSuccess,
   ContentAddressedArtifact,
@@ -90,6 +101,8 @@ import {
   AuthenticatedRequestRuntimeEntryAdapter,
 } from '@north-star/runtime/request-runtime-view';
 import pg from 'pg';
+import { survivePoolClientErrors } from './pool-client-errors.js';
+export { survivePoolClientErrors } from './pool-client-errors.js';
 import { meterPoolStatements } from './request-work-meter.js';
 
 import type {
@@ -123,6 +136,7 @@ import {
 } from './release-reverse-transition-policy.js';
 import {
   PostgresReleaseVerificationService,
+  ReleaseVerificationIntegrityError,
   releaseVerificationBinding,
 } from './release-verification-service.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
@@ -140,14 +154,45 @@ import {
   AI_EMPLOYEE_MANAGE_BINDING,
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
+import { bankDepositTaskInputReview } from './bank-deposit-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
+import { stockCostTaskInputReview } from './stock-cost-review.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
+import { supplierReturnReview } from './supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
+import { chargesSoFar } from './charge-so-far.js';
+import { preparedBills } from './prepared-bills.js';
+import { returnCreditRead } from './docgen-credit.js';
+import { whoHasRead } from './who-has-read.js';
+import { unbilledLinesRead } from './unbilled-lines-read.js';
+import {
+  documentEmailReader,
+  documentReminderReader,
+} from './document-email.js';
+import {
+  journalReversalsRead,
+  type JournalReversals,
+} from './journal-reversals.js';
+import { documentSendReader } from './document-send.js';
+import {
+  raisedFromRead,
+  recordInvoicedRead,
+  storedInvoiceLinks,
+} from './record-invoiced-read.js';
+import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
+import { stockNumberTraceRead } from './stock-number-trace.js';
+import { stockNumbersRead } from './stock-numbers-read.js';
+import {
+  stockTrackingScreens,
+  type StockTrackingScreens,
+} from './stock-tracking-screens.js';
+import { ratePrices } from './rate-prices.js';
+import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
 
@@ -185,6 +230,8 @@ export type ComposedApplicationRuntimeOptions = (
   readonly authenticateRequest?: AuthenticateRequest;
   readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
   readonly databaseUrl: string;
+  /** TASKS-SURVIVE-2: see `composeServingGateways`; default `'accept'`. */
+  readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documents?: {
     readonly scanner?: DocumentScanner;
     readonly stagedScanner?: StagedDocumentScanner;
@@ -268,10 +315,49 @@ export interface ComposedApplicationRuntime {
   readonly recordApprovals: RecordApprovalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator, own clock-out). */
   readonly timeClock: TimeClockGateway;
+  /** AGEING-STATEMENTS-1: who owes what at a day, and one account's statement. */
+  readonly openAccounts: OpenAccountsGateway;
+  /** SERVICE-DUE-1: what is due again, worked out when read. */
+  readonly dueAgain: DueAgainGateway;
+  /** MERGE-RECORDS-1: one duplicate record becomes another. */
+  readonly recordMerges: RecordMergeGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
   readonly taskInputReview: ReturnType<typeof composedTaskInputReview>;
+  /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
+  readonly ratePrices: ReturnType<typeof ratePrices>;
+  readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  readonly preparedBills: ReturnType<typeof preparedBills>;
+  /** RETURN-CREDIT-1: billed goods that came back, on the pages. */
+  readonly returnCredit: ReturnType<typeof returnCreditRead>;
+  /** MARK-SENT-1: what was recorded about sending an issued document. */
+  readonly documentSends: ReturnType<typeof documentSendReader>;
+  /** SEND-MAIL-1: the emails of a document and what became of each. */
+  readonly documentEmails: ReturnType<typeof documentEmailReader>;
+  /** SEND-MAIL-1: the unpaid documents that are due for a reminder. */
+  readonly documentReminders: ReturnType<typeof documentReminderReader>;
+  /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
+  readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
+  readonly raisedFrom: ReturnType<typeof raisedFromRead>;
+  /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
+  readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
+  /** SIGNIN-CARE-1: a posted journal's reversal, confirmed by a person. */
+  readonly journalReversals: JournalReversals;
+  /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
+  readonly orderedFor: ReturnType<typeof orderedForRead>;
+  readonly whoHas: ReturnType<typeof whoHasRead>;
+  /** COST-MANY-1: figures of the cost-collecting records that link here. */
+  readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
+  /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
+  readonly stockTracking: StockTrackingScreens;
+  readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
+    readonly trace: ReturnType<typeof stockNumberTraceRead>;
+  };
+  /** SUPPLIER-CREDIT-1: billed goods that went back and are not credited. */
+  readonly creditsWaiting: ReturnType<typeof supplierCreditsWaiting>;
+  /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
+  readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -365,11 +451,12 @@ export async function createComposedApplicationRuntime(
   if (options.tenantSlug.trim() === '') {
     throw new TypeError('tenantSlug must not be blank');
   }
-  const adminPool = new pg.Pool({
-    connectionString: options.databaseUrl,
-    max: 2,
-  });
-  adminPool.on('error', () => undefined);
+  const adminPool = survivePoolClientErrors(
+    new pg.Pool({
+      connectionString: options.databaseUrl,
+      max: 2,
+    }),
+  );
 
   let runtimePool: pg.Pool | undefined;
   let approvalPool: pg.Pool | undefined;
@@ -413,7 +500,7 @@ export async function createComposedApplicationRuntime(
     approvalPool = rolePool(
       options.databaseUrl,
       'north_star_approval_issuer',
-      2,
+      4,
     );
     const runtimeContext = await trustedContext(identities.runtime);
     const selected = await withReleaseScopeLock(
@@ -526,6 +613,9 @@ export async function createComposedApplicationRuntime(
       documents,
       timeClock,
       viewer,
+      openAccounts,
+      dueAgain,
+      recordMerges,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -583,13 +673,55 @@ export async function createComposedApplicationRuntime(
       recordApprovals,
       timeClock,
       viewer,
+      openAccounts,
+      dueAgain,
+      recordMerges,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
         bankMatchTaskInputReview(runtimePool),
+        bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
+        stockCostTaskInputReview(runtimePool),
+        supplierReturnReview(runtimePool, queryGateway),
       ),
+      ratePrices: ratePrices(runtimePool),
+      chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      preparedBills: preparedBills(runtimePool, queryGateway),
+      returnCredit: returnCreditRead(
+        runtimePool,
+        queryGateway,
+        async (view, operationId, company) =>
+          (await operationGateway.previewTaskEligibility(
+            view as never,
+            [operationId],
+            company,
+          )) === 'eligible',
+      ),
+      documentSends: documentSendReader(runtimePool, queryGateway),
+      documentEmails: documentEmailReader(runtimePool, queryGateway),
+      documentReminders: documentReminderReader(runtimePool),
+      recordInvoiced: recordInvoicedRead(
+        queryGateway,
+        storedInvoiceLinks(runtimePool),
+      ),
+      raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
+      journalReversals: journalReversalsRead(runtimePool),
+      orderedFor: orderedForRead(queryGateway, runtimePool),
+      whoHas: whoHasRead(runtimePool, queryGateway),
+      linkedFigures: recordLinkedFiguresRead(
+        queryGateway,
+        recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),
+      ),
+      stockTracking: stockTrackingScreens(runtimePool),
+      stockNumbers: {
+        ...stockNumbersRead(runtimePool, queryGateway),
+        trace: stockNumberTraceRead(runtimePool, queryGateway),
+      },
+      creditsWaiting: supplierCreditsWaiting(runtimePool, queryGateway),
+      taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:
         scanner && scannerPool
@@ -801,7 +933,7 @@ async function selectBootRelease(
     if (tenantServing && options.releaseSelection?.kind === 'rollback') {
       refuseReverseTransition(
         'ROLLBACK_TARGET_NOT_IMMEDIATE_PREDECESSOR',
-        'the active release is a tenant customization; roll it back with corepack pnpm customize rollback',
+        'the active release is a tenant customization; roll it back with corepack pnpm customize rollback (a change that gives a permission back to every full role is rolled back from the Customize screen by someone who holds it)',
       );
     }
     const activeLineageIndex = tenantServing
@@ -1115,7 +1247,12 @@ async function selectBootRelease(
     };
   } catch (error) {
     if (error instanceof UnsupportedReleaseRuntimeCapabilityError) throw error;
-    if (!previous || options.releaseSelection?.kind === 'rollback') throw error;
+    const { recordUpgradeRefusal, stockUnitsOut } =
+      await import('./customization-service.js');
+    if (!previous || options.releaseSelection?.kind === 'rollback')
+      throw stockUnitsOut(error, 'roll back again.') ?? error;
+    // UNIT-STOCK-2: a unit that is out keeps the old release live; say so.
+    const unitsOut = stockUnitsOut(error, 'start the application again.');
     const verified = await readVerifiedServing(runtimePool, runtimeContext);
     if (!verified) throw error;
     const serving = await loadServingRelease(
@@ -1126,11 +1263,11 @@ async function selectBootRelease(
     await reconcileInventoryScopeToPointer(admin, identities.runtime, verified);
     const refusal = {
       status: 'refused' as const,
-      code: 'CUSTOMIZE_UPGRADE_FAILED',
-      message:
-        'The proposed platform release could not be activated. The verified release is still live.',
+      code: unitsOut?.code ?? 'CUSTOMIZE_UPGRADE_FAILED',
+      message: unitsOut
+        ? `${unitsOut.message} The verified release is still live.`
+        : 'The proposed platform release could not be activated. The verified release is still live.',
     };
-    const { recordUpgradeRefusal } = await import('./customization-service.js');
     const diagnostic =
       baseReleaseRoot && /^[a-f0-9]{64}$/u.test(baseReleaseRoot)
         ? await recordUpgradeRefusal(runtimePool, runtimeContext, {
@@ -1202,9 +1339,8 @@ export async function provisionLocalDemoReleaseAuthorization(
   normalizedDefinitionBytes: Uint8Array,
   capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[],
 ): Promise<void> {
-  const { operations, queries } = parseNormalizedApplicationPackageJson(
-    normalizedDefinitionBytes,
-  );
+  const { operations, queries, permissions } =
+    parseNormalizedApplicationPackageJson(normalizedDefinitionBytes);
   const withEngineGrants = (
     granted: readonly CurrentPolicyPermissionBinding[],
   ) => [
@@ -1242,23 +1378,10 @@ export async function provisionLocalDemoReleaseAuthorization(
   // published-role rule is `staff_selected_grants` (0192, 0197, 0201).
   const withheldBy = (
     withheld: (factory: PostgresCapabilityOperationExecutorFactory) => boolean,
-  ) => {
-    const ids = new Set(
-      capabilityFactories
-        .filter(withheld)
-        .map((factory) => factory.capabilityId),
-    );
-    return new Set<string>(
-      operations.flatMap((op) =>
-        op.effect.kind === 'registeredCapabilityEffect' &&
-        ids.has(op.effect.capability.targetId)
-          ? [op.permission.targetId]
-          : [],
-      ),
-    );
-  };
-  const explicitOnly = withheldBy(
-    (factory) => factory.explicitRoleOnly === true,
+  ) => permissionsOfCapabilities(operations, capabilityFactories, withheld);
+  const explicitOnly = localDemoFullRoleWithheld(
+    { operations, permissions },
+    capabilityFactories,
   );
   const ownerWithheld = withheldBy(
     (factory) =>
@@ -1273,6 +1396,11 @@ export async function provisionLocalDemoReleaseAuthorization(
         (binding) => !explicitOnly.has(binding.permissionId),
       ),
     ),
+    'local-demo-full-release',
+    // BATCH-250A (LABOUR-COST-1 review M3): the demo's full role is the
+    // stand-in for a role with all permissions, so, as at a published role's
+    // go-live (0217), it loses what a release gives by name only.
+    [...byNameOnlyPermissions({ permissions })],
   );
   await provisionLocalDemoAuthorization(
     adminPool,
@@ -1284,6 +1412,49 @@ export async function provisionLocalDemoReleaseAuthorization(
     ),
     'local-demo-manager',
   );
+}
+
+/** The app permissions of operations whose capability a factory test picks. */
+function permissionsOfCapabilities(
+  operations: ParsedApplicationOperations,
+  capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[],
+  withheld: (factory: PostgresCapabilityOperationExecutorFactory) => boolean,
+): Set<string> {
+  const ids = new Set(
+    capabilityFactories.filter(withheld).map((factory) => factory.capabilityId),
+  );
+  return new Set<string>(
+    operations.flatMap((op) =>
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      ids.has(op.effect.capability.targetId)
+        ? [op.permission.targetId]
+        : [],
+    ),
+  );
+}
+
+/**
+ * What the local demo's full role (its stand-in for a role with every
+ * permission) is never granted: the app permission of every operation whose
+ * capability is `explicitRoleOnly`, and (LABOUR-COST-1) every permission
+ * declared given by name only (0216 for published roles). The manager, the
+ * owner's stand-in, holds the by-name permissions as the owner seat does.
+ */
+export function localDemoFullRoleWithheld(
+  definition: {
+    readonly operations: ParsedApplicationOperations;
+    readonly permissions: readonly unknown[];
+  },
+  capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[],
+): ReadonlySet<string> {
+  return new Set([
+    ...permissionsOfCapabilities(
+      definition.operations,
+      capabilityFactories,
+      (factory) => factory.explicitRoleOnly === true,
+    ),
+    ...byNameOnlyPermissions({ permissions: definition.permissions }),
+  ]);
 }
 
 /**
@@ -1533,6 +1704,18 @@ export async function ensureScope(
     environment.rows[0]?.id,
     'environment identity',
   );
+  return scopeIdentitiesFor(tenantId, environmentId);
+}
+
+/**
+ * The service identities of one existing tenant environment, as `ensureScope`
+ * derives them, without touching the database (STAFF-DRAFTS-1: the ERP's
+ * drafting service has no installer login to run `ensureScope` with).
+ */
+export function scopeIdentitiesFor(
+  tenantId: string,
+  environmentId: string,
+): ScopeIdentities {
   const principalId = stableUuid(`${tenantId}:local-human`);
   return Object.freeze({
     approver: Object.freeze({
@@ -1560,6 +1743,8 @@ export async function provisionLocalDemoAuthorization(
   identity: AuthenticatedIdentity,
   applicationBindings: readonly CurrentPolicyPermissionBinding[],
   roleKey = 'local-demo-full-release',
+  /** Permissions this role no longer holds, revoked if held (review M3). */
+  revoke: readonly string[] = [],
 ): Promise<void> {
   const roleId = stableUuid(
     `${identity.tenantId}:${identity.environmentId}:${roleKey === 'local-demo-full-release' ? 'local-demo-role' : roleKey}`,
@@ -1600,6 +1785,14 @@ export async function provisionLocalDemoAuthorization(
         ],
       );
     }
+    if (revoke.length)
+      await client.query(
+        `UPDATE platform.current_policy_permission_grants
+            SET revoked_at = clock_timestamp()
+          WHERE (tenant_id, environment_id, role_id) = ($1, $2, $3)
+            AND permission_id = ANY($4::text[]) AND revoked_at IS NULL`,
+        [identity.tenantId, identity.environmentId, roleId, [...revoke]],
+      );
     await client.query(
       `INSERT INTO platform.current_policy_memberships (
          tenant_id, environment_id, membership_id, principal_id, role_id,
@@ -1637,13 +1830,32 @@ export async function withReleaseScopeLock<T>(
   adminPool: pg.Pool,
   identity: AuthenticatedIdentity,
   run: (client: pg.PoolClient) => Promise<T>,
+  /**
+   * STAFF-DRAFTS-1 (review R5): wait at most this long for the lock, then
+   * fail with PostgreSQL's lock-not-available (55P03, retryable) instead of
+   * hanging. The ERP's drafting lock and the staff worker set it.
+   */
+  options: { readonly lockTimeoutMilliseconds?: number } = {},
 ): Promise<T> {
   const client = await adminPool.connect();
-  const key = `northstar.release-scope:${identity.tenantId}:${identity.environmentId}`;
+  // PUBLISH-RETRY-1: verification reads whether this lock is held.
+  const key = releaseScopeLockKey(identity);
   try {
-    await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
-      key,
-    ]);
+    if (options.lockTimeoutMilliseconds !== undefined) {
+      await client.query(`SELECT set_config('lock_timeout', $1, false)`, [
+        `${Math.max(1, Math.floor(options.lockTimeoutMilliseconds))}ms`,
+      ]);
+      try {
+        await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+          key,
+        ]);
+      } finally {
+        await client.query('RESET lock_timeout');
+      }
+    } else
+      await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+        key,
+      ]);
     try {
       return await run(client);
     } finally {
@@ -1654,6 +1866,34 @@ export async function withReleaseScopeLock<T>(
   } finally {
     client.release();
   }
+}
+
+/**
+ * GENERATE-POOL-1: the connection that holds the release-scope lock, for a
+ * step that takes a pool. The callers queued on the lock may hold every other
+ * admin connection until this one gives the lock back, so a second one may
+ * never come. The step's transactions run on it one after another; its own
+ * session lock is not theirs and stays.
+ */
+export function lockedConnectionAsPool(client: pg.PoolClient): pg.Pool {
+  let turn: Promise<void> = Promise.resolve();
+  const connect = async (): Promise<pg.PoolClient> => {
+    const before = turn;
+    let release!: () => void;
+    turn = new Promise((resolve) => {
+      release = resolve;
+    });
+    await before;
+    return new Proxy(client, {
+      get(target, property) {
+        // A connection broken meanwhile fails its holder's next statement.
+        if (property === 'release') return release;
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  };
+  return { connect } as unknown as pg.Pool;
 }
 
 /**
@@ -2092,6 +2332,23 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
   }
 }
 
+/**
+ * SANDBOXED-LOGIC-2 (owner ruling 3): every logic block passes its own
+ * examples through its stored program, or the release is not admitted. Shared
+ * by the runtime's admission and, since STAFF-APPROVAL-MERGE-1, the staff
+ * worker's own (`admitReleaseVerifiedHere`).
+ */
+async function refuseReleaseFailingItsExamples(
+  release: ParsedRelease,
+): Promise<void> {
+  const logicIssues = await releaseLogicBlockIssues(
+    JSON.parse(
+      Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
+    ) as object,
+  );
+  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
+}
+
 export async function ensureReleaseAdmitted(
   pool: pg.Pool,
   context: TrustedRequestContext,
@@ -2104,14 +2361,7 @@ export async function ensureReleaseAdmitted(
 ): Promise<void> {
   const repository = new PostgresImmutableReleaseRepository(pool);
   if (await repository.getTenantRelease(context, identity.releaseId)) return;
-  // SANDBOXED-LOGIC-2 (owner ruling 3): every logic block passes its own
-  // examples through its stored program, or the release is not admitted.
-  const logicIssues = await releaseLogicBlockIssues(
-    JSON.parse(
-      Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
-    ) as object,
-  );
-  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
+  await refuseReleaseFailingItsExamples(release);
   await new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,
@@ -2123,6 +2373,86 @@ export async function ensureReleaseAdmitted(
     evidenceId: identity.evidenceId,
     releaseId: identity.releaseId,
   });
+  await repository.registerTenantRelease(context, {
+    appPackageRevisionId: identity.revisionId,
+    compiledRelease: release.compiled,
+    createdBy: context.principalId,
+    environmentId: context.environmentId,
+    releaseId: identity.releaseId,
+    tenantId: context.tenantId,
+    verificationEvidenceId: identity.evidenceId,
+  });
+}
+
+/**
+ * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): admission by the staff
+ * worker itself. Unlike `ensureReleaseAdmitted`, an admission or evidence row
+ * that already exists proves nothing (the runtime login can write both, also
+ * while the worker runs). With no stored evidence the worker executes the
+ * verification plan and, before persisting it, records the result-set digest
+ * it produced through `witness` (a store only the worker's verifier login
+ * writes); the evidence that ends up stored must carry that digest. Stored
+ * evidence the worker finds is accepted only when the worker recorded its
+ * digest earlier (its own pass, cut before it finished); otherwise the
+ * candidate is refused (`VERIFICATION_EVIDENCE_NOT_REPRODUCED`). The plan is
+ * not executed twice: a second run is not idempotent.
+ */
+export async function admitReleaseVerifiedHere(
+  pool: pg.Pool,
+  context: TrustedRequestContext,
+  identity: PersistedReleaseIdentity,
+  release: ParsedRelease,
+  providerErrorMappings: readonly ModuleProviderErrorMapping[],
+  writeInvariants: readonly ModuleWriteInvariantProvider[],
+  capabilityOperationExecutorFactories: readonly PostgresCapabilityOperationExecutorFactory[],
+  workflowVerifierPool: pg.Pool | undefined,
+  witness: {
+    readonly read: () => Promise<string | null>;
+    readonly record: (resultSetDigest: string) => Promise<void>;
+  },
+): Promise<void> {
+  await refuseReleaseFailingItsExamples(release);
+  const verification = new PostgresReleaseVerificationService(
+    pool,
+    providerErrorMappings,
+    capabilityOperationExecutorFactories,
+    workflowVerifierPool,
+    writeInvariants,
+  );
+  const notReproduced = () =>
+    new ReleaseVerificationIntegrityError(
+      'VERIFICATION_EVIDENCE_NOT_REPRODUCED',
+      'the stored verification evidence is not the evidence the staff worker produced for this candidate',
+    );
+  const existing = await verification.read(
+    context,
+    identity.evidenceId,
+    release.compiled,
+  );
+  if (existing) {
+    if (existing.resultSetDigest !== (await witness.read()))
+      throw notReproduced();
+  } else {
+    let produced: string | undefined;
+    const stored = await verification.executeSemanticCandidateAndPersist(
+      context,
+      {
+        compiledRelease: release.compiled,
+        evidenceId: identity.evidenceId,
+        releaseId: identity.releaseId,
+      },
+      async (executed) => {
+        produced = executed.resultSetDigest;
+        await witness.record(produced);
+      },
+    );
+    // Evidence written by someone else between the read above and the
+    // persist is returned without executing: it carries another digest.
+    if (produced === undefined || stored.resultSetDigest !== produced)
+      throw notReproduced();
+  }
+  const repository = new PostgresImmutableReleaseRepository(pool);
+  if (await repository.getTenantRelease(context, identity.releaseId)) return;
   await repository.registerTenantRelease(context, {
     appPackageRevisionId: identity.revisionId,
     compiledRelease: release.compiled,
@@ -2596,6 +2926,33 @@ async function approveInitialRelease(
   );
 }
 
+/**
+ * STAFF-DRAFTS-1 (review R1): where a preparation and its receipt are written.
+ * By default the caller's own client inserts them; the staff worker instead
+ * collects both rows and hands them to `platform.staff_insert_review_preparation`,
+ * the only way a staff review becomes visible to reviewers in pilot.
+ */
+export type PreparationRowWriter = (
+  row: 'receipt' | 'preparation',
+  values: Readonly<Record<string, unknown>>,
+) => Promise<void>;
+
+const PREPARATION_ROW_TABLES = Object.freeze({
+  receipt: 'platform.transition_preparation_receipts',
+  preparation: 'platform.release_activation_preparations',
+});
+
+export function clientRowWriter(client: pg.PoolClient): PreparationRowWriter {
+  return async (row, values) => {
+    const columns = Object.keys(values);
+    await client.query(
+      `INSERT INTO ${PREPARATION_ROW_TABLES[row]} (${columns.join(', ')})
+       VALUES (${columns.map((_, index) => '$' + (index + 1)).join(', ')})`,
+      Object.values(values),
+    );
+  };
+}
+
 /** The caller owns the transaction, including any author grant check. */
 export async function insertModuleReleasePreparation(
   client: pg.PoolClient,
@@ -2608,6 +2965,7 @@ export async function insertModuleReleasePreparation(
   diffBinding: ReleaseDiffBinding,
   freshTenantBinding?: FreshTenantPreparationBinding,
   staffReviewPatchId?: MintedUuid,
+  write: PreparationRowWriter = clientRowWriter(client),
 ): Promise<void> {
   // The approver's diff and the plan the executor prepared are one plan.
   if (
@@ -2621,44 +2979,42 @@ export async function insertModuleReleasePreparation(
     );
   }
   const receiptId = minted(randomUUID());
-  await client.query(
-    `INSERT INTO platform.transition_preparation_receipts (
-         tenant_id, environment_id, receipt_id, receipt_version,
-         source_release_id, source_manifest_root, target_release_id,
-         target_manifest_root, transition_scope, storage_domain_id,
-         schema_generation, compiler_facts_version, compiler_facts_digest,
-         compiler_transition_class, compiler_static_compatibility,
-         compiler_exact_pair, executor_evidence_version,
-         executor_evidence_digest, executor_applied_state, executor_exact_pair,
-         compatibility_policy_version, compatibility_policy_verdict,
-         recovery_mode, generation_id, prepared_subset_digest,
-         remaining_plan_digest, executor_schema_state, executor_data_state
-       ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,'sharedDatabase','north_star_module',$9,
-         $10,$11,'REVERSIBLE','SATISFIED',true,$12,$13,'APPLIED',true,
-         $14,'ALLOW','REVERSIBLE',$15,$16,$17,'APPLIED',$18
-       )`,
-    [
-      context.tenantId,
-      context.environmentId,
-      receiptId,
-      TRANSITION_PREPARATION_RECEIPT_V2_VERSION,
-      pointer.releaseId,
-      Buffer.from(prepared.sourceManifestRoot),
-      target.releaseId,
-      Buffer.from(prepared.targetManifestRoot),
-      prepared.generationNumber,
-      COMPILER_TRANSITION_FACTS_VERSION,
-      digest('module-compiler-facts', compiled.releaseRoot),
-      EXECUTOR_APPLIED_STATE_EVIDENCE_V2_VERSION,
-      digest('module-executor-evidence', compiled.releaseRoot),
-      TRANSITION_COMPATIBILITY_POLICY_V2_VERSION,
-      prepared.generationId,
-      Buffer.from(prepared.preparedSubsetDigest),
-      Buffer.from(prepared.remainingPlanDigest),
-      prepared.dataState,
-    ],
-  );
+  await write('receipt', {
+    tenant_id: context.tenantId,
+    environment_id: context.environmentId,
+    receipt_id: receiptId,
+    receipt_version: TRANSITION_PREPARATION_RECEIPT_V2_VERSION,
+    source_release_id: pointer.releaseId,
+    source_manifest_root: Buffer.from(prepared.sourceManifestRoot),
+    target_release_id: target.releaseId,
+    target_manifest_root: Buffer.from(prepared.targetManifestRoot),
+    transition_scope: 'sharedDatabase',
+    storage_domain_id: 'north_star_module',
+    schema_generation: prepared.generationNumber,
+    compiler_facts_version: COMPILER_TRANSITION_FACTS_VERSION,
+    compiler_facts_digest: digest(
+      'module-compiler-facts',
+      compiled.releaseRoot,
+    ),
+    compiler_transition_class: 'REVERSIBLE',
+    compiler_static_compatibility: 'SATISFIED',
+    compiler_exact_pair: true,
+    executor_evidence_version: EXECUTOR_APPLIED_STATE_EVIDENCE_V2_VERSION,
+    executor_evidence_digest: digest(
+      'module-executor-evidence',
+      compiled.releaseRoot,
+    ),
+    executor_applied_state: 'APPLIED',
+    executor_exact_pair: true,
+    compatibility_policy_version: TRANSITION_COMPATIBILITY_POLICY_V2_VERSION,
+    compatibility_policy_verdict: 'ALLOW',
+    recovery_mode: 'REVERSIBLE',
+    generation_id: prepared.generationId,
+    prepared_subset_digest: Buffer.from(prepared.preparedSubsetDigest),
+    remaining_plan_digest: Buffer.from(prepared.remainingPlanDigest),
+    executor_schema_state: 'APPLIED',
+    executor_data_state: prepared.dataState,
+  });
   await insertReleasePreparation(client, {
     bindingKind: 'RELEASE_DIFF',
     bindingVersion: RELEASE_DIFF_BINDING_VERSION,
@@ -2674,6 +3030,7 @@ export async function insertModuleReleasePreparation(
     sourceRoot: Buffer.from(prepared.sourceManifestRoot),
     targetReleaseId: target.releaseId,
     transitionPlanDigest: Buffer.from(prepared.transitionPlanDigest),
+    write,
   });
 }
 
@@ -2793,6 +3150,7 @@ export async function insertReleasePreparationWithoutStorageTransition(
   reverseAuthorization?: ReleaseReverseTransitionAuthorization,
   freshTenantBinding?: FreshTenantPreparationBinding,
   staffReviewPatchId?: MintedUuid,
+  write: PreparationRowWriter = clientRowWriter(client),
 ): Promise<void> {
   if (pointer.releaseId === null) {
     throw new Error('release advancement requires an active source release');
@@ -2801,66 +3159,58 @@ export async function insertReleasePreparationWithoutStorageTransition(
   const sourceRoot = Buffer.from(sourceReleaseRoot, 'hex');
   const targetRoot = Buffer.from(compiled.releaseRoot, 'hex');
   {
-    await client.query(
-      `INSERT INTO platform.transition_preparation_receipts (
-         tenant_id, environment_id, receipt_id, receipt_version,
-         source_release_id, source_manifest_root, target_release_id,
-         target_manifest_root, transition_scope, storage_domain_id,
-         schema_generation, compiler_facts_version, compiler_facts_digest,
-         compiler_transition_class, compiler_static_compatibility,
-         compiler_exact_pair, executor_evidence_version,
-         executor_evidence_digest, executor_applied_state, executor_exact_pair,
-         compatibility_policy_version, compatibility_policy_verdict,
-         recovery_mode
-       ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,'tenantLocal','tenant-primary-storage',$9,
-         $10,$11,'NO_STORAGE_TRANSITION','SATISFIED',true,$12,$13,
-         'NOT_REQUIRED',true,$14,'ALLOW','NO_STORAGE_RECOVERY_REQUIRED'
-       )`,
-      [
-        context.tenantId,
-        context.environmentId,
-        receiptId,
-        TRANSITION_PREPARATION_RECEIPT_VERSION,
-        pointer.releaseId,
-        sourceRoot,
-        target.releaseId,
-        targetRoot,
-        pointer.fence,
-        COMPILER_TRANSITION_FACTS_VERSION,
-        reverseAuthorization
-          ? digest(
-              'reverse-pointer-transition-facts',
-              reverseAuthorization.policyVersion,
-              reverseAuthorization.forwardReceiptId,
-              reverseAuthorization.forwardTransitionClass,
-              reverseAuthorization.forwardRecoveryMode,
-              sourceReleaseRoot,
-              compiled.releaseRoot,
-            )
-          : digest(
-              'no-storage-compiler-facts',
-              sourceReleaseRoot,
-              compiled.releaseRoot,
-            ),
-        EXECUTOR_APPLIED_STATE_EVIDENCE_VERSION,
-        reverseAuthorization
-          ? digest(
-              'reverse-pointer-storage-preservation',
-              reverseAuthorization.policyVersion,
-              reverseAuthorization.forwardActivationAttemptId,
-              reverseAuthorization.forwardReceiptId,
-              sourceReleaseRoot,
-              compiled.releaseRoot,
-            )
-          : digest(
-              'no-storage-executor-evidence',
-              sourceReleaseRoot,
-              compiled.releaseRoot,
-            ),
-        TRANSITION_COMPATIBILITY_POLICY_VERSION,
-      ],
-    );
+    await write('receipt', {
+      tenant_id: context.tenantId,
+      environment_id: context.environmentId,
+      receipt_id: receiptId,
+      receipt_version: TRANSITION_PREPARATION_RECEIPT_VERSION,
+      source_release_id: pointer.releaseId,
+      source_manifest_root: sourceRoot,
+      target_release_id: target.releaseId,
+      target_manifest_root: targetRoot,
+      transition_scope: 'tenantLocal',
+      storage_domain_id: 'tenant-primary-storage',
+      schema_generation: pointer.fence,
+      compiler_facts_version: COMPILER_TRANSITION_FACTS_VERSION,
+      compiler_facts_digest: reverseAuthorization
+        ? digest(
+            'reverse-pointer-transition-facts',
+            reverseAuthorization.policyVersion,
+            reverseAuthorization.forwardReceiptId,
+            reverseAuthorization.forwardTransitionClass,
+            reverseAuthorization.forwardRecoveryMode,
+            sourceReleaseRoot,
+            compiled.releaseRoot,
+          )
+        : digest(
+            'no-storage-compiler-facts',
+            sourceReleaseRoot,
+            compiled.releaseRoot,
+          ),
+      compiler_transition_class: 'NO_STORAGE_TRANSITION',
+      compiler_static_compatibility: 'SATISFIED',
+      compiler_exact_pair: true,
+      executor_evidence_version: EXECUTOR_APPLIED_STATE_EVIDENCE_VERSION,
+      executor_evidence_digest: reverseAuthorization
+        ? digest(
+            'reverse-pointer-storage-preservation',
+            reverseAuthorization.policyVersion,
+            reverseAuthorization.forwardActivationAttemptId,
+            reverseAuthorization.forwardReceiptId,
+            sourceReleaseRoot,
+            compiled.releaseRoot,
+          )
+        : digest(
+            'no-storage-executor-evidence',
+            sourceReleaseRoot,
+            compiled.releaseRoot,
+          ),
+      executor_applied_state: 'NOT_REQUIRED',
+      executor_exact_pair: true,
+      compatibility_policy_version: TRANSITION_COMPATIBILITY_POLICY_VERSION,
+      compatibility_policy_verdict: 'ALLOW',
+      recovery_mode: 'NO_STORAGE_RECOVERY_REQUIRED',
+    });
     await insertReleasePreparation(client, {
       bindingKind: 'RELEASE_DIFF',
       bindingVersion: RELEASE_DIFF_BINDING_VERSION,
@@ -2876,6 +3226,7 @@ export async function insertReleasePreparationWithoutStorageTransition(
       sourceRoot,
       targetReleaseId: target.releaseId,
       transitionPlanDigest: null,
+      write,
     });
   }
 }
@@ -2898,6 +3249,7 @@ async function insertReleasePreparation(
     readonly sourceRoot: Buffer | null;
     readonly targetReleaseId: MintedUuid;
     readonly transitionPlanDigest: Buffer | null;
+    readonly write?: PreparationRowWriter;
   },
 ): Promise<void> {
   if (input.bindingKind === 'RELEASE_DIFF' && !input.diffBinding) {
@@ -2969,73 +3321,68 @@ async function insertReleasePreparation(
       'canonical release preparation requires one durable verification or intermediate-install evidence record',
     );
   }
-  await client.query(
-    `INSERT INTO platform.release_activation_preparations (
-       tenant_id, environment_id, preparation_id, preparation_version,
-       expected_pointer_id, expected_release_id, expected_fence,
-       source_manifest_root, target_release_id, target_manifest_root,
-       diff_binding_kind, diff_binding_version, release_diff_version,
-       release_diff_algorithm_version, canonical_diff_digest,
-       transition_plan_digest, compiler_attestation_digest, compiler_version,
-       compiler_semantic_profile_version, compiler_output_protocol_version,
-       verification_evidence_id, verification_evidence_version,
-       verification_evidence_digest, capability_support_version,
-       capability_support_digest, capability_support_result, renderer_version,
-       view_schema_version, rendered_diff_evidence_digest,
-       transition_preparation_receipt_id, fresh_tenant_install_id,
-       fresh_tenant_lineage_ordinal, reviewed_diff, staff_review_patch_id
-     ) VALUES (
-       $1,$2,$3,'northstar.release-activation-preparation/v1',$4,$5,$6,$7,$8,$9,
-       $10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,
-       'SUPPORTED',$25,$26,$27,$28,$29,$30,$31,$32
-     )`,
-    [
-      input.context.tenantId,
-      input.context.environmentId,
-      input.preparationId,
-      input.pointer.pointerId,
-      input.pointer.releaseId,
-      input.pointer.fence,
-      input.sourceRoot,
-      input.targetReleaseId,
-      targetRoot,
-      input.bindingKind,
-      input.bindingVersion,
+  await (input.write ?? clientRowWriter(client))('preparation', {
+    tenant_id: input.context.tenantId,
+    environment_id: input.context.environmentId,
+    preparation_id: input.preparationId,
+    preparation_version: 'northstar.release-activation-preparation/v1',
+    expected_pointer_id: input.pointer.pointerId,
+    expected_release_id: input.pointer.releaseId,
+    expected_fence: input.pointer.fence,
+    source_manifest_root: input.sourceRoot,
+    target_release_id: input.targetReleaseId,
+    target_manifest_root: targetRoot,
+    diff_binding_kind: input.bindingKind,
+    diff_binding_version: input.bindingVersion,
+    release_diff_version:
       input.bindingKind === 'INITIAL_ACTIVATION'
         ? null
         : 'northstar.release-diff/v0-experimental',
+    release_diff_algorithm_version:
       input.bindingKind === 'INITIAL_ACTIVATION'
         ? null
         : 'northstar.release-diff-algorithm/v1',
-      input.diffBinding
-        ? Buffer.from(input.diffBinding.canonicalDiffDigest, 'hex')
-        : digest(
-            'canonical-diff',
-            input.pointer.pointerId,
-            input.compiled.releaseRoot,
-          ),
-      input.transitionPlanDigest,
-      Buffer.from(input.compiled.attestation.attestationDigest, 'hex'),
-      input.compiled.bundle.releaseManifest.compilerVersion,
+    canonical_diff_digest: input.diffBinding
+      ? Buffer.from(input.diffBinding.canonicalDiffDigest, 'hex')
+      : digest(
+          'canonical-diff',
+          input.pointer.pointerId,
+          input.compiled.releaseRoot,
+        ),
+    transition_plan_digest: input.transitionPlanDigest,
+    compiler_attestation_digest: Buffer.from(
+      input.compiled.attestation.attestationDigest,
+      'hex',
+    ),
+    compiler_version: input.compiled.bundle.releaseManifest.compilerVersion,
+    compiler_semantic_profile_version:
       input.compiled.bundle.releaseManifest.compilerSemanticProfileVersion,
+    compiler_output_protocol_version:
       input.compiled.bundle.releaseManifest.outputProtocolVersion,
-      input.evidenceId,
-      verified.evidence_version,
-      Buffer.from(verified.result_set_digest, 'hex'),
-      capabilitySupportVersion,
-      digest('capability-support', input.compiled.releaseRoot),
-      rendererVersion,
-      viewSchemaVersion,
-      input.diffBinding
-        ? Buffer.from(input.diffBinding.renderedDigest, 'hex')
-        : digest('rendered-diff', input.compiled.releaseRoot),
-      input.receiptId,
-      input.freshTenantBinding?.installId ?? null,
+    verification_evidence_id: input.evidenceId,
+    verification_evidence_version: verified.evidence_version,
+    verification_evidence_digest: Buffer.from(
+      verified.result_set_digest,
+      'hex',
+    ),
+    capability_support_version: capabilitySupportVersion,
+    capability_support_digest: digest(
+      'capability-support',
+      input.compiled.releaseRoot,
+    ),
+    capability_support_result: 'SUPPORTED',
+    renderer_version: rendererVersion,
+    view_schema_version: viewSchemaVersion,
+    rendered_diff_evidence_digest: input.diffBinding
+      ? Buffer.from(input.diffBinding.renderedDigest, 'hex')
+      : digest('rendered-diff', input.compiled.releaseRoot),
+    transition_preparation_receipt_id: input.receiptId,
+    fresh_tenant_install_id: input.freshTenantBinding?.installId ?? null,
+    fresh_tenant_lineage_ordinal:
       input.freshTenantBinding?.lineageOrdinal ?? null,
-      input.diffBinding?.renderedText ?? null,
-      input.staffReviewPatchId ?? null,
-    ],
-  );
+    reviewed_diff: input.diffBinding?.renderedText ?? null,
+    staff_review_patch_id: input.staffReviewPatchId ?? null,
+  });
 }
 
 async function createApproval(
@@ -3136,8 +3483,9 @@ export function rolePool(
   const connection = new URL(databaseUrl);
   connection.username = user;
   connection.password = '';
-  const pool = new pg.Pool({ connectionString: connection.href, max });
-  pool.on('error', () => undefined);
+  const pool = survivePoolClientErrors(
+    new pg.Pool({ connectionString: connection.href, max }),
+  );
   // Counting only: a request's statements reach its work meter (SPEED-1).
   return meterPoolStatements(pool);
 }

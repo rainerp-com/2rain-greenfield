@@ -482,7 +482,7 @@ test(
       );
 
       // The invoice names the order it bills and opens it; without order
-      // read, the invoice still serves and the fact reads "—".
+      // read, the invoice still serves and the fact reads "not shown to you".
       const invoicePage = pageUrl(
         fixture,
         'customer_invoice_detail',
@@ -510,7 +510,7 @@ test(
       try {
         const withheld = await read(invoicePage);
         assert.equal(withheld.status, 200);
-        assert.equal(fact(withheld.html), '—');
+        assert.equal(fact(withheld.html), 'not shown to you');
         assert.match(withheld.html, new RegExp(scenario.invoice.number, 'u'));
       } finally {
         await fixture.measure(

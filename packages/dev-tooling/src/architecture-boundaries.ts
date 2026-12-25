@@ -434,6 +434,19 @@ function scanPlainAuthorityViolations(
   const loginRetention =
     /^db\/migrations\/\d{4}_staff_login_creation\.sql$/u.test(repoPath) ||
     repoPath === 'db/schema.snapshot.json';
+  // TASKS-SURVIVE-2: confirmation grant rows are session state holding a
+  // review's values; only their retention sweep (a day after expiry) and its
+  // generated schema definition may delete rows.
+  const grantRetention =
+    /^db\/migrations\/\d{4}_confirmation_grants\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
+  // TASKS-SURVIVE-1/3: a Task journal is session state holding a confirmed
+  // Task's typed values; only its erase (finished, refused before anything
+  // committed, dismissed), its retention sweep and their generated schema
+  // definition may delete rows.
+  const journalRetention =
+    /^db\/migrations\/\d{4}_task_journal\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
   const ordinaryDeletes =
     /\b(?:hardDeleteBusinessRecord|physicalDeleteBusinessRecord|purgeBusinessData)\b|\bDELETE\s+FROM\b/gi;
   for (const match of source.matchAll(ordinaryDeletes)) {
@@ -443,6 +456,30 @@ function scanPlainAuthorityViolations(
         'DELETE FROM platform.staff_login_transactions WHERE binding IN (',
         match.index,
       )
+    )
+      continue;
+    if (
+      grantRetention &&
+      source.startsWith(
+        'DELETE FROM platform.confirmation_grants g USING doomed WHERE',
+        match.index,
+      )
+    )
+      continue;
+    if (
+      journalRetention &&
+      (source.startsWith(
+        'DELETE FROM platform.task_journals WHERE token_digest = d;',
+        match.index,
+      ) ||
+        source.startsWith(
+          'DELETE FROM platform.task_journals WHERE token_digest = j.token_digest;',
+          match.index,
+        ) ||
+        source.startsWith(
+          'DELETE FROM platform.task_journals j USING doomed WHERE',
+          match.index,
+        ))
     )
       continue;
     addViolation(

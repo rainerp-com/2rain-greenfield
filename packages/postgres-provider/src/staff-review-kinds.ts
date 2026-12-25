@@ -1,0 +1,446 @@
+import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
+import type {
+  CustomizationPatch,
+  SingleCustomizationPatch,
+} from '../../customization/src/patch.js';
+
+/**
+ * SIGNIN-KINDS-1: which changes a signed-in person may send for review. The
+ * kinds below are what a staff review admits with nothing opened; every other
+ * kind waits for a row in `staff_change_admissions`, written only by the
+ * installer's `staff open-kinds`. The table is empty until the owner says yes.
+ * The database asks the same rows itself (migration 0277): one list, two walls.
+ */
+export const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    visualBuilder: Object.freeze([
+      'addField',
+      'changeSet',
+      'saveStaffRole',
+      'requireApproval',
+    ]),
+    conversationalAi: Object.freeze([
+      'changeSet',
+      'saveStaffRole',
+      'requireApproval',
+    ]),
+  });
+
+/**
+ * APPROVAL-FORM-2: the only kinds a staff review admits without storage while
+ * nothing is opened; `staff_reviewable_without_storage` holds the same list.
+ */
+const WITHOUT_STORAGE_REVIEWABLE: readonly string[] = Object.freeze([
+  'saveStaffRole',
+  'requireApproval',
+]);
+
+/**
+ * Never opened through the table, not even by the installer's command: a set
+ * is judged by its members, a staff role is reviewed alone, and what the owner
+ * keeps closed (2026-12-23, Q4). `staff_kind_never_opened` holds the same
+ * list. `saveLogicBlock` is the place COMPANY-RULES-1 slice 4 fills with its
+ * one shape.
+ */
+export const STAFF_KINDS_NEVER_OPENED: readonly string[] = Object.freeze([
+  'changeSet',
+  'saveStaffRole',
+  // Automations and calculations.
+  'saveWorkflow',
+  'saveLogicBlock',
+  'removeCompanyRule',
+  // Posting rules and tax.
+  'addPostingRule',
+  'endPostingRule',
+  'declareOpenItemPosting',
+  'declareDocumentTax',
+  // Customer links and their signatures.
+  'declareCustomerLink',
+  'amendSignatureConsent',
+  'retireSignatureSlot',
+  // The rest of access.
+  'narrowPermission',
+  'unNarrowPermission',
+  'declarePermissionByName',
+]);
+
+/** Owner's Q1 and Q2 (2026-12-23): looks, reports and everyday parts. */
+const EVERYDAY_KINDS = [
+  'addAddressField',
+  'addBoardViewRevision',
+  'addCalculatedDisplayField',
+  'addCalendarResourceRowsRevision',
+  'addCalendarViewRevision',
+  'addChoice',
+  'addDateTimeField',
+  'addDerivedValue',
+  'addDocumentField',
+  'addDocumentTemplateRevision',
+  'addField',
+  'addLayoutRevision',
+  'addLineTable',
+  'addLink',
+  'addMeasureRevision',
+  'addMeterReading',
+  'addMetricCard',
+  'addPopupActionRevision',
+  'addPresentationRevision',
+  'addRecordTemplateBindingRevision',
+  'addRecordType',
+  'addReportRevision',
+  'addTimeEntries',
+  'addTimelineViewRevision',
+  'addUploadCategory',
+  'addValidation',
+  'addWorkLog',
+  'arrangeLayout',
+  'declareDue',
+  'declareLifecycle',
+  'extendLifecycle',
+  'guardMove',
+  'requireApproval',
+  'retireDocumentTemplate',
+  'saveListView',
+  'setTimeClockRules',
+] as const;
+
+/**
+ * Owner's Q3: money, stock and booking parts, each opened only after a full
+ * review of its own. None is done yet, so the command refuses them; the slice
+ * that reviews one moves it to the list above. Also here: a step an action also
+ * does (it may hand over a booking or draft an invoice), the two map kinds
+ * (the page asks an outside map service), "Send by email" (it reaches somebody
+ * outside the company) and the work plan (it reads the booking diary).
+ */
+export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
+  'addBookingSlotTasks',
+  'addLinkedStep',
+  'addMapPlacement',
+  'addMapViewRevision',
+  'addRatePlanVersion',
+  'addWorkPlan',
+  'bindRatePlan',
+  'declareBookableResource',
+  'declareBookingClass',
+  'declareBookingSet',
+  'declareBookingSlot',
+  'declareDocumentEmail',
+  'declareDocumentGeneration',
+  'declareDocumentMatch',
+  'declareItemFlow',
+  'declareJournalCostObject',
+  'declareKeptLinks',
+  'declareKeptWhile',
+  'declareLabourCost',
+  'declareLineFill',
+  'declareLineStock',
+  'declareOpenItem',
+  'declareOpenItemApplication',
+  'declareOpenItemCarryIn',
+  'declarePreparedBills',
+  'declareResourceBlock',
+  'declareResourceEligibility',
+  'declareStockCosts',
+  'declareStructure',
+  'limitBookingStates',
+]);
+
+/** What the installer's command may name. A new kind is on none of the three
+ * lists, so it stays closed until somebody decides (a unit test asks for it). */
+export const STAFF_KINDS_OPENABLE: readonly string[] =
+  Object.freeze(EVERYDAY_KINDS);
+
+/**
+ * A kind is judged by what it contains, not by its name: these parts of an
+ * openable kind stay closed whatever is opened, in the worker here and in the
+ * database (`staff_member_closed_part`, the same list). `field` is closed
+ * wherever it stands in the change, `field=value` only with that value. A unit
+ * test walks every field of every kind and fails on one that has no answer.
+ */
+export const STAFF_PARTS_CLOSED: Readonly<
+  Record<
+    'forGood' | 'untilOwnReview',
+    Readonly<Record<string, readonly string[]>>
+  >
+> = Object.freeze({
+  /** Owner's Q4, and what the reviewer of an approval is not told. */
+  forGood: {
+    addDocumentTemplateRevision: ['retireCustomerLinks'],
+    retireDocumentTemplate: ['retireCustomerLinks'],
+    addDocumentField: ['type=signature'],
+    guardMove: ['kind=signed'],
+    addUploadCategory: ['visibility=customer'],
+    addLink: ['recipientScope'],
+    addPopupActionRevision: ['kind=workflowStart'],
+    declareDocumentGeneration: ['taxCode'],
+    bindRatePlan: ['taxCode'],
+    addRatePlanVersion: ['taxCode'],
+    requireApproval: ['argumentFields', 'changes', 'whileIn'],
+  },
+  /** Q3 inside a kind that is not: priced lines, stock that moves or is
+   * counted, what an action does to held stock and bookings, a step that posts,
+   * one press that makes a document for each of many records, a line billed in
+   * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
+   * themselves (BATCH-268). */
+  untilOwnReview: {
+    addRecordType: ['pricedLines'],
+    declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
+    extendLifecycle: ['stock', 'cancels'],
+    addLinkedStep: ['madeBy'],
+    declareLineStock: ['beforeApproval'],
+    declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
+    // REPEAT-BILL-1: drafts made with nobody pressing.
+    declarePreparedBills: ['prepare'],
+    // PRICE-KIND-1: prices that differ by what is billed.
+    addRatePlanVersion: ['prepared', 'pricedBy', 'gaps'],
+    bindRatePlan: ['pricedBy', 'gaps'],
+    // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
+    // put right after the fact.
+    addBookingSlotTasks: ['corrections', 'dates'],
+  },
+});
+
+/**
+ * BATCH-267: the stock parts that stand on a ready form. The forms' shapes are
+ * admitted without the list, so each of these is closed like the kinds of Q3
+ * (owner, 2026-12-23: money, stock and bookings one by one) and opened by its
+ * own name, with the same command, table and ruling; `staff_part_waits`
+ * (migration 0289) asks the same.
+ *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
+ *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
+ *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
+ * and BATCH-268, money, asked by the same function (last text: migration 0295):
+ *   pricedBy       prices that differ by the record, its type or the customer
+ *   fillGaps       a price that was left out comes from the price for everyone
+ */
+export const STAFF_PARTS_OPENABLE = Object.freeze([
+  'finishedGoods',
+  'goodsBack',
+  'approvalStock',
+  'pricedBy',
+  'fillGaps',
+] as const);
+export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
+
+const partsHeld = (change: unknown): readonly StaffPart[] => {
+  const makes = carries(change, 'gathers') || carries(change, 'ownLine');
+  const members = (change as { patches?: unknown }).patches;
+  return [
+    ...(makes ? ['finishedGoods' as const] : []),
+    // Finished goods bring the document that takes them out again.
+    ...(!makes && carries(change, 'sendStockBack')
+      ? ['goodsBack' as const]
+      : []),
+    ...(Array.isArray(members) &&
+    members.some(
+      (one: { kind?: unknown; stock?: unknown }) =>
+        one.kind === 'extendLifecycle' && one.stock !== undefined,
+    )
+      ? ['approvalStock' as const]
+      : []),
+    ...(carries(change, 'pricedBy') ? ['pricedBy' as const] : []),
+    ...(carries(change, 'gaps') ? ['fillGaps' as const] : []),
+  ];
+};
+
+/**
+ * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
+ * BATCH-268): one press for each linked record, a line billed in shares, a
+ * credit for unused time, time that is not charged, booked hours that change, a
+ * hand-over put right, a rule that prepares its own drafts, a bill's cost spread
+ * over months, a customer link that stays open for days. No name opens them
+ * inside a set.
+ */
+const onNoForm = (change: unknown): boolean => {
+  const { patches } = change as { patches?: unknown };
+  return (
+    Array.isArray(patches) &&
+    patches.some(
+      (one: { kind?: unknown }) =>
+        (one.kind === 'declareDocumentGeneration' &&
+          ['perLinked', 'share', 'kind=unusedTime'].some((part) =>
+            carries(one, part),
+          )) ||
+        (one.kind === 'addBookingSlotTasks' &&
+          ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
+            carries(one, part),
+          )) ||
+        (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
+        // PREPAID-SPREAD-1: costs that are booked over months.
+        (one.kind === 'declareOpenItemPosting' &&
+          carries(one, 'spreadCosts')) ||
+        // LINK-DAYS-1: a customer link that stays open for days.
+        (one.kind === 'declareCustomerLink' &&
+          Number(
+            (one as { maximumLifetimeHours?: unknown }).maximumLifetimeHours,
+          ) > CUSTOMER_LINK_HOURS),
+    )
+  );
+};
+
+/** Whether a change holds a part that waits for a yes nobody gave here. */
+export const partWaits = (change: unknown, opened: OpenedKinds): boolean =>
+  onNoForm(change) || partsHeld(change).some((part) => !opened.has(part));
+
+/** Said in place of the part on its form while it is closed. */
+export const STAFF_PART_CLOSED =
+  'It decides about stock, so it is not open here yet. The owner can ask whoever set this system up to open it.';
+export const STAFF_PRICE_PART_CLOSED =
+  'It decides about money, so it is not open here yet. The owner can ask whoever set this system up to open it.';
+
+/** The kinds opened for this customer, as the database's reader returned them. */
+export type OpenedKinds = ReadonlySet<string>;
+
+export const openedKinds = (kinds: readonly string[] | null | undefined) =>
+  new Set(
+    (kinds ?? []).filter((kind) => !STAFF_KINDS_NEVER_OPENED.includes(kind)),
+  ) as OpenedKinds;
+
+/** Whether a saved change of this kind and channel may be reviewed at all. */
+export function staffReviewAdmits(
+  record: { readonly channel: string; readonly kind: string },
+  opened: OpenedKinds,
+): boolean {
+  const base = STAFF_REVIEWABLE[record.channel];
+  return !!base && (base.includes(record.kind) || opened.has(record.kind));
+}
+
+/**
+ * BATCH-268: the kinds a ready form writes into one set, admitted with nothing
+ * opened: a booked record, a price rule, a document. `staff_form_set_member`
+ * holds the same list. A form that writes anything else is refused here, by the
+ * same rule and before the design is prepared, not at its very end.
+ */
+export const STAFF_FORM_KINDS: readonly string[] = Object.freeze([
+  'addDateTimeField',
+  'addDocumentTemplateRevision',
+  'addField',
+  'addLineTable',
+  'addLink',
+  'addRatePlanVersion',
+  'addRecordType',
+  'addTimeEntries',
+  'bindRatePlan',
+  'declareBookableResource',
+  'declareBookingSlot',
+  'declareCustomerLink',
+  'declareDocumentGeneration',
+  'declareItemFlow',
+  'declareJournalCostObject',
+  'declareLifecycle',
+  'declareLineStock',
+  'declareOpenItem',
+  'declareOpenItemApplication',
+  'declareOpenItemPosting',
+  'declareStockCosts',
+  'limitBookingStates',
+  'requireApproval',
+  'setTimeClockRules',
+]);
+/** Whether a ready form may write this member: some kinds only in one shape. */
+export function readyFormMember(member: SingleCustomizationPatch): boolean {
+  const at = member as unknown as Readonly<Record<string, unknown>>;
+  const object = (value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+  switch (member.kind) {
+    case 'guardMove':
+      return (at.requires as { kind?: unknown } | undefined)?.kind === 'signed';
+    case 'addDocumentField':
+      return at.type === 'signature';
+    // What is exchanged and what is stock, never dates or corrections.
+    case 'addBookingSlotTasks': {
+      const choices = at.choices as Readonly<Record<string, unknown>>;
+      return object(choices.exchange) || object(choices.stock);
+    }
+    default:
+      return STAFF_FORM_KINDS.includes(member.kind);
+  }
+}
+
+/** Whether `part` stands anywhere in a value. */
+function carries(value: unknown, part: string): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  if (Array.isArray(value)) return value.some((item) => carries(item, part));
+  const [field, wanted] = part.split('=');
+  return Object.entries(value).some(
+    ([key, held]) =>
+      (key === field && (wanted === undefined || held === wanted)) ||
+      carries(held, part),
+  );
+}
+
+/** Whether a single change holds a part that stays closed. */
+export const holdsClosedPart = (member: SingleCustomizationPatch): boolean =>
+  Object.values(STAFF_PARTS_CLOSED).some((kinds) =>
+    kinds[member.kind]?.some((part) => carries(member, part)),
+  );
+
+/** Whether every kind in a change was opened; one closed member closes a set. */
+export function everyKindOpened(
+  change: CustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  const members = change.kind === 'changeSet' ? change.patches : [change];
+  return (
+    members.length > 0 &&
+    members.every(
+      (member) => opened.has(member.kind) && !holdsClosedPart(member),
+    )
+  );
+}
+
+/** A named list, never "any change that happens to need no storage". */
+export const reviewableWithoutStorage = (
+  change: CustomizationPatch,
+  opened: OpenedKinds,
+): boolean =>
+  WITHOUT_STORAGE_REVIEWABLE.includes(change.kind) ||
+  everyKindOpened(change, opened);
+
+/**
+ * Whether a change may loosen an approval that is live: `extendLifecycle`, on
+ * a record type where any action or edit needs an approval (a new action could
+ * reach the same stage without it, or a stage where the edit is free), and inside a set an approval taken off or given to a
+ * named approver. Its author then needs the owner seat; `staff_approvals_kept`
+ * asks the same in the database.
+ */
+export function mayLoosenApproval(
+  change: CustomizationPatch,
+  live: {
+    readonly entities: readonly { readonly entityId: string }[];
+    readonly stateMachines?: readonly {
+      readonly entity: { readonly targetId: string };
+      readonly states?: readonly { readonly stateId: string }[];
+      readonly transitions: readonly { readonly approval?: unknown }[];
+    }[];
+    readonly operations?: readonly object[];
+  },
+): boolean {
+  return (change.kind === 'changeSet' ? change.patches : [change]).some(
+    (member) =>
+      member.kind === 'extendLifecycle'
+        ? (live.stateMachines ?? []).some(
+            ({ entity, transitions, states }) =>
+              entity.targetId === member.entity &&
+              (transitions.some(({ approval }) => !!approval) ||
+                // An edit that needs an approval in a stage of this type.
+                (live.operations ?? []).some((operation) =>
+                  (
+                    operation as {
+                      readonly changeApproval?: {
+                        readonly whileIn: readonly {
+                          readonly targetId: string;
+                        }[];
+                      };
+                    }
+                  ).changeApproval?.whileIn.some(({ targetId }) =>
+                    states?.some(({ stateId }) => stateId === targetId),
+                  ),
+                )),
+          )
+        : change.kind === 'changeSet' &&
+          member.kind === 'requireApproval' &&
+          (member.required === false || member.approver !== undefined) &&
+          live.entities.some(({ entityId }) => entityId === member.entity),
+  );
+}

@@ -1,7 +1,7 @@
 # ACCOUNTING-WIRING-1 — Accounting engines reachable by the owner: bank reconciliation completed on the company page
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50611346376
 Branch `packet/ACCOUNTING-WIRING-1` from `claude/batch-245` at `ff09e226c`. Migration **0200** (next free; renumber at integration). Slice 2 (bank) built; slices 1, 3, 4 not built (rulings and follow-ups below). No permission or grant added or widened; one GRANT line (below).
 
 ## Today, missing, slice (file evidence)

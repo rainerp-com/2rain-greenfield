@@ -1,7 +1,7 @@
 # PUBLISH-SPEED-3-CLEANUP — Release verification cleans up in dependency order on three workers
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50611346376
 Base: `816ec676e` (`claude/batch-246b`, merged in; first round on `96c50b349`). No migration. No permission or grant. Critical: `release-verification-service.ts`; `request-context.ts` (one observing line). CI: shard 153 (next free after batch 246's 140-152).
 
 ## Start: exists, missing, slice

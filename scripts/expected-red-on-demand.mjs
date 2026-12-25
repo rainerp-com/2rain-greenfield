@@ -19,6 +19,12 @@
  *            THAT entry (MUTATION_RED, EXPECTED_RED_RESTORED and the final OK),
  *            never on the exit code alone.
  *
+ *   tally    RUN-FASTER-1: the controls run in two matrices (`control` and
+ *            `control-b`), because GitHub runs none of a matrix above 256. This
+ *            requires that the two parts hold every selected name once, that
+ *            GitHub made exactly that many jobs (each job reports its matrix's
+ *            own `strategy.job-total`) and that every one of them succeeded.
+ *
  * WHAT THIS DOES NOT PROVE. Selection is a convenience, not coverage: a change
  * to the code an UNCHANGED entry mutates selects nothing, and nothing here
  * decides which controls a packet owes. The evidence is the runner's, under its
@@ -31,13 +37,16 @@ import process from 'node:process';
 const USAGE = `Usage:
   expected-red-on-demand.mjs select --base <rev> [--head <rev>] [--output <file>] [--summary <file>]
       (a "controls:" line in $PR_BODY overrides the diff)
-  expected-red-on-demand.mjs outcome --name <entry> --status <exit code|none> --log <file> [--sha <sha>] [--summary <file>]`;
+  expected-red-on-demand.mjs outcome --name <entry> --status <exit code|none> --log <file> [--sha <sha>] [--summary <file>]
+  expected-red-on-demand.mjs tally [--summary <file>]
+      (reads $NAMES, $NAMES_A, $NAMES_B, $RESULT_A, $RESULT_B, $TOTAL_A, $TOTAL_B)`;
 
 const MANIFEST_PATH = /^test\/evidence\/[^/]+\.expected-red\.json$/u;
 const ENTRY_NAME = /^[a-z][a-z0-9-]*$/u;
 const OVERRIDE_LINE = /^\s*controls:(.*)$/u;
-// GitHub refuses a matrix of more than 256 jobs.
+// GitHub refuses a matrix of more than 256 jobs, so there are two.
 const MATRIX_LIMIT = 256;
+const MATRICES = 2;
 const REASON_LIMIT = 300;
 
 class UsageError extends Error {}
@@ -205,12 +214,74 @@ function select({ base, head = 'HEAD', body }) {
 }
 
 function boundedByMatrix(selection) {
-  if (selection.names.length > MATRIX_LIMIT) {
+  if (selection.names.length > MATRICES * MATRIX_LIMIT) {
     throw new UsageError(
-      `${selection.names.length} controls selected; GitHub runs at most ${MATRIX_LIMIT} jobs in one matrix, so name a subset with a "controls:" line`,
+      `${selection.names.length} controls selected; GitHub runs at most ${MATRIX_LIMIT} jobs in one matrix and there are ${MATRICES}, so name a subset with a "controls:" line`,
     );
   }
   return selection;
+}
+
+/** The names of each matrix, dealt in turn so both have about half. */
+function matrixParts(names) {
+  return Array.from({ length: MATRICES }, (_, part) =>
+    names.filter((_name, index) => index % MATRICES === part),
+  );
+}
+
+/** Whether what GitHub ran is exactly the selected list, all of it green. */
+function tally(environment) {
+  const list = (key) => {
+    let value;
+    try {
+      value = JSON.parse(environment[key] ?? '');
+    } catch {
+      value = undefined;
+    }
+    if (
+      !Array.isArray(value) ||
+      value.some((name) => typeof name !== 'string')
+    ) {
+      throw new UsageError(`tally needs a JSON list of names in $${key}`);
+    }
+    return value;
+  };
+  const names = list('NAMES');
+  const parts = ['A', 'B'].map((part) => ({
+    part,
+    names: list(`NAMES_${part}`),
+    result: environment[`RESULT_${part}`] ?? '',
+    total: environment[`TOTAL_${part}`] ?? '',
+  }));
+  const problems = [];
+  const dealt = parts.flatMap((part) => part.names);
+  if (JSON.stringify(dealt.toSorted()) !== JSON.stringify(names.toSorted())) {
+    problems.push(
+      `the two matrices hold ${dealt.length} names, not each of the ${names.length} selected once`,
+    );
+  }
+  let ran = 0;
+  for (const { part, names: own, result, total } of parts) {
+    // An empty part has no job: GitHub skips it, and it reports no total.
+    const jobs = total === '' ? 0 : Number(total);
+    ran += jobs;
+    if (jobs !== own.length) {
+      problems.push(
+        `matrix ${part} ran ${jobs} job(s) for its ${own.length} control(s)`,
+      );
+    }
+    const wanted = own.length === 0 ? 'skipped' : 'success';
+    if (result !== wanted) {
+      problems.push(`matrix ${part} was ${result || 'missing'}, not ${wanted}`);
+    }
+  }
+  return {
+    passed: problems.length === 0,
+    line:
+      problems.length === 0
+        ? `All ${names.length} selected controls ran and succeeded (${parts.map((part) => part.names.length).join(' + ')}).`
+        : `Controls: ${ran} ran of ${names.length} selected; ${problems.join('; ')}.`,
+  };
 }
 
 function selectionSummary(selection) {
@@ -240,28 +311,50 @@ function selectionSummary(selection) {
   return `${lines.join('\n')}\n`;
 }
 
+/** Where a multiline `^` or `$` may match: every line terminator. */
+const LINE_BREAK = /\r\n|[\n\r\u2028\u2029]/u;
+
+/**
+ * The count in the first line that reads `<prefix><digits><suffix>` exactly,
+ * or null when no line does.
+ */
+function markerCount(lines, prefix, suffix) {
+  for (const line of lines) {
+    if (
+      line.length > prefix.length + suffix.length &&
+      line.startsWith(prefix) &&
+      line.endsWith(suffix)
+    ) {
+      const count = line.slice(prefix.length, line.length - suffix.length);
+      if ([...count].every((digit) => digit >= '0' && digit <= '9'))
+        return count;
+    }
+  }
+  return null;
+}
+
 /** What one control job proved, read from the runner's own markers. */
 function outcome({ name, status, log, sha }) {
   const text =
     log !== undefined && existsSync(log) ? readFileSync(log, 'utf8') : '';
   const subject =
     sha === undefined ? `\`${name}\`` : `\`${name}\` at ${sha.slice(0, 12)}`;
-  // `name` is kebab-case, so it carries no pattern syntax.
-  const marker = (pattern) => new RegExp(pattern, 'mu').exec(text);
-  const killed = marker(`^MUTATION_RED ${name} (\\d+) killed$`);
-  const restored = marker(`^EXPECTED_RED_RESTORED ${name} (\\d+) passing$`);
-  const finished = marker(
-    '^expected-red: OK \\(1 expected red\\(s\\) reproduced and restored\\)$',
+  // The markers are compared as text, line by line, so no input becomes a
+  // pattern (CODE-SCAN-CLEAN-1).
+  const lines = text.split(LINE_BREAK);
+  const killed = markerCount(lines, `MUTATION_RED ${name} `, ' killed');
+  const restored = markerCount(
+    lines,
+    `EXPECTED_RED_RESTORED ${name} `,
+    ' passing',
   );
-  if (
-    status === '0' &&
-    killed !== null &&
-    restored !== null &&
-    finished !== null
-  ) {
+  const finished = lines.includes(
+    'expected-red: OK (1 expected red(s) reproduced and restored)',
+  );
+  if (status === '0' && killed !== null && restored !== null && finished) {
     return {
       passed: true,
-      line: `${subject}: killed with the declared reason (${killed[1]} declared kill(s) failed as declared) and restored green (${restored[1]} passing).`,
+      line: `${subject}: killed with the declared reason (${killed} declared kill(s) failed as declared) and restored green (${restored} passing).`,
     };
   }
   let reason;
@@ -344,7 +437,14 @@ function main(argv) {
     if (options.output !== undefined) {
       appendFileSync(
         options.output,
-        `names=${JSON.stringify(selection.names)}\ncount=${selection.names.length}\n`,
+        [
+          `names=${JSON.stringify(selection.names)}`,
+          ...matrixParts(selection.names).map(
+            (names, part) => `names_${'ab'[part]}=${JSON.stringify(names)}`,
+          ),
+          `count=${selection.names.length}`,
+          '',
+        ].join('\n'),
       );
     }
     if (options.summary !== undefined) {
@@ -387,6 +487,20 @@ function main(argv) {
     annotate(
       result.passed ? 'notice' : 'error',
       `expected-red ${options.name}`,
+      result.line,
+    );
+    return result.passed ? 0 : 1;
+  }
+  if (command === 'tally') {
+    const options = optionsFrom(rest, ['--summary']);
+    const result = tally(process.env);
+    process.stdout.write(`${result.line}\n`);
+    if (options.summary !== undefined) {
+      appendFileSync(options.summary, `${result.line}\n`);
+    }
+    annotate(
+      result.passed ? 'notice' : 'error',
+      'expected-red total',
       result.line,
     );
     return result.passed ? 0 : 1;

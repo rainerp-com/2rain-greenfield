@@ -7,7 +7,7 @@
       "claim": "Confirm against the same quantity as the planning figure.",
       "file": "packages/customization/src/linked-document-draft.ts",
       "original": "quantity: flow.quantity,",
-      "replacement": "quantity: field(origin,'alternate'),",
+      "replacement": "quantity: origin.replace(':entity.', ':field.') + '_alternate',",
       "test": {
         "files": ["test/unit/progress-chain.test.ts"],
         "namePattern": "a signed-in plan replays the complete progress record and the original cap"

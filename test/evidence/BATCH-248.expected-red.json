@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "packet": "BATCH-248",
+  "entries": [
+    {
+      "name": "batch-248-smoke-skips-only-outside-ci",
+      "claim": "The production smoke cannot skip silently under CI: its skip depends on CI being unset, not on the build's presence alone (review L2).",
+      "file": "test/postgres/document-templates.test.ts",
+      "original": "                process.env.CI === undefined &&\n",
+      "replacement": "                true &&\n",
+      "test": {
+        "files": ["test/unit/pack-postgres-shards.test.ts"],
+        "namePattern": "skips only when CI is unset"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pack-postgres-shards.test.ts",
+          "name": "a file that needs the build skips only when CI is unset (review L2)",
+          "expected": "a dist/ skip not limited to runs outside CI"
+        }
+      ]
+    },
+    {
+      "name": "batch-248-packer-unknown-argument",
+      "claim": "A mistyped packer flag is refused instead of ignored, so `--chekc` never rewrites tags (review L5).",
+      "file": "scripts/pack-postgres-shards.mjs",
+      "original": "    } else\n      throw new Error(\n        `POSTGRES_SHARD_ARGUMENT_INVALID: ${argument}",
+      "replacement": "    } else if (false)\n      throw new Error(\n        `POSTGRES_SHARD_ARGUMENT_INVALID: ${argument}",
+      "test": {
+        "files": ["test/unit/pack-postgres-shards.test.ts"],
+        "namePattern": "refuses unknown or incomplete arguments"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pack-postgres-shards.test.ts",
+          "name": "the packer refuses unknown or incomplete arguments (review L5)",
+          "expected": "--chekc"
+        }
+      ]
+    },
+    {
+      "name": "batch-248-one-run-never-lowers",
+      "claim": "A single measured run cannot lower a shard estimate; only the median of three or more runs can (review L5).",
+      "file": "scripts/pack-postgres-shards.mjs",
+      "original": "  return runs.length >= RUNS_TO_LOWER ? rounded : Math.max(tagged, rounded);",
+      "replacement": "  return rounded;",
+      "test": {
+        "files": ["test/unit/pack-postgres-shards.test.ts"],
+        "namePattern": "one measured run never lowers"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pack-postgres-shards.test.ts",
+          "name": "one measured run never lowers an estimate; the median of three may (review L5)",
+          "expected": "one run below the tag"
+        }
+      ]
+    },
+    {
+      "name": "batch-248-receipts-own-allowance",
+      "claim": "Asking what became of a decision (the page does it by itself after each confirmation) never uses up the allowance to review and decide.",
+      "file": "apps/api/src/staff-identity-http.ts",
+      "original": "url.pathname === '/receipt' ? 'receipt' : 'source'",
+      "replacement": "url.pathname === '/receipt' ? 'source' : 'source'",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "asking for receipts used up the allowance to decide"
+        }
+      ]
+    }
+  ]
+}

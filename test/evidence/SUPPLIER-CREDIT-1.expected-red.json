@@ -1,0 +1,322 @@
+{
+  "version": 1,
+  "packet": "SUPPLIER-CREDIT-1",
+  "entries": [
+    {
+      "name": "supplier-credit-other-cost",
+      "claim": "Goods leave at the cents of their own receipt: a cent more on the paper is refused by the database, which computes them itself.",
+      "file": "packages/postgres-provider/src/document-stock-back-cost.ts",
+      "original": "      minorDelta: String(out ? -cents : cents),",
+      "replacement": "      minorDelta: String(out ? -cents - 1n : cents),",
+      "test": {
+        "files": ["test/postgres/document-send-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-send-back.test.ts",
+          "name": "four of ten go back at 5.00; the review says it in words",
+          "expected": "Review the document again"
+        },
+        {
+          "file": "test/postgres/document-send-back.test.ts",
+          "name": "three at 3.3333 go back one at a time: 3.33, 3.34, 3.33",
+          "expected": "Review the document again"
+        },
+        {
+          "file": "test/postgres/document-send-back.test.ts",
+          "name": "more than is left is refused",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/document-send-back.test.ts",
+          "name": "two at once take the goods once",
+          "expected": "two returns took the same goods"
+        },
+        {
+          "file": "test/postgres/document-send-back.test.ts",
+          "name": "the value page follows the books",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-rest-unbillable",
+      "claim": "The goods that stay are worth quantity times price, so the bill for them fits: 2 at 1.335 leave 1.34 when one goes back.",
+      "file": "db/migrations/0248_supplier_return_books.sql",
+      "original": "    ELSE greatest(open_minor-div(2*(open_units-this)*unit_minor_n+unit_minor_d,2*unit_minor_d),0) END",
+      "replacement": "    ELSE div(2*open_minor*this+open_units,2*open_units) END",
+      "test": {
+        "files": ["test/postgres/supplier-return-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return-books.test.ts",
+          "name": "what stays can be billed to the cent: 2 and 4 at 1.335",
+          "expected": "the rest can never be billed: its cents are not quantity x price"
+        },
+        {
+          "file": "test/postgres/supplier-return-books.test.ts",
+          "name": "four of ten go back: stock 30.00, received-not-billed 30.00, six left to bill",
+          "expected": "the goods did not leave at the cost of their receipt"
+        },
+        {
+          "file": "test/postgres/supplier-return-books.test.ts",
+          "name": "two returns at once take the goods once",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/supplier-return-books.test.ts",
+          "name": "goods used at an average cannot take away value that is not there",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-value-below-nothing",
+      "claim": "A return never leaves value on no goods, or less than nothing on goods used at an average.",
+      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "original": "WHERE z.units<0 OR z.minor+z.added<0 OR (z.units=0 AND z.minor+z.added<>0);",
+      "replacement": "WHERE false;",
+      "test": {
+        "files": ["test/postgres/supplier-return-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return-books.test.ts",
+          "name": "goods used at an average cannot take away value that is not there",
+          "expected": "a return left less than nothing on the shelf"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-difference-elsewhere",
+      "claim": "What lies between the credit and the cost is booked on Price difference and nowhere else: the credit does not commit otherwise.",
+      "file": "db/migrations/0251_supplier_credit_goods.sql",
+      "original": "SELECT jsonb_build_array(l||jsonb_build_object('amount',",
+      "replacement": "SELECT jsonb_build_array(l||jsonb_build_object('accountId',clearing#>'{0,accountId}','roleId',clearing#>'{0,roleId}','amount',",
+      "test": {
+        "files": ["test/postgres/supplier-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-credit.test.ts",
+          "name": "18.00 for 4 of 10 at 5.00: the owner’s example",
+          "expected": "supplierCredit\\.postingRequired"
+        },
+        {
+          "file": "test/postgres/supplier-credit.test.ts",
+          "name": "credited above cost: the difference is an income",
+          "expected": "supplierCredit\\.postingRequired"
+        },
+        {
+          "file": "test/postgres/supplier-credit.test.ts",
+          "name": "in three parts of 3.3333, and again after voids: no cent is lost",
+          "expected": "supplierCredit\\.postingRequired"
+        },
+        {
+          "file": "test/postgres/supplier-credit.test.ts",
+          "name": "a void is the exact mirror and the goods wait again",
+          "expected": "supplierCredit\\.postingRequired"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-more-than-went-back",
+      "claim": "No credit takes more of a return line than still waits.",
+      "file": "db/migrations/0251_supplier_credit_goods.sql",
+      "original": "    WHERE (l->>'quantity')::numeric>(l->>'sentBack')::numeric-(l->>'usedUnits')::numeric ORDER BY",
+      "replacement": "    WHERE false ORDER BY",
+      "test": {
+        "files": ["test/postgres/supplier-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-credit.test.ts",
+          "name": "never more than went back, never twice",
+          "expected": "more was credited than went back"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-line-twice",
+      "claim": "One return line stands on a credit once.",
+      "file": "db/migrations/0251_supplier_credit_goods.sql",
+      "original": "GROUP BY l->>'movementId' HAVING count(*)>1) THEN",
+      "replacement": "GROUP BY l->>'movementId' HAVING false) THEN",
+      "test": {
+        "files": ["test/postgres/supplier-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-credit.test.ts",
+          "name": "never more than went back, never twice",
+          "expected": "one return line was credited twice on one credit"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-cents-after-void",
+      "claim": "The cents of a voided credit are due again, to the cent.",
+      "file": "db/migrations/0251_supplier_credit_goods.sql",
+      "original": "LEFT JOIN LATERAL (SELECT sum(x.quantity) AS units,sum(x.clearing_minor) AS minor FROM platform.stock_return_credit_uses x\n          WHERE",
+      "replacement": "LEFT JOIN LATERAL (SELECT sum(x.quantity) AS units,sum(x.clearing_minor) FILTER (WHERE x.quantity>0) AS minor FROM platform.stock_return_credit_uses x\n          WHERE",
+      "test": {
+        "files": ["test/postgres/supplier-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-credit.test.ts",
+          "name": "in three parts of 3.3333, and again after voids: no cent is lost",
+          "expected": "the cents of a voided credit were lost"
+        },
+        {
+          "file": "test/postgres/supplier-credit.test.ts",
+          "name": "a void is the exact mirror and the goods wait again",
+          "expected": "supplierCredit\\.exceedsDue"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-bill-voided-under-return",
+      "claim": "A bill whose goods went back cannot be voided until they are in stock again.",
+      "file": "db/migrations/0248_supplier_return_books.sql",
+      "original": "    THEN RAISE EXCEPTION 'billClaim.goodsReturned'; END IF;",
+      "replacement": "    AND false THEN RAISE EXCEPTION 'billClaim.goodsReturned'; END IF;",
+      "test": {
+        "files": ["test/postgres/supplier-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-credit.test.ts",
+          "name": "a bill whose goods are gone stays; back in stock again it can be voided",
+          "expected": "a bill was voided under a return"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-taxed",
+      "claim": "A bill or a credit with sales tax is refused for goods sent back, in words.",
+      "file": "packages/canonical-model/src/open-item-returned-goods.ts",
+      "original": "        tax.entityId === own.entityId ||\n        bills.some((bill) => bill.entityId === tax.entityId),",
+      "replacement": "        tax.entityId === 'none',",
+      "test": {
+        "files": ["test/unit/supplier-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/supplier-credit.test.ts",
+          "name": "a credit for goods sent back is exactly that, untaxed, on Price difference",
+          "expected": "with sales tax cannot be credited for goods sent back"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-ordinary-difference",
+      "claim": "No ordinary bill or credit may name Price difference.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "          !(id === PRICE_DIFFERENCE_ROLE && item.returned),",
+      "replacement": "          id !== PRICE_DIFFERENCE_ROLE,",
+      "test": {
+        "files": ["test/unit/supplier-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/supplier-credit.test.ts",
+          "name": "an ordinary bill or credit may not name Price difference",
+          "expected": "custom_agreed_credit"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-right-implied",
+      "claim": "The right to send goods back is given by name only, never by holding every permission.",
+      "file": "packages/customization/src/apply/lifecycle-send-back.ts",
+      "original": "    byNameOnly: true,\n    resource: ref('entityReference', header),",
+      "replacement": "    resource: ref('entityReference', header),",
+      "test": {
+        "files": ["test/unit/supplier-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/supplier-credit.test.ts",
+          "name": "both rights are given by name only; no other right is made or changed",
+          "expected": "a role that holds every permission may send goods back"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-by-journal",
+      "claim": "A journal by hand never reaches Price difference.",
+      "file": "db/migrations/0251_supplier_credit_goods.sql",
+      "original": "WHEN (NEW.kind_role_id='northstar.ledger:role.purchase_price_variance')\n",
+      "replacement": "WHEN (NEW.kind_role_id='northstar.ledger:role.nothing')\n",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "SUPPLIER-CREDIT-1: a journal by hand never reaches Price difference",
+          "expected": "a journal by hand reached Price difference"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-by-opening",
+      "claim": "An opening entry never reaches Price difference.",
+      "file": "db/migrations/0251_supplier_credit_goods.sql",
+      "original": "WHEN (NEW.kind_role_id='northstar.ledger:role.purchase_price_variance')\n",
+      "replacement": "WHEN (NEW.kind_role_id='northstar.ledger:role.nothing')\n",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "SUPPLIER-CREDIT-1: depreciation never reaches Price difference",
+          "expected": "depreciation may reach Price difference"
+        },
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "SUPPLIER-CREDIT-1: an opening entry never reaches Price difference",
+          "expected": "an opening entry reached Price difference"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-by-depreciation",
+      "claim": "Depreciation never reaches Price difference: no asset is set up on it.",
+      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "original": "     OR EXISTS (SELECT FROM platform.ledger_origin_accounts d\n       WHERE (d.tenant_id, d.environment_id, d.company_id, d.account_id) = (t, e, company, account)) THEN",
+      "replacement": "     THEN",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "SUPPLIER-CREDIT-1: depreciation never reaches Price difference",
+          "expected": "depreciation may reach Price difference"
+        }
+      ]
+    },
+    {
+      "name": "supplier-credit-by-posting-rule",
+      "claim": "No posting rule may name Price difference.",
+      "file": "packages/customization/src/apply/posting-rule.ts",
+      "original": "  const unknown = patch.legs.find((leg) => !POSTING_RULE_ROLES[leg.roleId]);",
+      "replacement": "  const unknown = patch.legs.find((leg) => !leg.roleId);",
+      "test": {
+        "files": ["test/postgres/posting-rule-step.test.ts"],
+        "namePattern": "Price difference"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-step.test.ts",
+          "name": "SUPPLIER-CREDIT-1: a posting rule never reaches Price difference",
+          "expected": "a posting rule may name Price difference"
+        }
+      ]
+    }
+  ]
+}

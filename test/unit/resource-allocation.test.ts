@@ -5,9 +5,10 @@
  * compiler admits the rule only on a limited unit or pool Hold; a release
  * declaring it asks for the release reader; the screen form and the drafter
  * draft the same member. The move refusal is in
- * test/postgres/resource-allocation.test.ts.
+ * test/postgres/resource-allocation-part-*.test.ts.
  */
 import assert from 'node:assert/strict';
+import { escapeHtml } from '../../apps/web/src/html.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -266,7 +267,7 @@ test('the approver is told every writer is covered, archive is refused, and rows
 // RESOURCE-ALLOCATION-1 (review fix): a named resource's plan through
 // declareResourceBlock (widened): working calendar, days off, capacity and
 // overbooking. The booking writer's enforcement is in
-// test/postgres/resource-allocation.test.ts.
+// test/postgres/resource-allocation-part-*.test.ts.
 const EQUIPMENT = `${NS}:entity.custom_equipment`;
 const planChain: CustomizationPatch[] = [
   ...f.chain,
@@ -724,10 +725,7 @@ const htmlOf = async (response: Promise<unknown>) => {
 test('the form says the current plan in the same sentences, fills it in and states the one-day and hand-over limits', async () => {
   const empty = formOf(await htmlOf(planScreen(planBase, []).overview()));
   for (const note of RESOURCE_PLAN_FORM_NOTES)
-    assert.ok(
-      empty.includes(note.replace("'", '&#39;')) || empty.includes(note),
-      note,
-    );
+    assert.ok(empty.includes(escapeHtml(note)), note);
   assert.match(
     empty,
     /not even roles with every permission, until you grant it by name/u,

@@ -1,0 +1,438 @@
+{
+  "version": 1,
+  "packet": "JOB-RIGHT-1",
+  "entries": [
+    {
+      "name": "kept-agreed-taken-away",
+      "claim": "While its job is agreed, a section is not edited, archived, restored or moved, and the agreed 10,000.00 stays.",
+      "file": "packages/postgres-provider/src/kept-records.ts",
+      "original": "      return rule.linkedStateIds.includes(now?.state ?? '') ? now!.state : null;",
+      "replacement": "      return rule.stateIds.includes(now?.state ?? '') ? now!.state : null;",
+      "test": {
+        "files": ["test/postgres/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-records.test.ts",
+          "name": "10,000.00 stays through every path",
+          "expected": "archive"
+        },
+        {
+          "file": "test/postgres/kept-records.test.ts",
+          "name": "a kind of work ends, and its old lines keep it",
+          "expected": "MODULE_RECORD_KEPT"
+        }
+      ]
+    },
+    {
+      "name": "kept-emptied-by-its-lines",
+      "claim": "What was agreed is not emptied line by line.",
+      "file": "packages/postgres-provider/src/kept-records.ts",
+      "original": "      : rule.lines.some((line) => line.entityId === write.entityId),",
+      "replacement": "      : Boolean(move) &&\n        rule.lines.some((line) => line.entityId === write.entityId),",
+      "test": {
+        "files": ["test/postgres/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-records.test.ts",
+          "name": "10,000.00 stays through every path",
+          "expected": "a new line"
+        },
+        {
+          "file": "test/postgres/kept-records.test.ts",
+          "name": "two people at once, and one press twice",
+          "expected": "Somebody is working on this Jobs"
+        }
+      ]
+    },
+    {
+      "name": "kept-figures-not-compared",
+      "claim": "An action that nobody named cannot change an agreed figure: it is judged by its result.",
+      "file": "packages/postgres-provider/src/record-move-after.ts",
+      "original": "      await parts.kept?.();\n",
+      "replacement": "      void parts.kept;\n",
+      "test": {
+        "files": ["test/postgres/kept-figures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "no action of a line changes it, and work goes on",
+          "expected": "Drop on Paint"
+        },
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "nor does an action between two kept stages",
+          "expected": "This would change “Price”"
+        },
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "what the owner names may change it",
+          "expected": "This would change"
+        },
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "a drop and an agree at one moment",
+          "expected": "This would change"
+        },
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "one id in two companies",
+          "expected": "This would change"
+        }
+      ]
+    },
+    {
+      "name": "kept-named-action-refused",
+      "claim": "An action the owner names may write a value the lines read.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    rederived: true,\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/kept-figures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "what the owner names may change it",
+          "expected": "MODULE_RECORD_KEPT"
+        }
+      ]
+    },
+    {
+      "name": "kept-figures-of-another-company",
+      "claim": "The figures compared are the ones of the company that writes.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "${approvalCompanyPredicate(of, company, values, `${quoted(ROLLUP_RECORD_ALIAS)}.`)}",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/kept-figures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "one id in two companies",
+          "expected": "MODULE_RECORD_KEPT"
+        }
+      ]
+    },
+    {
+      "name": "kept-progress-held",
+      "claim": "Hours that nobody agreed on go on rising while the job is agreed.",
+      "file": "packages/canonical-model/src/kept-records.ts",
+      "original": "  for (const of of ownIds) if (isMoney(of)) held.add(of);",
+      "replacement": "  for (const of of ownIds) if (isMoney(of) || of) held.add(of);",
+      "test": {
+        "files": ["test/postgres/kept-figures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "no action of a line changes it, and work goes on",
+          "expected": "a price written by the action"
+        }
+      ]
+    },
+    {
+      "name": "kept-total-over-links",
+      "claim": "A held total that adds records nothing keeps is refused, never passed over.",
+      "file": "packages/canonical-model/src/kept-records.ts",
+      "original": "      if (!loose) continue;",
+      "replacement": "      if (!loose || entityId) continue;",
+      "test": {
+        "files": ["test/unit/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/kept-records.test.ts",
+          "name": "a total over records that only link to a kept record is refused, whichever comes last",
+          "expected": "applied"
+        }
+      ]
+    },
+    {
+      "name": "kept-joined-by-a-new-one",
+      "claim": "Nothing is added to an agreed job by making a new section there.",
+      "file": "packages/postgres-provider/src/kept-records.ts",
+      "original": "      if (rule.open) continue;",
+      "replacement": "      if (rule.open || creating) continue;",
+      "test": {
+        "files": ["test/postgres/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-records.test.ts",
+          "name": "10,000.00 stays through every path",
+          "expected": "a new section"
+        }
+      ]
+    },
+    {
+      "name": "kept-crossed-by-an-action",
+      "claim": "No action takes a section out of an agreed job, or into it, that the owner did not name.",
+      "file": "packages/postgres-provider/src/kept-records.ts",
+      "original": "        !rule.transitionIds.includes(move.transitionId)",
+      "replacement": "        rule.transitionIds.includes(move.transitionId)",
+      "test": {
+        "files": ["test/postgres/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-records.test.ts",
+          "name": "10,000.00 stays through every path",
+          "expected": "its own way out"
+        }
+      ]
+    },
+    {
+      "name": "kept-overtaken",
+      "claim": "Whoever writes while somebody is agreeing the job does not read the stage it had before.",
+      "file": "packages/postgres-provider/src/kept-records.ts",
+      "original": "'FOR SHARE NOWAIT',",
+      "replacement": "'',",
+      "test": {
+        "files": ["test/postgres/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-records.test.ts",
+          "name": "two people at once, and one press twice",
+          "expected": "Somebody is working on this Jobs"
+        }
+      ]
+    },
+    {
+      "name": "kept-other-company-told",
+      "claim": "A record is kept by the job of its own company: another company's row with the same id is neither read nor told apart from one that is not there.",
+      "file": "packages/postgres-provider/src/kept-records.ts",
+      "original": "            AND ${q(entity.legalEntity!.column)} = $2::uuid ${lock}`,",
+      "replacement": "            AND $2::uuid IS NOT NULL ${lock}`,",
+      "test": {
+        "files": [
+          "test/postgres/kept-records.test.ts",
+          "test/postgres/kept-figures.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-records.test.ts",
+          "name": "another company's job is not told apart",
+          "expected": "MODULE_RECORD_KEPT"
+        },
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "one id in two companies",
+          "expected": "MODULE_RECORD_KEPT"
+        }
+      ]
+    },
+    {
+      "name": "ended-kind-line-lost",
+      "claim": "A line whose kind of work ended comes back with it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      staysLinked.has(relation.relationId)\n        ?",
+      "replacement": "      staysLinked.has(relation.sourceEntityId)\n        ?",
+      "test": {
+        "files": ["test/postgres/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-records.test.ts",
+          "name": "a kind of work ends, and its old lines keep it",
+          "expected": "MODULE_RELATION_VIOLATION"
+        }
+      ]
+    },
+    {
+      "name": "ended-kind-chosen-anew",
+      "claim": "A kind of work that ended is not chosen for a new line.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "relation.archiveBehavior === 'restrict' && parent.archivedAt !== null",
+      "replacement": "relation.archiveBehavior === 'restrict' && parent.archivedAt === undefined",
+      "test": {
+        "files": ["test/postgres/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-records.test.ts",
+          "name": "a kind of work ends, and its old lines keep it",
+          "expected": "MODULE_RELATION_VIOLATION"
+        }
+      ]
+    },
+    {
+      "name": "parts-draft-is-no-bill",
+      "claim": "A draft or void invoice does not count as billed.",
+      "file": "packages/postgres-provider/src/parts-out.ts",
+      "original": "            WHERE s.issued AND NOT s.released AND",
+      "replacement": "            WHERE NOT s.released AND",
+      "test": {
+        "files": ["test/postgres/parts-settled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "taken, drafted, issued, voided: only the issued invoice counts",
+          "expected": "a draft was taken for a bill"
+        }
+      ]
+    },
+    {
+      "name": "parts-credited-still-out",
+      "claim": "Goods credited by quantity and still out are on no invoice.",
+      "file": "packages/postgres-provider/src/parts-out.ts",
+      "original": "s.quantity - coalesce(s.credited, 0)",
+      "replacement": "s.quantity - coalesce(s.credited, 0) * 0",
+      "test": {
+        "files": ["test/postgres/parts-settled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "what is taken later, comes back, or is credited is counted by quantity",
+          "expected": "CAD 10.00"
+        }
+      ]
+    },
+    {
+      "name": "parts-value-of-what-is-out",
+      "claim": "The value named is the quantity out at the price of the line, to the cent.",
+      "file": "packages/postgres-provider/src/parts-out.ts",
+      "original": "(billableCents(quantity, each) ?? null)",
+      "replacement": "(billableCents('1', each) ?? null)",
+      "test": {
+        "files": ["test/postgres/parts-settled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "taken, drafted, issued, voided: only the issued invoice counts",
+          "expected": "CAD 35.00"
+        },
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "what is taken later, comes back, or is credited is counted by quantity",
+          "expected": "CAD 15.00"
+        },
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "several lines, each and together",
+          "expected": "CAD 54.00"
+        },
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "a warning names what is out, and the person may go on",
+          "expected": "CAD 35.00"
+        },
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "who may not read one of them is told that something is out, and not what",
+          "expected": "CAD 54\\\\\\.00.* Input:\\s+'Order 6 has parts from stock that are on no issued invoice: line 1 \\(UNIT-1\\) 3 EA, CAD 18\\.00\\."
+        }
+      ]
+    },
+    {
+      "name": "parts-slip-at-this-moment",
+      "claim": "A slip somebody is confirming at this moment is waited for in words, not missed.",
+      "file": "packages/postgres-provider/src/parts-out.ts",
+      "original": "  if (condition.otherwise === 'refuse') {",
+      "replacement": "  if (condition.otherwise === 'refuse' && !recordId) {",
+      "test": {
+        "files": ["test/postgres/parts-settled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "a slip that is being confirmed at this moment is not missed",
+          "expected": "is being changed by somebody else"
+        }
+      ]
+    },
+    {
+      "name": "second-way-past-a-posting",
+      "claim": "An action into the stage that posts, beside the one that posts, is refused when it is made.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "    if (skips)\n",
+      "replacement": "    if (skips && recorded)\n",
+      "test": {
+        "files": ["test/unit/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/kept-records.test.ts",
+          "name": "an action beside the one that posts is refused, whichever comes last",
+          "expected": "stage\\.plain,books\\.order,stage\\.second"
+        }
+      ]
+    },
+    {
+      "name": "second-way-untold",
+      "claim": "An app that has such an action already says before the yes that nothing is written to the books.",
+      "file": "packages/canonical-model/src/posting-entrances.ts",
+      "original": "      post?.toStateId !== effect.toStateId ||",
+      "replacement": "      post?.toStateId === effect.toStateId ||",
+      "test": {
+        "files": ["test/postgres/part-pairs-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-pairs-order.test.ts",
+          "name": "an app that has a second action into the stage that posts keeps it as it was, and it says so",
+          "expected": "This action does not write to the books"
+        }
+      ]
+    },
+    {
+      "name": "kept-read-by-an-older-runtime",
+      "claim": "A runtime that does not know the rule refuses the release instead of archiving what was agreed.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "    declared.push(KEPT_RECORDS_OPERATION_READER);",
+      "replacement": "    declared.push(1);",
+      "test": {
+        "files": ["test/unit/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/kept-records.test.ts",
+          "name": "both rules are written on the Archive operation, and taken off again to the same bytes",
+          "expected": "falsy value"
+        }
+      ]
+    },
+    {
+      "name": "parts-read-by-an-older-runtime",
+      "claim": "A runtime that does not know the two waits refuses the release instead of cancelling with parts out.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "    declared.push(PARTS_SETTLED_OPERATION_READER);",
+      "replacement": "    declared.push(1);",
+      "test": {
+        "files": ["test/unit/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/kept-records.test.ts",
+          "name": "a runtime that cannot read the two new waits refuses the release",
+          "expected": "falsy value"
+        }
+      ]
+    },
+    {
+      "name": "kept-decided-by-a-customer",
+      "claim": "An action a customer decides on a link is never said to be stopped.",
+      "file": "packages/canonical-model/src/kept-records.ts",
+      "original": "        !decidedAcross(revision, link, one).length",
+      "replacement": "        decidedAcross(revision, link, one).length >= 0",
+      "test": {
+        "files": ["test/unit/kept-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/kept-records.test.ts",
+          "name": "an action the customer decides, and a lifecycle the platform moves, are never said to be stopped",
+          "expected": "null"
+        }
+      ]
+    }
+  ]
+}

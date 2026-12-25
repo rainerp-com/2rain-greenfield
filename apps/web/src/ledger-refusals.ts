@@ -10,6 +10,25 @@ export const LEDGER_REFUSAL_SENTENCES: Readonly<Record<string, string>> =
       'This journal cannot reverse itself automatically: only a journal posted through a review card (one with a job or cost column) can carry a Reverse on date. Clear Reverse on, or post it from a journal with a review card.',
     'ledger.reverseOnNotAfter':
       'Reverse on must be a later day than the journal date. Change Reverse on and post again.',
+    // SIGNIN-CARE-1: the reversal of a posted journal, put in by hand.
+    'ledger.reversalNotDue':
+      'The day this journal is to be reversed on has not come yet. From that day the reversal can be confirmed here.',
+    'ledger.reversalPosted':
+      'The reversal of this journal is already in the books. Nothing was posted again.',
+    'ledger.closeReversalDue':
+      'A journal was to be reversed on or before that day, and its reversal is not in the books yet. Open the journal, choose Review the reversal and confirm it, then close the books again.',
+    // SUPPLIER-CREDIT-1: stock, received-not-billed and Price difference.
+    'ledger.originClaimRequired':
+      'One of these accounts is booked only by the documents that move stock: Inventory, goods received and not yet billed, or Price difference. No journal, opening entry or posting rule can use it. Choose another account.',
+    // SALES-TAX-T1: the account of one tax, chosen with Put account (0296).
+    'ledger.taxAccountChanged':
+      'Somebody else chose the account for this tax after you looked at it. Look at it again, then confirm.',
+    'ledger.taxAccountKind':
+      'Tax you collect needs an account of the kind tax_payable, and tax you claim back one of the kind tax_recoverable. Choose such an account.',
+    'ledger.taxAccountInactive':
+      'The account for a tax must be active. Switch it on, or choose another.',
+    'ledger.taxUnknown':
+      'This tax is not in the list. Enter it with its rate first.',
   });
 
 /** The sentence for the ledger refusal an operation failed with, if listed. */

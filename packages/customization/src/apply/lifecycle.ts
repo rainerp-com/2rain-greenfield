@@ -2,9 +2,16 @@
  * Customize patch application, lifecycle (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import { rulesWaitingFor } from '../signed-terms.js';
+import { settleEditLimits } from './document.js';
+import { lockedStatesOf } from '../../../canonical-model/src/locked-stages.js';
+import { lockedStageProblem } from '../locked-stages.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
+import { openedStagesProblem } from '../../../canonical-model/src/opened-stages.js';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import { receiveLifecycleStock } from './lifecycle-receive.js';
+import { sendLifecycleStockBack } from './lifecycle-send-back.js';
+import { redeclareLineStock } from './line-stock-edit.js';
 import {
   MOVE_KIND_SENTENCES,
   cancelMarkProblem,
@@ -38,6 +45,15 @@ import {
   version,
 } from './shared.js';
 
+/** Whether a live "Lines take stock" setting stands on this record type. */
+const takesStock = (authored: Json, entityId: string): boolean =>
+  list(authored, 'operations').some(
+    (o) =>
+      o.lifecycle !== 'retired' &&
+      ((o.lineStock as Json | undefined)?.host as Json | undefined)?.entity ===
+        entityId,
+  );
+
 /**
  * LINE-ROWS-1 (G6c): a published lifecycle grows add-only. Existing states,
  * actions, their ids, labels, order and the initial state are never touched;
@@ -46,6 +62,99 @@ import {
  * widens, which storage admits as an additive enum change.
  */
 export function extendLifecycle(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'extendLifecycle' }>,
+): Outcome | null {
+  // HOLD-EDIT-1: a record type that takes stock has every fact its binding
+  // derives from the lifecycle derived again after the lifecycle changes,
+  // with the owner's answer (`stock`) on what each move does to held stock.
+  const extend = () =>
+    extendLifecycleShape(authored, patch) ??
+    (patch.editableIn
+      ? editableStages(authored, patch.entity, patch.editableIn)
+      : null);
+  if (!takesStock(authored, patch.entity) && !patch.stock) return extend();
+  const before = structuredClone(authored);
+  const shaped = extend();
+  if (shaped) return shaped;
+  return redeclareLineStock(authored, before, patch.entity, patch.stock);
+}
+
+/**
+ * GREEN-TAG-1: opens more stages of a record for editing: the edit's own
+ * precondition, which its lines' guards are read from, and the editor.
+ *
+ * Refused where a later edit would change something already settled
+ * (`openedStagesProblem`, asked of every later change too). A stage no
+ * action leaves stays closed: finished work is not edited.
+ */
+export function editableStages(
+  authored: Json,
+  entityId: string,
+  labels: readonly string[],
+  /** The form asks first: nothing is changed. */
+  ask = false,
+): Outcome | null {
+  const namespace = namespaceOf(authored);
+  const type = String(
+    list(authored, 'entities').find((e) => e.entityId === entityId)?.label,
+  );
+  const refused = (why: string) =>
+    unsupported('editing in more stages', `${type}: ${why}`);
+  const machine = list(authored, 'stateMachines').find(
+    (candidate) => (candidate.entity as Json).targetId === entityId,
+  )!;
+  const editor = list(authored, 'surfaces').find(
+    (surface) =>
+      surface.surfaceId === `${namespace}:surface.${localOf(entityId)}_form`,
+  )?.documentEditor as Json | undefined;
+  const update = list(authored, 'operations').find(
+    (operation) =>
+      operation.operationId ===
+      `${namespace}:operation.${localOf(entityId)}_update`,
+  );
+  if (!editor?.editableStateIds || !update)
+    return refused(
+      'it can be edited in every stage, or has no lines, so there is no stage to open.',
+    );
+  const states = machine.states as Json[];
+  const open = new Set(editor.editableStateIds as string[]);
+  for (const label of labels) {
+    const state = states.find((s) => slug(String(s.label)) === slug(label));
+    if (!state)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `${type} has no stage "${label}". Its stages are: ${states.map((s) => String(s.label)).join(', ')}.`,
+      );
+    if (
+      !(machine.transitions as Json[]).some(
+        (t) => (t.fromState as Json).targetId === state.stateId,
+      )
+    )
+      return refused(
+        `no action leaves "${String(state.label)}", so a record there is finished and is not edited.`,
+      );
+    open.add(String(state.stateId));
+  }
+  const settled = openedStagesProblem(authored, {
+    entityId,
+    stateIds: [...open].filter(
+      (id) => id !== (machine.initialState as Json).targetId,
+    ),
+  });
+  if (settled) return unsupported('editing in more stages', settled.rule);
+  if (ask) return null;
+  editor.editableStateIds = [...open];
+  const stateFieldId = String(editor.stateFieldId);
+  const terms = [...open].map((id) => statePrecondition(stateFieldId, id));
+  update.precondition =
+    terms.length === 1
+      ? terms[0]
+      : { kind: 'anyPredicate', schemaVersion: version, terms };
+  return null;
+}
+
+function extendLifecycleShape(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'extendLifecycle' }>,
 ): Outcome | null {
@@ -84,8 +193,14 @@ export function extendLifecycle(
       );
     const said = declareMeanings(authored, machine, patch.meanings);
     if (said) return said;
-    const held = rederiveHoldsForMeanings(authored, patch.entity);
-    if (held) return refusal('CUSTOMIZE_LINE_STOCK_INVALID', held);
+    // HOLD-EDIT-1: with the owner's stock answer in the same change, the
+    // hold is derived once, from that answer. BATCH-249A (I3):
+    // CANCEL-EFFECTS-1's booking checks still run on that path; they need
+    // no derived hold (their own `held` reads the binding).
+    if (!patch.stock) {
+      const held = rederiveHoldsForMeanings(authored, patch.entity);
+      if (held) return refusal('CUSTOMIZE_LINE_STOCK_INVALID', held);
+    }
     const booked = cancelMarkProblem(authored, patch.entity);
     return booked ? refusal('CUSTOMIZE_TARGET_NOT_FOUND', booked) : null;
   }
@@ -247,6 +362,15 @@ export function extendLifecycle(
     state.terminal = !transitions.some(
       (transition) => (transition.fromState as Json).targetId === state.stateId,
     );
+  // SIGNED-MOVE-1: a new state after a move that waits for a signature is one
+  // where the record stays as signed; any other new state can be edited.
+  // BOOKED-STAGES-1: the limit names the states that can be edited, so with a
+  // locked stage a new state has to join it.
+  if (
+    rulesWaitingFor(authored as never, patch.entity).length ||
+    lockedStatesOf(machine).length
+  )
+    settleEditLimits(authored, patch.entity);
   // BOM-5: a new state records can leave joins the record's item flows.
   const joined = joinItemFlowStates(
     authored,
@@ -255,11 +379,11 @@ export function extendLifecycle(
   );
   if (joined) return joined;
   // Review M1: a new action ticked as cancelling joins every hold's release
-  // moves, derived again as the meanings path does, so apply and compile
-  // agree.
+  // moves. HOLD-EDIT-1: `redeclareLineStock` (after this function, for every
+  // record type that takes stock) derives the hold again with every
+  // cancelling move among its releases, so apply and compile agree.
+  // BATCH-249A (I4): CANCEL-EFFECTS-1's booking checks stay here.
   if (patch.transitions.some((transition) => transition.cancels)) {
-    const held = rederiveHoldsForMeanings(authored, patch.entity);
-    if (held) return refusal('CUSTOMIZE_LINE_STOCK_INVALID', held);
     const booked = cancelMarkProblem(authored, patch.entity);
     if (booked) return refusal('CUSTOMIZE_TARGET_NOT_FOUND', booked);
   }
@@ -446,7 +570,26 @@ function lineLifecycleSurface(
     });
 }
 
+/**
+ * PAIRS-FIX-1: a record type whose lines already take stock gets its stages
+ * afterwards. Its stock setting is derived again from them, as
+ * `extendLifecycle` does, so the order in which the two were added does not
+ * matter. A record type without such lines is untouched.
+ */
 export function declareLifecycle(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareLifecycle' }>,
+): Outcome | null {
+  if (!takesStock(authored, patch.entity))
+    return declareLifecycleShape(authored, patch);
+  const before = structuredClone(authored);
+  return (
+    declareLifecycleShape(authored, patch) ??
+    redeclareLineStock(authored, before, patch.entity, undefined)
+  );
+}
+
+function declareLifecycleShape(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareLifecycle' }>,
 ): Outcome | null {
@@ -473,6 +616,11 @@ export function declareLifecycle(
     return unsupported(
       'stock receipt on a line or progress record',
       'Choose a separate document with its own lines to receive stock.',
+    );
+  if (patch.sendStockBack && (lineHeader || patch.receiveStock))
+    return unsupported(
+      'sending goods back from a line or a receipt',
+      'Choose a separate document with its own lines to send goods back.',
     );
   if (lineHeader && patch.progress)
     return unsupported(
@@ -524,6 +672,9 @@ export function declareLifecycle(
       'The initial state and both ends of every action must be declared, and actions must move to a different state.',
     );
   }
+  const lockProblem = lockedStageProblem(patch, lineHeader !== null);
+  if (lockProblem)
+    return unsupported('locking this stage of a lifecycle', lockProblem);
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);
   const id = (kind: string, suffix = '') =>
@@ -550,6 +701,12 @@ export function declareLifecycle(
           id('operation', '_action_receive_stock'),
         ]
       : []),
+    ...(patch.sendStockBack
+      ? [
+          id('permission', '_action_move_goods'),
+          id('operation', '_action_move_goods'),
+        ]
+      : []),
     ...transitionSlugs.flatMap((name) => [
       id('transition', `_${name}`),
       id('permission', `_action_${name}`),
@@ -570,6 +727,15 @@ export function declareLifecycle(
     );
     if (problem) return problem;
   }
+  if (patch.sendStockBack) {
+    const problem = sendLifecycleStockBack(
+      authored,
+      patch,
+      patch.sendStockBack,
+      stateFieldId,
+    );
+    if (problem) return problem;
+  }
   push(authored, 'stateMachines', {
     entity: entityRef,
     initialState: stateRef(initial),
@@ -577,6 +743,7 @@ export function declareLifecycle(
     machineId,
     schemaVersion: version,
     states: patch.states.map((state, index) => ({
+      ...(state.locked && { editing: 'locked' }),
       kind: 'stateDefinition',
       label: state.label,
       orderKey: (index + 1) * 10,
@@ -697,6 +864,7 @@ export function declareLifecycle(
       editorLifecycle(authored, patch.entity, machine),
     );
   }
+  if (lockedStatesOf(machine).length) settleEditLimits(authored, patch.entity);
   const listing = surfaces.find(
     (surface) => surface.surfaceId === id('surface', '_list'),
   )!.list as Json;

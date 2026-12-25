@@ -1,0 +1,348 @@
+{
+  "version": 1,
+  "packet": "SHOP-PLAN-1",
+  "entries": [
+    {
+      "name": "shop-plan-day-given-once",
+      "claim": "A day never gives more hours than the machine or person has left. Red: hours given to one piece of work are not taken from the day.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "      room[at]! -= seconds;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/work-plan.test.ts"],
+        "namePattern": "^the example written by hand: saw 6 h, welder 8 h, jobs of 12, 5 and 20 hours$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan.test.ts",
+          "name": "the example written by hand: saw 6 h, welder 8 h, jobs of 12, 5 and 20 hours",
+          "expected": "11-02"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-one-place-each",
+      "claim": "One piece of work never takes more than one person or machine works in a day. Red: it fills every place.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "        day.most - (own.get(at) ?? 0),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/work-plan.test.ts"],
+        "namePattern": "^two at once: twice the hours of a day, but one job never works twice at once$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan.test.ts",
+          "name": "two at once: twice the hours of a day, but one job never works twice at once",
+          "expected": "11-02 8"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-waits",
+      "claim": "Work starts only after what it waits for ends. Red: it starts at once.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "      via === null ? 0 : freeAfter(via, resource.id),",
+      "replacement": "      0,",
+      "test": {
+        "files": ["test/unit/work-plan.test.ts"],
+        "namePattern": "^the example written by hand: saw 6 h, welder 8 h, jobs of 12, 5 and 20 hours$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan.test.ts",
+          "name": "the example written by hand: saw 6 h, welder 8 h, jobs of 12, 5 and 20 hours",
+          "expected": "11-05"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-booked-counts",
+      "claim": "Booked time is never shown as free. Red: joined busy stretches are left out.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            if (from === null) return [];",
+      "replacement": "            if (from === null || s.kind === 'busy') return [];",
+      "test": {
+        "files": ["test/postgres/work-plan.test.ts"],
+        "namePattern": "^booked time is never free, and a hidden booking is one sum without a name$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan.test.ts",
+          "name": "booked time is never free, and a hidden booking is one sum without a name",
+          "expected": "other 6"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-own-booking-once",
+      "claim": "A record’s own booking is its fixed time and counts once. Red: it is taken as somebody else’s and the work is planned again.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            const work = own !== null && works.has(own) ? own : null;",
+      "replacement": "            const work = own !== null && works.has('-') ? own : null;",
+      "test": {
+        "files": ["test/postgres/work-plan.test.ts"],
+        "namePattern": "^its own booking is its fixed time and counts once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan.test.ts",
+          "name": "its own booking is its fixed time and counts once",
+          "expected": "A 6"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-other-work-nameless",
+      "claim": "Work the reader may not read leaves the read only as one sum of hours. Red: every open record gets its line.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "      .filter(([id]) => rows.get(id)!.visible)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/work-plan.test.ts"],
+        "namePattern": "^work of another company takes its hours, as one sum of all of it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan.test.ts",
+          "name": "work of another company takes its hours, as one sum of all of it",
+          "expected": "HIDDEN|expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-other-company-counts",
+      "claim": "Work of another company on a shared machine takes its hours. Red: only the reader’s own work is read.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            AND ${state}::text = ANY(",
+      "replacement": "            AND ${visible.join(' AND ')} AND ${state}::text = ANY(",
+      "test": {
+        "files": ["test/postgres/work-plan.test.ts"],
+        "namePattern": "^work of another company takes its hours, as one sum of all of it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan.test.ts",
+          "name": "work of another company takes its hours, as one sum of all of it",
+          "expected": "other 4"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-no-diary-no-plan",
+      "claim": "A person who may not see when a machine is booked gets no plan, never one with the bookings missing. Red: a refused read counts as nothing booked.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      if (!answer) return 'hidden';\n",
+      "replacement": "      if (!answer)\n        return { spans: [], down: [], cursor: null, named: true };\n",
+      "test": {
+        "files": ["test/postgres/work-plan.test.ts"],
+        "namePattern": "^a person who may not see when a station is booked gets no plan, never a free one$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan.test.ts",
+          "name": "a person who may not see when a station is booked gets no plan, never a free one",
+          "expected": "bookingsHidden"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-down",
+      "claim": "A machine that is down gets no work. Red: its status is not read.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          r.capacity === 'blocked' ? [r.recordId] : [],",
+      "replacement": "          r.capacity === 'blocked' ? [] : [],",
+      "test": {
+        "files": ["test/postgres/work-plan.test.ts"],
+        "namePattern": "^days off, two places at once, and a station that is down$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan.test.ts",
+          "name": "days off, two places at once, and a station that is down",
+          "expected": "resourceDown"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-hidden-time-full",
+      "claim": "Hours clocked that a reader may not see are said to be missing, never taken as none. Red: a record without an answer counts as unclocked.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          (timed.has(w.entityId) ? null : 0),",
+      "replacement": "          0,",
+      "test": {
+        "files": ["test/postgres/work-plan.test.ts"],
+        "namePattern": "^hours clocked are taken off; without the right to see them the full hours stay$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan.test.ts",
+          "name": "hours clocked are taken off; without the right to see them the full hours stay",
+          "expected": "fullHours|true"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-mints-no-right",
+      "claim": "The change adds no permission. Red: it adds one.",
+      "file": "packages/customization/src/work-plan-revision.ts",
+      "original": "  if (!writeRowsSurface(source, patch, current))",
+      "replacement": "  (authored.permissions as Row[]).push({ ...(authored.permissions as Row[])[0], permissionId: 'northstar.app:permission.custom_minted' });\n  if (!writeRowsSurface(source, patch, current))",
+      "test": {
+        "files": ["test/unit/customization-work-plan.test.ts"],
+        "namePattern": "^two trades use one change; it adds a page and two booking reads, no right$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-work-plan.test.ts",
+          "name": "two trades use one change; it adds a page and two booking reads, no right",
+          "expected": "custom_minted"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-one-per-type",
+      "claim": "A record type has one live plan, or its work would be planned twice. Red: a second is accepted.",
+      "file": "packages/customization/src/work-plan-revision.ts",
+      "original": "    if (other)\n",
+      "replacement": "    if (false)\n",
+      "test": {
+        "files": ["test/unit/customization-work-plan.test.ts"],
+        "namePattern": "^each refusal names what to choose$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-work-plan.test.ts",
+          "name": "each refusal names what to choose",
+          "expected": "already has a work plan"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-shared-day-once",
+      "claim": "A booking on the day two readings of the diary share is taken off once. Red: each reading is taken as it came.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "      const from = Math.max(low, span.from);",
+      "replacement": "      const from = span.from;",
+      "test": {
+        "files": ["test/unit/work-plan-read.test.ts"],
+        "namePattern": "^the diary is read to the end of the plan’s days, and each hour counts once$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-read.test.ts",
+          "name": "the diary is read to the end of the plan’s days, and each hour counts once",
+          "expected": "'a',\\n\\+ +4"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-booked-elsewhere",
+      "claim": "A record’s booking of another machine is never counted as its work here. Red: any booking of the record is taken as its fixed time.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "span.work !== null && placeOf.get(span.work) === resourceId",
+      "replacement": "span.work !== null",
+      "test": {
+        "files": ["test/unit/work-plan-read.test.ts"],
+        "namePattern": "^a booking of another machine is that machine’s time, never work done here$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-read.test.ts",
+          "name": "a booking of another machine is that machine’s time, never work done here",
+          "expected": "2026-11-04"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-far-booking",
+      "claim": "A record’s own booking counts however far ahead it is, and every page shows one plan. Red: the diary is read for a month only.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "    ids.filter((id) => busy.has(id)),\n    0,\n    WORK_PLAN_HORIZON_DAYS,",
+      "replacement": "    ids.filter((id) => busy.has(id)),\n    0,\n    30,",
+      "test": {
+        "files": ["test/unit/work-plan-read.test.ts"],
+        "namePattern": "^its own booking counts however far ahead, and every page shows one plan$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-read.test.ts",
+          "name": "its own booking counts however far ahead, and every page shows one plan",
+          "expected": "2026-11-02"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-double-booking",
+      "claim": "Two bookings of one machine at one time are said on the day and on the record. Red: the overlap is not looked for.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "    if (sure > atOnce) {",
+      "replacement": "    if (sure > atOnce + 9) {",
+      "test": {
+        "files": ["test/unit/work-plan-read.test.ts"],
+        "namePattern": "^a double booking is said, with every name the reader may read$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-read.test.ts",
+          "name": "a double booking is said, with every name the reader may read",
+          "expected": "bookedTwice"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-cut-is-never-whole",
+      "claim": "An answer that was cut is asked again for less, never used and never the end. Red: a cut answer counts as nothing booked.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "    if (answer === 'cut') {",
+      "replacement": "    if (answer === 'cut') continue;\n    if (part.from < 0) {",
+      "test": {
+        "files": ["test/unit/work-plan-read.test.ts"],
+        "namePattern": "^an ordinary busy shop gets its plan: a cut answer is asked again for less$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-read.test.ts",
+          "name": "an ordinary busy shop gets its plan: a cut answer is asked again for less",
+          "expected": "2026-12-14"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-nameless-said",
+      "claim": "Work that may count twice, because its bookings have no name for this reader, is said. Red: the plan says nothing.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "        (!w.inCompany || nameless.has(w.diary)) &&",
+      "replacement": "        !w.inCompany &&",
+      "test": {
+        "files": ["test/postgres/work-plan.test.ts"],
+        "namePattern": "^without the right to see bookings by name there is a plan, and it says what may count twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan.test.ts",
+          "name": "without the right to see bookings by name there is a plan, and it says what may count twice",
+          "expected": "false"
+        }
+      ]
+    },
+    {
+      "name": "shop-plan-calendar-limits-stay",
+      "claim": "Only a plan reads a diary past 31 days and 100 bookings. Red: anybody may.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      !executionContext.wholePlanDiary\n",
+      "replacement": "      executionContext.wholePlanDiary === undefined &&\n      false\n",
+      "test": {
+        "files": ["test/postgres/work-plan.test.ts"],
+        "namePattern": "^only a plan reads a diary past the calendar’s own limits$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan.test.ts",
+          "name": "only a plan reads a diary past the calendar’s own limits",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

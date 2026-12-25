@@ -117,21 +117,48 @@ const scaledEffect = (
     ]),
   ),
 });
+const plus = (a: ValuationEffect, b: ValuationEffect): ValuationEffect => {
+  const pools = new Map(a.pools);
+  for (const [currency, change] of b.pools) {
+    const pool = pools.get(currency) ?? { quantity: zero, value: zero };
+    pools.set(currency, {
+      quantity: add(pool.quantity, change.quantity),
+      value: add(pool.value, change.value),
+    });
+  }
+  return {
+    quantity: add(a.quantity, b.quantity),
+    unvalued: add(a.unvalued, b.unvalued),
+    pools,
+  };
+};
+
+/** Costs frozen when stock documents posted, by movement, and how the kernel
+ * rounds the movements that have none (`freezeStockCosts`). */
+export interface FrozenCostBook {
+  stored: ReadonlyMap<string, ValuationEffect>;
+  poisoned: ReadonlySet<string>;
+  invalidAfter?: Set<string>;
+  /** Items stated without the book, exactly as if there were none. */
+  withheldItems?: ReadonlySet<string>;
+  /** FREIGHT-COST-1: costs added to received lines after they arrived, each a
+   * movement of nothing with its value in `stored`. */
+  added?: readonly CostMovement[];
+  round: (value: Fraction, currency: string) => Fraction;
+}
 
 /** Quantity-only facts plus captured receipt costs; no stored balance is healed. */
 export function replayInventoryValue(
-  movements: readonly CostMovement[],
+  moved: readonly CostMovement[],
   receipts: ReadonlyMap<string, ReceiptCost>,
   landedCharges: ReadonlyMap<string, Fraction> = new Map(),
-  book?: {
-    stored: ReadonlyMap<string, ValuationEffect>;
-    poisoned: ReadonlySet<string>;
-    invalidAfter?: Set<string>;
-    round: (value: Fraction, currency: string) => Fraction;
-  },
+  book?: FrozenCostBook,
 ): ValuationReplay {
+  const movements = book?.added?.length ? [...moved, ...book.added] : moved;
   const items = new Map<string, ItemValuation>();
   const effects = new Map<string, ValuationEffect>();
+  // What is already back of each original movement, by every kind of undoing.
+  const returned = new Map<string, ValuationEffect>();
   const movementById = new Map(
     movements.map((movement) => [movement.id, movement]),
   );
@@ -238,19 +265,32 @@ export function replayInventoryValue(
     } else if (quantity.n < 0n && positive(state.quantity) && state.complete) {
       effect = scaledEffect(state, divide(quantity, state.quantity));
     } else effect = { ...emptyEffect(quantity), unvalued: quantity };
-    if (book && !stored) {
+    const before = movement.reversal
+      ? (returned.get(movement.reversal) ?? emptyEffect())
+      : undefined;
+    if (book && !stored && !book.withheldItems?.has(movement.item)) {
+      const original = effects.get(movement.reversal ?? '');
       for (const [currency, pool] of effect.pools)
-        pool.value = book.round(pool.value, currency);
+        // SUPPLIER-RETURN-1: a part that goes back takes the cents due for
+        // everything back so far (half up) less the cents already back, so
+        // the last part takes exactly the rest. The rule of `stock_part_minor`
+        // and `putBack` (RETURN-PART-1), for movements with no stored cost.
+        pool.value =
+          before && original
+            ? add(
+                book.round(
+                  multiply(
+                    original.pools.get(currency)!.value,
+                    divide(add(before.quantity, quantity), original.quantity),
+                  ),
+                  currency,
+                ),
+                neg(before.pools.get(currency)?.value ?? zero),
+              )
+            : book.round(pool.value, currency);
     }
-    state.quantity = add(state.quantity, effect.quantity);
-    state.unvalued = add(state.unvalued, effect.unvalued);
-    for (const [currency, change] of effect.pools) {
-      const pool = state.pools.get(currency) ?? { quantity: zero, value: zero };
-      state.pools.set(currency, {
-        quantity: add(pool.quantity, change.quantity),
-        value: add(pool.value, change.value),
-      });
-    }
+    if (before) returned.set(movement.reversal!, plus(before, effect));
+    Object.assign(state, plus(state, effect));
     // A correction can remove original cost after other units were relieved.
     // Never claim money from negative coverage, even when total stock is positive.
     const complete =
@@ -270,6 +310,119 @@ export function replayInventoryValue(
   }
   return { items, effects };
 }
+/** What the value says of the charges on an item's live supplier bills. A
+ * receipt with a stored cost keeps that cost, so its charges are in neither
+ * the value nor the ledger's Inventory account, and the sentence says so. */
+export function landedCoverageSentence(
+  item: string,
+  movements: readonly CostMovement[],
+  charges: ReadonlyMap<string, Fraction>,
+  book?: FrozenCostBook,
+): string {
+  if (book?.added?.some((m) => m.item === item))
+    return charges.size
+      ? 'Includes the costs added to its receipts; other bill charges are not included'
+      : 'Includes the costs added to its receipts';
+  const charged = movements.filter((m) => m.item === item && charges.has(m.id));
+  const left = charged.filter((m) => book?.stored.has(m.id));
+  if (!left.length) return 'Allocated by actual receipt value';
+  return left.length === charged.length
+    ? 'Freight and other bill charges are not included: the receipts have a posted cost'
+    : 'Freight and other bill charges are included only for receipts without a posted cost';
+}
+/** FREIGHT-COST-1: the source of cents added to received goods after they
+ * arrived; such an entry of the book has a value and no quantity. */
+export const ADDED_COST_SOURCE = 'stockCost';
+
+/**
+ * How much of what each item's stock is worth is cost added later, by
+ * currency: each take carries its share out and brings it back, goods that go
+ * back to the supplier leave at their own cost and carry none, and a merge
+ * takes it along. A description beside the stored value, never a cost.
+ */
+export function laterCostHeld(
+  movements: readonly CostMovement[],
+  effects: ReadonlyMap<string, ValuationEffect>,
+): ReadonlyMap<string, ReadonlyMap<string, Fraction>> {
+  type Amounts = Map<string, Fraction>;
+  const all = (amounts: Amounts, share: Fraction): Amounts =>
+    new Map([...amounts].map(([c, v]) => [c, multiply(v, share)]));
+  const onto = (to: Amounts, from: Amounts, sign = 1n) => {
+    for (const [c, v] of from)
+      to.set(c, add(to.get(c) ?? zero, sign < 0n ? neg(v) : v));
+  };
+  const items = new Map<string, { units: Fraction; later: Amounts }>();
+  const of = (item: string) => {
+    const state = items.get(item) ?? { units: zero, later: new Map() };
+    items.set(item, state);
+    return state;
+  };
+  const taken = new Map<string, { units: Fraction; later: Amounts }>();
+  // A merge is one document that takes stock out of one item and into another.
+  const documents = new Map<string, CostMovement[]>();
+  const ordered = [...movements]
+    .filter((m) => m.role !== 'transfer')
+    .sort(compareCostMovements);
+  for (const m of ordered)
+    if (m.sourceType === 'documentStock' && !m.reversal)
+      documents.set(m.sourceId, [...(documents.get(m.sourceId) ?? []), m]);
+  const merged = new Set<string>();
+  for (const m of ordered) {
+    const state = of(m.item);
+    const quantity = exact(m.quantity);
+    const document = m.reversal ? [] : (documents.get(m.sourceId) ?? []);
+    const comesIn = document.filter((one) => positive(exact(one.quantity)));
+    if (comesIn.length && comesIn.length < document.length) {
+      if (merged.has(m.sourceId)) continue;
+      merged.add(m.sourceId);
+      const goesOut = document.filter((one) => !comesIn.includes(one));
+      const [from, to] = [of(goesOut[0]!.item), of(comesIn[0]!.item)];
+      const units = comesIn.reduce(
+        (n, one) => add(n, exact(one.quantity)),
+        zero,
+      );
+      onto(to.later, from.later);
+      from.later.clear();
+      from.units = add(from.units, neg(units));
+      to.units = add(to.units, units);
+      continue;
+    }
+    if (m.sourceType === ADDED_COST_SOURCE)
+      onto(
+        state.later,
+        new Map(
+          [...(effects.get(m.id)?.pools ?? [])].map(([c, p]) => [c, p.value]),
+        ),
+      );
+    else if (m.reversal) {
+      const issue = taken.get(m.reversal);
+      if (issue)
+        onto(state.later, all(issue.later, divide(quantity, issue.units)));
+    } else if (quantity.n < 0n && positive(state.units)) {
+      const units = neg(quantity);
+      const later = all(state.later, divide(units, state.units));
+      taken.set(m.id, { units, later });
+      onto(state.later, later, -1n);
+    }
+    state.units = add(state.units, quantity);
+  }
+  return new Map([...items].map(([item, { later }]) => [item, later]));
+}
+
+/** Those amounts in words, or null when nothing of a later cost is held. */
+export function laterCostWords(
+  amounts: ReadonlyMap<string, Fraction> | undefined,
+): string | null {
+  return (
+    [...(amounts ?? [])]
+      .map(([c, value]) => [c, display(value, 2)] as const)
+      .filter(([, value]) => value !== '0.00')
+      .sort(([a], [b]) => compare(a, b))
+      .map(([c, value]) => `${c} ${value}`)
+      .join(' and ') || null
+  );
+}
+
 export function itemCostFigures(
   state: ItemValuation | undefined,
 ): Record<string, string | null> {

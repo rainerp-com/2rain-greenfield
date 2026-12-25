@@ -117,16 +117,13 @@
       "original": ": hasRecordTemplateBinding(packageRevision)",
       "replacement": ": false",
       "test": {
-        "files": [
-          "test/unit/customization-upgrade.test.ts",
-          "test/compiler/booking-commitments.test.ts"
-        ],
-        "namePattern": "^(a record template binding compiles beside a validation rule in either order, and after it retires|a record template binding compiles beside a booking operation at the template operation reader)$"
+        "files": ["test/compiler/booking-commitments.test.ts"],
+        "namePattern": "^(a record template binding compiles beside a validation rule at the template operation reader|a record template binding compiles beside a booking operation at the template operation reader)$"
       },
       "kills": [
         {
-          "file": "test/unit/customization-upgrade.test.ts",
-          "name": "a record template binding compiles beside a validation rule in either order, and after it retires",
+          "file": "test/compiler/booking-commitments.test.ts",
+          "name": "a record template binding compiles beside a validation rule at the template operation reader",
           "expected": "COMPILER_PROJECTION_INVARIANT_FAILED"
         },
         {

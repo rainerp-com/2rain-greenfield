@@ -9,6 +9,7 @@ import {
   previewStockBooksChoices,
   type StockBooksSource,
 } from './published-stock-books-choices.js';
+import type { StockBooksFactsRead } from './published-stock-books-facts.js';
 import { reviewStockBooksSelection } from './published-stock-books-selection.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
@@ -195,6 +196,21 @@ export async function namedStockActions(
     await source.operations(releaseId),
     (await source.documents?.()) ?? {},
   );
+}
+
+/** STOCK-BOOKS-CARRY-2: the actions nobody has enabled for this release yet
+ * come first; each group keeps its order by name. */
+export function needingSetupFirst(
+  actions: readonly StockAction[],
+  read: StockBooksFactsRead,
+): readonly StockAction[] {
+  const enabled = new Set(
+    read.kind === 'facts' ? read.facts.enabledOperationIds : [],
+  );
+  return [
+    ...actions.filter((a) => !enabled.has(a.operationId)),
+    ...actions.filter((a) => enabled.has(a.operationId)),
+  ];
 }
 
 export type StockSetupRefusal = {
@@ -409,8 +425,30 @@ export type TaskInputReview =
       readonly shown: Readonly<Record<string, string>>;
       /** Values kept in the typed inputs for the next review (Edit inputs). */
       readonly carried?: Readonly<Record<string, string>>;
+      /** Values the per-row steps bind in place of the typed ones, by row. */
+      readonly rowInputs?: Readonly<
+        Record<string, Readonly<Record<string, string>>>
+      >;
+      /** Said on the review, before the confirmation. */
+      readonly notice?: string;
+      /** FREIGHT-COST-1: what the act would do, line by line. */
+      readonly table?: {
+        readonly summary: string;
+        readonly columns: readonly string[];
+        readonly rows: readonly (readonly string[])[];
+      };
     }
   | StockSetupRefusal;
+
+/** What else a review reads: the page's company and the rows entered. */
+export interface TaskReviewContext {
+  readonly company: string | null;
+  readonly rows: readonly {
+    readonly rowId: string;
+    readonly values: Readonly<Record<string, unknown>>;
+    readonly inputs: Readonly<Record<string, string>>;
+  }[];
+}
 
 const shownAccount = (slot: ReviewedSlot) =>
   slot.account
@@ -421,7 +459,8 @@ const shownAccount = (slot: ReviewedSlot) =>
 
 /**
  * The task review gateway for the stock setup action: suggestions for the
- * action input (the release's stock actions by plain name) and the review
+ * action input (the release's stock actions by plain name, those nobody
+ * enabled yet first) and the review
  * step. Any other action is not this gateway's (null). Runs in a trusted
  * transaction as the signed-in person, through the authorised read of 0193.
  */
@@ -481,8 +520,16 @@ export function stockSetupTaskInputReview(pool: Pool) {
       const inputOf = stockStep(view, action);
       const input = inputOf?.get('operationId');
       if (!input) return null;
-      const actions = await inTransaction(view, company, (_, source) =>
-        namedStockActions(source, view.release.releaseId.toLowerCase()),
+      const releaseId = view.release.releaseId.toLowerCase();
+      const actions = await inTransaction(view, company, async (_, source) =>
+        needingSetupFirst(
+          await namedStockActions(source, releaseId),
+          await source.facts({
+            companyId: company.toLowerCase(),
+            releaseId,
+            operationId: '',
+          }),
+        ),
       ).catch(() => []);
       return { [input]: actions.map((a) => a.label) };
     },

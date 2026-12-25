@@ -7,6 +7,7 @@ import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
  * its company semantics and storage keeps a company-owned line on targets of
  * its own company; it is chosen when the line is added (create-only).
  */
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -112,8 +113,9 @@ const change = (...members: object[]) =>
 
 /** The probe route: the applied definition compiled as the fixtures do. */
 function compileApplied(applied: Json) {
+  // LOT-SERIAL-2: without the later rung the shipped number inputs need.
   const normalized = normalizeApplicationPackage({
-    ...applied,
+    ...withoutNumberInputs(applied),
     package: { ...applied.package, provenance: 'firstParty' },
   });
   return compileApplicationRelease(

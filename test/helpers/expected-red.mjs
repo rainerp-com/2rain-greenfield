@@ -595,7 +595,15 @@ function runOneEntry(entry, { root, scratch, log, run }) {
   assert.deepEqual(
     notGreen.map((result) => `${result.file}::${result.name}`),
     [],
-    `${entry.name}: the restored suite is not wholly green, so it cannot serve as the reference the kill set is measured against`,
+    `${entry.name}: the restored suite is not wholly green, so it cannot serve as the reference the kill set is measured against` +
+      // OWNER-JOURNEYS-4 (ruling 8b): say why, since the run's own output is
+      // not kept; a red reference nobody can read cannot be investigated.
+      notGreen
+        .map(
+          (result) =>
+            `\n  ${result.name}: ${String(result.message ?? result.status).slice(0, 6000)}`,
+        )
+        .join(''),
   );
   const reference = identitiesOf(restored.results, 'pass', root);
   log.write(`EXPECTED_RED_RESTORED ${entry.name} ${reference.size} passing\n`);

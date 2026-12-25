@@ -7,6 +7,7 @@ import {
   timeClockSentence,
 } from '../../apps/web/src/time-clock.js';
 import {
+  renderMyTimeEntries,
   renderTimeClockIndicator,
   renderTimeEntries,
   withTimeClockIndicator,
@@ -163,6 +164,7 @@ test('the Time list shows who, day, from, to (+1 day), hours, status and marks',
       startedAt: '2031-03-04T22:00:00Z',
       endedAt: '2031-03-05T02:00:00Z',
       seconds: 14_400,
+      note: 'Replaced <b>seal</b> & hose',
       marks: [],
     },
     {
@@ -174,6 +176,7 @@ test('the Time list shows who, day, from, to (+1 day), hours, status and marks',
       startedAt: '2031-03-05T08:02:00Z',
       endedAt: null,
       seconds: null,
+      note: null,
       marks: ['Open too long'],
     },
   ]);
@@ -181,6 +184,15 @@ test('the Time list shows who, day, from, to (+1 day), hours, status and marks',
     html,
     /<td>02:00 \+1 day<\/td><td>4\.00 h<\/td><td>Closed<\/td>/u,
   );
+  // TIME-NOTES-1: the note sits in its own entry's row, as text, never markup.
+  const row = (id: string) =>
+    html.split(`data-time-entry="${id}"`)[1]!.split('</tr>')[0]!;
+  assert.match(html, /<th scope="col">Note<\/th>/u);
+  assert.match(
+    row('a'),
+    /Replaced &lt;b&gt;seal&lt;\/b&gt; &amp; hose<\/span><\/td>$/u,
+  );
+  assert.match(row('b'), /<td><\/td>$/u);
   assert.match(html, /Open since 08:02/u);
   assert.match(html, /Open too long/u);
   assert.match(renderTimeEntries('Time', []), /No time recorded yet\./u);
@@ -234,4 +246,54 @@ test('a crafted ?timeClockOutcome link says nothing; only the outcome this brows
     'clockedOut',
   );
   assert.match(posted.html, /Ana Ruiz clocked out\./u);
+});
+
+test('My time links each record, escapes every note, and says what it leaves out', () => {
+  const row = {
+    entryId: 'a',
+    state: 'closed' as const,
+    personName: 'Ana Ruiz',
+    workDay: '2031-03-04',
+    zone: 'UTC',
+    startedAt: '2031-03-04T08:00:00Z',
+    endedAt: '2031-03-04T12:00:00Z',
+    seconds: 14_400,
+    note: '<script>x</script>',
+    marks: [],
+    entityId: 'northstar.app:entity.custom_repair_order',
+    recordId: 'r1',
+    companyId: 'c1',
+    title: 'RO & 1',
+  };
+  const html = renderMyTimeEntries(
+    {
+      rows: [row, { ...row, entryId: 'b', title: null }],
+      archived: 0,
+      hidden: 2,
+      more: true,
+    },
+    (r) => (r.entryId === 'a' ? '/?surface=s&record=r1' : null),
+  );
+  assert.match(html, /<a href="\/\?surface=s&amp;record=r1">RO &amp; 1<\/a>/u);
+  assert.match(html, /data-time-entry="b"><td>Repair order<\/td>/u);
+  assert.match(html, /&lt;script&gt;x&lt;\/script&gt;/u);
+  assert.doesNotMatch(html, /<script>/iu);
+  assert.match(html, /2 of your entries are not listed/u);
+  assert.match(html, /Only your latest entries/u);
+  const none = { rows: [], archived: 0, hidden: 0, more: false };
+  const link = () => null;
+  assert.match(renderMyTimeEntries(none, link), /not recorded any time yet/u);
+  const archived = renderMyTimeEntries({ ...none, archived: 1 }, link);
+  assert.match(
+    archived,
+    /1 of your entries is not listed, because its record is archived\./u,
+  );
+  assert.doesNotMatch(archived, /may not see|not recorded any time/u);
+  const hidden = renderMyTimeEntries({ ...none, hidden: 1 }, link);
+  assert.match(hidden, /1 of your entries is not listed/u);
+  assert.doesNotMatch(hidden, /not recorded any time/u);
+  assert.match(
+    renderMyTimeEntries(null, link),
+    /Your time could not be read\. Try again\./u,
+  );
 });

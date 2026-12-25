@@ -1,0 +1,14 @@
+{
+  "packet": "HOURS-TO-BILL-1",
+  "rationale": {
+    "unobserved": "HOURS-TO-BILL-1 lets a bill generation's lines be the time clocked on the record (lines.kind time): a selling rate (a number of the record, of a linked record, or of the one row of an owner-built table), a rounding, a detail, and optionally the states time is approved in, a posting role and a tax code. No corpus package declares one. test/unit/time-billing.test.ts covers the Customize member, the shared binder's refusals and the compiled declaration; test/postgres/time-billing.test.ts runs a rate per person with approval and a rate of the record without it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.lines.approvedStateIds.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.detail",
+    "authoredLanguage:$.documentGenerations[].target.lines.rate.kind",
+    "authoredLanguage:$.documentGenerations[].target.lines.rate.match.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.rate.personRelationId.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.rounding"
+  ]
+}

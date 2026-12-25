@@ -43,6 +43,9 @@ evidence is filed under sign-in packet item 1. The workflow scheduler defaults
 to off. Enable it only in the local demo until sign-in closes item 1.
 [Filed findings](../execution/current-plan-archive.md#filed-during-the-freeze)
 
+SIGNIN-YES-1 (2026-12-23): the scheduler and every automation stay OFF in the signed-in
+server; the signed workflow decision ships closed, and no command opens it.
+
 ## Host and SDK
 
 Use exactly `quickjs-emscripten@0.32.0`. Each execution attempt gets a fresh
@@ -315,6 +318,89 @@ before any tenant activates a workflow-bearing release.
 
 Never roll back code below the newest patch parser or release reader floor a
 tenant has used.
+
+## Standing authority (2026-12-22, SCHED-3A)
+
+The owner ruled on 2026-12-11, "Yes, as recommended", that a scheduled job runs as a
+robot account with only its creator's current rights. That ruling says who an
+unattended run acts as. It admits no step that needs a person, no bill, issue or send,
+no stock movement and no booking. The scheduler switch in *Authority boundaries* above
+stays closed: sign-in item 1 is still open, no kind of work is registered and no host
+runs one.
+
+**Identity.** A robot is a principal of its own, one for the life of a schedule. It has
+no staff account, role, membership or grant, ever. Audit records it as `AUTOMATION`,
+with the authority as delegation and the holder as delegating and initiating person. It
+is never `HUMAN` and never an approver, signer, decider or confirming person. One
+predicate, `is_not_a_person`, answers for workflow automations, AI employees and robots.
+An AI employee running a routine keeps its own identity (`AGENT`) and needs its own role
+as well as the holder's rights.
+
+**The authority.** A standing authority is a sessionless principal's leave to act for a
+named person: live, scoped and revocable. It names one company, one schedule revision,
+the listed operations and one holder.
+
+- The holder is an owner who holds every listed right when they sign. Their own signed
+  decision ([ADR-0081](ADR-0081-staff-sign-in-and-decision-authority.md)), at most five
+  minutes old and used once, is the only way it goes live. There is no other door in the
+  local demo.
+- Any owner ends it at once. A write that already holds it finishes. Every later write
+  is refused.
+- It is suspended when the holder loses a listed right, the company, the owner's seat or
+  the account. Suspended and ended are final. Running again takes a new authority, from
+  the same owner or another one. The new one replaces the old one.
+- An edited schedule needs a new yes, because what was signed is what runs.
+
+**Checks.** Every decision reads the holder's rights now, cut to the list and the
+company, while the work is leased to the caller. No decision comes from a page snapshot,
+an invocation's shared read or a memo. The audit row's trigger asks again under lock
+inside the write's transaction. It refuses an authority that is not live, an operation
+not listed, another company, no company, a stale lease and a named approving person.
+One internal function decides whether work is leased. It knows schedule occurrences
+and, since DAILY-STEP, the items a run listed: one record and one step each.
+
+- The database holds an item to its company, its step and one request: the audit row names
+  the company and the step, and the receipt carries the key kept on the item. An input that
+  names a record (`recordId`) must name the item's own. The database does not read which
+  records an operation changes beyond that: an operation may rightly make a new one, and an
+  input that names its record in another way is not checked.
+- Request transactions and the stock posting, which commits its own, refuse a run's write
+  that leaves no audit row of an accepted write. Other logins' transactions are not asked.
+  They are listed, with the reason no run's request gets there, in
+  `test/architecture/run-commit-check.test.ts`, which fails when a new one appears.
+- The staff worker's housekeeping (`STAFF_WORKER_HOUSEKEEPING`, none by default,
+  SIGNIN-CARE-1) does not start this scheduler and runs no workflow: it calls three fixed
+  database pieces (bookings, inbox notices, reversals), so sign-in item 1 does not gate it.
+- The host that would carry this work is not started anywhere. In a signed-in store it
+  refuses to start until a person writes that sign-in item 1 is closed
+  (`NORTH_STAR_DAILY_RUN_SIGN_IN_ITEM_1`). It trusts that setting and cannot know whether
+  it is true. The setting decides nothing for the owner: whether work runs by itself, and
+  which, is still the owner's to say.
+
+**A person's yes.** No confirmation token is signed for work with nobody present, and no
+approval grant names a robot. What a run submits for approval is requested by its
+holder, so the holder cannot approve it.
+
+**Why not a workflow trigger.** A workflow's authority is captured at activation and
+pinned to a release. Plan §12.3 pins published schedules the same way. A person's schedule
+is tenant data: it changes without a release and must stop when its holder loses access,
+so its authority is read live. The occurrence table of 0070 is keyed by the writing
+transaction and cannot say "this civil date ran once".
+
+**Relation to other approvals.** This generalises AI-EMPLOYEE S1's issuance, which ends
+with a chat and is unchanged. It is not X16's standing approval of a message type. X16's
+schedules use this block's recurrence and occurrence table, not a third one.
+
+**One step that needs a person** (2026-12-23, REPEAT-BILL-1; released by the owner for
+this gap only). A run may carry out one operation that a person otherwise confirms: the
+Generate charges of a record type whose release says `prepared`
+(`bindings.drafts.prepared`), in its authority's one company, while the authority is live
+and lists that operation. It drafts and posts nothing. No approving person is recorded.
+Every other operation a person confirms stays refused for a run: issue, void, a price, a
+stock movement and a booking. `billing_has_grant` answers for a run with the holder's
+live rights, cut to the signed list and the company. A run renews only drafts that a run
+made and nobody touched. This opens nothing in the signed-in application: sign-in item 1
+is still open, so the host refuses there, and only the local demo may start it.
 
 ## WORKFLOW-2 amendments (2026-11-20, accepted with amendments (Fable 2026-11-20))
 
@@ -868,6 +954,25 @@ follows each Critical merge, from Fable or Codex sol, never from the writer's
 model. The rate limiter (A7) is its own Critical slice and
 lands before slice 5; it is part of the loop bound.
 
+## Pure compute while a person waits
+
+A calculation block (SANDBOXED-LOGIC-1 and -2, December 2026) may run while a caller
+waits, so that an owner can add a pure calculation without a platform change. It runs on
+the sandbox host with no host calls and a fixed budget, and returns only declared
+values, which pass every check of the save.
+
+A company rule (owner, 2026-12-23, COMPANY-RULES-1) belongs to one customer's app only.
+It runs only when a person presses an action, on the same host with the same limits. It
+answers yes or no to steps that the approved design binds to it from the platform's
+closed list. The person reads the exact steps and figures and says yes; the steps then
+run under that person's own rights. The limit of 16 December stands: no tenant scripts
+with posting or approval authority. New or wider permissions, rules that act with nobody
+watching, posting without a person's yes, network access and tax each need the owner's
+own decision.
+
+Before anyone outside the platform team can write guest code, it runs in a process that
+holds no login and cannot read another process's logins.
+
 ## Bakeoff
 
 The 2026-11-18 probe ran on Node 22.22.2 against Emscripten 0.32.0 and Vercel's QuickJS-WASI 3.6.3, released 2026-10-19. Both passed one narrow JSON dispatch, absence of the filesystem and network entry points and the removed clock and random globals, an 8 MiB allocation refusal at a 4 MiB heap limit, and interruption of a busy loop with a 25 ms budget. Emscripten accepted an imported 16 MiB fixed-size memory and rejected a request to grow it. The WASI binary had no memory import, so its stock API did not supply that independent host ceiling. Emscripten gives us the hard ceiling while keeping the dependency count to one direct pin. npm's audit found zero advisories in the temporary two-candidate install. The repository scans are still due for the actual dependency change. [Emscripten API](https://github.com/justjake/quickjs-emscripten/blob/main/packages/quickjs-emscripten-core/src/module.ts) · [QuickJS-WASI API](https://github.com/vercel-labs/quickjs-wasi) · [npm release metadata](https://registry.npmjs.org/quickjs-emscripten)
@@ -982,3 +1087,49 @@ state and defaults to a pinned source. Choosing any source is explicit.
 The same rule is owed for a visual trigger editor. Before the workflow gateway
 admits capability effects, both engine executors must pass the run's causation
 ID through their trust command. Today both set it to null.
+
+## A person's yes inside a workflow (SIGNIN-YES-1)
+
+In a signed-in store a workflow step is approved or declined only by a `workflow`
+decision ([ADR-0081](ADR-0081-staff-sign-in-and-decision-authority.md)): a passkey
+gesture over the exact plan, figures, company, run, cursor and fence, consumed once.
+The old function stays revoked and is called only by the consuming function; a trigger
+binds the decided row to that proof. When the step runs, the last question before the
+write, in the write's own transaction, is whether the yes still stands: the same
+operation and figures, the live fence, not used by an earlier step, and a person who
+still has an active account, the approver role, the right to the operation and to read
+the record in that company. Otherwise the run is suspended with
+`approval-no-longer-stands`. A run that never asked keeps the unattended rules above.
+
+A person whose own entry started the run, directly or through another workflow, may say
+yes to its step only while nobody else can (the owner's rule of 2026-12-20). The
+database asks this when the yes is used. A yes that no longer applies is recorded as not
+applied, with its reason. Only a create can be signed, because a run performs nothing else.
+
+The kind is closed by an empty table, `staff_workflow_decision_openings`. The runtime,
+worker, identity and verifier logins cannot write it, and no installer command does.
+
+### DRAFT, NOT IN FORCE: closing sign-in item 1. For the orchestrator to sign
+
+> Sign-in packet item 1 is closed for a signed-in (`pilot`) store, and only there.
+>
+> 1. *Release approval and verification.* The runtime and worker logins cannot write a
+>    release approval, activation attempt, swap receipt, verification receipt, staff
+>    proof or staff receipt, cannot move the release pointer, cannot become the identity
+>    or verifier login, and can call no function that does it for them. An approval row
+>    needs its own consumed proof whoever writes it.
+> 2. *Workflow approval.* The same logins cannot decide a step. A yes is the signed
+>    decision described above, and it is asked again when the step runs.
+>
+> Shown on the real logins by `test/postgres/staff-workflow-decision.test.ts`.
+>
+> This does not start the scheduler, open a workflow decision or register any work. Still
+> needed first: the separate guest process (A6), enablement per company with its cut-over
+> (X42 S3), the worker mode (X42 S5), an owner and deputy in the engine patch policy, and
+> the owner's own yes to automations. Who connected a provider account (CONNECT-1) is not
+> part of item 1's gate for the scheduler and stays open. A local demo store keeps the
+> old trust by design.
+>
+> Signed: ____________________  Date: ____________
+
+Until it is signed, item 1 is open and *Authority boundaries* above applies unchanged.

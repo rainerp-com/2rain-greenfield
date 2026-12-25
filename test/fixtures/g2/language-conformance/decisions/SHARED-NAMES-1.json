@@ -1,0 +1,10 @@
+{
+  "packet": "SHARED-NAMES-1",
+  "rationale": {
+    "unobserved": "A company staff role that sees the names of records every company shares (sharedNames on a staffRoles entry). The first-party release marks no role; test/unit/shared-names.test.ts takes it through parse, Customize apply, normalization, the reader rung and the words, and test/postgres/shared-names-role.test.ts and test/postgres/shared-names.test.ts through review, publication and every read path on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.staffRoles[].sharedNames",
+    "authoredLanguage:$.staffRoles[].sharedNames.$presence"
+  ]
+}

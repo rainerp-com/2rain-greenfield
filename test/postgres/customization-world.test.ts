@@ -1,4 +1,4 @@
-// postgres-suite: postgres-10 (estimate 468 s)
+// postgres-suite: postgres-14 (estimate 782 s)
 /**
  * "Nothing else breaks" (CUSTOMIZE slice 2): on the distributor seed `pnpm dev`
  * serves, a tenant customization goes live in a runtime that is never
@@ -144,6 +144,9 @@ test(
           const approvedAt = performance.now();
           await opened.service.activate(drafted.patchId);
           const activatedAt = performance.now();
+          // No activation worker runs here to repair a missed move, so this
+          // is the publish step's own scope move.
+          await assertScopesNamePointer(pool, runtime);
           assert.equal(
             (await opened.service.status()).activeReleaseRoot,
             drafted.releaseRoot,

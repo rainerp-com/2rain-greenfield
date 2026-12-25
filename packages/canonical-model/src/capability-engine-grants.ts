@@ -40,6 +40,22 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
   Object.freeze([
     row('ledger_books_start', 'books_configure', 'books'),
     row('ledger_account_put', 'books_configure', 'books'),
+    // SALES-TAX-T1 (migration 0296; owner, 2026-12-24): whoever may set up the
+    // accounts may enter tax rates and the company's tax numbers.
+    ...[
+      'tax_catalog_read',
+      'tax_catalog_write',
+      'registration_read',
+      'registration_write',
+    ].map((permission) =>
+      Object.freeze({
+        capabilityId: L + 'capability.ledger_account_put',
+        binding: '',
+        permissionId: 'northstar.tax:permission.' + permission,
+        resourceId: 'northstar.tax:capability.tax_catalog',
+        explicitOnly: false,
+      }),
+    ),
     row('ledger_map_put', 'books_configure', 'books'),
     row('ledger_chart_setup', 'books_configure', 'books'),
     row('ledger_books_close', 'books_close', 'books'),
@@ -102,6 +118,15 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
       '',
       true,
     ),
+    // SUPPLIER-RETURN-1 (migration 0234): explicit-only, and its engine grant
+    // is the operation's own permission, so it adds no further right.
+    Object.freeze({
+      capabilityId: 'northstar.returns:capability.supplier_return',
+      binding: '',
+      permissionId: 'northstar.app:permission.goods_receipt_return',
+      resourceId: 'northstar.app:entity.goods_receipt',
+      explicitOnly: true,
+    }),
     row(
       'ledger_report_read',
       'journal_read',
@@ -109,6 +134,8 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
       L + 'read_model.journal_inquiry_v1',
     ),
   ]);
+
+import { byNameOnlyPermissions } from './permission-by-name.js';
 
 type Json = unknown;
 const at = (value: Json, ...path: string[]): Json =>
@@ -127,6 +154,7 @@ const at = (value: Json, ...path: string[]): Json =>
  */
 export function explicitOnlyPermissions(definition: {
   readonly operations?: readonly Json[];
+  readonly permissions?: readonly Json[];
 }): ReadonlySet<string> {
   const explicit = new Set(
     CAPABILITY_ENGINE_GRANTS.filter(
@@ -143,6 +171,10 @@ export function explicitOnlyPermissions(definition: {
     )
       permissions.add(permission);
   }
+  // LABOUR-COST-1: a permission declared given by name only (0216's
+  // `permission_by_name_only`, the same set staff_selected_grants excludes).
+  for (const permission of byNameOnlyPermissions(definition))
+    permissions.add(permission);
   return permissions;
 }
 

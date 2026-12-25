@@ -78,8 +78,8 @@
       "name": "staff-types-patch",
       "claim": "The exact field type must reach the proposed patch before its review and persistence.",
       "file": "packages/postgres-provider/src/staff-field-preview.ts",
-      "original": "field: { type: fieldType, label: target.label.trim() }",
-      "replacement": "field: { type: 'text', label: target.label.trim() }",
+      "original": "type: fieldType,\n                            label: target.label.trim(),",
+      "replacement": "type: 'text',\n                            label: target.label.trim(),",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"

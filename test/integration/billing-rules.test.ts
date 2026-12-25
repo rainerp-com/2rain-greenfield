@@ -42,6 +42,10 @@ import {
 } from '../../packages/domain/src/billing/service-use.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { agreedQuantity } from '../../packages/postgres-provider/src/billing-quote.js';
+import {
+  quoteUnder2025c,
+  reviewUnder2025c,
+} from '../helpers/billing-zone-data-label.js';
 
 // BILLING-1 slice 3a-i: rate rules (B1), per-quantity fees (B7), early
 // return (B9) and the checks the slice 2 review found without a test.
@@ -191,6 +195,33 @@ test('B1: a ladder fills whole blocks from the longest rate down', () => {
     'day',
     'day',
   ]);
+});
+
+test('HIRE-RIGHT-1: 8 days and 12 hours cost what the plan says of a part week: the time used, or started days', () => {
+  const end = new Date(Date.parse(roll(8)) + day / 2).toISOString();
+  const price = (planInput: unknown, values: Record<string, string>) =>
+    quoteBillingService(planInput, {
+      ...evidence(planInput, 8, values),
+      asOf: end,
+      serviceEnd: end,
+      bands: [
+        {
+          id: 'band',
+          quantity: '1',
+          intervals: [{ id: 'leg', revision: '1', start, end }],
+        },
+      ],
+    }).lines.map((l) => Number(l.differenceCents));
+  const combination = { rule: 'ladder', capAtNextTier: false };
+  // A part week by the time used: 350.00 x 8.5 / 7 = 425.00, not 9 / 7.
+  const used = timePlan(
+    { combination, partial: { week: 'prorate' } },
+    { week: 'w' },
+  );
+  assert.deepEqual(price(used, { w: '350' }), [42500]);
+  // Started days are charged by a plan that says so: a day of 50.00.
+  const started = timePlan({ combination }, { day: 'd', week: 'w' });
+  assert.deepEqual(price(started, { d: '50', w: '350' }), [45000]);
 });
 
 test('B1: a per-rate partial rule prorates a final partial block of that rate', () => {
@@ -1367,8 +1398,8 @@ test('B2: timing refusals (unstated, suspend, prorateAndRefund, advance outside 
         }),
       ],
     }),
-    /customer credit balances/,
-    'prorateAndRefund',
+    /Only a time price can give back/,
+    'prorateAndRefund on a fee',
   );
   // Advance time (s3a-ii-c) is billed per invoice cycle: it needs a cadence.
   refused(
@@ -1604,13 +1635,15 @@ test('B2: timing selects calculation v5 and the timing reader; plans without it 
 // ---- BILLING-1 slice 3a-ii-b: the minimum charge from the agreed start ----
 // Measured before s3a-ii-b under Node 22.22.2 (zone data 2025c): later slices
 // must leave a v4 quote and a slice-a v5 review byte for byte.
+// TIME-ZONE-DATA-1: the quotes record their zone data, now 2026f; the
+// goldens compare the bytes with that label put back (billing-zone-data-label).
 test('s3a-ii-b leaves v4 quotes and slice-a v5 reviews byte for byte', () => {
   const v4 = timePlan({
     combination: { rule: 'ladder', capAtNextTier: false },
   });
   const quote = quoteBillingService(v4, evidence(v4, 10, daily20weekly100));
   assert.equal(
-    quote.resultDigest,
+    quoteUnder2025c(quote).resultDigest,
     '4c1e4ae3e8c4b6ce334fc885e3425ce696a62a5be530913b969391bdc37f1918',
   );
   const agreed = reviewArrearsCharges(
@@ -1619,13 +1652,13 @@ test('s3a-ii-b leaves v4 quotes and slice-a v5 reviews byte for byte', () => {
   );
   assert.ok(agreed.status === 'due');
   assert.equal(
-    agreed.quote.resultDigest,
+    quoteUnder2025c(agreed.quote).resultDigest,
     '99c2bbca94fd3ce269e7a183f3d96bf28c07e032a57a1bc3f2cedcfafcf69544',
   );
   const late = useReview('2027-08-05T06:00:00.000Z');
   assert.ok(late.status === 'due');
   assert.equal(
-    late.quoteDigest,
+    reviewUnder2025c(late).quoteDigest,
     'b8c37a9a8f8e7bf7cb64d0d1070673c3bd917fe933ce29d40f1e4f56babb3fa1',
   );
 });
@@ -2392,7 +2425,7 @@ test('s3a-ii-c leaves s3a-ii-b discount, percentage and term reviews byte for by
     evidence(planInput, 20, { ...e3Values, waiver: '12' }),
   );
   assert.equal(
-    quote.resultDigest,
+    quoteUnder2025c(quote).resultDigest,
     'ea93db595e65462efe71298fdf137cdde3e497059cbada1c38c29cc5988cb588',
   );
   const e1m = useReview(
@@ -2403,7 +2436,7 @@ test('s3a-ii-c leaves s3a-ii-b discount, percentage and term reviews byte for by
   );
   assert.ok(e1m.status === 'due');
   assert.equal(
-    e1m.quoteDigest,
+    reviewUnder2025c(e1m).quoteDigest,
     '3f41f964a27f5d0a42ab9a8ba5ee3d453fc772eb3c9b2a4ca45b723a33119988',
   );
 });

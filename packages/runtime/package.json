@@ -5,6 +5,14 @@
   "type": "module",
   "exports": {
     ".": "./src/request-context.ts",
+    "./file-table": {
+      "types": "./src/file-table.d.mts",
+      "default": "./src/file-table.mjs"
+    },
+    "./file-words": {
+      "types": "./src/file-words.d.mts",
+      "default": "./src/file-words.mjs"
+    },
     "./request-context": "./src/request-context.ts",
     "./request-runtime-view": "./src/request-runtime-view.ts"
   },

@@ -2,7 +2,10 @@ import type {
   ReportCurrencyBinding,
   VersionedNormalizedApplicationPackage,
 } from './schemas.js';
+import { SHARE_TEXT_LENGTH } from './bill-share.js';
 import { createHash } from 'node:crypto';
+
+import { hasBillingUnusedTimeCredit } from './billing.js';
 
 import type {
   DocumentGenerationBillableSource,
@@ -10,19 +13,44 @@ import type {
   DocumentGenerationLookup,
   DocumentGenerationBillTarget,
   DocumentGenerationCollectTarget,
+  DocumentGenerationCreditTarget,
   DocumentGenerationDeclaration,
+  DocumentGenerationLineWords,
   DocumentGenerationMapping,
+  DocumentGenerationTakenLines,
+  DocumentGenerationUnusedTimeTarget,
+  DocumentGenerationTimeLines,
 } from './document-generation-schema.js';
 import { canonicalize } from './canonicalize.js';
 import { TAX_CODE_PATTERN } from './document-tax.js';
+import { lineStockBindings } from './line-stock.js';
 import { CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS } from './layout.js';
-import { bindOpenItems, isOpenItemIssue } from './open-item.js';
+import {
+  bindOpenItems,
+  isOpenItemIssue,
+  type OpenItemOperationBinding,
+  type OpenItemTypeBinding,
+} from './open-item.js';
 import {
   PRICED_LINES_NOT_SUPPLIED,
   pricedLineEntities,
 } from './line-pricing.js';
 import { derivedOperandIds, termHeaderReads } from './line-totals.js';
+import {
+  fieldsBehind,
+  pricedBillProblem,
+  pricedOperandIds,
+} from './priced-supply.js';
+import type { LineStockBinding } from './line-stock.js';
+import { lineParent } from './block-host.js';
+import { quantityEntries } from './quantity-entry.js';
+import { withoutTrailing } from './linear-text.js';
 import type { DerivedTerm } from './line-totals-schema.js';
+import {
+  TIME_LINE_TEXT_MINIMUM,
+  timeDeclarationDigest,
+} from './time-billing.js';
+import { isTimeEntriesRead, timeClockEntities } from './time-clock.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §2.1, §3 "Record
@@ -81,6 +109,32 @@ export const DOCGEN_SHORTFALL_SURFACE_READER = 115;
  * number refuses it.
  */
 export const DOCGEN_LINE_UNIT_SURFACE_READER = 116;
+/**
+ * SUPPLIER-CREDIT-1: surface manifest reader rung of a release declaring a
+ * Raise whose new lines link back to the lines they came from, or that stamps
+ * the press's moment into a field of a record type you built.
+ */
+export const DOCGEN_LINE_LINK_SURFACE_READER = 157;
+
+/**
+ * MAKE-STOCK-1: surface manifest reader rung of a release declaring a Raise
+ * that makes one line from the record itself; a runtime that would raise the
+ * record without its line refuses it. Provisional, renumbered at merge.
+ */
+export const DOCGEN_OWN_LINE_SURFACE_READER = 202;
+
+export function declaresGenerationLineLink(
+  generations: readonly DocumentGenerationDeclaration[],
+): boolean {
+  return generations.some(
+    ({ target }) =>
+      target.kind === 'create' &&
+      (target.lines?.backLinkRelationId !== undefined ||
+        (target.stampFieldIds !== undefined &&
+          /:entity\.custom_/u.test(target.entityId))),
+  );
+}
+
 /** Most records one per-line press raises (design note §Cap, am. 5). */
 export const DOCGEN_PER_LINE_CAP = 25;
 /** Most header cells one supplied row may be fenced on (0159 header_fence). */
@@ -97,6 +151,44 @@ export const DOCGEN_COLLECT_SURFACE_READER = 117;
  * with owner-table lookups).
  */
 export const DOCGEN_RATED_SURFACE_READER = 118;
+/**
+ * BILL-TAKEN-1: surface manifest reader rung of a release declaring a bill
+ * of what its lines took from stock (`lines.kind` taken); a runtime that
+ * cannot parse it refuses it. Provisional number.
+ */
+export const DOCGEN_TAKEN_SURFACE_READER = 183;
+/**
+ * HOURS-TO-BILL-1: surface manifest reader rung of a release declaring a bill
+ * of clocked time (`lines.kind` time); a runtime that cannot parse it refuses
+ * it.
+ */
+export const DOCGEN_TIME_SURFACE_READER = 150;
+/**
+ * INVOICE-WORDS-1: surface manifest reader rung of a release whose billing
+ * button says what each line is for (`words`); a runtime that cannot parse it
+ * refuses it, so no line is drafted without the words its owner chose.
+ */
+export const DOCGEN_WORDS_SURFACE_READER = 184;
+/** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
+ * shares. */
+export const DOCGEN_SHARE_SURFACE_READER = 198;
+/**
+ * RETURN-CREDIT-1: surface manifest reader rung of a release declaring a
+ * `credit` generation; a runtime that cannot parse it refuses it.
+ */
+export const DOCGEN_CREDIT_SURFACE_READER = 182;
+/**
+ * MANY-MAKERS-1: surface manifest reader rung of a release whose button makes
+ * one record for each linked record (`perLinked`); a runtime that cannot
+ * parse it refuses it. Provisional number.
+ */
+export const DOCGEN_PER_LINKED_SURFACE_READER = 199;
+/** Most records one such press makes; more refuses, so all or none is true. */
+export const DOCGEN_PER_LINKED_CAP = 50;
+/** Most linked records without one that a press looks through. */
+export const DOCGEN_PER_LINKED_READ_CAP = 500;
+/** Most credit notes one press drafts: one per invoice concerned. */
+export const DOCGEN_CREDIT_CAP = 25;
 /** Most records one collect press bills (each is one invoice line). */
 export const DOCGEN_COLLECT_CAP = 200;
 
@@ -108,8 +200,14 @@ export {
   COLLECT_LOOKUP_CAP,
   type DocumentGenerationBillTarget,
   type DocumentGenerationCollectTarget,
+  type DocumentGenerationCreditTarget,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationLineWords,
   type DocumentGenerationMapping,
+  type DocumentGenerationTakenLines,
+  type DocumentGenerationRelationLines,
+  type DocumentGenerationTimeLines,
+  type DocumentGenerationUnusedTimeTarget,
 } from './document-generation-schema.js';
 
 type Def = Extract<
@@ -758,12 +856,24 @@ export function documentGenerationProblem(
   // BUILTIN-LINKS-2: a built-in company document may be the source (a sales
   // order raising a purchase order); it raises, it never bills.
   const builtInSource = builtInGenerationSource(def, decl.sourceEntityId);
+  // LINE-HOST-1: people may clock on a line; its time is not billed yet.
+  const line = lineParent(v6, decl.sourceEntityId);
+  if (line && decl.target.kind === 'bill' && decl.target.lines.kind === 'time')
+    return `Time clocked on ${String(v6.entities.find((e) => e.entityId === decl.sourceEntityId)?.label)} cannot be billed yet: they are lines of ${line.label}, and only time clocked on the ${line.label} itself can.`;
   const source = header(
     decl.sourceEntityId,
     'record to raise from',
     builtInSource,
   );
   if (typeof source === 'string') return source;
+  if (decl.target.kind === 'credit') {
+    const problem = creditProblem(v6, decl, decl.target, source);
+    return problem ?? operationProblem(def, decl, source);
+  }
+  if (decl.target.kind === 'unusedTime') {
+    const problem = unusedTimeProblem(v6, decl, decl.target, source);
+    return problem ?? operationProblem(def, decl, source);
+  }
   if (builtInSource && decl.target.kind === 'bill')
     return `${source.label} cannot bill onto an invoice from a button; choose a record to create.`;
   if (decl.target.kind === 'bill') {
@@ -804,6 +914,37 @@ export function documentGenerationProblem(
     )
       return `${decl.label} makes another ${source.label} from this one; limit the button to states a new ${source.label} does not start in, so a record just raised cannot raise again by itself.`;
   }
+  // MANY-MAKERS-1: one record per record that names this one.
+  let perLinked: DocumentGenerationHolder | undefined;
+  if (create.perLinked) {
+    const { relationId, stateIds } = create.perLinked;
+    if (create.lines || create.perLine)
+      return `${decl.label} makes one record for each linked record; it cannot also read a line table.`;
+    if (create.repeat !== 'once')
+      return `${decl.label} makes one record for each linked record once; it never makes a second one for the same record.`;
+    const link = v6.relations.find(
+      (r) =>
+        r.relationId === relationId &&
+        r.ownership === 'reference' &&
+        r.targetEntity.targetId === source.entityId &&
+        isActive(r),
+    );
+    if (!link)
+      return `Choose a link by which other records name a ${source.label}.`;
+    const linked = header(link.sourceEntity.targetId, 'linked record');
+    if (typeof linked === 'string') return linked;
+    if (
+      linked.entityId === source.entityId ||
+      linked.entityId === target.entityId
+    )
+      return `${decl.label} makes a ${target.label} for each record that names a ${source.label}; choose three different record types.`;
+    const states = statesOf(v6, linked.entityId);
+    if (!stateIds.length || stateIds.some((s) => !states.has(s)))
+      return `Choose the stages of ${linked.label} in which it gets a ${target.label}.`;
+    perLinked = linked;
+  }
+  // The link back names the record it was made for: the linked one, if any.
+  const madeFor = perLinked ?? source;
   const back =
     create.backLinkRelationId === undefined
       ? undefined
@@ -812,14 +953,34 @@ export function documentGenerationProblem(
             r.relationId === create.backLinkRelationId &&
             r.ownership === 'reference' &&
             r.sourceEntity.targetId === target.entityId &&
-            r.targetEntity.targetId === source.entityId &&
+            r.targetEntity.targetId === madeFor.entityId &&
             isActive(r),
         );
   // D2(b): a built-in target may go without a back link (the once-store
-  // keeps what was raised from what); a tenant target never does.
-  if (!back && (!builtIn || create.backLinkRelationId !== undefined))
-    return `Choose a link on ${target.label} to ${source.label}, so the new record points back.`;
-  const stamp = new Set(admission?.stamp ?? []);
+  // keeps what was raised from what); a tenant target never does, and nor
+  // does one made for linked records: one made by hand is found by its link.
+  if (
+    !back &&
+    (!builtIn || perLinked || create.backLinkRelationId !== undefined)
+  )
+    return `Choose a link on ${target.label} to ${madeFor.label}, so the new record points back.`;
+  const stamp = new Set(
+    builtIn ? (admission?.stamp ?? []) : (create.stampFieldIds ?? []),
+  );
+  if (
+    !builtIn &&
+    [...stamp].some(
+      (id) =>
+        !v6.fields.some(
+          (f) =>
+            f.fieldId === id &&
+            f.entity.targetId === target.entityId &&
+            f.fieldType.kind === 'dateTimeFieldType' &&
+            isActive(f),
+        ),
+    )
+  )
+    return `Choose a date and time of ${target.label} for the moment the button is pressed.`;
   if (builtIn) {
     if (create.repeat !== 'once')
       return `${decl.label} raises a ${target.label} once per record; it cannot raise one on every press.`;
@@ -875,13 +1036,54 @@ export function documentGenerationProblem(
   const headerProblem = mappingProblem(
     v6,
     create.header,
-    perLine ? [source, perLine] : source,
+    perLinked ? [source, perLinked] : perLine ? [source, perLine] : source,
     target,
     new Set([...(back ? [back.relationId] : []), ...stamp]),
     copied,
     builtIn,
   );
   if (headerProblem) return headerProblem;
+  const own = create.ownLine;
+  if (own) {
+    if (create.lines || create.perLine || builtIn)
+      return `${decl.label} makes one line from the record itself; it cannot copy lines as well.`;
+    const toLines = lineTable(v6, target.entityId, own.toRelationId);
+    if (!toLines) return `Choose a line table of ${target.label} to copy into.`;
+    const item =
+      own.unit &&
+      v6.relations.find((r) => r.relationId === own.unit!.itemRelationId);
+    const textOf = (id: string, entityId: string | undefined) =>
+      v6.fields.some(
+        (f) =>
+          f.fieldId === id &&
+          f.entity.targetId === entityId &&
+          f.fieldType.kind === 'textFieldType' &&
+          isActive(f),
+      );
+    if (
+      own.unit &&
+      (!item ||
+        !isActive(item) ||
+        item.sourceEntity.targetId !== source.entityId ||
+        item.cardinality !== 'manyToOne' ||
+        !textOf(own.unit.baseUnitFieldId, item.targetEntity.targetId) ||
+        !textOf(own.unit.toFieldId, toLines.entityId))
+    )
+      return `Choose the item of ${source.label} whose own unit the new line is counted in.`;
+    const problem = mappingProblem(
+      v6,
+      own.map,
+      source,
+      toLines,
+      new Set([
+        toLines.relation.relationId,
+        docgenLineNumberFieldId(toLines.entityId),
+        ...(own.unit ? [own.unit.toFieldId] : []),
+      ]),
+      new Map(own.map.map((p) => [p.to, p.from] as const)),
+    );
+    if (problem) return problem;
+  }
   const lines = create.lines;
   if (lines) {
     const fromLines = lineTable(v6, source.entityId, lines.fromRelationId);
@@ -921,6 +1123,18 @@ export function documentGenerationProblem(
       const haveProblem = into && copyProblem(have, into);
       if (haveProblem) return haveProblem;
     }
+    if (
+      lines.backLinkRelationId !== undefined &&
+      !v6.relations.some(
+        (r) =>
+          r.relationId === lines.backLinkRelationId &&
+          r.ownership === 'reference' &&
+          r.sourceEntity.targetId === toLines.entityId &&
+          r.targetEntity.targetId === fromLines.entityId &&
+          isActive(r),
+      )
+    )
+      return `Choose a link on ${toLines.label} to ${fromLines.label}, so each new line points back.`;
     const problem = mappingProblem(
       v6,
       lineCopies(lines),
@@ -929,6 +1143,7 @@ export function documentGenerationProblem(
       new Set([
         toLines.relation.relationId,
         docgenLineNumberFieldId(toLines.entityId),
+        ...(lines.backLinkRelationId ? [lines.backLinkRelationId] : []),
       ]),
       copied,
       builtIn,
@@ -988,6 +1203,12 @@ function operationProblem(
   // confirms it; a compiled package cannot declare it with confirmation none.
   if (decl.target.kind !== 'create' && op.confirmation !== 'humanRequired')
     return `${decl.label} bills money; a person must confirm each press.`;
+  if (
+    decl.target.kind === 'create' &&
+    decl.target.perLinked &&
+    op.confirmation !== 'humanRequired'
+  )
+    return `${decl.label} makes many records at once; a person must confirm each press.`;
   const twin = documentGenerationsOf(def).filter(
     (g) => g.operationId === decl.operationId,
   );
@@ -1024,6 +1245,27 @@ function lineAmountCurrency(
 }
 
 /**
+ * PRICED-SUPPLY-1: whether a source line field may fill a discount field of a
+ * billed document line: the same kind of value and, for an amount, the
+ * currency of the amount that is billed.
+ */
+export function billDiscountFits(
+  def: Def,
+  billedAmountFieldId: string,
+  from: Field,
+  to: Field,
+): boolean {
+  const billed = def.fields.find((f) => f.fieldId === billedAmountFieldId);
+  const own = lineAmountCurrency(def, from);
+  if (copyProblem(from, to) || !billed) return false;
+  if (!own || !lineAmountCurrency(def, to))
+    return !own && !lineAmountCurrency(def, to);
+  return (
+    canonicalize(own) === canonicalize(lineAmountCurrency(def, billed) ?? null)
+  );
+}
+
+/**
  * X5-DOCGEN slice 2 (§2.1, §6): the refusal of one `bill` generation, in a
  * plain sentence; null when it binds. Everything the press and the issue
  * fence rely on is checked here, once, for Customize apply and the compiler.
@@ -1056,9 +1298,16 @@ function billProblem(
     return 'Choose an invoice type: a receivable with lines.';
   const item = issue.item;
   const docLines = item.lines!;
-  // BILLING-RULES-REDO-1 fix lane: a billed line's amount is written as
-  // supplied; a priced line type would store it without its rules.
-  if (pricedLineEntities(def).has(docLines.entityId))
+  // PRICED-SUPPLY-1: a priced line type computes its own amount, so the
+  // button copies what the price is made of; one that copies none of it would
+  // skip the rules and is refused (BILLING-RULES-REDO-1 fix lane). Clocked time
+  // writes its amount itself and copies nothing, so it is always refused.
+  const copies = bill.lines.kind === 'relation' ? bill.lines.copy : undefined;
+  const priceOperands = pricedOperandIds(def, docLines.entityId);
+  if (
+    pricedLineEntities(def).has(docLines.entityId) &&
+    !(copies ?? []).some((m) => priceOperands.has(m.to))
+  )
     return `${document.label}: ${PRICED_LINES_NOT_SUPPLIED}`;
   const fieldOn = (entityId: string, fieldId: string) =>
     def.fields.find(
@@ -1085,8 +1334,6 @@ function billProblem(
     if (!currency || readOnlyComputed(def).has(currency.fieldId))
       return `Choose a stored currency field of ${source.label}.`;
   }
-  const lines = lineTable(def, source.entityId, bill.lines.relationId);
-  if (!lines) return `Choose a line table of ${source.label} to bill.`;
   // RATED-SOURCES-2: one billing path per record type, in either order of
   // declaration (`collectProblem` refuses a collect of a billed type).
   const collected = documentGenerationsOf(def).find(
@@ -1096,40 +1343,130 @@ function billProblem(
   );
   if (collected)
     return `${source.label} is collected by ${collected.label} already; bill it one way.`;
-  // A11: a stored amount of the line, in cents at most.
-  const amount = fieldOn(lines.entityId, bill.lines.amountFieldId);
-  const amountType = amount?.fieldType;
-  const amountCurrencyOf = amount && lineAmountCurrency(def, amount);
-  if (
-    !amount ||
-    readOnlyComputed(def).has(amount.fieldId) ||
-    (amountType?.kind !== 'moneyFieldType' &&
-      amountType?.kind !== 'exactDecimalFieldType') ||
-    !amountCurrencyOf
-  )
-    return `Choose an amount of ${lines.label} to bill: a stored amount in a currency.`;
-  if ('scale' in amountType && amountType.scale > 2)
-    return `${amount.label} keeps more than 2 decimals; invoices hold cents.`;
-  // Fix round 1: a fixed-currency amount bills only in that fixed code; a
-  // stored currency field could name another and mislabel every cent.
-  if (
-    amountCurrencyOf.kind === 'fixed' &&
-    (!('code' in bill.currency) ||
-      amountCurrencyOf.currencyCode !== bill.currency.code)
-  )
-    return `${amount.label} is in ${amountCurrencyOf.currencyCode}; bill it in ${amountCurrencyOf.currencyCode}.`;
-  if (
-    amountCurrencyOf.kind === 'stored' &&
-    (!('fieldId' in bill.currency) ||
-      amountCurrencyOf.fieldId !== bill.currency.fieldId)
-  )
-    return `${amount.label} keeps its currency in another field; bill it in that currency.`;
+  if (bill.lines.kind === 'time')
+    return timeProblem(def, decl, bill, bill.lines, source, issue);
+  if (bill.earned.kind === 'worked')
+    return 'Only clocked time is earned on the day it was worked.';
+  const billed = bill.lines;
+  const lines = lineTable(def, source.entityId, billed.relationId);
+  if (!lines) return `Choose a line table of ${source.label} to bill.`;
+  // BILL-TAKEN-1: one billing way per line table, in either order: a line
+  // billed whole and by what it took would be billed twice.
+  const otherWay = documentGenerationsOf(def).find(
+    (g) =>
+      g.operationId !== decl.operationId &&
+      g.target.kind === 'bill' &&
+      g.target.lines.kind !== 'time' &&
+      g.target.lines.relationId === billed.relationId &&
+      (g.target.lines.kind === 'taken' || bill.lines.kind === 'taken'),
+  );
+  if (otherWay)
+    return `${lines.label} is billed by ${otherWay.label} already; bill it one way.`;
+  if ((bill.lines.kind === 'taken') !== (bill.earned.kind === 'taken'))
+    return `${decl.label}: a line billed by what it took is earned on the day it was taken, and only such a line is.`;
+  // A stored amount of the line, in the currency the bill is in.
+  // Null: the field is no such amount.
+  const amountIn = (
+    fieldId: string,
+    /** Compared, never billed: in any currency, told apart at each press. */
+    comparedOnly = false,
+  ): Field | string | null => {
+    const amount = fieldOn(lines.entityId, fieldId);
+    const kind = amount?.fieldType.kind;
+    const currency = amount && lineAmountCurrency(def, amount);
+    if (
+      !amount ||
+      readOnlyComputed(def).has(amount.fieldId) ||
+      (kind !== 'moneyFieldType' && kind !== 'exactDecimalFieldType') ||
+      !currency
+    )
+      return null;
+    if (comparedOnly) return amount;
+    // Fix round 1: a fixed-currency amount bills only in that fixed code; a
+    // stored currency field could name another and mislabel every cent.
+    if (
+      currency.kind === 'fixed' &&
+      (!('code' in bill.currency) ||
+        currency.currencyCode !== bill.currency.code)
+    )
+      return `${amount.label} is in ${currency.currencyCode}; bill it in ${currency.currencyCode}.`;
+    if (
+      currency.kind === 'stored' &&
+      (!('fieldId' in bill.currency) ||
+        currency.fieldId !== bill.currency.fieldId)
+    )
+      return `${amount.label} keeps its currency in another field; bill it in that currency.`;
+    return amount;
+  };
+  if (bill.lines.kind === 'relation') {
+    // A11: a stored amount of the line, in cents at most.
+    const amount = amountIn(bill.lines.amountFieldId);
+    if (!amount)
+      return `Choose an amount of ${lines.label} to bill: a stored amount in a currency.`;
+    if (typeof amount === 'string') return amount;
+    if ('scale' in amount.fieldType && amount.fieldType.scale > 2)
+      return `${amount.label} keeps more than 2 decimals; invoices hold cents.`;
+    if (bill.lines.share) {
+      const { share, copy } = bill.lines;
+      if ((copy ?? []).some((m) => priceOperands.has(m.to)))
+        return `${document.label} works out its own amounts, so a share of a line cannot be billed on it.`;
+      if (
+        lineStockBindings(def).some(
+          ({ binding }) => binding.host.lines === billed.relationId,
+        )
+      )
+        return `${lines.label} takes from stock, so it is billed whole or by what was taken, not in shares.`;
+      if (share.depositFieldId !== undefined) {
+        const deposit = amountIn(share.depositFieldId);
+        if (typeof deposit === 'string') return deposit;
+        if (
+          !deposit ||
+          deposit.fieldId === amount.fieldId ||
+          ('scale' in deposit.fieldType && deposit.fieldType.scale > 2)
+        )
+          return `Choose another amount of ${lines.label}, in cents, for the agreed deposit.`;
+      }
+    }
+  } else {
+    const taken = takenProblem(def, bill.lines, source, lines);
+    if (taken) return taken;
+    const price = amountIn(bill.lines.priceFieldId);
+    if (!price)
+      return `Choose a price of ${lines.label}: a stored amount in a currency.`;
+    if (typeof price === 'string') return price;
+    // BILL-TAKEN-1: ten taken at an amount for all ten would be billed ten
+    // times over.
+    const quantity = lineStockBindings(def).find(
+      (b) => b.binding.host.lines === billed.relationId,
+    )?.binding.host.quantity;
+    const derived = (
+      (
+        def as Def & {
+          derivedDecimals?: readonly (Parameters<
+            typeof fieldsBehind
+          >[0][number] & { readonly entityId: string })[];
+        }
+      ).derivedDecimals ?? []
+    ).filter((d) => d.entityId === lines.entityId);
+    if (
+      quantity !== undefined &&
+      fieldsBehind(derived, price.fieldId).includes(quantity)
+    )
+      return `${price.label} is worked out from the line's quantity; choose the price of one unit.`;
+    if (bill.lines.totalFieldId !== undefined) {
+      const total = amountIn(bill.lines.totalFieldId, true);
+      if (!total || typeof total === 'string')
+        return `Choose a total of ${lines.label} to compare with: a stored amount in a currency.`;
+      if (total.fieldId === price.fieldId)
+        return `Choose a price and a total of ${lines.label} that are two fields.`;
+    }
+  }
   // A2 / X1: the posting role, per line.
   const roleFieldId = item.posting?.counterRole.lineRoleFieldId;
   const allowed = new Set<string>(
     item.posting?.counterRole.allowedRoleIds ?? [],
   );
-  const role = bill.lines.role;
+  const role = billed.role;
   if (roleFieldId !== undefined) {
     if (!role)
       return `${document.label} lines choose their account; choose a posting role for each billed line.`;
@@ -1158,7 +1495,7 @@ function billProblem(
   } else if (role)
     return `${document.label} has one account for every line; a posting role cannot be chosen per line.`;
   // X1: the tax code, on a taxed invoice only.
-  const code = bill.lines.taxCode;
+  const code = billed.taxCode;
   if (issue.tax) {
     if (!code) return `${document.label} is taxed; choose a tax code.`;
     if ('code' in code && !TAX_CODE_PATTERN.test(code.code))
@@ -1185,6 +1522,8 @@ function billProblem(
     if (!fieldOn(source.entityId, fieldId) && !linkOn(source.entityId, fieldId))
       return `Choose fields of ${source.label} itself to hold a billed line.`;
   // N5: hold states.
+  if (bill.draftNameFieldId !== undefined)
+    return 'The name of a new draft is worked out from the design, never chosen.';
   if (bill.holdStateIds) {
     const states = statesOf(def, source.entityId);
     if (bill.holdStateIds.some((s) => !states.has(s)))
@@ -1207,16 +1546,20 @@ function billProblem(
     def as Def & {
       derivedDecimals?: readonly {
         fieldId: string;
+        entityId?: string;
         inputs?: readonly unknown[];
       }[];
     }
-  ).derivedDecimals ?? [])
+  ).derivedDecimals ?? []) {
+    // PRICED-SUPPLY-1: the press computes a priced line's own values.
+    if (priceOperands.size && total.entityId === docLineEntity) continue;
     for (const input of JSON.stringify(total).match(
       /"[a-z][a-z0-9.]*:field\.[a-z0-9_.-]+"/gu,
     ) ?? [])
       totals.add(input.slice(1, -1));
+  }
   const seen = new Set<string>();
-  for (const pair of bill.lines.copy ?? []) {
+  for (const pair of billed.copy ?? []) {
     const from = fieldOn(lines.entityId, pair.from);
     const to = fieldOn(docLineEntity, pair.to);
     if (!from || readOnlyComputed(def).has(pair.from))
@@ -1232,9 +1575,69 @@ function billProblem(
     seen.add(pair.to);
     const problem = copyProblem(from, to);
     if (problem) return problem;
-    if (amountCurrency(def, from) || amountCurrency(def, to))
+    if (
+      !priceOperands.has(pair.to) &&
+      (amountCurrency(def, from) || amountCurrency(def, to))
+    )
       return `${to.label} is calculated on the invoice; it cannot be copied.`;
   }
+  const says = bill.lines.kind === 'relation' ? bill.lines.words : undefined;
+  if (says) {
+    const problem = lineWordsProblem(def, says, lines, {
+      entityId: docLineEntity,
+      label: docLineLabel,
+      taken: new Set([...written, ...calculated, ...totals, ...seen]),
+    });
+    if (problem) return problem;
+    seen.add(says.toFieldId);
+  }
+  // EVERY-LINKED-1: the text that says which share the bill line charges.
+  if (bill.lines.kind === 'relation' && bill.lines.share) {
+    const into = fieldOn(docLineEntity, bill.lines.share.describeFieldId);
+    if (into?.fieldType.kind !== 'textFieldType')
+      return `Choose a text field of ${docLineLabel} to say which share is billed.`;
+    if (
+      seen.has(into.fieldId) ||
+      written.has(into.fieldId) ||
+      calculated.has(into.fieldId) ||
+      totals.has(into.fieldId)
+    )
+      return `${into.label} is filled another way on the invoice; choose another text field.`;
+    if ((into.fieldType.maximumLength ?? 0) < SHARE_TEXT_LENGTH)
+      return `${into.label} holds fewer than ${String(SHARE_TEXT_LENGTH)} characters, too few to say which share is billed.`;
+    seen.add(into.fieldId);
+  }
+  // BILL-TAKEN-1: the text that says what was taken, on which slip.
+  if (bill.lines.kind === 'taken' && bill.lines.describeFieldId !== undefined) {
+    const into = fieldOn(docLineEntity, bill.lines.describeFieldId);
+    if (into?.fieldType.kind !== 'textFieldType')
+      return `Choose a text field of ${docLineLabel} to say what was taken.`;
+    if (
+      seen.has(into.fieldId) ||
+      written.has(into.fieldId) ||
+      calculated.has(into.fieldId) ||
+      totals.has(into.fieldId)
+    )
+      return `${into.label} is filled another way on the invoice; choose another text field.`;
+    seen.add(into.fieldId);
+  }
+  // BILL-TAKEN-1: a taken bill never reaches a priced document (refused above).
+  const pricedProblem =
+    bill.lines.kind === 'relation'
+      ? pricedBillProblem(def, {
+          documentLabel: document.label,
+          documentLineEntityId: docLineEntity,
+          documentAmountFieldId: docLines.amountFieldId,
+          documentCurrencyFieldId: item.currencyFieldId,
+          sourceLineEntityId: lines.entityId,
+          sourceLinesLabel: lines.label,
+          sourceAmountFieldId: bill.lines.amountFieldId,
+          currency: bill.currency,
+          copy: bill.lines.copy ?? [],
+          currencyOf: (field) => lineAmountCurrency(def, field),
+        })
+      : undefined;
+  if (pricedProblem) return pricedProblem;
   // Nothing else the drafted invoice cannot fill may be required.
   const headerWritten = new Set<string>([
     item.currencyFieldId,
@@ -1269,12 +1672,600 @@ function billProblem(
     (g) =>
       g.operationId !== decl.operationId &&
       g.target.kind === 'bill' &&
-      g.target.lines.relationId === bill.lines.relationId &&
+      g.target.lines.kind === 'relation' &&
+      g.target.lines.relationId === billed.relationId &&
       g.target.documentEntityId === bill.documentEntityId,
   );
   if (twins.length > 0)
     return `${lines.label} already bills onto ${document.label} through ${twins[0]!.label}; give its lines a choice for the posting role instead.`;
   return null;
+}
+
+/** What one credit button reads and writes, resolved from the declarations. */
+export interface ReturnCreditTerms {
+  readonly credit: OpenItemTypeBinding & {
+    readonly credits: NonNullable<OpenItemTypeBinding['credits']>;
+    readonly lines: NonNullable<OpenItemTypeBinding['lines']>;
+  };
+  readonly stock: LineStockBinding;
+}
+
+/**
+ * RETURN-CREDIT-1: the credit note type and the Take one `credit` target
+ * joins, or the sentence that says why it cannot: a button of the record must
+ * bill those lines onto the invoice the credit names.
+ */
+export function returnCreditTerms(
+  items: Iterable<OpenItemTypeBinding>,
+  take: LineStockBinding | undefined,
+  target: Pick<DocumentGenerationCreditTarget, 'documentEntityId'>,
+  sourceEntityId: string,
+  generations: readonly Pick<
+    DocumentGenerationDeclaration,
+    'sourceEntityId' | 'target'
+  >[],
+): ReturnCreditTerms | string {
+  if (!take || take.host.entity !== sourceEntityId || !take.return.sendAgain)
+    return 'Choose a record whose lines take stock and can come back in part.';
+  const credit = [...items].find((i) => i.entityId === target.documentEntityId);
+  if (!credit?.credits || !credit.lines || credit.scale < 2)
+    return 'Choose a credit note whose lines each name the invoice line they take back.';
+  const invoice = credit.credits.invoice.entityId;
+  if (
+    !generations.some(
+      (g) =>
+        g.sourceEntityId === sourceEntityId &&
+        g.target.kind === 'bill' &&
+        // Billed as ordered, or by what its slips took (BILL-TAKEN-1).
+        (g.target.lines.kind === 'relation' ||
+          g.target.lines.kind === 'taken') &&
+        g.target.lines.relationId === take.host.lines &&
+        g.target.documentEntityId === invoice,
+    )
+  )
+    return 'These lines are not billed by a button onto the invoice this credit takes back.';
+  return { credit: credit as ReturnCreditTerms['credit'], stock: take };
+}
+
+function creditProblem(
+  def: Def,
+  decl: DocumentGenerationDeclaration,
+  target: DocumentGenerationCreditTarget,
+  source: DocumentGenerationHolder,
+): string | null {
+  const bound = bindOpenItems(def);
+  const take = def.operations.find(
+    (o) => o.operationId === target.takeOperationId && isActive(o),
+  ) as { readonly lineStock?: LineStockBinding } | undefined;
+  const terms = returnCreditTerms(
+    bound.status === 'bound'
+      ? [...bound.binding.operations.values()].flatMap((b) =>
+          isOpenItemIssue(b) ? [b.item] : [],
+        )
+      : [],
+    take?.lineStock,
+    target,
+    source.entityId,
+    documentGenerationsOf(def),
+  );
+  if (typeof terms === 'string') return terms;
+  const { credit, stock } = terms;
+  const label = (id: string) =>
+    def.entities.find((e) => e.entityId === id)?.label ?? id;
+  const document = { entityId: credit.entityId, label: label(credit.entityId) };
+  const lines = {
+    entityId: credit.lines.entityId,
+    label: label(credit.lines.entityId),
+  };
+  const calculated = serverWritten(def);
+  const typed = (fieldId: string, kind: Field['fieldType']['kind']) =>
+    def.fields.find(
+      (f) =>
+        f.fieldId === fieldId &&
+        f.entity.targetId === lines.entityId &&
+        f.fieldType.kind === kind &&
+        isActive(f) &&
+        !calculated.has(fieldId),
+    );
+  const ordered = def.fields.find((f) => f.fieldId === stock.host.quantity);
+  const decimals = (field: Field) =>
+    'scale' in field.fieldType ? field.fieldType.scale : 0;
+  const quantity = typed(target.quantityFieldId, 'exactDecimalFieldType');
+  if (
+    !quantity ||
+    quantity.presence === 'required' ||
+    quantity.fieldId === credit.lines.amountFieldId ||
+    amountCurrency(def, quantity) ||
+    !ordered ||
+    decimals(quantity) < decimals(ordered)
+  )
+    return `Choose an optional number of ${lines.label} for how many came back, with the decimals of the ordered quantity.`;
+  if (
+    target.describeFieldId !== undefined &&
+    !typed(target.describeFieldId, 'textFieldType')
+  )
+    return `Choose a text of ${lines.label} that says what came back.`;
+  // The press fills these; a person fills nothing before the draft exists.
+  for (const [holder, filled] of [
+    [
+      document,
+      [
+        credit.currencyFieldId,
+        `${credit.entityId.replace(':entity.', ':field.')}_name`,
+        credit.counterpartyRelationId,
+        credit.credits.invoiceRelationId,
+      ],
+    ],
+    [
+      lines,
+      [
+        credit.lines.amountFieldId,
+        credit.lines.relationId,
+        credit.credits.lineRelationId,
+        docgenLineNumberFieldId(lines.entityId),
+        ...(target.describeFieldId ? [target.describeFieldId] : []),
+      ],
+    ],
+  ] as const) {
+    const problem = unfilledProblem(def, holder, new Set(filled), new Set());
+    if (problem) return problem;
+  }
+  const twin = documentGenerationsOf(def).find(
+    (g) =>
+      g.operationId !== decl.operationId &&
+      g.target.kind === 'credit' &&
+      g.target.takeOperationId === target.takeOperationId &&
+      g.target.documentEntityId === target.documentEntityId,
+  );
+  return twin
+    ? `${twin.label} already drafts a ${document.label} for what came back.`
+    : null;
+}
+
+/**
+ * CREDIT-AHEAD-1: the credit note type of one `unusedTime` target, or the
+ * sentence that says why it cannot give time back: a price rule of the record
+ * must promise it, on the invoice the credit names.
+ */
+export function unusedTimeCreditOf(
+  items: Iterable<OpenItemTypeBinding>,
+  target: Pick<DocumentGenerationUnusedTimeTarget, 'documentEntityId'>,
+  /** The invoice types onto which rules of the record that give time back draft. */
+  promised: ReadonlySet<string>,
+): ReturnCreditTerms['credit'] | string {
+  const credit = [...items].find((i) => i.entityId === target.documentEntityId);
+  if (!credit?.credits || !credit.lines || credit.scale < 2)
+    return 'Choose a credit note whose lines each name the invoice line they take back.';
+  if (!promised.has(credit.credits.invoice.entityId))
+    return 'No price rule of this record bills time ahead onto that invoice and gives back what was not used.';
+  return credit as ReturnCreditTerms['credit'];
+}
+
+/** Why a price rule that gives time back is refused by itself. */
+export const UNUSED_TIME_NEEDS_BUTTON =
+  'A price rule that gives back time that was not used needs the button that drafts that credit note on the same record.';
+
+/** The invoice types onto which price rules of one record type draft time
+ * billed in advance whose unused part they give back. */
+export function unusedTimeInvoices(
+  plans: readonly {
+    readonly bindings?:
+      | {
+          readonly evidenceQueryId: string;
+          readonly drafts?: { readonly documentEntityId: string } | undefined;
+        }
+      | undefined;
+  }[],
+  sourceOf: (queryId: string) => string | undefined,
+  entityId: string,
+): ReadonlySet<string> {
+  return new Set(
+    plans.flatMap((plan) =>
+      hasBillingUnusedTimeCredit(plan) &&
+      plan.bindings?.drafts &&
+      sourceOf(plan.bindings.evidenceQueryId) === entityId
+        ? [plan.bindings.drafts.documentEntityId]
+        : [],
+    ),
+  );
+}
+
+function unusedTimeProblem(
+  def: Def,
+  decl: DocumentGenerationDeclaration,
+  target: DocumentGenerationUnusedTimeTarget,
+  source: DocumentGenerationHolder,
+): string | null {
+  const bound = bindOpenItems(def);
+  const credit = unusedTimeCreditOf(
+    bound.status === 'bound'
+      ? [...bound.binding.operations.values()].flatMap((b) =>
+          isOpenItemIssue(b) ? [b.item] : [],
+        )
+      : [],
+    target,
+    unusedTimeInvoices(
+      def.billingPlans ?? [],
+      (queryId) =>
+        def.queries.find((q) => q.queryId === queryId)?.sourceEntity.targetId,
+      source.entityId,
+    ),
+  );
+  if (typeof credit === 'string') return credit;
+  const holder = (entityId: string) => ({
+    entityId,
+    label: def.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
+  });
+  const document = holder(credit.entityId);
+  const lines = holder(credit.lines.entityId);
+  if (
+    target.describeFieldId !== undefined &&
+    !def.fields.some(
+      (f) =>
+        f.fieldId === target.describeFieldId &&
+        f.entity.targetId === lines.entityId &&
+        f.fieldType.kind === 'textFieldType' &&
+        isActive(f) &&
+        !serverWritten(def).has(f.fieldId),
+    )
+  )
+    return `Choose a text of ${lines.label} that says what the credit is for.`;
+  const problem =
+    unfilledProblem(
+      def,
+      document,
+      new Set([
+        credit.currencyFieldId,
+        `${credit.entityId.replace(':entity.', ':field.')}_name`,
+        credit.counterpartyRelationId,
+        credit.credits.invoiceRelationId,
+      ]),
+      new Set(),
+    ) ??
+    unfilledProblem(
+      def,
+      lines,
+      new Set([
+        credit.lines.amountFieldId,
+        credit.lines.relationId,
+        credit.credits.lineRelationId,
+        docgenLineNumberFieldId(lines.entityId),
+        ...(target.describeFieldId ? [target.describeFieldId] : []),
+      ]),
+      new Set(),
+    );
+  if (problem) return problem;
+  const twin = documentGenerationsOf(def).find(
+    (g) =>
+      g.operationId !== decl.operationId &&
+      g.sourceEntityId === decl.sourceEntityId &&
+      g.target.kind === 'unusedTime' &&
+      g.target.documentEntityId === target.documentEntityId,
+  );
+  return twin
+    ? `${twin.label} already drafts a ${document.label} for time not used.`
+    : null;
+}
+
+/**
+ * BILL-TAKEN-1: why a `taken` line source cannot bind, or null: the Take it
+ * names is live and takes this source's own lines, counted in the stock's
+ * unit. A line entered in another unit is refused: its price may be per that
+ * unit, and a price per box times pieces would be a silent wrong amount.
+ */
+function takenProblem(
+  def: Def,
+  taken: DocumentGenerationTakenLines,
+  source: DocumentGenerationHolder,
+  lines: DocumentGenerationHolder,
+): string | null {
+  const binding = lineStockBindings(def).find(
+    (b) => b.operationId === taken.takeOperationId,
+  )?.binding;
+  if (
+    !binding ||
+    binding.host.entity !== source.entityId ||
+    binding.host.lineEntity !== lines.entityId ||
+    binding.host.lines !== taken.relationId
+  )
+    return `${lines.label} does not take from stock; choose lines that do.`;
+  if (
+    quantityEntries(def).some(
+      (entry) =>
+        entry.entityId === lines.entityId &&
+        entry.fieldId === binding.host.quantity,
+    )
+  )
+    return `${lines.label} can be entered in another unit than its stock, so its price may be for that unit; bill it another way.`;
+  return null;
+}
+
+/**
+ * INVOICE-WORDS-1: why a line cannot say what is billed this way, or null.
+ * Every field is a text field a page may show: an amount, a cost or a pay rate
+ * is a number, so no choice reaches one.
+ */
+function lineWordsProblem(
+  def: Def,
+  words: DocumentGenerationLineWords,
+  billed: DocumentGenerationHolder,
+  line: DocumentGenerationHolder & { readonly taken: ReadonlySet<string> },
+): string | null {
+  const text = (entityId: string, fieldId: string) =>
+    def.fields.find(
+      (f) =>
+        f.fieldId === fieldId &&
+        f.entity.targetId === entityId &&
+        isActive(f) &&
+        f.fieldType.kind === 'textFieldType' &&
+        (f.classification === 'public' || f.classification === 'internal'),
+    );
+  const into = text(line.entityId, words.toFieldId);
+  if (!into) return `Choose a text field of ${line.label} for the words.`;
+  if (line.taken.has(words.toFieldId))
+    return `${into.label} is filled another way on the invoice; choose another text field for the words.`;
+  if (words.ownFieldId === undefined && !words.link)
+    return `Choose what the words on ${line.label} are taken from.`;
+  if (
+    words.ownFieldId !== undefined &&
+    !text(billed.entityId, words.ownFieldId)
+  )
+    return `Choose a text field of ${billed.label} for the words.`;
+  if (words.link) {
+    const { relationId, nameFieldId, codeFieldId } = words.link;
+    const link = def.relations.find(
+      (r) =>
+        r.relationId === relationId &&
+        r.sourceEntity.targetId === billed.entityId &&
+        r.ownership === 'reference' &&
+        isActive(r),
+    );
+    if (!link) return `Choose a link of ${billed.label} for the words.`;
+    const linked = link.targetEntity.targetId;
+    if (
+      !text(linked, nameFieldId) ||
+      (codeFieldId !== undefined &&
+        (codeFieldId === nameFieldId || !text(linked, codeFieldId)))
+    )
+      return `Choose the name of what ${billed.label} links to for the words.`;
+  }
+  return null;
+}
+
+/**
+ * HOURS-TO-BILL-1: the refusal of one bill of clocked time, in a plain
+ * sentence; null when it binds. The caller has checked the invoice type, the
+ * customer link and the currency. The selling rate is a stored number of the
+ * record, of a record it links to, or of one row of an owner-built table; a
+ * pay rate lives in none of them, so no choice can reach one.
+ */
+function timeProblem(
+  def: Def,
+  decl: DocumentGenerationDeclaration,
+  bill: DocumentGenerationBillTarget,
+  time: DocumentGenerationTimeLines,
+  source: DocumentGenerationHolder,
+  issue: Extract<OpenItemOperationBinding, { item: unknown }> & {
+    readonly tax?: { readonly lineTaxCodeFieldId: string } | undefined;
+  },
+): string | null {
+  const item = issue.item as OpenItemTypeBinding;
+  const document = def.entities.find((e) => e.entityId === item.entityId)!;
+  const computed = readOnlyComputed(def);
+  const stored = (entityId: string, fieldId: string) =>
+    def.fields.find(
+      (f) =>
+        f.fieldId === fieldId &&
+        f.entity.targetId === entityId &&
+        isActive(f) &&
+        !computed.has(f.fieldId),
+    );
+  const linkOn = (entityId: string, relationId: string) =>
+    def.relations.find(
+      (r) =>
+        r.relationId === relationId &&
+        r.sourceEntity.targetId === entityId &&
+        r.ownership === 'reference' &&
+        isActive(r),
+    );
+  if (
+    !timeClockEntities(def).has(source.entityId) ||
+    !def.queries.some(
+      (q) =>
+        isTimeEntriesRead(q) &&
+        q.sourceEntity.targetId === source.entityId &&
+        isActive(q),
+    )
+  )
+    return `Add time entries to ${source.label} before billing its time.`;
+  if (bill.earned.kind !== 'worked')
+    return 'Clocked time is earned on the day it was worked.';
+  // The selling rate, and its currency.
+  const rate = time.rate;
+  let holder = source.entityId;
+  if (rate.kind === 'linked') {
+    const link = linkOn(source.entityId, rate.relationId);
+    if (!link)
+      return `Choose a link of ${source.label} to the record that holds the rate.`;
+    holder = link.targetEntity.targetId;
+  } else if (rate.kind === 'lookup') {
+    const table = def.entities.find((e) => e.entityId === rate.tableEntityId);
+    if (
+      !table ||
+      !isActive(table) ||
+      !/:entity\.custom_/u.test(rate.tableEntityId) ||
+      rate.tableEntityId === source.entityId ||
+      rate.tableEntityId === item.entityId ||
+      def.relations.some(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          r.sourceEntity.targetId === rate.tableEntityId &&
+          isActive(r),
+      )
+    )
+      return `Choose a record type you built as the rate table of ${source.label}.`;
+    holder = table.entityId;
+    if (rate.personRelationId !== undefined) {
+      const person = linkOn(table.entityId, rate.personRelationId);
+      // A time entry carries the record the person's sign-in is linked to, so
+      // a link to any other type would match nobody.
+      const worker = def.entities.find(
+        (e) => e.entityId === person?.targetEntity.targetId,
+      );
+      if (
+        !worker ||
+        !('accountLinkTarget' in worker && worker.accountLinkTarget)
+      )
+        return `Choose the link of ${table.label} to the person whose time it prices.`;
+    }
+    const seen = new Set<string>([rate.personRelationId ?? '']);
+    for (const pair of rate.match ?? []) {
+      if (seen.has(pair.tableKey))
+        return `${table.label} is matched on one field twice; name it once.`;
+      seen.add(pair.tableKey);
+      const kindOf = (entityId: string, key: string) => {
+        const link = linkOn(entityId, key);
+        if (link) return `link:${link.targetEntity.targetId}`;
+        const field = stored(entityId, key);
+        return field?.fieldType.kind === 'textFieldType' ? 'text' : undefined;
+      };
+      const a = kindOf(table.entityId, pair.tableKey);
+      const b = kindOf(source.entityId, pair.recordKey);
+      if (!a) return `Choose a text or link of ${table.label} to match on.`;
+      if (!b) return `Choose a text or link of ${source.label} to match on.`;
+      if (a !== b)
+        return `${table.label} and ${source.label} are matched on values of different kinds.`;
+    }
+  }
+  const value = stored(
+    holder,
+    rate.kind === 'lookup' ? rate.valueFieldId : rate.fieldId,
+  );
+  if (
+    value?.fieldType.kind !== 'exactDecimalFieldType' &&
+    value?.fieldType.kind !== 'integerFieldType' &&
+    value?.fieldType.kind !== 'moneyFieldType'
+  )
+    return `Choose a stored number or amount for the rate an hour of ${source.label} time is sold at.`;
+  const currency = lineAmountCurrency(def, value);
+  if (currency?.kind === 'fixed') {
+    if (
+      !('code' in bill.currency) ||
+      bill.currency.code !== currency.currencyCode
+    )
+      return `${value.label} is in ${currency.currencyCode}; bill it in ${currency.currencyCode}.`;
+  } else if (
+    currency?.kind === 'stored' &&
+    (holder !== source.entityId ||
+      !('fieldId' in bill.currency) ||
+      bill.currency.fieldId !== currency.fieldId)
+  )
+    return `${value.label} keeps its currency in another field; bill it in that currency, or keep the rate a plain number.`;
+  // Approved time: states of the record it does not start in.
+  const machine = def.stateMachines.find(
+    (m) => m.entity.targetId === source.entityId && isActive(m),
+  );
+  const states = statesOf(def, source.entityId);
+  if (time.approvedStateIds?.some((s) => !states.has(s)))
+    return `Choose states of ${source.label} in which its time is approved.`;
+  if (machine && time.approvedStateIds?.includes(machine.initialState.targetId))
+    return `A new ${source.label} starts in one of these states, so nobody approved its time; choose states it is moved into.`;
+  if (
+    [...(decl.gateStateIds ?? []), ...(bill.holdStateIds ?? [])].some(
+      (s) => !states.has(s),
+    )
+  )
+    return `Choose states of ${source.label} a billed line stays on its invoice in.`;
+  // A drafted line may not wait in a state its time is not approved in.
+  const approvedIn = time.approvedStateIds;
+  if (
+    approvedIn &&
+    (!bill.holdStateIds?.length ||
+      bill.holdStateIds.some((s) => !approvedIn.includes(s)))
+  )
+    return `Only approved time is billed, so a line stays on its invoice only while ${source.label} is in a state its time is approved in.`;
+  // What the line says, its account and its tax code.
+  const docLines = item.lines!;
+  const roleFieldId = item.posting?.counterRole.lineRoleFieldId;
+  const describe = stored(docLines.entityId, time.describeFieldId);
+  if (
+    describe?.fieldType.kind !== 'textFieldType' ||
+    describe.fieldId === roleFieldId ||
+    describe.fieldId === issue.tax?.lineTaxCodeFieldId ||
+    serverWritten(def).has(describe.fieldId)
+  )
+    return `Choose a text field of the ${document.label} lines that says the time billed.`;
+  if (describe.fieldType.maximumLength < TIME_LINE_TEXT_MINIMUM)
+    return `${describe.label} holds ${String(describe.fieldType.maximumLength)} characters; the time billed needs ${String(TIME_LINE_TEXT_MINIMUM)}.`;
+  if (roleFieldId !== undefined) {
+    if (!time.role)
+      return `${document.label} lines choose their account; choose a posting role for the time.`;
+    if (
+      !(item.posting?.counterRole.allowedRoleIds ?? []).includes(
+        time.role.roleId as never,
+      )
+    )
+      return `Choose a posting role ${document.label} allows.`;
+  } else if (time.role)
+    return `${document.label} has one account for every line; a posting role cannot be chosen per line.`;
+  const code = time.taxCode;
+  if (issue.tax) {
+    if (!code) return `${document.label} is taxed; choose a tax code.`;
+    if ('code' in code && !TAX_CODE_PATTERN.test(code.code))
+      return 'Choose a tax code from the catalog.';
+    if (
+      'fieldId' in code &&
+      stored(source.entityId, code.fieldId)?.fieldType.kind !== 'textFieldType'
+    )
+      return `Choose a text field of ${source.label} for the tax code.`;
+  } else if (code)
+    return `${document.label} is not taxed; leave the tax code out.`;
+  for (const fieldId of bill.fenceFieldIds ?? [])
+    if (!stored(source.entityId, fieldId) && !linkOn(source.entityId, fieldId))
+      return `Choose fields of ${source.label} itself to hold a billed line.`;
+  // Nothing else the drafted invoice cannot fill may be required.
+  const filled = new Set<string>([
+    item.currencyFieldId,
+    item.stateFieldId,
+    docLines.amountFieldId,
+    describe.fieldId,
+    docgenLineNumberFieldId(docLines.entityId),
+    ...(roleFieldId ? [roleFieldId] : []),
+    ...(issue.tax ? [issue.tax.lineTaxCodeFieldId] : []),
+    ...serverWritten(def),
+  ]);
+  const required = def.fields.find(
+    (f) =>
+      isActive(f) &&
+      f.presence === 'required' &&
+      (f.entity.targetId === item.entityId ||
+        f.entity.targetId === docLines.entityId) &&
+      !filled.has(f.fieldId),
+  );
+  if (required)
+    return `${required.label} is required on ${document.label}; billed time cannot fill it.`;
+  if (
+    def.relations.some(
+      (r) =>
+        isActive(r) &&
+        r.required &&
+        ((r.sourceEntity.targetId === item.entityId &&
+          r.relationId !== item.counterpartyRelationId) ||
+          (r.sourceEntity.targetId === docLines.entityId &&
+            r.relationId !== docLines.relationId)),
+    )
+  )
+    return `${document.label} requires a link billed time cannot fill.`;
+  const twin = documentGenerationsOf(def).find(
+    (g) =>
+      g.operationId !== decl.operationId &&
+      g.sourceEntityId === source.entityId &&
+      g.target.kind === 'bill' &&
+      g.target.lines.kind === 'time',
+  );
+  return twin
+    ? `The time of ${source.label} is billed by ${twin.label} already; bill it one way.`
+    : null;
 }
 
 /**
@@ -1285,14 +2276,24 @@ function billProblem(
 export function billDeclarationDigest(
   bill: DocumentGenerationBillTarget,
 ): string {
+  const { lines } = bill;
+  if (lines.kind === 'time') return timeDeclarationDigest(bill);
   return createHash('sha256')
     .update(
       canonicalize({
-        amount: bill.lines.amountFieldId,
-        role: bill.lines.role ?? null,
-        taxCode: bill.lines.taxCode ?? null,
+        ...(lines.kind === 'relation'
+          ? { amount: lines.amountFieldId }
+          : {
+              taken: lines.takeOperationId,
+              price: lines.priceFieldId,
+              describe: lines.describeFieldId ?? null,
+            }),
+        role: lines.role ?? null,
+        taxCode: lines.taxCode ?? null,
         earned: bill.earned,
-        copy: bill.lines.copy ?? [],
+        copy: lines.copy ?? [],
+        ...(lines.kind === 'relation' && lines.words && { words: lines.words }),
+        ...(lines.kind === 'relation' && lines.share && { share: lines.share }),
       }),
     )
     .digest('hex');
@@ -1355,6 +2356,10 @@ function collectProblem(
     return 'Put the collect button on an invoice type: a receivable with lines.';
   const item = issue.item;
   const docLines = item.lines!;
+  // PRICED-SUPPLY-1: a collected amount is written as quantity x price; a
+  // priced line type would store it without its rules.
+  if (pricedLineEntities(def).has(docLines.entityId))
+    return `${invoice.label}: ${PRICED_LINES_NOT_SUPPLIED}`;
   // The press only fills a draft: the gate, when given, is the draft state.
   if (decl.gateStateIds?.some((s) => s !== item.states.draft))
     return `${decl.label} only fills a draft ${invoice.label}.`;
@@ -1577,6 +2582,20 @@ function collectProblem(
       const problem = copyProblem(fromField, toField);
       if (problem) return problem;
     }
+    if (src.words) {
+      const problem = lineWordsProblem(
+        def,
+        src.words,
+        { entityId: src.entityId, label },
+        {
+          entityId: docLineEntity,
+          label: docLineLabel,
+          taken: new Set([...written, ...calculated, ...seen]),
+        },
+      );
+      if (problem) return problem;
+      copied.add(src.words.toFieldId);
+    }
   }
   // Nothing else a collected line cannot fill may be required on a line.
   const required = def.fields.find(
@@ -1586,8 +2605,10 @@ function collectProblem(
       f.entity.targetId === docLineEntity &&
       !written.has(f.fieldId) &&
       !calculated.has(f.fieldId) &&
-      !collect.sources.every((src) =>
-        (src.copy ?? []).some((p) => p.to === f.fieldId),
+      !collect.sources.every(
+        (src) =>
+          src.words?.toFieldId === f.fieldId ||
+          (src.copy ?? []).some((p) => p.to === f.fieldId),
       ),
   );
   if (required)
@@ -1643,9 +2664,84 @@ export function collectSourceDigest(
         taxCode: src.taxCode ?? null,
         earned: src.earnedFieldId,
         copy: src.copy ?? [],
+        ...(src.words && { words: src.words }),
       }),
     )
     .digest('hex');
+}
+
+/**
+ * BILLED-CHARGE-1: every field and link of the billed record itself that a
+ * collected invoice line is made from: its customer, currency, day, quantity,
+ * price (with what a calculated one reads or is looked up by), tax code, and
+ * the texts copied onto the line. Its stage is `billableStateIds`; its company
+ * never changes. A value of a LINKED record is not the record's own.
+ */
+export function collectedFromIds(
+  src: DocumentGenerationBillableSource,
+): readonly string[] {
+  const { quantity, price } = src;
+  const calculated = price.kind === 'calculated' ? price : undefined;
+  const lookups = calculated?.lookups ?? [];
+  const reads = calculated
+    ? termHeaderReads(calculated.expression as DerivedTerm)
+    : [];
+  const elsewhere = new Set([
+    ...lookups.map((lookup) => lookup.valueFieldId),
+    ...reads.map((read) => read.fieldId),
+  ]);
+  return [
+    ...new Set([
+      src.counterpartyRelationId,
+      ...('fieldId' in src.currency ? [src.currency.fieldId] : []),
+      src.earnedFieldId,
+      ...(quantity.kind === 'field'
+        ? [quantity.fieldId]
+        : [quantity.startFieldId, quantity.endFieldId]),
+      ...(price.kind === 'field' ? [price.fieldId] : []),
+      ...(price.kind === 'linked' ? [price.relationId] : []),
+      ...(calculated
+        ? [...derivedOperandIds(calculated.expression as DerivedTerm)].filter(
+            (id) => !elsewhere.has(id),
+          )
+        : []),
+      ...reads.map((read) => read.relationId),
+      ...lookups.flatMap((lookup) => [
+        ...(lookup.band?.measureFieldId ? [lookup.band.measureFieldId] : []),
+        ...(lookup.match ?? []).map((key) => key.recordKey),
+      ]),
+      ...(src.taxCode && 'fieldId' in src.taxCode ? [src.taxCode.fieldId] : []),
+      ...(src.copy ?? []).map((cell) => cell.from),
+      ...(src.words?.ownFieldId ? [src.words.ownFieldId] : []),
+      ...(src.words?.link ? [src.words.link.relationId] : []),
+    ]),
+  ];
+}
+
+/**
+ * EVERY-LINKED-1: what a "Bill lines" button makes an invoice line from, on
+ * the billed line itself: its record, its amount and agreed deposit, the
+ * account and tax it posts under, its day and the texts copied. The percent of
+ * a share is a figure of the bill, so it is none of them.
+ */
+export function billedFromIds(
+  bill: DocumentGenerationBillTarget,
+): readonly string[] {
+  const { lines, earned } = bill;
+  if (lines.kind !== 'relation') return [];
+  return [
+    lines.relationId,
+    lines.amountFieldId,
+    ...(lines.share?.depositFieldId ? [lines.share.depositFieldId] : []),
+    ...(lines.role && 'fieldId' in lines.role ? [lines.role.fieldId] : []),
+    ...(lines.taxCode && 'fieldId' in lines.taxCode
+      ? [lines.taxCode.fieldId]
+      : []),
+    ...(earned.kind === 'field' ? [earned.fieldId] : []),
+    ...(lines.copy ?? []).map((cell) => cell.from),
+    ...(lines.words?.ownFieldId ? [lines.words.ownFieldId] : []),
+    ...(lines.words?.link ? [lines.words.link.relationId] : []),
+  ];
 }
 
 /**
@@ -1950,7 +3046,7 @@ export type BandChoice =
 function decimal(value: string): { units: bigint; scale: number } | undefined {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value.trim());
   if (!match) return undefined;
-  const fraction = (match[3] ?? '').replace(/0+$/u, '');
+  const fraction = withoutTrailing(match[3] ?? '', '0');
   const units = BigInt(match[2]! + fraction);
   return { units: match[1] ? -units : units, scale: fraction.length };
 }

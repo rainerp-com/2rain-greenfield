@@ -68,8 +68,27 @@ export type ValidationPredicate = Node &
 
 export type ResolvedOperand =
   | { readonly status: 'present'; readonly scalar: ValidationScalar }
-  | { readonly status: 'absent' }
+  | {
+      readonly status: 'absent';
+      /** HIRE-RIGHT-1: a yes/no field that was never answered. */
+      readonly of?: 'boolean';
+    }
   | ValidationRefusal;
+/**
+ * HIRE-RIGHT-1: an owner's rule compares a yes/no nobody answered as "not
+ * yes": a customer whose "On hold" is empty is not on hold, and "Checked must
+ * be yes" does not hold. Only `required` still tells empty from no. A reader
+ * that does not say what is absent (a workflow, a tone) keeps "unknown", which
+ * never counts as yes there.
+ */
+export const UNANSWERED: ResolvedOperand = Object.freeze({
+  status: 'absent',
+  of: 'boolean',
+});
+const answered = (operand: ResolvedOperand): ResolvedOperand =>
+  operand.status === 'absent' && operand.of === 'boolean'
+    ? { status: 'present', scalar: { kind: 'boolean', value: false } }
+    : operand;
 
 export type ValidationRefusal = {
   readonly status: 'refused';
@@ -288,8 +307,8 @@ export function inspectValidation(
         };
       }
       case 'comparison': {
-        const left = resolve(term.left);
-        const right = resolve(term.right);
+        const left = answered(resolve(term.left));
+        const right = answered(resolve(term.right));
         if (left.status === 'refused') return left;
         if (right.status === 'refused') return right;
         if (left.status === 'absent' || right.status === 'absent')

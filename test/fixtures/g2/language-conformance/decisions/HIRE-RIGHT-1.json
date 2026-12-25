@@ -1,0 +1,9 @@
+{
+  "packet": "HIRE-RIGHT-1",
+  "rationale": {
+    "unobserved": "HIRE-RIGHT-1 adds one optional key that no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. later beside a unit's blocking statuses (those that let a booking for later be made) is set only by declareResourceBlock; its execution evidence is test/postgres/hire-right.test.ts and test/postgres/proof-hire-stock.test.ts (booked for later with the warning, the hand-over refused, a lost unit never, a rollback) and test/unit/hire-right.test.ts (the form's member, the approver's words, the reader)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.resourceBlocks.later.$presence"
+  ]
+}

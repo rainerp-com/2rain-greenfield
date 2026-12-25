@@ -1,4 +1,4 @@
-// postgres-suite: postgres-36 (estimate 84 s)
+// postgres-suite: postgres-194 (estimate 89 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -105,11 +105,33 @@ test(
               `UPDATE ${lineTable} SET ${column(entity, f.block.roles.quantity)}=$1,${link(f.block.roles.costObject)}=$2,revision=revision+1 WHERE record_id=$3`,
               ['9', source.id, source.line],
             );
+            // UI-GAPS-1: the review names each cost record by its title
+            // (this type's memo), so give each a distinct one to tell them apart.
+            const memo = column(
+              f.block.header.entity,
+              ns + 'field.' + f.name + '_memo',
+            );
+            for (const id of new Set([
+              source.id,
+              ...source.rows.map((r) => r.cost),
+            ]))
+              await pool.query(
+                `UPDATE ${table(f.block.header.entity)} SET ${memo}=$1 WHERE record_id=$2`,
+                ['Slip ' + id, id],
+              );
             const reviewed = await review(r1, returnOp);
             assert.deepEqual(
               reviewed.review.rows.map((r) => [r[2], r[4]]).sort(),
-              source.rows.map((r) => [r.quantity, r.cost]).sort(),
+              source.rows.map((r) => [r.quantity, 'Slip ' + r.cost]).sort(),
               'return used edited source operands',
+            );
+            assert.match(
+              reviewed.review.summary,
+              new RegExp(
+                `^Return all stock from issue Slip ${source.id} effective `,
+                'u',
+              ),
+              'the return names its issue by title, not by id',
             );
           },
         );
@@ -356,12 +378,16 @@ test(
               `SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS columns FROM pg_attribute
                 WHERE attrelid='platform.inventory_movement_facts'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
             );
+            // An undamaged return: the subtest above damaged one on purpose, and
+            // that one is refused as a mismatch before anything is summed.
             await assert.rejects(
               pool.query(`INSERT INTO platform.inventory_movement_facts (${columns})
                 SELECT ${columns} FROM (SELECT (jsonb_populate_record(NULL::platform.inventory_movement_facts,to_jsonb(m)||jsonb_build_object(
                   'movement_id',gen_random_uuid(),'transaction_id',gen_random_uuid()))).*
-                FROM platform.inventory_movement_facts m WHERE effect='return' LIMIT 1) another_mirror`),
-              { code: '23505', constraint: 'inventory_one_movement_return' },
+                FROM platform.inventory_movement_facts m WHERE effect='return' AND EXISTS (SELECT FROM platform.inventory_movement_facts i
+                  WHERE i.movement_id=m.reversal_of_movement_id AND i.cost_object_record_id IS NOT DISTINCT FROM m.cost_object_record_id)
+                ORDER BY movement_id LIMIT 1) another_mirror`),
+              { code: 'P0001', message: 'inventory.returnExceedsIssue' },
               'duplicate movement mirror was accepted',
             );
           },

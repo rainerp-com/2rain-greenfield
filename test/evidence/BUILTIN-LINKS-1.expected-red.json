@@ -11,7 +11,7 @@
       "kills": [
         {
           "file": "test/unit/builtin-links.test.ts",
-          "name": "the shared catalog lists the built-in sales and purchase orders as link sources, and nothing else built in",
+          "name": "the shared catalog lists the built-in sales and purchase orders, and the shared item and location, as link sources, and nothing else built in",
           "expected": "only company-scoped documents are link sources"
         },
         {

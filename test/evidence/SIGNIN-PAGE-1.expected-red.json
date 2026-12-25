@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "SIGNIN-PAGE-1",
+  "entries": [
+    {
+      "name": "customize-draft-names-person",
+      "file": "apps/web/src/customize-screen.ts",
+      "claim": "No draft of the Customize page is saved without the person who made it: with the person left out of one of the sixteen calls that lacked it, the draft reaches the service with nobody named and the unit test fails.",
+      "original": "draftTimeClockRules(namespace, choices),\n              'visualBuilder',\n              undefined,\n              actor,\n",
+      "replacement": "draftTimeClockRules(namespace, choices),\n              'visualBuilder',\n              undefined,\n              undefined as never,\n",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"],
+        "namePattern": "every draft of the page names"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "every draft of the page names the person who made it",
+          "expected": "a draft was saved without its person"
+        }
+      ]
+    },
+    {
+      "name": "customize-off-when-absent",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "A deployment that sets nothing serves no Customize page: were the page on unless switched off, the setting test fails.",
+      "original": "  return value === 'on';\n",
+      "replacement": "  return value !== 'off';\n",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"],
+        "namePattern": "every setting is off when absent"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "every setting is off when absent and an unknown value stops the start",
+          "expected": "the page is on without the setting"
+        }
+      ]
+    },
+    {
+      "name": "customize-closed-kind-refused",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "A kind that is not open is refused when it is posted by hand: without the check a record type nobody opened is saved as a draft and the signed-in test fails.",
+      "original": "          !changeIsOpen(parsed.patch, open, 'byPerson')\n",
+      "replacement": "          !changeIsOpen(parsed.patch, open, 'byPerson') &&\n          parsed.patch.kind !== 'addRecordType'\n",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "the signed-in Customize page drafts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "the signed-in Customize page drafts and sends as the person, and has no approve, activate, recover or roll back",
+          "expected": "a record type was not refused"
+        }
+      ]
+    },
+    {
+      "name": "customize-no-approve-answers",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "Nobody can approve on the signed-in page: were an approve handed to the page, a posted approve would be answered instead of being unknown and the signed-in test fails.",
+      "original": "      targets,\n      async status() {\n",
+      "replacement": "      targets,\n      approve: (() => Promise.resolve({ renderedDiff: '' })) as never,\n      async status() {\n",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "the signed-in Customize page drafts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "the signed-in Customize page drafts and sends as the person, and has no approve, activate, recover or roll back",
+          "expected": "the page answered a posted approve"
+        }
+      ]
+    },
+    {
+      "name": "describe-names-only",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "Only names of record types, moves and stages reach the model: were the whole target list passed on, roles, posting targets and more would leave and the signed-in test fails.",
+      "original": "  return {\n    recordTypes: targets.recordTypes.map(",
+      "replacement": "  return {\n    ...targets,\n    recordTypes: targets.recordTypes.map(",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "Describe a change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "\"Describe a change\" sends names only, keeps to the open kinds, and only the person sends its draft",
+          "expected": "more than names left"
+        }
+      ]
+    },
+    {
+      "name": "describe-unreadable-type",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "A record type the person may not read is not named to the model: without the filter it is listed and the signed-in test fails.",
+      "original": "                      withoutHidden(listed, read.hidden),\n",
+      "replacement": "                      listed,\n",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "Describe a change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "\"Describe a change\" sends names only, keeps to the open kinds, and only the person sends its draft",
+          "expected": "a record type the person may not read was named"
+        }
+      ]
+    },
+    {
+      "name": "customize-author-right",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "Without the environment-wide right to change the application the page is not served: were that condition taken out of the statement that reads the design, a person whose right ended would still get the page and the signed-in test fails.",
+      "original": "            PINNED_STAFF_DEFINITION_SQL,\n",
+      "replacement": "            PINNED_STAFF_DEFINITION_SQL.replace(/AND EXISTS[\\s\\S]*$/u, ''),\n",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "the signed-in Customize page drafts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "the signed-in Customize page drafts and sends as the person, and has no approve, activate, recover or roll back",
+          "expected": "the page was served without the right"
+        }
+      ]
+    },
+    {
+      "name": "customize-token-is-the-persons",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "A send token is the person's own: were the person left out of it, a second author's post with the first author's token would pass the token check and the signed-in test fails.",
+      "original": "            person.principalId,\n            generation,\n",
+      "replacement": "            generation,\n",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "the signed-in Customize page drafts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "the signed-in Customize page drafts and sends as the person, and has no approve, activate, recover or roll back",
+          "expected": "another person's token was accepted"
+        }
+      ]
+    },
+    {
+      "name": "customize-unreadable-type-refused",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "A type the person may not read is not drafted on or named when it is posted by hand: without the check the change is saved and shown and the signed-in test fails.",
+      "original": "        if (parsed.status === 'parsed' && namesUnavailable(parsed.patch, read))\n          return noSuchType();\n",
+      "replacement": "        if (parsed.status !== 'parsed') return noSuchType();\n",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "Describe a change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "\"Describe a change\" sends names only, keeps to the open kinds, and only the person sends its draft",
+          "expected": "a type the person may not read was drafted on"
+        }
+      ]
+    },
+    {
+      "name": "customize-assistant-unreadable-type-refused",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "What the assistant proposes on a type the person may not read is not saved: without the check on its draft the change is saved and shown, and the signed-in test fails.",
+      "original": "                    if (namesUnavailable(change, read)) return noSuchType();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "Describe a change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "\"Describe a change\" sends names only, keeps to the open kinds, and only the person sends its draft",
+          "expected": "the assistant drafted on a type the person may not read"
+        }
+      ]
+    },
+    {
+      "name": "customize-saved-unreadable-type-closed",
+      "file": "apps/api/src/staff-customize.ts",
+      "claim": "A change saved while its type could still be read is neither opened nor sent once it may not: without the check the saved change is opened and the signed-in test fails.",
+      "original": "      if (parsed.status !== 'parsed' || namesUnavailable(parsed.patch, read))\n        return null;\n",
+      "replacement": "      if (parsed.status !== 'parsed') return null;\n",
+      "test": {
+        "files": ["test/postgres/staff-customize-page.test.ts"],
+        "namePattern": "Describe a change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-customize-page.test.ts",
+          "name": "\"Describe a change\" sends names only, keeps to the open kinds, and only the person sends its draft",
+          "expected": "a saved change on a type the person may not read was opened"
+        }
+      ]
+    }
+  ]
+}

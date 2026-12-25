@@ -276,6 +276,38 @@ export function logicBlockTargetProblems(
 }
 
 /**
+ * POSTED-FREEZE-1 (review F3): no calculation reads a record's state. A move
+ * without values runs no calculation, and the stepped move and the
+ * no-argument re-derive are safe only because none can; Customize's apply
+ * refuses the binding, and this holds the same refusal at draft and at
+ * every approval of the whole candidate.
+ */
+export function logicBlockStateInputProblems(
+  operations: readonly LogicBlockCatalogOperation[],
+  block: Pick<LogicBlockDefinition, 'label' | 'uses'>,
+  fieldOf: (fieldId: string) => LogicBlockUseField | undefined,
+): string[] {
+  const problems: string[] = [];
+  for (const use of block.uses ?? [])
+    for (const input of use.inputs)
+      if (
+        operations.some(
+          (op) =>
+            op.lifecycle !== 'retired' &&
+            op.effect.entity?.targetId === use.entityId &&
+            op.effect.kind === 'transitionStateEffect' &&
+            op.effect.stateFieldId === input.fieldId,
+        )
+      ) {
+        const field = fieldOf(input.fieldId);
+        problems.push(
+          `“${block.label}” cannot read ${field ? fieldName(field) : input.fieldId}: it is the record’s state, and a calculation runs only when a record’s values change.`,
+        );
+      }
+  return problems;
+}
+
+/**
  * Review N1 (orchestrator ruling): the fields the platform calculates on
  * records of `entityId` from each field -- formulas (derived fields, by
  * operand and absence default) and quantity entries (entered amount and unit

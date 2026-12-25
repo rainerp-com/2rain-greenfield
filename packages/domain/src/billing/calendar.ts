@@ -1,4 +1,7 @@
+import { instant } from '../../../canonical-model/src/billing-selection.js';
 import { CivilCalendar as SharedCivilCalendar } from '../../../canonical-model/src/civil-calendar.js';
+
+export { instant };
 
 export class CivilCalendar extends SharedCivilCalendar {
   constructor(zone: string) {
@@ -10,20 +13,6 @@ const dayMs = 24 * hourMs;
 
 // Integer wall-clock coordinates are used only for civil date arithmetic.
 // Offset resolution always comes from the enrollment's IANA zone.
-export function instant(text: string) {
-  if (
-    typeof text !== 'string' ||
-    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/u.test(text)
-  )
-    throw new Error('Billing requires UTC instants at millisecond precision');
-  const value = Date.parse(text);
-  if (
-    !Number.isSafeInteger(value) ||
-    new Date(value).toISOString() !== text.replace(/(?<!\.\d{3})Z$/u, '.000Z')
-  )
-    throw new Error('Invalid billing instant');
-  return value;
-}
 export const iso = (v: number) => new Date(v).toISOString();
 export function monthShift(wall: number, months: number) {
   const d = new Date(wall),
@@ -42,6 +31,9 @@ export interface CalendarPin {
     instant: string;
     offsetMilliseconds: number;
   }[];
+  /** The boundaries of a continuous pricing window, which is counted from its
+   * own first charged moment (`serviceTerm`); the first is that moment. */
+  pricing?: CalendarPin['boundaries'];
 }
 export class BillingCalendar extends CivilCalendar {
   readonly wallAnchor: number;

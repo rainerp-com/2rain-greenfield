@@ -1543,7 +1543,7 @@
           "kind": "addField",
           "entity": "northstar.app:entity.item",
           "field": {
-            "label": "Tracking",
+            "label": "Tracked how",
             "type": "choice",
             "options": ["None", "Lot", "Serial"]
           }

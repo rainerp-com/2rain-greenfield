@@ -15,8 +15,14 @@
  *  5. the slip and its lines are written in Draft and moved to Ready by the
  *     declared capability move, at the server's instant (never a sent time).
  *
- * The input is exactly `{recordId}`; any other key, a time included, refuses
- * (A2). Put back names a single Taken slip instead of its host.
+ * The input is `{recordId}`, and for Take an optional `quantities` list
+ * (TAKE-QUANTITY-1); any other key, a time included, refuses (A2). Named
+ * quantities are taken exactly as typed or refused, never shortened; a line
+ * not named is left out; without the list the slip takes what is still owed.
+ * Put back names a single Taken slip instead of its host. Where the design's
+ * return has lines of its own (RETURN-PART-2) it also takes a quantity per slip
+ * line, whether the goods are sent again, and a place for goods that are not to
+ * be offered; otherwise the whole slip comes back and no other key is admitted.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -25,8 +31,18 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
+  LINE_STOCK_PUT_BACK_KEYS,
+  LINE_STOCK_QUANTITIES,
+  LINE_STOCK_RETURN_PLACE,
+  LINE_STOCK_SEND_AGAIN,
+  SEND_AGAIN_UNANSWERED,
+  chosenSlipQuantity,
+  decimalUnits,
+  unitsDecimal,
+  stillOutOf,
   lineStockPosition,
   limitedSlipQuantity,
   type LineStockBinding,
@@ -42,6 +58,7 @@ import {
   SEMANTIC_OPERATION_RESULT_VERSION,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
+  registeredSemanticQueryFromPinnedView,
   SemanticQueryPolicyDeniedError,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -53,6 +70,7 @@ import type {
 import {
   LineStockStorage,
   lineStockMachines,
+  slipLineBackSql,
   requireLineStockIsolation,
   waitingSlipNames,
   type LineStockMachines,
@@ -65,9 +83,14 @@ import {
   recordCreations,
   recordTransitions,
 } from './record-creation-occurrences.js';
+import { writeOwnMove } from './record-holds.js';
 import { assertRecordStateMove } from './record-state-move.js';
+import { itemTrackingMode } from './inventory-write-invariants.js';
 import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import { requireHeldBackPlace } from './document-stock.js';
+import { InventoryPostingError } from './inventory-posting-error.js';
+import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js';
+import { withRecordWrite } from './record-writer-transaction.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -177,6 +200,15 @@ async function moveState(
     move.from,
     move.to,
   );
+  // BOOKING-EDGES-1: a slip whose own moves take a linked record still has it.
+  await writeOwnMove(
+    client,
+    view,
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    { entityId: move.entity.entityId, recordId },
+    writer.operationId,
+    false,
+  );
   return true;
 }
 
@@ -206,6 +238,215 @@ interface DraftInput {
   readonly today: string;
   readonly tenantId: string;
   readonly environmentId: string;
+  /** TAKE-QUANTITY-1: what to take per line; absent, all that is owed. */
+  readonly quantities?: ReadonlyMap<string, readonly TakenPart[]>;
+  /** RETURN-PART-2: answers of a Put back whose return has its own lines. */
+  readonly back?: {
+    readonly sendAgain: boolean | undefined;
+    readonly place?: string;
+  };
+}
+
+/** LOT-SERIAL-2: one lot or serial of a line, or the whole line with none. */
+interface TakenPart {
+  readonly quantity: string;
+  readonly trackingNumber: string | null;
+}
+
+/** Why a named part cannot be taken, or null. The posting checks it again. */
+function numberProblem(
+  row: { readonly sku: string | null },
+  mode: 'none' | 'batch' | 'unit',
+  part: TakenPart,
+  quantity: string,
+): string | null {
+  const what = row.sku ?? 'its item';
+  if (mode === 'none')
+    return part.trackingNumber === null
+      ? null
+      : `${what} is not followed by lot or serial number, so it is taken without one.`;
+  if (part.trackingNumber === null)
+    return `${what} is followed by ${mode === 'unit' ? 'serial' : 'lot'} number. Choose which numbers to take.`;
+  return mode === 'unit' && quantity !== '1'
+    ? `serial ${part.trackingNumber} is one piece. Enter 1 to take it, or leave it empty.`
+    : null;
+}
+
+/** What the ledger holds of one number at one place, however many there are. */
+async function onHandOfNumber(
+  client: PoolClient,
+  input: DraftInput,
+  item: string,
+  location: string,
+  number: string,
+): Promise<bigint> {
+  const movement = input.target.entities.find((e) => e.factStorage);
+  const columns = movement?.factStorage?.fieldColumns;
+  const tracking = movement?.columns.find((c) =>
+    c.canonicalFieldId?.endsWith(':field.inventory_movement_tracking_number'),
+  )?.physicalName;
+  if (!movement || !columns || !tracking) return malformed();
+  const { rows } = await client.query<{ quantity: string }>(
+    `SELECT trim_scale(coalesce(sum(m.${quote(columns.quantityDelta!)}), 0))::text AS quantity
+       FROM north_star_module.${quote(movement.physicalTableName)} m
+      WHERE m.tenant_id = $1 AND m.environment_id = $2
+        AND m.${quote(movement.legalEntity!.column)} = $3::uuid
+        AND m.${quote(columns.itemId!)}::text = $4 AND m.${quote(columns.locationId!)}::text = $5
+        AND m.${quote(tracking)} = $6 AND m.archived_at IS NULL`,
+    [
+      input.tenantId,
+      input.environmentId,
+      input.company,
+      item,
+      location,
+      canonicalStockTrackingNumber(number),
+    ],
+  );
+  const quantity = rows[0]!.quantity;
+  return quantity.startsWith('-') ? 0n : decimalUnits(quantity);
+}
+
+/** What `readTakePosition` reads by: the record, its Take and the release. */
+export type TakePositionInput = Pick<
+  DraftInput,
+  'storage' | 'binding' | 'machines' | 'company' | 'hostId' | 'view' | 'target'
+>;
+
+/**
+ * The record's lines and what Taken slips hold for them (§4.3): the one read
+ * the Take draft and a move that waits for the parts (GREEN-TAG-1) decide by.
+ */
+export async function readTakePosition(
+  client: PoolClient,
+  input: TakePositionInput,
+) {
+  const { storage, binding, machines, company, hostId } = input;
+  const names = namesOf(binding);
+  const line = storage.entity(binding.host.lineEntity);
+  const slip = storage.entity(machines.slip.entityId);
+  const issue = (
+    (
+      input.view.projections.operation.payload as {
+        operations?: readonly Record<string, unknown>[];
+      }
+    ).operations ?? []
+  ).find((o) => o.operationId === binding.slip.issueOperation)
+    ?.documentPosting as
+    | {
+        lines: { relation: string };
+        roles: Record<string, string>;
+      }
+    | undefined;
+  if (!issue) return malformed();
+  const slipLineEntityId = input.target.relations.find(
+    (r) => r.relationId === issue.lines.relation,
+  )?.sourceEntityId;
+  if (!slipLineEntityId) return malformed();
+  const slipLine = storage.entity(slipLineEntityId);
+  const item = input.target.entities.find(
+    (e) => e.entityId === `${binding.host.entity.split(':')[0]}:entity.item`,
+  );
+  if (!item) return malformed();
+  const itemColumn = (fieldId: string) => {
+    const found = item.columns.find((c) => c.canonicalFieldId === fieldId);
+    if (!found) return malformed();
+    return quote(found.physicalName);
+  };
+  const tracking = itemTrackingMode(input.target);
+  const lineLocation =
+    binding.host.location.on === 'line'
+      ? `l.${storage.relation(line, binding.host.location.relation)}::text`
+      : 'NULL::text';
+  const unit = binding.host.unit
+    ? `l.${storage.column(line, binding.host.unit)}::text`
+    : 'NULL::text';
+  const limit = binding.host.limitPerSlip
+    ? `trim_scale(l.${storage.column(line, binding.host.limitPerSlip)})::text`
+    : 'NULL::text';
+  const lines = await client.query<{
+    id: string;
+    number: string;
+    item: string | null;
+    stocked: boolean;
+    quantity: string | null;
+    limit_per_slip: string | null;
+    location: string | null;
+    unit: string | null;
+    base_unit: string | null;
+    sku: string | null;
+    tracking: string | null;
+  }>(
+    `SELECT l.${storage.id(line)}::text AS id,
+            l.${storage.column(line, names.lineNumber)}::text AS number,
+            l.${storage.relation(line, binding.host.item)}::text AS item,
+            COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false) AS stocked,
+            trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
+            ${limit} AS limit_per_slip,
+            ${lineLocation} AS location,
+            ${unit} AS unit,
+            i.${itemColumn(names.itemBaseUnit)}::text AS base_unit,
+            i.${itemColumn(names.itemLabel)}::text AS sku,
+            ${tracking ? `i.${tracking.column}::text` : 'NULL::text'} AS tracking
+       FROM ${storage.table(line)} l
+       LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
+         ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
+        AND i.tenant_id = l.tenant_id AND i.environment_id = l.environment_id
+        ${item.legalEntity ? `AND i.${quote(item.legalEntity.column)} = l.${storage.company(line)}` : ''}
+      WHERE l.${storage.relation(line, binding.host.lines)} = $1
+        AND l.${storage.company(line)} = $3::uuid
+        AND l.${storage.archived(line)} IS NULL
+      ORDER BY l.${storage.column(line, names.lineNumber)}`,
+    [hostId, names.stocked, company],
+  );
+  const taken = await client.query<{
+    slip: string;
+    name: string;
+    state: string;
+    returned: boolean;
+    returned_quantity: string | null;
+    not_again: string | null;
+    host_line: string;
+    item: string;
+    quantity: string;
+  }>(
+    `SELECT s.${storage.id(slip)}::text AS slip,
+            s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name,
+            s.${storage.column(slip, machines.slip.stateFieldId)}::text AS state,
+            ${slipLineBackSql(storage, machines, slip, slipLine, '$2')},
+            sl.${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line,
+            sl.${storage.relation(slipLine, issue.roles.item!)}::text AS item,
+            trim_scale(sl.${storage.column(slipLine, issue.roles.quantity!)})::text AS quantity
+       FROM ${storage.table(slip)} s
+       JOIN ${storage.table(slipLine)} sl
+         ON sl.${storage.relation(slipLine, issue.lines.relation)} = s.${storage.id(slip)}
+        AND sl.${storage.company(slipLine)} = s.${storage.company(slip)}
+      WHERE s.${storage.relation(slip, binding.slip.host)} = $1
+        AND s.${storage.company(slip)} = $4::uuid
+        AND s.${storage.column(slip, machines.slip.stateFieldId)} = $3`,
+    [hostId, machines.back.returned, machines.slip.taken, company],
+  );
+  const hostLines: LineStockHostLine[] = lines.rows.map((row) => ({
+    lineId: row.id,
+    lineNumber: Number(row.number),
+    itemId: row.item,
+    stocked: row.stocked,
+    quantity: row.quantity,
+  }));
+  const slipLines: LineStockSlipLine[] = taken.rows.map((row) => ({
+    slipId: row.slip,
+    slipName: row.name,
+    slipState: 'taken',
+    returned: row.returned,
+    ...(row.returned_quantity !== null && {
+      returnedQuantity: row.returned_quantity,
+    }),
+    ...(row.not_again !== null && { notAgain: row.not_again }),
+    hostLineId: row.host_line,
+    itemId: row.item,
+    quantity: row.quantity,
+  }));
+  const position = lineStockPosition(hostLines, slipLines);
+  return { lines, position, tracking };
 }
 
 /** Steps 1-5 inside the receipt's transaction. */
@@ -217,7 +458,6 @@ async function draftTake(
   const names = namesOf(binding);
   const noun = binding.noun;
   const host = storage.entity(binding.host.entity);
-  const line = storage.entity(binding.host.lineEntity);
   const slip = storage.entity(machines.slip.entityId);
   const back = storage.entity(machines.back.entityId);
   const issue = (
@@ -273,9 +513,7 @@ async function draftTake(
   // needs an approval ran only with a decision, so an unapproved record
   // never gets here; while the slip waits, no move takes the record out.
   if (takeIn && !takeIn.states.includes(String(record.state)))
-    return refuse(
-      `${sentence(noun)} can be taken from stock only at a later step of this record.`,
-    );
+    return refuse(lineStockStepRefusal(input.view, binding, 'taken'));
 
   // 2. Stale slips and returns: discarded only from Ready (N8).
   const discarded: string[] = [];
@@ -362,115 +600,74 @@ async function draftTake(
     );
 
   // 4. The lines and what Taken slips hold (§4.3).
-  const item = input.target.entities.find(
-    (e) => e.entityId === `${binding.host.entity.split(':')[0]}:entity.item`,
-  );
-  if (!item) return malformed();
-  const itemColumn = (fieldId: string) => {
-    const found = item.columns.find((c) => c.canonicalFieldId === fieldId);
-    if (!found) return malformed();
-    return quote(found.physicalName);
-  };
-  const lineLocation =
-    binding.host.location.on === 'line'
-      ? `l.${storage.relation(line, binding.host.location.relation)}::text`
-      : 'NULL::text';
-  const unit = binding.host.unit
-    ? `l.${storage.column(line, binding.host.unit)}::text`
-    : 'NULL::text';
-  const limit = binding.host.limitPerSlip
-    ? `trim_scale(l.${storage.column(line, binding.host.limitPerSlip)})::text`
-    : 'NULL::text';
-  const lines = await client.query<{
-    id: string;
-    number: string;
-    item: string | null;
-    stocked: boolean;
-    quantity: string | null;
-    limit_per_slip: string | null;
-    location: string | null;
-    unit: string | null;
-    base_unit: string | null;
-    sku: string | null;
-  }>(
-    `SELECT l.${storage.id(line)}::text AS id,
-            l.${storage.column(line, names.lineNumber)}::text AS number,
-            l.${storage.relation(line, binding.host.item)}::text AS item,
-            COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false) AS stocked,
-            trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
-            ${limit} AS limit_per_slip,
-            ${lineLocation} AS location,
-            ${unit} AS unit,
-            i.${itemColumn(names.itemBaseUnit)}::text AS base_unit,
-            i.${itemColumn(names.itemLabel)}::text AS sku
-       FROM ${storage.table(line)} l
-       LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
-         ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
-        AND i.tenant_id = l.tenant_id AND i.environment_id = l.environment_id
-        ${item.legalEntity ? `AND i.${quote(item.legalEntity.column)} = l.${storage.company(line)}` : ''}
-      WHERE l.${storage.relation(line, binding.host.lines)} = $1
-        AND l.${storage.company(line)} = $3::uuid
-        AND l.${storage.archived(line)} IS NULL
-      ORDER BY l.${storage.column(line, names.lineNumber)}`,
-    [hostId, names.stocked, company],
-  );
-  const taken = await client.query<{
-    slip: string;
-    name: string;
-    state: string;
-    returned: boolean;
-    host_line: string;
-    item: string;
-    quantity: string;
-  }>(
-    `SELECT s.${storage.id(slip)}::text AS slip,
-            s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name,
-            s.${storage.column(slip, machines.slip.stateFieldId)}::text AS state,
-            EXISTS (
-              SELECT 1 FROM ${storage.table(back)} r
-               WHERE r.${storage.relation(back, machines.back.slipRelationId)} = s.${storage.id(slip)}
-                 AND r.${storage.company(back)} = s.${storage.company(slip)}
-                 AND r.${storage.column(back, machines.back.stateFieldId)} = $2
-            ) AS returned,
-            sl.${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line,
-            sl.${storage.relation(slipLine, issue.roles.item!)}::text AS item,
-            trim_scale(sl.${storage.column(slipLine, issue.roles.quantity!)})::text AS quantity
-       FROM ${storage.table(slip)} s
-       JOIN ${storage.table(slipLine)} sl
-         ON sl.${storage.relation(slipLine, issue.lines.relation)} = s.${storage.id(slip)}
-        AND sl.${storage.company(slipLine)} = s.${storage.company(slip)}
-      WHERE s.${storage.relation(slip, binding.slip.host)} = $1
-        AND s.${storage.company(slip)} = $4::uuid
-        AND s.${storage.column(slip, machines.slip.stateFieldId)} = $3`,
-    [hostId, machines.back.returned, machines.slip.taken, company],
-  );
-  const hostLines: LineStockHostLine[] = lines.rows.map((row) => ({
-    lineId: row.id,
-    lineNumber: Number(row.number),
-    itemId: row.item,
-    stocked: row.stocked,
-    quantity: row.quantity,
-  }));
-  const slipLines: LineStockSlipLine[] = taken.rows.map((row) => ({
-    slipId: row.slip,
-    slipName: row.name,
-    slipState: 'taken',
-    returned: row.returned,
-    hostLineId: row.host_line,
-    itemId: row.item,
-    quantity: row.quantity,
-  }));
-  const position = lineStockPosition(hostLines, slipLines);
+  const { lines, position, tracking } = await readTakePosition(client, input);
+  const chosen = input.quantities;
+  const scale = slipLine.columns.find(
+    (c) => c.canonicalFieldId === issue.roles.quantity,
+  )?.fieldContract.bounds.scale;
+  if (chosen) {
+    for (const lineId of chosen.keys())
+      if (!lines.rows.some((row) => row.id === lineId))
+        return refuse(
+          'A quantity names a line that is not on this record. Open it again.',
+        );
+    if (typeof scale !== 'number') return malformed();
+  }
   const toTake = position.lines.flatMap((p) => {
+    const parts = chosen?.get(p.lineId);
+    if (chosen) {
+      if (parts === undefined) return [];
+      const row = lines.rows.find((r) => r.id === p.lineId)!;
+      const mode = tracking?.modeOf(row.tracking) ?? 'none';
+      const bounds = {
+        owed: p.status.kind === 'toTake' ? p.status.quantity : '0',
+        limit: binding.host.limitPerSlip ? row.limit_per_slip : null,
+        scale: scale!,
+      };
+      const named = parts.map((part) => {
+        const quantity = chosenSlipQuantity(part.quantity, bounds);
+        if ('problem' in quantity)
+          return refuse(`Line ${row.number}: ${quantity.problem}`);
+        const wrong = numberProblem(row, mode, part, quantity.quantity);
+        if (wrong) return refuse(`Line ${row.number}: ${wrong}`);
+        return {
+          ...row,
+          outstanding: quantity.quantity,
+          trackingNumber: part.trackingNumber,
+        };
+      });
+      // Several lots of one line add up to no more than the line is owed.
+      const total = chosenSlipQuantity(
+        unitsDecimal(
+          named.reduce((sum, part) => sum + decimalUnits(part.outstanding), 0n),
+        ),
+        bounds,
+      );
+      if ('problem' in total)
+        return refuse(`Line ${row.number}: ${total.problem}`);
+      return named;
+    }
     if (p.status.kind !== 'toTake') return [];
     const row = lines.rows.find((r) => r.id === p.lineId)!;
+    if ((tracking?.modeOf(row.tracking) ?? 'none') !== 'none')
+      return refuse(
+        `Line ${row.number}: ${row.sku ?? 'its item'} is followed by lot or serial number. Choose which numbers to take.`,
+      );
     const quantity = binding.host.limitPerSlip
       ? limitedSlipQuantity(p.status.quantity, row.limit_per_slip)
       : p.status.quantity;
     if (quantity === null)
       return refuse(`Line ${row.number} needs a positive quantity per slip.`);
-    return [{ ...row, outstanding: quantity }];
+    return [{ ...row, outstanding: quantity, trackingNumber: null }];
   });
+  const numberField = issue.roles.trackingNumber;
+  if (
+    numberField === undefined &&
+    toTake.some((row) => row.trackingNumber !== null)
+  )
+    refuse(
+      `${sentence(noun)} slips here were set up before lot and serial numbers and have no place for one, so an item followed by number cannot be taken with them. Ask whoever changes the app to set up a new lines table that takes stock.`,
+    );
   if (toTake.length === 0)
     refuse(`Nothing on this record is left to take from stock.`);
   for (const row of toTake) {
@@ -484,6 +681,25 @@ async function draftTake(
       refuse(
         `Line ${row.number} is in ${row.unit}, but ${row.sku ?? 'its item'} is counted in ${row.base_unit}. Change the line to ${row.base_unit}.`,
       );
+    // LOT-SERIAL-2: the number is looked up by name where the line takes from,
+    // so a person or the assistant is told now, and not at the confirmation.
+    if (row.trackingNumber !== null) {
+      const here = await onHandOfNumber(
+        client,
+        input,
+        row.item!,
+        location!,
+        row.trackingNumber,
+      );
+      if (here <= 0n)
+        refuse(
+          `Line ${row.number}: number ${row.trackingNumber} is not on hand where this line takes from.`,
+        );
+      if (here < decimalUnits(row.outstanding))
+        refuse(
+          `Line ${row.number}: only ${unitsDecimal(here)} of ${row.trackingNumber} is on hand where this line takes from.`,
+        );
+    }
   }
 
   // 5. The slip, in Draft, then Ready.
@@ -530,8 +746,8 @@ async function draftTake(
           ${storage.column(slipLine, issue.roles.unit!)},
           ${storage.relation(slipLine, issue.roles.item!)},
           ${storage.relation(slipLine, issue.roles.location!)},
-          ${storage.relation(slipLine, binding.slip.hostLine)})
-       VALUES ($1, $2, $3, $4, 1, NULL, $5, $6, $7::numeric, $8, $9, $10, $11)`,
+          ${storage.relation(slipLine, binding.slip.hostLine)}${numberField === undefined ? '' : `, ${storage.column(slipLine, numberField)}`})
+       VALUES ($1, $2, $3, $4, 1, NULL, $5, $6, $7::numeric, $8, $9, $10, $11${numberField === undefined ? '' : ', $12'})`,
       [
         ...scope,
         company,
@@ -543,6 +759,7 @@ async function draftTake(
         row.item,
         row.location ?? record.location,
         row.id,
+        ...(numberField === undefined ? [] : [row.trackingNumber]),
       ],
     );
   }
@@ -622,7 +839,8 @@ function resolveDraft(
       return [];
     const back = post.documentPosting;
     if (
-      back?.bindingVersion !== 'documentStock/v3' ||
+      (back?.bindingVersion !== 'documentStock/v3' &&
+        back?.bindingVersion !== 'documentStock/v7') ||
       back.effect !== 'return' ||
       back.header.entity !== destination ||
       back.issueOperation !== binding.slip.issueOperation ||
@@ -638,6 +856,138 @@ function resolveDraft(
   });
   if (candidates.length !== 1) return malformed();
   return candidates[0]!;
+}
+
+interface ReturnedLine {
+  readonly id: string;
+  readonly number: string;
+  readonly unit: string;
+  readonly quantity: string;
+}
+
+/**
+ * RETURN-PART-2: the lines of the slip that come back, each with its quantity:
+ * exactly what was typed, or refused; a line left out or at zero stays out.
+ * Nothing typed at all is everything still out.
+ */
+async function returnedLines(
+  client: PoolClient,
+  input: DraftInput,
+  original: string,
+): Promise<readonly ReturnedLine[]> {
+  const { storage, binding, machines, company } = input;
+  const issue = (
+    input.view.projections.operation.payload as {
+      operations: readonly {
+        operationId: string;
+        documentPosting?: {
+          lines: { relation: string };
+          roles: Record<string, string>;
+        };
+      }[];
+    }
+  ).operations.find(
+    (o) => o.operationId === binding.slip.issueOperation,
+  )?.documentPosting;
+  const slipLineEntityId = input.target.relations.find(
+    (r) => r.relationId === issue?.lines.relation,
+  )?.sourceEntityId;
+  if (!issue || !slipLineEntityId) return malformed();
+  const slip = storage.entity(machines.slip.entityId);
+  const line = storage.entity(slipLineEntityId);
+  const own = storage.entity(machines.back.lines!.entityId);
+  const tracking = itemTrackingMode(input.target);
+  const item = input.target.entities.find(
+    (e) => e.entityId === `${binding.host.entity.split(':')[0]}:entity.item`,
+  );
+  if (!item) return malformed();
+  const { rows } = await client.query<{
+    id: string;
+    number: string;
+    unit: string;
+    quantity: string;
+    returned: boolean;
+    returned_quantity: string | null;
+    tracking_number: string | null;
+    tracking: string | null;
+  }>(
+    `SELECT sl.${storage.id(line)}::text AS id,
+            ${issue.roles.trackingNumber ? `sl.${storage.column(line, issue.roles.trackingNumber)}::text` : 'NULL::text'} AS tracking_number,
+            ${tracking ? `(SELECT i.${tracking.column}::text FROM north_star_module.${quote(item.physicalTableName)} i WHERE i.tenant_id = sl.tenant_id AND i.environment_id = sl.environment_id AND i.${quote(item.recordIdentity.column)} = sl.${storage.relation(line, issue.roles.item!)})` : 'NULL::text'} AS tracking,
+            sl.${storage.column(line, `${slipLineEntityId.replace(':entity.', ':field.')}_line_number`)}::text AS number,
+            sl.${storage.column(line, issue.roles.unit!)}::text AS unit,
+            trim_scale(sl.${storage.column(line, issue.roles.quantity!)})::text AS quantity,
+            ${slipLineBackSql(storage, machines, slip, line, '$3')}
+       FROM ${storage.table(slip)} s
+       JOIN ${storage.table(line)} sl
+         ON sl.${storage.relation(line, issue.lines.relation)} = s.${storage.id(slip)}
+        AND sl.${storage.company(line)} = s.${storage.company(slip)}
+      WHERE s.${storage.id(slip)} = $1 AND s.${storage.company(slip)} = $2::uuid
+      ORDER BY sl.${storage.column(line, `${slipLineEntityId.replace(':entity.', ':field.')}_line_number`)}`,
+    [original, company, machines.back.returned],
+  );
+  const chosen = input.quantities;
+  const scale = own.columns.find(
+    (c) => c.canonicalFieldId === machines.back.lines!.quantityFieldId,
+  )?.fieldContract.bounds.scale;
+  if (typeof scale !== 'number' || !rows.length) return malformed();
+  for (const lineId of chosen?.keys() ?? [])
+    if (!rows.some((row) => row.id === lineId))
+      return refuse(
+        'A quantity names a line that is not on this slip. Open it again.',
+      );
+  const lines = rows.map((row) => ({
+    ...row,
+    out: stillOutOf({
+      quantity: row.quantity,
+      returned: row.returned,
+      ...(row.returned_quantity !== null && {
+        returnedQuantity: row.returned_quantity,
+      }),
+    }),
+  }));
+  if (lines.every((l) => l.out === '0'))
+    return refuse('This slip has already been put back.');
+  const back = lines.flatMap((row) => {
+    const { id, number, unit, out } = row;
+    if (!chosen)
+      return out === '0' ? [] : [{ id, number, unit, quantity: out }];
+    // LOT-SERIAL-2: a slip's line has one number, so one part of it comes back.
+    const [part, second] = chosen.get(id) ?? [];
+    if (second)
+      return refuse(`Line ${number} is named twice. Give it one quantity.`);
+    if (part === undefined || /^0+(?:\.0+)?$/u.test(part.quantity)) return [];
+    const typed = part.quantity;
+    if (
+      part.trackingNumber !== null &&
+      (row.tracking_number === null ||
+        canonicalStockTrackingNumber(part.trackingNumber) !==
+          canonicalStockTrackingNumber(row.tracking_number))
+    )
+      return refuse(
+        `Line ${number} took ${row.tracking_number ?? 'no numbered stock'}, not ${part.trackingNumber}.`,
+      );
+    const checked = chosenSlipQuantity(typed, {
+      owed: out,
+      limit: null,
+      scale,
+      back: true,
+    });
+    if ('problem' in checked)
+      return refuse(`Line ${number}: ${checked.problem}`);
+    if (
+      row.tracking_number !== null &&
+      tracking?.modeOf(row.tracking) === 'unit' &&
+      checked.quantity !== '1'
+    )
+      return refuse(
+        `Line ${number}: serial ${row.tracking_number} is one piece. Enter 1 to put it back, or leave it empty.`,
+      );
+    return [{ id, number, unit, quantity: checked.quantity }];
+  });
+  return back.length
+    ? back
+    : refuse('Enter a quantity for at least one line that comes back.');
 }
 
 // A full return has no editable lines. Its only source is a confirmed
@@ -664,9 +1014,7 @@ async function draftPutBack(
   );
   if (held.rowCount !== 1) return refuse('Unavailable');
   if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)))
-    return refuse(
-      `${sentence(binding.noun)} can be put back only at a step where they can be taken.`,
-    );
+    return refuse(lineStockStepRefusal(input.view, binding, 'put back'));
   const source = await client.query<{ name: string }>(
     `SELECT ${storage.column(slip, machines.slip.nameFieldId)}::text AS name
        FROM ${storage.table(slip)}
@@ -696,10 +1044,55 @@ async function draftPutBack(
         AND ${storage.column(back, machines.back.stateFieldId)}=$3`,
     [original, company, machines.back.returned],
   );
-  if (posted.rowCount !== 0)
-    return refuse('This slip has already been put back.');
+  const own = machines.back.lines;
+  if (!own) {
+    if (posted.rowCount !== 0)
+      return refuse('This slip has already been put back.');
+  }
+  const parts = own ? await returnedLines(client, input, original) : [];
+  if (own && machines.back.sendAgain && input.back?.sendAgain === undefined)
+    return refuse(SEND_AGAIN_UNANSWERED);
+  const { sendAgain, placeRelationId } = machines.back;
+  const place = input.back?.place;
+  if (place !== undefined) {
+    const target = input.target.relations.find(
+      (r) => r.relationId === placeRelationId,
+    )?.targetEntityId;
+    const entity = input.target.entities.find((e) => e.entityId === target);
+    if (!entity) return refuse('These goods go back where they came from.');
+    try {
+      await requireHeldBackPlace(client, input, company, entity, place);
+    } catch (error) {
+      if (!(error instanceof InventoryPostingError)) throw error;
+      return refuse(error.message);
+    }
+  }
+  // Columns only a design with part returns has, with the person's answers.
+  const answers: readonly (readonly [string, string])[] = [
+    ...(sendAgain && input.back
+      ? [
+          [
+            storage.column(back, sendAgain.field),
+            input.back.sendAgain ? sendAgain.yes : sendAgain.no,
+          ] as const,
+        ]
+      : []),
+  ];
   const slipId = randomUUID();
   const slipName = source.rows[0]!.name;
+  // RETURN-PART-2: a slip may have several returns; each says which it is.
+  const returnName = own
+    ? `${slipName} return ${
+        (
+          await client.query<{ n: string }>(
+            `SELECT (count(*) + 1)::text AS n FROM ${storage.table(back)}
+              WHERE ${storage.relation(back, machines.back.slipRelationId)}=$1
+                AND ${storage.company(back)}=$2::uuid`,
+            [original, company],
+          )
+        ).rows[0]!.n
+      }`
+    : slipName;
   const prefix = back.entityId.replace(':entity.', ':field.');
   await client.query(
     `INSERT INTO ${storage.table(back)}
@@ -707,21 +1100,58 @@ async function draftPutBack(
        ${storage.revision(back)}, ${storage.archived(back)},
        ${storage.column(back, prefix + '_name')}, ${storage.column(back, prefix + '_returned_at')},
        ${storage.relation(back, binding.return.host)}, ${storage.relation(back, machines.back.slipRelationId)},
-       ${storage.column(back, machines.back.stateFieldId)})
-      VALUES ($1,$2,$3,$4,1,NULL,$5,$6::timestamptz,$7,$8,$9)`,
+       ${[storage.column(back, machines.back.stateFieldId), ...answers.map(([column]) => column)].join(', ')})
+      VALUES ($1,$2,$3,$4,1,NULL,$5,$6::timestamptz,$7,$8,$9${answers.map((_, at) => `,$${String(at + 10)}`).join('')})`,
     [
       input.tenantId,
       input.environmentId,
       company,
       slipId,
-      slipName,
+      returnName,
       input.now,
       hostId,
       original,
       machines.back.draft,
+      ...answers.map(([, value]) => value),
     ],
   );
   await recordCreations(client, back, company, [slipId]);
+  if (own) {
+    const line = storage.entity(own.entityId);
+    const field = (suffix: string) =>
+      storage.column(
+        line,
+        `${own.entityId.replace(':entity.', ':field.')}_${suffix}`,
+      );
+    const made: string[] = [];
+    // One row per slip line; anything a row must also state goes in here.
+    for (const [index, part] of parts.entries()) {
+      const lineId = randomUUID();
+      made.push(lineId);
+      await client.query(
+        `INSERT INTO ${storage.table(line)}
+           (tenant_id, environment_id, ${storage.company(line)}, ${storage.id(line)},
+            ${storage.revision(line)}, ${storage.archived(line)},
+            ${storage.relation(line, own.relationId)}, ${field('line_number')},
+            ${storage.column(line, own.quantityFieldId)}, ${field('unit')},
+            ${storage.relation(line, own.originalLineId)}${place !== undefined ? `, ${storage.relation(line, placeRelationId!)}` : ''})
+         VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7::numeric,$8,$9${place !== undefined ? ',$10' : ''})`,
+        [
+          input.tenantId,
+          input.environmentId,
+          company,
+          lineId,
+          slipId,
+          String(index + 1),
+          part.quantity,
+          part.unit,
+          part.id,
+          ...(place !== undefined ? [place] : []),
+        ],
+      );
+    }
+    await recordCreations(client, line, company, made);
+  }
   const ready = await moveState(
     client,
     input.view,
@@ -739,19 +1169,22 @@ async function draftPutBack(
   if (!ready) return malformed();
   // APPROVAL-COMPOSES-1 (ruling b): the person is told, before confirming,
   // that what comes back is held for this record again.
-  const holdNotice = (await lineStockRecordHolds(
-    client,
-    input.target,
-    input.view.projections.operation.payload,
-    binding,
-    company,
-    hostId,
-  ))
-    ? `When ${slipName} is put back, the ${binding.noun} that come back are held for this record again while it still needs them.`
-    : undefined;
+  const holdNotice =
+    (input.back === undefined ||
+      (input.back.sendAgain && place === undefined)) &&
+    (await lineStockRecordHolds(
+      client,
+      input.target,
+      input.view.projections.operation.payload,
+      binding,
+      company,
+      hostId,
+    ))
+      ? `When ${slipName} is put back, the ${binding.noun} that come back are held for this record again while it still needs them.`
+      : undefined;
   return {
     slipId,
-    slipName,
+    slipName: returnName,
     discarded: [],
     ...(holdNotice !== undefined && { holdNotice }),
   };
@@ -763,17 +1196,91 @@ function draftExecutor(
   const target = ctx.projection(PROJECTION_FAMILY_IDS.storageTarget)
     .payload as StorageTargetPayloadV1;
   const storage = new LineStockStorage(target);
-  const sourceIdOf = (input: unknown): string => {
+  const sourceIdOf = (
+    input: unknown,
+    take: boolean,
+    parts: boolean,
+  ): string => {
     if (
       !input ||
       typeof input !== 'object' ||
       Array.isArray(input) ||
-      Object.keys(input).length !== 1 ||
+      Object.keys(input).some(
+        (key) =>
+          key !== 'recordId' &&
+          !(take
+            ? key === LINE_STOCK_QUANTITIES
+            : parts && LINE_STOCK_PUT_BACK_KEYS.includes(key)),
+      ) ||
       typeof (input as { recordId?: unknown }).recordId !== 'string'
     )
       return refuse('Take from stock needs the record and nothing else.');
     return (input as { recordId: string }).recordId;
   };
+  // TAKE-QUANTITY-1: an empty list never means "everything".
+  const quantitiesOf = (
+    input: unknown,
+  ): ReadonlyMap<string, readonly TakenPart[]> | undefined => {
+    if (!Object.hasOwn(input as object, LINE_STOCK_QUANTITIES))
+      return undefined;
+    const list = (input as Record<string, unknown>)[LINE_STOCK_QUANTITIES];
+    if (!Array.isArray(list) || list.length === 0)
+      return refuse('Enter a quantity for at least one line.');
+    const quantities = new Map<string, TakenPart[]>();
+    for (const entry of list as readonly unknown[]) {
+      const { lineId, quantity, trackingNumber } = (entry ?? {}) as Record<
+        string,
+        unknown
+      >;
+      if (
+        typeof lineId !== 'string' ||
+        typeof quantity !== 'string' ||
+        // LOT-SERIAL-2: and, for an item followed by number, its number.
+        (trackingNumber !== undefined &&
+          (typeof trackingNumber !== 'string' || !trackingNumber.trim())) ||
+        Object.keys(entry as object).length !==
+          (trackingNumber === undefined ? 2 : 3)
+      )
+        return refuse(
+          'Each quantity needs its line and nothing else, except the lot or serial number of an item that has one.',
+        );
+      const earlier = quantities.get(lineId) ?? [];
+      const number = trackingNumber ?? null;
+      if (
+        earlier.length &&
+        (number === null || earlier[0]!.trackingNumber === null)
+      )
+        return refuse('A line can be named only once on a slip.');
+      if (
+        number !== null &&
+        earlier.some(
+          (part) =>
+            canonicalStockTrackingNumber(part.trackingNumber!) ===
+            canonicalStockTrackingNumber(number),
+        )
+      )
+        return refuse(`Number ${number} is named twice for one line.`);
+      quantities.set(lineId, [
+        ...earlier,
+        { quantity, trackingNumber: number },
+      ]);
+    }
+    return quantities;
+  };
+  // RETURN-PART-2: "send them again?" is answered, never guessed.
+  const answersOf = (input: unknown): NonNullable<DraftInput['back']> => {
+    const given = input as Record<string, unknown>;
+    const again = given[LINE_STOCK_SEND_AGAIN];
+    const place = given[LINE_STOCK_RETURN_PLACE];
+    if (again !== undefined && typeof again !== 'boolean')
+      return refuse(SEND_AGAIN_UNANSWERED);
+    if (place === undefined || place === null) return { sendAgain: again };
+    return typeof place === 'string' && /^[0-9a-f-]{36}$/iu.test(place)
+      ? { sendAgain: again, place: place.toLowerCase() }
+      : refuse('Choose a listed place, or leave it empty.');
+  };
+  const partsOf = (catalog: unknown, take: string, binding: LineStockBinding) =>
+    lineStockMachines(catalog, take, binding).back.lines !== undefined;
   return {
     capabilityId: LINE_STOCK_DRAFT_CAPABILITY,
     async prepareAuthorization(r) {
@@ -784,7 +1291,11 @@ function draftExecutor(
         r.definition,
         query.sourceEntityId,
       );
-      const hostId = sourceIdOf(r.input);
+      const hostId = sourceIdOf(
+        r.input,
+        !originalGet,
+        partsOf(catalog, take, binding),
+      );
       if (
         query.queryType !== 'get' ||
         query.legalEntityScope?.cardinality !== 'exactlyOne'
@@ -812,7 +1323,7 @@ function draftExecutor(
       // replay reads the company its receipt recorded. The transaction only
       // reads and ends before any permission probe: the probe opens a
       // transaction of its own, and a Take never holds two pool connections.
-      const found = await withTrustedRequestTransaction(
+      const found = await withRecordWrite(
         ctx.pool,
         r.context,
         async (client): Promise<{ replayed?: string; owners: string[] }> => {
@@ -862,15 +1373,26 @@ function draftExecutor(
         r.definition,
         r.readBackDefinition.sourceEntityId,
       );
-      const sourceId = sourceIdOf(r.input);
+      const machines = lineStockMachines(catalog, take, binding);
+      const sourceId = sourceIdOf(
+        r.input,
+        !originalGet,
+        machines.back.lines !== undefined,
+      );
+      const quantities = quantitiesOf(r.input);
+      const answers =
+        originalGet && machines.back.lines ? answersOf(r.input) : undefined;
       const company = r.authorization.legalEntityReadScopeIds[0];
       if (!company) return malformed();
-      const machines = lineStockMachines(catalog, take, binding);
       const requireRead = async (
         queryId: string,
         recordId: string,
         relation?: string,
       ) => {
+        const scope = registeredSemanticQueryFromPinnedView(
+          r.view,
+          queryId,
+        )?.legalEntityScope;
         try {
           const read = await ctx.queryGateway.invoke(r.view, {
             schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -878,8 +1400,11 @@ function draftExecutor(
             arguments: {
               ...(relation && { relationTargets: [relation] }),
               recordId,
-              [queryId.replace(':query.', ':parameter.') +
-              '_legal_entity_scope']: company,
+              // A place may belong to every company: its read names none.
+              ...(scope && {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne' ? company : [company],
+              }),
             },
           });
           const row = read.records.find(
@@ -909,6 +1434,15 @@ function draftExecutor(
         binding.host.entity.replace(':entity.', ':query.') + '_get',
         hostId,
       );
+      if (answers?.place) {
+        // The person picks only a place they may read.
+        const target = storage.relationTarget(machines.back.placeRelationId);
+        if (!target) return refuse('These goods go back where they came from.');
+        await requireRead(
+          target.replace(':entity.', ':query.') + '_get',
+          answers.place,
+        );
+      }
       const now = ctx.currentInstant();
       let drafted: Drafted | undefined;
       const trust = await new PostgresTrustService(
@@ -950,6 +1484,8 @@ function draftExecutor(
             today,
             tenantId: r.context.tenantId,
             environmentId: r.context.environmentId,
+            ...(quantities && { quantities }),
+            ...(answers && { back: answers }),
           };
           drafted = await withModuleRuntimeRole(client, () =>
             originalGet

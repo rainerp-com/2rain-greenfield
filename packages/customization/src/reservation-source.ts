@@ -1,4 +1,5 @@
 import {
+  payRatePermissionIds,
   LINE_STOCK_DRAFT_CAPABILITY,
   LineStockBinding,
   itemFlowsOf,
@@ -114,8 +115,14 @@ function unique(list: readonly Row[], key: string, id: string) {
 }
 
 function readable(release: unknown, entityId: string) {
+  // LABOUR-COST-2: seeing pay rates is not reading the record type.
+  const payRates = payRatePermissionIds(release);
   return rows(release, 'permissions').some(
-    (p) => live(p) && p.action === 'read' && targetOf(p.resource) === entityId,
+    (p) =>
+      live(p) &&
+      p.action === 'read' &&
+      !payRates.has(String(p.permissionId)) &&
+      targetOf(p.resource) === entityId,
   );
 }
 
@@ -224,7 +231,13 @@ function sourceProblem(
     slipLine === undefined ||
     !points(binding.slip.host, settled.slipEntityId, host.entity) ||
     !points(binding.slip.hostLine, slipLine, host.lineEntity) ||
-    !points(binding.return.host, settled.returnEntityId, host.entity)
+    !points(binding.return.host, settled.returnEntityId, host.entity) ||
+    (settled.returnLine !== undefined &&
+      !points(
+        settled.returnLine.originalLineRelationId,
+        settled.returnLine.entityId,
+        slipLine,
+      ))
   )
     return S.issue;
   if (!readable(release, host.entity) || !readable(release, host.lineEntity))

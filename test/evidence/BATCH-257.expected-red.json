@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "packet": "BATCH-257",
+  "entries": [
+    {
+      "name": "batch-257-addressee-told-without-the-name",
+      "file": "packages/postgres-provider/src/document-send.ts",
+      "claim": "Crossed boundary: to whom a document was sent names its customer in free words, so it is told to nobody for whom that customer reads \"not shown to you\", on the page, the list, the export and to the assistant.",
+      "original": "            sentTo: shown ? row.sent_to : null,",
+      "replacement": "            sentTo: row.sent_to,",
+      "test": {
+        "files": ["test/postgres/document-sends.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-sends.test.ts",
+          "name": "whoever sees \"not shown to you\" for the customer does not see to whom",
+          "expected": "to whom it was sent is told where the customer is withheld: page"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-shared-customer-asked-in-one-company",
+      "file": "packages/runtime/src/document-send-operations.ts",
+      "claim": "Wider reading: a customer every company shares is asked about without a company, or a role held in one company would read the name as if it held them all.",
+      "original": "  for (const company of definition.legalEntityScope ? companies : [null])",
+      "replacement": "  for (const company of companies)",
+      "test": {
+        "files": ["test/postgres/shared-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names.test.ts",
+          "name": "without the mark every shared read is refused",
+          "expected": "to whom a document was sent is told to somebody without the customer’s name"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-other-numbers-orders-named",
+      "file": "packages/postgres-provider/src/reserved-unit-refusal.ts",
+      "claim": "Untrue words that make a person release the wrong reservation: Hand over of a numbered unit names only the orders that hold that number.",
+      "original": "      (number === null ||\n",
+      "replacement": "      (number !== undefined ||\n",
+      "test": {
+        "files": ["test/postgres/stock-tracking-units.test.ts"],
+        "namePattern": "LOT-SERIAL-2 units: a booked unit"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking-units.test.ts",
+          "name": "LOT-SERIAL-2 units booking: the unit leaves and returns under its own number",
+          "expected": "Hand over names an order that reserved another number"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-lot-without-quantity-taken-as-one",
+      "file": "apps/web/src/take-quantities.ts",
+      "claim": "Wrong quantity: a number typed on Take without how many is never taken as 1 when the line could not be read, for it may be a whole lot.",
+      "original": "      if (bare)\n",
+      "replacement": "      if (bare && figures)\n",
+      "test": {
+        "files": ["test/unit/take-quantity.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/take-quantity.test.ts",
+          "name": "BATCH-257: a lot typed on Take without how many is refused when the line cannot be read, never 1 in silence",
+          "expected": "a lot without a quantity was taken as 1"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-send-recorded-by-a-robot",
+      "file": "db/migrations/0245_standing_authority.sql",
+      "claim": "Wider grant: A robot never stands as the person who took back a recorded send. The test must see the column when nobody added it to the list.",
+      "original": "    ('open_item_sends', '{recorded_by}'), ('open_item_send_withdrawals', '{recorded_by}'),\n",
+      "replacement": "    ('open_item_sends', '{recorded_by}'),\n",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a robot is refused in every column that records a person or their yes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is refused in every column that records a person or their yes",
+          "expected": "a new person column must refuse a robot"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-tracking-yes-by-a-robot",
+      "file": "db/migrations/0245_standing_authority.sql",
+      "claim": "Wider grant: A robot never stands as the owner who gave the one-way yes to lots and serial numbers. The test must see the column when nobody added it to the list.",
+      "original": ", ('open_item_send_withdrawals', '{recorded_by}'),\n    ('stock_tracking_switches', '{principal_id}')\n",
+      "replacement": ", ('open_item_send_withdrawals', '{recorded_by}')\n",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"],
+        "namePattern": "^(?:a robot is refused in every column that records a person or their yes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is refused in every column that records a person or their yes",
+          "expected": "a new person column must refuse a robot"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-serials-look-alike",
+      "file": "apps/web/src/line-position.ts",
+      "claim": "Wrong unit put back: five serials on one slip have five different labels, so a person never puts back another one than they hold.",
+      "original": "${line.trackingNumber ? ` · number ${line.trackingNumber}` : ''}",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/put-back-numbered.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-numbered.test.ts",
+          "name": "BATCH-257: five serials out, S-3 put back",
+          "expected": "the boxes of five serials cannot be told apart"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-part-return-guard-asks-only-the-left-one",
+      "file": "db/migrations/0247_part_return_rollback.sql",
+      "claim": "Wrong quantity: the guard asks about the design being entered, also when the one that is left has no such return; else 2 of 7 back would read as 7.",
+      "original": "    CONTINUE WHEN part.before IS NOT NULL\n      AND ",
+      "replacement": "    CONTINUE WHEN part.before IS NULL\n      OR ",
+      "test": {
+        "files": ["test/postgres/put-back-rollback-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/put-back-rollback-again.test.ts",
+          "name": "BATCH-257: a design that reads whole slips is not entered while a return of a part stands",
+          "expected": "a return of 2 of 7 would read as the whole slip"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-employee-decides-elsewhere",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "      agent || standing\n        ? withTrustedRequestCheck\n",
+      "claim": "An AI employee's Generate asks the pool for nothing while it holds a connection: six at once would stand still, or each be told to try again.",
+      "replacement": "      standing\n        ? withTrustedRequestCheck\n",
+      "test": {
+        "files": ["test/postgres/generate-pool.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/generate-pool.test.ts",
+          "name": "an AI employee presses on a pool of one",
+          "expected": "Many people are saving at once"
+        }
+      ]
+    },
+    {
+      "name": "batch-257-run-decides-elsewhere",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "      agent || standing\n        ? withTrustedRequestCheck\n",
+      "claim": "The same for work that runs without a person.",
+      "replacement": "      agent\n        ? withTrustedRequestCheck\n",
+      "test": {
+        "files": ["test/postgres/standing-authority-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "BATCH-257: a decision inside its own transaction is live, on the connection it holds",
+          "expected": "Many people are saving at once"
+        }
+      ]
+    }
+  ]
+}

@@ -77,9 +77,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
-      anchor: '  bookingSet,\n] as const);',
+      anchor: '  preparedBillsKind,\n] as const);',
       text: null,
-      replace: `  bookingSet,\n  ${n.descriptor},\n] as const);`,
+      replace: `  preparedBillsKind,\n  ${n.descriptor},\n] as const);`,
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
@@ -94,9 +94,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/patch.ts',
-      anchor: '  BookingSetPatch,\n  TemplateBindingPatchSchema,\n',
+      anchor: '  PreparedBillsPatch,\n  TemplateBindingPatchSchema,\n',
       text: null,
-      replace: `  BookingSetPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
+      replace: `  PreparedBillsPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
     },
     {
       file: 'packages/customization/src/apply/shared.ts',

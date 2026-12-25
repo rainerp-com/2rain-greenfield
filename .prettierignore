@@ -15,3 +15,5 @@ apps/web/release/app.authored.json
 # Content-addressed: the names are digests of these bytes
 # (apps/web/scripts/compiled-release-files.ts).
 apps/web/release/app.compiled/
+# One design or one answer a line (test/helpers/part-pairs-generate.ts).
+test/helpers/part-pairs.json

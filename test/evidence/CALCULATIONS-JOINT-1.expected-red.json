@@ -276,8 +276,8 @@
       "name": "joint-linked-move-refreshes-totals",
       "claim": "LINKED-STEP-MOVE with stored totals: a stepped move of a line refreshes its header's stored formulas over a total of its lines, as the by-hand move does.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "as the by-hand move does.\n        const totalChanges = await refreshHeaderTotals(",
-      "replacement": "as the by-hand move does.\n        const totalChanges = await (async (\n          ..._args: Parameters<typeof refreshHeaderTotals>\n        ): ReturnType<typeof refreshHeaderTotals> => [])(",
+      "original": "as the by-hand move does.\n          header: () =>\n            refreshHeaderTotals(",
+      "replacement": "as the by-hand move does.\n          header: () =>\n            (async (\n              ..._args: Parameters<typeof refreshHeaderTotals>\n            ): ReturnType<typeof refreshHeaderTotals> => [])(",
       "test": {
         "files": ["test/postgres/linked-step-move-controls.test.ts"],
         "namePattern": "^CALCULATIONS-JOINT-1: "

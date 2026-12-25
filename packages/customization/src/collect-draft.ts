@@ -20,8 +20,14 @@ import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
 import {
   DeclareDocumentGenerationSchema,
+  LineWordsSchema,
   type DeclareDocumentGeneration,
 } from './document-generation.js';
+import {
+  chosenWords,
+  lineWordsOffer,
+  type LineWordsOffer,
+} from './line-words-draft.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
 
@@ -89,6 +95,8 @@ export interface CollectRecordType {
   readonly keys: readonly CollectKey[];
   /** Fields that can be copied onto the invoice line. */
   readonly copyFrom: readonly CollectChoice[];
+  /** INVOICE-WORDS-1: what its line can say, and what is suggested. */
+  readonly words?: LineWordsOffer;
 }
 
 export interface CollectRateTable {
@@ -232,6 +240,21 @@ export function collectTargets(source: unknown): CollectTarget[] {
       (r) => r.relationId === item.lines!.relationId,
     )?.sourceEntity.targetId;
     if (!party || !lineEntity) continue;
+    const wordsFor = (entityId: string) => {
+      const words = lineWordsOffer(
+        def,
+        { entityId, titled: true },
+        {
+          lineEntityId: lineEntity,
+          taken: [
+            item.lines!.amountFieldId,
+            item.posting?.counterRole.lineRoleFieldId,
+            operation.tax?.lineTaxCodeFieldId,
+          ],
+        },
+      );
+      return words ? { words } : {};
+    };
     const records: CollectRecordType[] = builtByYou
       .filter(
         (e) =>
@@ -289,6 +312,7 @@ export function collectTargets(source: unknown): CollectTarget[] {
             ),
             keys: keys(e.entityId),
             copyFrom: fields.filter((f) => !hasCurrency(f)).map(choice),
+            ...wordsFor(e.entityId),
           },
         ];
       });
@@ -402,6 +426,8 @@ export const CollectDraftSource = z.strictObject({
     .min(1)
     .max(COLLECT_COPY_LIMIT)
     .optional(),
+  /** Absent takes the listed suggestion, null writes no words. */
+  words: LineWordsSchema.nullable().optional(),
 });
 
 export const CollectDraft = z.strictObject({
@@ -538,7 +564,22 @@ export function draftCollect(
     schemaVersion: 'v6',
     label,
     source: choice.invoice,
-    target: { kind: 'collect', period: choice.period, sources: choice.sources },
+    target: {
+      kind: 'collect',
+      period: choice.period,
+      sources: choice.sources.map(({ words, ...src }) => {
+        const offer = target.records.find(
+          (r) => r.entity === src.entity,
+        )?.words;
+        // A field the owner copies into already says what they chose.
+        const filled = (src.copy ?? []).some(
+          (pair) => pair.to === offer?.suggested.into,
+        );
+        const said =
+          words === undefined && filled ? undefined : chosenWords(offer, words);
+        return { ...src, ...(said && { words: said }) };
+      }),
+    },
   });
   if (definition !== undefined) {
     const problem = generationChoiceProblem(

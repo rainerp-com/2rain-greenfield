@@ -77,7 +77,7 @@ export function timelineViewMessage(problem: TimelineViewProblem): string {
 }
 
 type Row = Record<string, unknown>;
-type Catalog = CalendarModel & {
+export type Catalog = CalendarModel & {
   entities?: readonly Row[];
   relations?: readonly Row[];
 };
@@ -151,7 +151,11 @@ export const timelineNotShown = (link: string) =>
   `A record without both dates, with a finish before its start, or without a ${link} is not shown.`;
 
 /** Single links from the type to another type whose rows can be listed. */
-function linksOf(source: Catalog, entityId: string, listSurfaceId: string) {
+export function linksOf(
+  source: Catalog,
+  entityId: string,
+  listSurfaceId: string,
+) {
   const found = (source.relations ?? []).flatMap((r): TimelineViewLink[] => {
     const rowEntity = target(r.targetEntity);
     const row = rowEntity ? rowSource(source, rowEntity) : null;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CUSTOMER_LINK_DAYS, CUSTOMER_LINK_HOURS } from './documents.js';
 
 const id = z
   .string()
@@ -38,7 +39,9 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     })
     .optional(),
   headerQueryId: id,
-  identityFieldId: id,
+  // CONTRACT-DRAFT-1: null is a contract without a number of its own. The
+  // compiler refuses it on every other kind of document.
+  identityFieldId: id.nullable(),
   currencyFieldId: id.nullable(),
   format: z.strictObject({
     locale: z.enum(['en-CA', 'en-US', 'fr-CA']),
@@ -116,7 +119,17 @@ export const CustomerLinkDefinitionSchema = z.strictObject({
   label,
   entityId: id,
   contactRelationId: id,
-  maximumLifetimeHours: z.number().int().min(1).max(24),
+  // LINK-DAYS-1: more than 24 hours only in whole days, and only for a link
+  // that asks to approve or decline (the refinement below).
+  maximumLifetimeHours: z
+    .number()
+    .int()
+    .min(1)
+    .max(CUSTOMER_LINK_DAYS * 24)
+    .refine(
+      (hours) => hours <= CUSTOMER_LINK_HOURS || hours % 24 === 0,
+      'A link lasts up to 24 hours, or whole days.',
+    ),
   purpose: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('view'), ...publication }),
     z.strictObject({

@@ -108,6 +108,9 @@ export interface PostgresCapabilityOperationExecutorFactory {
 
 export function capabilityMediationAuthority(
   factories: readonly PostgresCapabilityOperationExecutorFactory[],
+  storedGrants?: ConstructorParameters<
+    typeof SemanticOperationMediationAuthority
+  >[1],
 ) {
   return new SemanticOperationMediationAuthority(
     new Set(
@@ -115,6 +118,7 @@ export function capabilityMediationAuthority(
         .filter((factory) => factory.singleUseConfirmation)
         .map((factory) => factory.capabilityId),
     ),
+    storedGrants,
   );
 }
 

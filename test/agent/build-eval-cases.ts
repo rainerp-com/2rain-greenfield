@@ -12,7 +12,13 @@
  * matches a generated id when their slugs are equal or one contains the other.
  */
 // Kept free of the database world so unit tests can read the cases.
+import { EMAIL, quoteTypes } from '../helpers/document-email-changes.js';
+import { DUE, dueTypes } from '../helpers/due-changes.js';
 import type { RatePlanPrices } from './rate-plan-pricing.js';
+import {
+  basePatches as postingRuleBase,
+  forfeitMember,
+} from '../helpers/posting-rule-fixture.js';
 const NS = 'northstar.app';
 
 export type FieldType =
@@ -127,9 +133,28 @@ export type Expectation =
       readonly owner: string;
     }
   | {
+      /** SERVICE-DUE-1: the meter a record type reads, or what is due again. */
+      readonly outcome: 'meterReading' | 'dueAgain' | 'documentEmail';
+      readonly entity: string;
+      /** Drafted member keys and the value each must have. */
+      readonly parts: Readonly<Record<string, string | readonly string[]>>;
+    }
+  | {
       readonly outcome: 'journalCostObject';
       readonly entity: string;
       readonly scope: 'header' | 'line';
+    }
+  | {
+      /** POSTING-RULES-1: the drafted rule's roles by side, by role name. */
+      readonly outcome: 'postingRule';
+      readonly entity: string;
+      readonly debit: readonly string[];
+      readonly credit: readonly string[];
+    }
+  | {
+      /** POSTING-RULES-1: the type's posting rule is ended. */
+      readonly outcome: 'postingRuleEnded';
+      readonly entity: string;
     }
   | {
       readonly outcome: 'openItemPosting';
@@ -865,6 +890,88 @@ export const BUILD_CASES: readonly BuildCase[] = [
       entity: 'custom_tool',
       scope: 'line',
     },
+  },
+  {
+    id: 'MR01',
+    split: 'test',
+    category: 'follow-up',
+    base: [{ kind: 'changeSet', patches: dueTypes() }],
+    request:
+      'The Hours on a Job are the hour meter of its Machine, read on the day the job was done. Ask for the reason when the number is lower than last time, unless New meter is ticked.',
+    expect: {
+      outcome: 'meterReading',
+      entity: DUE.job,
+      parts: {
+        link: DUE.relation('job_machine'),
+        readingField: DUE.field('job_hours'),
+        dayField: DUE.field('job_done_on'),
+        reasonField: DUE.field('job_reason'),
+        newMeterField: DUE.field('job_new_meter'),
+      },
+    },
+  },
+  {
+    id: 'DA01',
+    split: 'test',
+    category: 'follow-up',
+    base: [{ kind: 'changeSet', patches: dueTypes() }],
+    request:
+      'Each Plan is due again after its number of Months, counted from the day its last finished Job was done. Warn us 14 days before.',
+    expect: {
+      outcome: 'dueAgain',
+      entity: DUE.plan,
+      parts: {
+        followUp: DUE.relation('job_plan'),
+        everyField: DUE.field('plan_months'),
+        unit: 'month',
+        soonDays: '14',
+        doneStates: [DUE.state('job_done')],
+        doneDay: DUE.field('job_done_on'),
+      },
+    },
+  },
+  // SEND-MAIL-1: a quote goes to its client by email, after a person's yes.
+  {
+    id: 'EM01',
+    split: 'test',
+    category: 'follow-up',
+    base: [{ kind: 'changeSet', patches: quoteTypes() }],
+    request:
+      'We want to email a Quote to its Client from the app once it is offered, with the Quote PDF attached. The address is the Email of the Client. Start with the subject "Quote" and its number, and a short greeting with the client’s name.',
+    expect: {
+      outcome: 'documentEmail',
+      entity: EMAIL.quote,
+      parts: {
+        template: EMAIL.quoteTemplate,
+        customer: EMAIL.quoteClient,
+        address: EMAIL.address,
+        finalAction: EMAIL.quoteFinal,
+        stages: [EMAIL.quoteState('offered')],
+        subject: 'Quote {number}',
+      },
+    },
+  },
+  {
+    id: 'PR01',
+    split: 'test',
+    category: 'follow-up',
+    base: postingRuleBase,
+    request:
+      'When a deposit is forfeited, book the kept amount out of the deposits we hold (other current liability) into other income; restoring it reverses that.',
+    expect: {
+      outcome: 'postingRule',
+      entity: 'custom_deposit',
+      debit: ['other_current_liability'],
+      credit: ['other_income'],
+    },
+  },
+  {
+    id: 'PR02',
+    split: 'test',
+    category: 'follow-up',
+    base: [...postingRuleBase, forfeitMember],
+    request: 'Stop posting forfeited deposits to the books.',
+    expect: { outcome: 'postingRuleEnded', entity: 'custom_deposit' },
   },
   {
     id: 'B01',
@@ -3600,7 +3707,12 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'ratePlan') return ['addRatePlanVersion'];
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
   if (e.outcome === 'journalCostObject') return ['declareJournalCostObject'];
+  if (e.outcome === 'meterReading') return ['addMeterReading'];
+  if (e.outcome === 'dueAgain') return ['declareDue'];
+  if (e.outcome === 'documentEmail') return ['declareDocumentEmail'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
+  if (e.outcome === 'postingRule') return ['addPostingRule'];
+  if (e.outcome === 'postingRuleEnded') return ['endPostingRule'];
   if (e.outcome === 'documentTax') return ['declareDocumentTax'];
   if (e.outcome !== 'module') return [];
   const kinds = new Set<string>(e.requiredKinds ?? []);
@@ -3644,6 +3756,14 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'No request asks for a timeline yet; a scored case with a timeline outcome lands with the % done slice.',
     },
+    // SHOP-PLAN-1: scored offline by a scripted model over a listed offer
+    // (test/unit/customization-work-plan.test.ts).
+    addWorkPlan: {
+      since: '2026-12-23',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     // BOM-1: scored offline by a scripted model over a listed offer
     // (test/unit/line-fill-member.test.ts).
     declareLineFill: {
@@ -3651,6 +3771,56 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'BOM-7b agent tasks',
       reason:
         'Scored offline by a scripted model over the listed Pattern -> Sheet offer; a BUILD_CASES base needs a parts list and a work order built first and a capped live run, which BOM-7b adds with the planning agent tasks (design note BOM-PLANNING §8).',
+    },
+    // LABOUR-COST-1: scored offline by a scripted model through the same
+    // member the Customize form saves
+    // (test/unit/declare-permission-by-name-customize.test.ts).
+    declarePermissionByName: {
+      since: '2026-12-20',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed viewing permission); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // LABOUR-COST-2: scored offline by a scripted model through the same
+    // member the Customize form saves
+    // (test/unit/declare-labour-cost-customize.test.ts).
+    declareLabourCost: {
+      since: '2026-12-21',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type with time entries); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // REPEAT-BILL-1: scored offline by a scripted model through the same
+    // member the Customize form saves
+    // (test/unit/declare-prepared-bills-customize.test.ts).
+    declarePreparedBills: {
+      since: '2026-12-23',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type with a price rule); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // FREIGHT-COST-1: scored offline by a scripted model through the same
+    // member the Customize form saves
+    // (test/unit/declare-stock-costs-customize.test.ts).
+    declareStockCosts: {
+      since: '2026-12-22',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed supplier bill); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // JOB-RIGHT-1: both scored offline by a scripted model through the same
+    // member the Customize form saves (test/unit/kept-records.test.ts).
+    declareKeptWhile: {
+      since: '2026-12-23',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed link with stages on both sides); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    declareKeptLinks: {
+      since: '2026-12-23',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed links); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     // SANDBOXED-LOGIC-1: scored offline by a scripted model through the
     // same member the Customize form saves (test/unit/logic-block.test.ts).
@@ -3973,3 +4143,28 @@ export const WORKFLOW_CONDITION_CASES: readonly BuildCase[] = [
     expect: { outcome: 'unsupported', capabilities: ['linkedCondition'] },
   },
 ];
+
+/** SERVICE-DUE-1: whether an accepted change is the requested one, part by part. */
+export function dueDraftProblem(
+  expect: Extract<
+    Expectation,
+    { outcome: 'meterReading' | 'dueAgain' | 'documentEmail' }
+  >,
+  accepted: unknown,
+): string | null {
+  const member = accepted as Readonly<Record<string, unknown>> | null;
+  const kind =
+    expect.outcome === 'meterReading'
+      ? 'addMeterReading'
+      : expect.outcome === 'documentEmail'
+        ? 'declareDocumentEmail'
+        : 'declareDue';
+  if (member?.kind !== kind || member.entity !== expect.entity)
+    return `The accepted change is not one ${kind} on the requested record type.`;
+  const wrong = Object.entries(expect.parts).filter(
+    ([key, value]) => JSON.stringify(member[key]) !== JSON.stringify(value),
+  );
+  return wrong.length
+    ? `Not as requested: ${wrong.map(([key]) => key).join(', ')}.`
+    : null;
+}

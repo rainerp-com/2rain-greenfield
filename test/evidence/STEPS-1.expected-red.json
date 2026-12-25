@@ -1,0 +1,591 @@
+{
+  "version": 1,
+  "packet": "STEPS-1",
+  "entries": [
+    {
+      "name": "steps-refusal-not-passed-over",
+      "claim": "A step that refuses undoes every step before it, unless the owner marked that very step. The mutant passes over the refusal of any step; the visit is then sent out and the delivery completed without the job.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  const mayPass = step.whenRefused === 'goOn' && reviewed.expect === 'move';\n",
+      "replacement": "  const mayPass = reviewed.expect === 'move';\n",
+      "test": {
+        "files": ["test/postgres/step-list.test.ts"],
+        "namePattern": "^(?:L2: the third step refuses, so nothing happened, and its rule speaks)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-list.test.ts",
+          "name": "L2: the third step refuses, so nothing happened, and its rule speaks",
+          "expected": "a refused list left a step done"
+        }
+      ]
+    },
+    {
+      "name": "steps-one-lock-order",
+      "claim": "A list takes all its locks in one order before it writes. The mutant takes none first; the list then holds the visit while it waits for the job, and a list in the opposite order holds the job and waits for the visit.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "  for (const { entityId, recordId } of ordered.rows)\n",
+      "replacement": "  for (const { entityId, recordId } of ordered.rows.slice(0, 0))\n",
+      "test": {
+        "files": ["test/postgres/step-list.test.ts"],
+        "namePattern": "^(?:L4: the locks of a list are taken in one order, whatever the owner’s order)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-list.test.ts",
+          "name": "L4: the locks of a list are taken in one order, whatever the owner’s order",
+          "expected": "the list held the visit while it waited for the job"
+        }
+      ]
+    },
+    {
+      "name": "steps-approval-binds-the-list",
+      "claim": "An approval covers the whole list, in order. The mutant binds the first step only; an approval given while the action did one step then runs two.",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "      ...(steps.length ? { linkedSteps: steps } : {}),\n",
+      "replacement": "      ...(steps.length ? { linkedSteps: steps.slice(0, 1) } : {}),\n",
+      "test": {
+        "files": ["test/postgres/step-list.test.ts"],
+        "namePattern": "^(?:L6: an approval given for another list runs nothing; one for this list runs all of it, and a refused list keeps it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-list.test.ts",
+          "name": "L6: an approval given for another list runs nothing; one for this list runs all of it, and a refused list keeps it",
+          "expected": "an approval for one step ran two"
+        }
+      ]
+    },
+    {
+      "name": "steps-missing-right-never-passed",
+      "claim": "A step that may stay undone is passed over for the other record’s own rules only. The mutant passes over a missing right too; the check is then completed by a person who may not start the job.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (decision === 'deny') throw refuse('permission');\n",
+      "replacement": "  if (decision === 'deny') {\n    if (step.whenRefused) return undone('permission');\n    throw refuse('permission');\n  }\n",
+      "test": {
+        "files": ["test/postgres/step-list.test.ts"],
+        "namePattern": "^(?:L8: without the right to one step nothing happens, also when that step may stay undone)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-list.test.ts",
+          "name": "L8: without the right to one step nothing happens, also when that step may stay undone",
+          "expected": "a missing right was passed over"
+        }
+      ]
+    },
+    {
+      "name": "steps-older-runtime-refuses",
+      "claim": "A runtime that reads one step only refuses a design with a list; it would drop the rest in silence.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "    declared.push(LINKED_STEP_LIST_OPERATION_READER);\n",
+      "replacement": "    declared.push(LINKED_STEP_OPERATION_READER);\n",
+      "test": {
+        "files": ["test/unit/step-list.test.ts"],
+        "namePattern": "^(?:a list keeps the owner’s order, its first step keeps its ID, and rides rung 191)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-list.test.ts",
+          "name": "a list keeps the owner’s order, its first step keeps its ID, and rides rung 191",
+          "expected": "an older runtime would read a design with a list"
+        }
+      ]
+    },
+    {
+      "name": "step-actions-draft-as-shown",
+      "claim": "What is drafted is what the person read before the yes. The mutant does not compare; a line raised after the review then puts five on the slip where two were shown.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            else if (!draft.before && draft.digest !== told.shown)\n",
+      "replacement": "            else if (!draft.before && draft.digest === told.stepId)\n",
+      "test": {
+        "files": ["test/postgres/step-actions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S3: a draft that would come out another way than the person read is not made",
+          "expected": "the slip took what nobody was shown"
+        }
+      ]
+    },
+    {
+      "name": "step-actions-refusal-undoes-all",
+      "claim": "An engine action that refuses, or that the person may not do, undoes the action and every step. The mutant goes on; the job then moves and a follow-up stands without its slip, and a slip without its follow-up.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            } catch (error) {\n              throw new StepActionRefusal(\n",
+      "replacement": "            } catch (error) {\n              if (!rehearse) continue;\n              throw new StepActionRefusal(\n",
+      "test": {
+        "files": ["test/postgres/step-actions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S2: the last step refuses, so there is no slip and the job has not moved; the review says it before the yes",
+          "expected": "the action went on without its last step"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S7: without the right to one step nothing happens, and the review says so",
+          "expected": "the action went on without the right to one step"
+        }
+      ]
+    },
+    {
+      "name": "step-actions-same-request-once",
+      "claim": "The same request sent twice drafts once: each step runs under a key made from the request. The mutant gives each step a new key; one request then makes two records, and a repeated request is refused by its own first slip or bill.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            const requestKey = stepRequestKey(\n              request.idempotencyKey,\n              step.stepId,\n            );\n",
+      "replacement": "            const requestKey = randomUUID();\n",
+      "test": {
+        "files": ["test/postgres/step-actions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S1: the review shows both drafts and leaves nothing; one yes makes the slip and the follow-up, and the same request again makes none",
+          "expected": "Parts slip S1/1 is waiting"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S6: finishing the order bills its lines onto one draft; the amounts are read first, and nothing is issued",
+          "expected": "^second"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S8: the same request sent twice makes one record, where the button would make one at each press",
+          "expected": "one request made two records"
+        }
+      ]
+    },
+    {
+      "name": "step-actions-review-leaves-nothing",
+      "claim": "The review runs the list and undoes it. The mutant commits it: the slip, the record, the bill and the clock are then there before anybody said yes, in every scene.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "  return runRecordWriterAttempt(\n    'rehearsal',\n    pool,\n    context,\n    attemptId,\n    () => work(),\n",
+      "replacement": "  return runRecordWriterAttempt(\n    'commit',\n    pool,\n    context,\n    attemptId,\n    () => work(),\n",
+      "test": {
+        "files": ["test/postgres/step-actions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S1: the review shows both drafts and leaves nothing; one yes makes the slip and the follow-up, and the same request again makes none",
+          "expected": "the review made a slip"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S2: the last step refuses, so there is no slip and the job has not moved; the review says it before the yes",
+          "expected": "Parts slip S2/1 is waiting"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S3: a draft that would come out another way than the person read is not made",
+          "expected": "Parts slip S3/1 is waiting"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S4: two people confirm the same list at once: one slip, one follow-up",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S5: starting the visit clocks the person in on its job, ending it clocks them out; clocked in elsewhere stops the visit in words",
+          "expected": "assert\\.ok\\(\\(await start\\.confirm\\(\\)\\)\\.statusCode < 400\\)"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S6: finishing the order bills its lines onto one draft; the amounts are read first, and nothing is issued",
+          "expected": "the review drafted a bill"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S8: the same request sent twice makes one record, where the button would make one at each press",
+          "expected": "MODULE_REVISION_CONFLICT"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S9: by clicking: the person presses Parts used, reads both drafts and confirms once",
+          "expected": "stock_slip_ready"
+        },
+        {
+          "file": "test/postgres/step-actions.test.ts",
+          "name": "S7: without the right to one step nothing happens, and the review says so",
+          "expected": "the action went on without the right to one step"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-savepoint-released",
+      "claim": "A move that may stay undone, and is done, leaves the rows after it in the list’s own transaction. The mutant keeps its savepoint open; the bill and the count of lines that follow are then refused every time.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      if (mayPass) await client.query('RELEASE SAVEPOINT linked_move_optional');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E1:\\ a\\ job\\ that\\ starts,\\ or\\ stays,\\ and\\ then\\ the\\ bill\\ of\\ the\\ same\\ list|E2:\\ the\\ same\\ on\\ a\\ move\\ that\\ counts\\ its\\ lines)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E1: a job that starts, or stays, and then the bill of the same list",
+          "expected": "the bill did not follow a job that started"
+        },
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E2: the same on a move that counts its lines",
+          "expected": "the lines were not counted when the job is started"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-savepoint-released-refused",
+      "claim": "The same when the move is refused and stays undone. The mutant goes back to the savepoint and leaves it open.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "        await client.query('RELEASE SAVEPOINT linked_move_optional');\n        return stays(",
+      "replacement": "        return stays(",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E1:\\ a\\ job\\ that\\ starts,\\ or\\ stays,\\ and\\ then\\ the\\ bill\\ of\\ the\\ same\\ list|E2:\\ the\\ same\\ on\\ a\\ move\\ that\\ counts\\ its\\ lines)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E1: a job that starts, or stays, and then the bill of the same list",
+          "expected": "the bill did not follow a job that stayed"
+        },
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E2: the same on a move that counts its lines",
+          "expected": "the lines were not counted when the job is waiting"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-booking-rehearsed",
+      "claim": "The review runs the Hand over and Return of a list as the confirmation will. The mutant leaves them out; a visit that a Return makes free to close is then never offered a yes.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (attempt?.mode === 'rehearsal') {\n",
+      "replacement": "    if (attempt?.mode === 'rehearsal') continue;\n    if (attempt?.mode === 'rehearsal') {\n",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E3:\\ return\\ the\\ unit,\\ close\\ the\\ visit,\\ clock\\ me\\ out:\\ reviewed\\ and\\ confirmed,\\ and\\ the\\ review\\ leaves\\ nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E3: return the unit, close the visit, clock me out: reviewed and confirmed, and the review leaves nothing",
+          "expected": "the review refuses what the confirmation can do"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-approval-only-rehearsed",
+      "claim": "A booking that is kept needs the approval of a person, given by the issuer. The mutant lets the wrapper write one in a transaction that commits; the serving login then returns a unit with nobody’s yes.",
+      "file": "db/migrations/0268_reviewed_booking_steps.sql",
+      "original": "        AND m.mode='rehearsal'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E4:\\ without\\ an\\ approval\\ the\\ serving\\ login\\ books\\ nothing:\\ in\\ a\\ review’s\\ transaction\\ it\\ may\\ try,\\ and\\ never\\ keep\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E4: without an approval the serving login books nothing: in a review’s transaction it may try, and never keep it",
+          "expected": "a booking was written without an approval"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-own-request-move",
+      "claim": "Two moves of one list by the same action are two events. The mutant writes both under the press’s request; the second is refused as a repeated one.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                  linkedPlan.steps.length > 1\n",
+      "replacement": "                  linkedPlan.steps.length > 9\n",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E5:\\ one\\ operation\\ twice\\ in\\ a\\ list,\\ on\\ two\\ records:\\ both\\ done,\\ once\\ each\\ for\\ a\\ request\\ sent\\ twice,\\ and\\ an\\ automation\\ hears\\ both)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E5: one operation twice in a list, on two records: both done, once each for a request sent twice, and an automation hears both",
+          "expected": "two jobs could not start in one list"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-own-request-draft",
+      "claim": "Two records of one type made in one list are two events. The mutant writes each engine action under the press’s request.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "                stepRequestId(request.idempotencyKey, step.stepId),\n",
+      "replacement": "                view.requestId,\n",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E5:\\ one\\ operation\\ twice\\ in\\ a\\ list,\\ on\\ two\\ records:\\ both\\ done,\\ once\\ each\\ for\\ a\\ request\\ sent\\ twice,\\ and\\ an\\ automation\\ hears\\ both)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E5: one operation twice in a list, on two records: both done, once each for a request sent twice, and an automation hears both",
+          "expected": "two dockets cannot be made in one list"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-repeated-press-remembers",
+      "claim": "The same request again says what was done. The mutant compares the draft as a person has changed it since with what was shown.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            else if (!draft.before && draft.digest !== told.shown)\n",
+      "replacement": "            else if (draft.digest !== told.shown)\n",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E6:\\ the\\ same\\ request\\ again\\ says\\ what\\ was\\ done,\\ also\\ after\\ the\\ draft\\ was\\ changed)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E6: the same request again says what was done, also after the draft was changed",
+          "expected": "the same request does not know what it did"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-one-record-two-moves",
+      "claim": "Two links that name one record, with two moves of it, get no yes. The mutant does not follow what the list has moved; the page then offers a yes that is refused every time.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (told.moveLine?.outcome === 'move') moved.add(target!);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E7:\\ two\\ links\\ that\\ name\\ one\\ record,\\ with\\ two\\ different\\ moves:\\ the\\ review\\ says\\ so\\ before\\ the\\ yes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E7: two links that name one record, with two different moves: the review says so before the yes",
+          "expected": "a yes that could never be carried out"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-engine-keys-first",
+      "claim": "A list takes the engines’ keys before any row, as their own buttons do. The mutant takes none first; the list holds the record while the button holds the key, and each waits for the other.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "  await take(turns);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/step-edges-locks.test.ts"],
+        "namePattern": "^(?:K1:\\ a\\ list\\ takes\\ the\\ engine’s\\ key\\ first\\ and\\ the\\ record\\ second,\\ as\\ the\\ engine’s\\ own\\ button\\ does|K2:\\ the\\ button\\ against\\ the\\ list,\\ and\\ against\\ its\\ review,\\ round\\ after\\ round:\\ no\\ deadlock,\\ one\\ bill)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges-locks.test.ts",
+          "name": "K1: a list takes the engine’s key first and the record second, as the engine’s own button does",
+          "expected": "the button took the key that the list still needs"
+        },
+        {
+          "file": "test/postgres/step-edges-locks.test.ts",
+          "name": "K2: the button against the list, and against its review, round after round: no deadlock, one bill",
+          "expected": "the list and the button waited for each other"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-sequences-in-order",
+      "claim": "Lists take the number sequences in one order. The mutant leaves each to its step; two lists of two companies that number a purchase and a sale in opposite order then wait for each other.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "  await take(sequences);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/step-edges-locks.test.ts"],
+        "namePattern": "^(?:K3:\\ two\\ lists\\ that\\ make\\ two\\ numbered\\ records\\ in\\ opposite\\ order:\\ no\\ deadlock,\\ both\\ done)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges-locks.test.ts",
+          "name": "K3: two lists that make two numbered records in opposite order: no deadlock, both done",
+          "expected": "(?:lists that number records|a list and a record made by hand) waited for each other|(?:two lists took the number sequences in opposite order)|(?:a list took a number before its company)"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-diaries-first",
+      "claim": "A list locks a booked unit’s diary before its records, as Return does. The mutant leaves it to the step.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "  for (const owner of booked)\n",
+      "replacement": "  for (const owner of booked.slice(0, 0))\n",
+      "test": {
+        "files": ["test/postgres/step-edges-locks.test.ts"],
+        "namePattern": "^(?:K5:\\ Return\\ pressed\\ on\\ the\\ booking\\ while\\ a\\ list\\ returns\\ the\\ same\\ unit:\\ no\\ deadlock,\\ returned\\ once)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges-locks.test.ts",
+          "name": "K5: Return pressed on the booking while a list returns the same unit: no deadlock, returned once",
+          "expected": "the list and Return waited for each other"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-one-clock",
+      "claim": "A person is clocked in on one record at a time, so a list that would clock them in twice is refused in the design. The mutant accepts it.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "        if (clocked.has(acts))\n",
+      "replacement": "        if (clocked.size > 9)\n",
+      "test": {
+        "files": ["test/unit/step-edges.test.ts"],
+        "namePattern": "^(?:a\\ person\\ is\\ clocked\\ in\\ on\\ one\\ record\\ at\\ a\\ time:\\ other\\ lists\\ are\\ refused\\ in\\ the\\ design,\\ by\\ one\\ sentence\\ everywhere|the\\ rule\\ of\\ a\\ list,\\ on\\ every\\ short\\ list,\\ against\\ a\\ plain\\ run\\ of\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-edges.test.ts",
+          "name": "a person is clocked in on one record at a time: other lists are refused in the design, by one sentence everywhere",
+          "expected": "a list that can never finish is accepted"
+        },
+        {
+          "file": "test/unit/step-edges.test.ts",
+          "name": "the rule of a list, on every short list, against a plain run of it",
+          "expected": "accepted and never finishes"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-stage-after-own-move",
+      "claim": "The stage of a linked record is compared after the list’s own move of it. The mutant compares only the pressed record’s.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "      const stage = link === undefined ? ownStage : moved.get(link);\n",
+      "replacement": "      const stage = link === undefined ? ownStage : undefined;\n",
+      "test": {
+        "files": ["test/unit/step-edges.test.ts"],
+        "namePattern": "^(?:a\\ button\\ is\\ not\\ a\\ step\\ where\\ the\\ list\\ has\\ moved\\ the\\ linked\\ record\\ out\\ of\\ its\\ stages|the\\ rule\\ of\\ a\\ list,\\ on\\ every\\ short\\ list,\\ against\\ a\\ plain\\ run\\ of\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-edges.test.ts",
+          "name": "a button is not a step where the list has moved the linked record out of its stages",
+          "expected": "a slip that can never be made is accepted"
+        },
+        {
+          "file": "test/unit/step-edges.test.ts",
+          "name": "the rule of a list, on every short list, against a plain run of it",
+          "expected": "accepted and never finishes"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-company-before-number",
+      "claim": "A list that makes a record holds its company before a number, as a create by hand does. The mutant takes the number first; the list and a purchase typed by hand then wait for each other.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "  if (creates) await lockCompany();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/step-edges-locks.test.ts"],
+        "namePattern": "^(?:K3:\\ two\\ lists\\ that\\ make\\ two\\ numbered\\ records\\ in\\ opposite\\ order:\\ no\\ deadlock,\\ both\\ done)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges-locks.test.ts",
+          "name": "K3: two lists that make two numbered records in opposite order: no deadlock, both done",
+          "expected": "(?:lists that number records|a list and a record made by hand) waited for each other|(?:two lists took the number sequences in opposite order)|(?:a list took a number before its company)"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-words-of-the-whole",
+      "claim": "Beside a step that may stay undone no page says “all of it, or none of it”. The mutant says it to the person, the owner and the approver alike.",
+      "file": "packages/customization/src/step-list-words.ts",
+      "original": "  mayStayUndone\n    ? 'Everything else is done together",
+      "replacement": "  mayStayUndone && mayStayUndone === undefined\n    ? 'Everything else is done together",
+      "test": {
+        "files": [
+          "test/unit/step-edges.test.ts",
+          "test/unit/step-list.test.ts"
+        ],
+        "namePattern": "^(?:the\\ form\\ and\\ the\\ assistant\\ offer\\ a\\ further\\ step,\\ and\\ only\\ a\\ move\\ may\\ stay\\ undone|whoever\\ approves\\ the\\ design\\ reads\\ the\\ whole\\ list,\\ also\\ when\\ only\\ its\\ order\\ changed|the\\ review\\ numbers\\ the\\ steps\\ in\\ the\\ order\\ they\\ run,\\ and\\ says\\ what\\ stays\\ undone|the\\ approver\\ reads\\ once,\\ after\\ the\\ steps,\\ what\\ is\\ done\\ together)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-list.test.ts",
+          "name": "the form and the assistant offer a further step, and only a move may stay undone",
+          "expected": "All of it is done together"
+        },
+        {
+          "file": "test/unit/step-list.test.ts",
+          "name": "whoever approves the design reads the whole list, also when only its order changed",
+          "expected": "All of it is done together"
+        },
+        {
+          "file": "test/unit/step-list.test.ts",
+          "name": "the review numbers the steps in the order they run, and says what stays undone",
+          "expected": "All of it is done together"
+        },
+        {
+          "file": "test/unit/step-edges.test.ts",
+          "name": "the approver reads once, after the steps, what is done together",
+          "expected": "All of it is done together"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-own-change-is-no-change",
+      "claim": "What the steps before changed on a record is no change by somebody else. The mutant asks an engine action with the reviewed revision; a list that raises its own order’s total, or approves an order and bills it, then never gets a yes.",
+      "file": "packages/postgres-provider/src/step-draft.ts",
+      "original": "    )?.revision ?? null\n",
+      "replacement": "    )?.revision && reviewedRevision\n",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E9:\\ a\\ step\\ may\\ change\\ the\\ record\\ a\\ later\\ step\\ drafts\\ from;\\ the\\ same\\ press\\ again\\ makes\\ nothing|E11:\\ approve\\ the\\ order,\\ then\\ bill\\ its\\ lines,\\ both\\ on\\ the\\ order\\ one\\ link\\ names)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E9: a step may change the record a later step drafts from; the same press again makes nothing",
+          "expected": "what the list itself changed counts as another person’s change"
+        },
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E11: approve the order, then bill its lines, both on the order one link names",
+          "expected": "an order that the list approved cannot be billed by it"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-changed-by-another",
+      "claim": "A linked record that another person changed since the review is refused, asked once under its lock. The mutant does not ask.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (now.revision !== reviewed.targetRevision)\n",
+      "replacement": "    if (now.revision < 0)\n",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E10:\\ a\\ change\\ by\\ another\\ person\\ between\\ the\\ review\\ and\\ the\\ yes\\ is\\ refused,\\ and\\ nothing\\ happens)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E10: a change by another person between the review and the yes is refused, and nothing happens",
+          "expected": "a record changed by somebody else was drafted from"
+        }
+      ]
+    },
+    {
+      "name": "step-edges-this-press-only",
+      "claim": "Only this very press done before is not compared again: its action, its person, its key. The mutant takes any receipt under the key.",
+      "file": "packages/postgres-provider/src/step-draft.ts",
+      "original": "r.idempotency_key,r.action_id,r.principal_id)=($1,$2,$3,$4,$5)\n",
+      "replacement": "r.idempotency_key)=($1,$2,$3) AND $4::text<>$5::text\n",
+      "test": {
+        "files": ["test/postgres/step-edges.test.ts"],
+        "namePattern": "^(?:E12:\\ another\\ action\\ under\\ the\\ same\\ key\\ is\\ not\\ this\\ press\\ done\\ before:\\ the\\ draft\\ is\\ still\\ compared)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-edges.test.ts",
+          "name": "E12: another action under the same key is not this press done before: the draft is still compared",
+          "expected": "an amount that nobody was shown was billed"
+        }
+      ]
+    }
+  ]
+}

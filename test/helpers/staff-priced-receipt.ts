@@ -64,7 +64,7 @@ export async function staffStockCommands(
       );
     await invoke(local + '_create', {
       recordId,
-      ...(local === 'party' || local === 'party_role'
+      ...(['party', 'party_role', 'item'].includes(local)
         ? {}
         : { legalEntityId: f.company }),
       values: qualify('field', values),

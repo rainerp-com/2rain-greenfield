@@ -1,0 +1,243 @@
+import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
+import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
+import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
+import { supplyRefusalSentence } from '../../../packages/runtime/src/refusal-sentences.js';
+import { ledgerRefusalSentence } from './ledger-refusals.js';
+
+/**
+ * UI-GAPS-1: the one place the page turns a provider refusal that already
+ * carries a plain sentence into that sentence, instead of "Save unavailable"
+ * or "cannot yet present in plain language".
+ *
+ * Three kinds of refusal carry a sentence today:
+ * - a ledger refusal named in LEDGER_REFUSAL_SENTENCES (the page's own words);
+ * - a stock posting refusal whose code is listed below: the provider writes
+ *   its message from a fixed table of sentences (inventory-posting-service's
+ *   stock books refusals, `ledger.costObjectUnavailable` among them) and
+ *   never puts a record, an id or an amount in it;
+ * - a Task engine's refusal in words (raise, bill lines, collect, generate
+ *   charges: `SEMANTIC_OPERATION_INPUT_INVALID` whose message is a sentence,
+ *   not a `family.name` key). Those engines name the record the person
+ *   pressed the Task on, the Task's label and fixed limits. Bill and collect
+ *   also name lines, records and amounts, only to a person who may read
+ *   those record types (press-notes.ts of the runtime); anybody else gets a
+ *   sentence without them.
+ *
+ * - POSTED-FREEZE-1: the freeze of an issued or posted value
+ *   (`MODULE_POSTED_VALUE_FROZEN`). The interpreter writes it from one
+ *   template: the field's label (of the record the person pressed on), the
+ *   word issued or posted, and the fixed way to correct it. No value, no ID.
+ *
+ * - POSTING-RULES-3 (review M-1): an owner's posting rule refused the step
+ *   or the write (`MODULE_POSTING_RULE_REFUSED`). posting-rule-step.ts
+ *   writes it from a fixed table (`postingRuleRefusalMessage`): it names
+ *   the record's own field labels, the rule's line or role, a closed
+ *   period's end and the fixed way to correct it, never a deposit, an asset
+ *   or another record.
+ *
+ * - SERVICE-DUE-1: a meter reading lower than the one before it
+ *   (`MODULE_METER_READING_REFUSED`). meter-readings.ts writes it from fixed
+ *   sentences: the meter's name, the labels of the fields the person is
+ *   filling, and a figure only of the record type they are writing.
+ *
+ * - HELD-SESSION-2: a save stopped because one of its own checks would have
+ *   waited for it (`STAFF_SESSION_HELD`). One fixed sentence, naming nothing.
+ *
+ * - INVOICE-WORDS-1: an invoice line that is no longer what was billed. The
+ *   open-item core keeps its key as the message and words the refusal beside
+ *   it (`sentence`, supplied-line-words.ts): it names the line only to a
+ *   person who may read the lines of that invoice.
+ * - MERGE-RECORDS-1: a write that names a record merged into another one, or
+ *   the restore of one whose stock moved with it. Two fixed sentences.
+ *
+ * - BILLED-CHARGE-1: a record or line that is on an invoice
+ *   (`DOCGEN_LINE_INVOICED`). docgen-invoiced-guard.ts writes it from fixed
+ *   sentences: a field's label of the record the person is writing, and the
+ *   invoice's number only to a person who may open such invoices.
+ *
+ * Anything else -- a refusal named only by a key, a database message, a
+ * failure with no refusal identity -- returns null and keeps the page's
+ * ordinary diagnostic, so no other message text reaches the page.
+ */
+export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+  'INVENTORY_STOCK_ACCOUNTING_INCOMPLETE',
+  // OWNER-DISTRIBUTION-1: a receipt or slip dated before stock of the item
+  // that already moved at a cost. One fixed sentence, naming no record.
+  'INVENTORY_DOCUMENT_COST_ORDER',
+  'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+  // RETURN-PART-1: more put back than is out. The two quantities it names are
+  // the one the person typed and what is out on the slip they are putting back.
+  'INVENTORY_DOCUMENT_RETURN_PLACE',
+  'INVENTORY_DOCUMENT_RETURN_QUANTITY',
+  // MERGE-RECORDS-1: an item that was merged away. One fixed sentence.
+  'INVENTORY_ITEM_MERGED',
+  'INVENTORY_RETURN_NOT_CARRIED',
+  // BOOKED-STOCK-1: a booked unit's stock. Three fixed sentences, no record.
+  'INVENTORY_STOCK_BOOKED',
+  // BOOKED-STOCK-1: a unit's Hand over or Return that a reservation stops. It
+  // names an order only as that person's own reads showed it.
+  'INVENTORY_UNIT_RESERVED',
+]);
+
+export const PROGRESS_EXCEEDED =
+  'A line has a larger quantity than its source line still has left. Nothing was changed. Lower the quantity to what is left, or raise it on a new source record.';
+
+/** PART-FOR-JOB-1: the posting would take stock that is held. It names nobody:
+ * the person may not be allowed to know for whom. */
+export const STOCK_HELD =
+  'There is not enough free stock for this: what is left is held for other records. Nothing was changed. Take less, wait for more to arrive, or have the record it is held for let it go.';
+const STOCK_HELD_MESSAGE =
+  'Stock-reducing posting would consume inventory held by live reservations';
+
+const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
+const MAXIMUM_SENTENCE = 600;
+
+export function plainRefusalSentence(error: unknown): string | null {
+  const ledger = ledgerRefusalSentence(error);
+  if (ledger) return ledger;
+  // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
+  const supply = supplyRefusalSentence(error);
+  if (supply) return supply;
+  if (
+    error instanceof Error &&
+    (error as { code?: unknown }).code === 'FULFILLMENT_RESERVATION_SHORTAGE' &&
+    error.message.endsWith(STOCK_HELD_MESSAGE)
+  )
+    return STOCK_HELD;
+  // OWNER-PURCHASE-2: the database's own guard on quantities counted against
+  // a source line (an arrival against its order). It names no record.
+  if (error instanceof Error && error.message === 'PROGRESS_QUANTITY_EXCEEDED')
+    return PROGRESS_EXCEEDED;
+  // PREPAID-SPREAD-1: a cost over several months, by the database's own names.
+  const spread = error instanceof Error && costSpreadSentence(error.message);
+  if (spread) return spread;
+  // FREIGHT-COST-1: a bill whose cost is in stock is not voided first.
+  if (error instanceof Error && error.message === 'stockCost.sourceInUse')
+    return stockCostSentence(error.message);
+  // MAKE-STOCK-1: a cost that finished goods took is not taken back first.
+  if (error instanceof Error && error.message === 'stockFinish.costInStock')
+    return stockFinishSentence(error.message);
+  if (
+    !(error instanceof Error) ||
+    !('code' in error) ||
+    typeof error.code !== 'string'
+  )
+    return null;
+  // HIRE-RIGHT-1: `openItem.notOpen` too, where a void is refused for what is
+  // applied: this record's own amount and the way out, no other record.
+  if (
+    ['openItem.lineSourceChanged', 'openItem.notOpen'].includes(
+      error.message,
+    ) &&
+    error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
+    'sentence' in error &&
+    typeof error.sentence === 'string'
+  )
+    return error.sentence;
+  // A stock posting refusal's message is "CODE: sentence".
+  const code = error.code;
+  const message = (
+    error.name === 'InventoryPostingError' &&
+    error.message.startsWith(code + ': ')
+      ? error.message.slice(code.length + 2)
+      : error.message
+  ).trim();
+  if (
+    message === '' ||
+    message.length > MAXIMUM_SENTENCE ||
+    KEY.test(message) ||
+    !/[.!?]\)?$/u.test(message)
+  )
+    return null;
+  if (
+    error.name === 'InventoryPostingError' &&
+    PLAIN_STOCK_REFUSAL_CODES.has(code)
+  )
+    return message;
+  if (error.name === 'StaffSessionHeldError' && code === 'STAFF_SESSION_HELD')
+    return message;
+  if (error.name === 'NoSpareConnectionError' && code === 'NO_SPARE_CONNECTION')
+    return message;
+  if (error.name === 'Error' && code === 'SEMANTIC_OPERATION_INPUT_INVALID')
+    return message;
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_POSTED_VALUE_FROZEN'
+  )
+    return message;
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'DOCGEN_LINE_INVOICED'
+  )
+    return message;
+  // PART-FOR-JOB-1: asked once, in one fixed sentence that tells no figure.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'ORDERED_FOR_EXTRA'
+  )
+    return message;
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_POSTING_RULE_REFUSED'
+  )
+    return message;
+  // HIRE-RIGHT-1: a date that is also a booking's, and an archive of what is
+  // booked. Fixed sentences: the record's own field and role labels only.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    (code === 'MODULE_BOOKED_DATE_KEPT' || code === 'MODULE_ARCHIVE_BOOKED')
+  )
+    return message;
+  // JOB-RIGHT-1: a record that stays as it was agreed; the sentence names the
+  // rule and no record.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_RECORD_KEPT'
+  )
+    return message;
+  // SERVICE-DUE-1: a lower meter reading; see the list above.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_METER_READING_REFUSED'
+  )
+    return message;
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    (code === 'MODULE_NAMED_RECORD_MERGED' ||
+      code === 'MODULE_MERGE_STOCK_MOVED')
+  )
+    return message;
+  // BOOKED-STOCK-1: the same fixed sentences, when a record's move holds stock.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'INVENTORY_STOCK_BOOKED'
+  )
+    return message;
+  return null;
+}
+
+const dependentOf = (error: unknown) =>
+  error instanceof Error &&
+  (error as { code?: unknown }).code === 'MODULE_ARCHIVE_RESTRICTED'
+    ? ((error as { details?: Readonly<Record<string, string>> }).details ?? {})
+    : {};
+/** The record type that still names a record whose archive is refused. */
+export const dependentEntity = (error: unknown): string | null =>
+  dependentOf(error).dependentEntityId ?? null;
+
+/**
+ * HIRE-RIGHT-1: a record that is still named by another one, in words: the
+ * type that names it (never which record) and what to do. `label` is null for
+ * a person who may not read that type; the page then keeps its general words.
+ */
+export function dependentsSentence(
+  error: unknown,
+  label: string | null,
+): string | null {
+  const { dependentEntityId, dependentKind } = dependentOf(error);
+  if (!dependentEntityId || !label) return null;
+  return dependentKind === 'line'
+    ? `This record still has lines (${label}). Archive its lines first, then the record. Nothing was changed.`
+    : `Another record still names this one: ${label}. Archive that one first. If it has to stay, because it was issued, posted or finished, this record stays too: close or void it instead. Nothing was changed.`;
+}

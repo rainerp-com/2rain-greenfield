@@ -27,6 +27,7 @@ import {
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SurfaceList } from '../../canonical-model/src/index.js';
+import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
 import { BOOKING_AVAILABILITY_CAPABILITY } from '../../canonical-model/src/booking.js';
 
 export interface QueryCatalogEntry {
@@ -47,8 +48,11 @@ export interface QueryCatalogEntry {
     readonly authority: string;
   }[];
   readonly selections: readonly { readonly fieldId: string }[];
-  /** Present on a Q2 read model; only its capability is read here. */
-  readonly readModel?: { readonly capability: { readonly targetId: string } };
+  /** Present on a Q2 read model; only these are read here. */
+  readonly readModel?: {
+    readonly capability: { readonly targetId: string };
+    readonly resultFields?: Readonly<Record<string, string>>;
+  };
 }
 
 /** A get whose answer is booking availability (BOOKING-2) takes a window. */
@@ -162,7 +166,13 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
     view.projections.operation.payload,
   ).filter(
     (operation) =>
-      operation.lifecycle === 'active' && discovered.has(operation.operationId),
+      operation.lifecycle === 'active' &&
+      // MARK-SENT-1: known to the assistant exactly when its Issue is.
+      discovered.has(
+        'documentSend' in operation && operation.documentSend
+          ? operation.documentSend.issueOperationId
+          : operation.operationId,
+      ),
   );
   const queries = (
     (
@@ -275,6 +285,10 @@ export function describeEffect(
   const effect = (operation as unknown as { effect?: Record<string, unknown> })
     .effect;
   const name = localName(entity);
+  if ('documentSend' in operation && operation.documentSend)
+    return operation.documentSend.action === 'sent'
+      ? `records that a person has already sent one issued ${name} (it sends nothing and posts nothing)`
+      : `takes back the record that one ${name} was sent (it sends nothing and posts nothing)`;
   if ('lineFill' in operation && operation.lineFill)
     return `adds the reviewed template lines to one ${name} record`;
   switch (effect?.kind) {
@@ -378,7 +392,15 @@ export function operationContract(
         }
       : {}),
     ...(argumentKeys.includes('arguments')
-      ? { arguments: 'operation-specific arguments object (optional)' }
+      ? {
+          arguments: returnedUnitBooking(operation)
+            ? 'none: the host reads which unit is out on the record'
+            : 'documentSend' in operation && operation.documentSend
+              ? operation.documentSend.action === 'sent'
+                ? 'required: {"sentOn": "YYYY-MM-DD", "way": "email" | "post" | "byHand" | "other", "sentTo": "to whom, in words"}; ask the person for what they did not say'
+                : 'required: {"reason": "why it was not sent after all"}; the host adds which recorded send is taken back and shows it to the person'
+              : 'operation-specific arguments object (optional)',
+        }
       : {}),
     ...(assigned.size > 0 ? { assignedByServer: [...assigned] } : {}),
     hostSupplies:

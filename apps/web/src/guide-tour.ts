@@ -126,9 +126,12 @@ export function withGuideTourBanner<T extends { readonly html: string }>(
   page: T,
   banner: string,
 ): T {
-  const open = /<body[^>]*>/u.exec(page.html);
-  if (!open || !page.html.includes('</body>')) return page;
-  const at = open.index + open[0].length;
+  // HARDEN-1: the first `<body` and the first `>` after it, as
+  // `/<body[^>]*>/u` matched, in one linear scan.
+  const body = page.html.indexOf('<body');
+  const close = body < 0 ? -1 : page.html.indexOf('>', body + 5);
+  if (close < 0 || !page.html.includes('</body>')) return page;
+  const at = close + 1;
   const end = page.html.lastIndexOf('</body>');
   if (end < at) return page;
   const html =

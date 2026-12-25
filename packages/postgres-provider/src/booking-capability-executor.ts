@@ -1,6 +1,28 @@
-import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
+import {
+  BookingIntervalValue,
+  BookingOwnerLiveSchema,
+  exactSetArguments,
+  type BookingUnitStock,
+} from '../../canonical-model/src/booking-binding-schema.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
-import type { Pool } from 'pg';
+import {
+  dateTimeWriteAt,
+  resolveTypedEntry,
+} from '../../canonical-model/src/date-time-field.js';
+import {
+  ownerBookingsQuery,
+  ownerDatesOf,
+  rolesByDates,
+} from '../../runtime/src/booking-dates.js';
+import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
+import { wayToEdit } from '../../runtime/src/way-to-edit.js';
+import { fulfillmentTable, quoteFulfillmentIdentifier } from './fulfillment.js';
+import {
+  stretchesToCorrect,
+  type StockStretch,
+  type UnitUse,
+} from './unit-stock-timeline.js';
+import type { Pool, PoolClient } from 'pg';
 import type { ScheduledWorker } from './worker-scheduler.js';
 import { BOOKING_CAPABILITY } from '@north-star/canonical-model';
 import {
@@ -19,13 +41,19 @@ import {
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
 import {
+  ordinaryMove,
+  ownerDatesUpdate,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_RESULT_VERSION,
+  type ExchangeStage,
   type RegisteredCapabilityOperationAuthorization as Authorization,
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
   type RegisteredCapabilityOperationExecutionRequest as Execution,
   type RegisteredCapabilityOperationExecutor,
   type SemanticOperationResultEnvelope,
+  type UnitStockPreview,
+  type UnitStockPreviewRequest,
+  type UseCorrection,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -38,19 +66,66 @@ import type {
 } from './capability-operation-executor-factory.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
-  withIdempotentTransaction,
-  withTrustedRequestRead,
-  withTrustedRequestTransaction,
-} from './request-context.js';
+  custodyBinding,
+  CustodyBookingRefused,
+  CustodyImageChanged,
+  readCustodyImage,
+  type CustodyImage,
+  type CustodyPhase,
+  type CustodySubject,
+} from './document-stock-custody.js';
+import {
+  unitTransferCompanionId,
+  type UnitTransferRequest,
+} from './inventory-posting-service.js';
+import {
+  attestUnitStock,
+  stockTransactionEntity,
+  unitStockKernel,
+  unitStockLeg,
+  unitStockRefusal,
+  unitStockSubject,
+  unitTransferRequest,
+} from './unit-stock-transfer.js';
+import { InventoryPostingError } from './inventory-posting-error.js';
+import { reservedUnitRefusal } from './reserved-unit-refusal.js';
+import {
+  ExchangeMoveRefused,
+  exchangedLinks,
+  readHolds,
+  stagePutBy,
+  writeExchange,
+} from './record-holds.js';
+import { joinRecordWrites } from './record-writer-transaction.js';
+import {
+  readMoveTarget,
+  uuidV5,
+  type LinkedStepState,
+} from './linked-step-runner.js';
+import {
+  withIdempotentRecordWrite as withIdempotentTransaction,
+  withRecordRead as withTrustedRequestRead,
+  withRecordWrite as withTrustedRequestTransaction,
+} from './record-writer-transaction.js';
 
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const evidenceArgs = ['bookingId', 'bookingRevision', 'effectiveAt', 'reason'];
+/**
+ * UNIT-STOCK-2: what a Hand over or Return of a unit that is stock moves, as
+ * the person reviewed it. The confirmed input carries these three records, so
+ * the confirmation is for them and nothing else.
+ */
+const stockArgs = ['stockItem', 'stockFrom', 'stockTo'] as const;
+/** UNIT-EXCHANGE-1: the same three of the other unit, which goes out. */
+const stockOutArgs = ['stockOutItem', 'stockOutFrom', 'stockOutTo'] as const;
+/** HIRE-CORRECT-1: whether the record's own dates follow, as the person read. */
+const datesArg = 'ownerDates';
 const callKeys = {
   start: evidenceArgs,
   return: [...evidenceArgs, 'returnedQuantity'],
-  swap: [...evidenceArgs, 'replacementResourceId'],
-  pause: [...evidenceArgs, 'pauseReason'],
+  swap: [...evidenceArgs, 'replacementResourceId', 'endPause'],
+  pause: [...evidenceArgs, 'pauseReason', 'until'],
   resume: evidenceArgs,
   noShow: ['bookingId', 'bookingRevision', 'reason'],
   changeQuantity: ['bookingId', 'bookingRevision', 'quantity'],
@@ -63,6 +138,8 @@ const callKeys = {
     'end',
     'void',
     'outcome',
+    // HIRE-CORRECT-1: the last hand-over or return did not take place.
+    'takeBack',
     'reason',
   ],
   recordExisting: [
@@ -372,7 +449,8 @@ async function refuseSecondPossession(
  * The owner's state is one trusted read (`booking_owner_state`, migration
  * 0205). Race: the command carries the owner revision the person saw, and
  * booking_apply refuses it as stale if the record moved after this read.
- * Cancel, hand-over and return are never refused here.
+ * Cancel, hand-over and return are never refused here. An exchange is: it would
+ * give a cancelled record another unit (UNIT-EXCHANGE-1).
  */
 async function refuseCancelledOwner(
   service: PostgresCapabilityOperationExecutorContext,
@@ -384,7 +462,7 @@ async function refuseCancelledOwner(
     !booking ||
     !object(input) ||
     typeof input.recordId !== 'string' ||
-    !BOOKING_LIMITED_COMMANDS.includes(booking.operation)
+    ![...BOOKING_LIMITED_COMMANDS, 'swap'].includes(booking.operation)
   )
     return;
   const catalog = request.view.projections.operation.payload;
@@ -428,6 +506,160 @@ async function refuseCancelledOwner(
   }
 }
 
+type AppliedBooking = BookingDecision & {
+  refused?: string;
+  changeDocumentId: string;
+  domainEventId: string;
+  invocationId: string;
+  outboxId: string;
+};
+
+type Booking = NonNullable<Execution['definition']['booking']>;
+/** A unit's stage and revision, read as a linked step reads them. */
+const readStage = (
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  at: { readonly entity: string; readonly field: string },
+  unitId: string,
+  lock: false | 'update' = false,
+) =>
+  readMoveTarget(
+    client,
+    storage,
+    {
+      stepId: at.entity,
+      definition: {
+        effect: { entity: { targetId: at.entity }, stateFieldId: at.field },
+      },
+    } as unknown as Parameters<typeof readMoveTarget>[2],
+    unitId,
+    lock,
+  );
+/** Whose hold an exchange passes on, and to which record; else undefined. */
+function exchangedHold(
+  request: Execution,
+  command: Readonly<Record<string, ImmutableJsonValue>>,
+): Parameters<typeof writeExchange>[1] | undefined {
+  const { booking, operationId } = request.definition;
+  const { bookingId, replacementResourceId: unitId } = command;
+  if (
+    booking?.operation !== 'swap' ||
+    typeof bookingId !== 'string' ||
+    typeof unitId !== 'string'
+  )
+    return undefined;
+  return {
+    releaseId: request.view.release.releaseId,
+    links: exchangedLinks(
+      parsePinnedOperationCatalog(request.view.projections.operation.payload),
+      booking,
+    ),
+    holderId: (request.input as { readonly recordId: string }).recordId,
+    bookingId,
+    unitId,
+    operationId,
+  };
+}
+/** The stock operation a Hand over, Return, Exchange or correction runs with,
+ * when its role has one. */
+function movesStock(booking: Booking | undefined): string | undefined {
+  return booking?.bindingVersion === 'booking.fulfilment/v1' &&
+    ['start', 'return', 'swap', 'correctActuals'].includes(booking.operation)
+    ? booking.stock?.operationId
+    : undefined;
+}
+/** The three confirmed arguments of one unit's stock. */
+const confirmedAs = (keys: UnitMove['confirmed'], image: CustodyImage | null) =>
+  keys && {
+    [keys[0]]: image?.line.itemId,
+    [keys[1]]: image?.line.fromLocationId,
+    [keys[2]]: image?.line.toLocationId,
+  };
+/** The person confirmed this item, from this place, to this place; and of an
+ * exchange those of the other unit too. */
+const asReviewed = (
+  moves: readonly UnitMove[],
+  args: Readonly<Record<string, unknown>>,
+) => {
+  const moved = Object.assign(
+    {},
+    ...moves.map((m) => confirmedAs(m.confirmed, m.image)),
+  ) as Readonly<Record<string, unknown>>;
+  return [...stockArgs, ...stockOutArgs].every((k) => args[k] === moved[k]);
+};
+
+/** The unit's use once this is done, from what is recorded of it now. */
+function usesOnce(
+  uses: BookingUnitStock['uses'],
+  asked: UseCorrection,
+  evidenceId: string,
+): UnitUse[] {
+  return uses.flatMap((use) => {
+    if (use.evidenceId !== evidenceId) return [use];
+    if (asked.takeBack) return use.end === null ? [] : [{ ...use, end: null }];
+    return [
+      { start: asked.start ?? use.start, end: asked.end ?? use.end },
+    ] as const;
+  });
+}
+
+/** One unit's stock transfer, as read before BEGIN. */
+interface UnitMove {
+  readonly subject: CustodySubject;
+  readonly image: CustodyImage | null;
+  /** Null: it moves the same between the same places as the first. */
+  readonly confirmed: typeof stockArgs | typeof stockOutArgs | null;
+}
+/** UNIT-STOCK-1: what a confirmed Hand over or Return moves, before BEGIN;
+ * UNIT-EXCHANGE-1: an exchange moves the unit that comes back and the other. */
+interface UnitStock {
+  readonly binding: ReturnType<typeof custodyBinding>;
+  readonly moves: readonly UnitMove[];
+}
+
+/**
+ * Stock keeps milliseconds and a booking microseconds, so a stated time is cut
+ * to three decimals of its seconds, as text. Everything else is passed on as it
+ * was written: the booking engine alone judges it (0059,
+ * `booking_effective_instant`), before anything moves.
+ */
+const FINER_THAN_MILLISECOND =
+  /(:\d{2}\.\d{3})\d{1,3}(?=(?:Z|[+-]\d{2}:\d{2})$)/u;
+function atMillisecond(value: ImmutableJsonValue): ImmutableJsonValue {
+  return typeof value === 'string'
+    ? value.replace(FINER_THAN_MILLISECOND, '$1')
+    : value;
+}
+
+/** The dates of the record that differ once the booking has these hours. */
+function changedOwnerDates(
+  declared: { readonly start: string; readonly end: string },
+  interval: ImmutableJsonValue | undefined,
+  live: {
+    readonly agreed: { readonly start: string; readonly end: string };
+    readonly zone: string | null;
+  },
+): Record<string, ImmutableJsonValue> {
+  const typed = BookingIntervalValue.safeParse(interval);
+  const { zone } = live;
+  if (!typed.success || !zone) return refused('booking.invalidInterval');
+  const values: Record<string, ImmutableJsonValue> = {};
+  for (const end of ['start', 'end'] as const) {
+    const at = resolveTypedEntry(
+      typed.data[end].replace(/(\.\d{3})\d+$/u, '$1'),
+      zone,
+      typed.data[`${end}OffsetSeconds`],
+    );
+    if (at.status !== 'resolved') return refused('booking.unresolvedBoundary');
+    if (Date.parse(at.instant) !== Date.parse(live.agreed[end]))
+      values[declared[end]] = dateTimeWriteAt(
+        at.instant,
+        zone,
+      ) as unknown as ImmutableJsonValue;
+  }
+  return values;
+}
+
 class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = BOOKING_CAPABILITY;
   private readonly prepared = new WeakMap<Authorization, Preparation>();
@@ -455,7 +687,17 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
               !(
                 booking.bindingVersion === 'booking.kit/v1'
                   ? ['members', 'groupId', 'reason']
-                  : (callKeys[booking.operation] as readonly string[])
+                  : [
+                      ...(callKeys[booking.operation] as readonly string[]),
+                      ...(movesStock(booking)
+                        ? booking.operation === 'swap'
+                          ? [...stockArgs, ...stockOutArgs]
+                          : stockArgs
+                        : []),
+                      ...(booking.operation === 'changeInterval'
+                        ? [datesArg]
+                        : []),
+                    ]
               ).includes(key),
           ))
     )
@@ -532,8 +774,22 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     )
       return refused();
     const input = request.input;
-    const args = request.input.arguments;
-    const command = buildBookingCommand(
+    // The reviewed stock is this executor's to check; the booking engine takes
+    // the booking alone.
+    const given = request.input.arguments as Readonly<
+      Record<string, ImmutableJsonValue>
+    >;
+    const isStock = (key: string) =>
+      ([...stockArgs, ...stockOutArgs] as readonly string[]).includes(key);
+    const args = Object.fromEntries(
+      Object.entries(given).filter(
+        ([key]) => !isStock(key) && key !== datesArg,
+      ),
+    );
+    const reviewed = Object.fromEntries(
+      Object.entries(given).filter(([key]) => isStock(key)),
+    );
+    let command = buildBookingCommand(
       args,
       input.recordId as string,
       input.expectedRevision as number,
@@ -542,6 +798,15 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     await refuseHandedOverStart(this.service, request, command);
     await refuseSecondPossession(this.service, request);
     await refuseCancelledOwner(this.service, request);
+    // BOOKING-EDGES-1: the record that booked has the other one from now on.
+    const settle =
+      (await this.#settleExchange(request, command)) ??
+      (await this.#settleDates(request, command, given[datesArg])) ??
+      (await this.#settleCorrection(request, command));
+    const unitStock = await this.#unitStock(request, command, reviewed);
+    const { effectiveAt } = command;
+    if (unitStock && effectiveAt)
+      command = { ...command, effectiveAt: atMillisecond(effectiveAt) };
     const actor = await this.service.actorIssuer.issue(request.context);
     let verifiedGrantId: string | undefined;
     if (
@@ -578,35 +843,46 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         ],
       );
     }
-    const result = await withIdempotentTransaction(
-      this.service.pool,
-      request.context,
-      async (client) => {
-        const response = await client.query<{
-          result: BookingDecision & {
-            refused?: string;
-            changeDocumentId: string;
-            domainEventId: string;
-            invocationId: string;
-            outboxId: string;
-          };
-        }>('SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result', [
-          request.view.release.releaseId,
-          request.view.pointer.fence,
-          request.definition.operationId,
-          request.idempotencyKey,
+    const bookingActor = {
+      ...actor.actor,
+      approvalGrantId: verifiedGrantId,
+      requestId: actor.requestId,
+      channel: request.channel,
+      policyVersion: request.policyVersion,
+    };
+    const result: AppliedBooking = unitStock
+      ? await this.#moveUnitStock(
+          request,
           command,
-          {
-            ...actor.actor,
-            approvalGrantId: verifiedGrantId,
-            requestId: actor.requestId,
-            channel: request.channel,
-            policyVersion: request.policyVersion,
+          unitStock,
+          reviewed,
+          actor,
+          bookingActor,
+          verifiedGrantId,
+          settle,
+        )
+      : await withIdempotentTransaction(
+          this.service.pool,
+          request.context,
+          async (client) => {
+            const response = await client.query<{ result: AppliedBooking }>(
+              'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
+              [
+                request.view.release.releaseId,
+                request.view.pointer.fence,
+                request.definition.operationId,
+                request.idempotencyKey,
+                command,
+                bookingActor,
+              ],
+            );
+            const applied = response.rows[0]!.result;
+            if (settle && !applied.refused) await settle(client);
+            return applied;
           },
-        ]);
-        return response.rows[0]!.result;
-      },
-    );
+        ).catch((error: unknown) => {
+          throw error instanceof ExchangeMoveRefused ? error.cause : error;
+        });
     if (result.refused) return refused(result.refused);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {
@@ -639,6 +915,1082 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       },
       unsupportedReason: null,
     };
+  }
+
+  /**
+   * UNIT-STOCK-1 (ruling K1): the unit's own stock operation, decided for this
+   * person before any approval is attested. Undefined: this booking operation
+   * moves no stock (its role is not linked, or this unit went out before its
+   * role was; the database's pairing check has the last word on both).
+   */
+  async #unitStock(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+    reviewed: Readonly<Record<string, unknown>>,
+  ): Promise<UnitStock | undefined> {
+    if (!movesStock(request.definition.booking)) return undefined;
+    const [company] = request.authorization.legalEntityReadScopeIds;
+    if (!company || typeof command.bookingId !== 'string') return refused();
+    // One booked unit comes back whole.
+    if (
+      command.returnedQuantity !== undefined &&
+      Number(command.returnedQuantity) !== 1
+    )
+      return refused('booking.invalidQuantity');
+    const decision = await request.authorizeUnitStock?.(company);
+    if (decision === 'epoch') return refused('booking.tryAgain');
+    if (decision !== 'allow') return refused('booking.stockNotPermitted');
+    // A time that is none goes to the booking engine alone, which refuses it as
+    // it does on any other role; the pairing check stands behind that.
+    const effectiveAt = await this.#statedInstant(
+      request.context,
+      command.effectiveAt,
+    );
+    if (effectiveAt === undefined) return undefined;
+    const asked =
+      request.definition.booking!.operation === 'correctActuals'
+        ? await this.#askedCorrection(request, command)
+        : null;
+    if (asked === undefined) return undefined;
+    const found = await this.#stockOf(
+      request,
+      (request.input as { readonly recordId: string }).recordId,
+      command.bookingId,
+      company,
+      effectiveAt,
+      {
+        revision: command.bookingRevision,
+        replacement: command.replacementResourceId,
+        ...(asked && { asked }),
+      },
+    );
+    if (!found) return undefined;
+    if (!asReviewed(found.moves, reviewed))
+      return refused(
+        [...stockArgs, ...stockOutArgs].some((k) => reviewed[k] !== undefined)
+          ? 'booking.stockReviewChanged'
+          : 'booking.stockReviewRequired',
+      );
+    const moves = found.moves.filter((m) => m.image);
+    return moves.length ? { binding: found.binding, moves } : undefined;
+  }
+
+  /**
+   * What this booking's Hand over, Return or Exchange moves now; null when the
+   * booking holds no unit here, and a null image when a unit moves no stock.
+   * An exchange before the hand-over moves none: no unit is listed.
+   */
+  async #stockOf(
+    request: Pick<Execution, 'context' | 'definition' | 'view'>,
+    recordId: string,
+    bookingId: string,
+    company: string,
+    effectiveAt: string | null,
+    /** The revision a press names; a review reads the one the booking has. */
+    press: {
+      readonly revision?: unknown;
+      readonly replacement?: unknown;
+      readonly asked?: UseCorrection;
+    },
+  ): Promise<
+    | (UnitStock & {
+        inUse: boolean;
+        stretches?: readonly StockStretch[];
+      })
+    | null
+  > {
+    const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+      .payload as StorageTargetPayloadV1;
+    const booking = request.definition.booking;
+    const operationId = movesStock(booking);
+    const transaction = stockTransactionEntity(storage);
+    if (!operationId || !transaction) return refused();
+    const binding = custodyBinding(storage, operationId);
+    const exchange = booking!.operation === 'swap';
+    const correction = booking!.operation === 'correctActuals';
+    // The booking engine's state read answers for a Hand over or a Return.
+    const booked = await this.#bookedUnit(
+      request,
+      exchange || correction
+        ? binding.block.custody.back
+        : request.definition.operationId,
+      recordId,
+      bookingId,
+    );
+    if (!booked) return null;
+    const { unitId, inUse } = booked;
+    const revision = Number(press.revision ?? booked.revision);
+    // The way out that stands: at the hand-over (no leg), at an exchange, or
+    // since a return was taken back; up to the revision named.
+    const lastOut = () =>
+      withTrustedRequestTransaction(
+        this.service.pool,
+        request.context,
+        (client) =>
+          withModuleRuntimeRole(client, () =>
+            unitStockLeg(
+              client,
+              request.context,
+              binding,
+              transaction,
+              company,
+              bookingId,
+              revision,
+            ),
+          ),
+      );
+    const move = async (
+      phase: CustodyPhase,
+      unit: string,
+      leg: number | null,
+      confirmed: UnitMove['confirmed'],
+      as: {
+        readonly at?: string;
+        readonly corrects?: CustodySubject['corrects'];
+        readonly repeats?: string | undefined;
+      } = {},
+    ): Promise<UnitMove> => {
+      const subject = unitStockSubject(binding, transaction, {
+        company,
+        unitId: unit,
+        bookingId,
+        phase,
+        effectiveAt: as.at ?? effectiveAt,
+        leg,
+        ...(as.corrects && {
+          corrects: as.corrects,
+          repeats: as.repeats ?? refused(),
+        }),
+      });
+      return {
+        subject,
+        image: await this.#readUnitImage(request, binding, subject),
+        confirmed,
+      };
+    };
+    // HIRE-CORRECT-1: a correction, and a hand-over or return after one, tell
+    // stock whatever it does not say yet of the unit's use.
+    if (correction || !exchange) {
+      const told = await this.#unitTold(request, recordId, company, bookingId);
+      // It left before its role moved stock: there is none to correct.
+      if (correction && !told?.stock) return { binding, inUse, moves: [] };
+      if (told?.stock && (correction || told.stock.corrected)) {
+        // The booking went on since: the engine alone answers, with its stored
+        // result for a press again, or a refusal.
+        if (revision !== booked.revision) return null;
+        const { asked } = press;
+        const at = effectiveAt ?? new Date().toISOString();
+        const { uses } = told.stock;
+        const open = uses.at(-1);
+        if (correction && (!asked || told.recorded?.bookingId !== bookingId))
+          return refused('booking.correctionNotLast');
+        const stretches = stretchesToCorrect(
+          told.stock.steps,
+          correction
+            ? usesOnce(uses, asked!, told.recorded!.evidenceId)
+            : booking!.operation === 'start'
+              ? [...uses, { start: at, end: null }]
+              : uses.map((use) => (use === open ? { ...use, end: at } : use)),
+        );
+        const last = await lastOut();
+        const left = last
+          ? unitTransferCompanionId(
+              binding,
+              transaction,
+              bookingId,
+              'out',
+              last.leg,
+            )
+          : undefined;
+        // The one that stays: a way out of its own leg, or the way back of the
+        // leg that is out.
+        const stays = stretches.at(-1);
+        const moves: UnitMove[] = [];
+        if (stays?.until === null)
+          moves.push(
+            await move(
+              stays.phase,
+              unitId,
+              stays.phase === 'out' ? revision + 1 : (last?.leg ?? null),
+              stockArgs,
+              {
+                ...(stays.from !== at && { at: stays.from }),
+                ...(correction &&
+                  stays.phase === 'out' && {
+                    corrects: 'return',
+                    repeats: left,
+                  }),
+              },
+            ),
+          );
+        // Each pair has a leg of its own, which is no way out of the unit.
+        let pair = 0;
+        for (const { phase, from, until } of stretches) {
+          if (until === null) continue;
+          pair += 1;
+          for (const [i, at] of [from, until].entries())
+            moves.push(
+              await move(
+                i === 0 ? phase : phase === 'out' ? 'back' : 'out',
+                unitId,
+                -((revision + 1) * 1000 + pair),
+                moves.length ? null : stockArgs,
+                { at, corrects: 'time', repeats: left },
+              ),
+            );
+        }
+        // The whole time asked for is under a millisecond away.
+        if (!moves.length) return refused('booking.invalidCorrection');
+        return { binding, inUse, moves, ...(correction && { stretches }) };
+      }
+    }
+    if (booking!.operation === 'start') {
+      // It went out and came back on this booking, so that hand-over was taken
+      // back; nothing tells this one from it where the choice is gone, or this
+      // person may not read the bookings.
+      if (revision === booked.revision && (await lastOut())?.back)
+        return refused('booking.handedOverBefore');
+      return {
+        binding,
+        inUse,
+        moves: [await move('out', unitId, null, stockArgs)],
+      };
+    }
+    // UNIT-EXCHANGE-1: a press names the revision it saw. When the booking has
+    // moved on since, the engine alone answers: its stored result for a retry,
+    // or a refusal.
+    if (exchange && revision !== booked.revision) return null;
+    if (exchange && !inUse) return { binding, inUse, moves: [] };
+    // The unit went out at its hand-over (no leg) or at an exchange: the last
+    // of those, up to the revision named, that moved stock.
+    const leg = (await lastOut())?.leg;
+    const back =
+      exchange && leg === undefined
+        ? []
+        : [await move('back', unitId, leg ?? null, stockArgs)];
+    if (!exchange) return { binding, inUse, moves: back };
+    if (typeof press.replacement !== 'string') return refused();
+    if (press.replacement === unitId) return refused('booking.invalidSwap');
+    return {
+      binding,
+      inUse,
+      moves: [
+        ...back,
+        await move('out', press.replacement, revision + 1, stockOutArgs),
+      ],
+    };
+  }
+
+  /** UNIT-STOCK-2: the three records a review shows; the gateway has decided
+   * both permissions, and the caller reads their names under the person's own.
+   * Null only for the Return of a unit that is out and left before its role
+   * moved stock, and for an exchange before the hand-over; any other booking
+   * that moves none (a stale page: cancelled, or not this record's) is refused,
+   * not described. An exchange also says what goes out (`goesOut`). */
+  async previewUnitStock(
+    request: UnitStockPreviewRequest,
+  ): Promise<UnitStockPreview | null> {
+    const found = await this.#stockOf(
+      request,
+      request.recordId,
+      request.bookingId,
+      request.company,
+      null,
+      {
+        replacement: request.replacementResourceId,
+        ...(request.correction && { asked: request.correction }),
+      },
+    );
+    const moves = found?.moves.filter((m) => m.image) ?? [];
+    const operation = request.definition.booking?.operation;
+    const exchange = operation === 'swap';
+    const correction = operation === 'correctActuals';
+    if (!found || !moves.length)
+      return found && (found.inUse || exchange || correction)
+        ? null
+        : refused();
+    const { binding } = found;
+    const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+      .payload as StorageTargetPayloadV1;
+    const reads = storage.documentStock?.operations.find(
+      (o) => o.operationId === binding.operationId,
+    )?.reads;
+    const named = (entityId: string, recordId: string) => ({
+      entityId,
+      queryId:
+        reads?.find((r) => r.entityId === entityId)?.queryId ?? refused(),
+      recordId,
+    });
+    const shown = ({ line }: CustodyImage) => ({
+      quantity: line.quantity,
+      unit: line.unitId,
+      item: named(binding.item.entity.entityId, line.itemId),
+      from: named(binding.location.entity.entityId, line.fromLocationId),
+      to: named(binding.outLocation.entity.entityId, line.toLocationId),
+    });
+    const [first, second] = moves;
+    return {
+      ...shown(first!.image!),
+      ...(exchange && second && { goesOut: shown(second.image!) }),
+      ...(found.stretches && {
+        stretches: found.stretches.map(({ phase, from, until }) => ({
+          counted: phase,
+          from,
+          // It closes a millisecond before a transfer that stands.
+          until:
+            until &&
+            new Date(Math.ceil(Date.parse(until) / 10) * 10).toISOString(),
+        })),
+      }),
+      arguments: Object.assign(
+        {},
+        ...moves.map((m) => confirmedAs(m.confirmed, m.image)),
+      ) as Readonly<Record<string, string>>,
+    };
+  }
+
+  /**
+   * The stock movement's instant, read by the database's own parser, so it is
+   * the one the booking engine reads from the same text. Null: none was stated.
+   * Undefined: this is no time. Read on the host's connection where one is
+   * open (a step that also opens a record): a second one from the pool would
+   * be waited for for ever when enough people press at once.
+   */
+  async #statedInstant(
+    context: Execution['context'],
+    value: ImmutableJsonValue | undefined,
+  ): Promise<string | null | undefined> {
+    if (value === undefined || value === null) return null;
+    const text = atMillisecond(value);
+    if (typeof text !== 'string') return undefined;
+    try {
+      const { rows } = await withTrustedRequestRead(
+        this.service.pool,
+        context,
+        (client) =>
+          client.query<{ at: string }>(
+            `SELECT to_char($1::text::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at`,
+            [text],
+          ),
+      );
+      return rows[0]!.at;
+    } catch (error) {
+      // Class 22: the text is not a time, or names a day that does not exist.
+      if (String((error as { code?: unknown }).code).startsWith('22'))
+        return undefined;
+      throw error;
+    }
+  }
+
+  /** What a press of the correction asks, each time as one instant; undefined
+   * when it is none the engine could read: the engine alone refuses it. */
+  async #askedCorrection(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+  ): Promise<UseCorrection | undefined> {
+    if (command.takeBack === true) return { takeBack: true };
+    const given = (['start', 'end'] as const).filter(
+      (key) => command[key] !== undefined,
+    );
+    if (given.length !== 1) return refused('booking.invalidCorrection');
+    const at = await this.#statedInstant(request.context, command[given[0]!]);
+    return at ? { [given[0]!]: at } : undefined;
+  }
+
+  /** What stock and the booking say of this unit's use, by the person's own
+   * read of the bookings of this record. Asked only where the owner lets the
+   * role be corrected; undefined anywhere else. */
+  async #unitTold(
+    request: Pick<Execution, 'view' | 'definition'>,
+    recordId: string,
+    company: string,
+    bookingId: string,
+  ) {
+    const booking = request.definition.booking!;
+    const corrected = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    ).some(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking?.slotId === booking.slotId &&
+        op.booking.operation === 'correctActuals' &&
+        op.booking.records === undefined &&
+        movesStock(op.booking) !== undefined,
+    );
+    if (!corrected) return undefined;
+    const answer = await this.#ownerBookings(request, booking, recordId, [
+      company,
+    ]).catch((error: unknown) => {
+      // Whoever may hand over but not see the bookings goes on as before; if
+      // something was put right before, the database refuses what is not enough.
+      if (
+        error instanceof SemanticQueryPolicyDeniedError &&
+        booking.operation !== 'correctActuals'
+      )
+        return undefined;
+      throw error;
+    });
+    return (
+      answer && {
+        stock: answer.stock?.find((s) => s.bookingId === bookingId),
+        recorded: answer.corrections?.find((c) => c.slotId === booking.slotId),
+      }
+    );
+  }
+
+  #readUnitImage(
+    request: Pick<Execution, 'context'>,
+    binding: UnitStock['binding'],
+    subject: CustodySubject,
+  ) {
+    return withTrustedRequestTransaction(
+      this.service.pool,
+      request.context,
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          readCustodyImage(client, request.context, binding, subject),
+        ),
+    ).catch((error: unknown) => {
+      if (error instanceof CustodyBookingRefused) return refused(error.reason);
+      throw error;
+    });
+  }
+
+  /**
+   * The attestations, then one posting; for an exchange one for each unit
+   * (UNIT-EXCHANGE-1). Each stock grant is derived from the person's one verified
+   * grant and this request, as a linked step's is; each engine consumes its own,
+   * in the one transaction.
+   */
+  async #moveUnitStock(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+    unitStock: UnitStock,
+    reviewed: Readonly<Record<string, unknown>>,
+    actor: Awaited<
+      ReturnType<
+        PostgresCapabilityOperationExecutorContext['actorIssuer']['issue']
+      >
+    >,
+    bookingActor: Readonly<Record<string, unknown>>,
+    verifiedGrantId: string | undefined,
+    settle: ((client: PoolClient) => Promise<void>) | undefined,
+  ): Promise<AppliedBooking> {
+    const { context, view } = request;
+    const { binding } = unitStock;
+    const { subject } = unitStock.moves[0]!;
+    const human =
+      actor.actor.approvingHumanId ??
+      (actor.actor.executionPrincipal.kind === 'HUMAN'
+        ? actor.actor.executionPrincipal.principalId
+        : null);
+    const approvals = this.service.approvalPool;
+    if (!approvals || !verifiedGrantId || !human)
+      return refused('booking.approvalRequired');
+    const projection = this.service.projection(
+      PROJECTION_FAMILY_IDS.storageTarget,
+    );
+    const release = {
+      pool: this.service.pool,
+      approvalPool: approvals,
+      releaseId: this.service.releaseId,
+      releaseContentHash: this.service.releaseContentHash,
+      storage: projection.payload as StorageTargetPayloadV1,
+      storageTargetContentHash: projection.contentHash,
+      currentInstant: this.service.currentInstant,
+    };
+    const kernel = unitStockKernel(release, binding);
+    const slotId = request.definition.booking!.slotId;
+    const exchange = request.definition.booking!.operation === 'swap';
+    const correction =
+      request.definition.booking!.operation === 'correctActuals';
+    const corrects = correction || unitStock.moves.length > (exchange ? 2 : 1);
+    const prepared = async ({ subject, image }: UnitMove) => {
+      const move = { subject, image: image! };
+      const press = {
+        context,
+        view,
+        channel: request.channel,
+        human,
+        grantId: uuidV5(
+          verifiedGrantId,
+          `${request.idempotencyKey}\u0000${binding.operationId}\u0000${move.image.digest}`,
+        ),
+        requestKey: request.idempotencyKey,
+      };
+      await attestUnitStock(release, binding, move, press);
+      return unitTransferRequest(move, {
+        ...press,
+        // The unit that comes back in an exchange has a receipt of its own, and
+        // so has each transfer of a correction after the first.
+        ...(exchange && subject.phase === 'back'
+          ? {
+              idempotencyKey: uuidV5(
+                request.idempotencyKey,
+                'exchange\u0000back',
+              ),
+            }
+          : corrects && subject !== unitStock.moves[0]!.subject
+            ? {
+                idempotencyKey: uuidV5(
+                  request.idempotencyKey,
+                  `correction\u0000${subject.phase}\u0000${String(subject.leg)}`,
+                ),
+              }
+            : {}),
+        booking: {
+          operationId: request.definition.operationId,
+          command,
+          actor: bookingActor,
+          ...((exchange || corrects) && { moves: slotId }),
+        },
+        authorization: {
+          decision: 'ALLOW',
+          evaluatorVersion: request.policyEvaluatorVersion,
+          policyVersion: request.policyVersion,
+        },
+      });
+    };
+    const post = async (moves: readonly UnitMove[]) => {
+      const halves: UnitTransferRequest[] = [];
+      for (const move of moves) halves.push(await prepared(move));
+      if (corrects)
+        return kernel.postUnitCorrection(context, actor, halves, settle);
+      const half = (phase: CustodyPhase) =>
+        halves.find((h) => h.subject.phase === phase) ?? null;
+      return exchange
+        ? kernel.postUnitExchange(
+            context,
+            actor,
+            half('out') ?? refused(),
+            half('back'),
+            settle,
+          )
+        : (await kernel.postUnitTransfer(context, actor, halves[0]!)).booking;
+    };
+    // The unit was edited, or this same request committed, between the read
+    // and the locks: read once more and try once, only if the same item still
+    // moves between the same two places as the person confirmed.
+    const reread = async (error: unknown) => {
+      if (!(error instanceof CustodyImageChanged)) throw error;
+      const moves: UnitMove[] = [];
+      for (const move of unitStock.moves)
+        moves.push({
+          ...move,
+          image: await this.#readUnitImage(request, binding, move.subject),
+        });
+      if (moves.some((m) => !m.image)) return refused('booking.tryAgain');
+      return asReviewed(moves, reviewed)
+        ? post(moves)
+        : refused('booking.stockReviewChanged');
+    };
+    try {
+      return (await post(unitStock.moves).catch(
+        reread,
+      )) as unknown as AppliedBooking;
+    } catch (error) {
+      if (error instanceof ExchangeMoveRefused) throw error.cause;
+      // BOOKED-STOCK-1: which order's reservation stands in the way.
+      if (
+        error instanceof InventoryPostingError &&
+        error.code === 'FULFILLMENT_RESERVATION_SHORTAGE'
+      )
+        throw await reservedUnitRefusal(
+          this.service.queryGateway,
+          view,
+          // An order's hold stands in the way of the unit that goes out.
+          unitStock.moves.at(-1)!.subject,
+          error,
+        );
+      if (correction && error instanceof InventoryPostingError) {
+        if (error.code === 'INVENTORY_PERIOD_CLOSED')
+          return refused('booking.correctionPeriodClosed');
+        if (error.code === 'INVENTORY_BACKDATE_LIMIT_EXCEEDED')
+          return refused('booking.correctionStockTooLate');
+      }
+      const reason = unitStockRefusal(error, subject.effectiveAt !== null);
+      if (reason) return refused(reason);
+      throw error;
+    }
+  }
+
+  /**
+   * BOOKING-EDGES-1: which stage the unit that goes out takes over: the one
+   * into which this record's own action put the unit it has, as its hold says,
+   * so its next action finds the other where it starts. Where the first is by
+   * now decides nothing: one that broke down does not make the other broken.
+   * Null where this record has none, both stand alike, or this is an earlier
+   * press again.
+   */
+  async #exchangeStage(
+    request: Pick<Execution, 'context' | 'view' | 'definition'>,
+    recordId: string,
+    bookingId: string,
+    unitId: string,
+    bookingRevision?: unknown,
+  ) {
+    const { booking } = request.definition;
+    if (booking?.operation !== 'swap') return null;
+    const catalog = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    );
+    const links = exchangedLinks(catalog, booking);
+    const back = catalog.find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking?.slotId === booking.slotId &&
+        op.booking.operation === 'return',
+    );
+    if (!links.length || !back) return null;
+    const booked = await this.#bookedUnit(
+      request,
+      back.operationId,
+      recordId,
+      bookingId,
+    );
+    if (
+      !booked ||
+      booked.unitId === unitId ||
+      (bookingRevision !== undefined && booked.revision !== bookingRevision)
+    )
+      return null;
+    return withTrustedRequestRead(
+      this.service.pool,
+      request.context,
+      async (client) =>
+        this.#stageToTake(client, request, {
+          recordId,
+          // Asked before the exchange: the record has the first one.
+          heldId: booked.unitId,
+          firstId: booked.unitId,
+          unitId,
+        }),
+    );
+  }
+
+  /** `#exchangeStage` on one connection. `heldId` is the unit the record has
+   * at that moment: the first before the exchange, the other once it is
+   * written; then the other is locked for its move. */
+  async #stageToTake(
+    client: PoolClient,
+    request: Pick<Execution, 'view' | 'definition'>,
+    given: {
+      readonly recordId: string;
+      readonly heldId: string;
+      readonly firstId: string;
+      readonly unitId: string;
+    },
+  ) {
+    const catalog = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    );
+    const links = exchangedLinks(catalog, request.definition.booking);
+    const [link] = links;
+    if (!link) return null;
+    const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+      .payload as StorageTargetPayloadV1;
+    const at = { entity: link.heldEntityId, field: link.heldStateFieldId };
+    const { by } = await readHolds(
+      client,
+      request.view.release.releaseId,
+      links,
+      given.heldId,
+      { recordId: given.recordId, relationId: link.relationId },
+    );
+    if (!by) return null;
+    const [was, now] = await withModuleRuntimeRole(client, async () => [
+      await readStage(client, storage, at, given.firstId),
+      await readStage(
+        client,
+        storage,
+        at,
+        given.unitId,
+        given.heldId === given.unitId ? 'update' : false,
+      ),
+    ]);
+    const toStateId = stagePutBy(catalog, by) ?? was?.state;
+    if (!toStateId || !now?.state || toStateId === now.state) return null;
+    const ways = catalog.filter(
+      (op) =>
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'transitionStateEffect' &&
+        op.effect.entity.targetId === at.entity &&
+        op.effect.stateFieldId === at.field &&
+        op.effect.fromStateId === now.state &&
+        op.effect.toStateId === toStateId,
+    );
+    const operationIds = ways
+      .filter((op) => ordinaryMove(op))
+      .map((op) => op.operationId);
+    return {
+      stage: {
+        entityId: at.entity,
+        fromStateId: now.state,
+        toStateId,
+        firstStateId: was?.state ?? null,
+        operationId: operationIds[0] ?? null,
+        ...(operationIds.length ? { operationIds } : {}),
+        ...(ways[0] && !operationIds.length
+          ? { notHere: ways[0].operationId }
+          : {}),
+      } satisfies ExchangeStage,
+      firstId: given.firstId,
+      revision: now.revision,
+    };
+  }
+
+  async previewExchangeStage(
+    request: UnitStockPreviewRequest,
+  ): Promise<ExchangeStage | null> {
+    const planned = await this.#exchangeStage(
+      request,
+      request.recordId,
+      request.bookingId,
+      request.replacementResourceId ?? '',
+    );
+    return planned?.stage ?? null;
+  }
+
+  /**
+   * HIRE-CORRECT-1: what a correction must leave alone. A record billed by
+   * meter readings keeps them as they were read, so it is refused; and a return
+   * that opened a record about the unit is taken back only once that one is
+   * cancelled, asked in the correction's own transaction.
+   */
+  async #settleCorrection(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+  ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
+    const { booking } = request.definition;
+    // PAUSE-RENT-1: taking down time off corrects no hand-over and no return.
+    if (booking?.operation !== 'correctActuals' || booking.records)
+      return undefined;
+    const { recordId } = request.input as { readonly recordId: string };
+    const surface = request.view.projections.surface.payload;
+    const plans =
+      object(surface) && 'billingPlans' in surface
+        ? BillingPlansSchema.parse(surface.billingPlans)
+        : [];
+    if (
+      plans.some(
+        ({ bindings }) =>
+          bindings?.meterReadings &&
+          registeredSemanticQueryFromPinnedView(
+            request.view,
+            bindings.evidenceQueryId,
+          )?.sourceEntityId === booking.ownerEntity,
+      )
+    )
+      return refused('booking.correctionMeterReadings');
+    if (command.takeBack !== true) return undefined;
+    const catalog = request.view.projections.operation.payload;
+    const opens = parsePinnedOperationCatalog(catalog).find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        op.opens &&
+        'booking' in op &&
+        op.booking?.slotId === booking.slotId &&
+        op.booking.operation === 'return',
+    )?.opens;
+    if (!opens) return undefined;
+    const answer = await this.#ownerBookings(
+      request,
+      booking,
+      recordId,
+      request.authorization.legalEntityReadScopeIds,
+    );
+    const last = answer.corrections?.find((c) => c.slotId === booking.slotId);
+    if (!last?.pressed || last.bookingId !== command.bookingId)
+      return undefined;
+    const field = compiledStateField(catalog, opens.entityId);
+    const cancelled = field
+      ? cancelledOnlyStates(catalog, opens.entityId, field)
+      : new Set<string>();
+    const openedId = openedRecordKey(last.pressed, 'record');
+    const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+      .payload as StorageTargetPayloadV1;
+    const entity = storage.entities.find((e) => e.entityId === opens.entityId);
+    const column = entity?.columns.find((c) => c.canonicalFieldId === field);
+    if (!entity) return refused();
+    const open = async (client: PoolClient) => {
+      const { rows } = await withModuleRuntimeRole(client, () =>
+        client.query<{ state: string | null }>(
+          `SELECT ${column ? quoteFulfillmentIdentifier(column.physicalName) : 'NULL'}::text AS state FROM ${fulfillmentTable(entity)}
+            WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) AND archived_at IS NULL`,
+          [request.context.tenantId, request.context.environmentId, openedId],
+        ),
+      );
+      const [opened] = rows;
+      return !!opened && !(opened.state && cancelled.has(opened.state));
+    };
+    // Said before the engine is asked, and asked again in its transaction.
+    if (
+      await withTrustedRequestTransaction(
+        this.service.pool,
+        request.context,
+        open,
+      )
+    )
+      return refused('booking.correctionOpened');
+    return async (client) => {
+      if (!(await open(client))) return;
+      try {
+        refused('booking.correctionOpened');
+      } catch (error) {
+        throw new ExchangeMoveRefused(error);
+      }
+    };
+  }
+
+  /**
+   * HIRE-CORRECT-1: the two dates of the record that follow its booking, where
+   * the owner chose them, by that record's own edit in the booking's one
+   * transaction. Only an end that this changes is written, so an agreed start
+   * that differs from the booked one stays. Whether they follow is what the
+   * person read: anything else is refused before an approval is spent.
+   */
+  async #settleDates(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+    reviewed: ImmutableJsonValue | undefined,
+  ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
+    const { booking } = request.definition;
+    const declared =
+      booking?.operation === 'changeInterval'
+        ? ownerDatesOf(request.view, booking.slotId)
+        : null;
+    if (!booking || !declared) return undefined;
+    if (typeof reviewed !== 'boolean')
+      return refused('booking.datesReviewRequired');
+    const { recordId } = request.input as { readonly recordId: string };
+    const live = await this.#liveBooking(request, booking, recordId);
+    // The booking moved on: the engine answers alone, with its stored result
+    // for a press again (its dates were written with it) or a refusal.
+    if (
+      !live ||
+      live.bookingId !== command.bookingId ||
+      live.revision !== command.bookingRevision
+    )
+      return undefined;
+    const read = await this.service.queryGateway.invoke(request.view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: request.readBackDefinition.queryId,
+      arguments: request.authorization.readBackArguments,
+    });
+    const record = read.records[0];
+    if (read.outcome !== 'exact' || record?.recordId !== recordId)
+      return refused();
+    const values = changedOwnerDates(declared, command.interval, live);
+    const follows =
+      Object.keys(values).length > 0 &&
+      wayToEdit(request.view, booking.ownerEntity, record.values) === null;
+    if (follows !== reviewed) return refused('booking.datesReviewChanged');
+    if (!follows) return undefined;
+    // Two bookings by one pair of dates: they would no longer say the same.
+    const shared = rolesByDates(
+      request.view,
+      booking.slotId,
+      Object.keys(values),
+    );
+    if (live.others.some((b) => shared.has(b.slotId)))
+      return refused('booking.datesShared');
+    const [company] = request.authorization.legalEntityReadScopeIds;
+    const { editOwnerDates } = request;
+    if (!company || !editOwnerDates) return refused();
+    if (
+      !ownerDatesUpdate(
+        parsePinnedOperationCatalog(request.view.projections.operation.payload),
+        booking.ownerEntity,
+        Object.keys(values),
+      )
+    )
+      return refused();
+    return async (client) => {
+      try {
+        await joinRecordWrites(this.service.pool, request.context, client, () =>
+          editOwnerDates(
+            values,
+            recordId,
+            (request.input as { readonly expectedRevision: number })
+              .expectedRevision,
+            company,
+            uuidV5(request.idempotencyKey, 'changeInterval\u0000ownerDates'),
+          ),
+        );
+      } catch (error) {
+        throw new ExchangeMoveRefused(error);
+      }
+    };
+  }
+
+  /** The live booking of a role on this record, by the person's own read. */
+  async #liveBooking(
+    request: Pick<Execution, 'view' | 'authorization'>,
+    booking: Booking,
+    recordId: string,
+  ) {
+    const answer = await this.#ownerBookings(
+      request,
+      booking,
+      recordId,
+      request.authorization.legalEntityReadScopeIds,
+    );
+    const live = answer.bookings.find((b) => b.slotId === booking.slotId);
+    return (
+      live && {
+        ...live,
+        zone: answer.zone,
+        others: answer.bookings.filter((b) => b !== live),
+      }
+    );
+  }
+
+  /** The bookings of a record, by the person's own read of them. */
+  async #ownerBookings(
+    request: Pick<Execution, 'view'>,
+    booking: Booking,
+    recordId: string,
+    companies: readonly string[],
+  ) {
+    const queryId = ownerBookingsQuery(request.view, booking.ownerEntity);
+    const query = queryId
+      ? registeredSemanticQueryFromPinnedView(request.view, queryId)
+      : undefined;
+    const field =
+      query && 'readModel' in query
+        ? query.readModel?.resultFields.usage
+        : undefined;
+    if (!query || !field) return refused();
+    const [company] = companies;
+    const { records } = await this.service.queryGateway.invoke(request.view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId,
+        usage: { live: true },
+        ...(query.legalEntityScope &&
+          company && {
+            [query.legalEntityScope.operand.parameterId]:
+              query.legalEntityScope.cardinality === 'exactlyOne'
+                ? company
+                : [company],
+          }),
+      },
+    });
+    return BookingOwnerLiveSchema.parse(records[0]?.values[field]);
+  }
+
+  /** What an exchange writes beside the booking and the stock, in their
+   * transaction: who has the units, and the stage of the one that goes out. */
+  async #settleExchange(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+  ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
+    const passed = exchangedHold(request, command);
+    if (!passed) return undefined;
+    const planned = await this.#exchangeStage(
+      request,
+      passed.holderId,
+      passed.bookingId,
+      passed.unitId,
+      command.bookingRevision,
+    );
+    if (planned && !planned.stage.operationId)
+      return refused('booking.exchangeNoStage');
+    const [company] = request.authorization.legalEntityReadScopeIds;
+    const { pressUnitMove, mayPressUnitMove } = request;
+    // One this person may not press is still asked for, and refused as such.
+    const operationId =
+      planned &&
+      ((company
+        ? await mayPressUnitMove?.(planned.stage.operationIds!, company)
+        : null) ??
+        planned.stage.operationId);
+    return async (client) => {
+      if (!(await writeExchange(client, passed))) return;
+      // Asked again now that the hold went over: the record may have taken its
+      // unit, or done its next step, since the stage was looked at.
+      const now = await this.#stageToTake(client, request, {
+        recordId: passed.holderId,
+        heldId: passed.unitId,
+        firstId: planned?.firstId ?? passed.unitId,
+        unitId: passed.unitId,
+      });
+      if (!now && !planned) return;
+      try {
+        if (
+          !now ||
+          !operationId ||
+          now.stage.fromStateId !== planned.stage.fromStateId ||
+          now.stage.toStateId !== planned.stage.toStateId ||
+          !company ||
+          !pressUnitMove
+        )
+          return refused('booking.tryAgain');
+        await joinRecordWrites(this.service.pool, request.context, client, () =>
+          pressUnitMove(
+            operationId,
+            passed.unitId,
+            now.revision,
+            company,
+            uuidV5(request.idempotencyKey, 'exchange\u0000stage'),
+          ),
+        );
+      } catch (error) {
+        throw new ExchangeMoveRefused(error);
+      }
+    };
+  }
+
+  /**
+   * The unit this record's booking holds, from the booking engine's own state
+   * read (0132). Null when that booking is neither live nor the one last
+   * returned: the engine then refuses it, or answers a retry, on its own.
+   */
+  async #bookedUnit(
+    request: Pick<Execution, 'context' | 'view'>,
+    operationId: string,
+    recordId: string,
+    bookingId: string,
+  ): Promise<{
+    readonly unitId: string;
+    readonly inUse: boolean;
+    readonly revision: number;
+  } | null> {
+    try {
+      const { live, latest, lapsed } = await withTrustedRequestRead(
+        this.service.pool,
+        request.context,
+        async (client) =>
+          (
+            await client.query<{ state: LinkedStepState }>(
+              'SELECT north_star_internal.booking_linked_state($1,$2,$3) AS state',
+              [request.view.release.releaseId, operationId, recordId],
+            )
+          ).rows[0]!.state,
+      );
+      const booked = [live, latest, lapsed].find(
+        (b) => b?.bookingId === bookingId,
+      );
+      return booked?.resourceId
+        ? {
+            unitId: booked.resourceId,
+            inUse: booked === live && live.state === 'inUse',
+            revision: booked.revision,
+          }
+        : null;
+    } catch (error) {
+      const { code, message } = error as { code?: unknown; message?: unknown };
+      if (
+        code === 'P0001' &&
+        typeof message === 'string' &&
+        /^booking\.[A-Za-z]+$/u.test(message)
+      )
+        return refused(message);
+      throw error;
+    }
   }
 }
 

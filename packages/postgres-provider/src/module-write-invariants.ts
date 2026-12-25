@@ -1,5 +1,6 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { ImmutableJsonValue } from '@north-star/runtime/request-runtime-view';
+import type { PoolClient } from 'pg';
 
 /**
  * GENERALIZE-1: a state-dependent write invariant. While a record of
@@ -31,6 +32,36 @@ export interface StateDependentWriteInvariant {
 }
 
 /**
+ * LOT-SERIAL-1: a history-dependent write invariant. A create that sets
+ * `fieldId`, or an update that changes it, runs `check` inside the write's own
+ * transaction before anything is written; a non-null result refuses the write
+ * with that sentence. The check reads what the record's history and settings
+ * say (it may lock the record row first so a concurrent writer of that history
+ * waits). The capability that owns the record type declares it; the generic
+ * record writer names no module, entity or field: an item freezing its stock
+ * tracking once it has stock, or a meter freezing its unit once it has
+ * readings, are the same declaration.
+ */
+export interface HistoryDependentWriteInvariant {
+  readonly entityId: string;
+  readonly fieldId: string;
+  /**
+   * What a stored or sent value means, when two values mean the same (an
+   * unset choice and its explicit default). Absent: the values themselves.
+   */
+  readonly meaning?: (value: ImmutableJsonValue | undefined) => unknown;
+  readonly check: (
+    client: PoolClient,
+    write: Readonly<{
+      recordId: string;
+      /** The stored image; null on create. */
+      prior: Readonly<Record<string, ImmutableJsonValue>> | null;
+      value: ImmutableJsonValue | undefined;
+    }>,
+  ) => Promise<string | null>;
+}
+
+/**
  * Capability-owned: resolves its declared invariants against one pinned
  * storage target. Product assembly supplies the providers; generic code never
  * constructs one.
@@ -40,6 +71,10 @@ export interface ModuleWriteInvariantProvider {
   bind(
     storage: StorageTargetPayloadV1,
   ): readonly StateDependentWriteInvariant[];
+  /** LOT-SERIAL-1: optional history-dependent invariants. */
+  bindHistory?(
+    storage: StorageTargetPayloadV1,
+  ): readonly HistoryDependentWriteInvariant[];
 }
 
 export const MODULE_WRITE_INVARIANT_REFUSAL_CODE =
@@ -118,6 +153,63 @@ export function stateWriteInvariantRefusal(
       if (Object.hasOwn(patch, fieldId) && patch[fieldId] !== prior[fieldId])
         return refusal;
     }
+  }
+  return null;
+}
+
+/** Every provider's history-dependent invariants for one target, by entity. */
+export function bindHistoryWriteInvariants(
+  providers: readonly ModuleWriteInvariantProvider[],
+  storage: StorageTargetPayloadV1,
+): ReadonlyMap<string, readonly HistoryDependentWriteInvariant[]> {
+  const byEntity = new Map<string, HistoryDependentWriteInvariant[]>();
+  for (const provider of providers) {
+    for (const invariant of provider.bindHistory?.(storage) ?? []) {
+      if (
+        typeof invariant.entityId !== 'string' ||
+        invariant.entityId.trim() === '' ||
+        typeof invariant.fieldId !== 'string' ||
+        invariant.fieldId.trim() === '' ||
+        typeof invariant.check !== 'function'
+      )
+        throw new TypeError(
+          `module write invariant is invalid: ${provider.providerId}`,
+        );
+      const list = byEntity.get(invariant.entityId) ?? [];
+      list.push(Object.freeze({ ...invariant }));
+      byEntity.set(invariant.entityId, list);
+    }
+  }
+  return new Map(
+    [...byEntity].map(([entityId, list]) => [entityId, Object.freeze(list)]),
+  );
+}
+
+/**
+ * The refusal a create (`prior` null) or an update earns from the
+ * history-dependent invariants whose field it sets or changes, or null.
+ */
+export async function historyWriteInvariantRefusal(
+  invariants: readonly HistoryDependentWriteInvariant[],
+  client: PoolClient,
+  recordId: string,
+  prior: Readonly<Record<string, ImmutableJsonValue>> | null,
+  patch: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<string | null> {
+  for (const invariant of invariants) {
+    if (!Object.hasOwn(patch, invariant.fieldId)) continue;
+    const meaning = invariant.meaning ?? ((value) => value);
+    if (
+      prior !== null &&
+      meaning(patch[invariant.fieldId]) === meaning(prior[invariant.fieldId])
+    )
+      continue;
+    const refusal = await invariant.check(client, {
+      recordId,
+      prior,
+      value: patch[invariant.fieldId],
+    });
+    if (refusal !== null) return refusal;
   }
   return null;
 }

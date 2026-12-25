@@ -11,11 +11,19 @@ import {
   CompiledReleaseRefusal,
   compiledReleaseDirectoryFrom,
 } from '../../web/scripts/compiled-release-files.js';
+import { StaffServicesRefusal } from './staff-services.js';
+import { takeProviderSettings } from './provider-settings.js';
 import { contactHandler } from './contact-http.js';
 import { contactUploads } from './contact-upload-http.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { createServer } from 'node:https';
 import pg from 'pg';
+import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
+import {
+  ZoneDataOutOfDate,
+  assertZoneDataCurrentAt,
+  refuseStaleNodeZoneData,
+} from '../../../packages/postgres-provider/src/zone-data-guard.js';
 import {
   assertPilotDatabase,
   check,
@@ -23,17 +31,52 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 
+/** STAFF-DRAFTS-1: the closest a review-request hint brings the next pass. */
+const STAFF_WORKER_HINT_SPACING_MILLISECONDS = 3000;
+
 function setting(name: string) {
   const value = process.env[name];
   check(value && value.trim());
   return value;
 }
 
+/**
+ * TASKS-SURVIVE-2 (ruling 13): `STAFF_CONFIRMATION_GRANTS=issue` is the second
+ * deploy, after every ERP server accepts stored grants. Unset or `accept`
+ * leaves rendered grants as process tokens; anything else stops the ERP.
+ */
+function confirmationGrantRowsSetting(value: string | undefined) {
+  if (value === undefined || value === '' || value === 'accept') return {};
+  if (value !== 'issue')
+    throw new Error('STAFF_CONFIRMATION_GRANTS must be accept or issue');
+  return { confirmationGrantRows: 'issue' as const };
+}
+
+/**
+ * TIME-ZONE-DATA-1 (R1): every mode that opens a database checks that
+ * database's zone data once, before its first use of it.
+ */
+const zoneDataChecked = new Set<string>();
+async function databaseSetting(name: string) {
+  const url = setting(name);
+  if (!zoneDataChecked.has(url)) {
+    await assertZoneDataCurrentAt(url);
+    zoneDataChecked.add(url);
+  }
+  return url;
+}
+
 async function main() {
+  // TIME-ZONE-DATA-1 (R1): every mode, before any setting, service or
+  // database connection; the sentence names the fix.
+  refuseStaleNodeZoneData();
   const mode = process.argv[2];
+  // SIGNIN-KEY-1: no mode but the ERP keeps the AI provider's key.
+  const provider = takeProviderSettings(process.env);
   // The old setting stops every mode that reads or supervises it, before any
   // service or database connection opens.
-  const compiledRelease = ['services', 'worker', 'activations'].includes(
+  // STAFF-APPROVAL-MERGE-1: `erp` reads it too since STAFF-DRAFTS-1 (drafting).
+  const compiledRelease = ['services', 'worker', 'activations', 'erp'].includes(
     mode ?? '',
   )
     ? compiledReleaseDirectoryFrom('STAFF_COMPILED_APPLICATION_FILE')
@@ -42,13 +85,13 @@ async function main() {
     // OWNER-ACTIVATION-2: the deployment composition; each service is its own
     // process with only its own database credentials.
     const { superviseStaffServices } = await import('./staff-services.js');
-    await superviseStaffServices();
+    await superviseStaffServices({ ...process.env, ...provider });
     return;
   }
   if (mode === 'scanner') {
     const { startDocumentScanner } = await import('./staged-scanner-worker.js');
     await startDocumentScanner(
-      setting('DOCUMENT_SCANNER_DATABASE_URL'),
+      await databaseSetting('DOCUMENT_SCANNER_DATABASE_URL'),
       setting('DOCUMENT_SCANNER_SOCKET'),
       setting('DOCUMENT_CLAMD_SOCKET'),
       setting('DOCUMENT_SCANNER_POLICY_REVISION'),
@@ -78,7 +121,7 @@ async function main() {
   if (mode === 'contact-provision' || mode === 'contact-restore') {
     check(contactRealm);
     const pool = new pg.Pool({
-      connectionString: setting('STAFF_INSTALLER_DATABASE_URL'),
+      connectionString: await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
       max: 1,
     });
     try {
@@ -126,9 +169,17 @@ async function main() {
     return;
   }
   check(!process.env.NORTH_STAR_LOCAL_DEMO_IDENTITY);
+  if (mode === 'open-kinds' || mode === 'close-kinds') {
+    // SIGNIN-KINDS-1: the installer opens change kinds, naming the ruling.
+    const { runStaffKindsCommand } = await import('./staff-open-kinds.js');
+    await runStaffKindsCommand(mode, realm, process.argv.slice(3), () =>
+      databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+    );
+    return;
+  }
   if (mode === 'decisions' || mode === 'activate') {
     const pool = new pg.Pool({
-      connectionString: setting('STAFF_ACTIVATION_DATABASE_URL'),
+      connectionString: await databaseSetting('STAFF_ACTIVATION_DATABASE_URL'),
       max: 2,
     });
     try {
@@ -146,17 +197,40 @@ async function main() {
     }
     return;
   }
+  if (mode === 'housekeeping') {
+    // SIGNIN-CARE-1: what each job would find, before it is opened. Reads only.
+    const { reportStaffHousekeeping } = await import('./staff-housekeeping.js');
+    const report = await reportStaffHousekeeping(
+      realm,
+      () => setting('STAFF_PUBLISHING_DATABASE_URL'),
+      process.env.STAFF_WORKFLOW_WORKER_DATABASE_URL,
+    );
+    process.stdout.write(JSON.stringify(report) + '\n');
+    return;
+  }
   if (mode === 'worker' || mode === 'activations') {
+    // SIGNIN-CARE-1: none unless the deployment names it; a wrong name stops
+    // the worker here.
+    const { openStaffHousekeeping, staffHousekeeping } =
+      await import('./staff-housekeeping.js');
+    const asked = staffHousekeeping(process.env.STAFF_WORKER_HOUSEKEEPING);
+    for (const refusal of asked.refused)
+      process.stderr.write(
+        'STAFF_HOUSEKEEPING_REFUSED ' + JSON.stringify(refusal) + '\n',
+      );
     // OWNER-ACTIVATION-1: the staff worker. Each pass applies pending passkey
     // decisions on the verifier login, then makes independently approved
     // designs live through the publishing service (its own installer-owned
     // login; its storage worker on the materializer login, checked on open).
     // `worker` runs the pass on its loop; `activations` runs one pass.
     const verifier = new pg.Pool({
-      connectionString: setting('STAFF_ACTIVATION_DATABASE_URL'),
-      max: 2,
+      connectionString: await databaseSetting('STAFF_ACTIVATION_DATABASE_URL'),
+      // One more connection holds the review-request LISTEN (STAFF-DRAFTS-1).
+      max: 3,
     });
     let closePublisher: (() => Promise<unknown>) | undefined;
+    let closeSweeps: (() => Promise<unknown>) | undefined;
+    let closeHousekeeping: (() => Promise<unknown>) | undefined;
     try {
       await assertPilotDatabase(
         verifier,
@@ -168,7 +242,7 @@ async function main() {
       const upgrades = process.env.STAFF_WORKER_UPGRADES ?? 'activate';
       check(upgrades === 'activate' || upgrades === 'hold');
       const opened = await openStaffPublisher(
-        setting('STAFF_PUBLISHING_DATABASE_URL'),
+        await databaseSetting('STAFF_PUBLISHING_DATABASE_URL'),
         realm,
         verifier,
         await readStaffRelease(
@@ -193,7 +267,8 @@ async function main() {
         },
       );
       closePublisher = opened.close;
-      const { runStaffWorkerPass } = await import('./staff-decisions.js');
+      const { runStaffWorkerPass, workerLogDetail } =
+        await import('./staff-decisions.js');
       const worker = {
         verifier,
         publisher: opened.publisher,
@@ -202,6 +277,11 @@ async function main() {
           { count: number; reason: string; owner?: string }
         >(),
         waits: new Map<string, number>(),
+        // OWNER-SEAT-3, as changed by STAFF-APPROVAL-MERGE-1 (review L6): an
+        // upgrade it could not stage is tried again by itself, after a
+        // growing wait of at most 30 minutes (30 minutes once it prepared
+        // storage), or at once when the live application changes.
+        staging: new Map(),
         // The deployment may force upgrades off; otherwise the owner's
         // setting, stored with the company, decides (OWNER-ACTIVATION-3).
         upgrades: upgrades === 'activate',
@@ -222,6 +302,17 @@ async function main() {
                 JSON.stringify(outcome) +
                 '\n',
             );
+        // OWNER-SEAT-3: so does an upgrade that could not be staged (the
+        // owner also reads it on Customize).
+        for (const outcome of result.staged as { status?: string }[])
+          if (outcome.status !== 'prepared')
+            process.stderr.write(
+              'STAFF_UPGRADE_STAGING_' +
+                String(outcome.status).toUpperCase() +
+                ' ' +
+                JSON.stringify(outcome) +
+                '\n',
+            );
         return result.activations.some(
           (outcome) =>
             outcome.status === 'FAILED' || outcome.status === 'GAVE_UP',
@@ -231,6 +322,59 @@ async function main() {
             ? 75
             : 0;
       };
+      // STAFF-DRAFTS-1 (ruling 5, review R4): a review request wakes the loop
+      // early through NOTIFY on a fixed channel with an empty payload. Any
+      // database login can notify, so it is only a hint: at most one early
+      // pass every few seconds, and the poll stays.
+      const { STAFF_REVIEW_REQUEST_CHANNEL } =
+        await import('@north-star/postgres-provider/customization-service');
+      // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N5): a hint that arrives
+      // during a pass is kept for the next wait, and a lost LISTEN connection
+      // is reported and opened again before the next wait (the poll covers
+      // the gap); an idle pool connection's error never ends the process.
+      let hintPending = false;
+      const keepHint = () => {
+        hintPending = true;
+      };
+      let hinted = keepHint;
+      verifier.on('error', (error) => {
+        process.stderr.write(
+          'STAFF_WORKER_CONNECTION_LOST ' +
+            JSON.stringify({ reason: workerLogDetail(error) }) +
+            '\n',
+        );
+      });
+      let listener: pg.PoolClient | undefined;
+      const listen = async () => {
+        let client: pg.PoolClient | undefined;
+        try {
+          client = await verifier.connect();
+          const held = client;
+          held.on('error', (error) => {
+            process.stderr.write(
+              'STAFF_REVIEW_LISTEN_LOST ' +
+                JSON.stringify({ reason: workerLogDetail(error) }) +
+                '\n',
+            );
+            if (listener === held) listener = undefined;
+            held.release(error);
+          });
+          held.on('notification', (message) => {
+            if (message.channel === STAFF_REVIEW_REQUEST_CHANNEL) hinted();
+          });
+          await held.query(`LISTEN ${STAFF_REVIEW_REQUEST_CHANNEL}`);
+          listener = held;
+        } catch (error) {
+          process.stderr.write(
+            'STAFF_REVIEW_LISTEN_LOST ' +
+              JSON.stringify({ reason: workerLogDetail(error) }) +
+              '\n',
+          );
+          if (client && listener !== client)
+            client.release(error instanceof Error ? error : true);
+        }
+      };
+      if (mode === 'worker') await listen();
       if (mode === 'activations') {
         // One pass: 1 on a failure or give-up, 75 (try again) when waiting.
         // A one-shot run keeps no failure count between runs; only the
@@ -241,6 +385,28 @@ async function main() {
       const interval =
         1000 * Number(process.env.STAFF_WORKER_INTERVAL_SECONDS ?? '30');
       check(Number.isInteger(interval) && interval >= 1000);
+      // TASKS-SURVIVE-3 (M4): the retention sweeps of confirmation grants
+      // and Task journals run here, on the workflow worker login.
+      // BATCH-249B: a sweep login that cannot connect stops the sweeps with
+      // one plain line, never the activation worker.
+      const { openStaffSweepsOrNone } = await import('./staff-sweeps.js');
+      const sweeps = await openStaffSweepsOrNone(
+        await databaseSetting('STAFF_PUBLISHING_DATABASE_URL'),
+        process.env.STAFF_WORKFLOW_WORKER_DATABASE_URL,
+        (line) => process.stderr.write(line),
+      );
+      closeSweeps = sweeps.close;
+      const housekeeping = asked.jobs.length
+        ? openStaffHousekeeping(
+            asked,
+            realm,
+            await databaseSetting('STAFF_PUBLISHING_DATABASE_URL'),
+            process.env.STAFF_WORKFLOW_WORKER_DATABASE_URL,
+            (line) => process.stderr.write(line),
+            workerLogDetail,
+          )
+        : undefined;
+      closeHousekeeping = housekeeping?.close;
       let stopping = false;
       let wake = () => {};
       for (const signal of ['SIGINT', 'SIGTERM'])
@@ -252,15 +418,19 @@ async function main() {
       // reported and retried with back-off up to ten intervals; the loop does
       // not end on it. Per-attempt failures are bounded inside the pass.
       let delay = interval;
+      let lastPass = 0;
       while (!stopping) {
+        housekeeping?.start();
+        await sweeps.poll((line) => process.stderr.write(line));
         try {
+          lastPass = Date.now();
           await pass();
           delay = interval;
         } catch (error) {
           process.stderr.write(
             'STAFF_WORKER_PASS_FAILED ' +
               JSON.stringify({
-                reason: error instanceof Error ? error.message : String(error),
+                reason: workerLogDetail(error),
                 retryInMilliseconds: delay,
               }) +
               '\n',
@@ -268,19 +438,66 @@ async function main() {
           delay = Math.min(delay * 2, interval * 10);
         }
         if (stopping) break;
+        if (!listener) await listen();
         const wait = delay;
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, wait);
+          let timer = setTimeout(resolve, wait);
           wake = () => {
             clearTimeout(timer);
             resolve();
           };
+          const pending = hintPending;
+          hintPending = false;
+          hinted = () => {
+            // Rate limit: never sooner than a few seconds after the last pass.
+            const early = Math.max(
+              0,
+              lastPass + STAFF_WORKER_HINT_SPACING_MILLISECONDS - Date.now(),
+            );
+            clearTimeout(timer);
+            timer = setTimeout(resolve, early);
+            hinted = () => {};
+          };
+          if (pending) hinted();
         });
+        hinted = keepHint;
       }
+      listener?.release();
     } finally {
+      await closeHousekeeping?.();
+      await closeSweeps?.();
       await closePublisher?.();
       await verifier.end();
     }
+    return;
+  }
+  if (mode === 'assistant-chat') {
+    // SIGNIN-KEY-1: the chat's own opening, with the company's agreement.
+    const { setStaffChat } = await import('./staff-assistant.js');
+    const revision = await setStaffChat(
+      await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+      realm,
+      {
+        state: setting('STAFF_ASSISTANT_CHAT'),
+        ruling: setting('STAFF_ASSISTANT_CHAT_RULING'),
+        agreedOn: process.env.STAFF_ASSISTANT_CHAT_AGREED_ON,
+        agreedByRole: process.env.STAFF_ASSISTANT_CHAT_AGREED_BY_ROLE,
+      },
+    );
+    process.stdout.write(`STAFF_ASSISTANT_CHAT_SET ${String(revision)}\n`);
+    return;
+  }
+  if (mode === 'assistant-limit') {
+    // SIGNIN-KEY-1: what the assistant may cost this company in a month.
+    const { setStaffAssistantLimit } = await import('./staff-assistant.js');
+    const revision = await setStaffAssistantLimit(
+      await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+      realm,
+      // The owner's ruling of 2026-12-23: 50 until another figure is named.
+      process.env.STAFF_ASSISTANT_MONTHLY_LIMIT_USD ?? '50',
+      setting('STAFF_ASSISTANT_LIMIT_RULING'),
+    );
+    process.stdout.write(`STAFF_ASSISTANT_LIMIT_SET ${String(revision)}\n`);
     return;
   }
   if (mode === 'bootstrap' || mode === 'recover-owner') {
@@ -295,7 +512,7 @@ async function main() {
           }
         : undefined;
     const pool = new pg.Pool({
-      connectionString: setting('STAFF_INSTALLER_DATABASE_URL'),
+      connectionString: await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
       max: 1,
     });
     const file = await open(setting('STAFF_INVITATION_FILE'), 'wx', 0o600);
@@ -346,7 +563,71 @@ async function main() {
     const { createPilotApplication } =
       await import('./pilot-composition-root.js');
     check(rateKey);
+    // STAFF-DRAFTS-1: Customize drafting on this process's own runtime login
+    // (no installer login); submitting asks the staff worker for a review.
+    const { openStaffDraftingService, staffDraftingSetting } =
+      await import('./staff-drafting.js');
+    const draftingSetting = staffDraftingSetting(
+      process.env.STAFF_ERP_DRAFTING,
+    );
+    const { readStaffRelease } = await import('./staff-publisher.js');
+    const drafts =
+      draftingSetting !== 'off'
+        ? await openStaffDraftingService(
+            await databaseSetting('STAFF_RUNTIME_DATABASE_URL'),
+            realm,
+            await readStaffRelease(
+              process.env.STAFF_AUTHORED_APPLICATION_FILE ??
+                new URL('../../web/release/app.authored.json', import.meta.url)
+                  .pathname,
+              compiledRelease ??
+                new URL('../../web/release/app.compiled', import.meta.url)
+                  .pathname,
+            ),
+            { storageReviews: draftingSetting === 'on' },
+          )
+        : undefined;
+    // SIGNIN-PAGE-1: the Customize page, off unless the deployment asks.
+    const { staffAssistantSetting, staffCustomizeSetting } =
+      await import('./staff-customize.js');
+    const customizing = staffCustomizeSetting(
+      process.env.STAFF_ERP_CUSTOMIZE,
+      Boolean(drafts),
+    );
+    // AI-NEW-RECORD-1: off unless the deployment asks for it and holds a key.
+    const assistantFor = staffAssistantSetting(
+      process.env.STAFF_ERP_ASSISTANT,
+      customizing,
+    );
+    const { onOffSetting, openStaffAssistant } =
+      await import('./staff-assistant.js');
+    const chat = onOffSetting(process.env.STAFF_ERP_CHAT);
+    // SIGNIN-KEY-1: every call is counted against the company's limit first.
+    const assistant =
+      (drafts && assistantFor.model) || chat
+        ? await openStaffAssistant(
+            await databaseSetting('STAFF_RUNTIME_DATABASE_URL'),
+            provider,
+            process.env.NORTH_STAR_CUSTOMIZE_MODEL,
+          )
+        : undefined;
     const app = await createPilotApplication({
+      ...(drafts && { drafting: drafts.drafting }),
+      ...(assistant &&
+        assistantFor.model && {
+          assistantModel: assistant.draftingModel('newRecord'),
+        }),
+      ...(drafts &&
+        customizing && {
+          customize: {
+            ...drafts.customize,
+            ...(assistant &&
+              assistantFor.changes && {
+                describe: assistant.draftingModel('change'),
+              }),
+          },
+        }),
+      ...(assistant && chat && { chat: assistant }),
       realm,
       // This server installs no additional per-query filters.
       queryPolicyNarrowing: 'none',
@@ -357,6 +638,7 @@ async function main() {
       ...(process.env.STAFF_APPROVAL_DATABASE_URL
         ? { approvalDatabaseUrl: process.env.STAFF_APPROVAL_DATABASE_URL }
         : {}),
+      ...confirmationGrantRowsSetting(process.env.STAFF_CONFIRMATION_GRANTS),
       ...(process.env.DOCUMENT_SCANNER_SOCKET ||
       process.env.DOCUMENT_SCANNER_POLICY_REVISION
         ? {
@@ -366,7 +648,7 @@ async function main() {
             },
           }
         : {}),
-      runtimeDatabaseUrl: setting('STAFF_RUNTIME_DATABASE_URL'),
+      runtimeDatabaseUrl: await databaseSetting('STAFF_RUNTIME_DATABASE_URL'),
       ...(process.env.FAKE_CARD_DIRECTORY
         ? {
             fakeHostedCheckout: {
@@ -381,15 +663,18 @@ async function main() {
     server = createServer(tls, (req, res) => {
       app.server.emit('request', req, res);
     });
-    close = app.close;
+    close = () =>
+      Promise.all([app.close(), drafts?.close(), assistant?.close()]);
   } else if (mode === 'contact') {
     check(contactRealm);
     const channelKey = await readFile(setting('CONTACT_CHANNEL_KEY_FILE'));
-    const reader = new pg.Pool({
-      connectionString: setting('CONTACT_READER_DATABASE_URL'),
-      max: 4,
-      statement_timeout: 10000,
-    });
+    const reader = survivePoolClientErrors(
+      new pg.Pool({
+        connectionString: await databaseSetting('CONTACT_READER_DATABASE_URL'),
+        max: 4,
+        statement_timeout: 10000,
+      }),
+    );
     try {
       check(
         (
@@ -448,10 +733,12 @@ async function main() {
     }
   } else {
     check(mode === 'identity' && rateKey);
-    const pool = new pg.Pool({
-      connectionString: setting('STAFF_IDENTITY_DATABASE_URL'),
-      max: 6,
-    });
+    const pool = survivePoolClientErrors(
+      new pg.Pool({
+        connectionString: await databaseSetting('STAFF_IDENTITY_DATABASE_URL'),
+        max: 6,
+      }),
+    );
     try {
       await assertPilotDatabase(pool, 'north_star_identity', realm);
       const { identityHandler } = await import('./staff-identity-http.js');
@@ -502,7 +789,12 @@ async function main() {
 }
 void main().catch((error: unknown) => {
   process.stderr.write(
-    error instanceof CompiledReleaseRefusal
+    // Named refusals carry sentences written for the operator (setting names,
+    // never values); anything else gets the fixed setup line.
+    // TIME-ZONE-DATA-1: a zone-data refusal is its own operator sentence.
+    error instanceof ZoneDataOutOfDate ||
+      error instanceof CompiledReleaseRefusal ||
+      error instanceof StaffServicesRefusal
       ? `${error.message}\n`
       : 'Staff service setup refused. Check the configured realm, database role and protected files.\n',
   );

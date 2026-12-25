@@ -316,6 +316,9 @@ async function tourOn(
 }
 
 /** One task step on a warm detail page: open, Review, Confirm. */
+/** Leave the module role, check it, read the plan, take the role again. */
+const STORAGE_PLAN_STATEMENTS = 4;
+
 async function taskStep(
   fixture: Fixture,
   scenario: Scenario,
@@ -332,7 +335,15 @@ async function taskStep(
   const action = `${ns}:action.receive_lines_known`;
   const input = (local: string) => `${ns}:input.${local}`;
   const [first] = scenario.truck.lines as [string];
+  // LOT-SERIAL-2: the first opening in a process also reads the release's
+  // storage plan, once per release (`storageOf`): four statements, never more.
+  const cold = await serve(truckPage, { compositionAction: action });
   const opened = await serve(truckPage, { compositionAction: action });
+  const once = cold.counts.statements - opened.counts.statements;
+  if (once > STORAGE_PLAN_STATEMENTS)
+    problems.push(
+      `task: open: the first opening sends ${String(once)} more statements than the next, over ${String(STORAGE_PLAN_STATEMENTS)}`,
+    );
   const token = hiddenValue(opened.html, 'taskToken');
   if (opened.status !== 200 || !token) {
     problems.push(`task: open: status ${String(opened.status)}, no task token`);

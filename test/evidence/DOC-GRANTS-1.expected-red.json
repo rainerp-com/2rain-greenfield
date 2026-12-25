@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "packet": "DOC-GRANTS-1",
+  "entries": [
+    {
+      "name": "owner-documents-owner-role-only",
+      "claim": "Only the owner seat receives the document and signing rights; a colleague holding the widest published role gets none (wider grant).",
+      "file": "db/migrations/0233_owner_document_grants.sql",
+      "original": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND r.revoked_at IS NULL\n",
+      "replacement": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.revoked_at IS NULL\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-document-grants.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-document-grants.test.ts",
+          "name": "the owner seat alone holds the document and signing rights of the live design",
+          "expected": "a colleague with a role received a document permission"
+        }
+      ]
+    },
+    {
+      "name": "owner-documents-listed-fields-only",
+      "claim": "The seat may disclose to a customer only the company name and the fields the live customer links print (wider grant).",
+      "file": "db/migrations/0233_owner_document_grants.sql",
+      "original": "SELECT disclosed FROM links\n             CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(link #> '{purpose,disclosedFieldIds}','[]')) disclosed\n",
+      "replacement": "SELECT declared->>'fieldId' FROM jsonb_array_elements(coalesce(definition->'fields','[]')) declared WHERE EXISTS (SELECT FROM links)\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-document-grants.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-document-grants.test.ts",
+          "name": "the owner seat alone holds the document and signing rights of the live design",
+          "expected": "a field no link prints was disclosed"
+        }
+      ]
+    },
+    {
+      "name": "owner-documents-links-only-when-declared",
+      "claim": "A design without a customer link gives nobody the right to invite a customer (wider grant).",
+      "file": "db/migrations/0233_owner_document_grants.sql",
+      "original": "FROM unnest(ARRAY['issue','enroll']) action WHERE EXISTS (SELECT FROM links)",
+      "replacement": "FROM unnest(ARRAY['issue','enroll']) action",
+      "test": {
+        "files": ["test/postgres/staff-owner-document-grants.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-document-grants.test.ts",
+          "name": "the owner seat alone holds the document and signing rights of the live design",
+          "expected": "a design without a customer link, with one retired record type"
+        }
+      ]
+    },
+    {
+      "name": "owner-documents-revoked-stays-revoked",
+      "claim": "A document right taken from the owner seat does not come back at the next go-live (wider grant).",
+      "file": "db/migrations/0233_owner_document_grants.sql",
+      "original": "  GET DIAGNOSTICS added = ROW_COUNT;\n",
+      "replacement": "  UPDATE platform.current_policy_permission_grants g SET revoked_at=NULL FROM platform.current_policy_roles r\n   WHERE (g.tenant_id,g.environment_id,g.role_id)=(r.tenant_id,r.environment_id,r.role_id)\n     AND (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND g.revoked_at IS NOT NULL;\n  GET DIAGNOSTICS added = ROW_COUNT;\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-document-grants.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-document-grants.test.ts",
+          "name": "the owner seat alone holds the document and signing rights of the live design",
+          "expected": "a revoked right came back"
+        }
+      ]
+    },
+    {
+      "name": "customer-link-access-named",
+      "claim": "A document link is never approved without the sentence that the owner seat gains the right to send it with these fields (wider grant).",
+      "file": "packages/customization/src/render.ts",
+      "original": "      customerLinkAccess(\n        link.label,\n        printedLabels(to, purpose.disclosedFieldIds),\n      ),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/signature-slot-customize.test.ts"],
+        "namePattern": "^customer\\-link\\-access\\-summary"
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-customize.test.ts",
+          "name": "customer-link-access-summary: the approver reads who may send each customer link",
+          "expected": "a customer link was approved without its access change"
+        }
+      ]
+    },
+    {
+      "name": "customer-file-request-access-named",
+      "claim": "A file request link is never approved without the sentence that the owner seat gains the right to send it (wider grant).",
+      "file": "packages/customization/src/render.ts",
+      "original": "        customerLinkAccess(link.label, []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/signature-slot-customize.test.ts"],
+        "namePattern": "^customer\\-link\\-access\\-summary"
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-customize.test.ts",
+          "name": "customer-link-access-summary: the approver reads who may send each customer link",
+          "expected": "a customer link was approved without its access change"
+        }
+      ]
+    }
+  ]
+}

@@ -6,8 +6,8 @@
       "name": "combined-plan-issue",
       "claim": "Require separate confirmation for stock with no change to costing.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "patches: [...change.patches, lifecycle, stock, flow]",
-      "replacement": "patches: [...change.patches, lifecycle, {...stock,costing:'withCost'}, flow]",
+      "original": "          stock,\n          flow,\n        ],\n",
+      "replacement": "          { ...stock, costing: 'withCost' },\n          flow,\n        ],\n",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "a demand plan can add a separately confirmed stock action on exactly its own lines"

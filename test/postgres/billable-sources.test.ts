@@ -1,4 +1,4 @@
-// postgres-suite: postgres-137 (estimate 403 s)
+// postgres-suite: postgres-125 (estimate 439 s)
 /**
  * BILLABLE-SOURCES-1 on PostgreSQL through the Customize service a person
  * uses: a "Collect billable" button on a draft invoice gathers the open
@@ -47,14 +47,14 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { utcDay } from '../helpers/one-day.js';
 
 const b = BILLABLE;
 const f = b.field;
 const role = (name: string) => `northstar.ledger:role.${name}`;
 const canon = (value: string) =>
   value.includes('.') ? value.replace(/0+$/u, '').replace(/\.$/u, '') : value;
-const day = (offset: number) =>
-  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+const day = utcDay;
 
 interface Plan {
   entities: {
@@ -589,6 +589,23 @@ test(
                 ['100.00'],
               );
               assert.equal(await issue(late, '100.00'), 'succeeded');
+              // PRICED-SUPPLY-1: a line taken off and not drafted again is named.
+              const zero = await time('Zeroed', acme, '1', '50', day(-9));
+              const kept = await invoice(acme, day(-9), day(-9), 'Zeroed day');
+              assert.equal((await press(kept)).drafted, 1);
+              succeeded(
+                await world.invoke('custom_time_entry_update', {
+                  recordId: zero,
+                  expectedRevision: await revision(b.time, zero),
+                  patch: { [f('time_entry_hours')]: '0' },
+                }),
+              );
+              const off = await press(kept);
+              assert.deepEqual([off.withdrawn, off.drafted], [1, 0]);
+              assert.match(
+                off.notes.join(' '),
+                /Zeroed.* comes to 0\.00 and was not billed\. .*Zeroed.* was taken off this invoice\./u,
+              );
             },
           );
 

@@ -1,5 +1,6 @@
 import {
   CanonicalIdSchema,
+  HELD_MONEY_ROLE,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_CARRY_IN_CAPABILITY,
   OPEN_ITEM_ISSUE_CAPABILITY,
@@ -54,6 +55,21 @@ export const DeclareOpenItemSchema = z.strictObject({
   lines: z.strictObject({ relation: id, amountField: id }).optional(),
   /** A line-less item: its entered amount. */
   amountField: id.optional(),
+  /** CREDIT-PART-1: a customer credit that takes back lines of one invoice:
+   * its required link to the invoice, its lines' to the invoice line. */
+  creditsLines: z
+    .strictObject({
+      invoice: id,
+      line: id,
+      /** BILL-TAKEN-1: how much of the invoice line comes back, optional. */
+      quantity: id.optional(),
+    })
+    .optional(),
+  /** SUPPLIER-CREDIT-1: a supplier credit for goods sent back: its required
+   * link to the return, its lines' to the return line and their quantity. */
+  returnedGoods: z
+    .strictObject({ return: id, line: id, quantity: id })
+    .optional(),
   /** State IDs of the record type's lifecycle. */
   states: z.strictObject({
     draft: id,
@@ -72,6 +88,13 @@ export const DeclareOpenItemSchema = z.strictObject({
     minimumDigits: z.int().min(1).max(12).optional(),
     start: z.int().min(1).max(1_000_000_000).optional(),
   }),
+  /**
+   * MARK-SENT-1: "notMarked" leaves "Mark as sent" and the "Issued, not sent"
+   * filter out of this document; "marked" gives them to a supplier's one.
+   * Absent: a customer's document has them; a supplier's, and money held for a
+   * record, does not.
+   */
+  sending: z.enum(['marked', 'notMarked']).optional(),
 });
 
 export const DeclareOpenItemApplicationSchema = z.strictObject({
@@ -402,6 +425,26 @@ export function applyDeclareOpenItem(
       ...(patch.amountField === undefined
         ? {}
         : { amountFieldId: patch.amountField }),
+      ...(patch.creditsLines === undefined
+        ? {}
+        : {
+            credits: {
+              invoiceRelationId: patch.creditsLines.invoice,
+              lineRelationId: patch.creditsLines.line,
+              ...(patch.creditsLines.quantity !== undefined && {
+                quantityFieldId: patch.creditsLines.quantity,
+              }),
+            },
+          }),
+      ...(patch.returnedGoods === undefined
+        ? {}
+        : {
+            returned: {
+              returnRelationId: patch.returnedGoods.return,
+              lineRelationId: patch.returnedGoods.line,
+              quantityFieldId: patch.returnedGoods.quantity,
+            },
+          }),
       states: { machineId, ...patch.states },
       issue: {
         operationId: String(issue.operationId),
@@ -415,6 +458,7 @@ export function applyDeclareOpenItem(
             },
           }
         : {}),
+      ...(patch.sending === undefined ? {} : { sending: patch.sending }),
     },
   ];
   return null;
@@ -464,13 +508,16 @@ export function applyDeclareOpenItemApplication(
       (
         (rule.counterRole as Json | undefined)?.allowedRoleIds as
           unknown[] | undefined
-      )?.includes('northstar.ledger:role.cash'),
+      )?.some(
+        // DEPOSIT-HOLD-1: nor may money be held that the books never took in.
+        (id) => id === 'northstar.ledger:role.cash' || id === HELD_MONEY_ROLE,
+      ),
   );
   if (
     cashRefund &&
     !postings.some((rule) => rule.openItemEntityId === source.entityId)
   )
-    return 'A refund pays out only a customer credit that has posted.';
+    return 'A refund or a hold draws only on a customer credit that has posted.';
   const other = relations.find(
     (relation) =>
       targetOf(relation.sourceEntity) === patch.entity &&

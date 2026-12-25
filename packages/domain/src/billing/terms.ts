@@ -9,9 +9,18 @@ import {
   type BillingPlan,
   type BillingRateTable,
 } from '../../../canonical-model/src/billing.js';
-import { instant } from './calendar.js';
+import {
+  FILLED,
+  instant,
+  lessPercent,
+  optionalPriceSlots,
+  selectTable,
+  type ListAssignment,
+} from '../../../canonical-model/src/billing-selection.js';
 import { decimal, integer } from './fraction.js';
 import { capValue } from './cover.js';
+
+export { selectTable, type ListAssignment };
 
 export const digest = (v: unknown) => canonicalizeAndHash(v).contentHash;
 export function compileRatePlan(input: unknown) {
@@ -32,10 +41,30 @@ export function publishRateTable(plan: BillingPlan, input: unknown) {
   if (t.effectiveEnd && instant(t.effectiveEnd) <= instant(t.effectiveFrom))
     throw new Error('Empty rate validity');
   instant(t.effectiveFrom);
-  if (Object.keys(t.values).length !== plan.slots.length)
+  selectorFits(plan, t.selector);
+  if (
+    plan.bindings?.pricedBy
+      ? t.version.includes(FILLED)
+      : t.agreed || t.agreedFor || t.takenBack
+  )
+    throw new Error('A set of prices this rule cannot hold');
+  if ((t.agreedFor || t.takenBack) && t.selector.kind !== 'record')
+    throw new Error('Only a record’s own price is agreed for something');
+  const optional = optionalPriceSlots(plan);
+  const left = plan.slots.filter(
+    (slot) => optional.has(slot.id) && t.values[slot.id] === undefined,
+  );
+  if (Object.keys(t.values).length !== plan.slots.length - left.length)
     throw new Error('Rate table requires exactly the declared slots');
+  for (const c of plan.components)
+    if (
+      c.kind === 'time' &&
+      Object.values(c.rates).every((slot) => t.values[slot] === undefined)
+    )
+      throw new Error('A set of prices needs at least one price for time');
   for (const slot of plan.slots) {
     const value = t.values[slot.id];
+    if (value === undefined && optional.has(slot.id)) continue;
     if (value === undefined || (value.split('.')[1]?.length ?? 0) > slot.scale)
       throw new Error('Missing or unrepresentable price slot ' + slot.id);
     decimal(value);
@@ -52,101 +81,53 @@ export function publishRateTable(plan: BillingPlan, input: unknown) {
       decimal(t.values[c.minimumMoney]!).compare(capValue(c, t.values)!) > 0
     )
       throw new Error('Billing minimum exceeds cap');
+  if (t.agreed) percentageAgrees(plan, t, t.agreed);
   return { table: t, digest: digest(t) };
 }
-export interface ListAssignment {
-  publishedAt: string;
-  listId: string;
-  priority: number;
-  effectiveFrom: string;
-  effectiveEnd?: string | undefined;
-  revision: string;
-}
-// Effective time orders a selector's versions. Publication time orders
-// corrections with the same effective time within the visible snapshot.
-function headsAt<T extends { effectiveFrom: string; publishedAt: string }>(
-  rows: readonly T[],
-  keyFor: (row: T) => string,
-  opening: number,
-  publishedThrough: number,
+
+/** PRICE-KIND-1: a price is for something this plan prices by. */
+function selectorFits(
+  plan: BillingPlan,
+  { kind }: BillingRateTable['selector'],
 ) {
-  const heads = new Map<string, T[]>();
-  for (const row of rows) {
-    const effective = instant(row.effectiveFrom),
-      published = instant(row.publishedAt);
-    if (effective > opening || published > publishedThrough) continue;
-    const key = keyFor(row),
-      head = heads.get(key);
-    const order = head
-      ? effective - instant(head[0]!.effectiveFrom) ||
-        published - instant(head[0]!.publishedAt)
-      : 1;
-    if (order > 0) heads.set(key, [row]);
-    else if (order === 0) head!.push(row);
-  }
-  return heads;
-}
-export function selectTable(
-  tables: readonly (BillingRateTable & { publishedAt: string })[],
-  customer: string,
-  assignments: readonly ListAssignment[],
-  opening: number,
-  publishedThrough: number,
-) {
-  let best: {
-    rank: number;
-    priority: number;
-    table: BillingRateTable & { publishedAt: string };
-    assignment: ListAssignment | null;
-  }[] = [];
-  // A successor ends only the series with the identical selector. An ended
-  // successor never revives an older override.
-  const assignmentHeads = headsAt(
-    assignments,
-    (a) => a.listId,
-    opening,
-    publishedThrough,
-  );
-  const series = headsAt(
-    tables,
-    (t) => digest(t.selector),
-    opening,
-    publishedThrough,
-  );
-  for (const t of [...series.values()].flat()) {
-    if (t.effectiveEnd && instant(t.effectiveEnd) <= opening) continue;
-    const s = t.selector;
-    if (s.kind === 'customer' && s.customerId !== customer) continue;
-    const matches =
-      s.kind === 'priceList'
-        ? (assignmentHeads.get(s.listId) ?? []).filter(
-            (a) => !a.effectiveEnd || opening < instant(a.effectiveEnd),
-          )
-        : [null];
-    for (const assignment of matches) {
-      const rank = s.kind === 'customer' ? 2 : s.kind === 'priceList' ? 1 : 0;
-      const candidate = {
-        rank,
-        priority: assignment?.priority ?? 0,
-        table: t,
-        assignment,
-      };
-      const first = best[0];
-      if (
-        !first ||
-        rank > first.rank ||
-        (rank === first.rank && candidate.priority > first.priority)
-      )
-        best = [candidate];
-      else if (rank === first.rank && candidate.priority === first.priority)
-        best.push(candidate);
-    }
-  }
-  if (best.length !== 1)
+  const by = plan.bindings?.pricedBy;
+  const fits =
+    kind === 'base' || kind === 'priceList'
+      ? true
+      : kind === 'customer'
+        ? !by
+        : kind === 'record'
+          ? !!by
+          : kind === 'item' || kind === 'customerItem'
+            ? !!by?.item
+            : !!by?.group;
+  if (!fits)
     throw new Error(
-      best.length
-        ? 'Ambiguous rate table selection'
-        : 'Missing effective rate table',
+      by && kind === 'customer'
+        ? 'A customer’s price under this rule names what it is for'
+        : 'This rule has no prices of that kind',
     );
-  return best[0]!;
+}
+
+/** An agreed percentage says exactly what its prices are, or is refused. */
+function percentageAgrees(
+  plan: BillingPlan,
+  t: BillingRateTable,
+  { percentOff, before }: NonNullable<BillingRateTable['agreed']>,
+) {
+  if (
+    t.selector.kind !== 'record' ||
+    decimal(percentOff).compare(integer(100)) > 0 ||
+    Object.keys(before).length !== Object.keys(t.values).length ||
+    plan.slots.some((slot) => {
+      const was = before[slot.id],
+        is = t.values[slot.id];
+      if (was === undefined || is === undefined) return was !== is;
+      // It is off the prices; the rate of a fee stays what it was.
+      const agreed =
+        slot.kind === 'money' ? lessPercent(was, percentOff, slot.scale) : was;
+      return decimal(agreed).compare(decimal(is)) !== 0;
+    })
+  )
+    throw new Error('The agreed percentage does not give these prices');
 }

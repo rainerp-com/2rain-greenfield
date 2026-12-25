@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "packet": "SHARED-LISTS-2",
+  "entries": [
+    {
+      "name": "shared-lists-own-company-link",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "claim": "A link to a record one company owns is decided for the company the list reads: were the company left out of the question, a person whose role is held in that company is refused a name they may open one click later, and the list with it. Real PostgreSQL grants; the other company stays refused in the same test.",
+      "original": "scope && targetDefinition.legalEntityScope !== undefined",
+      "replacement": "scope && targetDefinition.legalEntityScope === null",
+      "test": {
+        "files": ["test/postgres/shared-list-names.test.ts"],
+        "namePattern": "a one-company role opens its lists"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-list-names.test.ts",
+          "name": "a link to a record of the own company shows its name, in that company only",
+          "expected": "current policy denied query"
+        }
+      ]
+    },
+    {
+      "name": "shared-lists-hidden-name-prints-id",
+      "file": "apps/web/src/list-declaration.ts",
+      "claim": "A linked name the person may not read is never replaced by the record's ID: were the cell to print the stored value, the cell and the page both show the customer's ID.",
+      "original": "return NAME_NOT_SHOWN;",
+      "replacement": "return String(record.values[column.field]);",
+      "test": {
+        "files": ["test/unit/withheld-list-names.test.ts"],
+        "namePattern": "withheld"
+      },
+      "kills": [
+        {
+          "file": "test/unit/withheld-list-names.test.ts",
+          "name": "a withheld name is not asked for, and its cell says so instead of an ID or a dash",
+          "expected": "not shown to you"
+        },
+        {
+          "file": "test/unit/withheld-list-names.test.ts",
+          "name": "the page shows no ID, offers no order or search by a withheld name, and says which it is",
+          "expected": "the page shows the ID"
+        }
+      ]
+    },
+    {
+      "name": "shared-lists-hidden-name-orders-rows",
+      "file": "apps/web/src/list-declaration.ts",
+      "claim": "A list is never ordered by a name the person may not read: the order of the rows would give the name away.",
+      "original": "withheld.some((column) => column.columnId === sort.columnId),",
+      "replacement": "withheld.length === 0 && sort.columnId === '',",
+      "test": {
+        "files": ["test/unit/withheld-list-names.test.ts"],
+        "namePattern": "withheld name is refused"
+      },
+      "kills": [
+        {
+          "file": "test/unit/withheld-list-names.test.ts",
+          "name": "a request that sorts, searches or narrows by a withheld name is refused",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "shared-lists-home-other-company",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "claim": "Home offers only the companies the person holds a role in, because the company list it reads is limited to them: were that limit dropped, a person of one company is offered the other by name. Real PostgreSQL grants.",
+      "original": "...(queryDecision.companyListLegalEntityIds === undefined",
+      "replacement": "...(queryDecision.companyListLegalEntityIds !== null",
+      "test": {
+        "files": ["test/postgres/shared-list-names.test.ts"],
+        "namePattern": "a one-company role opens its lists"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-list-names.test.ts",
+          "name": "home opens in the own company alone",
+          "expected": "home offers a company the person has no role in"
+        }
+      ]
+    },
+    {
+      "name": "shared-lists-task-on-hidden-lines",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "Lines whose product the person may not name are shown but not worked on: were they to count as readable for a task, receiving on them is offered to a person who cannot tell what they receive.",
+      "original": "child.status !== 'ready' || child.namesWithheld) return [];",
+      "replacement": "child.status !== 'ready') return [];",
+      "test": {
+        "files": ["test/integration/surface-data-binding.test.ts"],
+        "namePattern": "SHARED-LISTS-2"
+      },
+      "kills": [
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "SHARED-LISTS-2: lines whose product may not be named are shown and say so; the tasks on them and the printed order stay refused",
+          "expected": "a task on lines the person cannot name is offered"
+        }
+      ]
+    }
+  ]
+}

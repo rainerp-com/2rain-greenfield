@@ -1,16 +1,148 @@
+import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
+import {
+  journalReversalWords,
+  reversalsWaitingWords,
+  type JournalReversalPanel,
+  type ReversalsWaiting,
+} from './journal-reversal.js';
+import {
+  draftValues,
+  emailOutcome,
+  reminderValues,
+  type EmailDraft,
+  type ReminderRow,
+} from './document-email.js';
+import {
+  DOCUMENT_EMAIL_LABEL,
+  EMAIL_ADDRESS_MAXIMUM,
+  EMAIL_SUBJECT_MAXIMUM,
+  EMAIL_WORDS_MAXIMUM,
+  type DocumentEmailArguments,
+  type DocumentEmailRecord,
+} from '../../../packages/canonical-model/src/document-email.js';
+import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
+import {
+  hasWords,
+  waitingWords,
+  whoHasWords,
+  type HasNowLine,
+  type HasNowPanel,
+} from '../../../packages/canonical-model/src/has-now-words.js';
+import type { BillStage } from '../../../packages/canonical-model/src/bill-stages.js';
+import {
+  BILL_STAGES_HINT,
+  billStagesSentence,
+  PLANNED_STAGES,
+  stageIdsOf,
+} from '../../../packages/customization/src/bill-stage-words.js';
+import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
+import type {
+  RecordAdditionOffers,
+  RecordAdditions,
+  StaffRecordAdditions,
+} from '../../../packages/customization/src/record-additions.js';
 import type {
   StatementEdition,
   StatementReview,
   StatementSelection,
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
+import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
+import type {
+  DueAnswer,
+  DueRow,
+} from '../../../packages/canonical-model/src/due-again.js';
+import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
+import {
+  dueHref,
+  DUE_PARAMETER,
+  DUE_REFUSALS,
+  DUE_SHOWS,
+  dueWords,
+  type DueAsk,
+} from './due-again.js';
+import { slotExchangeSentence } from '../../../packages/customization/src/booking-slot-exchange.js';
+import {
+  bookedStockWords,
+  unitNumberField,
+  unitNumberNote,
+} from './booked-stock.js';
+import {
+  invoicedWords,
+  linkedFiguresWords,
+  type RaisedFromRecords,
+} from './record-invoiced.js';
+import type { LinkedFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
+import {
+  PART_RETURNS_SENTENCE,
+  type LineStockFigures,
+  type SlipStockFigures,
+} from '../../../packages/canonical-model/src/line-stock.js';
+import type {
+  OrderPurposes,
+  RecordSupply,
+} from '../../../packages/canonical-model/src/ordered-for.js';
+import {
+  count,
+  ORDER_FOR,
+  orderForValue,
+  purposeName,
+  purposeWords,
+  SUPPLY_COLUMNS,
+  supplyWords,
+} from './ordered-for.js';
+import {
+  linePositionWords,
+  returnCreditWords,
+  slipPositionWords,
+  type LinePositionWords,
+} from './line-position.js';
+import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
+import {
+  recordedBy,
+  renderSendingFilter,
+  withSentColumn,
+  type ListSending,
+} from './document-send.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
+import {
+  DEFAULT_AGEING_DAYS,
+  type AgeingRow,
+  type LedgerAgreement,
+  type OpenAccountsAnswer,
+  type OpenItemStatement,
+} from '../../../packages/canonical-model/src/open-item-history.js';
+import {
+  mergeDay,
+  mergeEffects,
+  mergeReason,
+  RECORD_MERGE_GUARDS,
+  RECORD_MERGE_REFUSALS,
+  recordMergeHref,
+  type MergeSide,
+  type RecordMergeAnswer,
+  type RecordMergeAsk,
+  type RecordMergeStanding,
+} from './record-merge.js';
+import {
+  currencyName,
+  groupedAmount,
+  OPEN_ACCOUNTS_PARAMETER,
+  OPEN_ACCOUNTS_REFUSALS,
+  OPEN_ACCOUNTS_WORDS,
+  openAccountsHref,
+  zeroAmount,
+  type OpenAccounts,
+  type OpenAccountsAsk,
+} from './open-accounts.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
+import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
+import { PRICE_DIFFERENCE_ROLE } from '../../../packages/canonical-model/src/open-item-returned-goods.js';
 import {
   STAFF_FIELD_TYPES,
   STAFF_LINE_VALUE_TYPES,
@@ -19,9 +151,23 @@ import {
   type StaffLineColumn,
   type StaffStockPlan,
   distinctStaffReferences,
+  STAFF_CREDIT_ROLES,
+  CREDIT_INVOICE_LINES,
+  staffCreditRoleLabel,
   type ChargeSourceValues,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
+  takesStaffStock,
 } from '../../../packages/canonical-model/src/record-members.js';
+import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
+import {
+  RETURN_CREDIT_LABEL,
+  RETURN_CREDIT_SENTENCE,
+} from '../../../packages/customization/src/return-credit-draft.js';
+import {
+  RECOMMENDED_TIME_CLOCK_RULES,
+  timeClockRulesSentence,
+} from '../../../packages/customization/src/time-clock.js';
 import { savedChargeDifferences } from './saved-charge-differences.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
@@ -70,10 +216,24 @@ import {
   isQuietFigure,
   logicalSuffix,
   showAllFields,
+  fillableFieldIds,
+  renderFillButton,
   type CompositionData,
+} from './surface-composition.js';
+/** LINE-HOST-1: the record's form says it too, through this registry. */
+export { lineRemovalWords } from './surface-composition.js';
+import {
+  isRecordLine,
+  lineRemovalWords,
+  type LineRecord,
 } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
 
+import {
+  atEndNote,
+  type ChargeSoFar,
+  type ChargesSoFar,
+} from '../../../packages/canonical-model/src/billing-running-charge.js';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import { evaluateRegisteredOperationPrecondition } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
@@ -89,6 +249,7 @@ import {
 
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { pressNotesHtml, type PressNotes } from './press-notes.js';
 import { renderFilesFields } from './files-fields.js';
 import {
   presentRow,
@@ -107,6 +268,7 @@ import {
   type LauncherRenderData,
 } from './surface-launcher.js';
 import {
+  columnNameWithheld,
   declaredCellText,
   declaredListParameters,
   declaredRowAction,
@@ -116,12 +278,15 @@ import {
   orderedViews,
   overdueDays,
   listTones,
+  moneyText,
   startOfTodayUtc,
   type DeclaredListColumn,
   type DeclaredListRowAction,
   type DeclaredListState,
   type FieldPresenter,
 } from './list-declaration.js';
+import { NAME_NOT_SHOWN } from './withheld-names.js';
+import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import type { QueryDiagnosticCode } from './message-catalog.js';
@@ -150,7 +315,65 @@ import type {
   SurfaceOperationIntent,
 } from './surface-contract.js';
 import type { StaffRefundScreen } from './staff-refund-screen.js';
+import type { StarterNames } from '@north-star/customization';
+import type { StarterRequest, StarterScreen } from './starter-screen.js';
+import {
+  SHARED_NAMES_PAGE_SIZE,
+  type SharedNamesPage,
+} from './shared-names-page.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
+import {
+  LINE_CREDIT_LEFT_OUT,
+  OWNER_BUILT_BESIDE_BOX,
+  SHARED_NAMES_LABEL,
+} from '@north-star/customization';
+import {
+  STAFF_APPROVAL_STAGES,
+  type StaffApprovalChoice,
+  type StaffApprovalScreen,
+} from './staff-approval-screen.js';
+import {
+  invoiceKey,
+  alsoControl,
+  EACH_PERIOD_CONTROL,
+  PERCENTAGE_CONTROLS,
+  EARLY_START_CONTROL,
+  FILL_GAPS_CONTROL,
+  PRICED_BY_CONTROL,
+  staffDesignControls,
+  type StaffDesignOffers,
+  type StaffDesignScreen,
+} from './staff-design-screen.js';
+import { contractFields } from './staff-contract-fields.js';
+import {
+  BOOKED_STAGES,
+  EARLY_RETURNS,
+  EARLY_RETURN_WORDS,
+  PRICE_CURRENCIES,
+  PRICE_SCHEDULES,
+  PRICE_SCHEDULE_WORDS,
+  PRICE_UNITS,
+  PRICE_UNIT_WORDS,
+  REPEATING_PRICE_WORDS,
+  TIME_PRICE_UNITS,
+} from '../../../packages/customization/src/booked-record-draft.js';
+import {
+  CALENDAR_MONTH_WORDS,
+  EACH_PERIOD_WORDS,
+  PRICE_LENGTH_WORDS,
+  PERCENTAGES_WORDS,
+  PRICE_REACHED_WORDS,
+  PRICING_WINDOW_WORDS,
+} from '../../../packages/customization/src/pricing-window-words.js';
+import {
+  EARLY_STARTS,
+  EARLY_START_WORDS,
+} from '../../../packages/customization/src/early-start-words.js';
+import {
+  GAPS_WORDS,
+  PRICED_BY_ORDER,
+} from '../../../packages/customization/src/priced-by-words.js';
+import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -229,6 +452,11 @@ export interface DeclaredListRenderData {
   readonly counts: Readonly<Record<string, number>>;
   readonly now: Date;
   /**
+   * SHARED-LISTS-2: the label queries current policy withheld. Their columns
+   * read "not shown to you", and a sort, search or filter by one refuses.
+   */
+  readonly labelsWithheld?: ReadonlySet<string>;
+  /**
    * The progress query current policy withheld from a List whose figures are
    * supplementary: they read "—", and a view that keeps open rows refuses.
    */
@@ -239,6 +467,15 @@ export interface DeclaredListRenderData {
    * keeps covered or short rows refuses.
    */
   readonly supplyWithheld?: string;
+  /**
+   * RUNNING-CHARGE: each running charge column's read for this page, by
+   * column id. A column whose read is absent or withheld is not shown.
+   */
+  readonly charges?: Readonly<Record<string, ChargesSoFar>>;
+  /** TOTALS-SHOWN-1: the totals of the records this page shows. */
+  readonly totals?: ListTotals;
+  /** MARK-SENT-1: absent on a type whose documents nobody sends. */
+  readonly sending?: ListSending;
   readonly state: DeclaredListState;
 }
 
@@ -275,6 +512,16 @@ export function staffChargeOptions(
   };
 }
 
+/** UNIT-STOCK-2: the names of a booking that moves stock, as typed. */
+export interface StaffBookingChoice {
+  readonly record: string;
+  readonly itemLink: string;
+  readonly homeLink: string;
+  readonly outLink: string;
+  readonly lateDays?: number;
+  /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
+  readonly exchange?: true;
+}
 export interface StaffChainChoice {
   readonly target: string;
   readonly nextLabel: string;
@@ -288,14 +535,24 @@ export interface StaffReceiptChoice {
   readonly target: string;
   readonly applicationLabel: string;
   readonly prefix: string;
+  /** OWNER-PURCHASE-2: a credit note against this account, not a payment. */
+  readonly creditRole?: string;
+  /** MONEY-TO-BANK-1: received money that needs no deposit. */
+  readonly goesTo?: 'bank';
 }
-export interface StaffPayableChoice extends StaffReceiptChoice {
+export interface StaffPayableChoice extends Omit<StaffReceiptChoice, 'goesTo'> {
   readonly paymentLabel: string;
   readonly paymentPrefix: string;
+  /** FREIGHT-COST-1: costs on these bills can be added to stock. */
+  readonly stockCosts?: true;
 }
 export interface StaffReceiptTarget {
   readonly direction?: 'payable' | 'receivable';
   readonly stock?: boolean;
+  /** OWNER-PURCHASE-2: its revenue is recognized over months. */
+  readonly recognized?: true;
+  /** SUPPLIER-CREDIT-1: its goods can go back and be credited. */
+  readonly goods?: true;
   readonly target: string;
   readonly label: string;
   readonly customerLabel: string;
@@ -304,7 +561,13 @@ export interface StaffReceiptTarget {
 export interface StaffInvoiceChoice {
   readonly label: string;
   readonly amountLabel: string;
+  /** BILL-TAKEN-1: the price of one unit; named, bills what was taken. */
+  readonly priceLabel?: string;
   readonly prefix: string;
+  /** BILL-LINES-STAGE-1: only while the record is in one of these. */
+  readonly stages?: readonly string[];
+  /** OWNER-REPAIR-1: the customer payment applied to this invoice. */
+  readonly receipt?: StaffInvoiceReceipt;
 }
 
 export type SurfaceDataRenderState =
@@ -316,26 +579,110 @@ export type SurfaceDataRenderState =
   | {
       readonly records: readonly SemanticRecordDto[];
       readonly chargeSources?: ChargeSourceValues;
+      readonly linePosition?: readonly LineStockFigures[];
+      readonly slipPosition?: SlipStockFigures;
+      /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
+      readonly invoiced?: RecordInvoiced;
+      readonly raisedFrom?: RaisedFromRecords;
+      /** LINE-HOST-1: the record this line belongs to. */
+      readonly lineOf?: LineRecord;
+      /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
+      readonly supply?: RecordSupply;
+      readonly purposes?: OrderPurposes;
+      /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
+      readonly journalReversal?: JournalReversalPanel;
+      /** SIGNIN-CARE-1: on a company's page, its journals still to reverse. */
+      readonly reversalsWaiting?: ReversalsWaiting;
+      /** HAS-NOW-1: who has this record now, and what it still has. */
+      readonly hasNow?: HasNowPanel;
+      /** COST-MANY-1: figures of the cost-collecting records linked here. */
+      readonly linkedFigures?: LinkedFigures;
+      /** SERVICE-DUE-1: what is due on, or about, this record. */
+      readonly due?: DueAnswer;
+      /** SERVICE-DUE-1: what falls due on a booked unit before it is back. */
+      readonly dueBooked?: readonly {
+        readonly until: string;
+        readonly unit: string | null;
+        readonly answer: DueAnswer;
+      }[];
+      /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
+      readonly bookedStock?: BookedStock;
+      /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
+      readonly recordNote?: string;
+      /** LOT-SERIAL-2: the page of a followed item's numbers. */
+      readonly recordNoteHref?: string;
+      readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        /** SIGNIN-PAGE-1: the whole Customize page is served here. */
+        readonly page?: true;
+        /** SIGNIN-KEY-1: these choices began as the assistant's. */
+        readonly assisted?: true;
+        /** AI-NEW-RECORD-1: present where the assistant can be asked. */
+        readonly assistant?: {
+          readonly request?: string;
+          /** The form below holds its choices; nobody has previewed them. */
+          readonly proposed?: true;
+          readonly refusal?:
+            | 'unsupported'
+            | 'invalid'
+            | 'unavailable'
+            | 'noLimit'
+            | 'limitReached';
+        };
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
+        readonly recordCostAvailable?: true;
         readonly plans?: readonly StaffStockPlan[];
         readonly referenceChoices?: readonly StaffLineReference[];
         readonly chargeChoices?: readonly StaffChargeTarget[];
         readonly charge?: StaffChargeChoice;
+        readonly bookingOffered?: true;
+        readonly booking?: StaffBookingChoice;
         readonly chainChoices?: readonly StaffChainTarget[];
         readonly chain?: StaffChainChoice;
         readonly receiptChoices?: readonly StaffReceiptTarget[];
         readonly receipt?: StaffReceiptChoice;
         readonly payableChoices?: readonly StaffLineReference[];
         readonly payable?: StaffPayableChoice;
+        /** BUILDER-EXISTING-1: "Add to" each type the owner built. */
+        readonly additionOffers?: readonly RecordAdditionOffers[];
+        readonly additions?: StaffRecordAdditions;
+        readonly savedAdditions?: StaffRecordAdditions;
+        /** STARTER-INSTALL-1: the starter app and the step asked for. */
+        readonly starter?: StarterScreen;
+        readonly starterRequest?: StarterRequest;
+        readonly starterRefusal?: string;
         /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
         readonly activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** HARDEN-1 (review L1): which change, and its attempt id. */
+          readonly attempt?: string;
+          readonly change?: string | null;
+          /** BATCH-250C (S5, D2): closed by the worker, not refused. */
+          readonly closed?: true;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
+          /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
+          readonly staging?: true;
+          /**
+           * STAFF-APPROVAL-MERGE-1: one of the author's own review requests
+           * (the reason is its status sentence).
+           */
+          readonly request?: {
+            readonly label: string;
+            readonly status: string;
+            /** Review M2: an open request carries a Withdraw button. */
+            readonly patchId?: string;
+          };
+          /**
+           * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
+           * author as the sole owner (the reason says when).
+           */
+          readonly ownApproval?: { readonly label: string };
+          /** GO-LIVE-WAIT-1: the author's requests could not be read. */
+          readonly requestsUnread?: true;
         }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
@@ -348,6 +695,10 @@ export type SurfaceDataRenderState =
           readonly progressRateLabel?: string;
           readonly progressBaseUnit?: true;
           readonly stockLimitLabel?: string;
+          readonly openApproval?: true;
+          readonly partReturns?: true;
+          readonly recordCost?: true;
+          readonly timeEntries?: true;
           readonly enteredUnits?: true;
           readonly invoice?: StaffInvoiceChoice;
           readonly headerReference?: StaffLineReference;
@@ -368,8 +719,16 @@ export type SurfaceDataRenderState =
           readonly label: string;
         };
         readonly outcome?: 'saved' | 'reused' | 'submitted';
+        /** Review r2 R4: why "Send for review" sent nothing. */
+        readonly reviewRefusal?: string;
+        /** The refusal answered Save, not Send for review: nothing was saved. */
+        readonly saveRefused?: boolean;
+        /** Review r2 R4: shown in place of "Send for review". */
+        readonly reviewWithheld?: string;
         readonly refund?: StaffRefundScreen;
         readonly role?: StaffRoleScreen;
+        readonly approval?: StaffApprovalScreen;
+        readonly design?: StaffDesignScreen;
       };
       readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
@@ -384,6 +743,18 @@ export type SurfaceDataRenderState =
       readonly addressMaps?: Readonly<Record<string, string>>;
       readonly hostedCardActions?: string;
       readonly openBalances?: string;
+      /** RENTAL-FORMS-1: the published prices and the price form. */
+      readonly ratePrices?: string;
+      /** RUNNING-CHARGE-2: what this record has been charged so far. */
+      readonly chargeSoFar?: string;
+      /** MARK-SENT-1: whether this issued document was sent. */
+      readonly documentSent?: string;
+      /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
+      readonly readyToBill?: string;
+      /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
+      readonly readyToCheck?: string;
+      /** LINK-DAYS-1: customer links a published change ended. */
+      readonly linksToSend?: { readonly count: number; readonly href: string };
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -392,6 +763,8 @@ export type SurfaceDataRenderState =
       readonly documentsUploads?: boolean;
       readonly contactCommands?: string;
       readonly contactEvents?: readonly ContactRecordEvent[];
+      /** HOLD-EDIT-1: why a customer's decision is refused now. */
+      readonly contactNotices?: readonly string[];
       readonly inquirySection?: RecordInquirySection;
       readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
@@ -422,6 +795,8 @@ interface SurfaceOperationReceipt {
   readonly label: string;
   readonly record: SemanticRecordDto;
   readonly trustLinked: boolean;
+  /** PRICED-SUPPLY-1: what the press said as it committed. */
+  readonly press: PressNotes;
 }
 
 interface SurfaceValidationRefusal {
@@ -593,7 +968,11 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
           context.data?.status === 'READY'
             ? context.data.contactEvents
             : undefined;
-        if (!events?.length) return '';
+        const notices =
+          context.data?.status === 'READY'
+            ? (context.data.contactNotices ?? [])
+            : [];
+        if (!events?.length && !notices.length) return '';
         const labels: Record<string, string> = {
           'enroll-start': 'Enrollment started',
           enroll: 'Passkey enrolled',
@@ -606,8 +985,12 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
           refuse: 'Access refused',
         };
         return (
-          '<section class="panel data-panel" aria-label="Customer access"><h2>Customer access</h2><ol>' +
-          events
+          '<section class="panel data-panel" aria-label="Customer access"><h2>Customer access</h2>' +
+          notices
+            .map((notice) => `<p role="note">${escapeHtml(notice)}</p>`)
+            .join('') +
+          '<ol>' +
+          (events ?? [])
             .map(
               (e) =>
                 `<li>${escapeHtml(labels[e.event] ?? e.event)} · <time>${escapeHtml(e.at)}</time> · ${escapeHtml(e.actorLabel ?? e.actor)}${e.version ? ' · Version ' + escapeHtml(e.version) : ''}</li>`,
@@ -972,7 +1355,7 @@ function renderBoardSlot(context: SurfaceComponentContext) {
     context.slot.slot === 'title' &&
     context.feedback &&
     'record' in context.feedback
-      ? `<p role="status" data-board-result>${escapeHtml(context.feedback.label)} completed.</p>`
+      ? `<p role="status" data-board-result>${escapeHtml(context.feedback.label)} ${context.feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'completed'}.</p>${pressNotesHtml(context.feedback.press)}`
       : context.slot.slot === 'title' &&
           context.feedback &&
           'refusal' in context.feedback
@@ -1185,50 +1568,77 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       detail
         ? surfaceHref(detail, record.recordId, record.archived, context)
         : null;
+    const sent = withSentColumn(
+      context.surface.list,
+      data.records,
+      data.declaredList.sending,
+    );
+    const charged = withRunningCharges(
+      sent.list,
+      sent.records,
+      data.declaredList.charges ?? {},
+    );
+    const totalled = withListTotals(
+      charged.list,
+      charged.records,
+      data.declaredList.totals,
+    );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${renderDeclaredList({
-        base: declaredListBase(context),
-        ...(data.result.listCoverage.totalCount === 0 && {
-          unfilteredHref: unfilteredListHref(context),
-        }),
-        coverage: data.result.listCoverage,
-        detailHref,
-        exportLimit:
-          'exportMaximumResultCount' in binding.query
-            ? (binding.query.exportMaximumResultCount ?? null)
+      `${feedbackHtml(context.feedback)}${totalled.note}${dueListLink(context)}${renderDeclaredList(
+        {
+          base: declaredListBase(context),
+          chargeRefusal: (record, column) =>
+            charged.refusal(record, column) ?? totalled.missing(record, column),
+          chargeSplit: charged.split,
+          ...(data.result.listCoverage.totalCount === 0 && {
+            unfilteredHref: unfilteredListHref(context),
+          }),
+          coverage: data.result.listCoverage,
+          detailHref,
+          exportLimit:
+            'exportMaximumResultCount' in binding.query
+              ? (binding.query.exportMaximumResultCount ?? null)
+              : null,
+          createLink: listCreateLink(context),
+          list: totalled.list,
+          ...(context.surface.presentation
+            ? { presentation: context.surface.presentation }
+            : {}),
+          now: data.declaredList.now,
+          // A band figure reads as the label its List declares for the value.
+          present: (record, fieldId, value) =>
+            figureBandLabel(context.surface.list!, fieldId, value) ??
+            displayFieldValue(context.view, record, fieldId, value),
+          ...(data.declaredList.labelsWithheld
+            ? { labelsWithheld: data.declaredList.labelsWithheld }
+            : {}),
+          progressWithheld: data.declaredList.progressWithheld ?? null,
+          supplyWithheld: data.declaredList.supplyWithheld ?? null,
+          recordLabel,
+          records: totalled.records,
+          // The row's record page, at the section its action names -- only a
+          // section the page's composition declares (the validator refuses any
+          // other), so a link never promises a place the page does not have.
+          rowActionHref: (record, action) => {
+            const href = detailHref(record);
+            if (href === null || action.section === undefined) return href;
+            return detail?.composition?.children.some(
+              (child) => child.datasetId === action.section,
+            )
+              ? `${href}#${action.section}`
+              : null;
+          },
+          selectionCell: hasNamedSlot(context.surface, 'bulkActions')
+            ? (record, title) =>
+                selectionCell(formId, record, recordLabel, title)
             : null,
-        createLink: listCreateLink(context),
-        list: context.surface.list,
-        ...(context.surface.presentation
-          ? { presentation: context.surface.presentation }
-          : {}),
-        now: data.declaredList.now,
-        // A band figure reads as the label its List declares for the value.
-        present: (record, fieldId, value) =>
-          figureBandLabel(context.surface.list!, fieldId, value) ??
-          displayFieldValue(context.view, record, fieldId, value),
-        progressWithheld: data.declaredList.progressWithheld ?? null,
-        supplyWithheld: data.declaredList.supplyWithheld ?? null,
-        recordLabel,
-        records: data.records,
-        // The row's record page, at the section its action names -- only a
-        // section the page's composition declares (the validator refuses any
-        // other), so a link never promises a place the page does not have.
-        rowActionHref: (record, action) => {
-          const href = detailHref(record);
-          if (href === null || action.section === undefined) return href;
-          return detail?.composition?.children.some(
-            (child) => child.datasetId === action.section,
-          )
-            ? `${href}#${action.section}`
-            : null;
+          ...(data.declaredList.sending
+            ? { sending: data.declaredList.sending }
+            : {}),
+          state: data.declaredList.state,
         },
-        selectionCell: hasNamedSlot(context.surface, 'bulkActions')
-          ? (record, title) => selectionCell(formId, record, recordLabel, title)
-          : null,
-        state: data.declaredList.state,
-      })}`,
+      )}${renderBookedStock(data.bookedStock)}`,
       'data-grid-slot',
     );
   }
@@ -1239,6 +1649,14 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           context.surface.list,
           data.declaredList?.progressWithheld ?? null,
           data.declaredList?.supplyWithheld ?? null,
+        ) +
+        withheldNamesNote(
+          context.surface.list,
+          data.declaredList?.labelsWithheld,
+          data.declaredList && {
+            base: declaredListBase(context),
+            state: data.declaredList.state,
+          },
         )
       : '';
     return slotPanel(
@@ -1345,12 +1763,13 @@ function renderTaskDecision(context: SurfaceComponentContext): string {
     return slotPanel(
       context,
       data.status === 'LAUNCHER_READY'
-        ? renderLauncherTiles(
-            context.surface,
-            data.launcher,
-            (record, fieldId, value) =>
-              displayFieldValue(context.view, record, fieldId, value),
-          )
+        ? renderReversalsWaiting(context, data.launcher.reversals) +
+            renderLauncherTiles(
+              context.surface,
+              data.launcher,
+              (record, fieldId, value) =>
+                displayFieldValue(context.view, record, fieldId, value),
+            )
         : '',
       'task-decision-slot',
     );
@@ -1548,8 +1967,19 @@ function pageHeaderKind(
   return null;
 }
 
+/** LINE-HOST-1: the record this page's line belongs to; none on a record. */
+const lineOfPage = (context: SurfaceComponentContext) =>
+  context.data?.status === 'READY'
+    ? (context.data.lineOf ?? context.data.composition?.lineOf)
+    : undefined;
+
 function breadcrumbHtml(context: SurfaceComponentContext): string {
-  const list = relatedSurface(context, 'list');
+  // LINE-HOST-1: a line's trail passes through the record it belongs to.
+  const lineOf = lineOfPage(context);
+  const list = relatedSurface(
+    lineOf ? { ...context, surface: lineOf.surface } : context,
+    'list',
+  );
   const record =
     context.surface.surfaceRole === 'record' ? recordFrom(context.data) : null;
   // A record page ends its trail with the record itself -- its number or
@@ -1560,7 +1990,8 @@ function breadcrumbHtml(context: SurfaceComponentContext): string {
     context.data?.status === 'READY' ? context.data.composition : undefined;
   // A form's trail ends "New" or "Edit" (LOOK-1 round 4).
   const current = record
-    ? ((header && composition?.fields.cells[header.title]) ??
+    ? (lineOf?.line ??
+      (header && composition?.fields.cells[header.title]) ??
       recordTitle(context, record))
     : context.surface.surfaceRole === 'form'
       ? recordFrom(context.data)
@@ -1575,8 +2006,9 @@ function breadcrumbHtml(context: SurfaceComponentContext): string {
   const edited =
     context.surface.surfaceRole === 'form' ? recordFrom(context.data) : null;
   const detail = edited ? relatedSurface(context, 'record') : undefined;
-  const through =
-    edited && detail
+  const through = lineOf
+    ? `<a href="${escapeHtml(lineOf.href)}">${escapeHtml(lineOf.title)}</a><span aria-hidden="true">/</span>`
+    : edited && detail
       ? `<a href="${escapeHtml(surfaceHref(detail, edited.recordId, edited.archived, context))}">${escapeHtml(recordTitle(context, edited))}</a><span aria-hidden="true">/</span>`
       : '';
   return `<nav class="record-breadcrumb" aria-label="Breadcrumb">${group ? `<span>${escapeHtml(group)}</span><span aria-hidden="true">/</span>` : ''}${list ? `<a href="${escapeHtml(surfaceHref(list, undefined, false, context))}">${escapeHtml(list.label)}</a><span aria-hidden="true">/</span>` : ''}${through}<span aria-current="page">${escapeHtml(current)}</span></nav>`;
@@ -1593,6 +2025,12 @@ function recordCommands(
       (!command.transition ||
         record.values[command.transition.stateFieldId] ===
           command.transition.fromStateId) &&
+      // UI-GAPS-1: a capability move (Issue) follows the same rule, from the
+      // status the page read; a status it did not read leaves the engine to say.
+      (!command.stateGuard ||
+        record.values[command.stateGuard.stateFieldId] === undefined ||
+        record.values[command.stateGuard.stateFieldId] ===
+          command.stateGuard.fromStateId) &&
       !taskOwnsCommand(context, command),
   );
 }
@@ -2016,6 +2454,1055 @@ function referenceControls(
   );
 }
 
+// APPROVAL-FORM-1: the approval of a move (staff-approval-screen.ts).
+const moveValue = ({ entity, action }: StaffApprovalChoice) =>
+  `${entity}|${action}`;
+
+function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  return (
+    hidden('previewBase', base) +
+    hidden('previewLabel', 'Approval of a move') +
+    hidden('previewApprovalMove', moveValue(choice)) +
+    hidden('previewApprovalNeed', choice.required ? 'yes' : 'no') +
+    hidden('previewApprovalRole', choice.roleKey ?? '') +
+    (choice.requesterMayDecide ? hidden('previewApprovalAsker', 'yes') : '') +
+    (choice.stock?.takeIn ?? [])
+      .map((stage, at) =>
+        hidden(
+          STAFF_APPROVAL_STAGES[at]!,
+          `${choice.stock!.early.includes(stage) ? 'early' : 'yes'}|${stage}`,
+        ),
+      )
+      .join('')
+  );
+}
+
+/** PAIRS-FIX-1: in which stages Take works, one answer for each stage. */
+function approvalStockQuestion(screen: StaffApprovalScreen): string {
+  const { stockQuestion } = screen;
+  if (!stockQuestion) return '';
+  const chosen = (screen.request ?? screen.saved)?.stock;
+  const answer = (stage: string) =>
+    !chosen
+      ? undefined
+      : chosen.early.includes(stage)
+        ? 'early'
+        : chosen.takeIn.includes(stage)
+          ? 'yes'
+          : 'no';
+  return (
+    `<fieldset data-approval-stock><legend>In which stages may ${escapeHtml(stockQuestion.label)} take goods from stock?</legend>` +
+    '<p>Both answers go live together with the approval, or neither does.</p>' +
+    stockQuestion.stages
+      .slice(0, STAFF_APPROVAL_STAGES.length)
+      .map(({ label, approved }, at) => {
+        const option = (how: string, words: string) =>
+          `<option value="${escapeHtml(`${how}|${label}`)}"${answer(label) === how ? ' selected' : ''}>${escapeHtml(words)}</option>`;
+        return (
+          `<label>${escapeHtml(label)}${approved ? ' (after the approval)' : ''}<select name="${STAFF_APPROVAL_STAGES[at]!}" required>` +
+          '<option value="">Choose</option>' +
+          option('no', 'Nothing is taken here') +
+          (approved
+            ? option('yes', 'Take works here')
+            : option('early', 'Take works here, before the approval')) +
+          '</select></label>'
+        );
+      })
+      .join('') +
+    '</fieldset>'
+  );
+}
+
+/** The form: which move, whether it needs an approval, who approves. */
+export function approvalForm(
+  base: string,
+  screen: StaffApprovalScreen,
+): string {
+  const filled = screen.request ?? screen.saved;
+  const option = (value: string, label: string, chosen: boolean) =>
+    `<option value="${escapeHtml(value)}"${chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const roleLabel = (key: string) =>
+    screen.roles.find(({ roleKey }) => roleKey === key)?.label ?? key;
+  const now = (
+    approval:
+      | { readonly roleKey?: string; readonly requesterMayDecide: boolean }
+      | undefined,
+  ) =>
+    approval
+      ? ` (approved by ${approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
+      : '';
+  const refusal = (field: 'move' | 'approver') =>
+    screen.refusal?.field === field
+      ? `<p role="alert" id="approval-refusal" data-approval-refusal="${field}">${escapeHtml(screen.refusal.message)}</p>`
+      : '';
+  const described = (field: 'move' | 'approver') =>
+    screen.refusal?.field === field
+      ? ' aria-invalid="true" aria-describedby="approval-refusal"'
+      : '';
+  const need = (value: 'yes' | 'no', label: string) =>
+    `<label><input type="radio" name="previewApprovalNeed" value="${value}"${(filled?.required ?? true) === (value === 'yes') ? ' checked' : ''}> ${label}</label>`;
+  return (
+    (screen.saved && !screen.request
+      ? '<p>Your saved approval draft is filled in. Preview it to check it again.</p>'
+      : '') +
+    (screen.blind ?? [])
+      .map(
+        (sentence) =>
+          `<p role="note" data-approval-role-without-read>${escapeHtml(sentence)}</p>`,
+      )
+      .join('') +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+    '<input type="hidden" name="previewLabel" value="Approval of a move">' +
+    `<label>Move<select name="previewApprovalMove" required${described('move')}><option value="">Choose a move</option>` +
+    screen.types
+      .map(
+        (type) =>
+          `<optgroup label="${escapeHtml(type.label)}">${type.moves
+            .map((move) => {
+              const value = `${type.entity}|${move.action}`;
+              return option(
+                value,
+                `${type.label}: ${move.action}${now(move.approval)}`,
+                !!filled && moveValue(filled) === value,
+              );
+            })
+            .join('')}</optgroup>`,
+      )
+      .join('') +
+    `</select></label>${refusal('move')}` +
+    approvalStockQuestion(screen) +
+    `<fieldset><legend>Before the move runs</legend>${need('yes', 'It needs an approval')}${need('no', 'It needs no approval')}</fieldset>` +
+    `<label>Who approves<select name="previewApprovalRole"${described('approver')}>` +
+    option('', 'Anyone who may approve it', filled?.roleKey === undefined) +
+    screen.roles
+      .map(({ roleKey, label }) =>
+        option(roleKey, label, filled?.roleKey === roleKey),
+      )
+      .join('') +
+    `</select></label>${refusal('approver')}` +
+    '<p>To name a staff role, do it in steps, each made live before the next: put the approval on, add its Approve permission and the permissions to read the record and its company (“legal_entity read”) to the role, then name the role here. Last, on the Decisions page, give the role again to everyone who already had it: until then they cannot approve, and the owner cannot approve alone in their place. Do the same after an approval was taken off and put back.</p>' +
+    `<label><input type="checkbox" name="previewApprovalAsker" value="yes"${filled?.requesterMayDecide ? ' checked' : ''}> The person who asks may also decide</label>` +
+    '<p>On a move that already needs an approval, choose another role to change only who approves. If the person who asks may decide there now, tick that box again. To change anything else, take the approval off first.</p>' +
+    '<button type="submit">Preview approval</button></form>'
+  );
+}
+
+/** One Customize slot while an approval is previewed; undefined: not ours. */
+export function renderApprovalSlot(
+  slot: string,
+  base: string,
+  screen: StaffApprovalScreen,
+  reviewToken?: string,
+): string | undefined {
+  const { request } = screen;
+  if (!request) return undefined;
+  const terms = (screen.sentences ?? [])
+    .map((sentence) => `<p>${escapeHtml(sentence)}</p>`)
+    .join('');
+  switch (slot) {
+    case 'selection':
+      return terms
+        ? `<section class="panel"><h2>Approval of a move</h2>${terms}</section>`
+        : '';
+    case 'properties':
+      return (
+        '<aside class="panel"><h2>Approval of a move</h2>' +
+        approvalForm(base, screen) +
+        (screen.offer && terms
+          ? `<form method="post">${hiddenChoice(base, request)}<input type="hidden" name="previewSave" value="${escapeHtml(screen.offer)}">${terms}<button type="submit">Save draft</button></form>`
+          : '') +
+        // APPROVAL-FORM-2: a separate decision on the saved approval.
+        (reviewToken && terms
+          ? `<form method="post">${hiddenChoice(base, request)}<input type="hidden" name="previewApprovalReview" value="${escapeHtml(reviewToken)}"><p>Ask another person to review this change.</p>${terms}<button type="submit">Send for review</button></form>`
+          : '') +
+        '</aside>'
+      );
+    case 'publishDiff':
+      return terms
+        ? `<section class="panel"><h2>Proposed change</h2>${terms}</section>`
+        : '';
+    default:
+      return undefined;
+  }
+}
+
+// RENTAL-FORMS-1: two forms of the signed-in Builder. Each lists only what
+// the provider offers; preview, save and review repeat every check there.
+const designOptions = (
+  choices: readonly (readonly [value: string, label: string])[],
+  selected?: string,
+) =>
+  choices
+    .map(
+      ([value, label]) =>
+        `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('');
+
+type DesignValues = Readonly<Record<string, string | undefined>>;
+
+/** SHARED-NAMES-1: the page of a person who may see a shared type's names. */
+export function renderSharedNames(
+  label: string,
+  data: SharedNamesPage,
+  url: URL,
+  labelOf: (fieldId: string) => string,
+  recordHref: (recordId: string) => string | null,
+): string {
+  const columns = data.fields.map(({ fieldId, shown }) => ({
+    label: escapeHtml(labelOf(fieldId)),
+    shown,
+  }));
+  const cells = (values: readonly string[]) =>
+    columns.map(({ shown }, index) =>
+      shown
+        ? escapeHtml(values[index]!)
+        : `<span class="muted" data-name-withheld>${NAME_NOT_SHOWN}</span>`,
+    );
+  const heading = `<header class="surface-heading"><div><h1>${escapeHtml(label)}</h1></div></header><p role="note" data-shared-names-only>You see only the name, and the code or number, of these records. Everything else is not shown to you.</p>`;
+  if (data.kind === 'record')
+    return `${heading}<section class="panel"><dl>${cells(data.rows[0]!.values)
+      .map(
+        (cell, index) =>
+          `<div><dt>${columns[index]!.label}</dt><dd>${cell}</dd></div>`,
+      )
+      .join('')}</dl></section>`;
+  const page = (number: number) => {
+    const next = new URLSearchParams(url.searchParams);
+    next.set('page', String(number));
+    return escapeHtml(`${url.pathname}?${next.toString()}`);
+  };
+  return (
+    `${heading}<form method="get" role="search"><input type="hidden" name="surface" value="${escapeHtml(url.searchParams.get('surface') ?? '')}">` +
+    `<label>Search names and codes <input type="search" name="q" maxlength="200" value="${escapeHtml(data.search)}"></label> <button type="submit">Search</button></form>` +
+    `<p>${String(data.total)} matching records</p>` +
+    `<div class="table-scroll"><table><thead><tr>${columns
+      .map((column) => `<th scope="col">${column.label}</th>`)
+      .join('')}</tr></thead><tbody>${data.rows
+      .map(({ recordId, values }) => {
+        const href = recordHref(recordId);
+        return `<tr data-record-id="${escapeHtml(recordId)}">${cells(values)
+          .map(
+            (cell, index) =>
+              `<td data-column-label="${columns[index]!.label}">${index === 0 && href ? `<a href="${escapeHtml(href)}">${cell}</a>` : cell}</td>`,
+          )
+          .join('')}</tr>`;
+      })
+      .join('')}</tbody></table></div>` +
+    (!data.more && data.total > data.page * SHARED_NAMES_PAGE_SIZE
+      ? '<p role="note">This list stops here. Search to find the other records.</p>'
+      : '') +
+    `<nav aria-label="Pages">${data.page > 1 ? `<a href="${page(data.page - 1)}">Previous</a> ` : ''}${data.more ? `<a href="${page(data.page + 1)}">Next</a>` : ''}</nav>`
+  );
+}
+
+const EXCHANGE_BOX =
+  'The booked one can be exchanged for another while the booking goes on';
+function bookedRecordForm(
+  base: string,
+  offers: StaffDesignOffers,
+  values: DesignValues,
+): string {
+  return (
+    '<p>Create a record type that books one named thing for an agreed time, with Hand over and Return. It belongs to your company.</p>' +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="designKind" value="bookedRecord">` +
+    `<label>Booking record name<input name="previewLabel" maxlength="80" required value="${escapeHtml(values.previewLabel ?? '')}"></label>` +
+    `<label>Customer record type<select name="designParty" required><option value="">Choose a record type</option>${designOptions(
+      offers.parties.map((p) => [p.target, p.label]),
+      values.designParty,
+    )}</select></label>` +
+    `<label>Customer link name<input name="designPartyLabel" maxlength="80" required value="${escapeHtml(values.designPartyLabel ?? 'Customer')}"></label>` +
+    `<label>What is booked<select name="designBooked"><option value="">A new record type, named below</option>${designOptions(
+      offers.bookable.map((p) => [p.target, p.label]),
+      values.designBooked,
+    )}</select></label>` +
+    `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
+    `<label><input type="checkbox" name="designExchange" value="1"${values.designExchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
+    `<label>Stages<select name="designStages">${designOptions(
+      [
+        ['', 'No stages'],
+        ['yes', 'Quote, approval, contract, close'],
+      ],
+      values.designStages ?? '',
+    )}</select></label>` +
+    '<p>With stages, a quote is approved before it is contracted, and the booking can be held only once it is contracted.</p>' +
+    `<label>Who approves the quote<select name="designApprover">${designOptions(
+      [
+        ['', 'Anyone who may approve it'],
+        ...offers.roles.map((r) => [r.roleKey, r.label] as const),
+      ],
+      values.designApprover ?? '',
+    )}</select></label>` +
+    `<label>May the person who asks also approve it<select name="designAsker">${designOptions(
+      [
+        ['', 'No, somebody else decides'],
+        ['yes', 'Yes, they may decide themself'],
+      ],
+      values.designAsker ?? '',
+    )}</select></label>` +
+    '<p>If you work alone, choose Yes, or name a staff role that nobody holds: the owner then decides until somebody else may approve. Only a role with all permissions can be named here. To let another role approve, make this live first, add its Approve permission and the permissions to read the record and its company to that role, name the role with “Approval of a move”, and give the role again to everyone who has it.</p>' +
+    // BOOKED-STAGES-1: amounts a person types; a price rule charges on its own.
+    [1, 2, 3]
+      .map(
+        (at) =>
+          `<label>Amount ${String(at)} name (optional)<input name="designAmount${String(at)}" maxlength="80" value="${escapeHtml(values[`designAmount${String(at)}`] ?? '')}"></label>`,
+      )
+      .join('') +
+    (offers.stock
+      ? `<label>Stock<select name="designStock">${designOptions(
+          [
+            ['', 'Hand over and Return move no stock'],
+            ['yes', 'Hand over and Return move one unit of stock'],
+          ],
+          values.designStock ?? '',
+        )}</select></label>` +
+        '<p>Stock needs a new record type that is booked. It gets these three links.</p>' +
+        (
+          [
+            ['designStockItem', 'Stock item link name', 'Stock item'],
+            ['designStockHome', 'Link name for where it is kept', 'Kept at'],
+            ['designStockOut', 'Link name for where it is out', 'Out at'],
+          ] as const
+        )
+          .map(
+            ([name, words, usual]) =>
+              `<label>${words}<input name="${name}" maxlength="80" value="${escapeHtml(values[name] ?? usual)}"></label>`,
+          )
+          .join('')
+      : '') +
+    '<p>A document to sign needs the stages.</p>' +
+    contractFields(
+      BOOKED_STAGES.contract,
+      ['Name', 'Currency', 'Starts at', 'Ends at'],
+      values,
+    ) +
+    '<button type="submit">Preview booking record</button></form>'
+  );
+}
+
+function priceRuleForm(
+  base: string,
+  rule: StaffDesignOffers['rules'][number],
+  values: DesignValues,
+): string {
+  // Start and end are chosen by what their labels say, never by order;
+  // when no label says it, the person chooses.
+  const byLabel = (words: RegExp) => {
+    const found = rule.dateTimes.filter((c) => words.test(c.label));
+    return found.length === 1 ? found[0]!.id : undefined;
+  };
+  const pick = (
+    label: string,
+    name: string,
+    choices: readonly { readonly id: string; readonly label: string }[],
+    selected = choices.length === 1 ? choices[0]!.id : undefined,
+  ) =>
+    `<label>${label}<select name="${name}" required><option value="">Choose a field</option>${designOptions(
+      choices.map((c) => [c.id, c.label]),
+      values[name] ?? selected,
+    )}</select></label>`;
+  return (
+    (rule.rules.length
+      ? `<p>Price rules it has already: <strong>${escapeHtml(rule.rules.join(', '))}</strong>. All of them go onto one invoice.</p>`
+      : '') +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="designKind" value="priceRule"><input type="hidden" name="designRecord" value="${escapeHtml(rule.record)}">` +
+    `<label>Price rule name<input name="previewLabel" maxlength="23" required value="${escapeHtml(values.previewLabel ?? '')}"></label>` +
+    `<label>The price is<select name="designUnit">${designOptions(
+      PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
+      values.designUnit ?? 'day',
+    )}</select></label><p>${escapeHtml(REPEATING_PRICE_WORDS)}</p>` +
+    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
+      (unit) =>
+        `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
+    ).join(
+      '',
+    )}<p>Or month by month. With a month price: ${escapeHtml(PRICING_WINDOW_WORDS.month)} Without one: ${escapeHtml(PRICING_WINDOW_WORDS.fourWeek)} ${escapeHtml(EACH_PERIOD_WORDS)}</p><label><input type="checkbox" name="${EACH_PERIOD_CONTROL}" value="1"${values[EACH_PERIOD_CONTROL] ? ' checked' : ''}>Price each month on its own instead</label></fieldset>` +
+    `<label>Price currency<select name="designCurrency">${designOptions(
+      PRICE_CURRENCIES.map((code) => [code, code]),
+      values.designCurrency,
+    )}</select></label>` +
+    `<label>Which time counts<select name="designSource"><option value="">The agreed time, start to end</option>${designOptions(
+      rule.slots.map((slot) => [
+        slot.id,
+        `The actual time, hand-over to return of ${slot.label}`,
+      ]),
+      values.designSource,
+    )}</select></label>` +
+    (rule.slots.length
+      ? `<label>If it comes back early (actual time only)<select name="designEarly">${designOptions(
+          EARLY_RETURNS.map((key) => [key, EARLY_RETURN_WORDS[key]]),
+          values.designEarly,
+        )}</select></label><label>When it goes out earlier than agreed (actual time only)<select name="${EARLY_START_CONTROL}">${designOptions(
+          EARLY_STARTS.map((key) => [key, EARLY_START_WORDS[key]]),
+          values[EARLY_START_CONTROL] ?? 'agreedStart',
+        )}</select></label>`
+      : '<input type="hidden" name="designEarly" value="actualEnd">') +
+    (rule.pricedBy?.length
+      ? `<label>Its prices are<select name="${PRICED_BY_CONTROL}">${designOptions(
+          [
+            ['', 'The same for everything'],
+            ...rule.pricedBy.map(
+              (by) => [by.id, `Can differ for ${by.label}`] as const,
+            ),
+          ],
+          values[PRICED_BY_CONTROL],
+        )}</select></label>${rule.closed?.fillGaps ? `<p>When a price is left out, use the price for everyone: ${escapeHtml(rule.closed.fillGaps)}</p>` : `<label><input type="checkbox" name="${FILL_GAPS_CONTROL}" value="1"${values[FILL_GAPS_CONTROL] ? ' checked' : ''}>When a price is left out, use the price for everyone (only when prices can differ)</label>`}<p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>`
+      : rule.closed?.pricedBy
+        ? `<p>Prices that can differ, for one record, type or customer: ${escapeHtml(rule.closed.pricedBy)}</p>`
+        : '') +
+    `<label>When it is billed<select name="designSchedule">${designOptions(
+      [
+        [
+          '',
+          'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; a fixed amount that repeats, when each period has ended; else once, when it has ended',
+        ],
+        ...PRICE_SCHEDULES.map(
+          (key) => [key, PRICE_SCHEDULE_WORDS[key]] as const,
+        ),
+      ],
+      values.designSchedule,
+    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p><p>${escapeHtml([CALENDAR_MONTH_WORDS.cut, CALENDAR_MONTH_WORDS.whole, CALENDAR_MONTH_WORDS.together].join(' '))}</p>` +
+    `<fieldset><legend>Percentages of the time charged (optional)</legend><p>This form takes them only for prices that are billed at least every 28 days and as soon as the 28-day price is reached. ${escapeHtml(PERCENTAGES_WORDS)}</p>${PERCENTAGE_CONTROLS.map(
+      (control, at) =>
+        `<label>Percentage ${String(at + 1)} name<input name="${control}" maxlength="40" value="${escapeHtml(values[control] ?? '')}"></label>`,
+    ).join('')}</fieldset>` +
+    pick('Who pays', 'designCustomer', rule.customers) +
+    pick('Record currency', 'designCurrencyField', rule.currencies) +
+    pick(
+      'Agreed start',
+      'designStart',
+      rule.dateTimes,
+      byLabel(/\b(?:starts?|begins?)\b/iu),
+    ) +
+    pick(
+      'Agreed end',
+      'designEnd',
+      rule.dateTimes,
+      byLabel(/\b(?:ends?|until)\b/iu),
+    ) +
+    `<label>Time zone<input name="designZone" maxlength="100" required placeholder="America/Edmonton" value="${escapeHtml(values.designZone ?? '')}"></label>` +
+    `<label>Invoice to use<select name="designInvoice">${rule.rules.length && rule.invoices.length ? '' : '<option value="">A new invoice, named below</option>'}${designOptions(
+      rule.invoices.map((i) => [
+        invoiceKey(i),
+        i.roleId
+          ? `${i.label}, posted as ${postingRoleLabel(i.roleId)}`
+          : i.label,
+      ]),
+      values.designInvoice,
+    )}</select></label>` +
+    `<label>New invoice name<input name="designInvoiceLabel" maxlength="80" value="${escapeHtml(values.designInvoiceLabel ?? '')}"></label>` +
+    `<label>New invoice number prefix<input name="designInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(values.designInvoicePrefix ?? '')}"></label>` +
+    '<p>This sets no amount. Publish the price on one of the records after this is live.</p>' +
+    '<button type="submit">Preview price rule</button></form>'
+  );
+}
+
+/** The folded sections on a plain Builder page. */
+function designForms(base: string, design: StaffDesignScreen): string {
+  const section = (title: string, content: string) =>
+    `<details class="draft-more"><summary>${escapeHtml(title)}</summary>${content}</details>`;
+  return (
+    (design.offers.parties.length
+      ? section(
+          'New record with a booked period',
+          bookedRecordForm(base, design.offers, {}),
+        )
+      : '') +
+    design.offers.rules
+      .map((rule) =>
+        section(`Price rule for ${rule.label}`, priceRuleForm(base, rule, {})),
+      )
+      .join('')
+  );
+}
+
+function renderDesignSlot(
+  slot: string,
+  base: string,
+  design: StaffDesignScreen,
+  reviewToken?: string,
+): string | undefined {
+  const { request, offers, sentences } = design;
+  if (!request) return undefined;
+  const controls = staffDesignControls(request);
+  const name = request.kind === 'priceRule' ? request.name : request.label;
+  const title =
+    request.kind === 'priceRule' ? 'Price rule' : 'Record with a booked period';
+  const terms = sentences
+    ? sentences.map((line) => `<p>${escapeHtml(line)}</p>`).join('')
+    : '';
+  const hidden = controls
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const decision = (
+    control: string,
+    token: string,
+    words: string,
+    button: string,
+  ) =>
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">${hidden}<input type="hidden" name="${control}" value="${escapeHtml(token)}"><p>${words} <strong>${escapeHtml(name)}</strong>.</p>${terms}<button type="submit">${button}</button></form>`;
+  switch (slot) {
+    case 'selection':
+      return terms
+        ? `<section class="panel"><h2>${title}</h2>${terms}</section>`
+        : '';
+    case 'properties': {
+      const values: DesignValues = Object.fromEntries(controls);
+      const rule =
+        request.kind === 'priceRule'
+          ? offers.rules.find((r) => r.record === request.record)
+          : undefined;
+      return (
+        '<aside class="panel">' +
+        (design.refusal
+          ? `<p role="alert" data-design-refusal>${escapeHtml(design.refusal)}</p>`
+          : '') +
+        `<h2>${title}</h2>` +
+        (request.kind === 'bookedRecord'
+          ? bookedRecordForm(base, offers, values)
+          : rule
+            ? priceRuleForm(base, rule, values)
+            : '') +
+        (design.offer && terms
+          ? decision(
+              'previewSave',
+              design.offer,
+              'Save the preview for',
+              'Save draft',
+            )
+          : '') +
+        (reviewToken && terms
+          ? decision(
+              'previewReview',
+              reviewToken,
+              'Ask for a review of',
+              'Send for review',
+            )
+          : '') +
+        '</aside>'
+      );
+    }
+    case 'publishDiff':
+      return terms
+        ? `<section class="panel"><h2>Proposed change</h2>${terms}</section>`
+        : '';
+    default:
+      return undefined;
+  }
+}
+
+/** The words of a box, the same on a new and on an existing record type. */
+function recordCostTerms(label: string): string {
+  const name = escapeHtml(label);
+  return `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. Any number of record types can collect costs, and each cost belongs to one record. Manual journal lines can name only one of these types: the one the journal was set up with.</p>`;
+}
+function timeEntryTerms(label: string): string {
+  return `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${escapeHtml(label)}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact with the Worker role. Time is not posted.</p><p>${escapeHtml(timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES))} Rules your business already has stay as they are.</p>`;
+}
+function customerInvoiceTerms(terms: {
+  readonly invoice: string;
+  readonly prefix: string;
+  readonly customer: string;
+  readonly amount: string;
+  readonly receipt: StaffInvoiceReceipt | undefined;
+  /** BILL-LINES-STAGE-1: the record's stages, and those it is billed in. */
+  readonly stages: readonly BillStage[] | undefined;
+  readonly chosen: readonly string[] | undefined;
+}): string {
+  const name = escapeHtml(terms.invoice);
+  const { receipt } = terms;
+  const billedIn = billStagesSentence(
+    terms.stages,
+    stageIdsOf(terms.stages, terms.chosen),
+  );
+  return (
+    `<p>The customer invoice <strong>${name}</strong> uses number prefix <strong>${escapeHtml(terms.prefix)}</strong>, the <strong>${escapeHtml(terms.customer)}</strong> header link and the record’s currency. It uses the full original <strong>${escapeHtml(terms.amount)}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. ${billedIn && `${escapeHtml(billedIn)} `}Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>` +
+    (receipt
+      ? `<p>Record a customer’s payment in <strong>${escapeHtml(receipt.label)}</strong> with number prefix <strong>${escapeHtml(receipt.prefix)}</strong>. Issuing it debits undeposited funds and credits receivables. Apply it to an issued <strong>${name}</strong> in a separate step using <strong>${escapeHtml(receipt.applicationLabel)}</strong>. The company, customer and currency must match.</p>`
+      : '')
+  );
+}
+
+/**
+ * BUILDER-EXISTING-1: what the ticked boxes add to an existing record type,
+ * and what that means for the records already there. The author, before saving
+ * and before sending, reads the same sentences.
+ */
+function recordAdditionTerms(
+  offers: RecordAdditionOffers,
+  additions: RecordAdditions,
+): string {
+  const type = `<strong>${escapeHtml(offers.label)}</strong>`;
+  const { invoice, goodsBack, finishedGoods } = additions;
+  if (finishedGoods) {
+    const made = escapeHtml(finishedGoods.label);
+    const undone = escapeHtml(finishedGoods.undoLabel);
+    return (
+      `<p>${type} gets the button <strong>Finish</strong>. It makes a draft <strong>${made}</strong> with what the record makes, how many and where; change the quantity, the place and the serial number there. <strong>Put into stock</strong> then shows what these goods cost before anybody confirms.</p>` +
+      `<p>They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it. Nothing else counts. Hours of your own staff are not in the books, so they are not in it. When only some are finished, they take their share and the rest stays for the others; on the draft a person can say for how many the cost so far was.</p>` +
+      '<p>Confirming debits inventory and credits the cost of sales and expense accounts the cost stands on. No new account is used, and no bill is made.</p>' +
+      `<p><strong>${made}</strong> gets the button <strong>Take out of stock again</strong>. It makes a draft <strong>${undone}</strong> that is the exact mirror. It is refused once stock of that item left.</p>` +
+      `<p>Whoever confirms either needs two rights: to put goods into stock on <strong>${made}</strong>, and to add a cost of a supplier bill to stock. With stock accounting, an administrator must enable both actions once on the company page. Without it they are refused.</p>` +
+      (finishedGoods.makes
+        ? ''
+        : `<p>${type} gains an optional link, Makes, and an optional number, How many. Records that exist already have neither until somebody fills them in.</p>`)
+    );
+  }
+  if (goodsBack) {
+    const out = escapeHtml(goodsBack.label);
+    const back = escapeHtml(goodsBack.againLabel);
+    return (
+      `<p>${type} gets the button <strong>Send goods back</strong>. It makes a draft <strong>${out}</strong> with every received line; keep the lines and quantities that go back. Marking it ready opens those quantities on the order again. Confirming it takes the goods out of stock at the cost they were received at.</p>` +
+      `<p>Goods the supplier has not billed: the bill to come covers only what stays. Goods the supplier has billed wait as <strong>Returned, credit expected</strong> until the supplier’s credit is entered: use New credit note, against The goods sent back.</p>` +
+      `<p><strong>${out}</strong> gets the button <strong>Take goods in again</strong>. It makes a draft <strong>${back}</strong> for goods of a billed return that come in again before they are credited. Goods that were not billed come in as a new ${type}.</p>` +
+      '<p>With stock accounting, an administrator must enable both actions once on the company page. Closed books refuse them.</p>' +
+      '<p>The rights to confirm <strong>Send goods back</strong> and <strong>Take goods in again</strong> are given by name only. The owner holds them. A role that holds every permission does not get them until you give them to it by name. The rights to see and draft these records reach roles that hold every permission.</p>' +
+      `<p>Nothing already stored on a record of ${type} changes when this goes live. The button works on goods received before too.</p>`
+    );
+  }
+  const picked = offers.invoice.choices.find(
+    (c) => c.amount === invoice?.amount && c.customer === invoice.customer,
+  );
+  const ordered = offers.orderedOn?.choices.find(
+    (c) => c.recordType === additions.orderedOn?.recordType,
+  );
+  return (
+    (additions.timeEntries
+      ? timeEntryTerms(offers.label) +
+        `<p>Records of ${type} that exist already can be clocked on too. They have no time from before this goes live.</p>`
+      : '') +
+    (additions.recordCost
+      ? recordCostTerms(offers.label) +
+        `<p>On records of ${type} that exist already, only stock taken after this goes live is counted. Slips confirmed before keep the posting they had. With stock accounting, whoever confirms a take must be able to open the record it is for.</p>`
+      : '') +
+    (additions.partReturns
+      ? `<p><strong>Part of a slip can come back.</strong> ${escapeHtml(PART_RETURNS_SENTENCE)}</p>` +
+        `<p>Slips of ${type} confirmed before can come back in part too. What is back already stays back.</p>` +
+        (offers.stockCaution && !additions.recordCost
+          ? `<p>${escapeHtml(PUT_BACK_ACCOUNTS_CAUTION)}</p>`
+          : '')
+      : '') +
+    (additions.returnCredit
+      ? `<p><strong>${escapeHtml(RETURN_CREDIT_LABEL)}.</strong> ${escapeHtml(RETURN_CREDIT_SENTENCE)}</p>` +
+        `<p>It works for goods of ${type} that came back before this goes live too. Credits entered by hand are counted; read the draft before you issue it.</p>`
+      : '') +
+    (ordered
+      ? `<p><strong>What it is short of can be ordered for it.</strong> ${escapeHtml(ordered.sentence)}</p>` +
+        `<p>Each line of <strong>${escapeHtml(ordered.label)}</strong> gains an optional link “For ${escapeHtml(offers.label)}”, and each record of it an optional date, Expected on. What was ordered before this goes live is for nobody.</p>`
+      : '') +
+    (invoice && picked
+      ? customerInvoiceTerms({
+          invoice: invoice.label,
+          prefix: invoice.prefix,
+          customer: picked.customerLabel,
+          amount: picked.amountLabel,
+          receipt: invoice.receipt,
+          stages: offers.invoice.stages,
+          chosen: invoice.stages,
+        }) +
+        `<p>Lines on records of ${type} that exist already can be billed too, at their full amount. The system does not know what you billed another way before: check an older record before you press Bill lines.</p>` +
+        offers.billingCautions
+          .map((sentence) => `<p>${escapeHtml(sentence)}</p>`)
+          .join('')
+      : '') +
+    (additions.recordCost && offers.stockCaution
+      ? `<p>${escapeHtml(offers.stockCaution)}</p>`
+      : '') +
+    `<p>Nothing already stored on a record of ${type} changes when this goes live. New permissions reach roles that hold every permission; other roles need them added.</p>`
+  );
+}
+
+/** Only what the type does not have; each box not offered says why. */
+function recordAdditionForm(
+  base: string,
+  offers: RecordAdditionOffers,
+  given?: RecordAdditions,
+): string {
+  const {
+    timeEntries: time,
+    recordCost: cost,
+    partReturns: parts,
+    returnCredit: credit,
+    orderedOn: order,
+    invoice: bill,
+    goodsBack: goods,
+    finishedGoods: making,
+  } = offers;
+  const boxes = [
+    time,
+    cost,
+    bill,
+    ...(parts ? [parts] : []),
+    ...(credit ? [credit] : []),
+    ...(order ? [order] : []),
+  ];
+  const box = (
+    offer: RecordAdditionOffers['timeEntries'],
+    name: string,
+    words: string,
+    checked: boolean,
+  ) =>
+    offer.state === 'offered'
+      ? `<label><input type="checkbox" name="${name}" value="yes"${checked ? ' checked' : ''}> ${words}</label>` +
+        (offer.why
+          ? `<p>${escapeHtml(offer.why)} Tick it together with another choice here.</p>`
+          : '')
+      : offer.state === 'present'
+        ? ''
+        : `<p data-addition-unavailable><strong>${words}:</strong> not possible. ${escapeHtml(offer.why ?? '')}</p>`;
+  const field = (words: string, name: string, value = '') =>
+    `<label>${words}<input name="${name}" maxlength="80" value="${escapeHtml(value)}"></label>`;
+  const prefix = (words: string, name: string, value = '') =>
+    `<label>${words}<input name="${name}" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(value)}"></label>`;
+  const invoice = given?.invoice;
+  const present = [
+    ...(time.state === 'present' ? ['clocked time'] : []),
+    ...(cost.state === 'present' ? ['the cost of taken stock'] : []),
+    ...(parts?.state === 'present' ? ['returns of part of a slip'] : []),
+    ...(credit?.state === 'present'
+      ? ['a drafted credit for billed goods that came back']
+      : []),
+    ...(order?.state === 'present' ? ['ordering for its lines'] : []),
+    ...(bill.state === 'present' ? ['billing of its lines'] : []),
+    ...(goods?.state === 'present' ? ['goods that can go back'] : []),
+    ...(making?.state === 'present'
+      ? ['finished goods that go into stock']
+      : []),
+  ];
+  return (
+    (present.length
+      ? `<p data-addition-present>${escapeHtml(offers.label)} already has ${present.join(' and ')}.</p>`
+      : '') +
+    (boxes.some((offer) => offer.state === 'offered')
+      ? '<form method="post">'
+      : '<div>') +
+    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
+    box(
+      time,
+      'previewAddTime',
+      'People clock in and out on each record',
+      given?.timeEntries === true,
+    ) +
+    box(
+      cost,
+      'previewAddCost',
+      'Record the cost of taken stock on each record',
+      given?.recordCost === true,
+    ) +
+    (parts
+      ? box(
+          parts,
+          'previewAddPartReturns',
+          'Part of a slip can come back',
+          given?.partReturns === true,
+        )
+      : '') +
+    (credit
+      ? box(
+          credit,
+          'previewAddReturnCredit',
+          'Offer a filled-in credit draft when billed goods came back',
+          given?.returnCredit === true,
+        )
+      : '') +
+    (order?.state === 'offered'
+      ? '<label>Order what its lines are short of on<select name="previewAddOrderedOn"><option value="">Not now</option>' +
+        order.choices
+          .map(
+            (c) =>
+              `<option value="${escapeHtml(c.recordType)}"${c.recordType === given?.orderedOn?.recordType ? ' selected' : ''}>${escapeHtml(c.label)}</option>`,
+          )
+          .join('') +
+        '</select></label>'
+      : order?.state === 'unavailable'
+        ? `<p data-addition-unavailable><strong>Order what its lines are short of:</strong> not possible. ${escapeHtml(order.why ?? '')}</p>`
+        : '') +
+    (bill.state === 'offered'
+      ? `<details class="draft-more"${invoice ? ' open' : ''}><summary>Customer invoice for its lines</summary>` +
+        '<p>Fill in all three fields to bill each unbilled line at its full amount. Leave all three blank to skip invoicing.</p>' +
+        field('Invoice record name', 'previewAddBill', invoice?.label) +
+        '<label>Bill this amount to this customer<select name="previewAddBillFrom"><option value="">Choose an amount and a customer</option>' +
+        bill.choices
+          .map(
+            (c) =>
+              `<option value="${escapeHtml(`${c.amount}|${c.customer}`)}"${c.amount === invoice?.amount && c.customer === invoice.customer ? ' selected' : ''}>${escapeHtml(`${c.amountLabel} · ${c.customerLabel}`)}</option>`,
+          )
+          .join('') +
+        '</select></label>' +
+        prefix(
+          'Invoice number prefix',
+          'previewAddBillPrefix',
+          invoice?.prefix,
+        ) +
+        (bill.stages
+          ? billStageBoxes('previewAddBillStage', bill.stages, invoice?.stages)
+          : '') +
+        '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
+        '<p>To record customer payments against this invoice too, fill in all three fields below. Leave all three blank to add payments later.</p>' +
+        field(
+          'Payment record name',
+          'previewAddReceipt',
+          invoice?.receipt?.label,
+        ) +
+        prefix(
+          'Payment number prefix',
+          'previewAddReceiptPrefix',
+          invoice?.receipt?.prefix,
+        ) +
+        field(
+          'Payment application record name',
+          'previewAddApplication',
+          invoice?.receipt?.applicationLabel,
+        ) +
+        '</details>'
+      : bill.state === 'present'
+        ? ''
+        : `<p data-addition-unavailable><strong>Customer invoice for its lines:</strong> not possible. ${escapeHtml(bill.why ?? '')}</p>`) +
+    (boxes.some((offer) => offer.state === 'offered')
+      ? '<button type="submit">Preview additions</button></form>'
+      : '</div>') +
+    goodsBackForm(base, offers, given?.goodsBack) +
+    finishedGoodsForm(base, offers, given?.finishedGoods)
+  );
+}
+
+/** MAKE-STOCK-1: a change of its own, so a form of its own. */
+function finishedGoodsForm(
+  base: string,
+  offers: RecordAdditionOffers,
+  given: RecordAdditions['finishedGoods'],
+): string {
+  const { finishedGoods: offer } = offers;
+  if (!offer || offer.state === 'present') return '';
+  if (offer.state !== 'offered')
+    return `<p data-addition-unavailable><strong>What it makes goes into stock:</strong> not possible yet. ${escapeHtml(offer.why ?? '')}</p>`;
+  const chosen = given?.makes && `${given.makes.item}|${given.makes.quantity}`;
+  return (
+    '<h3>What it makes goes into stock</h3><p>Two new record types: one puts finished goods into stock at what the record cost, one takes them out again.</p>' +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
+    '<label>What it makes, and how many<select name="previewAddMakes"><option value="new">Add an item link “Makes” and a number “How many”</option>' +
+    offer.choices
+      .map(({ item, quantity, itemLabel, quantityLabel }) => {
+        const value = `${item}|${quantity}`;
+        return `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(`${itemLabel} · ${quantityLabel}`)}</option>`;
+      })
+      .join('') +
+    '</select></label>' +
+    `<label>Record of finished goods<input name="previewAddFinished" maxlength="80" required value="${escapeHtml(given?.label ?? 'Finished goods')}"></label>` +
+    `<label>Record of goods taken out again<input name="previewAddFinishUndone" maxlength="80" required value="${escapeHtml(given?.undoLabel ?? 'Finish undone')}"></label>` +
+    '<button type="submit">Preview finished goods</button></form>'
+  );
+}
+
+/** SUPPLIER-CREDIT-1: a change of its own, so a form of its own. */
+function goodsBackForm(
+  base: string,
+  offers: RecordAdditionOffers,
+  given: RecordAdditions['goodsBack'],
+): string {
+  const { goodsBack } = offers;
+  if (!goodsBack || goodsBack.state === 'present') return '';
+  if (goodsBack.state !== 'offered')
+    return `<p data-addition-unavailable><strong>Goods can go back to the supplier:</strong> not possible. ${escapeHtml(goodsBack.why ?? '')}</p>`;
+  return (
+    '<h3>Goods can go back to the supplier</h3><p>Two new record types: one sends goods of an arrival back, one takes goods of a billed return in again.</p>' +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
+    `<label>Record of goods sent back<input name="previewAddGoodsBack" maxlength="80" required value="${escapeHtml(given?.label ?? 'Sent back to supplier')}"></label>` +
+    `<label>Record of goods taken in again<input name="previewAddGoodsAgain" maxlength="80" required value="${escapeHtml(given?.againLabel ?? 'Taken in again')}"></label>` +
+    '<button type="submit">Preview goods back</button></form>'
+  );
+}
+
+/** BILL-LINES-STAGE-1: "Billed in these stages", the same on both forms. */
+function billStageBoxes(
+  name: string,
+  stages: readonly BillStage[],
+  chosen: readonly string[] | undefined,
+): string {
+  return `<fieldset><legend>Billed in these stages (optional)</legend><p>${escapeHtml(BILL_STAGES_HINT)}</p>${stages
+    .map(
+      ({ label }, i) =>
+        `<label><input type="checkbox" name="${name}${String(i)}" value="${escapeHtml(label)}"${chosen?.includes(label) ? ' checked' : ''}> ${escapeHtml(label)}</label>`,
+    )
+    .join(' ')}</fieldset>`;
+}
+/** The ticked ones, carried by Save draft and Send for review. */
+const billStageControls = (
+  name: string,
+  stages: readonly BillStage[] | undefined,
+  chosen: readonly string[] | undefined,
+): string =>
+  (stages ?? [])
+    .map(({ label }, i) =>
+      chosen?.includes(label)
+        ? `<input type="hidden" name="${name}${String(i)}" value="${escapeHtml(label)}">`
+        : '',
+    )
+    .join('');
+
+/** The chosen boxes, carried by Save draft and Send for review. */
+function recordAdditionControls(
+  additions: RecordAdditions,
+  stages: readonly BillStage[] | undefined,
+): string {
+  const { invoice } = additions;
+  const receipt = invoice?.receipt;
+  return (
+    Object.entries({
+      previewAddTime: additions.timeEntries && 'yes',
+      previewAddCost: additions.recordCost && 'yes',
+      previewAddPartReturns: additions.partReturns && 'yes',
+      previewAddReturnCredit: additions.returnCredit && 'yes',
+      previewAddOrderedOn: additions.orderedOn?.recordType,
+      previewAddGoodsBack: additions.goodsBack?.label,
+      previewAddGoodsAgain: additions.goodsBack?.againLabel,
+      previewAddFinished: additions.finishedGoods?.label,
+      previewAddFinishUndone: additions.finishedGoods?.undoLabel,
+      previewAddMakes:
+        additions.finishedGoods &&
+        (additions.finishedGoods.makes
+          ? `${additions.finishedGoods.makes.item}|${additions.finishedGoods.makes.quantity}`
+          : 'new'),
+      previewAddBill: invoice?.label,
+      previewAddBillPrefix: invoice?.prefix,
+      previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
+      previewAddReceipt: receipt?.label,
+      previewAddReceiptPrefix: receipt?.prefix,
+      previewAddApplication: receipt?.applicationLabel,
+    })
+      .map(([name, value]) =>
+        value
+          ? `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`
+          : '',
+      )
+      .join('') +
+    billStageControls('previewAddBillStage', stages, invoice?.stages)
+  );
+}
+
+// STARTER-INSTALL-1: the starter app's steps and the next step's form.
+const STARTER_STATES: Readonly<
+  Record<StarterScreen['steps'][number]['state'], string>
+> = {
+  closed: 'Not started',
+  open: 'Ready to preview',
+  saved: 'Draft saved, not sent for review',
+  waiting: 'Waiting',
+  decision: 'Ready on Decisions',
+  refused: 'Did not go live',
+  live: 'Live',
+};
+
+type StarterStepShown = StarterScreen['steps'][number];
+
+/** The next step in order; none once every step is live. */
+function nextStarterStep(starter: StarterScreen): StarterStepShown | undefined {
+  return starter.steps.find((step) => step.state !== 'live');
+}
+
+function starterStepForm(
+  token: string,
+  step: StarterStepShown,
+  names: StarterNames,
+): string {
+  const prefix = names.prefix;
+  return (
+    `<form method="post" data-starter-form="${escapeHtml(step.id)}"><input type="hidden" name="previewBase" value="${escapeHtml(token)}">` +
+    `<input type="hidden" name="starterStep" value="${escapeHtml(step.id)}">` +
+    `<label>Record type name<input name="previewLabel" maxlength="80" required value="${escapeHtml(names.name)}"></label>` +
+    (names.second === undefined
+      ? ''
+      : `<label>${escapeHtml(step.secondLabel ?? 'Second record type name')}<input name="starterSecond" maxlength="80" required value="${escapeHtml(names.second)}"></label>`) +
+    (prefix === undefined
+      ? ''
+      : `<label>Number prefix<input name="starterPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(prefix)}"></label>` +
+        '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>') +
+    '<button type="submit">Preview step</button></form>'
+  );
+}
+
+/** The step's whole request, as hidden inputs beside a token. */
+function starterInputs(request: StarterRequest): string {
+  return (
+    `<input type="hidden" name="starterStep" value="${escapeHtml(request.step)}">` +
+    (request.second === undefined
+      ? ''
+      : `<input type="hidden" name="starterSecond" value="${escapeHtml(request.second)}">`) +
+    (request.prefix === undefined
+      ? ''
+      : `<input type="hidden" name="starterPrefix" value="${escapeHtml(request.prefix)}">`)
+  );
+}
+
+/** The panel on a plain open: every step, and the next one's form. */
+function starterPanel(token: string, starter: StarterScreen): string {
+  const next = nextStarterStep(starter);
+  const waits =
+    next && ['waiting', 'decision', 'closed'].includes(next.state)
+      ? next
+      : undefined;
+  return (
+    `<section class="panel" data-starter="${escapeHtml(starter.id)}"><h2>Starter app: ${escapeHtml(starter.label)}</h2>` +
+    `<p>${escapeHtml(starter.description)} Each step is previewed, saved, reviewed and approved like a change you design yourself. The lists already in the menu stay beside the new ones.</p><ol>` +
+    starter.steps
+      .map(
+        (step) =>
+          `<li data-starter-step="${escapeHtml(step.id)}" data-starter-state="${step.state}"><strong>${escapeHtml(step.names.name)}</strong>: ${STARTER_STATES[step.state]}.` +
+          (step.reason && step.state !== 'live'
+            ? ' ' + escapeHtml(step.reason)
+            : '') +
+          `<br>${escapeHtml(step.about)}</li>`,
+      )
+      .join('') +
+    '</ol>' +
+    (!next
+      ? '<p>Every step is live. Set up the books on the company page before you post.</p>'
+      : waits
+        ? '<p><a href="">Check progress</a></p>'
+        : `<h3>Next step: ${escapeHtml(next.names.name)}</h3>${starterStepForm(token, next, next.names)}`) +
+    '</section>'
+  );
+}
+
+/** One requested step: its names again, and why it was refused if it was. */
+function starterStepPanel(
+  token: string,
+  starter: StarterScreen,
+  request: StarterRequest,
+  refusal: string | undefined,
+  done: boolean,
+): string {
+  const step = starter.steps.find((one) => one.id === request.step);
+  const editable =
+    !done && step && ['open', 'saved', 'refused'].includes(step.state);
+  return (
+    (refusal === undefined
+      ? ''
+      : `<p role="alert" data-starter-refusal>${escapeHtml(refusal)}</p>`) +
+    `<h2>Starter step: ${escapeHtml(request.name)}</h2>` +
+    (step ? `<p>${escapeHtml(step.about)}</p>` : '') +
+    (editable
+      ? '<p>You can change the names and the number prefix here. The rest is the starter’s own design.</p>' +
+        starterStepForm(token, step, {
+          ...step.names,
+          name: request.name,
+          ...(step.names.second !== undefined && {
+            second: request.second ?? '',
+          }),
+          ...(step.names.prefix !== undefined && {
+            prefix: request.prefix ?? '',
+          }),
+        })
+      : '') +
+    '<p><a href="">Back to the starter app</a></p>'
+  );
+}
+
 // BUILDER-REFUND-SCREEN-1: a refund of a published customer credit. The
 // Builder offers only credits the provider found readable with their
 // customer; preview and save repeat every check on the server.
@@ -2035,6 +3522,17 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
       )
       .join('') +
     '</select></label>' +
+    // DEPOSIT-HOLD-1: the same credit, paid back now or held for a record.
+    (refund.heldTargets?.length
+      ? '<label>What to do with the credit<select name="previewRefundHeldFor"><option value="">Pay it back in cash</option>' +
+        refund.heldTargets
+          .map(
+            ({ target, label }) =>
+              `<option value="${escapeHtml(target)}"${target === request?.heldFor ? ' selected' : ''}>Hold it for a ${escapeHtml(label)} (owed back, not income)</option>`,
+          )
+          .join('') +
+        '</select></label>'
+      : '') +
     `<label>Refund number prefix<input name="previewRefundPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(request?.prefix ?? '')}"></label>` +
     '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
     `<label>Refund application record name<input name="previewRefundApplication" maxlength="80" required value="${escapeHtml(request?.applicationLabel ?? '')}"></label>` +
@@ -2045,6 +3543,14 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
 function refundTerms(refund: StaffRefundScreen): string {
   const terms = refund.terms;
   if (!terms) return '';
+  if (terms.heldFor !== undefined)
+    return (
+      `<p>Issuing a <strong>${escapeHtml(terms.label)}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> holds money from a <strong>${escapeHtml(terms.creditLabel)}</strong> for one <strong>${escapeHtml(terms.heldForLabel ?? '')}</strong>. It debits receivables and credits other current liabilities, so the money is owed back and never counts as income.</p>` +
+      `<p>Each hold takes its whole amount from one posted credit through <strong>${escapeHtml(terms.applicationLabel)}</strong>, never more than that credit has left. The company, <strong>${escapeHtml(terms.customerLabel)}</strong> and currency must match.</p>` +
+      '<p>To return the money or use it on an invoice, release the applied amount on the credit, then void the hold. The books show the money as owed back until the hold is voided, and the credit cannot be used before that.</p>' +
+      '<p>The company needs one account for other current liabilities, or a choice in its account map. An account set aside for another company is never picked by itself.</p>' +
+      '<p>This draft does not hold or move any money.</p>'
+    );
   return (
     `<p>Issuing a refund in <strong>${escapeHtml(terms.label)}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> debits receivables and credits cash. Each refund names the <strong>${escapeHtml(terms.customerLabel)}</strong> on the credit it repays.</p>` +
     `<p>Apply a <strong>${escapeHtml(terms.creditLabel)}</strong> credit to a refund separately using <strong>${escapeHtml(terms.applicationLabel)}</strong>. The company, customer and currency must match.</p>` +
@@ -2061,12 +3567,17 @@ function renderRefundSlot(
 ): string | undefined {
   const request = refund.request;
   if (!request) return undefined;
+  const heldFor =
+    request.heldFor === undefined
+      ? ''
+      : `<input type="hidden" name="previewRefundHeldFor" value="${escapeHtml(request.heldFor)}">`;
   const chosen =
     `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
     `<input type="hidden" name="previewRefundCredit" value="${escapeHtml(request.credit)}">` +
     `<input type="hidden" name="previewRefundPrefix" value="${escapeHtml(request.prefix)}">` +
-    `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">`;
+    `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">` +
+    heldFor;
   switch (slot) {
     case 'selection':
       return refund.terms
@@ -2086,6 +3597,7 @@ function renderRefundSlot(
             `<input type="hidden" name="previewRefundCredit" value="${escapeHtml(request.credit)}">` +
             `<input type="hidden" name="previewRefundPrefix" value="${escapeHtml(request.prefix)}">` +
             `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">` +
+            heldFor +
             `<input type="hidden" name="previewSave" value="${escapeHtml(refund.offer)}">` +
             `<p>Save the preview for the refund <strong>${escapeHtml(request.label)}</strong>.</p>${refundTerms(refund)}<button type="submit">Save draft</button></form>`
           : '') +
@@ -2110,6 +3622,17 @@ function renderRefundSlot(
 // ROLE-PUBLISH-SIGNED-1: a company staff role from permissions the release
 // declares and the author holds. Preview, save and review repeat every check
 // on the server; nobody holds the role until an owner assigns it.
+// BATCH-250A fix (ruling): one plain line per existing role that may add or
+// change a record but not view it; nothing is widened for it.
+export function unreadRoles(role: StaffRoleScreen): string {
+  return (role.unread ?? [])
+    .map(
+      (entry) =>
+        `<p role="note" data-role-missing-view>The role <strong>${escapeHtml(entry.roleLabel)}</strong> may “${escapeHtml(entry.writeLabel)}” but cannot view that record, so its holders are refused that change: add “${escapeHtml(entry.readLabel)}” <code>${escapeHtml(entry.readId)}</code> to it.</p>`,
+    )
+    .join('');
+}
+
 function roleForm(base: string, role: StaffRoleScreen): string {
   const filled = role.request ?? role.saved;
   const chosen = new Set(filled?.permissionIds ?? []);
@@ -2124,7 +3647,10 @@ function roleForm(base: string, role: StaffRoleScreen): string {
       )
       .join('') +
     '</fieldset>' +
+    `<label><input type="checkbox" name="previewRoleSharedNames" value="yes"${filled?.sharedNames ? ' checked' : ''}> ${escapeHtml(SHARED_NAMES_LABEL)}</label>` +
+    `<p>Only names, codes and units, of the record types whose read permission you also tick: items and their other codes, contacts, locations, tax codes and price lists. ${escapeHtml(OWNER_BUILT_BESIDE_BOX)} The same goes for their lines. Untick it to take the names away.</p>` +
     '<p>Use the name of an existing role to change its permissions.</p>' +
+    unreadRoles(role) +
     '<button type="submit">Preview role</button></form>'
   );
 }
@@ -2155,12 +3681,18 @@ export function roleTerms(role: StaffRoleScreen): string {
       ? `<p role="note">This changes the existing role <strong>${escapeHtml(terms.revises.priorLabel)}</strong>.</p>`
       : '') +
     `<p>The role <strong>${escapeHtml(terms.label)}</strong> allows exactly:</p>${list(terms.permissions)}` +
+    (terms.sharedNames
+      ? `<p role="note" data-role-shared-names="${terms.sharedNames.on ? 'on' : 'off'}">${terms.sharedNames.on ? '<strong>Access change:</strong> ' : ''}${escapeHtml(terms.sharedNames.sentence)}</p>`
+      : '') +
     (terms.revises
       ? (terms.revises.added.length
           ? `<p>Added to the current role:</p>${list(terms.revises.added)}`
           : '') +
         (terms.revises.removed.length
           ? `<p>Removed from the current role:</p>${list(terms.revises.removed)}`
+          : '') +
+        (terms.revises.sharedNames
+          ? `<p>${terms.revises.sharedNames === 'added' ? 'Added to' : 'Removed from'} the current role: the names every company shares.</p>`
           : '') +
         // Review fix S1 / ruling 2: "nobody loses" only for a counted zero;
         // a count that was not read is said to be unavailable.
@@ -2171,7 +3703,8 @@ export function roleTerms(role: StaffRoleScreen): string {
             : `<p>When this goes live, ${losses.people === 1 ? '1 person who holds this role loses' : `${losses.people} people who hold this role lose`}:</p><ul>${lost}</ul>`) +
         '<p>Nobody gains an added permission until an owner assigns this version.</p>'
       : '<p>Nobody holds it until an owner assigns it.</p>') +
-    '<p>Another person must approve it.</p>'
+    // REPAIR-EDGES-1: true for a sole owner too; Decisions says who may.
+    '<p>It must be approved on Decisions before it goes live: by another person who may approve changes, or by you if you are the owner and nobody else can.</p>'
   );
 }
 
@@ -2192,7 +3725,10 @@ function renderRoleSlot(
         (id) =>
           `<input type="hidden" name="previewRolePermission" value="${escapeHtml(id)}">`,
       )
-      .join('');
+      .join('') +
+    (request.sharedNames
+      ? '<input type="hidden" name="previewRoleSharedNames" value="yes">'
+      : '');
   switch (slot) {
     case 'selection':
       return role.terms
@@ -2214,7 +3750,7 @@ function renderRoleSlot(
         (reviewToken && role.terms
           ? `<form method="post">${chosen}` +
             `<input type="hidden" name="previewRoleReview" value="${escapeHtml(reviewToken)}">` +
-            `<p>Ask another person to review the role <strong>${escapeHtml(request.label)}</strong>.</p>${roleTerms(role)}<button type="submit">Send for review</button></form>`
+            `<p>Send the role <strong>${escapeHtml(request.label)}</strong> for review.</p>${roleTerms(role)}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>'
       );
@@ -2240,24 +3776,40 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     referenceChoices = [],
     chargeChoices,
     charge,
+    bookingOffered,
+    booking,
     chainChoices = [],
     chain,
     payableChoices = [],
     payable,
     savedPayable,
+    additionOffers = [],
+    additions,
+    savedAdditions,
     receiptChoices = [],
     receipt,
     stockAvailable,
     stockCostAvailable,
+    recordCostAvailable,
     plans = [],
     fieldType = 'text',
     invalid,
     offer,
     reviewOffer,
     outcome,
+    reviewRefusal,
+    saveRefused,
+    reviewWithheld,
     refund,
     activationGiveUps = [],
     role,
+    approval,
+    design,
+    assistant,
+    assisted,
+    starter,
+    starterRequest,
+    starterRefusal,
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2278,31 +3830,66 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     payable && supplier && !invalid
       ? `<p>Use <strong>${escapeHtml(supplier.label)}</strong> for the supplier on both records. Enter each expense bill manually in <strong>${name}</strong> with number prefix <strong>${billPrefix}</strong>. Issuing a bill debits expense and credits payables.</p>` +
         `<p>Record a payment in <strong>${paymentName}</strong> with number prefix <strong>${paymentPrefix}</strong>. Issuing a payment debits payables and credits cash. Apply it to a bill separately using <strong>${applicationName}</strong>. The company, supplier and currency must match.</p>` +
-        '<p>These records do not move stock, match orders or transfer money through a bank.</p>'
+        (payable.stockCosts
+          ? '<p>These records do not receive goods, match orders or transfer money through a bank.</p>' +
+            `<p>On an issued bill of <strong>${name}</strong> a person can add a cost, such as freight or duty, to the goods it was for. It moves the amount from expense to stock, and to cost of sales for goods already gone, after a review that shows every cent. Two new rights go with it, one to add and one to undo. They are given by name only: you hold them, and nobody else until you name them on a role. It needs a company that keeps stock in the books, and a bill with sales tax is refused.</p>`
+          : '<p>These records do not move stock, match orders or transfer money through a bank.</p>')
       : '';
   const receiptPrefix = escapeHtml(receipt?.prefix ?? '');
   const payingSupplier = invoiceTarget?.direction === 'payable';
   const hasBills = receiptChoices.some((c) => c.direction === 'payable');
   const hasInvoices = receiptChoices.some((c) => c.direction !== 'payable');
-  const settlementTitle = invoiceTarget
-    ? payingSupplier
-      ? 'New supplier payment'
-      : 'New customer receipt'
-    : hasBills
-      ? hasInvoices
-        ? 'New payment or receipt'
-        : 'New supplier payment'
-      : 'New customer receipt';
+  const creditAccount = staffCreditRoleLabel(
+    invoiceTarget?.direction,
+    receipt?.creditRole,
+  );
+  const creditTerms =
+    invoiceTarget &&
+    creditAccount &&
+    receipt?.creditRole === CREDIT_INVOICE_LINES
+      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Each credit names one issued <strong>${escapeHtml(invoiceTarget.label)}</strong>, and each of its lines names the invoice line it takes back.</p>` +
+        '<p>Issuing a credit reverses the accounts the invoice was booked on. A line never takes back more than was billed, less what earlier credits of these lines took, and all credits used on an invoice, of any kind, never take more than it billed. An invoice with a credit cannot be voided until the credit is.</p>' +
+        '<p>A credited line stays billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided. The exception is a line billed for what was taken from stock: give the <strong>Quantity</strong> that comes back, and that much no longer counts as billed. Goods that came back are billed again only when they are sent again. Without a quantity a credit takes back an amount and frees nothing.</p>' +
+        `<p>Use the credit on the invoice with <strong>${applicationName}</strong>. What the invoice no longer owes stays the customer’s credit, to refund or use later.</p>` +
+        '<p>A credit moves no stock and no money and calculates no tax.</p>'
+      : invoiceTarget &&
+          creditAccount &&
+          receipt?.creditRole === PRICE_DIFFERENCE_ROLE
+        ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Each credit names one return, and each of its lines one line of that return, a quantity and the amount the supplier credits. It may credit a part; what is left keeps waiting.</p>` +
+          '<p>Issuing a credit debits payables with what the supplier credits and clears what those goods were booked at. What is between them goes to <strong>Price difference</strong>, an account the company must have. Never more is credited than went back. A credit with sales tax is not possible.</p>' +
+          `<p>Voiding a credit lets its goods wait again. Use the credit on an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> with <strong>${applicationName}</strong>. A credit moves no stock and no money.</p>`
+        : invoiceTarget && creditAccount
+          ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
+            (payingSupplier
+              ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
+              : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
+            `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
+            '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
+          : '';
+  const settlementTitle =
+    receipt?.creditRole !== undefined
+      ? 'New credit note'
+      : invoiceTarget
+        ? payingSupplier
+          ? 'New supplier payment'
+          : 'New customer receipt'
+        : hasBills
+          ? hasInvoices
+            ? 'New payment or receipt'
+            : 'New supplier payment'
+          : 'New customer receipt';
   const receiptTerms =
     receipt && invoiceTarget && !invalid
-      ? payingSupplier
-        ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits payables and credits cash.</p>` +
-          `<p>Apply the payment to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, supplier and currency must match. Publishing this design does not issue a bill or send money.</p>` +
-          (invoiceTarget.stock
-            ? '<p>Stock received into inventory cannot be expensed again. A draft bill cannot receive a payment.</p>'
-            : '')
-        : `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
-          `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
+      ? receipt.creditRole !== undefined
+        ? creditTerms
+        : payingSupplier
+          ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits payables and credits cash.</p>` +
+            `<p>Apply the payment to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, supplier and currency must match. Publishing this design does not issue a bill or send money.</p>` +
+            (invoiceTarget.stock
+              ? '<p>Stock received into inventory cannot be expensed again. A draft bill cannot receive a payment.</p>'
+              : '')
+          : `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ${receipt.goesTo ? 'Issuing a receipt debits the bank account and credits receivables. This money never waits for a deposit.' : 'Issuing a receipt debits undeposited funds and credits receivables. A bank deposit moves it to the bank.'}</p>` +
+            `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
       : '';
   const selected = chainChoices.filter(
     (choice) => choice.target === chain?.target,
@@ -2313,6 +3900,29 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     chain && progressTarget && !invalid
       ? `<p>For each <strong>${escapeHtml(progressTarget.sourceLabel)}</strong> line, subtract quantities confirmed in <strong>${name}</strong> from those confirmed in <strong>${escapeHtml(progressTarget.label)}</strong>.</p>` +
         `<p>Staff can confirm up to the remaining quantity in <strong>${nextName}</strong>. Both new record types use the original line and its unit. They track quantities only and do not change stock, money or the plan.</p>`
+      : '';
+  const booked = {
+    record: escapeHtml(booking?.record ?? ''),
+    item: escapeHtml(booking?.itemLink ?? 'Stock item'),
+    home: escapeHtml(booking?.homeLink ?? 'Kept at'),
+    out: escapeHtml(booking?.outLink ?? 'Out at'),
+  };
+  const bookingTerms =
+    booking && !invalid
+      ? `<p>Create <strong>${booked.record}</strong>, each with a Name and three required links: <strong>${booked.item}</strong> to the item it is in stock, <strong>${booked.home}</strong> to where it sits when it is available, and <strong>${booked.out}</strong> to where it is when it is out.</p>` +
+        `<p>Create <strong>${name}</strong>, each with a Name. One books one <strong>${booked.record}</strong> for chosen hours: Hold, Confirm, Cancel, Hand over and Return.</p>` +
+        `<p>Hand over moves one of its item in stock from <strong>${booked.home}</strong> to <strong>${booked.out}</strong>, and Return moves it back to where it left from. The confirmation shows the item and both places. Moving this stock is its own permission. The value of stock does not change and nothing is posted to the books.</p>` +
+        `<p>${booking.lateDays ? `A hand-over or return can be recorded up to ${String(booking.lateDays)} day${booking.lateDays === 1 ? '' : 's'} late, with a note.` : 'A hand-over or return can be recorded later the same day, with a note; not on a later day.'}</p>` +
+        (booking.exchange
+          ? `<p>${escapeHtml(
+              slotExchangeSentence({
+                role: booking.record,
+                ownerLabel: label ?? '',
+                resourceLabel: booking.record,
+                movesStock: true,
+              }),
+            )}</p>`
+          : '')
       : '';
   const { deliveries, accounts } = staffChargeOptions(
     chargeChoices,
@@ -2406,14 +4016,27 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         (charge.prefix ? billTerms : chargeLimit)
       : '';
-  const standalone = charge || chain || payable || receipt;
-  const standaloneTerms = charge
-    ? chargeTerms
-    : chain
-      ? chainTerms
-      : payable
-        ? payableTerms
-        : receiptTerms;
+  const additionOffer = additionOffers.find(
+    (offer) => offer.entityId === additions?.target,
+  );
+  const addedTo = escapeHtml(additionOffer?.label ?? '');
+  const additionTerms =
+    additionOffer && additions && !invalid
+      ? recordAdditionTerms(additionOffer, additions.boxes)
+      : '';
+  const standalone =
+    charge || booking || chain || payable || receipt || additions;
+  const standaloneTerms = additions
+    ? additionTerms
+    : charge
+      ? chargeTerms
+      : booking
+        ? bookingTerms
+        : chain
+          ? chainTerms
+          : payable
+            ? payableTerms
+            : receiptTerms;
   const typeName = previewTypeLabels[fieldType].toLowerCase();
   const requiredValue = fieldType === 'exactDecimal';
   const target = escapeHtml(entityLabel);
@@ -2471,12 +4094,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         : '') +
       (pricedReceipt
         ? 'Enter Currency on the receipt and Unit cost on each line. Both are required. Use one supported currency. Enter zero only for items received free of charge. Confirm Receive stock to set the status to Received and add stock at the actual cost. This creates no supplier bill. ' +
-          'By default, no journal entry is created. With stock accounting, an administrator must enable this action for the published version. Confirmation debits inventory and credits the accrued liability for unbilled goods. Lines with zero booked value have no journal entries. Closed books or inactive accounts hold the journal.'
+          'By default, no journal entry is created. With stock accounting, an administrator must enable this action once; it stays on until a design changes how the action works. Confirmation debits inventory and credits the accrued liability for unbilled goods. Lines with zero booked value have no journal entries. Closed books or inactive accounts hold the journal.'
         : 'Confirm Receive stock to set the status to Received. This adds each quantity at its line’s Stock location without a cost. No journal entry is created. Companies using stock accounting cannot post this receipt.')
     : planning
       ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
         (combined
-          ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
+          ? `Confirm a separate slip to take stock from <strong>${target}</strong>. ${document?.openApproval ? 'The slip can be prepared only while this record is Open.' : 'The slip can be prepared in any state.'} ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
           : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
       : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
         'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
@@ -2486,13 +4109,25 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const invoice = document?.invoice;
   const invoiceName = escapeHtml(invoice?.label ?? '');
   const invoiceAmount = escapeHtml(invoice?.amountLabel ?? '');
+  const invoicePrice = escapeHtml(invoice?.priceLabel ?? '');
   const invoicePrefix = escapeHtml(invoice?.prefix ?? '');
-  const invoiceTerms = invoice
-    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. It uses the full original <strong>${invoiceAmount}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>`
-    : '';
+  const paidWith = invoice?.receipt;
+  const invoiceTerms = invoicePrice
+    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. <strong>Bill what was taken</strong> bills only stock taken on confirmed slips: each slip line once, its quantity less what was put back, times <strong>${invoicePrice}</strong>. Press it after each slip. A line whose item is not kept in stock is not billed by this button; each press names it. It says when <strong>${invoiceAmount}</strong> is not the ordered quantity times <strong>${invoicePrice}</strong>. Stock put back after its invoice was issued needs that invoice voided before more of the line is billed. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment. ${escapeHtml(billStagesSentence(PLANNED_STAGES, stageIdsOf(PLANNED_STAGES, invoice?.stages)))}</p>`
+    : invoice
+      ? customerInvoiceTerms({
+          invoice: invoice.label,
+          prefix: invoice.prefix,
+          customer: headerReference?.label ?? '',
+          amount: invoice.amountLabel,
+          receipt: paidWith,
+          stages: PLANNED_STAGES,
+          chosen: invoice.stages,
+        })
+      : '';
   const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
   const stockLimitTerms = stockLimitName
-    ? `<p>Each line requires a positive decimal in <strong>${stockLimitName}</strong>. Each slip takes up to that amount from each line, capped at the quantity still needed. Prepare another slip for the remainder. A return puts back the entire selected slip.</p>`
+    ? `<p>Each line requires a positive decimal in <strong>${stockLimitName}</strong>. Each slip takes up to that amount from each line, capped at the quantity still needed. Prepare another slip for the remainder.${document?.partReturns ? '' : ' A return puts back the entire selected slip.'}</p>`
     : '';
   const progressName = escapeHtml(document?.progressLabel ?? '');
   const progressBaseUnit = document?.progressBaseUnit === true;
@@ -2521,6 +4156,21 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       stockLimitTerms +
       progressTerms
     : '';
+  // OWNER-REPAIR-1: what each ticked box adds, in the reviewer's words.
+  const openApproval = document?.openApproval === true;
+  const partReturns = document?.partReturns === true;
+  const recordCost = document?.recordCost === true;
+  const timeEntries = document?.timeEntries === true;
+  const optionTerms =
+    (openApproval
+      ? `<p><strong>Approval to open.</strong> Each <strong>${name}</strong> opens only after someone with permission to approve it says yes. The person who asks cannot approve their own request.${combined ? ' Stock can be taken only while the record is Open, so nothing leaves stock before the approval.' : ''} The approval does not hold back billing: lines can be billed before the record is Open.</p>`
+      : '') +
+    (partReturns
+      ? `<p><strong>Part of a slip can come back.</strong> ${escapeHtml(PART_RETURNS_SENTENCE)}</p>`
+      : '') +
+    (recordCost ? recordCostTerms(label ?? '') : '') +
+    (timeEntries ? timeEntryTerms(label ?? '') : '');
+  const documentTerms = stockSummary + optionTerms;
   const requiredFields = columns
     .filter((column) => column.label.trim())
     .map(({ label, format }) => ({
@@ -2541,6 +4191,28 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         : undefined,
     );
     if (roleSlot !== undefined) return roleSlot;
+  }
+  if (approval?.request) {
+    const approvalSlot = renderApprovalSlot(
+      context.slot.slot,
+      base,
+      approval,
+      outcome === 'saved' || outcome === 'reused'
+        ? reviewOffer?.token
+        : undefined,
+    );
+    if (approvalSlot !== undefined) return approvalSlot;
+  }
+  if (design?.request) {
+    const designSlot = renderDesignSlot(
+      context.slot.slot,
+      base,
+      design,
+      outcome === 'saved' || outcome === 'reused'
+        ? reviewOffer?.token
+        : undefined,
+    );
+    if (designSlot !== undefined) return designSlot;
   }
   if (refund?.request) {
     const refundSlot = renderRefundSlot(
@@ -2566,8 +4238,93 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       // to make live, with its reason, until something else goes live.
       // OWNER-ACTIVATION-3: one the worker is still retrying, with why, and
       // a link to the owner's go-live setting.
-      const stopped = activationGiveUps.filter((entry) => !entry.waiting);
+      const stopped = activationGiveUps.filter(
+        (entry) =>
+          !entry.waiting &&
+          !entry.staging &&
+          !entry.request &&
+          !entry.requestsUnread &&
+          !entry.ownApproval,
+      );
+      // SOLE-OWNER-APPROVAL-1 (ruling 5): changes nobody else checked, for
+      // everybody who may open this screen.
+      const ownApproved = activationGiveUps.filter(
+        (entry) => entry.ownApproval,
+      );
+      const selfApproved = ownApproved.length
+        ? '<section class="panel" role="status" data-own-approvals><h2>Changes approved by their own author</h2><ul>' +
+          ownApproved
+            .map(
+              (entry) =>
+                `<li data-own-approval><strong>${escapeHtml(entry.ownApproval!.label)}</strong>: ${escapeHtml(entry.reason)}</li>`,
+            )
+            .join('') +
+          '</ul></section>'
+        : '';
+      // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N1, N7): the author's
+      // own review requests: sent, being prepared, ready for a reviewer,
+      // refused and why, or lapsed, with how to send one again.
+      const requested = activationGiveUps.filter((entry) => entry.request);
+      // OWNER-JOURNEYS-5 (ruling 6): while a request waits, the list says
+      // plainly what for and changes by itself (surface-client.ts fetches
+      // this page again), so nobody reloads Customize or Decisions to wait.
+      const waitsFor = (status: string) =>
+        REVIEW_REQUEST_WAITS[status as keyof typeof REVIEW_REQUEST_WAITS];
+      // PREPARED waits for a person on Decisions, not for this list.
+      const requestsWait = requested.some(
+        (entry) =>
+          entry.request!.status !== 'PREPARED' &&
+          waitsFor(entry.request!.status) !== undefined,
+      );
+      // BATCH-250B: a request ready on Decisions waits for a person, who may
+      // approve it in another page and come back before the staff worker has
+      // applied the approval; the list then watches at a slower pace.
+      const requestsWatch = requested.some(
+        (entry) => entry.request!.status === 'PREPARED',
+      );
+      // This page was read before the change was sent: the list waits for
+      // the new request and fills itself in (ruling 6).
+      const justSent = outcome === 'submitted';
+      // GO-LIVE-WAIT-1: the list could not be read. It says so and asks
+      // again; the script keeps the lines a person already sees.
+      const unread = activationGiveUps.find((entry) => entry.requestsUnread);
+      const requests =
+        requested.length || justSent || unread
+          ? // BATCH-250B (review R8): the section is not itself a live
+            // region; the script announces one short sentence per change in
+            // its own status line, and replaces only the list, keeping focus.
+            `<section class="panel" data-review-requests${unread ? ' data-review-requests-unread' : ''}${requestsWait || justSent || unread ? ' data-review-requests-waiting' : requestsWatch ? ' data-review-requests-watching' : ''}><h2>Your review requests</h2>${justSent ? '<p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself.</p>' : ''}${unread ? `<p data-review-requests-stale role="status">${escapeHtml(unread.reason)} This list tries again by itself.</p>` : ''}<ul>` +
+            requested
+              .map(
+                (entry) =>
+                  `<li data-review-request="${escapeHtml(entry.request!.status)}"><strong>${escapeHtml(entry.request!.label)}</strong>: ${reviewRequestSentence(entry.request!.status, entry.reason)}${
+                    waitsFor(entry.request!.status)
+                      ? ` <span data-review-waiting>Waiting for: ${escapeHtml(waitsFor(entry.request!.status)!)}</span>`
+                      : ''
+                  }${
+                    // Review M2: an undecided request can be withdrawn here.
+                    entry.request!.patchId &&
+                    ['REQUESTED', 'PREPARING', 'PREPARED'].includes(
+                      entry.request!.status,
+                    )
+                      ? `<form method="post" action="/?customize=withdraw-review"><input type="hidden" name="withdrawReview" value="${escapeHtml(entry.request!.patchId)}"><button type="submit" class="secondary-action">Withdraw</button></form>`
+                      : ''
+                  }</li>`,
+              )
+              .join('') +
+            '</ul><p class="sr-only" role="status" data-review-requests-announce></p><p data-review-requests-stopped hidden></p></section>'
+          : '';
       const waiting = activationGiveUps.filter((entry) => entry.waiting);
+      // OWNER-SEAT-3: a platform upgrade the staff worker could not put up
+      // for a decision, with the plain reason it recorded.
+      const staging = activationGiveUps.filter((entry) => entry.staging);
+      const notReady = staging.length
+        ? '<section class="panel" role="alert" data-upgrade-staging-refused><h2>A platform upgrade is not ready for a decision</h2>' +
+          staging
+            .map((entry) => `<p>${escapeHtml(entry.reason)}</p>`)
+            .join('') +
+          '</section>'
+        : '';
       const stillWaiting = waiting.length
         ? '<section class="panel" role="alert" data-activation-waiting><h2>An approved change is waiting to go live</h2>' +
           waiting
@@ -2579,18 +4336,61 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</section>'
         : '';
       const settings =
-        '<p class="panel"><a href="/?customize=activation">Go-live settings</a></p>';
+        '<p class="panel">' +
+        (data.fieldPreview.page
+          ? '<a href="/?customize">All your changes</a> · '
+          : '') +
+        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped
-            .map(
-              (entry) =>
-                `<p>It was refused ${String(entry.failures)} times and will not be retried: ${escapeHtml(entry.reason)}</p>`,
-            )
+            .map((entry) => {
+              // HARDEN-1 (review L1): name the change and its attempt id, so
+              // two give-ups with one fixed sentence can be told apart.
+              const change =
+                entry.change === 'an upgrade'
+                  ? 'An upgrade'
+                  : entry.change
+                    ? `“${entry.change}”`
+                    : 'A change';
+              const named = entry.attempt
+                ? `<strong>${escapeHtml(change)}</strong> (attempt <code>${escapeHtml(entry.attempt)}</code>). `
+                : '';
+              // BATCH-250C (S5, D2): one the worker closed was not refused;
+              // it did not go live.
+              return entry.closed
+                ? `<p>${named}It did not go live and will not be retried: ${escapeHtml(entry.reason)}</p>`
+                : `<p>${named}It was refused ${String(entry.failures)} times and will not be retried: ${escapeHtml(entry.reason)}</p>`;
+            })
             .join('') +
-          '<p>Fix the cause, then send the change for review again.</p></section>'
+          // BATCH-250C (round 2, D2): the same change on the same
+          // application is never reviewed twice, so say what works.
+          (stopped.some(
+            (entry) => entry.change === 'an upgrade' && !entry.closed,
+          )
+            ? `<p>${escapeHtml(UPGRADE_AGAIN)}</p>`
+            : '') +
+          // STORAGE-ON-1 (N5): one the worker closed is off Decisions for
+          // good; the installation drafts it again when it starts.
+          (stopped.some(
+            (entry) => entry.change === 'an upgrade' && entry.closed,
+          )
+            ? `<p>${escapeHtml(UPGRADE_CLOSED)}</p>`
+            : '') +
+          (stopped.some((entry) => entry.change !== 'an upgrade')
+            ? `<p>${escapeHtml(REDRAFT_NOT_LIVE)}</p>`
+            : '') +
+          '</section>'
         : '';
-      const notices = givenUp + stillWaiting + settings;
+      const notices =
+        givenUp + stillWaiting + notReady + requests + selfApproved + settings;
+      // Review r2 R4: a refused "Send for review" says why, on this page.
+      if (reviewRefusal !== undefined)
+        return `${notices}<section class="panel" role="alert" data-review-not-sent><h2>${saveRefused ? 'Not saved' : 'Not sent for review'}</h2><p>${escapeHtml(reviewRefusal)}</p><p>${saveRefused ? 'Nothing was saved.' : 'Nothing was sent; the saved draft is kept.'}</p></section>`;
+      const withheld =
+        reviewWithheld !== undefined
+          ? `<p class="panel" role="note" data-review-withheld>${escapeHtml(reviewWithheld)}</p>`
+          : '';
       if (outcome) {
         const ref: SurfaceMessageRef =
           outcome === 'saved'
@@ -2598,17 +4398,22 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : outcome === 'submitted'
               ? { code: 'FIELD_DRAFT_SUBMITTED' }
               : { code: 'FIELD_DRAFT_REUSED' };
-        return `${notices}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>`;
+        return `${notices}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>${withheld}`;
       }
+      if (assistant?.proposed)
+        return `${notices}<section class="panel" role="status" data-assistant-proposal><h2>The assistant filled in the form</h2><p>Nothing is saved. Check each choice, change what you want, then press Preview record. You can save only what you have previewed yourself.</p></section>`;
       return (
         notices +
+        (assisted
+          ? '<p class="panel" role="note" data-assistant-helped>The assistant helped to write this. If you save it, the people who review it are told so.</p>'
+          : '') +
         '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>'
       );
     }
     case 'selection':
       if (standalone)
         return standaloneTerms
-          ? `<section class="panel"><h2>${charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
+          ? `<section class="panel"><h2>${additions ? `Add to ${addedTo}` : charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : booking ? 'Bookings that move stock' : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : receipt?.creditRole !== undefined ? 'Credit note' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
           : '';
       if (document && label && !invalid)
         return (
@@ -2657,6 +4462,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               stockLimitTerms +
               progressTerms
             : '') +
+          optionTerms +
           '</section>'
         );
       return (
@@ -2718,6 +4524,18 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : chargeLimit) +
             '<button type="submit">Preview charge draft</button></form>'
           : '';
+      const bookingForm = bookingOffered
+        ? `<form method="post">${previewBase}` +
+          '<p>For things you hand over and take back that are also in stock. Two new record types: one that is booked by name, and one that books it. Handing it over moves its stock to where it is when it is out, and taking it back moves it home again.</p>' +
+          `<label>Record type that is booked<input name="previewBooked" maxlength="80" required value="${booked.record}"></label>` +
+          `<label>Record type that books it<input name="previewLabel" maxlength="80" required value="${booking ? name : ''}"></label>` +
+          `<label>Link to its item in stock<input name="previewBookedItem" maxlength="80" required value="${booked.item}"></label>` +
+          `<label>Link to where it sits when it is available<input name="previewBookedHome" maxlength="80" required value="${booked.home}"></label>` +
+          `<label>Link to where it is when it is out<input name="previewBookedOut" maxlength="80" required value="${booked.out}"></label>` +
+          `<label>Days a hand-over or return may be recorded late<input name="previewBookedLate" type="number" min="0" max="${String(MAX_BOOKING_BACKDATE_DAYS)}" value="${String(booking?.lateDays ?? 0)}"></label>` +
+          `<label><input type="checkbox" name="previewBookedExchange" value="yes"${booking?.exchange ? ' checked' : ''}> ${EXCHANGE_BOX}</label>` +
+          '<button type="submit">Preview booking</button></form>'
+        : '';
       const chainForm = chainChoices.length
         ? `<form method="post">${previewBase}` +
           '<p>Choose a progress record. Staff can give back quantities and use the balance in a later step. Neither action moves stock or money.</p>' +
@@ -2755,6 +4573,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             `<label>Payment number prefix<input name="previewPaymentPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(values?.paymentPrefix ?? '')}"></label>` +
             '<p>Choose different prefixes of up to eight uppercase letters or digits. Start each with a letter.</p>' +
             `<label>Payment application record name<input name="previewAllocation" maxlength="80" required value="${escapeHtml(values ? values.applicationLabel : (receipt?.applicationLabel ?? ''))}"></label>` +
+            `<label><input type="checkbox" name="previewStockCosts" value="yes"${values?.stockCosts ? ' checked' : ''}> Costs on these bills, such as freight or duty, can be added to the goods in stock</label>` +
             '<button type="submit">Preview bills and payments</button></form>'
           : '';
       const payableForm = payableFormFor(
@@ -2785,18 +4604,83 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           '</select></label>' +
           `<label>${hasBills ? 'Number' : 'Receipt number'} prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
+          (hasInvoices
+            ? `<label>Money received<select name="previewReceiptGoesTo"><option value="">Waits until a person deposits it at the bank</option><option value="bank"${receipt?.goesTo ? ' selected' : ''}>Goes straight to the bank account</option></select></label>`
+            : '') +
           `<label>Payment application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
           `<button type="submit">${hasBills ? 'Preview settlement' : 'Preview receipt'}</button></form>`
         : '';
+      // OWNER-PURCHASE-2: the same change with an account in place of cash.
+      // An invoice recognized over months is left out, and the form says why.
+      const creditable = receiptChoices.filter((choice) => !choice.recognized);
+      const uncreditable = receiptChoices
+        .filter((choice) => choice.recognized)
+        .map(
+          (choice) =>
+            `<p><strong>${escapeHtml(choice.label)}</strong> is not offered here: its lines can be recognized over months. A credit note would lower the revenue at once and leave the remaining months as they are.</p>`,
+        )
+        .join('');
+      const creditForm = !creditable.length
+        ? uncreditable
+        : `<form method="post">${previewBase}` +
+          '<p>Record what a supplier or customer agreed to take off, then apply it to an open bill or invoice.</p>' +
+          `<label>Credit record name<input name="previewLabel" maxlength="80" required value="${receipt ? name : ''}"></label>` +
+          '<label>Apply the credit to<select name="previewReceiptTarget" required><option value="">Choose a document type</option>' +
+          creditable
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.target)}"${choice.target === receipt?.target ? ' selected' : ''}>${choice.direction === 'payable' ? 'From supplier · ' : 'To customer · '}${escapeHtml(choice.label)} · ${escapeHtml(choice.customerLabel)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          '<label>Account the credit goes against<select name="previewCreditRole" required><option value="">Choose an account</option>' +
+          (['payable', 'receivable'] as const)
+            .filter((direction) =>
+              creditable.some(
+                (choice) =>
+                  (choice.direction === 'payable') ===
+                  (direction === 'payable'),
+              ),
+            )
+            .flatMap((direction) =>
+              STAFF_CREDIT_ROLES[direction].filter(
+                (choice) =>
+                  choice.role !== PRICE_DIFFERENCE_ROLE ||
+                  creditable.some((one) => one.goods),
+              ),
+            )
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.role)}"${choice.role === receipt?.creditRole ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          uncreditable +
+          (creditable.some((choice) => choice.direction !== 'payable')
+            ? `<p>${escapeHtml(LINE_CREDIT_LEFT_OUT)}</p>`
+            : '') +
+          (creditable.some((choice) => choice.direction === 'payable') &&
+          creditable.some((choice) => choice.direction !== 'payable')
+            ? '<p>A supplier credit goes against Expense or Other expense. A customer credit goes against Revenue or Discounts given.</p>'
+            : '') +
+          (creditable.some((choice) => choice.goods)
+            ? '<p>For goods that went back after the supplier billed them, choose The goods sent back. Any other account would leave those goods waiting for their credit.</p>'
+            : '') +
+          `<label>Credit number prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
+          `<label>Credit application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
+          '<button type="submit">Preview credit note</button></form>';
       const fieldForm =
         '<h2>New field</h2>' +
         `<form method="post">${previewBase}` +
         `<label>Field name<input name="previewLabel" maxlength="80" required value="${name}"></label>` +
         `<label>Field type<select name="previewType">${options(STAFF_FIELD_TYPES)}</select></label>` +
         '<button type="submit">Preview</button></form>';
+      const helped = assisted
+        ? '<input type="hidden" name="previewAssisted" value="yes">'
+        : '';
       const documentForm =
         `<p>Create a record type for your company. Each record needs a name and a link to ${target}. Each line needs a description.</p>` +
-        `<form method="post">${previewBase}` +
+        `<form method="post">${previewBase}${helped}` +
         `<label>Record type name<input name="previewLabel" maxlength="80" required value="${document ? name : ''}"></label>` +
         referenceControls('header', referenceChoices, headerReference) +
         `<label>Line table name<input name="previewLines" maxlength="80" required value="${lines}"></label>` +
@@ -2804,6 +4688,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<label>Line field type<select name="previewType">${options(STAFF_LINE_VALUE_TYPES)}</select></label><p>A decimal is required on each line. Other line field types here are optional.</p>` +
         lineColumnControls(columns) +
         referenceControls('line', referenceChoices, reference) +
+        `<label><input type="checkbox" name="previewTimeEntries" value="yes"${timeEntries ? ' checked' : ''}> People clock in and out on each record</label>` +
         (stockAvailable && reference && !invalid
           ? (stockCostAvailable || plans.length
               ? `<label>Stock action <select name="previewStock"><option value="off"${!stock ? ' selected' : ''}>No stock action</option><option value="take"${stock === true ? ' selected' : ''}>Take stock · Quantity only</option>` +
@@ -2848,7 +4733,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? '<details class="draft-more"' +
                 (invoice ? ' open' : '') +
                 '><summary>Customer invoice (optional)</summary>' +
-                '<p>Fill in all three fields to bill each unbilled line at its full amount, regardless of stock issues. Zero amounts are skipped. Negative amounts block billing. Leave all three blank to skip invoicing.</p>' +
+                '<p>Fill in the name, amount and prefix to invoice. Choose a price per unit as well to bill only what was taken from stock, after each slip. Without a price, each unbilled line is billed once at its full amount, regardless of stock issues. Zero amounts are skipped. Negative amounts block billing. Leave all four blank to skip invoicing.</p>' +
                 `<label>Invoice record name<input name="previewInvoice" maxlength="80" value="${invoiceName}"></label>` +
                 '<label>Invoice amount per line<select name="previewInvoiceAmount"><option value="">Choose a money field</option>' +
                 requiredFields
@@ -2859,172 +4744,315 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   )
                   .join('') +
                 '</select></label>' +
+                '<label>Price per unit (bills what was taken)<select name="previewInvoicePrice"><option value="">None: bill the full amount</option>' +
+                requiredFields
+                  .filter((column) => column.format === 'money')
+                  .map(
+                    (column) =>
+                      `<option value="${column.name}"${column.name === invoicePrice ? ' selected' : ''}>${column.name}</option>`,
+                  )
+                  .join('') +
+                '</select></label>' +
                 `<label>Invoice number prefix<input name="previewInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${invoicePrefix}"></label>` +
-                '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p></details>'
+                '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
+                billStageBoxes(
+                  'previewInvoiceStage',
+                  PLANNED_STAGES,
+                  invoice?.stages,
+                ) +
+                '<p>To record customer payments against this invoice too, fill in all three fields below. Leave all three blank to add payments later.</p>' +
+                `<label>Payment record name<input name="previewInvoiceReceipt" maxlength="80" value="${escapeHtml(paidWith?.label ?? '')}"></label>` +
+                `<label>Payment number prefix<input name="previewInvoiceReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(paidWith?.prefix ?? '')}"></label>` +
+                `<label>Payment application record name<input name="previewInvoiceApplication" maxlength="80" value="${escapeHtml(paidWith?.applicationLabel ?? '')}"></label></details>`
               : '') +
             (unitsOffered
               ? `<label><input type="checkbox" name="previewEnteredUnits" value="yes"${enteredUnits ? ' checked' : ''}> Lines can be entered in any unit (for example buy by the case, stock each)</label>`
               : '') +
             (combined && requiredValue
-              ? `<label>Limit per slip (optional field name)<input name="previewStockLimit" maxlength="80" value="${stockLimitName}"></label><p>Name a field to set a maximum quantity per line on each slip. Leave blank to take the full remaining quantity.</p>`
+              ? `<label>Limit per slip (optional field name)<input name="previewStockLimit" maxlength="80" value="${stockLimitName}"></label><p>Name a field to set a maximum quantity per line on each slip. Leave blank for no maximum: the person taking stock chooses how much, up to the full remaining quantity.</p>`
               : '') +
             (planning && !combined && requiredValue
               ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>` +
                 `<label><input type="checkbox" name="previewProgressBaseUnit" value="yes"${progressBaseUnit ? ' checked' : ''}> Require a positive quantity in the linked item’s base unit</label><p>Name a progress record above to use this check.</p>` +
                 `<label>Unit rate field on progress entries (optional)<input name="previewProgressRate" maxlength="80" value="${progressRateName}"></label><p>Name a progress record above to add a rate. Staff enter a currency on that record and a unit rate on every entry.</p>`
               : '') +
+            (planning
+              ? `<label><input type="checkbox" name="previewOpenApproval" value="yes"${openApproval ? ' checked' : ''}> Opening a record needs an approval</label>`
+              : '') +
+            (!stock || takesStaffStock(stock)
+              ? `<label><input type="checkbox" name="previewPartReturns" value="yes"${!stock || partReturns ? ' checked' : ''}> Part of a slip can come back (when lines take stock)</label>`
+              : '') +
+            (valuedPlan && recordCostAvailable
+              ? `<label><input type="checkbox" name="previewRecordCost" value="yes"${recordCost ? ' checked' : ''}> Record the cost of taken stock on each record</label>`
+              : '') +
             '<p>Preview again after changing this choice.</p>'
           : referenceChoices.length
             ? '<p>Preview the record to see whether its lines can take from stock. To receive stock, link a company record in the header and an item on each line, then choose a required decimal quantity.</p>'
             : '') +
         '<button type="submit">Preview record</button></form>';
-      const reviewedType =
-        (charge
-          ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
-            (charge.prefix
-              ? `<input type="hidden" name="chargePrefix" value="${escapeHtml(charge.prefix)}">`
-              : '') +
-            (chosen
-              ? '<input type="hidden" name="chargeComparison" value="' +
-                escapeHtml(chosen.target) +
-                '">'
-              : '') +
-            (charge.product
-              ? `<input type="hidden" name="chargeProduct" value="${escapeHtml(charge.product)}">`
-              : '')
-          : '') +
-        (chain
-          ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
-          : '') +
-        (payable
-          ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">`
-          : '') +
-        (receipt
-          ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}"><input type="hidden" name="previewApplication" value="${applicationName}">`
-          : '') +
-        (invoice
-          ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
-          : '') +
-        (stockLimitName
-          ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
-          : '') +
-        (enteredUnits && unitsOffered
-          ? '<input type="hidden" name="previewEnteredUnits" value="yes">'
-          : '') +
-        (progressName && progressBaseUnit
-          ? '<input type="hidden" name="previewProgressBaseUnit" value="yes">'
-          : '') +
-        (progressName && progressRateName
-          ? `<input type="hidden" name="previewProgressRate" value="${progressRateName}">`
-          : '') +
-        (progressName
-          ? `<input type="hidden" name="previewProgress" value="${progressName}">`
-          : '') +
-        (planning || receiving
-          ? `<input type="hidden" name="previewStock" value="${stock}">`
-          : stock === 'withCost'
-            ? '<input type="hidden" name="previewStock" value="valued">'
-            : stock
-              ? '<input type="hidden" name="previewStock" value="take">'
-              : '') +
-        (document
-          ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
-          : '') +
-        (headerReference
-          ? `<input type="hidden" name="previewHeaderLink" value="${escapeHtml(headerReference.target)}"><input type="hidden" name="previewHeaderLinkLabel" value="${headerName}">`
-          : '') +
-        (reference
-          ? `<input type="hidden" name="previewLink" value="${escapeHtml(reference.target)}"><input type="hidden" name="previewLinkLabel" value="${referenceName}">`
-          : '') +
-        requiredFields
-          .map(
-            (column, index) =>
-              `<input type="hidden" name="previewColumn${index + 1}" value="${column.name}"><input type="hidden" name="previewFormat${index + 1}" value="${column.format}">`,
-          )
-          .join('') +
-        `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
-      const summary = charge
-        ? `the charge draft <strong>${name}</strong>`
-        : chain
-          ? `<strong>${name}</strong> and <strong>${nextName}</strong>`
-          : payable
-            ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
-            : receipt
-              ? `the ${payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
-              : document
-                ? `<strong>${name}</strong> linked to ${target}` +
-                  (headerReference
-                    ? ` and a required ${headerName} link to ${headerType} on each record`
-                    : '') +
-                  (money
-                    ? ' and a required Currency field for all money amounts'
-                    : '') +
-                  ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
-                  (requiredFields.length
-                    ? ' plus required fields ' +
-                      requiredFields.map((column) => column.name).join(', ')
-                    : '') +
-                  (reference
-                    ? ` and a required ${referenceName} link to ${referenceType} on each line`
-                    : '')
-                : `<strong>${name}</strong> (${typeName})`;
-      return (
-        '<aside class="panel">' +
-        (invalid
-          ? charge
-            ? charge.prefix
-              ? '<p role="alert">Choose the supplier type linked to the request, require Product and use an available name and bill prefix.</p>'
-              : '<p role="alert">Choose an available receipt and account type and an unused charge record name.</p>'
+      // AI-NEW-RECORD-1: one sentence in, the form above filled in. Offered on
+      // a plain open and beside its own answer.
+      const assistantForm = assistant
+        ? `<details class="draft-more" data-assistant${assistant.request === undefined ? '' : ' open'}><summary>Describe a new record with lines</summary>` +
+          (assistant.refusal
+            ? `<p role="alert">${
+                {
+                  unsupported:
+                    'The assistant cannot fill in this form for that request. Nothing was saved. Describe one new record type with lines, or use the forms here.',
+                  invalid:
+                    'The assistant did not find choices this form accepts. Nothing was saved. Say it another way, or fill in the form yourself.',
+                  unavailable:
+                    'The assistant is not available right now. Nothing was saved. You can fill in the form yourself.',
+                  noLimit:
+                    'The assistant is not open for this company: no monthly spending limit is set. Nothing was saved. You can fill in the form yourself.',
+                  limitReached:
+                    'This company has reached its monthly spending limit for the assistant, or what is left is too little for this request. Nothing was saved. You can fill in the form yourself.',
+                }[assistant.refusal]
+              }</p>`
+            : '') +
+          `<form method="post">${previewBase}` +
+          `<label>What should the record keep track of?<textarea name="previewAsk" maxlength="2000" rows="5" required>${escapeHtml(assistant.request ?? '')}</textarea></label>` +
+          '<p>The assistant fills in the form for you to check, change and preview. What you type here is sent to the AI provider this company uses, with the names of the record types you can link to, never your records. It saves nothing.</p>' +
+          `<button type="submit">${assistant.request === undefined ? 'Fill in the form' : 'Fill in the form again'}</button></form></details>`
+        : '';
+      const reviewedType = starterRequest
+        ? starterInputs(starterRequest)
+        : (additions
+            ? `<input type="hidden" name="previewAdd" value="${escapeHtml(additions.target)}">` +
+              recordAdditionControls(
+                additions.boxes,
+                additionOffer?.invoice.stages,
+              )
+            : '') +
+          (charge
+            ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
+              (charge.prefix
+                ? `<input type="hidden" name="chargePrefix" value="${escapeHtml(charge.prefix)}">`
+                : '') +
+              (chosen
+                ? '<input type="hidden" name="chargeComparison" value="' +
+                  escapeHtml(chosen.target) +
+                  '">'
+                : '') +
+              (charge.product
+                ? `<input type="hidden" name="chargeProduct" value="${escapeHtml(charge.product)}">`
+                : '')
+            : '') +
+          (booking
+            ? `<input type="hidden" name="previewBooked" value="${booked.record}"><input type="hidden" name="previewBookedItem" value="${booked.item}"><input type="hidden" name="previewBookedHome" value="${booked.home}"><input type="hidden" name="previewBookedOut" value="${booked.out}"><input type="hidden" name="previewBookedLate" value="${String(booking?.lateDays ?? 0)}">${booking?.exchange ? '<input type="hidden" name="previewBookedExchange" value="yes">' : ''}`
+            : '') +
+          (chain
+            ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
+            : '') +
+          (payable
+            ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">${payable.stockCosts ? '<input type="hidden" name="previewStockCosts" value="yes">' : ''}`
+            : '') +
+          (receipt
+            ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}">${receipt.goesTo ? '<input type="hidden" name="previewReceiptGoesTo" value="bank">' : ''}<input type="hidden" name="previewApplication" value="${applicationName}">` +
+              (receipt.creditRole !== undefined
+                ? `<input type="hidden" name="previewCreditRole" value="${escapeHtml(receipt.creditRole)}">`
+                : '')
+            : '') +
+          (invoice
+            ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}">${invoicePrice ? `<input type="hidden" name="previewInvoicePrice" value="${invoicePrice}">` : ''}<input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">` +
+              billStageControls(
+                'previewInvoiceStage',
+                PLANNED_STAGES,
+                invoice.stages,
+              )
+            : '') +
+          (paidWith
+            ? `<input type="hidden" name="previewInvoiceReceipt" value="${escapeHtml(paidWith.label)}"><input type="hidden" name="previewInvoiceReceiptPrefix" value="${escapeHtml(paidWith.prefix)}"><input type="hidden" name="previewInvoiceApplication" value="${escapeHtml(paidWith.applicationLabel)}">`
+            : '') +
+          (stockLimitName
+            ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
+            : '') +
+          (enteredUnits && unitsOffered
+            ? '<input type="hidden" name="previewEnteredUnits" value="yes">'
+            : '') +
+          (openApproval
+            ? '<input type="hidden" name="previewOpenApproval" value="yes">'
+            : '') +
+          (partReturns
+            ? '<input type="hidden" name="previewPartReturns" value="yes">'
+            : '') +
+          (recordCost
+            ? '<input type="hidden" name="previewRecordCost" value="yes">'
+            : '') +
+          (timeEntries
+            ? '<input type="hidden" name="previewTimeEntries" value="yes">'
+            : '') +
+          (progressName && progressBaseUnit
+            ? '<input type="hidden" name="previewProgressBaseUnit" value="yes">'
+            : '') +
+          (progressName && progressRateName
+            ? `<input type="hidden" name="previewProgressRate" value="${progressRateName}">`
+            : '') +
+          (progressName
+            ? `<input type="hidden" name="previewProgress" value="${progressName}">`
+            : '') +
+          (planning || receiving
+            ? `<input type="hidden" name="previewStock" value="${stock}">`
+            : stock === 'withCost'
+              ? '<input type="hidden" name="previewStock" value="valued">'
+              : stock
+                ? '<input type="hidden" name="previewStock" value="take">'
+                : '') +
+          (document
+            ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
+            : '') +
+          (headerReference
+            ? `<input type="hidden" name="previewHeaderLink" value="${escapeHtml(headerReference.target)}"><input type="hidden" name="previewHeaderLinkLabel" value="${headerName}">`
+            : '') +
+          (reference
+            ? `<input type="hidden" name="previewLink" value="${escapeHtml(reference.target)}"><input type="hidden" name="previewLinkLabel" value="${referenceName}">`
+            : '') +
+          requiredFields
+            .map(
+              (column, index) =>
+                `<input type="hidden" name="previewColumn${index + 1}" value="${column.name}"><input type="hidden" name="previewFormat${index + 1}" value="${column.format}">`,
+            )
+            .join('') +
+          `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
+      const summary = additions
+        ? `the additions to <strong>${addedTo}</strong>`
+        : charge
+          ? `the charge draft <strong>${name}</strong>`
+          : booking
+            ? `<strong>${booked.record}</strong> and <strong>${name}</strong>`
             : chain
-              ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
+              ? `<strong>${name}</strong> and <strong>${nextName}</strong>`
               : payable
-                ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
+                ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
                 : receipt
-                  ? '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
-                  : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
+                  ? `the ${receipt.creditRole !== undefined ? 'credit note' : payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
+                  : document
+                    ? `<strong>${name}</strong> linked to ${target}` +
+                      (headerReference
+                        ? ` and a required ${headerName} link to ${headerType} on each record`
+                        : '') +
+                      (money
+                        ? ' and a required Currency field for all money amounts'
+                        : '') +
+                      ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
+                      (requiredFields.length
+                        ? ' plus required fields ' +
+                          requiredFields.map((column) => column.name).join(', ')
+                        : '') +
+                      (reference
+                        ? ` and a required ${referenceName} link to ${referenceType} on each line`
+                        : '')
+                    : `<strong>${name}</strong> (${typeName})`;
+      return (
+        // STARTER-INSTALL-1: a plain open lists the starter's steps first.
+        (starter && !starterRequest && !standalone && !document && !label
+          ? starterPanel(base, starter)
+          : '') +
+        '<aside class="panel">' +
+        (invalid && !starterRequest
+          ? additions
+            ? '<p role="alert">Tick at least one choice that is offered here. Use new, different record names and different number prefixes.</p>'
+            : charge
+              ? charge.prefix
+                ? '<p role="alert">Choose the supplier type linked to the request, require Product and use an available name and bill prefix.</p>'
+                : '<p role="alert">Choose an available receipt and account type and an unused charge record name.</p>'
+              : booking
+                ? '<p role="alert">Choose two different, unused record type names and three different link names.</p>'
+                : chain
+                  ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
+                  : payable
+                    ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
+                    : receipt
+                      ? receipt.creditRole !== undefined
+                        ? '<p role="alert">Check that the document type is available, that the account suits it (Expense or Other expense for a supplier, Revenue or Discounts given for a customer) and choose two distinct, unused record names.</p>'
+                        : '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
+                      : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +
         (invalid && document
           ? '<p>Check the record type and line table names too. Choose a new record type name and give each field a different name. Description and Line number are already in use.</p>'
           : '') +
-        (charge
-          ? '<h2>New charge draft</h2>' + chargeForm
-          : chain
-            ? '<h2>Follow-up quantities</h2>' + chainForm
-            : payable
-              ? '<h2>New supplier bills and payments</h2>' + payableForm
-              : receipt
-                ? '<h2>' + settlementTitle + '</h2>' + receiptForm
-                : document
-                  ? '<h2>New record with lines</h2>' + documentForm
-                  : fieldForm) +
-        (!standalone && !document && !label
-          ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
+        (starterRequest
+          ? starter
+            ? starterStepPanel(
+                base,
+                starter,
+                starterRequest,
+                invalid
+                  ? (starterRefusal ??
+                      'This step cannot be previewed with these names and your current access.')
+                  : undefined,
+                outcome !== undefined,
+              )
+            : ''
+          : additions
+            ? `<h2>Add to ${addedTo}</h2>` +
+              (additionOffer
+                ? recordAdditionForm(base, additionOffer, additions.boxes)
+                : '')
+            : charge
+              ? '<h2>New charge draft</h2>' + chargeForm
+              : booking
+                ? '<h2>Bookings that move stock</h2>' + bookingForm
+                : chain
+                  ? '<h2>Follow-up quantities</h2>' + chainForm
+                  : payable
+                    ? '<h2>New supplier bills and payments</h2>' + payableForm
+                    : receipt
+                      ? '<h2>' +
+                        settlementTitle +
+                        '</h2>' +
+                        (receipt.creditRole !== undefined
+                          ? creditForm
+                          : receiptForm)
+                      : document
+                        ? '<h2>New record with lines</h2>' + documentForm
+                        : fieldForm) +
+        assistantForm +
+        (!standalone && !document && !label && !starterRequest
+          ? additionOffers
+              .map((offer) => {
+                const saved =
+                  savedAdditions?.target === offer.entityId
+                    ? savedAdditions.boxes
+                    : undefined;
+                return `<details class="draft-more"${saved ? ' open' : ''}><summary>${saved ? 'Saved additions to' : 'Add to'} ${escapeHtml(offer.label)}</summary>${recordAdditionForm(base, offer, saved)}</details>`;
+              })
+              .join('') +
+            `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
             (payableForm
               ? `<details class="draft-more"${reopened ? ' open' : ''}><summary>${reopened ? 'Saved supplier bills and payments' : 'New supplier bills and payments'}</summary>${reopened ? payableFormFor(reopened) : payableForm}</details>`
               : '') +
             (receiptForm
-              ? `<details class="draft-more"><summary>${settlementTitle}</summary>${receiptForm}</details>`
+              ? `<details class="draft-more"><summary>${settlementTitle}</summary>${receiptForm}</details>` +
+                `<details class="draft-more"><summary>New credit note</summary>${creditForm}</details>`
               : '') +
             (chargeForm
               ? `<details class="draft-more"><summary>New charge draft</summary>${chargeForm}</details>`
               : '') +
+            (bookingForm
+              ? `<details class="draft-more"><summary>Bookings that move stock</summary>${bookingForm}</details>`
+              : '') +
             (chainForm
               ? `<details class="draft-more"><summary>Follow-up quantities</summary>${chainForm}</details>`
               : '') +
+            (design ? designForms(base, design) : '') +
             (refund?.choices.length
               ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
               : '') +
             (role?.choices.length
               ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
+              : '') +
+            (approval?.types.length
+              ? `<details class="draft-more"${approval.saved ? ' open' : ''}><summary>${approval.saved ? 'Saved approval of a move' : 'Approval of a move'}</summary>${approvalForm(base, approval)}</details>`
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}${standaloneTerms}<button type="submit">Save draft</button></form>`
+          ? `<form method="post">${previewBase}${helped}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer &&
         (!standalone || standaloneTerms) &&
         (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}${standaloneTerms}<button type="submit">Send for review</button></form>`
+          ? `<form method="post">${previewBase}${helped}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
         (document || standalone
@@ -3049,7 +5077,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               (reference
                 ? `<p>Each line requires a <strong>${referenceName}</strong> link to ${referenceType}.</p>`
                 : '') +
-              stockSummary +
+              documentTerms +
               (requiredFields.length
                 ? '<p>Each line also requires these fields.</p><ul>' +
                   requiredFields
@@ -3165,7 +5193,12 @@ function renderCommandBar(context: SurfaceComponentContext): string {
           : overflow;
       destination.push(renderCapabilityCommand(context, record!, command));
     }
-    overflow.push(record ? renderLifecycleForm(context, record) : '', menu);
+    overflow.push(
+      record
+        ? renderLifecycleForm(context, record) + mergeLink(context, record)
+        : '',
+      menu,
+    );
     const otherActions = overflow.join('');
     const more = otherActions + technical;
     const controls =
@@ -3416,8 +5449,409 @@ function renderLayoutDetailSection(
   );
 }
 
+/** The record page of a type, for a link; none when the release has none. */
+function recordPageOf(
+  context: SurfaceComponentContext,
+  entityId: string,
+): CompiledSurfaceDefinition | undefined {
+  return context.surfaces?.find(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      surface.surfaceRole === 'record' &&
+      surfaceSourceEntityId(context.view, surface) === entityId,
+  );
+}
+
+type DueLinks = Pick<
+  SurfaceComponentContext,
+  'surfaces' | 'view' | 'legalEntitySelection'
+>;
+
+/** SERVICE-DUE-1: rows of what is due; `own` leaves out the record itself. */
+function dueTable(
+  rows: readonly DueRow[],
+  links: DueLinks,
+  caption: string,
+  own?: string,
+): string {
+  const link = (entityId: string, recordId: string, title: string) => {
+    const page = recordPageOf(links as SurfaceComponentContext, entityId);
+    const name = escapeHtml(title || 'Open');
+    return page
+      ? `<a href="${escapeHtml(surfaceHref(page, recordId, false, links as SurfaceComponentContext))}">${name}</a>`
+      : name;
+  };
+  const columns = ['Due', 'Status', 'Next', 'Last done', 'In progress'];
+  return `<div class="data-table-wrap"><table class="review-pairs" role="table"><caption>${escapeHtml(caption)}</caption><thead role="rowgroup"><tr role="row">${columns.map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+    .map((row) => {
+      const words = dueWords(row);
+      const names = [
+        ...(row.record.id === own
+          ? []
+          : [link(row.record.entityId, row.record.id, row.title)]),
+        ...(row.about && row.about.id !== own
+          ? [link(row.about.entityId, row.about.id, row.about.title)]
+          : []),
+      ].join(' · ');
+      const cell = (column: string, html: string) =>
+        `<td role="cell" data-column-label="${column}">${html}</td>`;
+      return `<tr role="row" data-due="${row.status}" data-record-id="${escapeHtml(row.record.id)}"><th scope="row" role="rowheader">${escapeHtml(row.label)}${names ? `<br>${names}` : ''}</th>${cell('Status', escapeHtml(words.status))}${cell(
+        'Next',
+        [words.next, ...words.notes]
+          .filter(Boolean)
+          .map((text) => escapeHtml(text))
+          .join('<br>'),
+      )}${cell('Last done', escapeHtml(words.last))}${cell(
+        'In progress',
+        row.open ? link(row.open.entityId, row.open.id, row.open.title) : '',
+      )}</tr>`;
+    })
+    .join('')}</tbody></table></div>`;
+}
+
+const dueMore = (answer: Extract<DueAnswer, { kind: 'due' }>) =>
+  (answer.more
+    ? `<p>${String(answer.more)} more are not on this page. Finish or narrow what is shown to see them.</p>`
+    : '') +
+  (answer.withheld
+    ? `<p>${String(answer.withheld)} other kinds of due work are not shown: you may not open every list they are worked out from.</p>`
+    : '');
+
+const dueNotShown = (kind: Exclude<DueAnswer['kind'], 'due'>) =>
+  kind === 'unavailable'
+    ? 'Not shown: you may not open every list this is worked out from.'
+    : escapeHtml(DUE_REFUSALS[kind]);
+
+/** SERVICE-DUE-1: what is due on this record, or about it. */
+function renderDuePanel(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.due) return '';
+  if (data.due.kind !== 'due')
+    return `<section class="panel" data-due-panel="${data.due.kind}"><h2>Due</h2><p>${dueNotShown(data.due.kind)}</p></section>`;
+  const { rows, today } = data.due;
+  const own = (data.composition?.record ?? data.records[0])?.recordId;
+  return `<section class="panel" data-due-panel="due"><h2>Due</h2>${rows.length ? dueTable(rows, context, `Worked out for ${today}`, own) : '<p>Nothing is due again on this record.</p>'}${dueMore(data.due)}</section>`;
+}
+
+/** SERVICE-DUE-1: from a type's list to what is due on it. */
+function dueListLink(context: SurfaceComponentContext): string {
+  const type = surfaceSourceEntityId(context.view, context.surface);
+  if (
+    !dueAgainOf(context.view.projections.surface.payload).rules.some(
+      (rule) => rule.entityId === type,
+    )
+  )
+    return '';
+  const company =
+    context.legalEntitySelection?.length === 1
+      ? context.legalEntitySelection[0]!
+      : null;
+  return `<p><a data-due-list-link href="${escapeHtml(dueHref({ company, type }))}">What is due</a></p>`;
+}
+
+/** SERVICE-DUE-1: beside a booking: due before the booked unit is back. */
+function renderDueBooked(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  return (data?.dueBooked ?? [])
+    .map(({ until, unit, answer }) =>
+      answer.kind !== 'due' || answer.rows.length === 0
+        ? `<section class="panel" role="note" data-due-booked="${answer.kind === 'due' ? 'withheld' : answer.kind}"><h2>Due before this booking ends</h2>${answer.kind === 'due' ? dueMore(answer) : `<p>${dueNotShown(answer.kind)}</p>`}</section>`
+        : `<section class="panel" role="note" data-due-booked><h2>Due before this booking ends</h2><p>${unit ? `${escapeHtml(unit)} is` : 'The booked record is'} booked until ${until}. The booking stands; plan this before, or choose another.</p>${dueTable(answer.rows, context, `Due by ${until}`)}${dueMore(answer)}</section>`,
+    )
+    .join('');
+}
+
+/** SERVICE-DUE-1: the body of the Due page. */
+export function duePageBody(
+  ask: DueAsk,
+  answer: DueAnswer | null,
+  companies: readonly { readonly recordId: string; readonly label: string }[],
+  types: readonly { readonly entityId: string; readonly label: string }[],
+  links: DueLinks,
+): string {
+  const known = companies.some((c) => c.recordId === ask.company);
+  const form = `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${DUE_PARAMETER}" value="">${
+    companies.length
+      ? `<label>Company <select name="company" required>${known ? '' : '<option value="">Choose a company</option>'}${companies.map((c) => `<option value="${escapeHtml(c.recordId)}"${c.recordId === ask.company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select></label>`
+      : `<input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}">`
+  }${
+    types.length > 1
+      ? `<label>Record type <select name="type"><option value="">Every type</option>${types.map((t) => `<option value="${escapeHtml(t.entityId)}"${t.entityId === ask.type ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>`
+      : ''
+  }<label>Show <select name="show">${Object.entries(DUE_SHOWS)
+    .map(
+      ([value, { label }]) =>
+        `<option value="${value}"${value === ask.show ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('')}</select></label><button type="submit">Show</button></form>`;
+  const body =
+    answer === null
+      ? '<p>Choose a company.</p>'
+      : answer.kind !== 'due'
+        ? `<p role="alert" data-due-refusal="${answer.kind}">${escapeHtml(DUE_REFUSALS[answer.kind])}</p>`
+        : `<p data-due-counts>Overdue: ${String(answer.counts.overdue)} · Due soon: ${String(answer.counts.soon)} · Not known: ${String(answer.counts.unknown)} · Not due yet: ${String(answer.counts.later)}</p>${answer.rows.length ? dueTable(answer.rows, links, `Worked out for ${answer.today}`) : '<p>Nothing to show here.</p>'}${dueMore(answer)}`;
+  return `<section class="panel open-accounts" data-due-page><header><h1>Due</h1></header>${form}${body}</section>`;
+}
+
+/** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
+export function renderRaisedFrom(context: SurfaceComponentContext): string {
+  const raised =
+    context.data?.status === 'READY' ? context.data.raisedFrom : undefined;
+  if (!raised?.records.length) return '';
+  const items = raised.records.map(({ entityId, record }) => {
+    const page = record ? recordPageOf(context, entityId) : undefined;
+    return record && page
+      ? `<li>${escapeHtml(entityLabel(page))}: <a href="${escapeHtml(surfaceHref(page, record.recordId, record.archived, context))}">${escapeHtml(listRecordTitle(page, record, context))}</a></li>`
+      : '<li>A record you cannot open</li>';
+  });
+  return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
+}
+
+/** PART-FOR-JOB-1: what was ordered for this record's lines, what is here for
+ * them, and the way to order the rest. */
+export function renderSupply(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const supply = data?.supply;
+  const record = data?.composition?.record ?? data?.records[0];
+  const words = supply && supplyWords(supply);
+  if (!supply || !words || !record) return '';
+  const page = recordPageOf(context, supply.orderEntityId);
+  const rows = words.rows.map(
+    ({ line, order, cells }) =>
+      `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th><td role="cell" data-column-label="Order">${order && page ? `<a href="${escapeHtml(surfaceHref(page, order.recordId, false, context))}">${escapeHtml(order.name)}</a>` : escapeHtml(order?.name ?? '')}</td>${cells.map((cell, k) => `<td role="cell" data-column-label="${SUPPLY_COLUMNS[k + 2]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
+  );
+  const form = supply.offered
+    ? context.surfaces?.find(
+        (surface) =>
+          surface.lifecycle === 'active' &&
+          surface.surfaceRole === 'form' &&
+          surface.documentEditor &&
+          surfaceSourceEntityId(context.view, surface) === supply.orderEntityId,
+      )
+    : undefined;
+  const link = (recordId: string | undefined, label: string) =>
+    `<a class="secondary-action" href="${escapeHtml(`${surfaceHref(form!, recordId, false, context)}&${ORDER_FOR}=${encodeURIComponent(orderForValue(record))}`)}">${escapeHtml(label)}</a>`;
+  const drafts = supply.status === 'ready' ? supply.drafts : [];
+  // A hold is let go on its own page, by the Release that is there already.
+  const holdPage = recordPageOf(
+    context,
+    `${supply.orderEntityId.split(':')[0]!}:entity.reservation`,
+  );
+  const letGo =
+    holdPage && supply.status !== 'withheld'
+      ? supply.lines
+          .flatMap((line) =>
+            line.letGo.map(
+              (hold) =>
+                `<a class="secondary-action" data-let-go href="${escapeHtml(surfaceHref(holdPage, hold.recordId, false, context))}">${escapeHtml(`Let go: line ${String(line.lineNumber)}, ${count(line, hold.quantity)}`)}</a>`,
+            ),
+          )
+          .join(' ')
+      : '';
+  return `<section class="panel" data-ordered-for="${supply.status}"><h2>Ordered for this record</h2>${
+    rows.length
+      ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${SUPPLY_COLUMNS.map((column) => `<th scope="col" role="columnheader">${column}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.join('')}</tbody></table></div>`
+      : ''
+  }${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${letGo ? `<p>${letGo}</p>` : ''}${
+    form
+      ? `<p>${link(undefined, 'Order for this')}</p>${drafts.length ? `<p>Or add it to an order that is still a draft: ${drafts.map((draft) => link(draft.recordId, draft.name)).join(' ')}</p>` : ''}`
+      : ''
+  }</section>`;
+}
+
+/** SIGNIN-CARE-1: the reversal this journal named, still to be posted, and
+ * from its day the press that reviews it. */
+function renderJournalReversal(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const reversal = data?.journalReversal;
+  const record = data?.records[0];
+  if (!reversal || !record) return '';
+  const { state, sentences, press } = journalReversalWords(reversal);
+  return `<section class="panel" data-journal-reversal="${state}"><h2>Reversal of this journal</h2>${sentences.map((sentence) => `<p>${escapeHtml(sentence)}</p>`).join('')}${
+    press && reversal.state === 'open'
+      ? `<form method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(reversal.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><button class="secondary-action" type="submit">${escapeHtml(press)}</button></form>`
+      : ''
+  }</section>`;
+}
+
+/** SIGNIN-CARE-1: the reversals that wait for a person, on Today and on the
+ * company's page, until each is in the books. */
+function renderReversalsWaiting(
+  context: SurfaceComponentContext,
+  waiting: ReversalsWaiting | undefined,
+): string {
+  const words = waiting && reversalsWaitingWords(waiting);
+  if (!words) return '';
+  const items = words.journals.map((journal) => {
+    const page = recordPageOf(context, journal.entityId);
+    const name = escapeHtml(journal.name);
+    return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, journal.recordId, false, { view: context.view, legalEntitySelection: [journal.companyId] }))}">${name}</a>` : name}${escapeHtml(journal.when)}</li>`;
+  });
+  return `<section class="panel" role="status" data-reversals-waiting="${String(waiting.total)}"><h2>${escapeHtml(words.title)}</h2><p>${escapeHtml(words.total)}</p><ul>${items.join('')}</ul>${words.more ? `<p>${escapeHtml(words.more)}</p>` : ''}<p>${escapeHtml(words.wayOut)}</p></section>`;
+}
+
+/** HAS-NOW-1: who has this record now, and what this record still has. */
+export function renderHasNow(context: SurfaceComponentContext): string {
+  const now =
+    context.data?.status === 'READY' ? context.data.hasNow : undefined;
+  if (!now) return '';
+  const said = (line: HasNowLine, words: { name: string; rest: string }) => {
+    const page = line.other && recordPageOf(context, line.other.entityId);
+    return `<p>${
+      page
+        ? `<a href="${escapeHtml(surfaceHref(page, line.other!.recordId, false, context))}">${escapeHtml(words.name)}</a>`
+        : escapeHtml(words.name)
+    }${escapeHtml(words.rest)}</p>`;
+  };
+  const waiting = waitingWords(now.waiting);
+  const who = now.who.length
+    ? `<section class="panel" data-who-has><h2>Who has it now</h2>${now.who.map((line) => said(line, whoHasWords(line))).join('')}${waiting ? `<p>${escapeHtml(waiting)}</p>` : ''}</section>`
+    : '';
+  const has = now.has.length
+    ? `<section class="panel" data-still-has><h2>What this record has now</h2>${now.has.map((line) => said(line, hasWords(line))).join('')}</section>`
+    : '';
+  return who + has;
+}
+
+/** PART-FOR-JOB-1: which record each line of this order is bought for. */
+export function renderPurposes(context: SurfaceComponentContext): string {
+  const purposes =
+    context.data?.status === 'READY' ? context.data.purposes : undefined;
+  if (!purposes || (purposes.status === 'ready' && !purposes.lines.length))
+    return '';
+  const body =
+    purposes.status === 'withheld'
+      ? '<p>Not shown to you.</p>'
+      : `<ul>${purposes.lines
+          .map((line) => {
+            const page =
+              line.record && recordPageOf(context, line.record.entityId);
+            const name =
+              line.record &&
+              `${line.record.name}, line ${String(line.record.lineNumber)}`;
+            return `<li>${escapeHtml(purposeName(line))}: ${
+              name
+                ? `for ${page ? `<a href="${escapeHtml(surfaceHref(page, line.record!.recordId, false, context))}">${escapeHtml(name)}</a>` : escapeHtml(name)}. `
+                : ''
+            }${escapeHtml(purposeWords(line))}</li>`;
+          })
+          .join('')}</ul>`;
+  return `<section class="panel" data-order-purposes="${purposes.status}"><h2>What these lines are for</h2>${body}</section>`;
+}
+
+/** SUPPLIER-CREDIT-1: billed goods that went back and wait for a credit. */
+export function renderCreditsWaiting(context: SurfaceComponentContext): string {
+  const waiting =
+    context.data?.status === 'READY' ? context.data.creditsWaiting : undefined;
+  if (!waiting) return '';
+  return (
+    '<section class="panel" data-credits-waiting><h2>Returned, credit expected</h2>' +
+    (waiting === 'unread'
+      ? '<p>This could not be read now. Open the page again.</p>'
+      : htmlTable(
+          'Goods the supplier billed that went back and are not credited yet',
+          ['Return', 'Not credited yet', 'Went back', 'Credit expected'],
+          waiting.rows.map((row) => [
+            row.name,
+            `${row.quantity} ${row.unit}`,
+            `${row.sentBack} ${row.unit}`,
+            row.amount,
+          ]),
+        ) +
+        `<p>Credit expected in all: ${escapeHtml(waiting.totals.join(', '))}. Enter the supplier’s credit against the goods sent back, or take the goods in again.</p>`) +
+    '</section>'
+  );
+}
+
+/** REPAIR-EDGES-1: what was invoiced from the record, beside its costs. */
+export function renderInvoiced(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.invoiced) return '';
+  const words = invoicedWords(
+    data.invoiced,
+    (data.composition?.record ?? data.records[0])?.costObjectProfitAndLoss,
+  );
+  const invoices =
+    data.invoiced.status === 'ready' ? data.invoiced.invoices : [];
+  const links = invoices.map((invoice) => {
+    const page = recordPageOf(context, invoice.entityId);
+    const name = escapeHtml(
+      invoice.number ??
+        (page ? `Draft ${entityLabel(page).toLowerCase()}` : 'Draft'),
+    );
+    return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, invoice.recordId, false, context))}">${name}</a>` : name} · ${escapeHtml(invoice.currency)} ${escapeHtml(invoice.amount)}${invoice.issued ? '' : ' · not issued yet'}</li>`;
+  });
+  return (
+    `<div data-record-invoiced="${data.invoiced.status}">` +
+    (words.rows.length
+      ? htmlTable(
+          'Invoiced from this record',
+          ['Currency', 'Invoiced', 'In draft', 'Cost'],
+          words.rows.map((row) => [...row]),
+        )
+      : '') +
+    words.notes
+      .map((note) => `<p class="record-invoiced-note">${escapeHtml(note)}</p>`)
+      .join('') +
+    (links.length ? `<ul>${links.join('')}</ul>` : '') +
+    '</div>'
+  );
+}
+
+/** The name of a link, as a list's column or a form's field shows it. */
+function relationLabel(
+  context: SurfaceComponentContext,
+  relationId: string,
+): string | undefined {
+  for (const surface of context.surfaces ?? []) {
+    const { list, documentEditor: editor } = surface;
+    const found =
+      list?.columns.find((column) => column.field === relationId) ??
+      [
+        ...(editor?.headerRelations ?? []),
+        ...(editor?.lineRelations ?? []),
+      ].find((field) => field.fieldId === relationId);
+    if (found) return found.label;
+  }
+  return undefined;
+}
+
+/** COST-MANY-1: this record and the records linked to it, side by side. */
+export function renderLinkedFigures(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.linkedFigures?.types.length) return '';
+  const words = linkedFiguresWords(
+    {
+      invoiced: data.invoiced,
+      posted: (data.composition?.record ?? data.records[0])
+        ?.costObjectProfitAndLoss,
+    },
+    data.linkedFigures,
+    (entityId) => {
+      const page = recordPageOf(context, entityId);
+      return page ? entityLabel(page) : 'Linked records';
+    },
+    (relationId) => relationLabel(context, relationId) ?? 'link',
+    entityLabel(context.surface),
+  );
+  return (
+    '<div data-linked-figures><h3>With linked records</h3>' +
+    (words.rows.length
+      ? htmlTable(
+          'This record and the records linked to it',
+          ['From', 'Currency', 'Invoiced', 'Cost', 'Invoiced less cost'],
+          words.rows.map((row) => [...row]),
+        )
+      : '') +
+    words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('') +
+    '</div>'
+  );
+}
+
 function renderCostObjectProfitAndLoss(
   record: SemanticRecordDto | undefined,
+  invoiced = '',
+  linked = '',
 ): string {
   const report = record?.costObjectProfitAndLoss;
   if (!report) return '';
@@ -3447,7 +5881,118 @@ function renderCostObjectProfitAndLoss(
           : '<p>No attributed journal lines.</p>') +
         renderRecordProfitability(report);
   return (
-    '<section class="panel"><h2>Profit and loss</h2>' + body + '</section>'
+    '<section class="panel"><h2>Profit and loss</h2>' +
+    body +
+    (record?.finishedGoods
+      ? '<div class="finished-goods">' +
+        finishStandingWords(record.finishedGoods)
+          .map((words) => '<p>' + escapeHtml(words) + '</p>')
+          .join('') +
+        '</div>'
+      : '') +
+    invoiced +
+    renderLabourCost(record) +
+    linked +
+    '</section>'
+  );
+}
+
+/** Exact `a - b` of two plain decimal strings (no exponent). */
+function decimalMinus(a: string, b: string): string {
+  const parse = (v: string) => {
+    const negative = v.startsWith('-');
+    const [whole = '0', fraction = ''] = v.replace(/^[-+]/u, '').split('.');
+    return { negative, whole, fraction };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  const scale = Math.max(x.fraction.length, y.fraction.length);
+  const big = (p: ReturnType<typeof parse>) =>
+    (p.negative ? -1n : 1n) * BigInt(p.whole + p.fraction.padEnd(scale, '0'));
+  const diff = big(x) - big(y);
+  const digits = (diff < 0n ? -diff : diff).toString().padStart(scale + 1, '0');
+  return (
+    (diff < 0n ? '-' : '') +
+    digits.slice(0, digits.length - scale) +
+    (scale > 0 ? '.' + digits.slice(-scale) : '')
+  );
+}
+
+// LABOUR-COST-2: two lines behind the pay-rate permission, beside the posted
+// margin, which is the same for everyone. The server sends figures only when
+// the viewer may read the rate of every entry on the record; otherwise it
+// sends no number at all and the panel says so.
+export function renderLabourCost(
+  record: SemanticRecordDto | undefined,
+): string {
+  const labour = record?.labourCost;
+  if (!labour) return '';
+  if (labour.status !== 'shown')
+    return '<p class="labour-cost">Labour cost is not shown to you.</p>';
+  const report = record.costObjectProfitAndLoss;
+  const totals =
+    report?.status === 'available' ? (report.totals ?? undefined) : undefined;
+  const complete = labour.missing === 0;
+  const missing = complete
+    ? ''
+    : '<p class="labour-cost-missing">' +
+      escapeHtml(
+        labour.missing === 1
+          ? '1 time entry on this record has no pay rate on its work day: labour leaves it out, and margin after labour is not shown.'
+          : String(labour.missing) +
+              ' time entries on this record have no pay rate on their work day: labour leaves them out, and margin after labour is not shown.',
+      ) +
+      '</p>';
+  const running = labour.running
+    ? '<p class="labour-cost-running">' +
+      escapeHtml(
+        labour.running === 1
+          ? '1 clock is still running on this record: its time is not in labour or margin after labour yet.'
+          : String(labour.running) +
+              ' clocks are still running on this record: their time is not in labour or margin after labour yet.',
+      ) +
+      '</p>'
+    : '';
+  if (!labour.totals.length)
+    return (
+      '<div class="labour-cost">' +
+      (labour.entries === 0
+        ? '<p>Labour (not posted): no ended time entries.</p>'
+        : '') +
+      missing +
+      running +
+      '</div>'
+    );
+  // A currency with a posted margin and no labour keeps its row, so the
+  // posted margin never drops out beside a figure in another currency.
+  const shown = [
+    ...labour.totals,
+    ...(totals ?? [])
+      .filter((m) => !labour.totals.some((t) => t.currency === m.currency))
+      .map((m) => ({ currency: m.currency, amount: null })),
+  ].sort((a, b) => (a.currency < b.currency ? -1 : 1));
+  return (
+    '<div class="labour-cost">' +
+    htmlTable(
+      'Labour',
+      ['Currency', 'Labour (not posted)', 'Margin after labour'],
+      shown.map((t) => {
+        const margin = totals?.find((m) => m.currency === t.currency)?.margin;
+        return [
+          t.currency,
+          t.amount ?? 'None',
+          complete && totals
+            ? decimalMinus(margin ?? '0', t.amount ?? '0')
+            : 'Not shown',
+        ];
+      }),
+    ) +
+    (shown.length > 1
+      ? '<p>Each currency stands on its own: currencies are not added together or converted.</p>'
+      : '') +
+    missing +
+    running +
+    '</div>'
   );
 }
 
@@ -3485,7 +6030,8 @@ function htmlTable(caption: string, head: string[], rows: string[][]) {
 // job's whole margin. Stock issued and time recorded never carry the link yet.
 export function profitabilityCoverage(
   sources: AvailableProfitAndLoss['sources'],
-  partsNotIncluded = 0,
+  partsNotIncluded?: number,
+  putBacksWaiting = 0,
 ): string {
   // COST-OBJECT-SOURCES-1: say what the margin counts, and what it does not.
   const counted = [
@@ -3499,7 +6045,16 @@ export function profitabilityCoverage(
   ];
   const missing = [
     ...(sources?.includes('document') ? [] : ['invoices', 'bills']),
-    ...(sources?.includes('stock') ? [] : ['parts taken from stock']),
+    // COST-OBJECT-SOURCES-2 (review L2): a server that counts parts not
+    // included says so exactly; a zero-value take, or a link with nothing
+    // taken yet, leaves nothing out. An older server keeps the old wording.
+    ...((
+      partsNotIncluded === undefined
+        ? !sources?.includes('stock')
+        : partsNotIncluded > 0
+    )
+      ? ['parts taken from stock']
+      : []),
     'time recorded',
   ];
   const list = (items: string[]) =>
@@ -3507,13 +6062,23 @@ export function profitabilityCoverage(
       ? items.slice(0, -1).join(', ') + ' and ' + items.at(-1)
       : items[0]!;
   const parts =
-    partsNotIncluded > 0
+    partsNotIncluded !== undefined && partsNotIncluded > 0
       ? ' ' +
         String(partsNotIncluded) +
         (partsNotIncluded === 1 ? ' part line' : ' part lines') +
         ' taken from stock for this record ' +
         (partsNotIncluded === 1 ? 'has' : 'have') +
         ' no cost here: stock accounting is off, the take does not record its cost on this record, or its journal is held.'
+      : '';
+  // COST-OBJECT-SOURCES-2 (review L1): a held put back has its own words.
+  const waiting =
+    putBacksWaiting > 0
+      ? ' ' +
+        (putBacksWaiting === 1
+          ? 'A put back is'
+          : String(putBacksWaiting) + ' put backs are') +
+        " waiting to post; the parts' cost still counts here until " +
+        (putBacksWaiting === 1 ? 'it posts.' : 'they post.')
       : '';
   return (
     (counted.length === 1
@@ -3522,7 +6087,8 @@ export function profitabilityCoverage(
     'Not in it: ' +
     list(missing) +
     ' for this record (time is not posted to the ledger).' +
-    parts
+    parts +
+    waiting
   );
 }
 
@@ -3538,7 +6104,11 @@ export function renderRecordProfitability(
     return (
       '<p class="profitability-coverage">' +
       escapeHtml(
-        profitabilityCoverage(report.sources, report.partsNotIncluded),
+        profitabilityCoverage(
+          report.sources,
+          report.partsNotIncluded,
+          report.putBacksWaiting,
+        ),
       ) +
       '</p>'
     );
@@ -3546,7 +6116,13 @@ export function renderRecordProfitability(
   const sourced = postings.every((p) => p.source !== undefined);
   return (
     '<p class="profitability-coverage">' +
-    escapeHtml(profitabilityCoverage(report.sources, report.partsNotIncluded)) +
+    escapeHtml(
+      profitabilityCoverage(
+        report.sources,
+        report.partsNotIncluded,
+        report.putBacksWaiting,
+      ),
+    ) +
     '</p>' +
     // COST-OBJECT-SOURCES-1: parts and other cost when the server splits
     // cost (0202); the older read keeps its four columns.
@@ -3616,6 +6192,91 @@ export function renderRecordProfitability(
   );
 }
 
+/** BOOKED-STOCK-1: what bookings hold of the stock on this page. */
+export function renderBookedStock(stock: BookedStock | undefined): string {
+  const words = bookedStockWords(stock);
+  if (!words) return '';
+  const table = words.rows.length
+    ? `<div class="data-table-wrap"><table><thead><tr>${words.columns.map((column) => `<th scope="col">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${words.rows
+        .map(
+          ([item, ...cells]) =>
+            `<tr><th scope="row">${escapeHtml(item)}</th>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '';
+  return `<section class="panel" data-booked-stock="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}<p>${escapeHtml(words.note)}</p></section>`;
+}
+
+/** LINE-OWED-1: what each stock line ordered, took, got back and is owed. */
+export function renderLinePosition(
+  positions: readonly LineStockFigures[] | undefined,
+  credits?: readonly ReturnCreditOffer[],
+): string {
+  return (positions ?? [])
+    .map((position) =>
+      renderPositionWords(linePositionWords(position, credits)),
+    )
+    .join('');
+}
+
+/**
+ * RETURN-CREDIT-1: on the return's own page, the button of the record the
+ * goods came back from. It opens the same Task there; nothing runs from here.
+ */
+export function renderReturnCredit(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const here = data?.composition?.record;
+  const offers = data?.composition?.returnCredits ?? [];
+  // CREDIT-AHEAD-1: on the record's own page the button stands with the others.
+  const unused = offers
+    .filter((offer) => offer.takeOperationId === undefined)
+    .map(
+      (offer) =>
+        `<section class="panel" data-unused-time><h2>Credit for time not used</h2>${returnCreditWords(
+          offer,
+        )
+          .map((note) => `<p>${escapeHtml(note)}</p>`)
+          .join('')}</section>`,
+    );
+  return offers
+    .filter(
+      (offer) =>
+        offer.takeOperationId !== undefined &&
+        offer.entityId !== here?.entityId,
+    )
+    .map((offer) => {
+      const page = recordPageOf(context, offer.entityId);
+      if (!page) return '';
+      const href = surfaceHref(page, offer.recordId, false, context);
+      return `<section class="panel" data-return-credit><h2>Credit for what came back</h2>${returnCreditWords(
+        offer,
+      )
+        .map((note) => `<p>${escapeHtml(note)}</p>`)
+        .join(
+          '',
+        )}<p>This covers everything that came back of <a href="${escapeHtml(href)}">${escapeHtml(offer.recordName)}</a>.</p>${offer.offered ? `<form method="post" action="${escapeHtml(href)}"><input type="hidden" name="compositionAction" value="${escapeHtml(offer.operationId.replace(':operation.', ':action.'))}"><button type="submit">${escapeHtml(offer.label)}</button></form>` : ''}</section>`;
+    })
+    .concat(unused)
+    .join('');
+}
+
+/** RETURN-PART-2: the same table for one confirmed slip. */
+export const renderSlipPosition = (slip?: SlipStockFigures | null): string =>
+  renderPositionWords(slipPositionWords(slip));
+
+function renderPositionWords(words: LinePositionWords | null): string {
+  if (!words) return '';
+  const table = words.rows.length
+    ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${words.columns.map((column) => `<th scope="col" role="columnheader">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${words.rows
+        .map(
+          ({ line, cells }) =>
+            `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th>${cells.map((cell, at) => `<td role="cell" data-column-label="${escapeHtml(words.columns[at + 1] ?? '')}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '';
+  return `<section class="panel" data-line-position="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}</section>`;
+}
+
 export function renderChargeSources(sources?: ChargeSourceValues): string {
   if (!sources) return '';
   const row = (label: string, item: ChargeSourceValues['receipt']) =>
@@ -3651,11 +6312,32 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? renderChargeSources(context.data.chargeSources) +
+      ? (context.data.recordNote
+          ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
+          : '') +
+        renderJournalReversal(context) +
+        renderReversalsWaiting(context, context.data.reversalsWaiting) +
+        renderDueBooked(context) +
+        renderDuePanel(context) +
+        renderRaisedFrom(context) +
+        renderCreditsWaiting(context) +
+        renderBookedStock(context.data.bookedStock) +
+        renderLinePosition(
+          context.data.linePosition,
+          context.data.composition?.returnCredits,
+        ) +
+        renderReturnCredit(context) +
+        renderSupply(context) +
+        renderHasNow(context) +
+        renderPurposes(context) +
+        renderSlipPosition(context.data.slipPosition) +
+        renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
         (context.data.documentsSection ?? '') +
         renderCostObjectProfitAndLoss(
           context.data.composition?.record ?? context.data.records[0],
+          renderInvoiced(context),
+          renderLinkedFigures(context),
         )
       : '';
   const layout =
@@ -3753,7 +6435,7 @@ function renderSections(context: SurfaceComponentContext): string {
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
 }
@@ -4168,8 +6850,13 @@ function renderLifecycleForm(
   const operation = (context.operations ?? []).find(
     (binding) => binding.intent === intent,
   );
+  // LINE-HOST-1: the hours a removed line takes out of its record's total.
+  const leaving =
+    operation && intent === 'archive'
+      ? lineRemovalWords(context.view, record)
+      : null;
   return operation
-    ? `<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
+    ? `${leaving ? `<p class="hint" data-line-hours-leaving>${escapeHtml(leaving)}</p>` : ''}<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
     : '';
 }
 
@@ -4180,7 +6867,25 @@ function renderLifecycleOverflow(
 ): string {
   const lifecycleForm = renderLifecycleForm(context, record);
   return lifecycleForm || extra
-    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${lifecycleForm}${extra}</div></details>`
+    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${lifecycleForm}${mergeLink(context, record)}${extra}</div></details>`
+    : '';
+}
+
+/** MERGE-RECORDS-1: beside Archive, for a record type a person can edit. */
+function mergeLink(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto,
+): string {
+  // LINE-HOST-1: a line is not merged; its record is.
+  return !record.archived &&
+    !isRecordLine(context.view, record.entityId) &&
+    surfaceSupportsRuntimeIntent(
+      context.view,
+      context.surface,
+      context.surfaces ?? [],
+      'archive',
+    )
+    ? `<a class="secondary-action" data-merge-duplicate href="${escapeHtml(recordMergeHref({ entityId: record.entityId, duplicateId: record.recordId }))}">Merge duplicate</a>`
     : '';
 }
 
@@ -4309,7 +7014,7 @@ function feedbackHtml(
   }
   if (feedback && 'refusal' in feedback) return moveRefusalHtml(feedback);
   return feedback
-    ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${escapeHtml(feedback.label)} complete.</strong> The saved record is reflected below${feedback.trustLinked ? ' and its trust evidence is linked' : ''}.</section>`
+    ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${escapeHtml(feedback.label)} ${feedback.press.nothingDrafted ? 'finished: nothing new was drafted' : 'complete'}.</strong> The saved record is reflected below${feedback.trustLinked ? ' and its trust evidence is linked' : ''}.${pressNotesHtml(feedback.press)}</section>`
     : '';
 }
 
@@ -4630,6 +7335,32 @@ interface RenderedFormFields {
   readonly legend: string;
   /** The error summary, present only after a refused save. */
   readonly summary: string;
+  /** FILL-FROM-FILE-2: the inputs marked `data-fillable`, in form order. */
+  readonly fillable: readonly string[];
+}
+
+/** What a record form calls each of its fields: a layout's own word first. */
+export function formFieldLabels(
+  view: SurfaceComponentContext['view'],
+  surface: CompiledSurfaceDefinition,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  mode: 'create' | 'edit',
+): (fieldId: string) => string {
+  const labels: Map<string, string> = new Map();
+  const put = (fieldId: string, label: string | undefined) => {
+    if (label && !labels.has(fieldId)) labels.set(fieldId, label);
+  };
+  for (const section of surface.layouts?.find((l) => l.body.mode === mode)?.body
+    .sections ?? [])
+    for (const field of section.fields) put(field.id, field.label.text);
+  for (const field of surface.form?.fields ?? [])
+    put(String(field.fieldId), field.label);
+  for (const column of findRelatedSurface(view, surface, surfaces, 'record')
+    ?.composition?.fields ?? [])
+    if (column.format === 'money') put(String(column.field), column.label);
+  return (fieldId) =>
+    labels.get(fieldId) ??
+    fieldLabel(fieldId, surfaceSourceEntityId(view, surface) ?? '', surface);
 }
 
 function renderFormFields(
@@ -4638,6 +7369,22 @@ function renderFormFields(
   record: SemanticRecordDto | null,
 ): RenderedFormFields {
   const { surface } = context;
+  const labelOf = formFieldLabels(
+    context.view,
+    surface,
+    context.surfaces ?? [],
+    record ? 'edit' : 'create',
+  );
+  // FILL-FROM-FILE-2: the same function the fill route admits by.
+  const fillableIds = fillableFieldIds(
+    context.view,
+    surface,
+    operation,
+    record ? 'edit' : 'create',
+    labelOf,
+  );
+  const fillable = new Set(fillableIds);
+  const numberField = unitNumberField(context.view, surfaceEntityId(context));
   const fieldsById = new Map(
     (surface.fields ?? []).map((field) => [field.fieldId, field]),
   );
@@ -4646,11 +7393,6 @@ function renderFormFields(
   );
   const presentation = new Map(
     (surface.form?.fields ?? []).map((field) => [String(field.fieldId), field]),
-  );
-  const recordLabels = new Map(
-    relatedSurface(context, 'record')
-      ?.composition?.fields.filter((column) => column.format === 'money')
-      .map((column) => [String(column.field), column.label]),
   );
   const validation =
     context.feedback && 'validation' in context.feedback
@@ -4691,11 +7433,7 @@ function renderFormFields(
     )
     .map((fieldId, index) => {
       const declared = presentation.get(fieldId);
-      const label =
-        labels.get(fieldId) ??
-        declared?.label ??
-        recordLabels.get(fieldId) ??
-        fieldLabel(fieldId, surfaceEntityId(context), context.surface);
+      const label = labelOf(fieldId);
       const value =
         validation && Object.hasOwn(validation.proposedValues, fieldId)
           ? validation.proposedValues[fieldId]
@@ -4718,7 +7456,9 @@ function renderFormFields(
       // line the control points at. The hint's text is the field definition's
       // `help`, which the canonical model does not carry yet (owed).
       const domId = `form-field-${String(index)}`;
-      const hint = fieldHint(declared);
+      const hint =
+        fieldHint(declared) ??
+        (fieldId === numberField ? unitNumberNote(label) : undefined);
       const hintId = `${domId}-hint`;
       const errorId = `${domId}-error`;
       const refused = invalid.has(fieldId);
@@ -4791,7 +7531,7 @@ function renderFormFields(
         inline === null
           ? ''
           : `<p class="field-error" id="${errorId}" data-field-error><span class="sr-only">Error: </span>${escapeHtml(inline)}</p>`;
-      const html = `<div class="form-field" id="${domId}"><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
+      const html = `<div class="form-field" id="${domId}"${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -4830,6 +7570,7 @@ function renderFormFields(
         .join(''),
       legend,
       summary,
+      fillable: fillableIds,
     };
   const showMore = [...invalid].some(
     (fieldId) => presentation.get(fieldId)?.disclosure === 'more',
@@ -4840,6 +7581,7 @@ function renderFormFields(
       : first,
     legend,
     summary,
+    fillable: fillableIds,
   };
 }
 
@@ -5293,7 +8035,7 @@ function renderBooleanControl(
   return `<select${kind} name="${name}" autocomplete="off"><option value=""></option>${option('true', 'Yes')}${option('false', 'No')}</select>`;
 }
 
-function renderEnumControl(
+export function renderEnumControl(
   options: readonly CompiledFieldOption[],
   name: string,
   kind: string,
@@ -5312,11 +8054,14 @@ function renderEnumControl(
     return `<select${kind} name="${name}" autocomplete="off"><option value=""></option>${chosen.join('')}</select>`;
   }
   const listId = `surface-field-options-${String(index)}`;
+  // OWNER-JOURNEYS-5: a person picks and reads the option's words, never its
+  // id; the form reader maps the words back (`enumChoiceFromWords`).
   const suggestions = options.map(
-    (option) =>
-      `<option value="${escapeHtml(option.optionId)}">${escapeHtml(option.label)}</option>`,
+    (option) => `<option value="${escapeHtml(option.label)}"></option>`,
   );
-  return `<input${kind} name="${name}" value="${renderInputValue(value)}" list="${listId}" autocomplete="off"><datalist id="${listId}">${suggestions.join('')}</datalist>`;
+  const shown =
+    options.find((option) => option.optionId === value)?.label ?? value;
+  return `<input${kind} name="${name}" value="${renderInputValue(shown)}" list="${listId}" autocomplete="off"><datalist id="${listId}">${suggestions.join('')}</datalist>`;
 }
 
 /** The kinds a generic form reads as an exact decimal. */
@@ -5416,8 +8161,180 @@ function declaredStatusRole(
   return column.statusRoles?.find((entry) => entry.value === raw)?.role ?? null;
 }
 
+/** What of a charge so far is on an invoice already, and what is not. */
+export const chargeSplit = (
+  charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
+) =>
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
+
+/**
+ * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer
+ * may not read (withheld, or not read) left out of its columns and views --
+ * and each row's charge text beside its values. A row whose quote refused has
+ * no text; its reason stands in the cell.
+ */
+export function withRunningCharges(
+  list: SurfaceList,
+  records: readonly SemanticRecordDto[],
+  charges: Readonly<Record<string, ChargesSoFar>>,
+): {
+  readonly list: SurfaceList;
+  readonly records: readonly SemanticRecordDto[];
+  readonly refusal: (
+    record: SemanticRecordDto,
+    column: DeclaredListColumn,
+  ) => string | null;
+  readonly split: (
+    record: SemanticRecordDto,
+    column: DeclaredListColumn,
+  ) => string | null;
+} {
+  const chargeColumns = list.columns.filter((column) => column.charge);
+  if (chargeColumns.length === 0)
+    return { list, records, refusal: () => null, split: () => null };
+  const hidden = new Set(
+    chargeColumns
+      .filter((column) => charges[column.columnId]?.status !== 'read')
+      .map((column) => column.columnId),
+  );
+  const shown = chargeColumns.filter((column) => !hidden.has(column.columnId));
+  const cell = (recordId: string, columnId: string) => {
+    const read = charges[columnId];
+    return read?.status === 'read' ? read.cells[recordId] : undefined;
+  };
+  return {
+    list: {
+      ...list,
+      columns: list.columns.filter((column) => !hidden.has(column.columnId)),
+      views: list.views.map((view) =>
+        view.layout
+          ? {
+              ...view,
+              layout: {
+                ...view.layout,
+                columns: view.layout.columns.filter((id) => !hidden.has(id)),
+              },
+            }
+          : view,
+      ),
+    },
+    records: records.map((record) => {
+      const texts = Object.fromEntries(
+        shown.flatMap((column) => {
+          const charge = cell(record.recordId, column.columnId);
+          return charge?.status === 'charge'
+            ? [[column.field, `${moneyText(charge.total)} ${charge.currency}`]]
+            : [];
+        }),
+      );
+      return Object.keys(texts).length === 0
+        ? record
+        : {
+            ...record,
+            displayValues: { ...(record.displayValues ?? {}), ...texts },
+          };
+    }),
+    refusal: (record, column) => {
+      if (!column.charge) return null;
+      const charge = cell(record.recordId, column.columnId);
+      return charge?.status === 'refused' ? charge.reason : null;
+    },
+    split: (record, column) => {
+      if (!column.charge) return null;
+      const charge = cell(record.recordId, column.columnId);
+      return charge?.status === 'charge' ? chargeSplit(charge) : null;
+    },
+  };
+}
+
+/** TOTALS-SHOWN-1: a list page's totals, by record and by total. */
+export interface ListTotals {
+  /** Totals the viewer may see on no row: their columns are left out. */
+  readonly hidden: ReadonlySet<string>;
+  readonly rows: ReadonlyMap<
+    string,
+    Readonly<Record<string, string | { readonly missing: string }>>
+  >;
+}
+
+/**
+ * The List with each row's totals beside its values. A column nobody of this
+ * viewer's rights sees is left out and named in one line, as a figure is
+ * never shown as zero because it may not be read.
+ */
+export function withListTotals(
+  list: SurfaceList,
+  records: readonly SemanticRecordDto[],
+  totals: ListTotals | undefined,
+): {
+  readonly list: SurfaceList;
+  readonly records: readonly SemanticRecordDto[];
+  readonly missing: (
+    record: SemanticRecordDto,
+    column: DeclaredListColumn,
+  ) => string | null;
+  readonly note: string;
+} {
+  const shown = list.columns.filter((column) => column.total);
+  if (!shown.length) return { list, records, missing: () => null, note: '' };
+  const left = shown.filter((c) => totals?.hidden.has(c.field) ?? true);
+  const gone = new Set(left.map((column) => column.columnId));
+  const cell = (recordId: string, field: string) =>
+    totals?.rows.get(recordId)?.[field];
+  return {
+    list: gone.size
+      ? {
+          ...list,
+          columns: list.columns.filter((c) => !gone.has(c.columnId)),
+          views: list.views.map((view) =>
+            view.layout
+              ? {
+                  ...view,
+                  layout: {
+                    ...view.layout,
+                    columns: view.layout.columns.filter((id) => !gone.has(id)),
+                  },
+                }
+              : view,
+          ),
+        }
+      : list,
+    records: records.map((record) => {
+      const texts = Object.fromEntries(
+        shown.flatMap(({ field }) => {
+          const text = cell(record.recordId, field);
+          return typeof text === 'string' ? [[field, text]] : [];
+        }),
+      );
+      return {
+        ...record,
+        displayValues: { ...(record.displayValues ?? {}), ...texts },
+      };
+    }),
+    missing: (record, column) => {
+      const text = column.total && cell(record.recordId, column.field);
+      return typeof text === 'object' ? text.missing : null;
+    },
+    note: left.length
+      ? `<p class="muted" data-list-totals-hidden>${escapeHtml(`${left.map((c) => c.label).join(', ')}: ${NAME_NOT_SHOWN}.`)}</p>`
+      : '',
+  };
+}
+
 export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
+  /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
+  readonly sending?: ListSending;
+  /** RUNNING-CHARGE: why a row's running charge cell is blank, if it is. */
+  readonly chargeRefusal?: (
+    record: SemanticRecordDto,
+    column: DeclaredListColumn,
+  ) => string | null;
+  /** RUNNING-CHARGE-2: the billed and not yet billed parts of a cell. */
+  readonly chargeSplit?: (
+    record: SemanticRecordDto,
+    column: DeclaredListColumn,
+  ) => string | null;
   readonly unfilteredHref?: string | undefined;
   /** UI-CUSTOM-1: the surface's declared tones and sizing. */
   readonly presentation?: CompiledPresentation;
@@ -5428,6 +8345,8 @@ export interface DeclaredListRenderInput {
   /** The request's instant: overdue dates are judged against its day. */
   readonly now: Date;
   readonly present: FieldPresenter;
+  /** The label queries current policy withheld (SHARED-LISTS-2). */
+  readonly labelsWithheld?: ReadonlySet<string>;
   /** The progress query current policy withheld; its figures read "—". */
   readonly progressWithheld: string | null;
   /** The supply query current policy withheld; its figures read "—". */
@@ -5511,6 +8430,49 @@ function withheldFiguresNote(
   return '';
 }
 
+/**
+ * SHARED-LISTS-2: says which linked names a List opens without, and that it
+ * cannot be sorted or searched by them. On a refused request it links to the
+ * same view without what was refused.
+ */
+function withheldNamesNote(
+  list: SurfaceList,
+  withheld: ReadonlySet<string> | undefined,
+  refused?: {
+    readonly base: URLSearchParams;
+    readonly state: DeclaredListState;
+  },
+): string {
+  const names = withheld
+    ? orderedColumns(list)
+        .filter((column) => columnNameWithheld(column, withheld))
+        .map((column) => column.label)
+    : [];
+  if (names.length === 0) return '';
+  const several = names.length > 1;
+  const series = several
+    ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`
+    : names[0]!;
+  const narrowed =
+    refused &&
+    (refused.state.search !== '' ||
+      refused.state.sortIsExplicit ||
+      refused.state.referenceScope !== undefined);
+  const open = narrowed
+    ? ` <a href="${escapeHtml(
+        `/?${declaredListParameters(refused.state, refused.base, {
+          page: 1,
+          referenceScope: undefined,
+          search: '',
+          sortIsExplicit: false,
+        }).toString()}`,
+      )}">Show this list without searching or sorting</a>`
+    : '';
+  return `<p class="muted" data-list-names-withheld>${escapeHtml(
+    `${series} ${several ? 'are' : 'is'} ${NAME_NOT_SHOWN}, so this list cannot be searched, or sorted by ${several ? 'them' : 'it'}.`,
+  )}${open}</p>`;
+}
+
 /** Saved-view tabs; counts are server counts of each view under the current search and filters. */
 function renderDeclaredListViews(
   list: SurfaceList,
@@ -5567,7 +8529,17 @@ function listExportControl(
 
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
-  const columns = orderedColumns(list, state.viewId);
+  const labelsWithheld = input.labelsWithheld ?? new Set<string>();
+  // A withheld name is no order to offer: the rows' order would tell it.
+  const columns = orderedColumns(list, state.viewId).map((column) =>
+    columnNameWithheld(column, labelsWithheld)
+      ? { ...column, sortable: false }
+      : column,
+  );
+  const cellText = (
+    column: (typeof columns)[number],
+    record: SemanticRecordDto,
+  ) => declaredCellText(column, record, input.present, labelsWithheld);
   const activeView = list.views.find((view) => view.viewId === state.viewId);
   const titleColumn =
     columns.find((column) => column.role === 'title') ?? columns[0]!;
@@ -5697,13 +8669,17 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     ).length +
     (state.referenceScope !== undefined ? 1 : 0);
   const exportControl = listExportControl(list, input, state, base, coverage);
-  const controls = `<details class="list-filter" data-list-filter${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
+  const controls = `<details class="list-filter" data-list-filter${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
   // What the view says about itself (who it is filtered to, what it is pinned
   // to) and Export stay outside the disclosure: a phone that never opens
   // Filter still reads why a List is empty and can still export it.
+  const sendingFilter = renderSendingFilter(
+    input.sending,
+    (change) => `/?${declaredListParameters(state, base, change).toString()}`,
+  );
   const notes =
-    viewerNotice || pinnedFilters || undeclaredPins
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}</div>`
+    viewerNotice || pinnedFilters || undeclaredPins || sendingFilter
+      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${sendingFilter}</div>`
       : '';
   const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
@@ -5713,7 +8689,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // and the List's declared sums, totals, progress and supply figures.
   const numeric = numericListFields(list);
   const kind = (column: (typeof columns)[number]) =>
-    column.format === 'money' || numeric.has(column.field)
+    column.format === 'money' || column.total || numeric.has(column.field)
       ? ' data-cell-kind="number"'
       : '';
   // UI-CUSTOM-1: declared tones (the release's own first), column sizing
@@ -5829,7 +8805,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       const cells = values
         .map((value) => {
           const { column, late, tone, role } = value;
-          const text = declaredCellText(column, record, input.present);
+          const text = cellText(column, record);
           const pill = tone ? tonePill(tone) : '';
           const card =
             list.compact === 'scrollTable'
@@ -5867,12 +8843,23 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           // A holding tone rule follows -- among them what the row is short
           // of now, which the List's supply declares (SUPPLY-WARNINGS).
 
+          if (columnNameWithheld(column, labelsWithheld))
+            return `<td ${label}><span class="muted" data-name-withheld>${escapeHtml(text ?? '')}</span>${pill}</td>`;
+
+          const refused =
+            text === null
+              ? (input.chargeRefusal?.(record, column) ?? null)
+              : null;
+          if (refused !== null)
+            return `<td ${label}><span class="muted" data-charge-refused>—<br>${escapeHtml(refused)}</span>${pill}</td>`;
+          const split = input.chargeSplit?.(record, column) ?? null;
+          if (split !== null && text !== null)
+            return `<td ${label}>${escapeHtml(text)}<br><span class="muted" data-charge-split>${escapeHtml(split)}</span>${pill}</td>`;
           return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${pill}</td>`;
         })
         .join('');
       const title =
-        declaredCellText(titleColumn, record, input.present) ??
-        record.recordId.slice(0, 8);
+        cellText(titleColumn, record) ?? record.recordId.slice(0, 8);
       const rowTone = judged?.row
         ? ` data-row-tone="${judged.row.tone}" data-tone-rule="${escapeHtml(judged.row.ruleId)}"`
         : '';
@@ -5880,7 +8867,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     })
     .join('');
   const emptyViewHref =
-    narrowed || (activeView && !viewIsUnfiltered(activeView))
+    narrowed || state.sending || (activeView && !viewIsUnfiltered(activeView))
       ? (input.unfilteredHref ?? allRecordsHref(base, list))
       : null;
   const empty =
@@ -5912,11 +8899,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     ? ` data-list-anchor="${escapeHtml(startOfTodayUtc(input.now).toISOString())}"`
     : '';
   // Figures withheld by current policy are said once, above the rows.
-  const withheld = withheldFiguresNote(
-    list,
-    input.progressWithheld,
-    input.supplyWithheld,
-  );
+  const withheld =
+    withheldFiguresNote(list, input.progressWithheld, input.supplyWithheld) +
+    withheldNamesNote(list, input.labelsWithheld);
   // A rule that could not be judged on some row says so quietly, once.
   const toneNote = unavailable.size
     ? `<p class="muted list-tone-note" data-tone-unavailable="${escapeHtml([...unavailable].join(' '))}">Some colour rules could not be judged for every row: ${escapeHtml(
@@ -6385,6 +9370,324 @@ export function openItemAccountsHtml(
         ? '<p>Nothing owed.</p>'
         : '<p>No open items in this view.</p>')
   );
+}
+
+function openAccountsForm(
+  ask: OpenAccountsAsk,
+  companies: readonly { readonly recordId: string; readonly label: string }[],
+  answer: OpenAccountsAnswer | null,
+): string {
+  const day = answer?.kind === 'accounts' ? answer.day : (ask.day ?? '');
+  const since =
+    answer?.kind === 'accounts' && answer.statement
+      ? answer.statement.since
+      : (ask.since ?? '');
+  const known = companies.some((c) => c.recordId === ask.company);
+  return `<form method="get" action="/" class="open-accounts-form">
+    <input type="hidden" name="${OPEN_ACCOUNTS_PARAMETER}" value="${ask.direction}">
+    ${ask.party ? `<input type="hidden" name="party" value="${escapeHtml(ask.party)}">` : ''}
+    ${
+      companies.length
+        ? `<label>Company <select name="company" required>${known ? '' : '<option value="">Choose a company</option>'}${companies
+            .map(
+              (c) =>
+                `<option value="${escapeHtml(c.recordId)}"${c.recordId === ask.company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`,
+            )
+            .join('')}</select></label>`
+        : `<input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}">`
+    }
+    ${ask.party ? `<label>From <input type="date" name="since" value="${escapeHtml(since)}"></label>` : ''}
+    <label>${ask.party ? 'Through' : 'At the end of'} <input type="date" name="day" value="${escapeHtml(day)}"></label>
+    <label>Late by, in days <input name="ends" inputmode="numeric" value="${escapeHtml(ask.ends ?? DEFAULT_AGEING_DAYS.join(', '))}" aria-describedby="open-accounts-ends"></label>
+    <button type="submit">Show</button>
+    <small id="open-accounts-ends" class="form-hint">Where each group ends, for example 30, 60, 90.</small>
+  </form>`;
+}
+
+/** Every party of the page, or the one line of a statement's own account. */
+function openAccountsAgeing(
+  answer: OpenAccounts,
+  ask: OpenAccountsAsk,
+  whole: boolean,
+): string {
+  const words = OPEN_ACCOUNTS_WORDS[answer.direction];
+  const heads = [
+    ...answer.bands.map((band) => band.label),
+    'No due date',
+    words.charges,
+    words.credits,
+    whole ? words.net : 'Balance',
+  ];
+  const cells = (row: Omit<AgeingRow, 'partyId' | 'partyTitle'>) =>
+    [...row.bands, row.charges, row.credits, row.net]
+      .map(
+        (value) =>
+          `<td class="print-amount">${escapeHtml(groupedAmount(value))}</td>`,
+      )
+      .join('');
+  const party = (row: AgeingRow) =>
+    `<a href="${escapeHtml(openAccountsHref({ ...ask, day: answer.day, party: row.partyId, print: false }))}">${escapeHtml(row.partyTitle)}</a>`;
+  return answer.ageing
+    .map(({ currency, rows, total }) => {
+      const code = escapeHtml(currencyName(currency));
+      const head = heads
+        .map(
+          (name) =>
+            `<th scope="col" class="print-amount">${escapeHtml(name)}</th>`,
+        )
+        .join('');
+      const table = whole
+        ? `<thead><tr><th scope="col">${words.party}</th>${head}</tr></thead><tbody>${rows
+            .map(
+              (row) =>
+                `<tr><th scope="row">${party(row)}</th>${cells(row)}</tr>`,
+            )
+            .join(
+              '',
+            )}</tbody><tfoot><tr><th scope="row">Total ${code}</th>${cells(total)}</tr></tfoot>`
+        : `<thead><tr>${head}</tr></thead><tbody><tr>${cells(total)}</tr></tbody>`;
+      return `<section class="print-section" data-currency="${escapeHtml(currency ?? '')}"><h2>${whole ? code : `Still open on ${escapeHtml(answer.day)} · ${code}`}</h2><div class="print-table"><table>${table}</table></div></section>`;
+    })
+    .join('');
+}
+
+/** The page says the ledger agrees, by how much it does not, or why neither. */
+function openAccountsLedger(answer: OpenAccounts): string {
+  const { ledger, direction } = answer;
+  const words = OPEN_ACCOUNTS_WORDS[direction];
+  if (!ledger) return '';
+  const agreed = (row: LedgerAgreement) => {
+    const code = escapeHtml(currencyName(row.currency));
+    if (row.difference === null)
+      return `<li data-ledger="differs"><strong>${code}: ${escapeHtml(groupedAmount(row.listed))} cannot be compared.</strong> These documents have no currency, so the ledger does not hold them.</li>`;
+    return zeroAmount(row.difference)
+      ? `<li data-ledger="agrees">${code}: this total equals the ledger’s ${words.account}, ${escapeHtml(groupedAmount(row.ledger!))}.</li>`
+      : `<li data-ledger="differs" role="alert"><strong>${code}: this total does not equal the ledger.</strong> Here ${escapeHtml(groupedAmount(row.listed))}, the ledger’s ${words.account} ${escapeHtml(groupedAmount(row.ledger!))}, a difference of ${escapeHtml(groupedAmount(row.difference))}.</li>`;
+  };
+  let body: string;
+  if (ledger.kind === 'compared')
+    body = ledger.rows.length
+      ? `<ul>${ledger.rows.map(agreed).join('')}</ul>`
+      : `<p data-ledger="agrees">Nothing is open here, and the ledger’s ${words.account} is zero.</p>`;
+  else
+    body =
+      ledger.kind === 'notReadable'
+        ? '<p data-ledger="notReadable">Not compared with the ledger: you do not have access to the posted books of this company.</p>'
+        : '<p data-ledger="notStarted">Not compared with the ledger: this company has not started its books.</p>';
+  const unposted =
+    ledger.kind === 'compared' && answer.unposted.length
+      ? `<p>Documents of these types never post to the ledger, so any that are open here would cause a difference: ${escapeHtml(answer.unposted.join(', '))}.</p>`
+      : '';
+  return `<section class="print-section" aria-label="Compared with the ledger"><h2>Compared with the ledger</h2>${body}${unposted}</section>`;
+}
+
+function openAccountsStatement(
+  account: OpenItemStatement,
+  since: string,
+  day: string,
+  link: (entityId: string, recordId: string) => string | null,
+): string {
+  const money = (value: string | null) =>
+    `<td class="print-amount">${value === null ? '' : escapeHtml(groupedAmount(value))}</td>`;
+  return `<section class="print-section" data-statement-currency="${escapeHtml(account.currency ?? '')}"><h2>${escapeHtml(currencyName(account.currency))}</h2><div class="print-table"><table><thead><tr><th scope="col">Date</th><th scope="col">Document</th><th scope="col">Due</th><th scope="col" class="print-amount">Charges</th><th scope="col" class="print-amount">Payments and credits</th><th scope="col" class="print-amount">Balance</th></tr></thead><tbody>
+    <tr><td>${escapeHtml(since)}</td><th scope="row">Opening balance</th><td></td><td></td><td></td>${money(account.opening)}</tr>${account.lines
+      .map((line) => {
+        const href = link(line.entityId, line.recordId);
+        const name = escapeHtml(line.label + ' ' + line.number);
+        return `<tr><td>${escapeHtml(line.day)}</td><th scope="row">${href ? `<a href="${escapeHtml(href)}">${name}</a>` : name}${line.kind === 'withdrawn' ? ' withdrawn' : ''}</th><td>${escapeHtml(line.dueDate ?? '')}</td>${money(line.charge)}${money(line.credit)}${money(line.balance)}</tr>`;
+      })
+      .join(
+        '',
+      )}</tbody><tfoot><tr><td>${escapeHtml(day)}</td><th scope="row">Closing balance</th><td></td>${money(account.charges)}${money(account.credits)}${money(account.closing)}</tr></tfoot></table></div></section>`;
+}
+
+/** The body of the page, or of the printable statement. */
+export function openAccountsBody(
+  ask: OpenAccountsAsk,
+  answer: OpenAccountsAnswer | null,
+  companies: readonly { readonly recordId: string; readonly label: string }[],
+  link: (entityId: string, recordId: string) => string | null,
+): { readonly title: string; readonly html: string } {
+  const words = OPEN_ACCOUNTS_WORDS[ask.direction];
+  const company =
+    companies.find((c) => c.recordId === ask.company)?.label ?? '';
+  const statement = answer?.kind === 'accounts' ? answer.statement : null;
+  const title = statement
+    ? `Statement: ${statement.partyTitle}`
+    : ask.party
+      ? 'Statement'
+      : words.title;
+  if (answer?.kind !== 'accounts')
+    return {
+      title,
+      html: `<header><h1>${escapeHtml(title)}</h1></header>${openAccountsForm(ask, companies, answer)}${answer ? `<p role="alert" data-open-accounts="${answer.kind}">${escapeHtml(OPEN_ACCOUNTS_REFUSALS[answer.kind])}</p>` : '<p>Choose a company.</p>'}`,
+    };
+  const facts = `<p>${escapeHtml(company)}${company ? ' · ' : ''}${statement ? `${escapeHtml(statement.since)} to ${escapeHtml(answer.day)}` : `at the end of ${escapeHtml(answer.day)}`} · ${escapeHtml(answer.zone)}</p>`;
+  if (ask.party) {
+    const accounts = statement?.accounts ?? [];
+    const body = accounts.length
+      ? accounts
+          .map((a) =>
+            openAccountsStatement(a, statement!.since, answer.day, link),
+          )
+          .join('') + openAccountsAgeing(answer, ask, false)
+      : `<p>No documents up to ${escapeHtml(answer.day)}.</p>`;
+    if (ask.print)
+      return {
+        title,
+        html: `<article class="print-document" data-statement><header class="print-header"><p class="eyebrow">${escapeHtml(company)}</p><h1>${escapeHtml(title)}</h1><p>${escapeHtml(statement?.since ?? '')} to ${escapeHtml(answer.day)}</p></header>${body}<footer class="print-footer"><p class="print-guidance">Use your browser's Print command to print this statement or save it as PDF.</p></footer></article>`,
+      };
+    return {
+      title,
+      html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header><p><a href="${escapeHtml(openAccountsHref({ ...ask, party: null, since: null }))}">${escapeHtml(words.title)}</a>${accounts.length ? ` · <a href="${escapeHtml(openAccountsHref({ ...ask, day: answer.day, since: statement!.since, print: true }))}">Print statement</a>` : ''}</p>${openAccountsForm(ask, companies, answer)}${body}`,
+    };
+  }
+  return {
+    title,
+    html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}`,
+  };
+}
+
+/** MERGE-RECORDS-1: the record page's one line about a merged duplicate. */
+export function mergedNoticeHtml(
+  standing: RecordMergeStanding,
+  link: (recordId: string) => string | null,
+): string {
+  const { into } = standing;
+  if (!into) return '';
+  const href = link(into.recordId);
+  const name = href
+    ? `<a href="${escapeHtml(href)}">${escapeHtml(into.label)}</a>`
+    : escapeHtml(into.label);
+  return `<p class="panel" role="status" data-merged-into="${escapeHtml(into.recordId)}">Merged into ${name} on ${escapeHtml(mergeDay(into.at))}. ${into.stockMoved ? 'Its stock moved there, so it cannot be restored.' : 'Restoring it takes the merge back.'}</p>`;
+}
+
+const mergeSideHtml = (
+  side: MergeSide,
+  link: (entityId: string, recordId: string) => string | null,
+  entityId: string,
+) => {
+  const href = link(entityId, side.recordId);
+  return href
+    ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
+    : escapeHtml(side.label);
+};
+
+/** MERGE-RECORDS-1: choose the record that stays, preview, confirm, done. */
+export function recordMergeBody(
+  ask: RecordMergeAsk,
+  standing: RecordMergeStanding | null,
+  answer: RecordMergeAnswer | null,
+  found: readonly {
+    readonly recordId: string;
+    readonly name: string;
+    readonly detail: string;
+  }[],
+  link: (entityId: string, recordId: string) => string | null,
+  requestKey: string,
+): { readonly title: string; readonly html: string } {
+  const title = 'Merge duplicate';
+  const page = (html: string) => ({
+    title,
+    html: `<header><h1>${title}</h1></header>${html}`,
+  });
+  const again = `<p><a href="${escapeHtml(recordMergeHref(ask))}">Choose another record</a></p>`;
+  if (answer?.kind === 'refused')
+    return page(
+      `<p role="alert" data-merge-refused="${escapeHtml(answer.reason)}">${escapeHtml(RECORD_MERGE_REFUSALS[answer.reason] ?? RECORD_MERGE_REFUSALS.unavailable!)}</p>${answer.reason === 'changed' ? `<p><a href="${escapeHtml(recordMergeHref(ask))}">Preview again</a></p>` : again}`,
+    );
+  if (answer?.kind === 'merged')
+    return page(
+      `<p role="status" data-merged>${mergeSideHtml(answer.duplicate, link, ask.entityId)} was merged into ${mergeSideHtml(answer.keep, link, ask.entityId)}.${answer.stockMoved ? ' Its stock moved with it.' : ''}</p>`,
+    );
+  if (answer?.kind === 'preview') {
+    const { duplicate, keep } = answer;
+    const sides = `<dl class="record-fields"><div><dt>Goes away</dt><dd>${mergeSideHtml(duplicate, link, ask.entityId)}</dd></div><div><dt>Stays</dt><dd>${mergeSideHtml(keep, link, ask.entityId)}</dd></div></dl>`;
+    const other = `<p><a href="${escapeHtml(recordMergeHref({ entityId: ask.entityId, duplicateId: keep.recordId, keepId: duplicate.recordId }))}">Keep ${escapeHtml(duplicate.label)} instead</a></p>`;
+    if (!answer.confirmation) {
+      const groups = answer.blockers
+        .map((group) => {
+          const more = group.count - group.shown.length;
+          const names = group.shown.map(
+            (one) =>
+              mergeSideHtml(one, link, group.entityId) +
+              (one.why?.length ? ` (${escapeHtml(mergeReason(one.why))})` : ''),
+          );
+          if (more > 0)
+            names.push(
+              `${String(more)} more${group.shown.length < Math.min(5, group.count) ? ' (some you cannot open)' : ''}`,
+            );
+          return `<li data-merge-blocker="${escapeHtml(group.entityId)}"><strong>${escapeHtml(group.typeLabel)}</strong>: ${names.join(', ')}</li>`;
+        })
+        .join('');
+      const guards = answer.guards
+        .map(
+          (guard) =>
+            `<li data-merge-guard="${escapeHtml(guard)}">${escapeHtml(RECORD_MERGE_GUARDS[guard] ?? 'Something else still uses it.')}</li>`,
+        )
+        .join('');
+      return page(
+        `${sides}<p role="alert" data-merge-blocked>${escapeHtml(duplicate.label)} cannot be merged yet: something on these is not finished, or not billed, paid or returned yet. Finish them first, or change them to name ${escapeHtml(keep.label)}:</p><ul>${groups}${guards}</ul>${other}${again}`,
+      );
+    }
+    return page(
+      `${sides}<h2>What happens</h2><ul data-merge-effects>${mergeEffects(
+        answer,
+      )
+        .map((effect) => `<li>${escapeHtml(effect)}</li>`)
+        .join(
+          '',
+        )}</ul><form method="post" action="${escapeHtml(recordMergeHref(ask))}"><input type="hidden" name="mergeToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="mergeDigest" value="${escapeHtml(answer.confirmation.digest)}">${answer.confirmation.stockToken ? `<input type="hidden" name="mergeStockToken" value="${escapeHtml(answer.confirmation.stockToken)}">` : ''}<input type="hidden" name="mergeKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Merge</button></form>${other}${again}`,
+    );
+  }
+  if (!standing)
+    return page(
+      `<p role="alert" data-merge-refused="notFound">${escapeHtml(RECORD_MERGE_REFUSALS.notFound!)}</p>`,
+    );
+  const from = standing.from.length
+    ? `<h2>Merged into this record</h2><ul data-merged-from>${standing.from.map((one) => `<li>${escapeHtml(one.label)} on ${escapeHtml(mergeDay(one.at))}</li>`).join('')}</ul>`
+    : '';
+  const self = mergeSideHtml(standing.record, link, ask.entityId);
+  if (!standing.mayMerge)
+    return page(
+      `<p>${self}</p><p role="alert" data-merge-refused="${standing.into ? 'mergedElsewhere' : standing.record.archived ? 'archived' : 'notAllowed'}">${escapeHtml(RECORD_MERGE_REFUSALS[standing.into ? 'mergedElsewhere' : standing.record.archived ? 'archived' : 'notAllowed']!)}</p>${from}`,
+    );
+  const results = found.length
+    ? `<ul data-merge-choices>${found.map((one) => `<li><a href="${escapeHtml(recordMergeHref({ ...ask, keepId: one.recordId }))}">${escapeHtml(one.name)}</a>${one.detail ? ` <span>${escapeHtml(one.detail)}</span>` : ''}</li>`).join('')}</ul>`
+    : `<p>No other record matches.</p>`;
+  return page(
+    `<p>${self} is the duplicate. Which record should stay?</p><form method="get" action="/"><input type="hidden" name="merge" value="${escapeHtml(ask.duplicateId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><label>Search by name or code <input type="search" name="find" maxlength="64" value="${escapeHtml(ask.search)}"></label> <button type="submit" class="secondary-action">Search</button></form>${results}${mergeAlikeHtml(ask, standing.alike)}${from}`,
+  );
+}
+
+/** Probable duplicates: names or codes equal but for how they are written. */
+function mergeAlikeHtml(
+  ask: RecordMergeAsk,
+  groups: RecordMergeStanding['alike'],
+): string {
+  if (!groups.length) return '';
+  const own = groups.find((group) =>
+    group.some((one) => one.recordId === ask.duplicateId),
+  );
+  const others = groups.filter((group) => group !== own);
+  const pick = (duplicateId: string, keep: MergeSide) =>
+    `<a href="${escapeHtml(recordMergeHref({ entityId: ask.entityId, duplicateId, keepId: keep.recordId }))}">${escapeHtml(keep.label)}</a>`;
+  return [
+    own
+      ? `<h2>Almost the same name or code</h2><ul data-merge-alike>${own
+          .filter((one) => one.recordId !== ask.duplicateId)
+          .map((one) => `<li>${pick(ask.duplicateId, one)}</li>`)
+          .join('')}</ul>`
+      : '',
+    others.length
+      ? `<h2>Other probable duplicates</h2><p>Their names or codes differ only by capitals, spaces, punctuation or a word such as Inc. Choose the one that should stay. At most ten groups are shown.</p><ul data-merge-probable>${others
+          .map(
+            (group) =>
+              `<li>${group.map((one, at) => pick(group[at === 0 ? 1 : 0]!.recordId, one)).join(' or ')}</li>`,
+          )
+          .join('')}</ul>`
+      : '',
+  ].join('');
 }
 
 export function groupedReportHtml(
@@ -7011,4 +10314,161 @@ function renderPivotTable(
     foot +
     '</tfoot></table>'
   );
+}
+
+/**
+ * OWNER-JOURNEYS-5 (ruling 6): what a waiting review request waits for, in
+ * words. The list changes by itself in each of these states but PREPARED,
+ * which waits for a person on Decisions.
+ */
+const REDRAFT_NOT_LIVE =
+  'To try a change again, fix the cause and draft it again. If nothing else has gone live since, make some difference in it (for example its label): the same change is not reviewed twice.';
+
+// STORAGE-ON-1 (review note 2): storage an approval finished belongs to it.
+const UPGRADE_AGAIN =
+  'Upgrade: fix the cause, then have it approved again on Decisions. If that is refused because its storage was already finished, approving it once more does not help: send another change, and once that is live the upgrade is closed and this page says how to prepare it again.';
+
+const UPGRADE_CLOSED =
+  'Upgrade: the application changed since this upgrade was prepared, so it cannot be approved any more. Ask whoever runs this installation to start the new version again: it is then prepared for the application as it is now and appears on Decisions.';
+
+const REVIEW_REQUEST_WAITS = Object.freeze({
+  REQUESTED:
+    'the staff worker to prepare it for review. This list changes by itself.',
+  PREPARING:
+    'the staff worker to finish preparing it for review. This list changes by itself.',
+  PREPARED: 'an approval on Decisions.',
+  APPROVED: 'the staff worker to make it live. This list changes by itself.',
+} as const);
+
+/**
+ * OWNER-JOURNEYS-5 (ruling 5): a request ready on Decisions links there by
+ * the words "Ready on Decisions" (or "Ready for a reviewer on Decisions").
+ * The link's address is the configured identity origin, set where the staff
+ * session is added (`withStaffSession`); nothing here comes from the request.
+ */
+function reviewRequestSentence(status: string, reason: string): string {
+  const ready = /^(Ready (?:for a reviewer )?on Decisions)(.*)$/su.exec(reason);
+  if (status !== 'PREPARED' || !ready) return escapeHtml(reason);
+  return (
+    '<span data-staff-decisions>' +
+    escapeHtml(ready[1]!) +
+    '</span>' +
+    escapeHtml(ready[2]!)
+  );
+}
+
+// SEND-MAIL-1: "Send by email" on a document, and the list of reminders.
+
+const emailHidden = (values: Readonly<Record<string, string | number>>) =>
+  Object.entries(values)
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(String(value))}">`,
+    )
+    .join('');
+/** One email of the history: who, when, to whom, what, and what became of it. */
+function emailLine(email: DocumentEmailRecord): string {
+  const outcome = emailOutcome(email);
+  const who = `${email.reminder === null ? '' : `Reminder, ${String(email.reminder)} days after it was due. `}Approved by ${recordedBy(email.approvedBy)} on ${email.approvedOn}, to ${email.said ? email.said.to : `(${NAME_NOT_SHOWN})`}, with ${email.fileName}.`;
+  return `<li data-email-outcome="${escapeHtml(email.outcome)}"><strong>${escapeHtml(outcome)}</strong> ${escapeHtml(who)}${email.said ? `<details><summary>${escapeHtml(email.said.subject)}</summary><p class="work-log-body">${escapeHtml(email.said.words)}</p></details>` : ''}</li>`;
+}
+
+/** "Email" on the document's page. */
+export function renderEmailPanel(input: {
+  /** Null: they could not be read. */
+  readonly emails: readonly DocumentEmailRecord[] | null;
+  /** A statement's edition: which one, on a page that shows several. */
+  readonly statement?: { readonly id: string; readonly label: string };
+  /** It is in a stage it may be sent in. */
+  readonly sendable: boolean;
+  readonly may: boolean;
+  readonly path: string;
+  readonly revision: number;
+  readonly sender: Pick<MailSender, 'nothingLeaves'>;
+}): string {
+  const { emails } = input;
+  if (!input.sendable && !emails?.length) return '';
+  const unsigned = emails?.some(({ outcome }) => outcome === 'signature');
+  const waiting = emails?.some(
+    ({ outcome }) => outcome === 'waiting' || outcome === 'handing',
+  );
+  const offer = !input.sendable
+    ? ''
+    : emails === null
+      ? '<p>Whether this document was sent by email cannot be shown now. Try again.</p>'
+      : !input.may
+        ? '<p>Only somebody who may issue this document can send it.</p>'
+        : waiting
+          ? '<p>The last email is still on its way. You can send another when it is known what became of it.</p>'
+          : `<form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: input.revision, ...(input.statement && { statement: input.statement.id }) })}<button type="submit">${DOCUMENT_EMAIL_LABEL}</button></form><p>You read the address, the words and the PDF first. ${escapeHtml(input.sender.nothingLeaves ?? 'It goes only after your yes.')}</p>`;
+  const sign = unsigned
+    ? '<p data-email-signature><strong>Your yes is recorded, and nothing has gone yet.</strong> Open Decisions, choose “Send a document by email” and sign it with your passkey within the hour.</p>'
+    : '';
+  return `<section class="panel" aria-label="Email" data-document-email><h2>Email${input.statement ? ` · ${escapeHtml(input.statement.label)}` : ''}</h2>${sign}${offer}${emails?.length ? `<ul>${emails.map(emailLine).join('')}</ul>` : ''}</section>`;
+}
+
+const noticeHtml = (notices: readonly string[]) =>
+  notices
+    .map(
+      (notice) => `<p role="note"><strong>${escapeHtml(notice)}</strong></p>`,
+    )
+    .join('');
+
+export function renderEmailForm(input: {
+  readonly statement: string | null;
+  readonly draft: EmailDraft;
+  readonly path: string;
+  readonly fileHref: string;
+  readonly fileName: string;
+  readonly customer: string;
+  /** What is known, or missing, about the customer's own address. */
+  readonly address: string;
+  readonly notices: readonly string[];
+}): string {
+  const { draft } = input;
+  return `<h1>${DOCUMENT_EMAIL_LABEL}</h1>${noticeHtml(input.notices)}<p>To ${escapeHtml(input.customer)}. ${escapeHtml(input.address)}</p><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'review', ...draftValues(draft), ...(input.statement && { statement: input.statement }) })}<div class="form-fields"><label><span>Email address</span><input name="to" type="text" inputmode="email" maxlength="${String(EMAIL_ADDRESS_MAXIMUM)}" value="${escapeHtml(draft.to)}" autocomplete="off" required></label><label><span>Subject</span><input name="subject" maxlength="${String(EMAIL_SUBJECT_MAXIMUM)}" value="${escapeHtml(draft.subject)}" autocomplete="off" required></label><label><span>Words</span><textarea name="words" rows="10" maxlength="${String(EMAIL_WORDS_MAXIMUM)}" required>\n${escapeHtml(draft.words)}</textarea></label></div><p>Attached: <a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></p><button class="primary-action" type="submit">Review the email</button><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a></form>`;
+}
+
+/** The email exactly as it will go, and the yes. */
+export function renderEmailReview(input: {
+  readonly statement: string | null;
+  readonly draft: EmailDraft;
+  readonly said: DocumentEmailArguments;
+  readonly path: string;
+  readonly fileHref: string;
+  readonly fileName: string;
+  readonly source: string;
+  readonly notices: readonly string[];
+  readonly grant: string;
+}): string {
+  const { draft, said } = input;
+  const { toFieldId, reminder, owed, ...rest } = said;
+  const which = input.statement ? { statement: input.statement } : {};
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(said.to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, ...rest, ...reminderValues({ reminder, owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: said.to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
+}
+
+/** The unpaid documents due for a reminder today; each is approved by itself. */
+export function renderReminders(input: {
+  readonly label: string;
+  readonly rows: readonly ReminderRow[];
+  /** More are due that this person may read. */
+  readonly more: boolean;
+  readonly back: string;
+  readonly may: boolean;
+  readonly sender: Pick<MailSender, 'nothingLeaves'>;
+}): string {
+  const h = escapeHtml;
+  const days = (count: number) =>
+    `${String(count)} ${count === 1 ? 'day' : 'days'}`;
+  const rows = input.rows
+    .map(
+      (row) =>
+        `<tr><td><a href="${h(row.path)}">${h(row.name)}</a></td><td>${h(row.customer ?? NAME_NOT_SHOWN)}</td><td>${h(row.owed)}</td><td>${h(row.due)}, ${h(days(row.late))} late</td><td>${h(days(row.days))} after it was due${row.last ? `<br><strong data-last-reminder>${h(row.last)}</strong>` : ''}${row.noAddress ? `<br><strong data-no-address>${h(row.noAddress)}</strong>` : ''}</td><td>${input.may ? `<form method="post" action="${h(row.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: row.revision, remind: row.days })}<button type="submit">Read and approve</button></form>` : ''}</td></tr>`,
+    )
+    .join('');
+  return `<h1>Reminders to send</h1><p>${h(input.label)} that are not fully paid. Nothing goes by itself: read each one and say yes to it.</p>${noticeHtml(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : [])}${input.may ? '' : '<p>Only somebody who may issue this document can send a reminder.</p>'}${
+    rows
+      ? `<table data-email-reminders><thead><tr><th>Document</th><th>Customer</th><th>Still to pay</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>${rows}</tbody></table>${input.more ? `<p>These are the ${String(input.rows.length)} that are latest. More are due; they follow when these are done.</p>` : ''}`
+      : '<p data-no-reminders>No reminder is due today.</p>'
+  }<a class="secondary-action" href="${h(input.back)}">Back to the list</a>`;
 }

@@ -13,6 +13,12 @@ set -uo pipefail
 SCRIPT_DIRECTORY="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY_ROOT="$(dirname -- "$SCRIPT_DIRECTORY")"
 
+# TIME-ZONE-DATA-1: the pinned Node reads zone data only at start, from this
+# variable. A local suite (laptop, cloud lane) gets the vendored 2026f files
+# unless the caller set it already (CI does; a set value is then checked by
+# the zone-data guard, never replaced here).
+export ICU_TIMEZONE_FILES_DIR="${ICU_TIMEZONE_FILES_DIR:-$REPOSITORY_ROOT/zone-data/icu}"
+
 usage() {
   echo "usage: run-suite.sh <suite-id> [--normalize-playwright] -- <command> [args...]" >&2
   exit 2

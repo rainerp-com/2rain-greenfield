@@ -6,12 +6,55 @@ import {
   BOOKING_USAGE_BINDING,
   BOOKING_USAGE_CAPABILITY,
   CanonicalIdSchema,
+  MAX_BOOKING_BACKDATE_DAYS,
   canonicalize,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { linkTarget, recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
 import { bookingClassTargets } from './booking-class.js';
+import {
+  applySlotPeriod,
+  slotPeriodChoices,
+  slotPeriodDraft,
+  slotPeriodRevision,
+} from './booking-slot-period.js';
+import {
+  applySlotStock,
+  slotStockChoices,
+  slotStockDraft,
+  slotStockRevision,
+} from './booking-slot-stock.js';
+import {
+  applySlotExchange,
+  slotExchangeChoices,
+  slotExchangeDraft,
+  slotExchangeRevision,
+} from './booking-slot-exchange.js';
+import {
+  applySlotCorrections,
+  slotCorrectionsChoices,
+  slotCorrectionsDraft,
+  slotCorrectionsRevision,
+} from './booking-slot-corrections.js';
+import {
+  applySlotDates,
+  slotDatesChoices,
+  slotDatesDraft,
+  slotDatesRevision,
+} from './booking-slot-dates.js';
+import {
+  applySlotPause,
+  slotPauseChoices,
+  slotPauseDraft,
+  slotPauseRevision,
+} from './booking-slot-pause.js';
+import {
+  applySlotStop,
+  slotStopChoices,
+  slotStopDraft,
+  slotStopRevision,
+} from './booking-slot-stop.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 
 /**
@@ -52,8 +95,6 @@ const VERB_ID: Record<Verb3, string> = {
   start: 'start',
   return: 'return',
 };
-/** The days a hand-over or return may be recorded late, at most (§3.2). */
-export const MAX_BOOKING_BACKDATE_DAYS = 31;
 export const DEFAULT_CORRECTION_AGE_DAYS = 31;
 export const BOOKING_SLOT_ROLE = /^[a-z][a-z0-9_]{0,39}$/u;
 export const DEFAULT_BOOKING_HOLD_SECONDS = 900;
@@ -152,12 +193,28 @@ const slotTasksChoices = z.strictObject({
   taskIds: taskIdsChoice,
   bookings: bookingsChoice,
 });
-/** BOOKING-SLOT-UI §3.1: gives an existing role the Tasks it lacks. */
+/** BOOKING-SLOT-UI §3.1: gives an existing role the Tasks it lacks. UNIT-STOCK-2:
+ * or says what stock its Hand over and Return move (null: none).
+ * BOOKING-EDGES-1: or which two dates of the owner its Hold starts from.
+ * UNIT-EXCHANGE-1: or lets its booked record be exchanged (null: no more).
+ * HIRE-CORRECT-1: or lets its dates be changed from the page, or its hand-overs
+ * and returns be put right (null: no more).
+ * PAUSE-RENT-1: or records when it did not work, or lets its charge stop
+ * before the return (null: no more). */
 export const BookingSlotTasksPatch = z.strictObject({
   kind: z.literal('addBookingSlotTasks'),
   slotId: id,
   revision: id,
-  choices: slotTasksChoices,
+  choices: z.union([
+    slotTasksChoices,
+    slotStockChoices,
+    slotPeriodChoices,
+    slotExchangeChoices,
+    slotDatesChoices,
+    slotCorrectionsChoices,
+    slotPauseChoices,
+    slotStopChoices,
+  ]),
 });
 type ResourcePatch = z.infer<typeof BookableResourcePatch>;
 type ResourceChoices = z.infer<typeof resourceChoices>;
@@ -188,10 +245,19 @@ export const BookableResourceDraft = z.strictObject({
 export const BookingSlotTasksDraft = z.strictObject({
   kind: z.literal('addBookingSlotTasks'),
   // An empty slot reaches the draft's own sentence (Choose a listed role).
-  bookingSlotTasks: z.strictObject({
-    action: z.literal('add'),
-    slotId: z.string().max(200),
-  }),
+  bookingSlotTasks: z.discriminatedUnion('action', [
+    z.strictObject({
+      action: z.literal('add'),
+      slotId: z.string().max(200),
+    }),
+    ...slotStockDraft,
+    ...slotPeriodDraft,
+    ...slotExchangeDraft,
+    ...slotDatesDraft,
+    ...slotCorrectionsDraft,
+    ...slotPauseDraft,
+    ...slotStopDraft,
+  ]),
 });
 export const BookingSlotDraft = z.strictObject({
   kind: z.literal('declareBookingSlot'),
@@ -632,6 +698,13 @@ export const BOOKING_SLOT_REFUSALS = {
   slotTasksRevision:
     'This change was drafted against an older version of this role; draft it again.',
   tasksPresent: 'The {Owner} page already has every booking button for {role}.',
+  slotStock: '{sentence}',
+  slotPeriod: '{sentence}',
+  slotExchange: '{sentence}',
+  slotDates: '{sentence}',
+  slotCorrections: '{sentence}',
+  slotPause: '{sentence}',
+  slotStop: '{sentence}',
   ownerNoPage:
     'The {Owner} page is built in, so it gets no booking buttons; the assistant can still book.',
 } as const;
@@ -1162,6 +1235,7 @@ function ownerBookingsRead(
     !previous.some(
       (p) =>
         p.kind === 'addBookingSlotTasks' &&
+        'bookings' in p.choices &&
         slotPatches(previous).some(
           (slot) =>
             slot.slotId === p.slotId &&
@@ -1426,6 +1500,115 @@ export function applyBookingSlotTasks(
     X: labelOf(source, c.resource.entityId),
     role: c.roleLabel,
   };
+  if ('stock' in patch.choices) {
+    if (slotStockRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotStock(
+      authored,
+      patch.slotId,
+      patch.choices,
+      c.roleLabel,
+    );
+    return problem
+      ? {
+          cause: 'slotStock',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('period' in patch.choices) {
+    if (slotPeriodRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotPeriod(authored, patch.slotId, patch.choices);
+    return problem
+      ? {
+          cause: 'slotPeriod',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('exchange' in patch.choices) {
+    if (slotExchangeRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotExchange(
+      authored,
+      patch.slotId,
+      patch.choices,
+      c.roleLabel,
+    );
+    return problem
+      ? {
+          cause: 'slotExchange',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('dates' in patch.choices) {
+    if (slotDatesRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotDates(authored, patch.slotId, patch.choices);
+    return problem
+      ? {
+          cause: 'slotDates',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('corrections' in patch.choices) {
+    if (slotCorrectionsRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotCorrections(
+      authored,
+      patch.slotId,
+      patch.choices,
+      c.roleLabel,
+    );
+    return problem
+      ? {
+          cause: 'slotCorrections',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('downTime' in patch.choices) {
+    if (slotPauseRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotPause(
+      authored,
+      patch.slotId,
+      patch.choices,
+      c.roleLabel,
+    );
+    return problem
+      ? {
+          cause: 'slotPause',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('chargeStop' in patch.choices) {
+    if (slotStopRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotStop(
+      authored,
+      patch.slotId,
+      patch.choices,
+      c.roleLabel,
+    );
+    return problem
+      ? {
+          cause: 'slotStop',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
   if (slotTasksRevision(patch.slotId, patch.choices) !== patch.revision)
     return { cause: 'slotTasksRevision', subject: patch.revision, words };
   const ids = ownerBookingsIds(c.owner.entityId);
@@ -1463,8 +1646,12 @@ export function applyBookingSlotTasks(
 export function draftBookingSlotTasks(
   slots: readonly SlotPatch[],
   input: unknown,
-): SlotTasksPatch {
+): SlotTasksPatch & { choices: z.infer<typeof slotTasksChoices> } {
   const { bookingSlotTasks: d } = BookingSlotTasksDraft.parse(input);
+  if (d.action !== 'add')
+    throw new Error(
+      'Stock and dates are drafted from the listed roles, not here.',
+    );
   const slot = slots.findLast((p) => p.slotId === d.slotId);
   if (!slot) throw new Error('Choose a declared booking role: ' + d.slotId);
   const ids = ownerBookingsIds(slot.choices.owner.entityId);

@@ -1,0 +1,12 @@
+{
+  "packet": "TOTALS-SHOWN-1",
+  "rationale": {
+    "unobserved": "TOTALS-SHOWN-1 lets a List column show a total of each record, read through the record type's own get, and lets a record's totals stand under a table of its rows. No first-party sample declares either; their absence is every shipped List and record page. Admission and each refusal are exercised on a tenant-built contract (test/unit/totals-shown.test.ts), and the figures, the page limit and the reader without the right on PostgreSQL in a browser (test/postgres/totals-shown.test.ts)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].composition.children[].totals.$presence",
+    "authoredLanguage:$.surfaces[].list.columns[].total.$presence",
+    "authoredLanguage:$.surfaces[].list.columns[].total.query.kind",
+    "authoredLanguage:$.surfaces[].list.columns[].total.query.schemaVersion"
+  ]
+}

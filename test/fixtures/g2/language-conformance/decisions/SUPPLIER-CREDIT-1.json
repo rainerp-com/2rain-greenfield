@@ -1,0 +1,10 @@
+{
+  "packet": "SUPPLIER-CREDIT-1",
+  "rationale": {
+    "unobserved": "Goods sent back to a supplier and the credit that clears them are owner-built on Customize. The packet installs, posts and clicks them (supplier-credit, supplier-credit-edges, supplier-credit-clicks); no first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.lines.backLinkRelationId.$presence",
+    "authoredLanguage:$.openItems[].returned.$presence"
+  ]
+}

@@ -3,12 +3,17 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   bindOpenItems,
   COMPANY_ACCESS_INDEX,
+  HELD_MONEY_ROLE,
+  heldForRelationId,
   normalizeApplicationPackage,
   type OpenItemOperationBinding,
   type V6AuthoredApplicationPackage,
 } from '@north-star/canonical-model';
 
-import type { StaffLineReference } from '../../canonical-model/src/record-members.js';
+import {
+  distinctStaffReferences,
+  type StaffLineReference,
+} from '../../canonical-model/src/record-members.js';
 import { applyCustomizationPatches } from './apply.js';
 import { isTenantId, recordTypeEntityId, slug } from './apply/shared.js';
 import { catalogDefinition } from './document-generation-draft.js';
@@ -54,6 +59,13 @@ import {
  * that issues the refund and applies the named posted credit to it for its
  * whole total. The refund is never posted alone (no bare payout). A refund
  * saved before this choice existed replays exactly as it was saved.
+ * DEPOSIT-HOLD-1: the same change may hold the credit for a record instead
+ * of paying it out (`heldFor`, a record type). The document then credits
+ * the held-money liability role in place of cash and carries a required
+ * "Held for" link; everything else, the target issue above included, is the
+ * refund's own. Held money is therefore owed back on the books, never
+ * income. It returns to the customer's credit by unapply and void, and only
+ * then can it be refunded or applied to an invoice.
  * Remaining connection: register this draft in the Customize form, the AI
  * drafter and staged-change approval (`matchesLinkedDocument`), and keep
  * the refund out of `staffSettlementTargets`, which would otherwise offer
@@ -61,6 +73,8 @@ import {
  */
 
 const CASH = 'northstar.ledger:role.cash';
+const HELD = HELD_MONEY_ROLE;
+const HELD_FOR = 'Held for';
 const PREFIX = /^[A-Z][A-Z0-9]{0,7}$/u;
 
 type ItemBinding = Extract<
@@ -98,6 +112,9 @@ export interface CustomerCreditRefundChoice {
    * the choice existed) drafts the earlier form.
    */
   readonly targetIssue?: boolean;
+  /** DEPOSIT-HOLD-1: hold the credit for a record of this type instead of
+   * paying it out. Absent is a cash refund. */
+  readonly heldFor?: string;
 }
 
 export type CustomerCreditRefundDraft =
@@ -130,6 +147,8 @@ export type CustomerCreditRefundCheck =
       /** The refund's issue applies `targetIssueCredit` to it (v2). */
       readonly targetIssue: boolean;
       readonly targetIssueCredit?: string;
+      /** DEPOSIT-HOLD-1: held for a record of this type, not paid out. */
+      readonly heldFor?: string;
     }
   | { readonly status: 'refused'; readonly reason: string };
 
@@ -196,6 +215,17 @@ export function refundReferenceTargets(authored: unknown) {
   );
 }
 
+/** DEPOSIT-HOLD-1: the pickers to check before offering records to hold
+ * money for; none while no credit can be held. */
+export function heldReferenceTargets(authored: unknown) {
+  if (!refundSources(authored).length) return [];
+  const targets = staffLineReferenceTargets(authored);
+  const held = new Set(
+    heldRecordTargets(authored, targets).map(({ target }) => target),
+  );
+  return targets.filter(({ target }) => held.has(target));
+}
+
 /**
  * Customer credits a refund can draw on: issued receivable credit-side types
  * you built that post (their issue already credited the receivable control),
@@ -224,12 +254,66 @@ export function customerCreditRefundTargets(
   );
 }
 
-/** A line-less receivable debit for one customer, posting Dr receivable / Cr cash. */
+/**
+ * DEPOSIT-HOLD-1: the record types money can be held for: a record type the
+ * owner built, one company's own, readable by the author, and not itself a
+ * money document or an application of one.
+ */
+export function heldRecordTargets(
+  authored: unknown,
+  readable: readonly StaffLineReference[],
+): StaffLineReference[] {
+  const base = authored as V6AuthoredApplicationPackage | null;
+  if (!base || !Array.isArray(base.entities)) return [];
+  const money = new Set(
+    [...(base.openItems ?? []), ...(base.openItemApplications ?? [])].map(
+      (item) => item.entityId,
+    ),
+  );
+  // Stock slips and their returns belong to the server's stock operations.
+  const stockRecords = new Set<string>(
+    (base.operations ?? []).flatMap((op) => {
+      const binding = op.lineStock;
+      if (!binding) return [];
+      const hosts = new Set<string>([binding.slip.host, binding.return.host]);
+      return base.relations
+        .filter((r) => hosts.has(r.relationId))
+        .map((r) => r.sourceEntity.targetId);
+    }),
+  );
+  return distinctStaffReferences(
+    readable
+      .filter(
+        ({ target }) =>
+          isTenantId(target) &&
+          !money.has(target) &&
+          !stockRecords.has(target) &&
+          base.entities.some(
+            (e) =>
+              e.entityId === target &&
+              e.lifecycle !== 'retired' &&
+              e.companyOwnership === 'entityOwned',
+          ) &&
+          // A person creates it.
+          base.operations.some(
+            (op) =>
+              op.effect.kind === 'createRecordEffect' &&
+              op.effect.entity.targetId === target &&
+              op.lifecycle !== 'retired',
+          ),
+      )
+      .map(({ target, label }) => ({ target, label })),
+  );
+}
+
+/** A line-less receivable debit for one customer, posting Dr receivable / Cr
+ * cash, or Cr held money for one linked record (`heldFor`). */
 function refundDocument(
   entity: string,
   label: string,
   customer: string,
   prefix: string,
+  heldFor?: string,
 ) {
   const id = (kind: string, local: string) =>
     entity.replace(':entity.', ':' + kind + '.') + '_' + local;
@@ -273,6 +357,17 @@ function refundDocument(
       target: customer,
       required: true,
     },
+    ...(heldFor === undefined
+      ? []
+      : [
+          {
+            kind: 'addLink',
+            entity,
+            label: HELD_FOR,
+            target: heldFor,
+            required: true,
+          },
+        ]),
     {
       kind: 'declareOpenItem',
       entity,
@@ -346,18 +441,36 @@ export function customerCreditRefundPatches(
   )
     return null;
   const targetIssue = choice.targetIssue !== false;
+  const { heldFor } = choice;
+  // A hold always issues with its credit applied: money is held only once
+  // it was received.
+  if (
+    heldFor !== undefined &&
+    (!targetIssue ||
+      !heldRecordTargets(authored, staffLineReferenceTargets(authored)).some(
+        (t) => t.target === heldFor,
+      ))
+  )
+    return null;
+  const counter = heldFor === undefined ? CASH : HELD;
   return {
     refund,
     application,
     patches: [
-      ...refundDocument(refund, label.trim(), target.customer, choice.prefix),
+      ...refundDocument(
+        refund,
+        label.trim(),
+        target.customer,
+        choice.prefix,
+        heldFor,
+      ),
       ...applicationDocument(
         application,
         choice.applicationLabel.trim(),
         target.credit,
         refund,
         'Credit',
-        'Refund',
+        heldFor === undefined ? 'Refund' : 'Hold',
       ).map((member) =>
         // Persisted explicitly: the refund's issue applies the credit.
         targetIssue && member.kind === 'declareOpenItemApplication'
@@ -369,8 +482,8 @@ export function customerCreditRefundPatches(
       {
         kind: 'declareOpenItemPosting',
         entity: refund,
-        defaultRoleId: CASH,
-        allowedRoleIds: [CASH],
+        defaultRoleId: counter,
+        allowedRoleIds: [counter],
       },
     ],
   };
@@ -435,18 +548,36 @@ export function checkCustomerCreditRefund(
     return refuse('A refund carries one entered amount, not invoice lines.');
   const role = item.posting?.counterRole;
   if (!role) return refuse('A refund must post: its issue pays cash out.');
+  const held = role.defaultRoleId === HELD;
   // The binder keeps the default among the allowed roles, so these two
   // together admit exactly [cash].
-  if (role.defaultRoleId !== CASH)
+  if (role.defaultRoleId !== CASH && !held)
     return refuse(
       'A refund credits cash; any other counter makes it a charge.',
     );
   if (role.allowedRoleIds.length !== 1)
-    return refuse('A refund offers no counter but cash.');
+    return refuse(
+      held
+        ? 'Held money offers no counter but its liability.'
+        : 'A refund offers no counter but cash.',
+    );
   if (role.lineRoleFieldId || role.stockLineFieldId || role.stockLines)
     return refuse('A refund has no line roles or stock lines.');
   const customer = counterpartyEntity(model, item);
   if (!customer) return refuse('The refund names no active customer link.');
+  const heldFor = held
+    ? model.relations.find(
+        (r) =>
+          r.relationId === heldForRelationId(refund) &&
+          r.sourceEntity.targetId === refund &&
+          r.lifecycle === 'active' &&
+          r.required,
+      )?.targetEntity.targetId
+    : undefined;
+  if (held && (!heldFor || !targetIssue))
+    return refuse(
+      'Held money names the record it is held for and is funded by its own issue.',
+    );
   const applies = ops.filter(
     (op): op is ApplyBinding =>
       op.bindingVersion === 'openItem.apply/v1' &&
@@ -474,6 +605,7 @@ export function checkCustomerCreditRefund(
     ...(targetIssue
       ? { targetIssueCredit: targetIssue.apply.source.entityId }
       : {}),
+    ...(heldFor ? { heldFor } : {}),
   };
 }
 
@@ -536,7 +668,8 @@ export function draftCustomerCreditRefund(
     check.status !== 'ready' ||
     !check.credits.includes(choice.credit) ||
     check.targetIssue !== targetIssue ||
-    (targetIssue && check.targetIssueCredit !== choice.credit)
+    (targetIssue && check.targetIssueCredit !== choice.credit) ||
+    check.heldFor !== choice.heldFor
   )
     return {
       status: 'refused',
@@ -589,7 +722,13 @@ export function savedCustomerCreditRefund(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return undefined;
-  const members = parsed.patch.patches;
+  const all = parsed.patch.patches;
+  // DEPOSIT-HOLD-1: a hold is the refund's shape with one more link, the
+  // record it is held for, straight after the customer.
+  const holds = all.length === REFUND_SHAPE.length + 1;
+  const holdLink = holds ? all[3] : undefined;
+  if (holds && holdLink?.kind !== 'addLink') return undefined;
+  const members = holds ? all.filter((member) => member !== holdLink) : all;
   if (
     members.length !== REFUND_SHAPE.length ||
     members.some((member, index) => member.kind !== REFUND_SHAPE[index])
@@ -613,6 +752,7 @@ export function savedCustomerCreditRefund(
     applicationLabel: application.label,
     prefix: item.numbering.prefix,
     ...(targetIssue ? { targetIssue: true as const } : {}),
+    ...(holdLink?.kind === 'addLink' ? { heldFor: holdLink.target } : {}),
   };
   return replayMatches(authored, patch, choices, targetIssue)
     ? choices
@@ -622,7 +762,13 @@ export function savedCustomerCreditRefund(
 function replayMatches(
   authored: unknown,
   patch: unknown,
-  { label, credit, applicationLabel, prefix }: CustomerCreditRefundRequest,
+  {
+    label,
+    credit,
+    applicationLabel,
+    prefix,
+    heldFor,
+  }: CustomerCreditRefundRequest,
   targetIssue: boolean,
 ): boolean {
   const drafted = draftCustomerCreditRefund(authored, label, {
@@ -630,6 +776,7 @@ function replayMatches(
     applicationLabel,
     prefix,
     targetIssue,
+    ...(heldFor === undefined ? {} : { heldFor }),
   });
   if (drafted.status !== 'drafted') return false;
   const expected = parseCustomizationPatch(drafted.change);
@@ -660,21 +807,30 @@ export interface CustomerCreditRefundRequest {
   readonly applicationLabel: string;
   readonly prefix: string;
   readonly targetIssue?: true;
+  /** DEPOSIT-HOLD-1: the record type the money is held for; absent pays the
+   * customer back in cash. */
+  readonly heldFor?: string;
 }
 
 export type CustomerCreditRefundPreview =
   | {
       readonly status: 'ready';
       readonly choices: readonly CustomerCreditChoice[];
+      /** DEPOSIT-HOLD-1: the record types money can be held for. */
+      readonly heldTargets: readonly StaffLineReference[];
     }
   | {
       readonly status: 'invalid';
       readonly choices: readonly CustomerCreditChoice[];
+      /** DEPOSIT-HOLD-1: the record types money can be held for. */
+      readonly heldTargets: readonly StaffLineReference[];
       readonly reason: string;
     }
   | {
       readonly status: 'preview';
       readonly choices: readonly CustomerCreditChoice[];
+      /** DEPOSIT-HOLD-1: the record types money can be held for. */
+      readonly heldTargets: readonly StaffLineReference[];
       /** The change a save records (the service pins its posting). */
       readonly change: {
         readonly kind: 'changeSet';
@@ -694,8 +850,10 @@ export type CustomerCreditRefundPreview =
         /** Issuing the refund books Dr receivable / Cr cash: cash leaves. */
         readonly issue: {
           readonly debitRoleId: 'northstar.ledger:role.receivable';
-          readonly creditRoleId: typeof CASH;
+          readonly creditRoleId: typeof CASH | typeof HELD;
         };
+        readonly heldFor?: string;
+        readonly heldForLabel?: string;
         /**
          * The refund issues only with one posted `credit` applied to it for
          * its whole total, in the same confirmation (`openItem.issueApply/v2`).
@@ -722,14 +880,23 @@ export function customerCreditRefundPreview(
   request?: unknown,
 ): CustomerCreditRefundPreview {
   const choices = customerCreditRefundTargets(authored, readable);
-  if (request === undefined) return { status: 'ready', choices };
+  const heldTargets = choices.length
+    ? heldRecordTargets(authored, readable)
+    : [];
+  if (request === undefined) return { status: 'ready', choices, heldTargets };
   const invalid = (reason: string) =>
-    ({ status: 'invalid', choices, reason }) as const;
-  const input = request as Record<string, unknown> | null;
+    ({ status: 'invalid', choices, heldTargets, reason }) as const;
+  // The one optional choice is read first; the others keep their exact set.
+  const { heldFor, ...rest } =
+    request && typeof request === 'object' && !Array.isArray(request)
+      ? (request as Record<string, unknown>)
+      : { heldFor: undefined };
+  const input: Record<string, unknown> | null =
+    request && typeof request === 'object' && !Array.isArray(request)
+      ? rest
+      : null;
   if (
     !input ||
-    typeof input !== 'object' ||
-    Array.isArray(input) ||
     (Object.keys(input).sort().join() !== REQUEST_KEYS.join() &&
       (Object.keys(input).sort().join() !== TARGET_ISSUE_KEYS.join() ||
         input.targetIssue !== true)) ||
@@ -740,11 +907,15 @@ export function customerCreditRefundPreview(
     input as unknown as CustomerCreditRefundRequest;
   const chosen = choices.find((choice) => choice.credit === credit);
   if (!chosen) return invalid('This credit is not one you can refund here.');
+  const record = heldTargets.find((t) => t.target === heldFor);
+  if (Object.hasOwn(request as object, 'heldFor') && !record)
+    return invalid('Choose a record type money can be held for.');
   const drafted = draftCustomerCreditRefund(authored, label, {
     credit,
     applicationLabel,
     prefix,
     targetIssue: true,
+    ...(record ? { heldFor: record.target } : {}),
   });
   if (drafted.status !== 'drafted') return invalid(drafted.reason);
   const parsed = parseCustomizationPatch(drafted.change);
@@ -769,12 +940,14 @@ export function customerCreditRefundPreview(
     !check.credits.includes(credit) ||
     !check.targetIssue ||
     check.targetIssueCredit !== credit ||
+    check.heldFor !== record?.target ||
     !matchesCustomerCreditRefund(authored, reviewed)
   )
     return invalid('The refund would not pass review.');
   return {
     status: 'preview',
     choices,
+    heldTargets,
     change: drafted.change,
     refund: {
       entityId: drafted.refund,
@@ -788,8 +961,9 @@ export function customerCreditRefundPreview(
       customerLabel: chosen.customerLabel,
       issue: {
         debitRoleId: 'northstar.ledger:role.receivable',
-        creditRoleId: CASH,
+        creditRoleId: record ? HELD : CASH,
       },
+      ...(record ? { heldFor: record.target, heldForLabel: record.label } : {}),
       targetIssue: true,
     },
   };

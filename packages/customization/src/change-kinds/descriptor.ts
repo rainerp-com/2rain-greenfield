@@ -57,7 +57,7 @@ export interface ChangeKindBuilderField {
   /** The drafter input key the field fills. */
   readonly name: string;
   readonly label: string;
-  readonly control: 'text' | 'select' | 'checkboxes';
+  readonly control: 'text' | 'textarea' | 'select' | 'checkboxes';
   readonly required?: boolean;
   readonly maxLength?: number;
   /** For select and checkboxes: the listed choices of one target offer. */
@@ -138,6 +138,8 @@ export interface ChangeKindDescriptor<
     readonly offerInput?: (offer: unknown) => Record<string, unknown>;
     /** With `fields`: the offer's name in the form's heading and choice. */
     readonly offerLabel?: (offer: unknown) => string;
+    /** With `fields`: the Customize page links to the form of each offer. */
+    readonly listed?: true;
   };
 }
 

@@ -39,6 +39,7 @@ import {
   tip,
   type Authored,
 } from '../helpers/line-stock-fixture.js';
+import { withoutLineNumbers } from '../helpers/without-line-numbers.js';
 
 type Row = Record<string, unknown>;
 const id = (kind: string, local: string) => `${NS}:${kind}.custom_${local}`;
@@ -98,7 +99,9 @@ test('the chosen moves become the binding hold; the release asks for the hold ru
       LINE_STOCK_SENTENCES.holdEnding('Repair order', ['Cancel', 'Invoice']),
   );
   assert.ok(
-    postingOperationReaderFloors(a).includes(LINE_STOCK_HOLD_OPERATION_READER),
+    postingOperationReaderFloors(withoutLineNumbers(a)).includes(
+      LINE_STOCK_HOLD_OPERATION_READER,
+    ),
   );
   assert.equal(
     lineStockDeclarationProblem(a, guardableMachineIds(a as never)),
@@ -108,7 +111,7 @@ test('the chosen moves become the binding hold; the release asks for the hold ru
   const plain = applied([hostChange(), lineStockMember({ noun: 'parts' })]);
   assert.equal(takeOf(plain).lineStock.host.hold, undefined);
   assert.ok(
-    !postingOperationReaderFloors(plain).includes(
+    !postingOperationReaderFloors(withoutLineNumbers(plain)).includes(
       LINE_STOCK_HOLD_OPERATION_READER,
     ),
   );

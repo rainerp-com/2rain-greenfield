@@ -23,7 +23,7 @@
       "name": "g16-archived-target-read",
       "claim": "A rule never reads an archived link target, so a dead account's limit never admits a write.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "= $1 AND ${archivePredicate(target, false).join(' AND ')}${",
+      "original": "= $1${archived.map((term) => ` AND ${term}`).join('')}${",
       "replacement": "= $1${",
       "test": {
         "files": ["test/postgres/g16-linked-reads.test.ts"]

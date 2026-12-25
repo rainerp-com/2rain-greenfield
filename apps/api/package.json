@@ -4,11 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node --import tsx src/main.ts",
+    "dev": "ICU_TIMEZONE_FILES_DIR=${ICU_TIMEZONE_FILES_DIR:-../../zone-data/icu} node --import tsx src/main.ts",
     "dev:reset": "node --import tsx src/dev-container-cli.ts reset",
     "dev:stop": "node --import tsx src/dev-container-cli.ts stop",
-    "agent": "node --import tsx src/agent-cli.ts",
-    "staff": "node --import tsx src/staff-main.ts"
+    "agent": "ICU_TIMEZONE_FILES_DIR=${ICU_TIMEZONE_FILES_DIR:-../../zone-data/icu} node --import tsx src/agent-cli.ts",
+    "staff": "ICU_TIMEZONE_FILES_DIR=${ICU_TIMEZONE_FILES_DIR:-../../zone-data/icu} node --import tsx src/staff-main.ts"
   },
   "dependencies": {
     "@north-star/operations-agent": "workspace:*",

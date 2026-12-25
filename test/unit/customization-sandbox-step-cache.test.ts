@@ -11,6 +11,7 @@ import {
   createSandboxStepCache,
   parseCustomizationPatch,
   serializeRelease,
+  stepCacheHoldsChain,
   type CustomizationPatch,
   type SandboxRequest,
   type SandboxResponse,
@@ -198,6 +199,8 @@ test('any change to an input the step reads misses the cache', async () => {
       }),
     ],
     ['the role keys', (r) => ({ ...r, activeRoleKeys: ['clerk'] })],
+    // A recorded step was asked less than a saved one (BOOKING-EDGES-1).
+    ['the word “recorded”', (r) => ({ ...r, recorded: true })],
   ];
   for (const [name, change] of variants) {
     const cache = createSandboxStepCache();
@@ -328,4 +331,39 @@ test('COMPILE-PERF-3: a caller’s release is digested on every lookup; only a s
   await ask();
   assert.equal(calls.length, 2, 'a changed parent release is a new input');
   assert.equal(calls[1]!.startAt, 0);
+});
+
+test('BATCH-257: a head start is worth it up to as many live changes as the store holds, not at 33', async () => {
+  for (const [live, again] of [
+    [32, 0],
+    [33, 33],
+  ] as const) {
+    const cache = createSandboxStepCache();
+    let compiled = 0;
+    const pass = async () => {
+      compiled = 0;
+      await compileInSandboxWithStepCache(
+        request(Array.from({ length: live }, () => lost)),
+        cache,
+        {},
+        (input) => {
+          const from = input.startAt ?? 0;
+          const steps = input.chain
+            .slice(from)
+            .map((_, index) => ({ release: { step: from + index } }));
+          compiled += steps.length;
+          return Promise.resolve({ status: 'compiled', steps } as never);
+        },
+      );
+    };
+    await pass();
+    assert.equal(compiled, live);
+    await pass();
+    assert.equal(compiled, again, `${live} live changes compiled again`);
+    assert.equal(
+      stepCacheHoldsChain(cache, live),
+      again === 0,
+      `a head start at ${live} live changes`,
+    );
+  }
 });

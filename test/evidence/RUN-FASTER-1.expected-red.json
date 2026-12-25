@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "RUN-FASTER-1",
+  "entries": [
+    {
+      "name": "rf1-short-matrix-passes",
+      "claim": "A matrix that ran fewer jobs than the controls it was given is red. Without it GitHub could leave controls out and the run would still be green.",
+      "file": "scripts/expected-red-on-demand.mjs",
+      "original": "    if (jobs !== own.length) {",
+      "replacement": "    if (false && jobs !== own.length) {",
+      "test": {
+        "files": ["test/architecture/evidence-on-demand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/architecture/evidence-on-demand.test.ts",
+          "name": "the tally is green only when the controls run are the ones selected",
+          "expected": "a job is missing"
+        }
+      ]
+    },
+    {
+      "name": "rf1-red-matrix-passes",
+      "claim": "A control matrix that failed or was stopped keeps the total red.",
+      "file": "scripts/expected-red-on-demand.mjs",
+      "original": "    if (result !== wanted) {",
+      "replacement": "    if (false && result !== wanted) {",
+      "test": {
+        "files": ["test/architecture/evidence-on-demand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/architecture/evidence-on-demand.test.ts",
+          "name": "the tally is green only when the controls run are the ones selected",
+          "expected": "a control was red"
+        }
+      ]
+    },
+    {
+      "name": "rf1-control-in-no-matrix",
+      "claim": "Every selected control is in one of the two matrices.",
+      "file": "scripts/expected-red-on-demand.mjs",
+      "original": "    names.filter((_name, index) => index % MATRICES === part),",
+      "replacement": "    names.filter((_name, index) => index % (MATRICES + 1) === part),",
+      "test": {
+        "files": ["test/architecture/evidence-on-demand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/architecture/evidence-on-demand.test.ts",
+          "name": "up to 512 controls are dealt to two matrices of at most 256, each once; 513 are refused",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rf1-broken-types-go-on",
+      "claim": "Red types stop the run at once.",
+      "file": ".github/workflows/ci.yml",
+      "original": "      broken: ${{ steps.typecheck.outcome == 'failure' || steps.build.outcome == 'failure' }}",
+      "replacement": "      broken: ${{ steps.build.outcome == 'failure' || steps.build.outcome == 'failure' }}",
+      "test": {
+        "files": ["test/architecture/broken-build-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/architecture/broken-build-stop.test.ts",
+          "name": "only red types or a red build stop the run",
+          "expected": "failure: types failure, build skipped"
+        }
+      ]
+    },
+    {
+      "name": "rf1-any-red-stops-the-run",
+      "claim": "A red check other than types or build lets the rest go on, so one round shows every red.",
+      "file": ".github/workflows/ci.yml",
+      "original": "    if: always() && needs.quality.result == 'failure' && needs.quality.outputs.broken == 'true'",
+      "replacement": "    if: always() && needs.quality.result == 'failure'",
+      "test": {
+        "files": ["test/architecture/broken-build-stop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/architecture/broken-build-stop.test.ts",
+          "name": "only red types or a red build stop the run",
+          "expected": "failure: types success, build success"
+        }
+      ]
+    },
+    {
+      "name": "rf1-stopped-suite-gives-a-time",
+      "claim": "The time of a suite that did not succeed is never taken as a file's real seconds.",
+      "file": "scripts/ci-times.mjs",
+      "original": "      if (suiteSucceeded !== true) continue;",
+      "replacement": "      if (suiteSucceeded === undefined) continue;",
+      "test": {
+        "files": ["test/unit/ci-times.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ci-times.test.ts",
+          "name": "a suite that failed or was stopped gives no time",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rf1-stock-spec-in-no-job",
+      "claim": "A browser spec the inventory job leaves out runs in the stock job.",
+      "file": "apps/web/playwright.shared.ts",
+      "original": "(?:inventory-(?:replenishment|valuation|warehouse-mode)|item-stock)[^/]*\\.spec\\.ts$/u;\n\n/**\n * CI-BROWSER-SPLIT",
+      "replacement": "(?:inventory-(?:replenishment|valuation|warehouse-mode))[^/]*\\.spec\\.ts$/u;\n\n/**\n * CI-BROWSER-SPLIT",
+      "test": {
+        "files": ["test/architecture/test-reachability.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/architecture/test-reachability.test.ts",
+          "name": "the Playwright producers run every browser spec in exactly one job and report their own evidence",
+          "expected": "would not run in its inventory job"
+        }
+      ]
+    }
+  ]
+}

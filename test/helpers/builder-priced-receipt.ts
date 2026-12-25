@@ -8,6 +8,7 @@ export async function receivePricedStock(
   world: AgentWorld,
   product: string,
   location: string,
+  quantity = '10',
 ) {
   const supplier = randomUUID();
   const party = await world.invoke('party_create', {
@@ -29,7 +30,6 @@ export async function receivePricedStock(
   });
   assert.equal(role.outcome, 'succeeded', JSON.stringify(role));
 
-  const quantity = '10';
   const unitCost = '2.5';
   const order = await purchaseOrder(
     world,

@@ -169,7 +169,19 @@ test('a hold declared after the link refuses the package at compile, and the lin
     compiledBefore && 'payload' in compiledBefore,
     JSON.stringify(compiledBefore),
   );
-  const holding = applied([lineStockMember({ noun: 'parts' }, hold)], linked);
+  // Review (lower): saving the hold after the link is refused when it is
+  // saved, in the same words; a package carrying both (put together by hand
+  // here, as a release from elsewhere could) is still refused whole.
+  const late = applyChain([lineStockMember({ noun: 'parts' }, hold)], linked);
+  assert.equal(late.status, 'refused');
+  assert.equal(
+    (late as { message?: string }).message,
+    `Repair order decision lets a customer make one of these moves. ${CUSTOMER_DECISION_STOCK_REFUSAL} Choose other moves, or change that link first.`,
+  );
+  const holding = {
+    ...applied([lineStockMember({ noun: 'parts' }, hold)], shareable()),
+    customerLinks: linked.customerLinks,
+  } as Authored;
   assert.equal(
     customerDecisionRefusal(normalized(holding), ENTITY, [PLACE, CANCEL]),
     CUSTOMER_DECISION_STOCK_REFUSAL,

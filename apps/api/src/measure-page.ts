@@ -11,6 +11,7 @@ import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
   startComposedApplication,
 } from './composition-root.js';
+import { refuseStaleNodeZoneData } from '../../../packages/postgres-provider/src/zone-data-guard.js';
 
 /**
  * SPEED-1 slice 6: the purchase order detail page's wall and CPU time, the
@@ -27,6 +28,9 @@ import {
  * the client, the server's own `app` duration, and this process's CPU per
  * request (server and client share the process). The database must be empty.
  */
+// TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else (the
+// composition root then checks the database's).
+refuseStaleNodeZoneData();
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   process.stderr.write('MEASURE_PAGE_FAILED DATABASE_URL is required\n');

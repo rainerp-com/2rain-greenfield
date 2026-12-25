@@ -1,3 +1,4 @@
+import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { legacyStockApproval } from './stock-accounting-approval.js';
 import {
   orderStockLinesMatch,
@@ -23,16 +24,20 @@ import type {
 import {
   FULFILLMENT_CAPABILITY_ID,
   FULFILLMENT_CAPABILITY_VERSION,
-  fulfillmentBinding,
   fulfillmentColumn,
   fulfillmentLineColumn,
+  optionalFulfillmentLineColumn,
+  storedNumber,
   fulfillmentError,
   fulfillmentOption,
   fulfillmentRelation,
   fulfillmentTable,
   quoteFulfillmentIdentifier as q,
+  shippingOf,
+  stockHoldBinding,
   type FulfillmentBinding,
   type ShipmentCommand,
+  type StockHoldBinding,
 } from './fulfillment.js';
 import {
   executeFulfillmentLifecycle,
@@ -95,9 +100,26 @@ export function outboundActionSets<B extends Targets>(
   return bindOrderActionSets(namespace, actionRoles, sets);
 }
 
-type ActionLookup = NonNullable<
-  ReturnType<typeof outboundActions<FulfillmentBinding>>
->;
+/**
+ * HOLDS-HOME-1: the actions of a hold in a release without shipments: a person
+ * lets one go; there is no order line to reserve for, and that is refused.
+ */
+function holdActions(binding: StockHoldBinding) {
+  const namespace = binding.reservation.entityId.split(':')[0]!;
+  const { reserve, release } = legacyOrderActions(
+    'outbound',
+    namespace + ':operation.',
+  );
+  return bindOrderActionSets(
+    namespace,
+    { reserve: 'reservation', release: 'reservation' } as const,
+    [{ binding, operations: { reserve, release } }],
+  );
+}
+
+type ActionLookup =
+  | NonNullable<ReturnType<typeof outboundActions<FulfillmentBinding>>>
+  | NonNullable<ReturnType<typeof holdActions>>;
 
 interface PreparedFulfillment extends PreparedFulfillmentTarget {
   readonly route: NonNullable<ReturnType<ActionLookup>>;
@@ -107,7 +129,8 @@ interface PreparedFulfillment extends PreparedFulfillmentTarget {
 class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = FULFILLMENT_CAPABILITY_ID;
   readonly #actions: ActionLookup;
-  readonly #posting: PostgresInventoryPostingService;
+  /** Posts shipments; absent in a release without them. */
+  readonly #posting: PostgresInventoryPostingService | null;
   readonly #prepared = new WeakMap<object, PreparedFulfillment>();
 
   constructor(
@@ -115,35 +138,40 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
     storage: StorageTargetPayloadV1,
     storageContentHash: string,
   ) {
-    const binding = fulfillmentBinding(storage);
+    const binding = stockHoldBinding(storage);
     if (!binding)
       throw fulfillmentError(
         'INVENTORY_POSTING_STORAGE_INVALID',
         'Fulfillment storage is absent',
       );
-    const actions = outboundActions(
-      binding,
-      context.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
-    );
+    const shipping = shippingOf(binding);
+    const actions = shipping
+      ? outboundActions(
+          shipping,
+          context.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
+        )
+      : holdActions(binding);
     if (!actions)
       throw fulfillmentError(
         'INVENTORY_POSTING_STORAGE_INVALID',
         'Expected one complete set of operation and target identities',
       );
     this.#actions = actions;
-    this.#posting = new PostgresInventoryPostingService(
-      context.pool,
-      {
-        capabilityId: FULFILLMENT_CAPABILITY_ID,
-        capabilityVersion: FULFILLMENT_CAPABILITY_VERSION,
-        dependencySetRoot: INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
-        releaseContentHash: context.releaseContentHash,
-        releaseId: context.releaseId,
-        storageTarget: storage,
-        storageTargetContentHash: storageContentHash,
-      },
-      { currentInstant: context.currentInstant },
-    );
+    this.#posting = !shipping
+      ? null
+      : new PostgresInventoryPostingService(
+          context.pool,
+          {
+            capabilityId: FULFILLMENT_CAPABILITY_ID,
+            capabilityVersion: FULFILLMENT_CAPABILITY_VERSION,
+            dependencySetRoot: INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
+            releaseContentHash: context.releaseContentHash,
+            releaseId: context.releaseId,
+            storageTarget: storage,
+            storageTargetContentHash: storageContentHash,
+          },
+          { currentInstant: context.currentInstant },
+        );
   }
 
   async prepareAuthorization(
@@ -177,8 +205,11 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         'INVENTORY_POSTING_INPUT_INVALID',
         'Fulfillment requires its registered target, exact scope and record revision',
       );
-    const binding = route.binding;
-    const entity = binding[route.role];
+    const { binding } = route;
+    const entity =
+      route.role === 'reservation'
+        ? binding.reservation
+        : route.binding[route.role];
     const inputRecord = input as Record<string, unknown>;
     const recordId = inputRecord.recordId as string;
     const expectedRevision = inputRecord.expectedRevision as number;
@@ -288,16 +319,24 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         request,
         prepared,
         prepared.route.action,
-      );
+      ).catch((error: unknown) => {
+        // BOOKED-STOCK-1: a reservation of what a booking holds, at commit.
+        throw bookedStockRefusal(error) ?? error;
+      });
     if (
+      !this.#posting ||
       request.readBackDefinition.sourceEntityId !==
-      prepared.route.binding[actionRoles.post].entityId
+        prepared.route.binding[actionRoles.post].entityId
     )
       throw fulfillmentError(
         'INVENTORY_POSTING_INPUT_INVALID',
         'Only named fulfillment operations are admitted by this route',
       );
-    const command = await this.#shipmentCommand(request, prepared);
+    const command = await this.#shipmentCommand(
+      request,
+      prepared,
+      prepared.route.binding,
+    );
     const result = await this.#posting.postShipment(
       request.context,
       await this.context.actorIssuer.issue(request.context),
@@ -338,8 +377,8 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
   async #shipmentCommand(
     request: RegisteredCapabilityOperationExecutionRequest,
     prepared: PreparedFulfillment,
+    binding: FulfillmentBinding,
   ): Promise<ShipmentCommand> {
-    const binding = prepared.route.binding;
     return withTrustedRequestTransaction(
       this.context.pool,
       request.context,
@@ -464,6 +503,13 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
                 quantityDelta: kind === 'initial' ? `-${quantity}` : quantity,
                 reversalOfMovementId: value('reversal_of_movement_id') as
                   string | null,
+                ...((number) =>
+                  number === null ? {} : { trackingNumber: number })(
+                  storedNumber(
+                    row,
+                    optionalFulfillmentLineColumn(binding, 'tracking_number'),
+                  ),
+                ),
               };
             }),
           };

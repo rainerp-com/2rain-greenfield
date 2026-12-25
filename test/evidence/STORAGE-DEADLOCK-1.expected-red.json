@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "packet": "STORAGE-DEADLOCK-1",
+  "entries": [
+    {
+      "name": "company-table-locked-before-grant",
+      "claim": "A new company-owned record type takes the company table's lock before the GRANT that rewrites its catalog row. The mutant skips the lock, as before: statistics gathering on the company table and the preparation wait for each other and PostgreSQL cancels the preparation.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      [legalEntityMaster.physicalTableName],\n      createTable,",
+      "replacement": "      'held',\n      createTable,",
+      "test": {
+        "files": ["test/postgres/module-storage-lock-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-lock-order.test.ts",
+          "name": "a new record type that belongs to a company",
+          "expected": "refused: deadlock detected"
+        },
+        {
+          "file": "test/postgres/module-storage-lock-order.test.ts",
+          "name": "a storage preparation and statistics gathering on the same live table both finish",
+          "expected": "PostgreSQL cancelled a deadlock"
+        }
+      ]
+    },
+    {
+      "name": "linked-table-locked-before-grant",
+      "claim": "A new link takes the source's and the linked table's locks before the GRANT on the linked table. The mutant skips them, as before: statistics gathering on the linked table and the preparation deadlock.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        [source.physicalTableName, targetEntity.physicalTableName],",
+      "replacement": "        'held',",
+      "test": {
+        "files": ["test/postgres/module-storage-lock-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-lock-order.test.ts",
+          "name": "a new link to an existing record type",
+          "expected": "refused: deadlock detected"
+        },
+        {
+          "file": "test/postgres/module-storage-lock-order.test.ts",
+          "name": "a storage preparation and statistics gathering on the same live table both finish",
+          "expected": "PostgreSQL cancelled a deadlock"
+        },
+        {
+          "file": "test/postgres/module-storage-lock-order.test.ts",
+          "name": "a new link between two existing record types, in a go-live step",
+          "expected": "refused: "
+        }
+      ]
+    },
+    {
+      "name": "printed-log-withholds-values",
+      "claim": "The database log a failed test prints holds no row value: a message of an unknown shape is withheld. The mutant prints every message as the server wrote it.",
+      "file": "test/helpers/postgres-failure-log.ts",
+      "original": "        SAFE_MESSAGES.some((shape) => shape.test(text))",
+      "replacement": "        text.length > 0",
+      "test": {
+        "files": ["test/unit/postgres-failure-log.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/postgres-failure-log.test.ts",
+          "name": "the printed database log holds no row value and no secret",
+          "expected": "the printed database log holds a row value"
+        }
+      ]
+    },
+    {
+      "name": "printed-log-cuts-literals",
+      "claim": "A deadlock party's statement is cut at its first literal. The mutant prints it whole, values included.",
+      "file": "test/helpers/postgres-failure-log.ts",
+      "original": "  const kept = (end < 0 ? statement : statement.slice(0, end))",
+      "replacement": "  const kept = statement",
+      "test": {
+        "files": ["test/unit/postgres-failure-log.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/postgres-failure-log.test.ts",
+          "name": "the printed database log names both parties of a deadlock",
+          "expected": "Ada"
+        },
+        {
+          "file": "test/unit/postgres-failure-log.test.ts",
+          "name": "the printed database log holds no row value and no secret",
+          "expected": "the printed database log holds a row value"
+        }
+      ]
+    }
+  ]
+}

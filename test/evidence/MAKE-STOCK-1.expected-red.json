@@ -1,0 +1,454 @@
+{
+  "version": 1,
+  "packet": "MAKE-STOCK-1",
+  "entries": [
+    {
+      "name": "finish-own-product",
+      "claim": "A finished unit sold on its own record is that sale's cost, never the cost of the next one.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "AND m.effect IN ('issue','return') AND m.item_id<>ALL(made)),0)",
+      "replacement": "AND m.effect IN ('issue','return')),0)",
+      "test": {
+        "files": ["test/postgres/stock-finish-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-sources.test.ts",
+          "name": "a finished unit sold on its own job",
+          "expected": "amount: '40000'"
+        }
+      ]
+    },
+    {
+      "name": "finish-closed-sources",
+      "claim": "An entry that names the record and is no part and no supplier bill is not counted.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "ELSE 0 END\n    FROM named n",
+      "replacement": "ELSE n.net END\n    FROM named n",
+      "test": {
+        "files": ["test/postgres/stock-finish-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-sources.test.ts",
+          "name": "a journal that names the job is not counted",
+          "expected": "at CAD 140\\.00"
+        }
+      ]
+    },
+    {
+      "name": "finish-company",
+      "claim": "The cost of a record is read in its own company only.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "WHERE (s.tenant_id,s.environment_id,s.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)\n      AND s.members @>",
+      "replacement": "WHERE (s.tenant_id,s.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())\n      AND s.members @>",
+      "test": {
+        "files": ["test/postgres/stock-finish-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-people.test.ts",
+          "name": "both rights are asked, in this company",
+          "expected": "a company was crossed"
+        }
+      ]
+    },
+    {
+      "name": "finish-share",
+      "claim": "Two of five take two fifths of the cost, not all of it.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "round(h.net*quantity/divisor) AS share",
+      "replacement": "round(h.net) AS share",
+      "test": {
+        "files": ["test/postgres/stock-finish-share.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "two of five take two fifths",
+          "expected": "at CAD 400\\.00\\. Job 1 holds CAD 400\\.00"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "the last three take all that is left",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "a later cost goes onto what is in stock",
+          "expected": "invalid input syntax for type uuid"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "what is made is a part of something larger",
+          "expected": "'215\\.00'"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "thirds of 100.00 lose no cent",
+          "expected": "No cost stands on this record"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "two accounts, thirds: 200.00 in all",
+          "expected": "No cost stands on this record"
+        }
+      ]
+    },
+    {
+      "name": "finish-used-for",
+      "claim": "The person's own count of how many the cost was for is what divides it.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "divisor:=coalesce(used,remaining);",
+      "replacement": "divisor:=remaining;",
+      "test": {
+        "files": ["test/postgres/stock-finish-share.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "parts taken in turns: the person says for how many",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "two accounts, thirds: 200.00 in all",
+          "expected": "'48\\.00' !== '0\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "finish-counted-once",
+      "claim": "What is already finished counts, so two people never put the last one into stock twice.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "FROM platform.stock_finishes f WHERE (f.tenant_id,f.environment_id,f.company_id,f.order_entity_id,f.order_record_id)=",
+      "replacement": "FROM platform.stock_finishes f WHERE false AND (f.tenant_id,f.environment_id,f.company_id,f.order_entity_id,f.order_record_id)=",
+      "test": {
+        "files": ["test/postgres/stock-finish-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-refused.test.ts",
+          "name": "two people finish the last one at once",
+          "expected": "No cost stands on this record"
+        }
+      ]
+    },
+    {
+      "name": "finish-parts-wait",
+      "claim": "Parts whose cost is not in the journal yet are not left out in silence.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "m.transaction_id))))) THEN RAISE EXCEPTION 'stockFinish.partsWait'; END IF;",
+      "replacement": "m.transaction_id))))) THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-finish-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-people.test.ts",
+          "name": "parts whose journal waits, and a closed month",
+          "expected": "No cost stands on this record"
+        }
+      ]
+    },
+    {
+      "name": "finish-both-rights",
+      "claim": "The right to add cost to stock is asked beside the right to receive goods.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "\n      AND north_star_internal.ledger_may(c,adds.o->>'permissionId',adds.o#>>'{stockCost,entityId}') FROM act CROSS JOIN adds),false)\n    AND north_star_internal.stock_cost_right(c,released)",
+      "replacement": " FROM act CROSS JOIN adds),false)",
+      "test": {
+        "files": ["test/postgres/stock-finish-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-people.test.ts",
+          "name": "both rights are asked, in this company",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "finish-cost-guard",
+      "claim": "A cost that is in stock is not given back, in part or whole, a second time.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "RAISE EXCEPTION 'stockFinish.costInStock'; END IF; END LOOP;",
+      "replacement": "NULL; END IF; END LOOP;",
+      "test": {
+        "files": ["test/postgres/stock-finish-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-credit.test.ts",
+          "name": "MAKE-STOCK-1: a supplier gives a part of the cost back",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "finish-undo-out-on-hire",
+      "claim": "A finish is not undone while goods of the item are out.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "THEN RAISE EXCEPTION 'stockFinish.movedSince'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-finish-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-people.test.ts",
+          "name": "goods moved elsewhere are not undone",
+          "expected": "allowed 1000"
+        }
+      ]
+    },
+    {
+      "name": "finish-undo-stock-left",
+      "claim": "A finish is not undone after stock that took a part of its cost left, in its own words; the older guard of an added cost stands behind it.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "      RAISE EXCEPTION 'stockFinish.stockLeft'; END IF;",
+      "replacement": "      NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-finish-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-refused.test.ts",
+          "name": "an undo is whole, and not after the goods left",
+          "expected": "A cost added later, such as freight"
+        }
+      ]
+    },
+    {
+      "name": "finish-undo-whole",
+      "claim": "A finish is taken out whole or not at all.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "IF quantity IS DISTINCT FROM f.quantity THEN RAISE EXCEPTION 'stockFinish.undoWhole: %',trim_scale(f.quantity); END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-finish-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-refused.test.ts",
+          "name": "an undo is whole, and not after the goods left",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "link-later-probe",
+      "claim": "A stored link to nothing is found before its foreign key is added.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "AND NOT EXISTS (SELECT FROM north_star_module.%I t WHERE %s))',source",
+      "replacement": "AND false AND NOT EXISTS (SELECT FROM north_star_module.%I t WHERE %s))',source",
+      "test": {
+        "files": ["test/postgres/customize-link-later-item.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customize-link-later-item.test.ts",
+          "name": "a stored link to nothing is still found",
+          "expected": "a link to nothing passes"
+        }
+      ]
+    },
+    {
+      "name": "link-later-item",
+      "claim": "A link to an item added later to a company's record type can go live.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "  await scoped(['', '']);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/customize-link-later-item.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customize-link-later-item.test.ts",
+          "name": "it goes live, and no other link is probed",
+          "expected": "violates foreign key constraint"
+        }
+      ]
+    },
+    {
+      "name": "finish-setup-account",
+      "claim": "Enabling a finish asks for no account the setup then refuses.",
+      "file": "packages/customization/src/published-posting-requirements.ts",
+      "original": "        // cost of sales or expense, so there is none to choose here.\n",
+      "replacement": "        { slot: 'costOfSales', postingSide: null },\n",
+      "test": {
+        "files": ["test/unit/finished-goods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/finished-goods.test.ts",
+          "name": "MAKE-STOCK-1: enabling a finish asks for no cost of sales account",
+          "expected": "costOfSales"
+        }
+      ]
+    },
+    {
+      "name": "finish-box-listed",
+      "claim": "Only a listed item link and number are accepted in the box.",
+      "file": "packages/customization/src/finished-goods-draft.ts",
+      "original": "        (c) => c.item === makes.item && c.quantity === makes.quantity,",
+      "replacement": "        () => true,",
+      "test": {
+        "files": ["test/unit/finished-goods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/finished-goods.test.ts",
+          "name": "MAKE-STOCK-1: the box adds two documents and nothing the record type had changes",
+          "expected": "undoLabel"
+        },
+        {
+          "file": "test/unit/finished-goods.test.ts",
+          "name": "MAKE-STOCK-1: the drafter proposes the form’s own change",
+          "expected": "\\+ 'parsed'"
+        }
+      ]
+    },
+    {
+      "name": "finish-late-cost-named",
+      "claim": "A cost after the last finish is named on the record's page.",
+      "file": "packages/canonical-model/src/stock-finish.ts",
+      "original": "const all = planned === finished;",
+      "replacement": "const all = false;",
+      "test": {
+        "files": ["test/unit/finished-goods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/finished-goods.test.ts",
+          "name": "MAKE-STOCK-1: a cost after the last finish is named on the record",
+          "expected": "did not go into the finished goods"
+        }
+      ]
+    },
+    {
+      "name": "finish-review-binds",
+      "claim": "The database books only the figure the person read.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "  IF plan->>'digest' IS DISTINCT FROM a.reviewed->>'gathered' THEN RAISE EXCEPTION 'stockFinish.reviewChanged'; END IF;\n  at:=date_trunc",
+      "replacement": "  at:=date_trunc",
+      "test": {
+        "files": ["test/postgres/stock-finish-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-refused.test.ts",
+          "name": "the database itself compares what the person read",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "finish-day-before-cost",
+      "claim": "A finish is not dated before a cost it takes.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "IF day<latest THEN RAISE EXCEPTION 'stockFinish.beforeCost: %',latest; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-finish-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "a day before a cost it takes",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "finish-undo-place",
+      "claim": "The cost of a finish leaves the item before its goods do, so the item is never without goods and with a value.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "m.recorded_at-interval '1 millisecond' AS recorded_at",
+      "replacement": "m.recorded_at+interval '1 millisecond' AS recorded_at",
+      "test": {
+        "files": ["test/postgres/stock-finish-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "the only one, undone and finished again",
+          "expected": "minor: '12500'"
+        },
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "with a serial number, and with a lot",
+          "expected": "Unstated: incomplete cost coverage"
+        }
+      ]
+    },
+    {
+      "name": "finish-undo-added-cost",
+      "claim": "A cost added to finished goods later does not stay behind on other goods when they are taken out.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "THEN RAISE EXCEPTION 'stockFinish.costAdded'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-finish-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "a cost added later is taken out first",
+          "expected": "A cost added later, such as freight"
+        }
+      ]
+    },
+    {
+      "name": "finish-made-before",
+      "claim": "What a record made and then sold on itself is no part of it, also after it names another item.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts b WHERE (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=\n          (f.tenant_id,f.environment_id,f.company_id,f.movement_id))) x",
+      "replacement": "AND false) x",
+      "test": {
+        "files": ["test/postgres/stock-finish-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "what it made before is no part of it",
+          "expected": "at CAD 133\\.33"
+        }
+      ]
+    },
+    {
+      "name": "finish-journal-right",
+      "claim": "Number and amount of a journal are shown only to a person who may read journals.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "WHEN NOT north_star_internal.ledger_may_read(c) THEN",
+      "replacement": "WHEN false THEN",
+      "test": {
+        "files": ["test/postgres/stock-finish-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-people.test.ts",
+          "name": "both rights are asked, in this company",
+          "expected": "Not counted: CAD 60"
+        }
+      ]
+    },
+    {
+      "name": "finish-taxed",
+      "claim": "A taxed bill does not enter the value of stock.",
+      "file": "db/migrations/0288_stock_finish.sql",
+      "original": "THEN RAISE EXCEPTION 'stockFinish.taxed'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-finish-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "a taxed bill is refused in words",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

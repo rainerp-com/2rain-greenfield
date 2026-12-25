@@ -1,0 +1,10 @@
+{
+  "packet": "EARLY-OUT-1",
+  "rationale": {
+    "unobserved": "EARLY-OUT-1: what a hand-over before the agreed start charges from (`bindings.arrearsSource.earlyHandOver`) is written only by a price rule on the actual time of an owner-built record type; no coverage sample binds one. test/unit/early-out.test.ts declares both values and test/postgres/early-out.test.ts bills by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.billingPlans[].bindings.arrearsSource.earlyHandOver",
+    "authoredLanguage:$.billingPlans[].bindings.arrearsSource.earlyHandOver.$presence"
+  ]
+}

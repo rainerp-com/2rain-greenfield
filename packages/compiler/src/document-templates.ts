@@ -101,14 +101,19 @@ export function compileDocumentTemplates(
         revisionId,
         'The header needs a declared record query on the governing record type.',
       );
-    const identity = selectedField(
-      definition,
-      header,
-      revision.identityFieldId,
-    );
+    const identity =
+      revision.identityFieldId !== null &&
+      selectedField(definition, header, revision.identityFieldId);
+    // Only a contract may go without a number (CONTRACT-DRAFT-1): the owner
+    // then prints none, and nothing they did not choose is disclosed.
+    const numberless =
+      revision.identityFieldId === null && revision.documentKind === 'contract';
     if (
-      !identity ||
-      !['textFieldType', 'integerFieldType'].includes(identity.fieldType.kind)
+      !numberless &&
+      (!identity ||
+        !['textFieldType', 'integerFieldType'].includes(
+          identity.fieldType.kind,
+        ))
     )
       return refusal(
         revisionId,
@@ -258,7 +263,7 @@ function statementTemplateIsBound(
     Object.keys(STATEMENT_HEADER_FIELDS)
       .filter((role) => role !== 'identity')
       .every((role) => fields.includes(statementField(role))) &&
-    !fields.includes(revision.identityFieldId) &&
+    !fields.includes(statementField('identity')) &&
     fields.every((id) =>
       Object.keys(STATEMENT_HEADER_FIELDS).some(
         (role) => statementField(role) === id,

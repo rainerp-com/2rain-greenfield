@@ -6,6 +6,13 @@ import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { launchStaffBrowser } from './staff-browser-sign-in.js';
 import type { planningSession } from './staff-planning-session.js';
 
+/**
+ * TASKS-SURVIVE-1: a confirmation drawn by another pilot (or before a
+ * restart) is answered "This review has expired" with Review again; it
+ * writes nothing (was OPERATION_CONFIRMATION_REQUIRED).
+ */
+export const EXPIRED_REVIEW = 'data-diagnostic-code="OPERATION_REVIEW_EXPIRED"';
+
 // Exercise the signed-in HTTP path. Chromium parses the server's form and
 // serializes its successful controls, without running the page's scripts.
 // The existing session transport performs both requests. No authority is added.
@@ -123,7 +130,13 @@ export async function checkStaffPostingReview(
     | {
         readonly summary: string;
         readonly rows: readonly (readonly string[])[];
-      },
+      }
+    // OWNER-JOURNEYS-3: the preview as the page shows it, checked by the
+    // caller against its own expected amounts (no service preview).
+    | ((shown: {
+        readonly summary: string;
+        readonly rows: readonly (readonly string[])[];
+      }) => void),
 ) {
   const ns = 'northstar.app:';
   const scope = ns + 'parameter.' + type + '_get_legal_entity_scope';
@@ -176,7 +189,26 @@ export async function checkStaffPostingReview(
     await page.setContent(offered.html);
     const preview = page.locator('main[data-confirmation-step="preview"]');
     assert.equal(await preview.count(), 1);
-    if (review !== 'void') {
+    if (typeof review === 'function') {
+      const paragraphs = (
+        await preview
+          .locator('p:not([role="alert"]):not(.eyebrow)')
+          .allTextContents()
+      ).filter((text) => text !== 'Check the details, then confirm.');
+      review({
+        summary: paragraphs[0] ?? '',
+        rows: await preview
+          .locator('tbody tr')
+          .evaluateAll((rows) =>
+            rows.map((row) =>
+              Array.from(
+                row.querySelectorAll('td'),
+                (cell) => cell.textContent ?? '',
+              ),
+            ),
+          ),
+      });
+    } else if (review !== 'void') {
       assert.equal(
         await preview.getByText(review.summary, { exact: true }).count(),
         1,
@@ -266,8 +298,10 @@ export async function checkStaffPostingReview(
           } else {
             const refused = await visit(action, confirm);
             assert.notEqual(refused.instance, offered.instance);
+            // TASKS-SURVIVE-1: another pilot answers that the review
+            // expired (Review again), and writes nothing.
             assert.ok(
-              refused.html.includes('OPERATION_CONFIRMATION_REQUIRED'),
+              refused.html.includes(EXPIRED_REVIEW),
               'a second pilot accepted the confirmation',
             );
           }
@@ -524,7 +558,8 @@ export async function checkOpenBalances(
             ' from ' +
             paymentNumber +
             ' to ' +
-            reference.split(' · CAD ')[0] +
+            // The name may state an amount itself; the balance comes last.
+            reference.slice(0, reference.lastIndexOf(' · CAD ')) +
             '?',
           { exact: true },
         )
@@ -638,6 +673,7 @@ export function paymentReleasePage(
   paymentType: string,
   paymentId: string,
   allocation: string,
+  shown: 'applied' | 'held' = 'applied',
 ) {
   const ns = 'northstar.app:';
   const applyId = ns + 'operation.' + allocation + '_create';
@@ -649,7 +685,7 @@ export function paymentReleasePage(
       record: paymentId,
       [ns + 'parameter.' + paymentType + '_get_legal_entity_scope']: f.company,
     });
-  const appliedPage = paymentPage + '&openBalances=applied';
+  const appliedPage = paymentPage + '&openBalances=' + shown;
   const unescape = (value: string) =>
     value.replaceAll('&quot;', '"').replaceAll('&amp;', '&');
   const forms = (html: string) =>
@@ -730,6 +766,8 @@ export async function releaseOnStaffPaymentPage(
     readonly revision: number;
     readonly summary: RegExp;
     readonly unchanged: () => Promise<void>;
+    /** DEPOSIT-HOLD-1: money held for a record has its own list. */
+    readonly held?: true;
   },
 ) {
   const page = paymentReleasePage(
@@ -738,6 +776,7 @@ export async function releaseOnStaffPaymentPage(
     paymentType,
     paymentId,
     allocation,
+    expected.held ? 'held' : 'applied',
   );
   const { appliedPage, forms, diagnostic, releaseApprovals, sendOn } = page;
   const { applicationId, revision, unchanged } = expected;
@@ -745,7 +784,9 @@ export async function releaseOnStaffPaymentPage(
   const shown = await session.visit(appliedPage);
   assert.equal(shown.status, 200);
   const section = shown.html.match(
-    /<section aria-label="Applied amounts">([\s\S]*?)<\/section>/u,
+    expected.held
+      ? /<section aria-label="Held amounts">([\s\S]*?)<\/section>/u
+      : /<section aria-label="Applied amounts">([\s\S]*?)<\/section>/u,
   )?.[1];
   assert.ok(section, 'missing applied amounts on ' + paymentType);
   const offered = forms(section).filter(
@@ -902,7 +943,7 @@ export async function issueOnStaffTargetPage(
       const other = await confirm();
       assert.notEqual(other.instance, reviewed.instance);
       assert.ok(
-        other.html.includes('OPERATION_CONFIRMATION_REQUIRED'),
+        other.html.includes(EXPIRED_REVIEW),
         'another server accepted the confirmation',
       );
       const again = await confirm();

@@ -4,6 +4,7 @@
  * through Customize patches for several businesses; the compiler admits only
  * the 4a-1 subset and says "not yet" for wider shapes.
  */
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -525,8 +526,9 @@ test('the surface reader rises to the signature rung only with a slot or sign li
     'northstar.documents:permission.void-signature',
   );
   const release = (authored: Json) => {
+    // LOT-SERIAL-2: without the later rung the shipped number inputs need.
     const result = compileRental(
-      authored as Parameters<typeof compileRental>[0],
+      withoutNumberInputs(authored) as Parameters<typeof compileRental>[0],
       customPermissionBindings(authored),
     );
     assert.ok(

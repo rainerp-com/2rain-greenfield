@@ -5,10 +5,13 @@ import {
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
-  stockReceiveMembers,
+  stockSendBackMembers,
   STOCK_MOVEMENT_FAMILY,
 } from '../../canonical-model/src/inventory-document-posting.js';
-import { documentStockDependencies } from './document-stock-dependencies.js';
+import {
+  documentStockDependencies,
+  receiveMembers,
+} from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
 import {
@@ -671,7 +674,7 @@ function fieldsWithStockEffects(
   packageRevision: NormalizedApplicationPackage,
   stockIssue: StorageTargetPayloadV1['documentStock'],
 ) {
-  const pins = stockReceiveMembers(packageRevision.package.namespace);
+  const pins = stockSendBackMembers(packageRevision.package.namespace);
   return stockIssue
     ? packageRevision.fields.map((field) => {
         if (field.fieldType.kind !== 'enumFieldType') return field;
@@ -683,12 +686,23 @@ function fieldsWithStockEffects(
           (o) => o.optionId === member.transfer,
         );
         if (!peer) return field;
-        const effects: ('issue' | 'return' | 'receive')[] =
-          stockIssue.version === 8 || stockIssue.version === 9
+        // UNIT-STOCK-2: a unit's transfer uses the options stock already has
+        // and adds none, so a role can start and stop moving stock without a
+        // stored field gaining options it could then never lose.
+        const own = stockIssue.operations.filter(
+          (o) => o.block.effect !== 'transfer',
+        );
+        const effects: (
+          'issue' | 'return' | 'receive' | 'sendBack' | 'takeBack'
+        )[] = own.some((o) => o.block.effect === 'sendBack')
+          ? ['issue', 'return', 'receive', 'sendBack', 'takeBack']
+          : receiveMembers(stockIssue)
             ? ['issue', 'return', 'receive']
-            : 'members' in stockIssue
+            : own.some((o) => o.block.bindingVersion !== 'documentStock/v1')
               ? ['issue', 'return']
-              : ['issue'];
+              : own.length
+                ? ['issue']
+                : [];
         const options = effects.map((effect, index) => ({
           ...peer,
           label: effect,
@@ -3671,6 +3685,15 @@ const DATE_TIME_COMPONENT_CONTRACTS: Record<
     },
   },
 };
+/** FIELD-ID-CHOICE-1 (review F1): every type a logical date-time's
+ *  component columns compile to, so a test can hold each against the
+ *  catalog's spelling. */
+export const DATE_TIME_COMPONENT_POSTGRESQL_TYPES: readonly string[] =
+  Object.freeze(
+    Object.values(DATE_TIME_COMPONENT_CONTRACTS).map(
+      (contract) => contract.postgresqlType,
+    ),
+  );
 function text(
   maximumLength: number,
 ): Omit<DateTimeComponentSpec, 'component' | 'logicalFieldId'> {

@@ -4,6 +4,10 @@ import {
 } from '../../canonical-model/src/linked-step.js';
 import { lineTransitionGuards } from '../../canonical-model/src/line-rows.js';
 import { compiledApprovalBindings } from '../../canonical-model/src/move-approval.js';
+import {
+  customerDecisionBypassesRule,
+  POSTING_RULE_LINKED_STEP_REFUSAL,
+} from '../../canonical-model/src/posting-rule.js';
 import type { StorageTargetPayloadV1 } from './storage.js';
 
 /**
@@ -75,6 +79,7 @@ function linkedMoveProblem(
         subject: operationId,
         rule: 'A move that does a linked step is pressed by a person only.',
       };
+    // STEPS-1 (c): an action runs its button's own operation, whole.
     if (ends.operationKind !== 'move') continue;
     const target = ends.stepOperationId;
     const operation = revision.operations.find(
@@ -100,6 +105,18 @@ function linkedMoveProblem(
         subject: operationId,
         rule: 'A move that also books, posts, stages or moves stock cannot be a linked step.',
       };
+    // POSTING-RULES-2 (batch-246 review H1): the step runs B's move without
+    // the posting kernel, so it may not take a posting rule's post or reverse
+    // step on B's type nor move B into or out of the rule's posted state. The
+    // package compiles whole, so a rule added after the step is refused too.
+    if (
+      customerDecisionBypassesRule(
+        full as unknown as Parameters<typeof customerDecisionBypassesRule>[0],
+        ends.targetEntityId,
+        [target],
+      ) !== undefined
+    )
+      return { subject: operationId, rule: POSTING_RULE_LINKED_STEP_REFUSAL };
     // linkableMove: no parent states (a line move checks its header's state).
     if (
       lineTransitionGuards(
@@ -159,12 +176,12 @@ export function linkedStepProblem(
 ): LinkedStepProblem {
   const compiled = compiledLinkedSteps(revision);
   if (compiled.problem) return compiled.problem;
-  if (compiled.endpoints.size === 0) return null;
+  if (compiled.endpoints.length === 0) return null;
   const moveProblem = linkedMoveProblem(revision, compiled, moveContext);
   if (moveProblem) return moveProblem;
   if (!storage)
     return {
-      subject: [...compiled.endpoints.keys()][0]!,
+      subject: compiled.endpoints[0]![0],
       rule: 'A linked step needs stored record types.',
     };
   const entities = new Map(storage.entities.map((e) => [e.entityId, e]));
@@ -186,6 +203,15 @@ export function linkedStepProblem(
     return seen;
   };
   for (const [operationId, ends] of compiled.endpoints) {
+    // STEPS-1 (c): a step on the moved record itself joins no two records; it
+    // needs only that the record belongs to a company.
+    if (ends.relationId === undefined) {
+      if (entities.get(ends.sourceEntityId)?.legalEntity) continue;
+      return {
+        subject: operationId,
+        rule: 'A step needs a record type that belongs to one company.',
+      };
+    }
     const source = entities.get(ends.sourceEntityId);
     const target = entities.get(ends.targetEntityId);
     const relation = storage.relations.find(

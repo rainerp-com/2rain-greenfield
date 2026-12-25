@@ -60,8 +60,8 @@
       "name": "logic-block-review-quoting",
       "file": "packages/customization/src/logic-block-review.ts",
       "claim": "An author's description cannot pose as a platform line in the reviewer's view: every description line carries a quote prefix.",
-      "original": "    ...block.description.split('\\n').map((line) => `  > ${visible(line)}`),\n",
-      "replacement": "    ...block.description.split('\\n').map((line) => visible(line)),\n",
+      "original": "  ...block.description.split('\\n').map((line) => `  > ${visible(line)}`),\n",
+      "replacement": "  ...block.description.split('\\n').map((line) => visible(line)),\n",
       "test": {
         "files": ["test/unit/logic-block-use.test.ts"],
         "namePattern": "review text from the author cannot pose"

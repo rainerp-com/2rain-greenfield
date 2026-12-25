@@ -22,7 +22,7 @@
     {
       "name": "g12-mirror",
       "claim": "A void cancels the actual issued lines.",
-      "file": "db/migrations/0155_open_item_carry_in.sql",
+      "file": "db/migrations/0272_ledger_entry_plans.sql",
       "original": "'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||",
       "replacement": "'side',l.side,'amount',l.amount) ||",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "g12-closed",
       "claim": "A closed-period issue refuses even without journal legs.",
-      "file": "db/migrations/0153_open_item_issue_apply.sql",
+      "file": "db/migrations/0238_money_to_bank.sql",
       "original": "IF day <= period.closed_through THEN",
       "replacement": "IF false THEN",
       "test": {

@@ -41,9 +41,9 @@
     {
       "name": "link-later-places-in-arranged-layouts",
       "claim": "A later link is placed into an arranged create form and record page, so the package still compiles; without it the change is rejected with a technical message.",
-      "file": "packages/customization/src/apply/link.ts",
-      "original": "  reseatAdoptedLayouts(authored as unknown as LayoutDefinition, detail);\n  placeAddedLayoutField(authored as unknown as LayoutDefinition, relationId);",
-      "replacement": "  void reseatAdoptedLayouts;\n  void placeAddedLayoutField;",
+      "file": "packages/customization/src/apply/place-field.ts",
+      "original": "  if (reseat) reseatAdoptedLayouts(definition, reseat);\n  placeAddedLayoutField(definition, fieldId);",
+      "replacement": "  void reseatAdoptedLayouts;\n  void placeAddedLayoutField;\n  void definition;",
       "test": {
         "files": ["test/unit/customize-link-later.test.ts"],
         "namePattern": "a later link extends an arranged create form and record page"

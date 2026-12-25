@@ -64,8 +64,8 @@
       "name": "supply-seam-stale-role",
       "claim": "An unissued supplied line whose stored role differs from the current plan is re-drafted by the next Generate (design read amendment 2a).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "                    (roleDeclared &&",
-      "replacement": "                    (false &&",
+      "original": "            (roleDeclared &&",
+      "replacement": "            (false &&",
       "test": {
         "files": ["test/postgres/billing-supply-posting.test.ts"]
       },
@@ -126,8 +126,8 @@
       "name": "supply-seam-stale-code",
       "claim": "An unissued supplied line whose stored tax code differs from the current plan is re-drafted by the next Generate (design read amendment 2a).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "                    (issued.tax !== undefined &&",
-      "replacement": "                    (false &&",
+      "original": "            (issued.tax !== undefined &&",
+      "replacement": "            (false &&",
       "test": {
         "files": ["test/postgres/billing-supply-tax.test.ts"]
       },

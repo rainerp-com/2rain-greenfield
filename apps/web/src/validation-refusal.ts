@@ -58,6 +58,14 @@ export function validationRefusalForOperation(
  */
 const SENTENCE_CODES = [
   'MODULE_TRANSITION_GUARD_REFUSED',
+  // BOOKING-EDGES-1: another record still holds this one where it is.
+  'MODULE_RECORD_STILL_HELD',
+  // HAS-NOW-1: this record would finish with something still out.
+  'MODULE_RECORD_STILL_HAS',
+  // JOB-RIGHT-1: it stays as it was agreed.
+  'MODULE_RECORD_KEPT',
+  // SMALL-FIXES-269: an archive of what is booked, said beside the booking.
+  'MODULE_ARCHIVE_BOOKED',
   MOVE_BOOKINGS_OPEN,
 ] as const;
 export interface MoveRefusal {

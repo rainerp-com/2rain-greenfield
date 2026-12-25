@@ -55,10 +55,10 @@
     },
     {
       "name": "logical-compiler-tenant-check-removed",
-      "claim": "The compiler refuses a logical field on a first-party record type by name.",
+      "claim": "The compiler refuses a logical field on a platform-owned field of a built-in record type by name.",
       "file": "packages/compiler/src/logical-fields.ts",
-      "original": "    if (!isTenantRecordType(declaration.entityId))",
-      "replacement": "    if (false)",
+      "original": "    if (isTenantRecordType(entityId)) continue;",
+      "replacement": "    if (entityId) continue;",
       "test": {
         "files": ["test/unit/logical-field.test.ts"]
       },

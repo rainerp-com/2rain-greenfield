@@ -14,6 +14,9 @@ type ComparisonOperator = Extract<
   ValidationPredicate,
   { kind: 'comparison' }
 >['operator'];
+/** HIRE-RIGHT-1: said wherever an owner's rule reads a yes/no. */
+export const UNANSWERED_COUNTS_AS_NO =
+  'A yes/no that is not answered counts as no.';
 export const VALIDATION_COMPARISONS = [
   ['lessThanOrEqual', 'At most'],
   ['lessThan', 'Less than'],
@@ -67,6 +70,8 @@ export interface LiteralValidationTarget {
     readonly collection: string;
     readonly fieldId: string;
     readonly label: string;
+    /** TOTALS-SHOWN-1: may be empty, so no total adds it up. */
+    readonly optional?: true;
   }[];
   /**
    * FAB-GAPS-2: what a division can read: the record's numbers, amounts

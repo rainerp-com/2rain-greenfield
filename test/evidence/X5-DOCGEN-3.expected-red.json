@@ -5,9 +5,9 @@
     {
       "name": "docgen3-store-key-by-operation",
       "claim": "I1, am. 2 (repeated record): the once-store is keyed by what was raised from what (company, source, line, target type), never by the button; keyed by the operation too, a button retired and declared again raises the same finding twice.",
-      "file": "db/migrations/0160_docgen_raised_records.sql",
-      "original": "   coalesce(source_line_id, '00000000-0000-0000-0000-000000000000'::uuid), target_entity_id)\n",
-      "replacement": "   coalesce(source_line_id, '00000000-0000-0000-0000-000000000000'::uuid), target_entity_id, operation_id)\n",
+      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "original": "   coalesce(source_table, '?'))\n  WHERE released_at IS NULL;\n-- Whether two raised records are the same thing raised twice.\nCREATE FUNCTION north_star_internal.docgen_raised_repeats(one platform.docgen_raised_records,\n  two platform.docgen_raised_records) RETURNS boolean\nLANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$\n  SELECT (one.tenant_id, one.environment_id, one.legal_entity_id, one.source_record_id, one.target_entity_id)\n      = (two.tenant_id, two.environment_id, two.legal_entity_id, two.source_record_id, two.target_entity_id)\n    AND one.target_record_id <> two.target_record_id\n    AND CASE\n      WHEN '*' IN (coalesce(one.source_table, ''), coalesce(two.source_table, '')) THEN true\n      WHEN one.source_line_id IS NOT NULL OR two.source_line_id IS NOT NULL\n        THEN one.source_line_id IS NOT DISTINCT FROM two.source_line_id\n",
+      "replacement": "   coalesce(source_table, '?'), operation_id)\n  WHERE released_at IS NULL;\n-- Whether two raised records are the same thing raised twice.\nCREATE FUNCTION north_star_internal.docgen_raised_repeats(one platform.docgen_raised_records,\n  two platform.docgen_raised_records) RETURNS boolean\nLANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$$$\n  SELECT (one.tenant_id, one.environment_id, one.legal_entity_id, one.source_record_id, one.target_entity_id)\n      = (two.tenant_id, two.environment_id, two.legal_entity_id, two.source_record_id, two.target_entity_id)\n    AND one.target_record_id <> two.target_record_id\n    AND CASE\n      WHEN '*' IN (coalesce(one.source_table, ''), coalesce(two.source_table, '')) THEN true\n      WHEN one.source_line_id IS NOT NULL OR two.source_line_id IS NOT NULL\n        THEN one.source_line_id IS NOT DISTINCT FROM two.source_line_id\n          AND one.operation_id = two.operation_id\n",
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",
@@ -67,8 +67,8 @@
       "name": "docgen3-line-reread-skipped",
       "claim": "I2 (stale or archived line copied): under the key each planned line is re-read live at its planned revision; a line edit or archive does not move the header revision, so without the re-read a finding edited or archived after the plan is raised anyway.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "            if (read.planned.some((x) => at.get(x.id) !== x.revision))\n",
-      "replacement": "            if (read.planned.some((x) => !at && x.revision === ''))\n",
+      "original": "            if (planned.some((x) => at.get(x.id) !== x.revision))\n",
+      "replacement": "            if (planned.some((x) => !at && x.revision === ''))\n",
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",
@@ -409,8 +409,8 @@
       "name": "docgen3-plan-filter-dropped",
       "claim": "I1 (fix round finding 6b): the plan holds only un-raised lines; planning every live line makes a press after a new finding or over the cap re-plan raised lines and refuse.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "          const open = plan.each.filter((line) => !raisedLines.has(line.id));\n",
-      "replacement": "          const open = plan.each.filter(() => raisedLines.size >= 0);\n",
+      "original": "          const open = plan.each.filter((line) => !taken.has(line.id));\n",
+      "replacement": "          const open = plan.each.filter(() => taken.size >= 0);\n",
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",
@@ -436,8 +436,8 @@
       "name": "docgen3-under-key-recheck-dropped",
       "claim": "I1 (fix round finding 6c): under the key the store is re-read and a press whose lines were raised meanwhile is refused by name; without it the second of two presses reaches the store index and fails unnamed (docgen.alreadyRaised).",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "          const taken = read.planned.filter((x) => raisedLines.has(x.id));\n",
-      "replacement": "          const taken = read.planned.filter(() => raisedLines.size < 0);\n",
+      "original": "          if (taken.size === planned.length)\n            refused(\n              `${generation.label}: nothing new to raise on this record.`,\n            );\n          if (taken.size > 0) refused(STALE);\n",
+      "replacement": "          if (taken.size < 0) refused(STALE);\n",
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",

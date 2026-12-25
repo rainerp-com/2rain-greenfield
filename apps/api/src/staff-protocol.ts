@@ -17,6 +17,13 @@ export class StaffAccessRefused extends Error {
   }
 }
 
+/** STAFF-PICKERS-1: refused only because this network address sent too much. */
+export class StaffWaitRequired extends StaffAccessRefused {
+  constructor(readonly minutes: number) {
+    super();
+  }
+}
+
 export function secret(): string {
   return randomBytes(32).toString('base64url');
 }
@@ -156,6 +163,13 @@ export function sameOriginPost(req: IncomingMessage, origin: string) {
       (!site || site === 'same-origin'),
   );
 }
+/**
+ * The staff sign-in and account pages' one stylesheet, on the ERP host and the
+ * identity host. NARROW-SCREENS-1: whatever is tapped is at least 44px high,
+ * and fields are set in 16px so a phone does not zoom into them.
+ */
+export const STAFF_STYLE =
+  'body{margin:3rem auto;padding:0 1rem;max-width:32rem;font:1rem/1.5 system-ui;overflow-wrap:anywhere}label,input,button{display:block}input,button,select,textarea{box-sizing:border-box;min-height:44px;width:100%;margin:.4rem 0 1rem;font:inherit}a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}dt{font-weight:600}dd{margin:0 0 .6rem;white-space:pre-wrap;overflow-wrap:anywhere}';
 export function secureResponse(
   res: ServerResponse,
   formRedirectOrigin?: string,

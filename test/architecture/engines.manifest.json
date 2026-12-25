@@ -44,6 +44,7 @@
         "packages/canonical-model/src/billing-charge-set.ts",
         "packages/canonical-model/src/billing-evidence.ts",
         "packages/canonical-model/src/billing-normalization.ts",
+        "packages/canonical-model/src/billing-selection.ts",
         "packages/compiler/src/billing.ts",
         "db/migrations/0051_billing_rate_tables.sql",
         "db/migrations/0057_billing_publication.sql",

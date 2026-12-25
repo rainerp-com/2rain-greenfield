@@ -261,6 +261,30 @@ test('each broken released fact refuses the source in its own words', () => {
       S.readable,
     ],
     [
+      // LABOUR-COST-2: seeing pay rates is not reading the record.
+      'record read retired, pay rates readable',
+      (a) => {
+        const read = find(
+          a,
+          'permissions',
+          'permissionId',
+          `${NS}:permission.custom_repair_order_read`,
+        );
+        const rates = `${NS}:permission.custom_repair_order_pay_rates`;
+        list(a, 'permissions').push({
+          ...structuredClone(read),
+          permissionId: rates,
+        });
+        list(a, 'operations').push({
+          operationId: `${NS}:operation.custom_repair_order_set_rate`,
+          lifecycle: 'active',
+          timeClock: { operation: 'setRate', rateReadPermission: rates },
+        });
+        read.lifecycle = 'retired';
+      },
+      S.readable,
+    ],
+    [
       'line read removed',
       (a) =>
         (a.permissions = list(a, 'permissions').filter(

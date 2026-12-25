@@ -1,10 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
+import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
-  canonicalAuthoredProjection,
-  parseNormalizedApplicationPackageJson,
-} from '@north-star/canonical-model';
-import { savedCustomerCreditRefund } from '@north-star/customization';
+  releaseAuthored,
+  savedCustomerCreditRefund,
+} from '@north-star/customization';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -14,6 +14,8 @@ import type {
   PostgresCustomizationService,
   StaffPreviewBase,
   StaffPreviewConfirmation,
+  StaffReviewSubmit,
+  StaffReviewWithheld,
 } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import {
@@ -63,8 +65,82 @@ export function consumeStaffConfirmation(
  * submission and is consumed by the service before its first await; it is
  * never returned, so it cannot be reused or replayed.
  */
+/**
+ * STAFF-APPROVAL-MERGE-1 (review r2 R4): a "Send for review" the service
+ * refused with a sentence written for the author (storage reviews off, the
+ * review limits, already sent). The screen shows
+ * the sentence on its normal page; nothing was sent. A stale draft keeps its
+ * own page; an unavailable change (a tampered, foreign or replayed
+ * confirmation, a lost session or grant) keeps its rejection and the 403
+ * page, as the confirmation tests require; any other error still fails.
+ */
+export interface StaffReviewNotSent {
+  readonly status: 'notSent';
+  readonly message: string;
+}
+
+const NOT_SENT_CODES: ReadonlySet<string> = new Set([
+  'CUSTOMIZE_STORAGE_REVIEWS_OFF',
+  'CUSTOMIZE_REVIEW_LIMIT',
+  'CUSTOMIZE_RELEASE_REVISION_CONFLICT',
+]);
+
+/** One mapping for the field, refund and role screens' submits. */
+export function staffReviewNotSent(
+  error: unknown,
+): StaffReviewNotSent | undefined {
+  if (
+    error instanceof Error &&
+    error.name === 'CustomizationServiceRefusal' &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    NOT_SENT_CODES.has(error.code)
+  )
+    return Object.freeze({ status: 'notSent', message: error.message });
+  return undefined;
+}
+
+/**
+ * GO-LIVE-WAIT-1: a save refused only because a change is going live or being
+ * checked (the release lock is held, or the switch is not verified yet).
+ * Nothing was saved and it is no permission matter: the field, refund and
+ * role screens show the service's sentence. Every other error still fails.
+ */
+export function staffSaveWaits(error: unknown): StaffReviewNotSent | undefined {
+  if (
+    error instanceof Error &&
+    error.name === 'CustomizationServiceRefusal' &&
+    'code' in error &&
+    (error.code === 'CUSTOMIZE_ACTIVATION_UNVERIFIED' ||
+      error.code === 'CUSTOMIZE_RELEASE_BUSY')
+  )
+    return Object.freeze({ status: 'notSent', message: error.message });
+  return undefined;
+}
+
+/**
+ * Review r2 R4: what a save returns when "Send for review" may follow: the
+ * signed review token, or (storage reviews off for this change) the sentence
+ * shown in its place.
+ */
+export async function staffReviewOffer<S extends 'saved' | 'reused'>(
+  status: S,
+  patchId: string,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  withheld: StaffReviewWithheld | undefined,
+  token: () => string,
+): Promise<
+  | { readonly status: S; readonly reviewToken: string }
+  | { readonly status: S; readonly withheld: string }
+> {
+  const sentence = await withheld?.(patchId, context);
+  return sentence
+    ? { status, withheld: sentence }
+    : { status, reviewToken: token() };
+}
+
 export async function submitConfirmed(
-  submit: PostgresCustomizationService['prepareStaffReview'],
+  submit: StaffReviewSubmit,
   patchId: string,
   actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
   generation: StaffPreviewBase,
@@ -131,7 +207,9 @@ export function staffRefundDraft(
   drafts: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
-    readonly submit?: PostgresCustomizationService['prepareStaffReview'];
+    readonly submit?: StaffReviewSubmit;
+    /** Review r2 R4: the sentence shown in place of "Send for review". */
+    readonly withheld?: StaffReviewWithheld;
   },
 ) {
   return async (
@@ -192,30 +270,47 @@ export function staffRefundDraft(
       // It returns choices only: no terms, token or patch ID. Preview, save
       // and review then repeat every check, and the save reuses the saved
       // patch only when its change is the same byte for byte.
-      const authored = canonicalAuthoredProjection(definition);
+      const authored = releaseAuthored(definition);
       for (const patch of source.saved) {
         const verified = savedCustomerCreditRefund(authored, patch);
         if (!verified) continue;
         // Only these editable fields cross the provider boundary.
-        const { label, credit, applicationLabel, prefix } = verified;
-        const choice = { label, credit, applicationLabel, prefix };
+        const { label, credit, applicationLabel, prefix, heldFor } = verified;
+        const choice = {
+          label,
+          credit,
+          applicationLabel,
+          prefix,
+          ...(heldFor === undefined ? {} : { heldFor }),
+        };
         const reopened = await staffRefundPreview(
           queries,
           view,
           definition,
           choice,
+          true,
         );
         if (reopened.status !== 'preview') continue;
         return {
           ...staffRefundDisplay(
-            { status: 'ready', choices: reopened.choices },
+            {
+              status: 'ready',
+              choices: reopened.choices,
+              heldTargets: reopened.heldTargets,
+            },
             paired.label,
           ),
           saved: choice,
         };
       }
     }
-    const result = await staffRefundPreview(queries, view, definition, refund);
+    const result = await staffRefundPreview(
+      queries,
+      view,
+      definition,
+      refund,
+      true,
+    );
     const display = staffRefundDisplay(result, paired.label);
     if (result.status !== 'preview') return display;
 
@@ -296,6 +391,8 @@ export function staffRefundDraft(
                 error.code === 'CUSTOMIZE_DRAFT_STALE'
               )
                 return 'stale' as const;
+              const notSent = staffReviewNotSent(error);
+              if (notSent) return notSent;
               throw error;
             }
           },
@@ -304,23 +401,29 @@ export function staffRefundDraft(
           if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
           if (!timingSafeEqual(Buffer.from(supplied, 'hex'), token))
             return 'stale' as const;
-          const outcome = await drafts.write(
-            result.change,
-            context,
-            generation,
-          );
+          let outcome: Awaited<ReturnType<typeof drafts.write>>;
+          try {
+            outcome = await drafts.write(result.change, context, generation);
+          } catch (error) {
+            const waits = submit && staffSaveWaits(error);
+            if (waits) return waits;
+            throw error;
+          }
           if (outcome.status === 'drafted') {
             const status = outcome.reused
               ? ('reused' as const)
               : ('saved' as const);
             if (!submit) return status;
-            return {
+            return staffReviewOffer(
               status,
-              reviewToken:
+              outcome.patchId,
+              context,
+              drafts.withheld,
+              () =>
                 outcome.patchId +
                 '.' +
                 reviewSignature(outcome.patchId).toString('hex'),
-            };
+            );
           }
           return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
             ? ('stale' as const)

@@ -1,5 +1,5 @@
 import {
-  LogicBlockDefinitionSchema,
+  CalculationDefinitionSchema,
   LOGIC_BLOCK_SCALAR_TYPES,
   type LogicBlockDefinition,
   type LogicBlockPort,
@@ -143,7 +143,7 @@ export function logicBlockFromForm(
   | { readonly kind: 'saveLogicBlock'; readonly block: LogicBlockDefinition }
   | string {
   try {
-    const parsed = LogicBlockDefinitionSchema.safeParse({
+    const parsed = CalculationDefinitionSchema.safeParse({
       logicBlockId: (form.id ?? '').trim(),
       label: form.label ?? '',
       description: form.description ?? '',

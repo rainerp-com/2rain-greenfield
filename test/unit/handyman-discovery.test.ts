@@ -159,7 +159,7 @@ test('a handyman / appliance repair business, built step by step through Customi
     },
   );
   await t.test(
-    'H43 reminders and review requests: the AI drafter can write a workflow (date and move triggers) but no member of the vocabulary sends a message',
+    'H43 reminders and review requests: the AI drafter can write a workflow (date and move triggers) but the one member that sends anything emails a document after a person’s yes',
     () => {
       assert.ok(isDrafterKind('saveWorkflow'));
       const sends = CUSTOMIZATION_PATCH_KINDS.filter((kind) =>
@@ -167,7 +167,10 @@ test('a handyman / appliance repair business, built step by step through Customi
       );
       assert.deepEqual(
         sends,
-        [],
+        // SEND-MAIL-1, H43/H44 looked at again: it sends a document and the
+        // reminder of an unpaid one, never a booking reminder, a review request
+        // or a message per type. Those are still missing.
+        ['declareDocumentEmail'],
         'a member that sends a customer message now exists: re-run H43/H44',
       );
       assert.ok(base.workflows === undefined || Array.isArray(base.workflows));

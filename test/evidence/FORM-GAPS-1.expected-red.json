@@ -1,0 +1,245 @@
+{
+  "version": 1,
+  "packet": "FORM-GAPS-1",
+  "entries": [
+    {
+      "name": "fg-calendar-month-cut",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "claim": "A rule chosen to be billed by calendar month is cut at the first of the month: were it cut a month from the start, each bill would carry another month.",
+      "original": "  calendarMonth: { kind: 'calendarMonth', boundaryMinutes: 0 },\n",
+      "replacement": "  calendarMonth: { kind: 'anniversary', months: 1 },\n",
+      "test": {
+        "files": ["test/unit/calendar-month-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-month-bills.test.ts",
+          "name": "31 January and one month: the end of February, in a plain and in a leap year",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/calendar-month-bills.test.ts",
+          "name": "stopped in the middle of a month",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/calendar-month-bills.test.ts",
+          "name": "each bill after the first begins on the first of a month at midnight",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "fg-calendar-month-words",
+      "file": "packages/customization/src/render.ts",
+      "claim": "The approver reads where the bills are cut and, for a rule of the form, that a started month is charged whole, in the words of the form.",
+      "original": "            .map((sentence) => `${sentence} `)\n",
+      "replacement": "            .map(() => '')\n",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"],
+        "namePattern": "billing by calendar month is offered"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "billing by calendar month is offered, and form, preview, approver and assistant say the same",
+          "expected": "the approver does not read how a calendar month is billed"
+        }
+      ]
+    },
+    {
+      "name": "fg-calendar-month-cost",
+      "file": "packages/customization/src/pricing-window-words.ts",
+      "claim": "The approver reads that a started month is charged whole only for a plan that does so: part months by the day bill 2,483.87 and not 3,000.00, and a month price inside 4 weeks bills January at 1,200.00.",
+      "original": "    ...(monthly && !share && !within && !time.cap && rule !== 'ladder'\n",
+      "replacement": "    ...(monthly\n",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"],
+        "namePattern": "part months by the day|inside 4 weeks|a cap, a ladder"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "part months by the day: 2,483.87, and no word of a month charged whole",
+          "expected": "the approver reads what this plan does not do, or not what it does"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a price per month inside 4 weeks: 1,200.00 for January, as the approver reads",
+          "expected": "the approver reads what this plan does not do, or not what it does"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a cap, a ladder and time paid in advance get only the sentences that are true of them",
+          "expected": "the approver reads what this plan does not do, or not what it does"
+        }
+      ]
+    },
+    {
+      "name": "fg-calendar-month-early",
+      "file": "packages/customization/src/pricing-window-words.ts",
+      "claim": "Where a period is billed as soon as its price is reached, the approver does not read that each bill ends on the first of a month.",
+      "original": "      : schedule.orWhen\n",
+      "replacement": "      : !schedule\n",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"],
+        "namePattern": "billed as soon as the price is reached"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "billed as soon as the price is reached: before the first of the month, as the approver reads",
+          "expected": "the approver reads what this plan does not do, or not what it does"
+        }
+      ]
+    },
+    {
+      "name": "fg-reason-of-its-own-action",
+      "file": "packages/customization/src/guard-move.ts",
+      "claim": "A reason is stored on the action that asks for it: were it stored on every action into the stage, Expire would be asked for it too.",
+      "original": "      ? move === transition\n",
+      "replacement": "      ? ref(move.toState) === ref(transition.toState)\n",
+      "test": {
+        "files": ["test/unit/given-text.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/given-text.test.ts",
+          "name": "the reason is kept on Cancel alone, though Expire ends in the same stage",
+          "expected": "an action that asks for nothing is asked for the reason"
+        },
+        {
+          "file": "test/unit/given-text.test.ts",
+          "name": "the form, the assistant and the approver say the same",
+          "expected": "Cancel, Expire and Withdraw on Tickets"
+        },
+        {
+          "file": "test/unit/given-text.test.ts",
+          "name": "the compiler refuses what Customize would not have written",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "fg-reason-older-reader",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "claim": "A runtime that does not know the condition refuses the release instead of letting Cancel go without its reason.",
+      "original": "  if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);\n",
+      "replacement": "  if (declaresGivenText(revision) && !revision) declared.push(GIVEN_TEXT_OPERATION_READER);\n",
+      "test": {
+        "files": ["test/unit/given-text.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/given-text.test.ts",
+          "name": "a design with it asks for a newer reader, and one without it does not",
+          "expected": "an older runtime would let Cancel go without its reason"
+        }
+      ]
+    },
+    {
+      "name": "fg-reason-nobody-could-write",
+      "file": "packages/canonical-model/src/given-text.ts",
+      "claim": "An action is not published that asks for a text in a stage where nobody can write it.",
+      "original": "        rows(move, 'conditions').some((c) => c.kind === 'textGiven') &&\n",
+      "replacement": "        rows(move, 'conditions').some((c) => c.kind === 'none') &&\n",
+      "test": {
+        "files": ["test/unit/given-text.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/given-text.test.ts",
+          "name": "the compiler refuses what Customize would not have written",
+          "expected": "an action nobody could ever make was admitted"
+        }
+      ]
+    },
+    {
+      "name": "fg-reason-required",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "Cancel without its reason is refused by the one state writer, whichever way it is made.",
+      "original": "  return showsText(rows[0]?.given)\n",
+      "replacement": "  return rows[0]\n",
+      "test": {
+        "files": ["test/postgres/given-text.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/given-text.test.ts",
+          "name": "the record page: Cancel asks, Expire does not",
+          "expected": "cancelled without a reason from the record page"
+        },
+        {
+          "file": "test/postgres/given-text.test.ts",
+          "name": "the board: Cancel asks, Expire does not",
+          "expected": "cancelled without a reason from the board"
+        },
+        {
+          "file": "test/postgres/given-text.test.ts",
+          "name": "a request: Cancel asks, Expire does not",
+          "expected": "cancelled without a reason from a request"
+        },
+        {
+          "file": "test/postgres/given-text.test.ts",
+          "name": "the assistant: Cancel asks, Expire does not",
+          "expected": "cancelled without a reason from the assistant"
+        },
+        {
+          "file": "test/postgres/given-text.test.ts",
+          "name": "a linked step: the other record’s action is refused whole, and the one beside it goes",
+          "expected": "a linked step cancelled without a reason"
+        }
+      ]
+    },
+    {
+      "name": "fg-reason-blank",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "claim": "Blanks, and characters nobody sees, are no reason.",
+      "original": "  return showsText(rows[0]?.given)\n",
+      "replacement": "  return rows[0]?.given\n",
+      "test": {
+        "files": ["test/postgres/given-text.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/given-text.test.ts",
+          "name": "the record page: Cancel asks, Expire does not",
+          "expected": "cancelled without a reason from the record page"
+        },
+        {
+          "file": "test/postgres/given-text.test.ts",
+          "name": "the board: Cancel asks, Expire does not",
+          "expected": "cancelled without a reason from the board"
+        },
+        {
+          "file": "test/postgres/given-text.test.ts",
+          "name": "a request: Cancel asks, Expire does not",
+          "expected": "cancelled without a reason from a request"
+        },
+        {
+          "file": "test/postgres/given-text.test.ts",
+          "name": "the assistant: Cancel asks, Expire does not",
+          "expected": "cancelled without a reason from the assistant"
+        }
+      ]
+    },
+    {
+      "name": "fg-reason-invisible",
+      "file": "packages/canonical-model/src/given-text.ts",
+      "claim": "A letter that draws nothing, such as a filler, is no reason.",
+      "original": "(?![\\p{Default_Ignorable_Code_Point}\\u2800])",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/given-text.test.ts"],
+        "namePattern": "a reason shows something"
+      },
+      "kills": [
+        {
+          "file": "test/unit/given-text.test.ts",
+          "name": "a reason shows something, and the form says when it can be emptied later",
+          "expected": "a reason: "
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "packet": "QUANTITY-1",
+  "entries": [
+    {
+      "name": "quantity-kept-not-billed-again",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "Goods that were on a bill and credited while the customer keeps them are not shown as still to bill.",
+      "original": "(claimOf(s).length ? 0n : above0(outOf(s)))",
+      "replacement": "above0(outOf(s) - charged(s))",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "goods credited and kept by the customer are not billed again",
+          "expected": "kept goods are to bill again"
+        },
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "whatever happened: out = billed - credited - overBilled + kept + toBill",
+          "expected": "the figures do not add up"
+        }
+      ]
+    },
+    {
+      "name": "quantity-money-settles-no-goods",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "A credit without a quantity is money given back: it never lowers what goods are billed.",
+      "original": "c.quantity === null ? 0n : units(c.quantity)",
+      "replacement": "c.quantity === null ? units('1') : units(c.quantity)",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "a credit without a quantity is money, and settles no goods",
+          "expected": "money settled goods"
+        },
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "followed to its end, every sentence of the page bills exactly what is out",
+          "expected": "nothing is said of a bill that is too high"
+        }
+      ]
+    },
+    {
+      "name": "quantity-hidden-is-not-zero",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "Without the right to read bills every bill figure is not shown, never 0.",
+      "original": "        ? not(from, 'notShown')",
+      "replacement": "        ? known(from, 0n)",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "what is not known is said, never 0",
+          "expected": "hidden: billed"
+        }
+      ]
+    },
+    {
+      "name": "quantity-whole-is-no-number",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "A line billed whole has no billed quantity and nothing to bill as a number.",
+      "original": "          ? not(from, 'billedWhole')",
+      "replacement": "          ? known(from, 0n)",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "what is not known is said, never 0",
+          "expected": "whole: billed"
+        }
+      ]
+    },
+    {
+      "name": "quantity-units-never-mixed",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "Quantities of two units are never added or taken off each other.",
+      "original": "other && mine.length",
+      "replacement": "mine.length < 0",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "two units are never added: 10 BOX less 6 EA is not 4",
+          "expected": "EA were taken off BOX"
+        },
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "FINDING: 6 EA were taken, then the line was changed to 10 BOX",
+          "expected": "EA were taken off BOX"
+        }
+      ]
+    },
+    {
+      "name": "quantity-item-before-apart",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "Goods of an item the line named before are not the line’s: their bill is not said to be too high.",
+      "original": "const mine = ofLine.filter((s) => s.itemId === line.itemId);",
+      "replacement": "const mine = ofLine;",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "slips of the item the line named before stand apart, bill and all",
+          "expected": "goods of another item are counted as this one"
+        }
+      ]
+    },
+    {
+      "name": "quantity-out-by-movements",
+      "file": "packages/postgres-provider/src/line-account-read.ts",
+      "claim": "What is out comes from the stock movements, not from what the slip says it took.",
+      "original": "moved: moved[slip.slipLineId] ?? '0',",
+      "replacement": "moved: slip.quantity,",
+      "test": {
+        "files": ["test/postgres/line-account-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-account-cases.test.ts",
+          "name": "a whole slip of two lines comes back",
+          "expected": "out: page 0, account 7"
+        }
+      ]
+    },
+    {
+      "name": "quantity-before-item-back-told",
+      "file": "apps/web/src/line-position.ts",
+      "claim": "When billed goods of the item a line named before come back, the page still says that their bill is too high.",
+      "original": "apart && apart.overBilled !== '0'",
+      "replacement": "apart && apart.overBilled === 'none'",
+      "test": {
+        "files": ["test/postgres/line-account-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-account-cases.test.ts",
+          "name": "FINDING: 7 pumps are out and billed; then the line names a filter",
+          "expected": "the item it named before"
+        }
+      ]
+    },
+    {
+      "name": "quantity-credits-by-item",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "A credit is advised once, beside the item whose bill it is on: goods that came back are never credited twice because the line named another item since.",
+      "original": "all.filter((c) => before.has(c.slip ?? '') === (item === 'before'))",
+      "replacement": "item ? all : []",
+      "test": {
+        "files": ["test/postgres/line-account-advice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "no filter was ever billed; the 10.00 was for the pumps",
+          "expected": "one credit is advised twice"
+        },
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "no filter was ever billed; the 10.00 was a price reduction",
+          "expected": "one credit is advised twice"
+        },
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "5 filters were billed too: each bill has its own way",
+          "expected": "a credit of another bill is named beside the filters"
+        },
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "credited and kept, and an amount that only stands, are said of the item before",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "quantity-whole-hides-money",
+      "file": "packages/canonical-model/src/line-account.ts",
+      "claim": "Where a bill names no quantity, what was given back and what is billed of an item before is not known, never 0.",
+      "original": "const named = claims && !whole ? claims : undefined;",
+      "replacement": "const named = claims ?? undefined;",
+      "test": {
+        "files": ["test/unit/line-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "what is not known is said, never 0",
+          "expected": "money of a whole bill is told as 0"
+        }
+      ]
+    },
+    {
+      "name": "quantity-other-unit-no-figure",
+      "file": "packages/postgres-provider/src/line-stock-position-read.ts",
+      "claim": "What the button refuses, because the line is in another unit than was taken, is not shown as a figure still to bill.",
+      "original": "const toBill = otherUnit ? null : left;",
+      "replacement": "const toBill = left;",
+      "test": {
+        "files": ["test/postgres/line-account-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-account-cases.test.ts",
+          "name": "6 EA are out and the line is changed to BOX: words, and no figure",
+          "expected": "a figure that the button refuses is shown as still to bill"
+        }
+      ]
+    },
+    {
+      "name": "quantity-by-hand-only-off-its-bill",
+      "file": "packages/canonical-model/src/taken-billing-words.ts",
+      "claim": "Where a credit is the way out nobody is told to bill what is still out by hand: its bill still charges for it, and the goods would be billed twice.",
+      "original": "...byHandSentences(about.byHand, byCredit === undefined),",
+      "replacement": "...byHandSentences(about.byHand, true),",
+      "test": {
+        "files": [
+          "test/unit/line-account.test.ts",
+          "test/postgres/line-account-advice.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-account.test.ts",
+          "name": "followed to its end, every sentence of the page bills exactly what is out",
+          "expected": "the way out is a credit, and the page says to bill by hand"
+        },
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "no filter was ever billed; the 10.00 was for the pumps",
+          "expected": "the way out is a credit, and the page says to bill by hand"
+        },
+        {
+          "file": "test/postgres/line-account-advice.test.ts",
+          "name": "no filter was ever billed; the 10.00 was a price reduction",
+          "expected": "the way out is a credit, and the page says to bill by hand"
+        }
+      ]
+    }
+  ]
+}

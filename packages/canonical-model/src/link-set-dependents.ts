@@ -123,9 +123,29 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'the original order supplier identifies the counterparty for a receipt payable (posted-charge.ts)',
   },
+  'openItems[].returned.returnRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit names the return whose goods it credits (SUPPLIER-CREDIT-1, open-item-returned-goods.ts)',
+  },
+  'openItems[].returned.lineRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit line names the return line whose quantity it uses (SUPPLIER-CREDIT-1, open-item-returned-goods.ts)',
+  },
   'openItems[].lines.relationId': {
     class: 'never',
     reason: 'the lines of a posted open item (open-item-schema.ts)',
+  },
+  'openItems[].credits.invoiceRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit names the invoice whose lines it takes back (CREDIT-PART-1, open-item-schema.ts)',
+  },
+  'openItems[].credits.lineRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit line names the invoice line whose limit it uses (CREDIT-PART-1, open-item-schema.ts)',
   },
   'openItemApplications[].sourceRelationId': {
     class: 'never',
@@ -139,9 +159,27 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'document posting reads its lines through it when it posts',
   },
+  // POSTING-RULES-1/2 (classified by BATCH-249C): an owner's posting rule
+  // reads its lines and its legs' dimension members when it posts; the posted
+  // record's lock and freeze hold both until its reverse step.
+  'postingRules[].lineRelationId': {
+    class: 'never',
+    reason:
+      'the posting kernel reads the rule lines through it when it posts (posting-rule.ts, platform.posting_rule_step)',
+  },
+  'postingRules[].legs[].dimensionRelationId': {
+    class: 'never',
+    reason:
+      'a leg posts its dimension member on the journal line; the lock and freeze hold it (posted-amounts.ts postingRuleReadIds)',
+  },
   // W5, X5 document generation and gathering: the back link is written by
   // the system on the generated record. A gathering (`bill`) target is not in
   // the language yet; its keys stay unclassified until its lander adds them.
+  'documentGenerations[].target.lines.backLinkRelationId': {
+    class: 'never',
+    reason:
+      'a raised line names the line it came from (SUPPLIER-CREDIT-1, document-generation.ts)',
+  },
   'documentGenerations[].target.backLinkRelationId': {
     class: 'never',
     reason: 'written by the system on the generated record (X5 generation)',
@@ -154,11 +192,33 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'the line structure a generation writes (X5 generation)',
   },
+  // MAKE-STOCK-1: the one line a Raise makes from the record itself.
+  'documentGenerations[].target.ownLine.toRelationId': {
+    class: 'never',
+    reason: 'the line structure a generation writes (MAKE-STOCK-1)',
+  },
+  'documentGenerations[].target.ownLine.map[].from': {
+    class: 'emit',
+    reason: 'copied once when the button is pressed; not recomputed',
+  },
+  'documentGenerations[].target.ownLine.map[].to': {
+    class: 'emit',
+    reason: 'copied once when the button is pressed; not recomputed',
+  },
+  'documentGenerations[].target.ownLine.unit.itemRelationId': {
+    class: 'emit',
+    reason: 'read once when the button is pressed; not recomputed',
+  },
   // X5-DOCGEN-3: the per-line table a Raise reads, and the line table a
   // first-party module admits a Raise to write.
   'documentGenerations[].target.perLine.relationId': {
     class: 'never',
     reason: 'the line structure a per-line Raise reads (X5-DOCGEN-3a)',
+  },
+  'documentGenerations[].target.perLinked.relationId': {
+    class: 'emit',
+    reason:
+      'read when the button is pressed: which records name this one now (MANY-MAKERS-1)',
   },
   'operations[].generationTarget.lines.relation': {
     class: 'never',
@@ -177,6 +237,64 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason:
       'a value the generation wrote at create; a later change is an ordinary edit',
+  },
+  // BOOKING-EDGES-1: a move's condition reads the link when the move is made.
+  'stateMachines[].transitions[].conditions[].relationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the move is made (N8)',
+  },
+  // HOURS-TO-BILL-1: the selling rate of clocked time is looked up through
+  // these links at every press; an issued invoice keeps what it was sold at.
+  'documentGenerations[].target.lines.rate.relationId': {
+    class: 'emit',
+    reason: 'the rate is read through the link at each press (docgen-time.ts)',
+  },
+  'documentGenerations[].target.lines.rate.personRelationId': {
+    class: 'emit',
+    reason: 'the rate row of a person is found at each press (docgen-time.ts)',
+  },
+  'documentGenerations[].target.lines.rate.match[].tableKey': {
+    class: 'emit',
+    reason: 'the rate row is matched at each press (docgen-time.ts)',
+  },
+  'documentGenerations[].target.lines.rate.match[].recordKey': {
+    class: 'emit',
+    reason: 'the rate row is matched at each press (docgen-time.ts)',
+  },
+  // GREEN-TAG-1: a step that also opens a record.
+  'operations[].opens.links[].relationId': {
+    class: 'never',
+    reason:
+      'written by the system on the record a step opens; it says which step it came from (opened-record.ts)',
+  },
+  'operations[].opens.header[].from': {
+    class: 'emit',
+    reason: 'copied once when the step is confirmed; not recomputed',
+  },
+  'operations[].opens.header[].to': {
+    class: 'emit',
+    reason: 'a value written at create; a later change is an ordinary edit',
+  },
+  'operations[].opens.lines.fromRelationId': {
+    class: 'never',
+    reason:
+      'the line structure an opened record copies from (opened-record.ts)',
+  },
+  'operations[].opens.lines.toRelationId': {
+    class: 'never',
+    reason: 'the line structure an opened record writes (opened-record.ts)',
+  },
+  'operations[].opens.lines.through': {
+    class: 'emit',
+    reason: 'followed once when the step is confirmed; not recomputed',
+  },
+  'operations[].opens.lines.map[].from': {
+    class: 'emit',
+    reason: 'copied once when the step is confirmed; not recomputed',
+  },
+  'operations[].opens.lines.map[].to': {
+    class: 'emit',
+    reason: 'a value written at create; a later change is an ordinary edit',
   },
   // Validation rules are re-read at run time against the new target (S1, P4).
   'formulaRules[].predicate.left.relationIds[]': {
@@ -199,6 +317,25 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'lineFills[].targetLines': {
     class: 'emit',
     reason: 'line fill copies values at create; not recomputed',
+  },
+  // SERVICE-DUE-1: what is due is worked out at each read; a link set later on
+  // a reading is checked like an edited reading (meter-reading-guard.ts).
+  'meterReadings[].relationId': {
+    class: 'emit',
+    reason: 'readings are read live; setting the link checks them again',
+  },
+  // SEND-MAIL-1: read when the email is prepared and again when handed over.
+  'documentEmails[].customerRelationId': {
+    class: 'emit',
+    reason: 'the customer is read live; a change stops a waiting email',
+  },
+  'dueRules[].aboutRelationId': {
+    class: 'emit',
+    reason: 'the record it is about, and its meter, are read live',
+  },
+  'dueRules[].done.relationId': {
+    class: 'emit',
+    reason: 'the last time it was done is read live',
   },
   'progressMeasures[].sourceParentRelation': {
     class: 'emit',
@@ -248,6 +385,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason: 'staff account link eligibility is decided when a link is made',
   },
   // Pages, lists and pickers read the column live (note §4, "Emit, no action").
+  'surfaces[].calendarResourceRows.body.sources[].afterRelationId': {
+    class: 'emit',
+    reason:
+      'what work waits for is read live each time a work plan is worked out; nothing is stored',
+  },
   'surfaces[].composition.actions[].inputs[].eligibility.relationId': {
     class: 'emit',
     reason: 'picker eligibility, read live',

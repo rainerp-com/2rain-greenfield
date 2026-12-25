@@ -4,6 +4,7 @@
  * Repair order and a Delivery -- each with its own time block, and the
  * business's rules member the first block brings with it (§5.1).
  */
+import { withoutNumberInputs } from './without-line-numbers.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -93,6 +94,17 @@ export function timeClockRelease() {
     );
   }
   return fixture;
+}
+
+/** The same chain before the shipped pages took lot or serial numbers, for a
+ * test that measures the time clock's own, lower surface rung (LOT-SERIAL-2). */
+export function timeClockReleaseWithoutNumbers() {
+  const authored = withoutNumberInputs(timeClockAuthored(readApp()));
+  return nextPlatformRelease(
+    readCompiled(),
+    authored,
+    customPermissionBindings(authored),
+  );
 }
 
 /**

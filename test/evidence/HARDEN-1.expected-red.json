@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "packet": "HARDEN-1",
+  "entries": [
+    {
+      "name": "supervisor-accepts-worker-beside-internet-facing",
+      "claim": "`staff services` never starts the worker (schema-owner publishing login) beside identity, erp or contact under one operating-system account, nor those beside the worker's logins, unless STAFF_SERVICES_SHARED_ACCOUNT names the one accepting value.",
+      "file": "apps/api/src/staff-services.ts",
+      "original": "  if (!facing.length) return;\n",
+      "replacement": "  return;\n",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "refuses the worker beside an internet-facing service"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "staff services refuses the worker beside an internet-facing service unless explicitly accepted",
+          "expected": "started the worker beside an internet-facing service"
+        }
+      ]
+    },
+    {
+      "name": "raw-failure-text-reaches-a-person",
+      "claim": "An unexpected activation failure is stored and shown as one fixed sentence; the raw exception text never reaches the give-up row or the Customize screen.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "    reason: UNEXPECTED_ACTIVATION_FAILURE,\n    owner: UNEXPECTED_ACTIVATION_FAILURE,\n    detail: workerLogDetail(error),\n  };",
+      "replacement": "    reason: message,\n    owner: message,\n  };",
+      "test": {
+        "files": ["test/unit/staff-activation-failure-text.test.ts"],
+        "namePattern": "fixed sentence"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-activation-failure-text.test.ts",
+          "name": "an unexpected activation failure stores a fixed sentence and logs a redacted detail",
+          "expected": "duplicate key value violates unique constraint"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-author-approves-own-upgrade",
+      "claim": "Through the staff worker (the publishing service's activateApprovedAttempt), a staff-approved upgrade never goes live when its approver is the upgrade's own author, even though that author is not the candidate release's maker. `staff activate <attempt-id>` and the database approval rule do not yet compare the upgrade's author: follow-up UPGRADE-AUTHOR-RULE.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "\n                   OR a.approving_human_id::text IS NOT DISTINCT FROM upgrade.authored_by::text) AS self_approved",
+      "replacement": ") AS self_approved",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "an upgrade approved by its own author went live"
+        }
+      ]
+    },
+    {
+      "name": "give-up-readable-across-tenants",
+      "claim": "A row of platform.staff_activation_give_ups is never readable from another tenant's context in the same environment, on the runtime or the verifier login.",
+      "file": "db/migrations/0190_staff_activation_give_ups.sql",
+      "original": "CREATE POLICY scoped_staff_activation_give_ups ON platform.staff_activation_give_ups USING (\n  tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n",
+      "replacement": "CREATE POLICY scoped_staff_activation_give_ups ON platform.staff_activation_give_ups USING (\n  true\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "a give-up was readable across tenants"
+        }
+      ]
+    },
+    {
+      "name": "give-up-for-verified-attempt",
+      "claim": "A give-up is never written for an attempt whose switch committed, verified or not: the verified clause and the swapped refusal together (HARDEN-1 r2 B1: a verification receipt implies its swap receipt, so the verified clause alone is a second guard).",
+      "file": "db/migrations/0194_staff_activation_settings.sql",
+      "original": "     OR EXISTS (\n      SELECT FROM platform.release_activation_verification_receipts r\n       WHERE r.activation_attempt_id = NEW.activation_attempt_id\n         AND r.status = 'SWAPPED_VERIFIED') THEN\n    RAISE EXCEPTION 'staffActivation.giveUpNotStaffAttempt'; END IF;\n  IF EXISTS (\n      SELECT FROM platform.release_activation_swap_receipts s\n       WHERE s.activation_attempt_id = NEW.activation_attempt_id) THEN\n    RAISE EXCEPTION 'staffActivation.giveUpSwapped'; END IF;\n",
+      "replacement": "     THEN\n    RAISE EXCEPTION 'staffActivation.giveUpNotStaffAttempt'; END IF;\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "a give-up was written for an attempt whose switch committed"
+        }
+      ]
+    },
+    {
+      "name": "runtime-writes-give-up",
+      "claim": "The signed-in runtime login can read but never write a give-up, so nobody signed in can suppress someone else's go-live.",
+      "file": "db/migrations/0190_staff_activation_give_ups.sql",
+      "original": "GRANT SELECT ON platform.staff_activation_give_ups TO north_star_runtime;\n",
+      "replacement": "GRANT SELECT, INSERT ON platform.staff_activation_give_ups TO north_star_runtime;\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "the signed-in runtime wrote a give-up"
+        }
+      ]
+    },
+    {
+      "name": "supervisor-refusal-unexplained",
+      "claim": "An operator who runs `staff services` with an unsafe composition reads the refusal's own sentence (the risk and the two ways out) on standard error, never only the generic setup line.",
+      "file": "apps/api/src/staff-main.ts",
+      "original": "    error instanceof CompiledReleaseRefusal ||\n      error instanceof StaffServicesRefusal\n",
+      "replacement": "    error instanceof CompiledReleaseRefusal\n",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "prints the refusal sentence"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "the staff services command prints the refusal sentence the operator can act on",
+          "expected": "the operator was not told why staff services refused"
+        }
+      ]
+    },
+    {
+      "name": "supervisor-accepts-privileged-login-beside-internet-facing",
+      "claim": "`staff services` never starts an internet-facing service while its environment holds any privileged database setting no listed service owns (installer, materializer, verifier, worker logins, PG* settings, or a new *_DATABASE_URL name), unless the one accepting value is set.",
+      "file": "apps/api/src/staff-services.ts",
+      "original": "        isDatabaseSetting(key) &&\n        !owned.has(key),",
+      "replacement": "        (SERVICE_DATABASE_SETTINGS.worker as readonly string[]).includes(key) &&\n        !owned.has(key),",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "refuses any privileged database setting"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "staff services refuses any privileged database setting beside an internet-facing service",
+          "expected": "STAFF_INSTALLER_DATABASE_URL accepted beside an internet-facing service"
+        }
+      ]
+    },
+    {
+      "name": "scanner-shares-account-with-worker",
+      "claim": "The document scanner, which parses uploaded files, is never started beside the worker under one operating-system account unless the one accepting value is set.",
+      "file": "apps/api/src/staff-services.ts",
+      "original": "  'contact',\n  'scanner',\n]);",
+      "replacement": "  'contact',\n]);",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "refuses the worker beside an internet-facing service"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "staff services refuses the worker beside an internet-facing service unless explicitly accepted",
+          "expected": "scanner,worker started the worker beside an internet-facing service"
+        }
+      ]
+    },
+    {
+      "name": "failed-wait-write-stops-the-pass",
+      "claim": "A waiting notice that cannot be written is reported (FAILED, WAIT_NOT_RECORDED, redacted detail) and never throws out of the worker's pass or counts toward a give-up.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "        try {\n          await recordWait(\n            worker.verifier,\n            system,\n            attempt,\n            swapped,\n            waited,\n            owner,\n          );\n        } catch (error) {\n          notice = workerLogDetail(error);\n        }\n",
+      "replacement": "        await recordWait(\n          worker.verifier,\n          system,\n          attempt,\n          swapped,\n          waited,\n          owner,\n        );\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation.test.ts"],
+        "namePattern": "goes live through the activation worker"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation.test.ts",
+          "name": "an independently approved owner design goes live through the activation worker and posts a bill",
+          "expected": "permission denied for table staff_activation_waits"
+        }
+      ]
+    },
+    {
+      "name": "worker-log-keeps-prefixed-password",
+      "claim": "The worker log redacts a password-like setting whatever its prefix (PGPASSWORD=, db_password=, api_key:), and an address without a scheme.",
+      "file": "packages/postgres-provider/src/worker-log-detail.ts",
+      "original": "      /([\\w-]{0,64}(?:password|passwd|pwd|secret|token|key)[\\w-]{0,64})\\s*[=:]\\s*\\S+/giu,",
+      "replacement": "      /\\b(password|passwd|pwd|secret|token|key)\\b\\s*[=:]\\s*\\S+/giu,",
+      "test": {
+        "files": ["test/unit/staff-activation-failure-text.test.ts"],
+        "namePattern": "redacts prefixed password settings"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-activation-failure-text.test.ts",
+          "name": "the worker log redacts prefixed password settings and bare addresses and keeps a redacted stack",
+          "expected": "leaked into the log"
+        }
+      ]
+    },
+    {
+      "name": "give-up-notice-unnamed",
+      "claim": "The Customize give-up notice names the change that failed and its attempt id.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "              const named = entry.attempt\n",
+      "replacement": "              const named = false && entry.attempt\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "without naming its change"
+        }
+      ]
+    }
+  ]
+}

@@ -81,7 +81,7 @@
     },
     {
       "name": "old-readers-are-told-relaxation-is-transparent",
-      "claim": "The compatibility cell states oldRead: requiresReadFallback \u2014 a reader compiled against a required relation observes a null the moment a new writer stores one, and the matrix says so.",
+      "claim": "The compatibility cell states oldRead: requiresReadFallback — a reader compiled against a required relation observes a null the moment a new writer stores one, and the matrix says so.",
       "file": "packages/compiler/src/storage.ts",
       "original": "    oldRead: 'requiresReadFallback',\n    oldWrite: 'compatible',\n  }),\n  tightenNotNull: Object.freeze({",
       "replacement": "    oldRead: 'compatible',\n    oldWrite: 'compatible',\n  }),\n  tightenNotNull: Object.freeze({",
@@ -98,6 +98,11 @@
         {
           "file": "test/compiler/g2-module-storage.test.ts",
           "name": "a released required relation widens through one relaxNotNull element",
+          "expected": "requiresReadFallback"
+        },
+        {
+          "file": "test/compiler/g2-module-storage.test.ts",
+          "name": "a released required field widens through one relaxNotNull element",
           "expected": "requiresReadFallback"
         }
       ]
@@ -121,6 +126,11 @@
         {
           "file": "test/compiler/g2-module-storage.test.ts",
           "name": "a released required relation widens through one relaxNotNull element",
+          "expected": "requiresReadFallback"
+        },
+        {
+          "file": "test/compiler/g2-module-storage.test.ts",
+          "name": "a released required field widens through one relaxNotNull element",
           "expected": "requiresReadFallback"
         }
       ]

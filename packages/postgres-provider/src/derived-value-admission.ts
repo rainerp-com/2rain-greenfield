@@ -102,7 +102,10 @@ export function releaseStorageView(release: ParsedRelease): ReleaseStorageView {
 /** A release's physical table of each entity it stores. */
 function physicalTables(
   release: ReleaseStorageView,
-): ReadonlyMap<string, { table: string; archivedAt: string }> {
+): ReadonlyMap<
+  string,
+  { table: string; archivedAt: string; recordIdColumn: string }
+> {
   const { releaseManifest, artifacts } = release;
   const reference = releaseManifest.projections.find(
     (entry) => entry.familyId === PROJECTION_FAMILY_IDS.storageTarget,
@@ -121,18 +124,23 @@ function physicalTables(
   const payloads = chunks.length
     ? chunks.map(({ contentHash }) => decode(contentHash))
     : [manifest];
-  const tables = new Map<string, { table: string; archivedAt: string }>();
+  const tables = new Map<
+    string,
+    { table: string; archivedAt: string; recordIdColumn: string }
+  >();
   for (const payload of payloads)
     for (const entity of (payload?.entities as
       | readonly {
           entityId: string;
           physicalTableName: string;
           archive?: { archivedAtColumn?: string };
+          recordIdentity?: { column?: string };
         }[]
       | undefined) ?? [])
       tables.set(entity.entityId, {
         table: entity.physicalTableName,
         archivedAt: entity.archive?.archivedAtColumn ?? 'archived_at',
+        recordIdColumn: entity.recordIdentity?.column ?? 'record_id',
       });
   return tables;
 }
@@ -152,6 +160,8 @@ export interface GovernedTable {
   readonly entityId: string;
   readonly table: string;
   readonly archivedAt: string;
+  /** Its record id column (`recordIdentity`): leftovers are left out by it. */
+  readonly recordIdColumn: string;
 }
 
 /** The stored definitions' entities whose stored rules differ, sorted. */
@@ -188,9 +198,13 @@ export function storedComputationTables(
     for (const tables of named) {
       const stored = tables.get(entityId);
       if (!stored) continue;
-      if (!name.test(stored.table) || !name.test(stored.archivedAt))
+      if (
+        !name.test(stored.table) ||
+        !name.test(stored.archivedAt) ||
+        !name.test(stored.recordIdColumn)
+      )
         throw new TypeError(`unexpected physical names for ${entityId}`);
-      const key = `${stored.table}\u0000${stored.archivedAt}`;
+      const key = `${stored.table}\u0000${stored.archivedAt}\u0000${stored.recordIdColumn}`;
       if (seen.has(key)) continue;
       seen.add(key);
       governed.push({ entityId, ...stored });
@@ -205,13 +219,21 @@ export function storedComputationTables(
  * so archived rows include those (FIRST-TENANT-OWED: a restored row keeps the
  * values stored before the rule until its next update). The approve-time
  * check, on the admin connection.
+ *
+ * PUBLISH-RETRY-1: `leftovers` (entity -> record ids) are the candidate
+ * release's own probe records an earlier, killed check of it left live,
+ * proven by their change documents (`ownLeftoverRecordIds`). They are left
+ * out here only: that release's check archives them before its scenarios
+ * (or refuses), and the activation kernel checks again under the swap with
+ * nothing left out.
  */
 export async function assertNoLiveRows(
   queryable: Pick<Pool, 'query'>,
   scope: { readonly tenantId: string; readonly environmentId: string },
   governed: readonly GovernedTable[],
+  leftovers: ReadonlyMap<string, readonly string[]> = new Map(),
 ): Promise<void> {
-  for (const { entityId, table, archivedAt } of governed) {
+  for (const { entityId, table, archivedAt, recordIdColumn } of governed) {
     const exists = await queryable.query<{ present: boolean }>(
       `SELECT to_regclass($1) IS NOT NULL AS present`,
       [`north_star_module."${table}"`],
@@ -220,8 +242,9 @@ export async function assertNoLiveRows(
     const held = await queryable.query(
       `SELECT 1 FROM north_star_module."${table}"
         WHERE tenant_id = $1 AND environment_id = $2
-          AND "${archivedAt}" IS NULL LIMIT 1`,
-      [scope.tenantId, scope.environmentId],
+          AND "${archivedAt}" IS NULL
+          AND NOT ("${recordIdColumn}"::text = ANY($3::text[])) LIMIT 1`,
+      [scope.tenantId, scope.environmentId, leftovers.get(entityId) ?? []],
     );
     if (held.rowCount) throw new StoredComputationOnRowsRefusal(entityId);
   }
@@ -237,11 +260,13 @@ export async function assertStoredComputationsOnEmptyTables(
   scope: { readonly tenantId: string; readonly environmentId: string },
   parent: ParsedRelease,
   candidate: ParsedRelease,
+  leftovers: ReadonlyMap<string, readonly string[]> = new Map(),
 ): Promise<void> {
   await assertNoLiveRows(
     pool,
     scope,
     storedComputationTables(parent, candidate),
+    leftovers,
   );
 }
 

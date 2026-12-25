@@ -1,10 +1,17 @@
 import { z } from 'zod';
 
 const id = z.string().min(1).max(180);
+/** What anybody may ask a diary for at once; only a work plan asks for more. */
+export const WINDOW_DAYS = 31;
+export const WINDOW_SEGMENTS = 100;
+/** SHOP-PLAN-1: every day of a plan and the one before, and all that one
+ * answer may hold (migration 0286). */
+export const WHOLE_PLAN_WINDOW_DAYS = 367;
+export const WHOLE_PLAN_WINDOW_SEGMENTS = 1024;
 export const WindowRequestSchema = z.strictObject({
   company: z.uuid(),
   date: z.iso.date().optional(),
-  days: z.int().min(1).max(31).optional(),
+  days: z.int().min(1).max(WHOLE_PLAN_WINDOW_DAYS).optional(),
   slots: z.array(id).min(1).max(20),
   resourceLabel: id,
   ownerFields: z.array(id).min(1).max(4),
@@ -13,7 +20,7 @@ export const WindowRequestSchema = z.strictObject({
     .refine((f) => Object.keys(f).length <= 8),
   ids: z.array(z.uuid()).min(1).max(20).optional(),
   rows: z.int().min(1).max(20).optional(),
-  segments: z.int().min(1).max(100).optional(),
+  segments: z.int().min(1).max(WHOLE_PLAN_WINDOW_SEGMENTS).optional(),
   cursor: z.string().max(4096).optional(),
   viewRevision: z.uuid().optional(),
 });
@@ -57,7 +64,7 @@ export const WindowPositionSchema = z.strictObject({
 export const BookingWindowAnswerSchema = z.strictObject({
   schemaVersion: z.literal('booking.resourceWindow/v1'),
   resources: z.array(WindowResourceSchema).max(20),
-  segments: z.array(WindowSegmentSchema).max(100),
+  segments: z.array(WindowSegmentSchema).max(WHOLE_PLAN_WINDOW_SEGMENTS),
   next: WindowPositionSchema.nullable(),
   moreResources: z.boolean(),
   asOf: instant,
@@ -109,6 +116,8 @@ export const TimelinePageInput = z.strictObject({
   filters: z
     .record(z.string(), z.string().max(240))
     .refine((f) => Object.keys(f).length <= 8),
+  /** SHOP-PLAN-1: plan as if quoted work did not exist. */
+  withoutQuoted: z.literal(true).optional(),
 });
 export type TimelinePageInput = z.infer<typeof TimelinePageInput>;
 export const deskCursor = z.strictObject({

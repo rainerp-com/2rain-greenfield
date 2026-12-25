@@ -1,23 +1,118 @@
+import { staysOpenForDays } from '../../canonical-model/src/documents.js';
+import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
+import {
+  mergedSteps,
+  stepsOfMove,
+  type RuleOfStep,
+} from '../../canonical-model/src/merged-steps.js';
+import { orderedOnSentence } from './ordered-on-words.js';
+import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
+import { billStageChanges } from './bill-stage-words.js';
+import { chargeStagesSentence } from './charge-stages.js';
+import {
+  BY_NAME_COPIES_SENTENCE,
+  BY_NAME_SENTENCE,
+} from './apply/declare-permission-by-name.js';
 import {
   bookingDetailIds,
   bookingWindowIds,
 } from './resource-rows-revision.js';
-import { guardMoveRuleSentence } from './guard-move.js';
+import { openedRecordLines } from './opened-record.js';
+import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
+import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
+import { editStageSentences } from './edit-stages.js';
+import {
+  guardMoveRuleSentence,
+  moveConditionLines,
+  signedGuardRemovedSentence,
+} from './guard-move.js';
+import { editLimitChanges, RECEIPT_NAMES } from './signed-terms.js';
+import { isCustomizableRecordType } from '../../canonical-model/src/layout.js';
+import { isTenantId } from './apply/shared.js';
+import {
+  settableFields,
+  type StepFieldValue,
+} from '../../canonical-model/src/linked-step.js';
+import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
+import type { DocumentGenerationLineWords } from '../../canonical-model/src/document-generation-schema.js';
+import {
+  declaresLineWords,
+  draftNameField,
+  draftNameSentence,
+} from '../../canonical-model/src/line-words.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
+import { bindingNameOf, bindingWords } from './billing-binding.js';
+import {
+  billedAmountWords,
+  chosenDiscounts,
+  otherAmounts,
+  takenAmountWords,
+  takenLineTotals,
+} from './priced-bill-copies.js';
+import { emptyStockLinks } from './booking-slot-stock.js';
+import { approvedStepSentences } from './approved-step-words.js';
+import {
+  goesOnSentence,
+  setFieldWords,
+  stepListSentences,
+  storedActionSentence,
+  storedStepPlace,
+} from './step-list-words.js';
+import {
+  slotCorrectionsSentence,
+  slotCorrectionsTargets,
+} from './booking-slot-corrections.js';
+import { slotDatesTargets, slotDatesWords } from './booking-slot-dates.js';
+import {
+  slotExchangeSentence,
+  slotExchangeTargets,
+} from './booking-slot-exchange.js';
+import { slotPauseChangeSentences } from './booking-slot-pause.js';
+import { slotStopChangeSentences } from './booking-slot-stop.js';
 import { relationLabels } from './relation-labels.js';
+import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
+import { UNUSED_TIME_SENTENCE } from './unused-time-draft.js';
+import {
+  askedStep,
+  asksWhoHas,
+  betweenStopped,
+  keepsSentence,
+  liveMoveSteps,
+  stepEdge,
+  stepStockSentence,
+} from './linked-step.js';
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import { stepDoes } from '../../canonical-model/src/record-hold.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
 import {
   derivedOperandIds,
   termHeaderReads,
 } from '../../canonical-model/src/line-totals.js';
-import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
-import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
+import type {
+  DerivedDecimalDeclaration,
+  DerivedTerm,
+} from '../../canonical-model/src/line-totals-schema.js';
+import {
+  pricingBehind,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+import type {
+  DocumentGenerationDeclaration,
+  DocumentGenerationRelationLines,
+  DocumentGenerationTakenLines,
+  PostingRuleDeclaration,
+} from '@north-star/canonical-model';
+import {
+  postingRuleLegRows,
+  postingRuleSentence,
+} from '@north-star/canonical-model';
 import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
   DOCGEN_PER_LINE_CAP,
+  DOCGEN_PER_LINKED_CAP,
   itemFlowsOf,
 } from '@north-star/canonical-model';
 import {
@@ -25,9 +120,10 @@ import {
   type BookingOperationBinding,
 } from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
-import type {
-  BillingPlan,
-  BillingSchedule,
+import {
+  hasBillingPriceReached,
+  type BillingPlan,
+  type BillingSchedule,
 } from '../../canonical-model/src/billing.js';
 import type {
   MeasureRevision,
@@ -35,6 +131,7 @@ import type {
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
+import { companyRuleReviewLines } from './company-rule-review.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
@@ -55,7 +152,17 @@ import {
   MOVE_KIND_SENTENCES,
   looksLikeCancellation,
 } from './apply/move-meaning.js';
+import {
+  billingCautions,
+  olderRecordsBillingSentence,
+} from './existing-record-cautions.js';
+import { stockActionStopSentences } from './stock-action-meaning.js';
+import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
+import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
+import { documentEmailChangeSentences } from './document-email-offers.js';
+import { dueAgainChangeSentences } from './due-again-offers.js';
+import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
 import { bookingStatesChangeSentences } from './booking-states.js';
@@ -72,6 +179,7 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
+import { workPlanSentences } from './work-plan-revision.js';
 import {
   timelineLinkLabel,
   timelineNotShown,
@@ -82,6 +190,17 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
+import { pricedBySentences } from './priced-by-words.js';
+import { EARLY_START_EFFECTS } from './early-start-words.js';
+import {
+  calendarMonthWords,
+  combinationWords,
+  PERCENTAGES_REMADE_WORDS,
+  PRICE_REACHED_WORDS,
+  PRICING_WINDOW_WORDS,
+} from './pricing-window-words.js';
+import { sharedNamesOpens } from './shared-name-words.js';
+import { workflowStartWords } from './workflow-start-words.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -96,6 +215,23 @@ export const RENDERED_DIFF_VERSION =
 type Json = Record<string, unknown>;
 
 export interface DiffDefinition extends LayoutDefinition {
+  readonly openItems?:
+    | readonly {
+        readonly entityId: string;
+        readonly states?: {
+          readonly machineId: string;
+          readonly open: string;
+          readonly partiallySettled: string;
+          readonly settled: string;
+        };
+        readonly returned?:
+          | {
+              readonly returnRelationId: string;
+              readonly quantityFieldId: string;
+            }
+          | undefined;
+      }[]
+    | undefined;
   readonly resolvedValues?:
     | readonly {
         readonly entityId: string;
@@ -134,6 +270,7 @@ export interface DiffDefinition extends LayoutDefinition {
         };
         readonly signers?: readonly {
           readonly label: string;
+          readonly capacityLabel: string;
           readonly party: { readonly relationId?: string };
         }[];
       }
@@ -146,6 +283,7 @@ export interface DiffDefinition extends LayoutDefinition {
   /** TIME-CLOCK slice 1: the business's time rules (setTimeClockRules). */
   readonly timeClockRules?: unknown;
   /** TAX-2: document tax declarations (declareDocumentTax). */
+  readonly costObjects?: readonly Json[] | undefined;
   readonly openItemPostings?:
     | readonly {
         id: string;
@@ -163,6 +301,7 @@ export interface DiffDefinition extends LayoutDefinition {
                 endFieldId?: string | undefined;
                 periodsFieldId?: string | undefined;
                 creditsRelationId?: string | undefined;
+                holdingRoleId?: string | undefined;
               }
             | undefined;
           stockLines?:
@@ -177,6 +316,8 @@ export interface DiffDefinition extends LayoutDefinition {
     | undefined;
   /** X5-DOCGEN: declared generations (declareDocumentGeneration). */
   readonly documentGenerations?: readonly DocumentGenerationDeclaration[];
+  /** POSTING-RULES-1: posting rules (addPostingRule, endPostingRule). */
+  readonly postingRules?: readonly PostingRuleDeclaration[] | undefined;
   /** P2P-1: match rules (declareDocumentMatch). */
   readonly documentMatches?: readonly {
     readonly entityId: string;
@@ -223,6 +364,7 @@ export interface DiffDefinition extends LayoutDefinition {
         readonly roleKey?: string;
         readonly label: string;
         readonly manageStaff?: boolean;
+        readonly sharedNames?: true | undefined;
         readonly applicationPermissions: 'all' | readonly string[];
       }[]
     | undefined;
@@ -238,6 +380,48 @@ export interface RenderedReleaseDiff {
   readonly text: string;
 }
 
+/**
+ * DOC-GRANTS-1: go-live gives the owner seat the rights a customer link needs
+ * (staff_owner_seat_sync), so approving the link approves that access change.
+ */
+/** LINK-DAYS-1: what the approver says yes to when a link lasts for days. */
+const LINK_DAYS_WORDS =
+  'What the company risks: the customer can accept the amount as it was sent until the last day, and whoever holds the customer’s unlocked device while the page is open can read it and answer until midnight. Until the link ends, the customer can open it again with the same passkey, as often as they need, and answers once. The page stays open at most 24 hours at a time, and an answer on a later day asks for the passkey again. The company can withdraw it at any time. When the record or the company’s own details change after it was sent, the earlier version can no longer be approved or declined. A newer link for the same record and person ends the earlier one, and so does every change published in Customize: the list of these records then shows “Links to send again”, and nothing is sent by itself.';
+const customerLinkAccess = (label: string, fields: readonly string[]) =>
+  `Access change: when this goes live, the person in the owner seat gets the right to enroll the customer and to send “${label}”, showing ${
+    fields.length
+      ? `the company name and exactly these fields: ${fields.join(', ')}`
+      : 'the company name'
+  }. No other role gets this right from this change. The owner keeps it after the link is retired.`;
+
+type BookingResourceBlocksTerms = {
+  readonly fieldId: string;
+  readonly values: readonly string[];
+  readonly later?: readonly string[] | undefined;
+};
+/** HIRE-RIGHT-1: whether a rule compares a yes/no field or a yes/no. */
+function readsYesNo(
+  predicate: unknown,
+  fields: DiffDefinition['fields'],
+): boolean {
+  const term = predicate as Json;
+  if (Array.isArray(term.terms))
+    return term.terms.some((one) => readsYesNo(one, fields));
+  if (term.kind === 'not') return readsYesNo(term.term, fields);
+  return (
+    term.kind === 'comparison' &&
+    [term.left, term.right].some((side) => {
+      const operand = side as Json;
+      return operand.kind === 'literal'
+        ? (operand.scalar as Json).kind === 'boolean'
+        : (
+            fields.find((f) => f.fieldId === operand.fieldId)?.fieldType as
+              Json | undefined
+          )?.kind === 'booleanFieldType';
+    })
+  );
+}
+
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
   readonly from: DiffDefinition;
@@ -246,7 +430,10 @@ export function renderReleaseDiff(input: {
   /** A rollback reads its forward diff backwards. */
   readonly direction?: 'forward' | 'reverse';
 }): RenderedReleaseDiff {
-  const { diff, from, to } = input;
+  // COMPANY-RULES-1: the approver reads each action's whole list.
+  const { diff } = input;
+  const from = mergedSteps(input.from);
+  const to = mergedSteps(input.to);
   const reverse = input.direction === 'reverse';
   const added = (kind: string) =>
     diff.changes.filter(
@@ -494,8 +681,21 @@ export function renderReleaseDiff(input: {
         const offers = Object.entries(c.rates)
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
+        const added = combinationWords(c);
         terms =
-          `Best price across ${offers} in each ${plan.pricingWindow} window. Tail policy ${c.partialTime}.` +
+          (hasBillingPriceReached(plan)
+            ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
+            : '') +
+          calendarMonthWords(plan, c)
+            .map((sentence) => `${sentence} `)
+            .join('') +
+          `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. ${added.tail}` +
+          (plan.pricingWindow === 'serviceTerm' ||
+          (Object.keys(c.rates).length > 1 &&
+            (plan.pricingWindow === 'month' ||
+              plan.pricingWindow === 'fourWeek'))
+            ? ` ${PRICING_WINDOW_WORDS[plan.pricingWindow]}`
+            : '') +
           (c.cap ? ` Cap at “${c.cap}”.` : '') +
           (c.minimumMoney
             ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}.`
@@ -513,7 +713,7 @@ export function renderReleaseDiff(input: {
                 ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
                 : '');
       } else if (c.kind === 'percentage') {
-        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.`;
+        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.${hasBillingPriceReached(plan) ? ` It is billed on the same invoice as that charge: worked out on all of it since the start, rounded to the cent, less what is billed already.${sameIncome(plan, c) ? ' It counts as the same income as that charge.' : ''}` : ''}`;
       } else {
         const basis = c.allowanceBasis;
         const allowance =
@@ -563,12 +763,34 @@ export function renderReleaseDiff(input: {
     if (!plan.bindings || before?.bindings) continue;
     lines.push(billingBindingSentence(from, to, plan));
   }
+  // REPEAT-BILL-1: drafts the daily run prepares (declarePreparedBills).
+  for (const sentence of preparedBillsSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
   // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
   for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
+  // STOCK-BOOKS-CARRY-2: stock actions whose accounts must be confirmed again.
+  for (const sentence of stockActionStopSentences(from, to))
+    lines.push(sentence);
+  for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotCorrectionsSentences(from, to))
+    lines.push(sentence);
+  for (const sentence of [
+    ...slotPauseChangeSentences(from, to),
+    ...slotStopChangeSentences(from, to),
+  ])
+    lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
   for (const sentence of itemFlowSentences(from, to)) lines.push(sentence);
+  // FREIGHT-COST-1: a bill whose costs a person may add to stock.
+  for (const sentence of stockCostChangeSentences(from, to))
+    lines.push(sentence);
   // TIME-CLOCK slice 1: a time block (addTimeEntries) and the business's
   // time rules (setTimeClockRules), each on its own line.
   for (const sentence of timeClockChangeSentences(from, to))
@@ -577,6 +799,18 @@ export function renderReleaseDiff(input: {
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
   for (const sentence of bookingStatesChangeSentences(from, to))
+    lines.push(sentence);
+  // SEND-MAIL-1: which documents may leave the company by email.
+  for (const sentence of documentEmailChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // SERVICE-DUE-1: meter readings and what is due again.
+  for (const sentence of dueAgainChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
     lines.push(sentence);
   // BOM-1: a fill of a record's lines from a linked record (declareLineFill).
   for (const sentence of lineFillChangeSentences(from, to))
@@ -591,6 +825,29 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  // BATCH-254: two printed fields with one name are told apart by the record
+  // type they are on, so "exactly these fields" says which.
+  // Two on one record type are told apart by the end of the field's own ID.
+  const printedLabels = (
+    definition: DiffDefinition,
+    ids: readonly string[],
+  ) => {
+    const apart = (names: readonly string[], more: (id: string) => string) =>
+      names.map((name, at) =>
+        names.filter((other) => other === name).length > 1
+          ? `${name} (${more(ids[at]!)})`
+          : name,
+      );
+    const typed = apart(
+      ids.map((id) => fieldLabel(definition, id)),
+      (id) => {
+        const owner = definition.fields.find((field) => field.fieldId === id)
+          ?.entity as Json | undefined;
+        return owner ? entityLabel(definition, String(owner.targetId)) : id;
+      },
+    );
+    return apart(typed, (id) => id.split('.').at(-1)!);
+  };
   // INVENTORY-FOR-CUSTOM-APPS-1: an entered unit and its stock conversion.
   type Entered = {
     entityId: string;
@@ -694,6 +951,27 @@ export function renderReleaseDiff(input: {
       `Attribute ${entityLabel(to, String((b!.header as Json).entity))} expenses and income to ${entityLabel(to, String(target))}, selected ${link.scope === 'line' ? 'on each line' : 'on the journal header'}.`,
     );
   }
+  // COST-MANY-1: a type that collects costs without a journal naming it.
+  const named = new Set(
+    (to.operations ?? []).flatMap((op) => {
+      const link = (op.documentPosting as Json | undefined)?.costObject as
+        Json | undefined;
+      const relation = to.relations?.find(
+        (r) => r.relationId === link?.relationId,
+      );
+      return link
+        ? [String((relation?.targetEntity as Json | undefined)?.targetId)]
+        : [];
+    }),
+  );
+  for (const { entityId } of to.costObjects ?? [])
+    if (
+      !named.has(String(entityId)) &&
+      !from.costObjects?.some((old) => old.entityId === entityId)
+    )
+      lines.push(
+        `Each ${entityLabel(to, String(entityId))} record can collect costs and shows its own profit and loss. No cost already posted to another record moves.`,
+      );
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;
@@ -720,6 +998,15 @@ export function renderReleaseDiff(input: {
       );
       continue;
     }
+    const goods = to.openItems?.find(
+      (i) => i.entityId === rule.openItemEntityId,
+    )?.returned;
+    if (goods) {
+      lines.push(
+        `${entityLabel(to, rule.openItemEntityId)} credits goods that went back after the supplier billed them. Each credit names one return through "${relationLabel(to, goods.returnRelationId)}", each line one of its lines and a "${fieldLabel(to, goods.quantityFieldId)}", never more than went back. Issuing it debits payables with the amount credited and clears what the goods were booked at; what is between them goes to Price difference. No other document can use that account.`,
+      );
+      continue;
+    }
     const other = roles.allowedRoleIds
       .filter((r) => r !== roles.defaultRoleId)
       .map(postingRoleLabel);
@@ -727,7 +1014,12 @@ export function renderReleaseDiff(input: {
       `${entityLabel(to, rule.openItemEntityId)} posts to ${postingRoleLabel(roles.defaultRoleId)}.${roles.lineRoleFieldId ? ' Each line chooses its role and may instead use ' + other.join(', ') + '.' : ' Every amount uses this role.'}`,
     );
     const recognition = roles.recognition;
-    if (recognition?.startFieldId)
+    if (recognition?.holdingRoleId)
+      lines.push(
+        `A line with "${fieldLabel(to, recognition.startFieldId!)}" and "${fieldLabel(to, recognition.periodsFieldId!)}" set is a cost paid ahead. Issuing the bill puts it on the company's ${postingRoleLabel(recognition.holdingRoleId)} account, not on the cost account. From the last day of each month one equal share moves to the cost account. Where the amount does not divide evenly, some shares are one cent more than others; together they are the exact amount.`,
+        'Nobody books a share by itself: a person who may "Recognize revenue" reads the prepared entry on the company page and says yes. The same person can end a cost early, which books all that is left at once. The books do not close while a share is due, and a bill with booked shares is not voided until they are taken back.',
+      );
+    else if (recognition?.startFieldId)
       lines.push(
         `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role day by day, booked month by month ${recognition.endFieldId ? 'through "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a person with "Recognize revenue" confirms each run on the company page. Close refuses while recognition is due.`,
       );
@@ -735,6 +1027,52 @@ export function renderReleaseDiff(input: {
       lines.push(
         `A credit note whose "${relationLabel(to, recognition.creditsRelationId)}" names a deferred invoice reduces that invoice's revenue still to be recognized, spread over its remaining months, at the next recognition run.`,
       );
+  }
+  // POSTING-RULES-1: the approver reads every leg (side, role, amount) and
+  // both steps before a money rule goes live; a cash role has its own line.
+  for (const rule of to.postingRules ?? []) {
+    const prior = from.postingRules?.find((old) => old.ruleId === rule.ruleId);
+    if (prior && JSON.stringify(prior) === JSON.stringify(rule)) continue;
+    const type = entityLabel(to, rule.sourceTypeId);
+    if (rule.retired) {
+      lines.push(
+        `Ends the posting rule of ${type}: “${transitionLabel(rule.postStepId)}” no longer posts.${rule.reverseStepId ? ` “${transitionLabel(rule.reverseStepId)}” still reverses what it posted.` : ''}`,
+      );
+      continue;
+    }
+    const legs = postingRuleLegRows(rule.legs, (id) => fieldLabel(to, id));
+    // POSTING-RULES-3: the same sentence the Customize form previews.
+    lines.push(
+      postingRuleSentence(
+        {
+          postStep: transitionLabel(rule.postStepId),
+          reverseStep:
+            rule.reverseStepId === undefined
+              ? undefined
+              : transitionLabel(rule.reverseStepId),
+          legs: rule.legs,
+        },
+        (id) =>
+          to.relations?.some((r) => r.relationId === id)
+            ? relationLabel(to, id)
+            : fieldLabel(to, id),
+      ),
+    );
+    lines.push(
+      `${prior ? 'Replaces the posting rule of' : 'Posts'} ${type} to the books on “${transitionLabel(rule.postStepId)}”, dated by “${fieldLabel(to, rule.dateFieldId)}”:`,
+      ...legs.rows.map((row) => `  ${row.side} ${row.role}: ${row.amount}`),
+      rule.reverseStepId
+        ? `“${transitionLabel(rule.reverseStepId)}” posts the exact mirror of what it posted, dated as the original (refused while that period is closed).`
+        : 'No step reverses it.',
+      // Orchestrator ruling 2: the approver hears that a posted record is locked.
+      rule.reverseStepId
+        ? `While posted, a ${type} cannot be changed where the rule reads it, archived, or moved by any step but “${transitionLabel(rule.reverseStepId)}”.`
+        : `Once posted, a ${type} cannot be changed where the rule reads it, archived, or moved by any step.`,
+      // Orchestrator ruling (third round): the lock starts at the post step
+      // even when nothing was posted.
+      `A ${type} that has taken “${transitionLabel(rule.postStepId)}” is held this way even when it posted nothing.`,
+      ...(legs.cashNotice ? [legs.cashNotice] : []),
+    );
   }
   for (const rule of from.openItemPostings ?? [])
     if (!to.openItemPostings?.some((next) => next.id === rule.id))
@@ -761,7 +1099,8 @@ export function renderReleaseDiff(input: {
           ? [[b.memberEntity, b.memberBlocks] as const]
           : []),
       ];
-      for (const [entity, blocks] of carried) {
+      for (const [entity, declared] of carried) {
+        const blocks: BookingResourceBlocksTerms = declared;
         const { fieldId, values } = blocks;
         const field = definition.fields.find((f) => f.fieldId === fieldId);
         const machine = (
@@ -784,11 +1123,20 @@ export function renderReleaseDiff(input: {
           )
           .join(' or ');
         const name = entityLabel(definition, entity);
+        const later = blocks.later
+          ?.map(
+            (v) =>
+              '“' + (options?.find((o) => o.optionId === v)?.label ?? v) + '”',
+          )
+          .join(' or ');
+        const laterWords = later
+          ? ` While it is ${later}, it can still be booked for hours that begin later: whoever books is told that it is ${later} now, and it is not handed over or exchanged for until that ends.`
+          : '';
         rules.set('block/' + entity, {
           terms: canonicalize(blocks),
           added: machine
-            ? `Blocks new bookings of “${name}” while it is ${labels}. Each move is confirmed by a person; moving it on makes it bookable again.`
-            : `Blocks new bookings of “${name}” while “${fieldLabel(definition, fieldId)}” is ${labels}.`,
+            ? `Blocks new bookings of “${name}” while it is ${labels}. Each move is confirmed by a person; moving it on makes it bookable again.${laterWords}`
+            : `Blocks new bookings of “${name}” while “${fieldLabel(definition, fieldId)}” is ${labels}.${laterWords}`,
           removed: `Removes the status block on “${name}”. Existing bookings keep their commands.`,
         });
       }
@@ -854,14 +1202,23 @@ export function renderReleaseDiff(input: {
   }
   // X5-DOCGEN: a button that raises one record from another.
   for (const generation of to.documentGenerations ?? []) {
-    if (
-      from.documentGenerations?.some(
-        (g) => g.operationId === generation.operationId,
-      )
-    )
+    const before = from.documentGenerations?.find(
+      (g) => g.operationId === generation.operationId,
+    );
+    if (before) {
+      lines.push(
+        ...changedWordsSentences(to, before, generation),
+        ...changedDraftName(from, to, before, generation),
+      );
       continue;
+    }
     lines.push(documentGenerationSentence(to, generation));
   }
+  lines.push(...laterAmountSentences(from, to));
+  // BUILDER-EXISTING-1: the same for records of a type already in use.
+  lines.push(...existingRecordSentences(from, to));
+  // BILL-LINES-STAGE-1: in which stages it is billed, when no one chose them.
+  lines.push(...billStageChanges(from, to));
   const activeTemplates = (definition: DiffDefinition) =>
     new Map(
       (definition.documentTemplatePointers ?? []).flatMap(
@@ -933,7 +1290,7 @@ export function renderReleaseDiff(input: {
           link.label +
           '” to ' +
           entityLabel(to, link.entityId) +
-          '. Staff can ask the verified contact on ' +
+          '. A person with the right can ask the verified contact on ' +
           link.contactRelationId +
           ' to upload ' +
           link.purpose.categoryIds.join(', ') +
@@ -943,6 +1300,7 @@ export function renderReleaseDiff(input: {
           link.maximumLifetimeHours +
           ' hours.',
         'Each upload is scanned before it is published on the Record with its submitter.',
+        customerLinkAccess(link.label, []),
       );
       continue;
     }
@@ -955,16 +1313,22 @@ export function renderReleaseDiff(input: {
         link.label +
         '” to ' +
         entityLabel(to, link.entityId) +
-        '. Staff can issue the published ' +
+        '. A person with the right can issue the published ' +
         (publication?.label ?? purpose.revisionId) +
         ' to the verified contact on ' +
         link.contactRelationId +
         ' for up to ' +
-        link.maximumLifetimeHours +
-        ' hours.',
+        (staysOpenForDays(link)
+          ? String(link.maximumLifetimeHours / 24) + ' days.'
+          : link.maximumLifetimeHours + ' hours.'),
+      ...(staysOpenForDays(link) ? [LINK_DAYS_WORDS] : []),
       'The PDF shows the company name and ' +
-        purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
+        printedLabels(to, purpose.disclosedFieldIds).join(', ') +
         '. The Record records each authorized read.',
+      customerLinkAccess(
+        link.label,
+        printedLabels(to, purpose.disclosedFieldIds),
+      ),
     );
     // FAB-GAPS-2: a record with no line table is locked after a decision
     // the way a line-table record is: changed only while it is in its first
@@ -1008,7 +1372,9 @@ export function renderReleaseDiff(input: {
     lines.push(
       `Selects revision ${revision.revisionId} of “${revision.label}” (${revision.documentKind}) on ${entityLabel(to, revision.entityId)}.`,
       `Prints on ${format.pageSize} using ${format.locale}, ${format.timeZone}, ${format.dateStyle} dates, ${format.currency} and ${format.numberGrouping ? 'grouped' : 'ungrouped'} numbers. ${revision.pageNumbers ? 'Shows page numbers.' : 'Omits page numbers.'}`,
-      `Reads issued identity ${revision.identityFieldId} through ${revision.headerQueryId}.` +
+      (revision.identityFieldId === null
+        ? `Prints no document number. Reads through ${revision.headerQueryId}.`
+        : `Prints “${fieldLabel(to, revision.identityFieldId)}” at the top as the document’s number. Reads issued identity ${revision.identityFieldId} through ${revision.headerQueryId}.`) +
         (revision.currencyFieldId
           ? ` Checks currency using ${revision.currencyFieldId}.`
           : ''),
@@ -1042,7 +1408,8 @@ export function renderReleaseDiff(input: {
     );
     if (
       previous?.bodyDigest === workflow.bodyDigest &&
-      JSON.stringify(previous.grants) === JSON.stringify(workflow.grants)
+      JSON.stringify(previous.grants) === JSON.stringify(workflow.grants) &&
+      JSON.stringify(previous.trigger) === JSON.stringify(workflow.trigger)
     )
       continue;
     const operations = workflow.grants.operations.map((operationId) =>
@@ -1053,7 +1420,7 @@ export function renderReleaseDiff(input: {
       ),
     );
     const summary = [
-      `${previous ? 'Updates' : 'Adds'} workflow “${workflow.workflowId}”. A posted goods receipt starts it.`,
+      `${previous ? 'Updates' : 'Adds'} workflow “${workflow.workflowId}”. ${workflowStartWords(workflow.trigger, to)}`,
       ...(operations.length
         ? [`Operations it may request: ${operations.join(', ')}.`]
         : []),
@@ -1070,7 +1437,9 @@ export function renderReleaseDiff(input: {
       )
     )
       lines.push(
-        `Removes workflow “${workflow.workflowId}” from future receipt events.`,
+        typeof workflow.trigger === 'string'
+          ? `Removes workflow “${workflow.workflowId}” from future receipt events.`
+          : `Removes workflow “${workflow.workflowId}”. Nothing starts it from now on.`,
       );
   }
   lines.push(
@@ -1080,6 +1449,7 @@ export function renderReleaseDiff(input: {
         to.entities.find(({ entityId }) => entityId === id)?.label;
       return typeof label === 'string' ? label : undefined;
     }),
+    ...companyRuleReviewLines(from, to),
   );
   for (const s of to.surfaces) {
     const measure = s.measure as MeasureRevision | undefined;
@@ -1172,6 +1542,22 @@ export function renderReleaseDiff(input: {
           ? `Removes the timeline “${name}”. The ${owner} records stay.`
           : `${before ? 'Changes' : 'Adds'} the timeline “${name}” to ${owner}: one row per ${rowType}, by the link “${linkName}”, each ${owner} a bar from ${field(related.interval.start.fieldId)} to ${field(related.interval.end.fieldId)}${related.interval.endConvention === 'inclusiveCivil' ? ' (inclusive)' : ''}. Key facts: ${rows.body.facts.map((f) => field(f.fieldId)).join(', ') || 'none'}. ${timelineNotShown(linkName)} It adds no permissions; a person sees only the records they may already read.`,
       );
+    } else if (
+      rows?.body.sources[0]?.kind === 'plannedWork' &&
+      before?.revisionId !== rows.revisionId
+    ) {
+      // SHOP-PLAN-1: every choice of a work plan, for the approver.
+      const owner = entityLabel(to, rows.body.entityId);
+      const name = String(s.label);
+      if (s.lifecycle === 'retired')
+        lines.push(
+          `Removes the work plan “${name}”. The ${owner} records stay as they are.`,
+        );
+      else
+        lines.push(
+          `${before ? 'Changes' : 'Adds'} the work plan “${name}” of ${owner}.`,
+          ...workPlanSentences(to as never, rows.body),
+        );
     } else if (rows && before?.revisionId !== rows.revisionId) {
       const owner = entityLabel(to, rows.body.entityId);
       const name = String(s.label);
@@ -1297,11 +1683,12 @@ export function renderReleaseDiff(input: {
         ...(field.signers ?? []).flatMap((signer) =>
           signer.party.relationId
             ? [
-                `The contact in the link “${relationLinkLabel(to as never, signer.party.relationId)}” signs, shown as “${signer.label}”.`,
+                `The contact in the link “${relationLinkLabel(to as never, signer.party.relationId)}” signs, shown as “${signer.label}”, and signs as “${signer.capacityLabel}”.`,
               ]
             : [],
         ),
         `The signer accepts: ${quoted(field.consent.text)}`,
+        `After signing, the customer can download a signed receipt. ${RECEIPT_NAMES}`,
       );
       continue;
     }
@@ -1502,7 +1889,11 @@ export function renderReleaseDiff(input: {
       const counted = relation
         ? entityLabel(to, String((relation.sourceEntity as Json).targetId))
         : 'linked';
-      return `the sum of “${String(clocked.label)}” over the live ${counted} records that link to it, adding their clocked seconds and rounding once (open clocks are not counted); “Hidden” when any of those records' time is hidden from the reader or belongs to another company`;
+      const over =
+        relation?.ownership === 'parentScopedChild'
+          ? `its own live ${counted} lines`
+          : `the live ${counted} records that link to it`;
+      return `the sum of “${String(clocked.label)}” over ${over}, adding their clocked seconds and rounding once (open clocks are not counted); “Hidden” when any of ${relation?.ownership === 'parentScopedChild' ? "those lines'" : "those records'"} time is hidden from the reader or belongs to another company`;
     }
     const relation = relationOf(String(entry.relationId));
     const over =
@@ -1600,6 +1991,57 @@ export function renderReleaseDiff(input: {
           `Stops computing “${String(entry.label ?? valueLabel(String(entry.fieldId)))}” on ${entityLabel(from, String(entry.entityId))}.`,
         );
   }
+  // TOTALS-SHOWN-1: where each total stands, whenever that changes. A total
+  // that stands nowhere says so: worked out is not the same as seen.
+  // One that loses a place while it keeps another says which one it lost.
+  const pagesOf = (definition: DiffDefinition, fieldId: string) =>
+    definition.surfaces.flatMap((surface) => {
+      const composition = surface.composition as Json | undefined;
+      const column = ((composition?.fields ?? []) as Json[]).find(
+        (entry) => entry.field === fieldId,
+      );
+      const rows = ((composition?.children ?? []) as Json[]).find((child) =>
+        ((child.totals ?? []) as unknown[]).includes(column?.columnId),
+      );
+      return column
+        ? [
+            `on the “${String(surface.label).replace(/ detail$/iu, '')}” page, ${rows ? `under “${String(rows.label)}”` : 'among its details'}`,
+          ]
+        : [];
+    });
+  const listsOf = (definition: DiffDefinition, fieldId: string) =>
+    definition.surfaces.flatMap((surface) => {
+      const shown = surface.list as Json | undefined;
+      return ((shown?.columns ?? []) as Json[]).some(
+        (entry) => entry.field === fieldId && entry.total,
+      )
+        ? [
+            `in the “${String(surface.label)}” list, which then shows at most ${String(shown!.pageSize)} rows a page and cannot be sorted by it`,
+          ]
+        : [];
+    });
+  for (const total of [...(to.rollups ?? []), ...(to.derivedTotals ?? [])]) {
+    const fieldId = String(total.fieldId);
+    const [pages, lists] = [pagesOf(to, fieldId), listsOf(to, fieldId)];
+    const places = [...pages, ...lists];
+    const [oldPages, oldLists] = [
+      pagesOf(from, fieldId),
+      listsOf(from, fieldId),
+    ];
+    const known = [...(from.rollups ?? []), ...(from.derivedTotals ?? [])].some(
+      (entry) => entry.fieldId === fieldId,
+    );
+    if (known && [...oldPages, ...oldLists].join() === places.join()) continue;
+    const lost = [
+      ...(oldPages.length && !pages.length ? ['on the page'] : []),
+      ...(oldLists.length && !lists.length ? ['in the list'] : []),
+    ];
+    lines.push(
+      places.length
+        ? `“${String(total.label)}” stands ${places.join(', and ')}.${lost.map((place) => ` It is no longer ${place}.`).join('')} A person who may not read what it adds up does not see the figure.`
+        : `“${String(total.label)}” is shown on no page and in no list${known ? ' any more' : ' yet'}; Customize can place it.`,
+    );
+  }
   for (const rule of to.formulaRules ?? []) {
     if (from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
       continue;
@@ -1608,23 +2050,33 @@ export function renderReleaseDiff(input: {
       to as unknown as Parameters<typeof guardMoveRuleSentence>[0],
       rule as unknown as Parameters<typeof guardMoveRuleSentence>[1],
     );
+    const yesNo = readsYesNo((rule as unknown as Json).predicate, to.fields)
+      ? ` ${UNANSWERED_COUNTS_AS_NO}`
+      : '';
     lines.push(
-      guard ??
+      (guard ??
         `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.${
           // BUILTIN-LINKS-2 (review low 4): a check through a link reads
           // nothing when the link is empty, and that record passes.
           JSON.stringify(rule).includes('"relationIds":[')
             ? ' A record with no linked record passes this check.'
             : ''
-        }`,
+        }`) + yesNo,
     );
   }
   for (const rule of from.formulaRules ?? []) {
     if (!to.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
       lines.push(
-        `Removes the save check “${rule.message}” from ${entityLabel(from, rule.targetId)}.`,
+        // SIGNED-MOVE-1: the approver reads that the action is open again.
+        signedGuardRemovedSentence(
+          from as unknown as Parameters<typeof signedGuardRemovedSentence>[0],
+          rule as unknown as Parameters<typeof signedGuardRemovedSentence>[1],
+        ) ??
+          `Removes the save check “${rule.message}” from ${entityLabel(from, rule.targetId)}.`,
       );
   }
+  // SIGNED-MOVE-1 (review B1): where records stop or start being editable.
+  lines.push(...editLimitChanges(from as never, to as never));
   for (const entry of to.operationRoleNarrowings ?? []) {
     if (
       from.operationRoleNarrowings?.some(
@@ -1764,23 +2216,39 @@ export function renderReleaseDiff(input: {
     // A link added to a record type that already existed: its earlier
     // records keep the link empty and cannot be given it yet.
     const earlier = from.entities.some((entity) => entity.entityId === sourceId)
-      ? ` ${source} records created before this change keep it empty and cannot be given it yet.`
+      ? ` ${source} records created before this change keep it empty and cannot be given it yet.${
+          builtInExtension(sourceId)
+            ? ` Going live checks the whole ${source} table of every company, however many records it has; saving there waits meanwhile.`
+            : ''
+        }`
       : '';
     lines.push(
       `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
     );
   }
-  const originalMachines = new Set(
-    (from.stateMachines ?? []).map((machine) => machine.machineId),
+  const originalMachines = new Map(
+    (from.stateMachines ?? []).map((machine) => [machine.machineId, machine]),
   );
   for (const machine of to.stateMachines ?? []) {
-    if (originalMachines.has(machine.machineId)) continue;
     const states = new Map(
       (machine.states as Json[]).map((state) => [
         state.stateId,
         String(state.label),
       ]),
     );
+    const original = originalMachines.get(machine.machineId);
+    if (original) {
+      // LINKED-STEP-MOVE-2: a lifecycle keeps its ID when it gains actions.
+      const known = new Set(
+        (original.transitions as Json[]).map((t) => t.transitionId),
+      );
+      for (const transition of machine.transitions as Json[])
+        if (!known.has(transition.transitionId))
+          lines.push(
+            `New action on ${entityLabel(to, String((machine.entity as Json).targetId))}: "${String(transition.label)}" changes "${states.get((transition.fromState as Json).targetId)}" to "${states.get((transition.toState as Json).targetId)}" after confirmation.`,
+          );
+      continue;
+    }
     const initial = states.get((machine.initialState as Json).targetId);
     lines.push(
       `New lifecycle for ${entityLabel(to, String((machine.entity as Json).targetId))}. Records start at "${initial}".`,
@@ -1794,8 +2262,15 @@ export function renderReleaseDiff(input: {
     }
   }
 
+  lines.push(...approvalSentences(from, to));
   lines.push(...linkedStepSentences(from, to));
+  lines.push(...stepListSentences(from, to));
+  // GREEN-TAG-1: a step that also opens a record, or no longer does.
+  lines.push(...openedRecordLines(from, to));
+  lines.push(...editStageSentences(from, to));
   lines.push(...moveMeaningSentences(from, to));
+  // HOLD-EDIT-1: a changed stock setting, move by move.
+  lines.push(...lineStockChangeSentences(from, to));
 
   for (const change of added('fieldDefinition')) {
     const field = to.fields.find((entry) => entry.fieldId === change.subjectId);
@@ -1803,7 +2278,7 @@ export function renderReleaseDiff(input: {
     const entityId = String((field.entity as Json).targetId);
     if (newEntities.has(entityId)) continue;
     lines.push(
-      `New field on ${entityLabel(to, entityId)}: ${describeField(field, to)}.`,
+      `New field on ${entityLabel(to, entityId)}: ${describeField(field, to)}.${builtInFieldNote(field, entityId, entityLabel(to, entityId), to)}`,
     );
   }
 
@@ -1924,6 +2399,7 @@ export function renderReleaseDiff(input: {
             ? section.label.text + ' (' + fields.join(', ') + ')'
             : section.label.text;
         })
+        .concat(body.fillFromFile === false ? ['"Fill from file" hidden'] : [])
         .join(' → ');
     const modes = new Set(
       [...oldLayouts, ...newLayouts].map((l) => l.body.mode),
@@ -1997,6 +2473,17 @@ export function renderReleaseDiff(input: {
           lines.push(
             `  Sort: ${layout.sort.map(({ columnId, direction }) => `${String(headings.get(columnId))} ${direction}`).join(', ')}.`,
           );
+        // RUNNING-CHARGE: say where the number comes from and who sees it.
+        for (const column of list!.columns as Json[]) {
+          const quoteId = (
+            (column.charge as Json | undefined)?.query as Json | undefined
+          )?.targetId;
+          if (!quoteId || !layout.columns.includes(String(column.columnId)))
+            continue;
+          lines.push(
+            `  ${String(column.label)} is what each row shown has been charged so far: what is on an invoice already, drafts included, plus what Generate charges would still draft. The billing engine works it out for each person's own access. It is shown only, never posted; people who cannot see the prices and the invoices do not see the column. Pages show at most ${String(list!.pageSize)} rows.`,
+          );
+        }
         for (const { field, value } of view.filters as {
           field: string;
           value: string;
@@ -2116,6 +2603,41 @@ export function renderedDiffDigest(text: string): string {
     .update(text, 'utf8')
     .digest('hex');
 }
+
+const builtInExtension = (entityId: string) =>
+  isCustomizableRecordType(entityId) && !isTenantId(entityId);
+
+/**
+ * EXT-FIELDS-1 (review N3, N4): what an added field on a built-in record does
+ * to its table when it goes live, and who will see an amount.
+ */
+function builtInFieldNote(
+  field: Json,
+  entityId: string,
+  label: string,
+  to: DiffDefinition,
+): string {
+  if (!builtInExtension(entityId)) return '';
+  const logical = logicalBindingsOf(to).get(String(field.fieldId));
+  const order = /:entity\.(?:purchase|sales)_order$/u.test(entityId);
+  return [
+    logical?.logicalType === 'money' && !order
+      ? ' Only people who may read price lists see it, and what formulas and totals work out from it or a button copies onto a record of yours. Whoever may open an invoice or an order sees the prices on it, and a value that a calculation of your own writes is seen by whoever opens that record.'
+      : ` Everybody who may open a ${label} sees it${order ? '' : ', in every company'}.`,
+    ...(searchedKind(field, logical?.logicalType)
+      ? [
+          ` It is searched, so going live may rewrite the whole ${label} table of every company while nobody can use it. That is refused above 10,000 records, or when the table stays busy for 5 seconds.`,
+        ]
+      : []),
+  ].join('');
+}
+/** Text and whole numbers are searched; amounts, dates and choices are not. */
+const searchedKind = (field: Json, logicalType: string | undefined) =>
+  logicalType === 'currencyCode' ||
+  logicalType === 'longText' ||
+  ['textFieldType', 'integerFieldType'].includes(
+    String((field.fieldType as Json).kind),
+  );
 
 function describeField(field: Json, to?: DiffDefinition): string {
   const fieldType = field.fieldType as Json;
@@ -2251,6 +2773,17 @@ function humanKind(kind: string): string {
     .replace(/[A-Z]/gu, (c) => ` ${c.toLowerCase()}`);
 }
 
+/** FEE-28-1: whether a percentage is posted to the income its base is. */
+function sameIncome(
+  plan: BillingPlan,
+  { id, base }: { id: string; base: { componentId: string } },
+): boolean {
+  const drafts = plan.bindings?.drafts;
+  const role = (componentId: string) =>
+    drafts?.lines?.find((entry) => entry.componentId === componentId)?.roleId;
+  return drafts !== undefined && role(id) === role(base.componentId);
+}
+
 /**
  * BILLING-BINDINGS 1a (design §3.2): what a binding bills, the actions it
  * adds, the invoice fields it makes optional, who can use the actions (the
@@ -2269,6 +2802,13 @@ function billingBindingSentence(
     (q) => q.queryId === b.evidenceQueryId,
   );
   const billed = evidence ? target(evidence.sourceEntity) : b.evidenceQueryId;
+  // BILLING-MANY-1: a named binding is named, and the plans that bill the
+  // same record type beside it are said below.
+  const name = bindingNameOf(billed, b.quoteQueryId);
+  const beside = (to.billingPlans ?? []).filter(
+    (p) =>
+      p.id !== plan.id && p.bindings?.evidenceQueryId === b.evidenceQueryId,
+  );
   const interval = b.agreedInterval;
   // BILLING-BINDINGS 1b: possession bills the hand-over to its return on
   // the tracked slot, within the agreed dates' cycles. One booking with use
@@ -2281,7 +2821,7 @@ function billingBindingSentence(
         .find((booking) => booking?.slotId === possession.subjectId)
     : undefined;
   const parts = [
-    `Bills “${label(to.entities, 'entityId', billed)}” under rate plan “${plan.id}” version ${plan.version}` +
+    `Bills “${label(to.entities, 'entityId', billed)}”${name ? ` as “${bindingWords(name)}”` : ''} under rate plan “${plan.id}” version ${plan.version}` +
       (possession
         ? `, from the hand-over of the booked “${label(to.entities, 'entityId', String(slotBooking?.resourceEntity ?? possession.subjectId))}” to its return (one booking per “${label(to.entities, 'entityId', billed)}”)`
         : '') +
@@ -2318,10 +2858,60 @@ function billingBindingSentence(
           ? `An early return still bills to the agreed end${term}.`
           : `An early return bills to the return${term}.`,
     );
+    if (possession.earlyHandOver)
+      parts.push(EARLY_START_EFFECTS[possession.earlyHandOver]);
   }
-  const actions = ['Publish prices', 'Override price', 'Assign price'];
+  const by = b.pricedBy;
+  if (by) {
+    const linkLabel = relationLabels(to);
+    const item = by.item && label(to.entities, 'entityId', by.item.entityId);
+    parts.push(
+      ...pricedBySentences(
+        [
+          ...(item ? [`each ${item}`] : []),
+          ...(by.group
+            ? [
+                `each ${linkLabel(by.group.relationId)}${item ? ` of ${item}` : ''}`,
+              ]
+            : []),
+        ].join(', and '),
+        {
+          booked: by.item?.source.kind === 'booked',
+          gaps: by.gaps !== undefined,
+        },
+      ),
+    );
+  }
+  // The labels the actions carry, so the approver reads the real buttons.
+  const action = (id: string, usual: string) =>
+    String(
+      (to.operations as readonly Json[] | undefined)?.find(
+        (op) => op.operationId === id,
+      )?.label ?? usual,
+    );
+  const actions = [
+    action(b.publishOperationId, 'Publish prices'),
+    action(b.overrideOperationId, 'Override price'),
+    action(b.assignmentOperationId, 'Assign price'),
+  ];
   const drafts = b.drafts;
-  if (drafts) actions.push('Generate charges');
+  const generate =
+    drafts && action(drafts.generateOperationId, 'Generate charges');
+  // One Generate per record type: a binding beside one that drafts joins it.
+  const together = beside.filter(
+    (p) =>
+      drafts &&
+      p.bindings!.drafts?.generateOperationId === drafts.generateOperationId,
+  );
+  // The binding that made Generate is the one its action reads back.
+  const generates = (to.operations as readonly Json[] | undefined)?.find(
+    (op) => op.operationId === drafts?.generateOperationId,
+  );
+  const joins =
+    together.length > 0 &&
+    generates !== undefined &&
+    target(generates.readBack) !== b.quoteQueryId;
+  if (generate && !joins) actions.push(generate);
   const listed = (names: readonly string[]) =>
     names.length < 2
       ? names.join('')
@@ -2343,6 +2933,11 @@ function billingBindingSentence(
       ];
       return `${entry.componentId}${classes.length ? ' → ' + classes.join(', ') : ''}`;
     });
+    if (drafts.wordsFieldId)
+      lines.push(
+        `the rates used and why in “${label(to.fields, 'fieldId', drafts.wordsFieldId)}” on each line`,
+      );
+    if (joins) adds += `; “${generate!}” drafts these charges too`;
     adds += ` (drafts “${document}”${lines.length ? ': ' + lines.join('; ') : ''})`;
     // The two fields Generate cannot fill become optional (design §1.1): the
     // invoice's name (its first field) and its lines' line number. Each is
@@ -2382,13 +2977,71 @@ function billingBindingSentence(
         )} optional so charges can be drafted.`,
       );
   } else parts.push(adds + '.');
+  const billedLabel = label(to.entities, 'entityId', billed);
+  // BILLING-FOLLOWUPS-1: what Generate does with dates an earlier rule billed
+  // (`refuseChargedBefore`). A rule that was rolled back leaves no trace in the
+  // release, so this is said of every rule that drafts.
+  const forDays = [plan, ...together].some((p) =>
+    p.components.some(
+      (c) =>
+        c.kind === 'time' ||
+        (c.kind === 'fixed' && c.occurrence.kind === 'recurring'),
+    ),
+  );
+  const billedBefore = forDays
+    ? ` An existing “${billedLabel}” already billed for those dates under a rate plan that is no longer bound is refused, with all its charges, until that invoice is voided or that rate plan is bound again.`
+    : '';
+  if (generate && !together.length)
+    parts.push(
+      `Once this is live and priced, “${generate}” on an existing “${billedLabel}” drafts these charges for its earlier dates too.${billedBefore}`,
+    );
+  // REPEAT-BILL-1: a rule that joins one whose drafts are prepared.
+  if (together.some((p) => p.bindings!.drafts?.prepared))
+    parts.push(
+      `The drafts of “${billedLabel}” are prepared on the day they are due already, and from then on with these charges too.`,
+    );
+  // BOOKED-STAGES-1: where Generate is limited to stages, its approver reads it.
+  const stages =
+    generate &&
+    chargeStagesSentence(
+      to,
+      billed,
+      billedLabel,
+      generate,
+      generates?.precondition,
+    );
+  if (stages) parts.push(stages);
+  if (beside.length) {
+    const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
+    parts.push(
+      `“${billedLabel}” is also billed by rate plan ${plans(beside)}.`,
+    );
+    if (drafts && together.length)
+      parts.push(
+        `“${generate!}” drafts every one of them onto the same “${label(to.entities, 'entityId', drafts.documentEntityId)}”: if one cannot be drafted, nothing is. Once this is live and priced, the next “${generate!}” on an existing “${billedLabel}” also drafts these charges for its earlier dates, even when its other charges are already invoiced.${billedBefore}`,
+      );
+    const quoted = [plan, ...beside].filter((p) => !p.bindings!.drafts);
+    if (quoted.length && quoted.length <= beside.length)
+      parts.push(
+        `Rate plan ${plans(quoted)} only quotes: its charges are never drafted.`,
+      );
+    if (
+      together.length &&
+      [plan, ...together].some((p) =>
+        p.components.some((c) => 'timing' in c && c.timing?.when === 'advance'),
+      )
+    )
+      parts.push(
+        'An invoice posts only once every charge on it is earned, so a charge billed in advance holds back the others on that invoice.',
+      );
+  }
   // When each charge bills: one clause per component (bindRatePlan writes
   // timing with the binding). Absent timing is arrears.
   for (const c of plan.components) {
     const timing = 'timing' in c ? c.timing : undefined;
     parts.push(
       timing?.when === 'advance'
-        ? `“${c.id}” bills in advance; an early end ${timing.earlyEnd === 'prorateAndRefund' ? 'refunds the unused part' : 'keeps the paid period'}.`
+        ? `“${c.id}” bills in advance; an early end ${timing.earlyEnd === 'prorateAndRefund' ? 'gives back what was not used: the time then costs what these prices say for it, and a credit note for the rest is drafted for a person to issue' : 'keeps the paid period'}.`
         : `“${c.id}” bills in arrears.`,
     );
   }
@@ -2409,6 +3062,8 @@ function billingBindingSentence(
 }
 
 function billingScheduleText(schedule: BillingSchedule): string {
+  if (schedule.kind !== 'onServiceEnd' && schedule.orWhen)
+    return `${billingScheduleText({ ...schedule, orWhen: undefined })}, and as soon as the price of that period is reached`;
   switch (schedule.kind) {
     case 'onServiceEnd':
       return 'at service end';
@@ -2532,7 +3187,29 @@ function moveMeaningSentences(
     return found;
   };
   const before = transitionsOf(from);
-  const lines: string[] = [];
+  const lines: string[] = moveConditionLines(
+    from as unknown as Parameters<typeof moveConditionLines>[0],
+    to as unknown as Parameters<typeof moveConditionLines>[1],
+  );
+  // JOB-RIGHT-1: what outlasts a change of another record.
+  lines.push(...keptRecordLines(from, to));
+  // JOB-RIGHT-1: an app may hold an action past a posting from before that was
+  // refused; whoever approves the next change of that record type reads it.
+  const about = (definition: DiffDefinition, entityId: string) =>
+    JSON.stringify([
+      (definition.stateMachines ?? []).filter(
+        (m) => ((m as Json).entity as Json).targetId === entityId,
+      ),
+      definition.entities.filter((e) => e.entityId === entityId),
+      ((definition as unknown as { fields?: Json[] }).fields ?? []).filter(
+        (f) => (f.entity as Json).targetId === entityId,
+      ),
+      (
+        (definition as unknown as { postingRules?: Json[] }).postingRules ?? []
+      ).filter((p) => p.sourceTypeId === entityId),
+    ]);
+  for (const { entityId, stands } of unpostedEntrances(to))
+    if (about(from, entityId) !== about(to, entityId)) lines.push(stands);
   for (const [id, { machine, transition }] of transitionsOf(to)) {
     const was = before.get(id)?.transition;
     const cancels = transition.meaning === 'cancels';
@@ -2550,6 +3227,7 @@ function moveMeaningSentences(
     else if (!cancels && was === undefined && looksLikeCancellation(label))
       lines.push(MOVE_KIND_SENTENCES.suggest(label));
   }
+  lines.push(...reopenedEndSentences(from, to, entityLabel));
   // The holds the change re-declares: a release move it adds.
   const releasesOf = (definition: DiffDefinition) => {
     const found = new Map<string, readonly string[]>();
@@ -2584,6 +3262,290 @@ function moveMeaningSentences(
   return lines;
 }
 
+/**
+ * HAS-NOW-1: a record waits with its last action until what it has is given
+ * back. An action that now leads on from such a last stage takes that away, so
+ * the approver reads it, for a type whose records can have something: a booked
+ * record, a person's clock, a record a linked step takes. An engine leads on
+ * as well: a posting of the record, and money applied to it or taken back.
+ */
+function reopenedEndSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  entityLabel: (entityId: string) => string,
+): string[] {
+  const design = mergedSteps(to);
+  const machines = (of: DiffDefinition) => (of.stateMachines ?? []) as Json[];
+  const moves = (machine: Json) => (machine.transitions ?? []) as Json[];
+  const stage = (ref: unknown) => String((ref as Json).targetId);
+  const entityOf = (machine: Json) => stage(machine.entity);
+  const canHave = (machine: Json) =>
+    moves(machine).some((move) => stepsOfMove(design, move).length > 0) ||
+    ((to.operations ?? []) as Json[]).some(
+      (op) =>
+        op.lifecycle !== 'retired' &&
+        ((op.booking as Json | undefined)?.ownerEntity === entityOf(machine) ||
+          (op.timeClock as Json | undefined)?.entityId === entityOf(machine)),
+    );
+  return machines(to).flatMap((machine) => {
+    const old = machines(from).find((m) => m.machineId === machine.machineId);
+    if (!old || !canHave(machine)) return [];
+    return ((old.states ?? []) as Json[]).flatMap((state) => {
+      const leaving = (of: Json, all: DiffDefinition) => [
+        ...new Set([
+          ...moves(of)
+            .filter((move) => stage(move.fromState) === state.stateId)
+            .map((move) => String(move.label)),
+          ...engineActionsFrom(all, of, String(state.stateId)),
+        ]),
+      ];
+      const on = leaving(machine, to);
+      if (leaving(old, from).length || !on.length) return [];
+      const label = String(state.label);
+      return [
+        `${on.join(' and ')} ${on.length === 1 ? 'leads' : 'lead'} on from ${label}, so ${label} is no longer the end of a ${entityLabel(entityOf(machine))}. An action that leads to ${label} then no longer waits until bookings are returned, people have clocked out and other records are given back. An action marked as cancelling still waits for bookings and clocks.`,
+      ];
+    });
+  });
+}
+
+/** The actions by which an engine moves a record out of this stage. */
+function engineActionsFrom(
+  of: DiffDefinition,
+  machine: Json,
+  stateId: string,
+): string[] {
+  const posts = ((of.operations ?? []) as Json[])
+    .filter((operation) => operation.documentPosting)
+    // An authored operation names its lifecycle only once it is retired.
+    .map((operation): Json => ({ lifecycle: 'active', ...operation }));
+  const posting = new Set(
+    engineTransitionMoves({ operations: posts })
+      .filter(
+        (move) =>
+          move.recordTypeId === String((machine.entity as Json).targetId) &&
+          move.from === stateId,
+      )
+      .map((move) => move.operationId),
+  );
+  const money = (of.openItems ?? []).some(
+    ({ states: on }) =>
+      on?.machineId === machine.machineId &&
+      [on?.open, on?.partiallySettled, on?.settled].includes(stateId),
+  );
+  return [
+    ...posts
+      .filter((operation) => posting.has(String(operation.operationId)))
+      .map((operation) => String(operation.label)),
+    ...(money ? ['Applying money or taking it back'] : []),
+  ];
+}
+
+/** What naming a staff role as the approver means; the booked record's form
+ * (BOOKED-STAGES-1) tells its author the same words the approver reads. */
+export const NAMED_APPROVER_WAITS =
+  "Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place.";
+
+/**
+ * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
+ * put on, taken off, or given another approver, decider right, set of states
+ * or requester rule is a sentence the design's reviewer reads.
+ */
+export function approvalSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  interface Found {
+    readonly name: string;
+    readonly approval: Json;
+    readonly states: string;
+    /** The values the approved move asks for, by label. */
+    readonly asks: string;
+  }
+  // LINKED-STEP-MOVE-2: an approval taken off and put on again in one change
+  // keeps its move and approver, but may now ask for values.
+  const asksOf = (definition: DiffDefinition, transition: Json) =>
+    (
+      ((transition.approval as Json).argumentFields ??
+        transition.argumentFields ??
+        []) as Json[]
+    )
+      .map(
+        ({ targetId }) =>
+          `"${String(definition.fields.find((field) => field.fieldId === targetId)?.label ?? targetId)}"`,
+      )
+      .join(', ');
+  const found = (definition: DiffDefinition) => {
+    const label = (entityId: unknown) =>
+      String(
+        definition.entities.find((entity) => entity.entityId === entityId)
+          ?.label ?? entityId,
+      );
+    const all = new Map<string, Found>();
+    const stateLabels = new Map<unknown, string>();
+    for (const machine of definition.stateMachines ?? []) {
+      if (machine.lifecycle === 'retired') continue;
+      for (const state of machine.states as Json[])
+        stateLabels.set(state.stateId, String(state.label));
+      for (const transition of machine.transitions as Json[])
+        if (transition.approval)
+          all.set(String(transition.transitionId), {
+            name: `${label((machine.entity as Json).targetId)} "${String(transition.label)}"`,
+            approval: transition.approval as Json,
+            states: '',
+            asks: asksOf(definition, transition),
+          });
+    }
+    for (const operation of definition.operations ?? [])
+      if (operation.changeApproval && operation.lifecycle !== 'retired') {
+        const approval = operation.changeApproval as Json;
+        all.set(String(operation.operationId), {
+          name: `${label(((operation.effect as Json).entity as Json).targetId)} edits`,
+          approval,
+          states: ((approval.whileIn ?? []) as Json[])
+            .map(
+              (state) =>
+                `"${stateLabels.get(state.targetId) ?? String(state.targetId)}"`,
+            )
+            .join(', '),
+          asks: '',
+        });
+      }
+    return all;
+  };
+  const role = (definition: DiffDefinition, approval: Json) => {
+    const key = (approval.approver as Json | undefined)?.roleKey;
+    return key === undefined
+      ? undefined
+      : `the staff role "${
+          definition.staffRoles?.find((one) => one.roleKey === key)?.label ??
+          String(key)
+        }"`;
+  };
+  const right = (definition: DiffDefinition, approval: Json) => {
+    const id = (approval.decider as Json).targetId;
+    return `anyone who may "${String(
+      definition.permissions?.find((one) => one.permissionId === id)?.label ??
+        id,
+    )}"`;
+  };
+  const who = (definition: DiffDefinition, approval: Json) =>
+    role(definition, approval) ?? right(definition, approval);
+  const waits = (approval: Json) =>
+    approval.approver ? ` ${NAMED_APPROVER_WAITS}` : '';
+  // APPROVAL-FORM-2 (S1): going live takes a retired right out of every
+  // holder's role (0217); only the owner seat keeps it, and putting the
+  // approval back returns it to nobody.
+  const lost = (approval: Json) =>
+    to.permissions?.some(
+      (one) =>
+        one.permissionId === (approval.decider as Json).targetId &&
+        (one as Json).lifecycle !== 'retired',
+    )
+      ? ''
+      : ` When this goes live, everyone but the owner loses the right to approve it. If the approval is put back later, the people who approve must be given ${role(from, approval) ?? 'their staff role'} again.`;
+  // A named approver narrows the asker too.
+  const ifHeld = (approval: Json) =>
+    approval.approver ? ', if they hold that role' : '';
+  const before = found(from);
+  const after = found(to);
+  const lines: string[] = [];
+  for (const [id, { name, approval, states, asks }] of after) {
+    const was = before.get(id);
+    const asked = `${name}: the person who asks for the approval enters ${asks}, and the approval covers those values.`;
+    const may = approval.requesterMayDecide === true;
+    const place = states ? ` while in ${states}` : '';
+    if (!was) {
+      lines.push(
+        `${name}: now needs an approval${place}, decided by ${who(to, approval)}.${may ? ` The person who asked may also decide it${ifHeld(approval)}.` : ''}${waits(approval)}`,
+      );
+      if (asks) lines.push(asked);
+      continue;
+    }
+    if (was.asks !== asks)
+      lines.push(
+        asks ? asked : `${name}: the approval no longer covers ${was.asks}.`,
+      );
+    if (who(from, was.approval) !== who(to, approval))
+      lines.push(
+        approval.approver || !was.approval.approver
+          ? `${name}: decided by ${who(to, approval)} (was ${who(from, was.approval)}).${waits(approval)}`
+          : `${name}: no longer decided by ${who(from, was.approval)} only; ${who(to, approval)} decides.`,
+      );
+    if (was.states !== states)
+      lines.push(
+        `${name}: need an approval${place} (was while in ${was.states}).`,
+      );
+    if ((was.approval.requesterMayDecide === true) !== may)
+      lines.push(
+        may
+          ? `${name}: the person who asked may now decide their own request${ifHeld(approval)}.`
+          : `${name}: the person who asked may no longer decide their own request.`,
+      );
+  }
+  for (const [id, { name, approval }] of before)
+    if (!after.has(id))
+      lines.push(
+        `${name}: no longer needs an approval (was decided by ${who(from, approval)}).${lost(approval)}`,
+      );
+  // BATCH-254: an approval covers the record's documents as they are, and the
+  // signed PDF is one of them, so a move that waits for both has an order.
+  const waitsForBoth = (definition: DiffDefinition) => {
+    const signed = new Set(
+      signedMoveGuards(definition).flatMap((guard) => guard.boundOperationIds),
+    );
+    return new Set(
+      (definition.operations ?? []).flatMap((operation) => {
+        const move = (
+          (operation.effect as Json | undefined)?.transition as Json | undefined
+        )?.targetId;
+        return signed.has(String(operation.operationId)) && move !== undefined
+          ? [String(move)]
+          : [];
+      }),
+    );
+  };
+  const both = waitsForBoth(to);
+  const bothBefore = waitsForBoth(from);
+  for (const [id, { name }] of after)
+    if (both.has(id) && !(before.has(id) && bothBefore.has(id)))
+      lines.push(
+        `${name}: it waits for a signature and for an approval. Get the signature first, then ask for the approval: a document made after the approval ends it, and it must be asked for again.`,
+      );
+  // ONE-DOOR-1: an approval that now covers a linked step says so.
+  lines.push(...approvedStepSentences(from, to));
+  return lines;
+}
+
+/** BOOKING-EDGES-1: what the approver reads about who has the linked record
+ * after a step; nothing for one that has to do with no booking. */
+function holdWords(
+  of: DiffDefinition,
+  step: { operationId: string; keeps?: true },
+  cancels: boolean,
+  a: string,
+  target: string,
+): { readonly unless: string; readonly stays: string; readonly after: string } {
+  const edge = stepEdge(of, step.operationId);
+  const does = edge
+    ? stepDoes({ ...edge, keeps: step.keeps }, cancels, edge.stopped)
+    : 'other';
+  if (does === 'other') return { unless: '', stays: '', after: '' };
+  const when =
+    does === 'lets'
+      ? `the ${target} was moved elsewhere or another record still has it`
+      : `the ${a} has the ${target} already and somebody moved it since`;
+  const then = `the ${a} moves, the ${target} stays, and the page says so`;
+  return {
+    unless: `, unless ${when}: then ${then}`,
+    // The same where the step may stay undone, as a sentence of its own.
+    stays: ` Also when ${when}, ${then}.`,
+    after: betweenStopped(of, step.operationId)
+      ? ` ${keepsSentence(a, target, does === 'keeps')}`
+      : '',
+  };
+}
+
 /** The draft operation that alone writes a minted slip or return type. */
 /**
  * LINKED-STEP S1 (note §2): the sentence the approver reads for each step put
@@ -2599,24 +3561,177 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     stepId: string;
     relationId: string;
     operationId: string;
-    operationKind?: 'move';
+    operationKind?: 'move' | 'action';
+    keeps?: true;
+    whenRefused?: 'goOn';
+    setField?: StepFieldValue;
+    madeBy?: string;
+    rule?: RuleOfStep;
   };
-  const stepsOf = (definition: DiffDefinition) => {
+  const stepsOf = (stored: DiffDefinition) => {
+    const definition = mergedSteps(stored);
     const found = new Map<
       string,
-      { step: Step; machine: Json; transition: Json }
+      { step: Step; machine: Json; transition: Json; list: readonly Step[] }
     >();
     for (const machine of (definition.stateMachines ?? []) as Json[])
-      for (const transition of (machine.transitions ?? []) as Json[])
-        for (const step of (transition.linkedSteps ?? []) as Step[])
-          found.set(step.stepId, { step, machine, transition });
+      for (const transition of (machine.transitions ?? []) as Json[]) {
+        const list = stepsOfMove(
+          definition,
+          transition,
+        ) as unknown as readonly Step[];
+        for (const step of list)
+          found.set(step.stepId, { step, machine, transition, list });
+      }
     return found;
   };
   const before = stepsOf(from);
   const after = stepsOf(to);
   const lines: string[] = [];
+  // LINKED-STEP-MOVE-2 (review B1): a step's ID names only the record type and
+  // the action, so another operation or link on that action keeps the ID.
+  // Its answer about who has the record (BOOKING-EDGES-1) is read below.
+  const same = (a: Step, b: Step) => {
+    const bare = (one: Step) => {
+      const rest = { ...one };
+      delete rest.keeps;
+      return canonicalize(rest);
+    };
+    return bare(a) === bare(b);
+  };
+  const actionOf = (
+    definition: DiffDefinition,
+    { machine, transition }: { machine: Json; transition: Json },
+  ) =>
+    `${entityLabel(definition, String((machine.entity as Json).targetId))} "${String(transition.label)}"`;
+  /** `“Send out” on the Visit its “Visit” link names`. */
+  const does = (definition: DiffDefinition, step: Step, own: unknown) => {
+    // STEPS-2: on what another step of the same list makes.
+    const list = stepsOf(definition).get(step.stepId)?.list;
+    if (step.madeBy)
+      return storedStepPlace(
+        definition,
+        String((own as Json).targetId),
+        step as never,
+        list as never,
+      );
+    const operation = definition.operations?.find(
+      (op) => op.operationId === step.operationId,
+    );
+    const relation = definition.relations?.find(
+      (r) => r.relationId === step.relationId,
+    );
+    const name = step.setField
+      ? setFieldWords(
+          settableFields(
+            definition,
+            String(((relation?.targetEntity ?? own) as Json).targetId),
+          ),
+          step.setField,
+        )
+      : String(operation?.label ?? step.operationId);
+    if (step.operationKind === 'action' && !relation)
+      return `“${name}” on the record itself`;
+    const target = relation
+      ? entityLabel(
+          definition,
+          String((relation.targetEntity as Json).targetId),
+        )
+      : 'linked record';
+    return `“${name}” on the ${target} its “${relationLabels(definition)(step.relationId)}” link names`;
+  };
+  /** The approval the move a step does needs, if any. */
+  const stepApproval = (definition: DiffDefinition, step: Step) => {
+    if (step.operationKind !== 'move') return undefined;
+    const operation = definition.operations?.find(
+      (op) => op.operationId === step.operationId,
+    );
+    const id = (
+      (operation?.effect as Json | undefined)?.transition as Json | undefined
+    )?.targetId;
+    return (definition.stateMachines ?? [])
+      .flatMap((machine) => (machine.transitions ?? []) as Json[])
+      .find((transition) => transition.transitionId === id)?.approval;
+  };
+  // BOOKING-EDGES-1 (round 6): the stages that stop bookings decide what a
+  // step means for who has the record. When they change, or an answer does,
+  // the approver reads every step in use that this touches, with its answer.
+  const liveBefore = new Map(liveMoveSteps(from).map((s) => [s.stepId, s]));
+  const liveAfter = new Map(liveMoveSteps(to).map((s) => [s.stepId, s]));
+  const holdChange = (stepId: string): string[] => {
+    const [was, now] = [liveBefore.get(stepId), liveAfter.get(stepId)];
+    if (!was || !now) return [];
+    const means = (step: typeof was) =>
+      stepDoes(step.edge, step.cancels, step.edge.stopped) === 'other'
+        ? 'other'
+        : asksWhoHas(step)
+          ? `asked ${String(step.keeps)}`
+          : stepDoes(step.edge, step.cancels, step.edge.stopped);
+    const list = (step: typeof was) => [...step.edge.stopped].sort().join();
+    const [old, next] = [means(was), means(now)];
+    if (old === next && !(asksWhoHas(now) && list(was) !== list(now)))
+      return [];
+    const record = now.record.toLowerCase();
+    const target = now.target.toLowerCase();
+    return [
+      `${askedStep(now)}: ${
+        next === 'keeps'
+          ? `it now takes the ${target}, which cannot be booked until the ${record} lets it go.`
+          : next === 'lets'
+            ? `after this the ${record} no longer has the ${target}.`
+            : next === 'other'
+              ? `it no longer says who has the ${target}.`
+              : keepsSentence(record, target, now.keeps)
+      } This counts from the next time somebody does it.`,
+    ];
+  };
+  const operationOfStep = (definition: DiffDefinition, step: Step) =>
+    definition.operations?.find((op) => op.operationId === step.operationId);
+  const bookingOfStep = (definition: DiffDefinition, step: Step) =>
+    operationOfStep(definition, step)?.booking as Json | undefined;
+  const labelOfStep = (definition: DiffDefinition, step: Step) =>
+    String(operationOfStep(definition, step)?.label ?? 'this step');
   for (const [stepId, { step, machine, transition }] of after) {
-    if (before.has(stepId)) continue;
+    // COMPANY-RULES-1: said with its rule, never as what the action does.
+    if (step.rule) continue;
+    const was = before.get(stepId);
+    if (was && same(was.step, step)) {
+      // Review N1: the step stands, but the move it does now waits (or no
+      // longer waits) for an approval, and so does this action.
+      const waited = stepApproval(from, was.step) !== undefined;
+      const waits = stepApproval(to, step) !== undefined;
+      if (waited !== waits)
+        lines.push(
+          waits
+            ? `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}, so it now waits too: unless that record has already moved, neither record moves without an approval that covers it as it is.`
+            : `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}, and no longer waits for an approval of it.`,
+        );
+      lines.push(...holdChange(stepId));
+      // DELIVER-UNIT-1: the step stands; what it hands over is stock now, or
+      // no longer.
+      const [stocked, stocks] = [
+        bookingOfStep(from, was.step),
+        bookingOfStep(to, step),
+      ].map((one) => one?.stock !== undefined);
+      if (stocked !== stocks)
+        lines.push(
+          `${actionOf(to, { machine, transition })} also does ${does(to, step, machine.entity)}. ${stocks ? stepStockSentence(labelOfStep(to, step)) : 'It no longer moves stock.'}`,
+        );
+      continue;
+    }
+    if (was)
+      lines.push(
+        `${actionOf(to, { machine, transition })} does another linked step from now on: ${does(to, step, machine.entity)}. It no longer does ${does(from, was.step, was.machine.entity)}.`,
+      );
+    // STEPS-1 (c): an engine action's step, in its own file's words.
+    const acts = storedActionSentence(to, machine, transition, step);
+    if (acts) {
+      lines.push(
+        acts,
+        'A person confirms; no workflow or assistant can do this step on its own.',
+      );
+      continue;
+    }
     const entity = String((machine.entity as Json).targetId);
     const a = entityLabel(to, entity);
     const toState = String(
@@ -2663,11 +3778,19 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
           )?.label ?? '?',
         );
       const moveLabel = String(targetTransition?.label ?? 'the move');
+      const approved = targetTransition?.approval !== undefined;
       const from = stateLabel(targetTransition?.fromState);
       const toB = stateLabel(targetTransition?.toState);
       const lower = (text: string) => text.toLowerCase();
+      const hold = holdWords(
+        to,
+        step,
+        transition.meaning === 'cancels',
+        lower(a),
+        lower(target),
+      );
       lines.push(
-        `When a person moves a ${a} to ${toState}, that same confirmation also moves the ${target} it links to from ${from} to ${toB} (${moveLabel}), with the same checks as pressing ${moveLabel}. If the ${lower(target)} was already ${toB} when the person reviewed, the ${lower(a)} moves and both records say so. If the ${lower(target)} cannot be moved — it is not ${from}, its own checks refuse, or the person may not ${lower(moveLabel)} it — the ${lower(a)} does not move. Rules on this move see the ${lower(target)} before it is moved.`,
+        `When a person moves a ${a} to ${toState}, that same confirmation also moves the ${target} it links to from ${from} to ${toB} (${moveLabel}), with the same checks as pressing ${moveLabel}. If the ${lower(target)} was already ${toB} when the person reviewed, the ${lower(a)} moves and both records say so. ${step.whenRefused ? `${goesOnSentence(a, target, moveLabel)}${hold.stays}` : `If the ${lower(target)} cannot be moved — it is not ${from}, its own checks refuse, or the person may not ${lower(moveLabel)} it — the ${lower(a)} does not move${hold.unless}.`} Rules on this move see the ${lower(target)} before it is moved.${approved && !step.whenRefused ? ` ${moveLabel} needs its own approval: without one that covers the ${lower(target)} as it is, neither record moves.` : ''}${hold.after}`,
         'A person confirms; no workflow or assistant can do this step on its own.',
       );
       continue;
@@ -2677,21 +3800,24 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       ? entityLabel(to, String(booking.resourceEntity))
       : 'unit';
     const lower = (text: string) => text.toLowerCase();
+    const stock = booking?.stock
+      ? ` ${stepStockSentence(labelOfStep(to, step))}`
+      : '';
     // LINKED-STEP S2: Return, the second linkable operation.
     if (booking?.operation === 'return') {
       lines.push(
-        `When a person moves a ${a} to ${toState}, that same confirmation also returns the ${resource} on the ${target} it links to (Return), all of it that is out, recorded when they confirm. If the person's review showed it already returned on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who returned it and when. If it cannot be returned — it is not out, or there is no booking — the ${lower(a)} does not move.`,
+        `When a person moves a ${a} to ${toState}, that same confirmation also returns the ${resource} on the ${target} it links to (Return), all of it that is out, recorded when they confirm. If the person's review showed it already returned on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who returned it and when. If it cannot be returned — it is not out, or there is no booking — the ${lower(a)} does not move.${stock}`,
         'A person confirms; no workflow or assistant can do this step on its own.',
       );
       continue;
     }
     lines.push(
-      `When a person moves a ${a} to ${toState}, that same confirmation also marks the ${resource} on the ${target} it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed over on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who handed it over and when. If the unit cannot be handed over — the booking is not confirmed, there is no open booking, or its hours have not started or have already ended — the ${lower(a)} does not move. A ${lower(a)} completed before the booked hours start cannot be completed until they do.`,
+      `When a person moves a ${a} to ${toState}, that same confirmation also marks the ${resource} on the ${target} it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed over on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who handed it over and when. If the unit cannot be handed over — the booking is not confirmed, there is no open booking, or its hours have not started or have already ended — the ${lower(a)} does not move. A ${lower(a)} completed before the booked hours start cannot be completed until they do.${stock}`,
       'A person confirms; no workflow or assistant can do this step on its own.',
     );
   }
   for (const [stepId, { step, machine, transition }] of before) {
-    if (after.has(stepId)) continue;
+    if (after.has(stepId) || step.rule) continue;
     if (step.operationKind === 'move') {
       lines.push(
         `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also moves the linked record.`,
@@ -2708,6 +3834,36 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     );
   }
   return lines;
+}
+
+/** MAKE-STOCK-1: what the approver reads of goods that go in at a record's cost. */
+function finishChangeSentence(to: DiffDefinition, operation: Json): string {
+  const block = operation.documentPosting as Json;
+  const gathers = block.gathers as Json;
+  const label = (key: 'fields' | 'entities', id: string, of: unknown) =>
+    String(
+      ((to as unknown as Record<string, Json[] | undefined>)[key] ?? []).find(
+        (row) => row[id] === of,
+      )?.label ?? of,
+    );
+  const link = (id: unknown) =>
+    (to.relations ?? []).find((r) => r.relationId === id) as Json | undefined;
+  const record = label(
+    'entities',
+    'entityId',
+    (link((block.roles as Json).costObject)?.targetEntity as Json | undefined)
+      ?.targetId,
+  );
+  const document = label('entities', 'entityId', (block.header as Json).entity);
+  const bill = (to.operations ?? []).find(
+    (o) => o.operationId === gathers.addCost,
+  ) as Json | undefined;
+  const costs = label(
+    'entities',
+    'entityId',
+    (bill?.stockCost as Json | undefined)?.entityId,
+  );
+  return `On "${document}", a person confirms "${String(operation.label)}" to put what one "${record}" made into stock at what it cost: parts taken from stock for it, less what was put back, and supplier bill lines that name it. Nothing else counts, and hours of own staff are not in it. The page shows the amount first; the yes holds for that amount only. When some are finished and others are not, they take a share by "${label('fields', 'fieldId', gathers.quantity)}", and the last take the rest. Confirmation debits inventory and credits the cost of sales and expense accounts the cost stands on; no new account, no bill. It asks for two rights: this one, and "Add ${costs} costs to stock". With stock accounting, an administrator must enable it once; without it, and in closed books, it is refused.`;
 }
 
 function lineStockDraftOf(
@@ -2764,6 +3920,186 @@ function itemFlowSentences(from: DiffDefinition, to: DiffDefinition): string[] {
 const quoteProgress = (label: string) =>
   '“' + label.replace(/[“”]/gu, '$&$&') + '”';
 
+/** UNIT-STOCK-2: a booking role that starts, stops or changes moving stock. */
+function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
+  const links = (def: DiffDefinition) =>
+    new Map(
+      (def.operations ?? []).flatMap((o) => {
+        const block = o.documentPosting as Json | undefined;
+        return o.lifecycle !== 'retired' && block?.effect === 'transfer'
+          ? [[String(o.operationId), block] as const]
+          : [];
+      }),
+    );
+  const [before, after] = [links(from), links(to)];
+  const said = (def: DiffDefinition, block: Json) => {
+    const label = relationLabels(def);
+    const roles = block.roles as Record<string, string>;
+    const role = String(
+      def.operations?.find((o) => o.operationId === (block.custody as Json).out)
+        ?.label,
+    );
+    const unit = String(
+      def.entities.find((e) => e.entityId === (block.header as Json).entity)
+        ?.label,
+    );
+    const empty = emptyStockLinks(
+      unit,
+      Object.entries(roles)
+        .filter(([key]) => key !== 'trackingNumber')
+        .map(([, id]) => id)
+        .filter(
+          (id) =>
+            def.relations?.find((r) => r.relationId === id)?.required !== true,
+        )
+        .map(label),
+    );
+    return {
+      role,
+      unit,
+      empty,
+      link: (key: string) => `“${label(roles[key]!)}”`,
+      // LOT-SERIAL-2: which of its fields is its own number.
+      number:
+        roles.trackingNumber === undefined
+          ? ''
+          : ` An item followed by lot or serial number moves under its “${String(
+              def.fields.find((f) => f.fieldId === roles.trackingNumber)?.label,
+            )}”.`,
+    };
+  };
+  const out: string[] = [];
+  for (const [id, block] of after) {
+    const old = before.get(id);
+    if (old && JSON.stringify(old.roles) === JSON.stringify(block.roles))
+      continue;
+    const s = said(to, block);
+    out.push(
+      `${old ? 'Changes what' : 'From now on,'} “${s.role}” ${old ? 'moves in stock: it' : 'also'} moves one of the ${s.unit}'s ${s.link('item')} from ${s.link('location')} to ${s.link('outLocation')}, and its return moves it back to where it left from. A person confirms the item and both places, and needs the permission to move this stock too. The value of stock does not change.${s.number}${s.empty} ${old ? `This cannot go live while such a ${s.unit} is handed over under the old setting.` : `A ${s.unit} already handed over when this goes live is not moved: stock keeps counting it where it was, and its return moves no stock.`}`,
+    );
+  }
+  for (const [id, block] of before)
+    if (!after.has(id)) {
+      const s = said(from, block);
+      out.push(
+        `“${s.role}” and its return no longer move stock. This cannot go live while a ${s.unit} is handed over: return it first.`,
+      );
+    }
+  return out;
+}
+
+/** HIRE-CORRECT-1: what was recorded of a role's hand-overs and returns can now
+ * be put right, or no longer; the approver reads the form's own sentence. */
+function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotCorrectionsTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, t]) =>
+      before.has(slotId) ? [] : [slotCorrectionsSentence(t)],
+    ),
+    ...[...before].flatMap(([slotId, t]) =>
+      after.has(slotId)
+        ? []
+        : [
+            `What was recorded of the hand-overs and returns of “${t.role}” on a ${t.ownerLabel} can no longer be put right on its page. What was corrected stays.`,
+          ],
+    ),
+  ];
+}
+
+/** UNIT-EXCHANGE-1: a booking role whose booked record can now be exchanged, or
+ * no longer; the approver reads the form's own sentence. */
+function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotExchangeTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after]
+      .filter(([slotId]) => !before.has(slotId))
+      .map(([, t]) => slotExchangeSentence(t)),
+    ...[...before]
+      .filter(([slotId]) => !after.has(slotId))
+      .map(
+        ([, t]) =>
+          `The ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} can no longer be exchanged. One that is out stays out, and its return works as before.`,
+      ),
+  ];
+}
+
+/** HIRE-CORRECT-1: the dates of a booking role can now be changed on its page,
+ * or no longer; the approver reads the form's own sentence. */
+function slotDatesSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotDatesTargets(def).flatMap((t) =>
+        t.allowed ? [[t.slotId, slotDatesWords(t, t.allowed.record)]] : [],
+      ),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, words]) =>
+      before.get(slotId) === words ? [] : [words],
+    ),
+    ...slotDatesTargets(from)
+      .filter((t) => t.allowed && !after.has(t.slotId))
+      .map(
+        (t) =>
+          `The dates of “${t.role}” on a ${t.ownerLabel} can no longer be changed on its page. Bookings stay as they are.`,
+      ),
+  ];
+}
+
+/** RETURN-PART-2: the return this take uses states its own lines. */
+function partReturns(
+  definition: DiffDefinition,
+  take: Json | undefined,
+): boolean {
+  const back = (take?.lineStock as Json | undefined)?.return as
+    Json | undefined;
+  const posting = definition.operations?.find(
+    (o) => o.operationId === back?.returnOperation,
+  )?.documentPosting as Json | undefined;
+  return back !== undefined && posting?.lines !== undefined;
+}
+
+/** PART-FOR-JOB-1: what ordering for this take's lines means, or nothing. */
+function orderedOnDiff(
+  definition: DiffDefinition,
+  take: Json | undefined,
+): string | undefined {
+  const host = (take?.lineStock as Json | undefined)?.host as Json | undefined;
+  const on = host?.orderedOn as Json | undefined;
+  const relation = (id: unknown) =>
+    definition.relations?.find((r) => r.relationId === id);
+  const line = (relation(on?.relation)?.sourceEntity as Json | undefined)
+    ?.targetId;
+  const order = (
+    definition.relations?.find(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        (r.sourceEntity as Json).targetId === line,
+    )?.targetEntity as Json | undefined
+  )?.targetId;
+  return on && order !== undefined
+    ? orderedOnSentence(
+        definition,
+        String(host!.entity),
+        String(order),
+        on as never,
+        host!.hold !== undefined,
+      )
+    : undefined;
+}
+
 function lineStockSentences(
   from: DiffDefinition,
   to: DiffDefinition,
@@ -2790,19 +4126,64 @@ function lineStockSentences(
       };
       out.push(
         block.bindingVersion === 'documentStock/v5'
-          ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its ${quoteProgress(roleLabel('unitCost'))} and the document ${quoteProgress(roleLabel('currency'))} for stock valuation. By default, confirmation records stock without creating a supplier bill or journal entry. With stock accounting, an administrator must enable this action for the published version. Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency. Lines with zero booked value have no journal entries. Closed books or inactive accounts hold the journal. No supplier bill is created.`
+          ? `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location. Each line uses its ${quoteProgress(roleLabel('unitCost'))} and the document ${quoteProgress(roleLabel('currency'))} for stock valuation. By default, confirmation records stock without creating a supplier bill or journal entry. With stock accounting, an administrator must enable this action once; it stays on until a design changes how the action works. Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency. Lines with zero booked value have no journal entries. Closed books or inactive accounts hold the journal. No supplier bill is created.`
           : `On "${String(label)}", marking the draft ready locks its lines. A person confirms "${String(operation.label)}" to add each quantity at its stock location without a cost or journal entry.`,
+      );
+      continue;
+    }
+    // MAKE-STOCK-1: finished goods go in at what a record cost.
+    if (
+      block?.bindingVersion === 'documentStock/v9' &&
+      !(from.operations ?? []).some(
+        (o) => o.operationId === operation.operationId,
+      )
+    ) {
+      out.push(finishChangeSentence(to, operation));
+      continue;
+    }
+    if (
+      block?.bindingVersion === 'documentStock/v8' &&
+      !(from.operations ?? []).some(
+        (o) => o.operationId === operation.operationId,
+      )
+    ) {
+      const named = (entityId: unknown) =>
+        String(
+          to.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
+        );
+      const byName =
+        ' The right to confirm it is given by name only: the owner holds it, and a role with every permission gets it only when it is given to that role by name.';
+      const blockOf = (id: unknown) =>
+        (to.operations ?? []).find((o) => o.operationId === id)
+          ?.documentPosting as Json | undefined;
+      const document = named((block.header as Json).entity);
+      if (block.effect === 'takeBack') {
+        const sent = blockOf(block.sendBackOperation);
+        out.push(
+          `A person confirms "${String(operation.label)}" on "${document}" to take goods of one "${named((sent?.header as Json | undefined)?.entity)}" in again, never more than still waits for the supplier's credit, at the cents they went back at. Confirmation debits inventory and credits the liability for goods received but not yet billed. Closed books refuse it.${byName}`,
+        );
+        continue;
+      }
+      const arrival = blockOf(block.receiveOperation);
+      if (arrival?.bindingVersion === 'documentStock/v9') {
+        out.push(
+          `A person confirms "${String(operation.label)}" on "${document}" to take all goods of one "${named((arrival.header as Json | undefined)?.entity)}" out of stock again: the exact mirror of its entry, on the same accounts and the same record. Refused once stock of that item left, while such goods are somewhere else, and in closed books. It asks for the same two rights as putting them in.${byName}`,
+        );
+        continue;
+      }
+      out.push(
+        `A person confirms "${String(operation.label)}" on "${document}" to send goods of one "${named((arrival?.header as Json | undefined)?.entity)}" back to the supplier: the lines chosen, never more than is left of each, at the cost they were received at. With stock accounting, an administrator must enable this action once. Confirmation credits inventory and debits the liability for goods received but not yet billed. Goods the supplier has already billed then wait for the supplier's credit, and that bill can no longer be voided. It creates no credit and changes no bill. Closed books refuse it.${byName}`,
       );
       continue;
     }
     if (
       block?.bindingVersion !== 'documentStock/v3' ||
-      block.effect !== 'issue' ||
-      (from.operations ?? []).some(
-        (o) => o.operationId === operation.operationId,
-      )
+      block.effect !== 'issue'
     )
       continue;
+    const before = (from.operations ?? []).find(
+      (o) => o.operationId === operation.operationId,
+    );
     const slip = String((block.header as Json).entity);
     const take = lineStockDraftOf(to, slip);
     if (!take) continue;
@@ -2813,6 +4194,32 @@ function lineStockSentences(
     const host = String(
       to.entities.find((entity) => entity.entityId === hostId)?.label ?? hostId,
     );
+    if (before) {
+      // COST-OBJECT-SOURCES-2 (review L5): existing lines gain the link.
+      if (
+        block.costObjectLink !== undefined &&
+        (before.documentPosting as Json | undefined)?.costObjectLink ===
+          undefined
+      )
+        out.push(
+          `From now on, when stock accounting is on, each confirmed "${String(take.label)}" slip records its cost of sales on its "${host}", so the parts count in that ${host}'s profit; putting such a slip back reverses the cost on the same ${host}. Slips confirmed before this change keep the posting they had, and so do their put backs.`,
+        );
+      // RETURN-PART-2: only by this change, never by another one.
+      if (
+        partReturns(to, take) &&
+        !partReturns(from, lineStockDraftOf(from, slip))
+      )
+        out.push(
+          `From now on part of a slip of a "${host}" can come back. ${PART_RETURNS_SENTENCE} What is back already stays back.`,
+        );
+      const ordered = orderedOnDiff(to, take);
+      if (
+        ordered &&
+        ordered !== orderedOnDiff(from, lineStockDraftOf(from, slip))
+      )
+        out.push(ordered);
+      continue;
+    }
     const takeLabel = String(take.label);
     const limit = ((take.lineStock as Json).host as Json).limitPerSlip;
     if (limit) {
@@ -2820,16 +4227,19 @@ function lineStockSentences(
         to.fields?.find((f) => f.fieldId === limit)?.label ?? limit,
       );
       out.push(
-        `Each slip takes up to "${label}" from each line of "${host}", never more than the quantity remaining. Enter a positive limit. Returning a slip puts back its full quantity.`,
+        `Each slip takes up to "${label}" from each line of "${host}", never more than the quantity remaining. Enter a positive limit.${partReturns(to, take) ? '' : ' Returning a slip puts back its full quantity.'}`,
       );
     }
     const guarded = (to.stateMachines ?? []).some(
       (machine) => (machine.entity as Json).targetId === hostId,
     );
     out.push(
-      `Lines of "${host}" take stock: "${takeLabel}" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock. ${block.costing === 'movingAverage' ? 'Use moving average cost and keep the cost recorded for each issue.' : 'Quantity only, without cost.'}`,
+      `Lines of "${host}" take stock: "${takeLabel}" offers what is still to take of every line with a stocked item, the person chooses how much per line, and a person confirms the slip before anything leaves stock. ${block.costing === 'movingAverage' ? 'Use moving average cost and keep the cost recorded for each issue.' : 'Quantity only, without cost.'}`,
       `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
     );
+    if (partReturns(to, take)) out.push(PART_RETURNS_SENTENCE);
+    const ordered = orderedOnDiff(to, take);
+    if (ordered) out.push(ordered);
     // COST-OBJECT-SOURCES-1
     if (block.costObjectLink !== undefined)
       out.push(
@@ -2867,6 +4277,228 @@ function structureSentences(from: DiffDefinition, to: DiffDefinition) {
     );
   }
   return out;
+}
+
+/**
+ * PRICED-SUPPLY-1: how a Bill button prices a line of a document with pricing
+ * rules, and what happens to a discount on a taxed document. Empty for a
+ * button that does neither, so earlier previews keep their words.
+ */
+function pricedBillWords(
+  to: DiffDefinition,
+  lines: DocumentGenerationRelationLines | DocumentGenerationTakenLines,
+  document: string,
+  named: (id: string) => string,
+): string {
+  const def = to as unknown as VersionedNormalizedApplicationPackage;
+  // BILL-TAKEN-1: what was taken never goes onto a document that prices it.
+  const priced =
+    lines.kind === 'taken' ? null : chosenDiscounts(def, lines.copy);
+  const amountFieldId =
+    lines.kind === 'taken' ? lines.priceFieldId : lines.amountFieldId;
+  const others =
+    lines.kind === 'taken'
+      ? ''
+      : billedAmountWords(
+          named(amountFieldId),
+          otherAmounts(def, amountFieldId).map(named),
+        );
+  const discounted =
+    pricingBehind(
+      (
+        to as unknown as {
+          derivedDecimals?: readonly DerivedDecimalDeclaration[];
+        }
+      ).derivedDecimals ?? [],
+      amountFieldId,
+    ).length > 0;
+  return (
+    (priced
+      ? `${document} works out each line's amount with its own pricing from the copied values, once, rounded half to even. ` +
+        `That must equal the line's own ${named(amountFieldId)} to the cent; a line where it does not is not billed, and the press names both figures. ` +
+        priced
+          .map(({ into, from }) =>
+            from === undefined
+              ? `Nothing is copied into ${named(into)}, so it stays blank: a discount on the source line is not carried over. `
+              : `The discount ${named(into)} is filled from ${named(from)}. `,
+          )
+          .join('')
+      : '') +
+    (lines.taxCode && (priced || discounted)
+      ? `${document} is taxed, and how tax applies to a discount is not decided yet, so a line with a discount is refused. `
+      : '') +
+    (others && `${others} `)
+  );
+}
+
+/** EVERY-LINKED-1: a button that bills its lines in shares, for the approver. */
+const shareWords = (
+  share: NonNullable<DocumentGenerationRelationLines['share']>,
+  document: string,
+  amountFieldId: string,
+  named: (id: string) => string,
+): string =>
+  `A line is billed in shares: at each press a person types up to which percent of its ${named(amountFieldId)} is billed, and the ${document} takes that much, less what the bills of the line charge already, to the cent, half a cent up. So the same press twice bills nothing more, and at 100 % the bills are exactly the ${named(amountFieldId)}. More than 100 % over all buttons and kinds of bill is refused. Each ${document} line keeps the percent and the amounts it was made from, and says them in ${named(share.describeFieldId)}. To bill a share again, void its ${document}; a credit note gives no share back.` +
+  (share.depositFieldId
+    ? ` The same part of the line's ${named(share.depositFieldId)} is kept with each bill as the deposit to take off it. It does not lower the ${document}, its tax or what it posts, and nothing is taken off by itself: a person applies that much of the customer's payment to the ${document} after it is issued, as a second step.`
+    : '');
+
+/** INVOICE-WORDS-1: what each drafted line says, for the approver. */
+function lineSays(
+  words: DocumentGenerationLineWords | undefined,
+  named: (id: string) => string,
+): string {
+  if (!words) return '';
+  const from = [
+    ...(words.ownFieldId ? [`its own ${named(words.ownFieldId)}`] : []),
+    ...(words.link
+      ? [
+          `${words.ownFieldId ? 'when that is blank, ' : ''}the ${named(words.link.nameFieldId)}${words.link.codeFieldId ? ` and ${named(words.link.codeFieldId)}` : ''} of its ${named(words.link.relationId)}`,
+        ]
+      : []),
+  ].join(', or, ');
+  return `, saying in ${named(words.toFieldId)} what is billed: ${from}`;
+}
+const WORDS_RULE =
+  'Those words are a copy of that moment: the customer reads them on the invoice, its PDF and its link, a person may correct them before the invoice is issued, and they never change after. A name the person pressing may not read is left out. ';
+const wordsRule = (words: DocumentGenerationLineWords | undefined) =>
+  words ? WORDS_RULE : '';
+
+/**
+ * BILL-TAKEN-1 (review round 3): an amount added to lines that a published
+ * button already bills by what was taken. That button names its line total,
+ * so the new amount is not compared; the approver of the field reads it.
+ */
+function laterAmountSentences(from: DiffDefinition, to: DiffDefinition) {
+  return (to.documentGenerations ?? []).flatMap((button) => {
+    const { target } = button;
+    if (target.kind !== 'bill' || target.lines.kind !== 'taken') return [];
+    const { priceFieldId, totalFieldId } = target.lines;
+    const table = to.fields.find((f) => f.fieldId === priceFieldId)?.entity;
+    const amounts = (definition: DiffDefinition) =>
+      takenLineTotals(
+        definition,
+        String((table as Json | undefined)?.targetId),
+        priceFieldId,
+      );
+    const before = new Set(amounts(from).map((t) => t.id));
+    const added = amounts(to).filter((t) => !before.has(t.id));
+    const total = amounts(to).find((t) => t.id === totalFieldId);
+    return total &&
+      added.length &&
+      from.documentGenerations?.some(
+        (g) => g.operationId === button.operationId,
+      )
+      ? [
+          `“${button.label}” compares what it bills with “${total.label}” only. ${added.map((t) => `“${t.label}”`).join(' and ')} on the same line ${added.length > 1 ? 'are' : 'is'} not compared and not billed: a total agreed there is not found by that button.`,
+        ]
+      : [];
+  });
+}
+
+/**
+ * BUILDER-EXISTING-1 (review N1-N4): a type in use gains billing of lines it
+ * already has, or the cost of its takes. The approver reads what the author
+ * was told; a type made in the same change has no older records.
+ */
+function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
+  const out = new Set<string>();
+  for (const button of to.documentGenerations ?? []) {
+    const { target } = button;
+    if (
+      target.kind !== 'bill' ||
+      target.lines.kind === 'time' ||
+      from.documentGenerations?.some(
+        (g) => g.operationId === button.operationId,
+      ) ||
+      !from.relations?.some(
+        (r) =>
+          target.lines.kind !== 'time' &&
+          r.relationId === target.lines.relationId,
+      )
+    )
+      continue;
+    out.add(
+      olderRecordsBillingSentence(
+        to,
+        button.sourceEntityId,
+        button.label,
+        target.lines.kind === 'taken',
+      ),
+    );
+    // A button with its own states waits for them; this one does not.
+    if (!button.gateStateIds?.length)
+      for (const caution of billingCautions(to, button.sourceEntityId))
+        out.add(caution);
+  }
+  return out;
+}
+
+/** INVOICE-WORDS-1: what a new draft of this button is called. */
+function draftNameWords(
+  def: DiffDefinition,
+  generation: DocumentGenerationDeclaration,
+): string {
+  const { target } = generation;
+  return target.kind === 'bill' && declaresLineWords(generation)
+    ? draftNameSentence(
+        draftNameField(
+          def as unknown as VersionedNormalizedApplicationPackage,
+          target.documentEntityId,
+        ),
+        String(
+          def.entities.find((e) => e.entityId === target.documentEntityId)
+            ?.label ?? '',
+        ),
+      )
+    : '';
+}
+/** A change of another button or field can move or end that name. */
+function changedDraftName(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const now = draftNameWords(to, after);
+  return now === '' || now === draftNameWords(from, before)
+    ? []
+    : [`“${after.label}”: ${now}`];
+}
+
+/** INVOICE-WORDS-1: what the lines of a live button say from now on. */
+function changedWordsSentences(
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const said = (g: DocumentGenerationDeclaration) =>
+    g.target.kind === 'collect'
+      ? g.target.sources.map((src) => [src.entityId, src.words] as const)
+      : g.target.kind === 'bill' && g.target.lines.kind === 'relation'
+        ? [[g.target.lines.relationId, g.target.lines.words] as const]
+        : [];
+  const was = new Map(said(before));
+  const linkLabel = relationLabels(to);
+  const label = (id: string) =>
+    String(to.entities.find((e) => e.entityId === id)?.label ?? id);
+  const named = (id: string) => {
+    const field = to.fields.find((f) => f.fieldId === id);
+    return `“${field ? String(field.label) : linkLabel(id)}”`;
+  };
+  return said(after).flatMap(([billed, words]) => {
+    if (
+      canonicalize((words ?? null) as never) ===
+      canonicalize((was.get(billed) ?? null) as never)
+    )
+      return [];
+    const where = `“${after.label}” on “${label(after.sourceEntityId)}”${after.target.kind === 'collect' ? ` for each “${label(billed)}”` : ''}`;
+    return [
+      words
+        ? `${where}: each line it drafts now carries words${lineSays(words, named)}. Amounts, accounts and who may use it do not change. A line already on a draft invoice gets the new words the next time the button is used; words a person typed on it are then replaced, and the press quotes them. An issued invoice never changes. ${WORDS_RULE}`.trim()
+        : `${where}: the lines it drafts no longer say what is billed, only the amounts. A line already on a draft invoice loses its words the next time the button is used; the press quotes those a person typed. An issued invoice never changes.`,
+    ];
+  });
 }
 
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
@@ -2907,6 +4539,19 @@ function documentGenerationSentence(
     ? ` (when it is ${stateNames(generation.gateStateIds)})`
     : '';
   const target = generation.target;
+  // RETURN-CREDIT-1: the author and the approver read the same words.
+  if (target.kind === 'credit')
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate} makes a draft ${entity(target.documentEntityId)}. ${RETURN_CREDIT_SENTENCE} ` +
+      `Each line stores how many came back in ${named(target.quantityFieldId)}. With several invoices for one line it takes the newest first. An open draft is named, never doubled. ` +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
+    );
+  // CREDIT-AHEAD-1: the same, for time billed ahead.
+  if (target.kind === 'unusedTime')
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate} makes a draft ${entity(target.documentEntityId)}. ${UNUSED_TIME_SENTENCE} ` +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
+    );
   // BILLABLE-SOURCES-1: the collect button, one sentence per record type.
   if (target.kind === 'collect') {
     const document = entity(generation.sourceEntityId);
@@ -2989,18 +4634,81 @@ function documentGenerationSentence(
       const copied = src.copy?.length
         ? `, copying ${and(src.copy.map((m) => `${named(m.from)} into ${named(m.to)}`))}`
         : '';
-      return `each ${entity(src.entityId)} that is ${stateNames(src.billableStateIds)}, for the invoice's customer through ${named(src.counterpartyRelationId)}, in ${'code' in src.currency ? src.currency.code : `its ${named(src.currency.fieldId)}`}, earned on its ${named(src.earnedFieldId)} inside the period, becomes one line of ${quantity} × ${price}, rounded half to even to the cent${role}${tax}${copied}`;
+      const words = lineSays(src.words, named);
+      return `each ${entity(src.entityId)} that is ${stateNames(src.billableStateIds)}, for the invoice's customer through ${named(src.counterpartyRelationId)}, in ${'code' in src.currency ? src.currency.code : `its ${named(src.currency.fieldId)}`}, earned on its ${named(src.earnedFieldId)} inside the period, becomes one line of ${quantity} × ${price}, rounded half to even to the cent${role}${tax}${copied}${words}`;
     });
     return (
       `“${generation.label}” on a draft ${document}${gate}: ${and(kinds)}. ` +
       `The period runs from the invoice's ${named(target.periodFromFieldId)} to its ${named(target.periodToFieldId)}, both days included. ` +
       'A record is billed once across every invoice; voiding its invoice frees it to be collected again. A record that changes after it was collected keeps the invoice from issuing until the next press replaces its line. A zero amount is skipped and named; a negative amount is refused. ' +
       'A plain-number price is billed in the record’s currency; amounts are rounded to the cent. ' +
+      wordsRule(target.sources.find((src) => src.words)?.words) +
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice; the press reads the chosen record types, the records their prices link to and the rate tables they look up for that person, without checking that person’s own read on them, and names a record it cannot bill. A person confirms each press, also when the assistant proposes it.'
     );
   }
+  const time =
+    target.kind === 'bill' && target.lines.kind === 'time'
+      ? target.lines
+      : undefined;
+  if (target.kind === 'bill' && time) {
+    const { rate } = time;
+    const said =
+      rate.kind === 'field'
+        ? `its ${named(rate.fieldId)}`
+        : rate.kind === 'linked'
+          ? `the ${named(rate.fieldId)} of its ${named(rate.relationId)}`
+          : `the ${named(rate.valueFieldId)} of the one ${entity(rate.tableEntityId)} row${
+              rate.personRelationId || rate.match?.length
+                ? ` whose ${and([
+                    ...(rate.personRelationId
+                      ? [
+                          `${named(rate.personRelationId)} is the person who clocked the time`,
+                        ]
+                      : []),
+                    ...(rate.match ?? []).map(
+                      (m) =>
+                        `${named(m.tableKey)} is its ${named(m.recordKey)}`,
+                    ),
+                  ])}`
+                : ''
+            }`;
+    const rateFieldId =
+      rate.kind === 'lookup' ? rate.valueFieldId : rate.fieldId;
+    const workedOutRate = (
+      to as unknown as {
+        derivedDecimals?: readonly { fieldId: string }[];
+      }
+    ).derivedDecimals?.some((d) => d.fieldId === rateFieldId);
+    const detail = {
+      entry:
+        'one line per time entry, naming the person, the time, the rate and the day',
+      person:
+        'one line per person, naming them, their time, the rate and the days',
+      total:
+        'one line for all of it, with the time, the rate and the days, and no names',
+    }[time.detail];
+    const rounding =
+      time.rounding === 'exact'
+        ? 'Time is billed exactly as clocked'
+        : 'Each time entry is billed up to the next quarter of an hour';
+    const approved = time.approvedStateIds
+      ? `Only approved time is billed: the record must be ${stateNames(time.approvedStateIds)}, and time that ended after it got there is left out and named. `
+      : 'All finished time is billed; nobody has to approve it first. ';
+    const holds = target.holdStateIds?.length
+      ? ` or it leaves ${stateNames(target.holdStateIds)}`
+      : '';
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: the time clocked on it becomes lines on a draft ${entity(target.documentEntityId)} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}: ${detail}, written in ${named(time.describeFieldId)}${time.role ? `, posting to ${postingRoleLabel(time.role.roleId)}` : ''}${!time.taxCode ? '' : 'code' in time.taxCode ? `, tax ${time.taxCode.code}` : `, tax code from ${named(time.taxCode.fieldId)}`}. ` +
+      `An hour is sold at ${said}, read at each press, in ${'code' in target.currency ? target.currency.code : 'the record’s currency'}, so time clocked before a new rate is billed at the new one; a draft follows it at the next press, and an issued invoice never changes. ${workedOutRate ? 'This rate is worked out when a record is saved: a record keeps the amount it shows until somebody saves it, and the press bills the amount it shows. ' : ''}The press reads the rate without checking that the person may open the record it is kept on; the invoice line shows it. This is a selling rate: pay rates are not read and not shown. ` +
+      `${rounding}; each line’s amount is rounded once, to the cent. ${approved}` +
+      `Each time entry is billed once; voiding the invoice frees it. Time that changes after it was invoiced is named at the next press, never billed again by itself. A drafted line stays on its invoice until the customer, currency or company changes${holds}; then press again. ` +
+      'Time also typed as a charge on the record’s own lines is billed there too; use one of the two. ' +
+      'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission), may read the record and may see its time. A person confirms each press, also when the assistant proposes it.'
+    );
+  }
   if (target.kind === 'bill') {
-    const lines = target.lines;
+    const lines = target.lines as
+      DocumentGenerationRelationLines | DocumentGenerationTakenLines;
     const role = lines.role;
     const roleText = !role
       ? ''
@@ -3053,7 +4761,33 @@ function documentGenerationSentence(
     const earned =
       target.earned.kind === 'pressDay'
         ? 'Each line counts as earned on the day of the press, so the invoice day must be that day or later.'
-        : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
+        : target.earned.kind === 'taken'
+          ? ''
+          : target.earned.kind === 'worked'
+            ? ''
+            : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
+    // BILL-TAKEN-1: what the lines took from stock, not what they ask for.
+    if (lines.kind === 'taken') {
+      const def = to as unknown as VersionedNormalizedApplicationPackage;
+      const table = def.fields.find((f) => f.fieldId === lines.priceFieldId)
+        ?.entity.targetId;
+      const totals = takenLineTotals(def, String(table), lines.priceFieldId);
+      const others = takenAmountWords(def, lines.priceFieldId, totals, named);
+      return (
+        `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each quantity a ${lineTable(lines.relationId)} line took from stock on a confirmed slip, less what was put back, times the line's ${named(lines.priceFieldId)}, becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
+        `Each line is rounded once, half to even, to the cent${lines.describeFieldId ? `, and its ${named(lines.describeFieldId)} says the quantity, unit and slip` : ''}. ` +
+        (lines.totalFieldId
+          ? `The press says when a line's ${named(lines.totalFieldId)} is not its ordered quantity times its ${named(lines.priceFieldId)}; it bills the ${named(lines.priceFieldId)}. `
+          : totals.length
+            ? 'No line total was named to compare with, so a line agreed at another amount is not found by this button; the page and each press say so. '
+            : '') +
+        (others ? `${others} ` : '') +
+        'A line whose item is not kept in stock is not billed by this button; each press names it, with its amount. ' +
+        'Each line counts as earned on the day it was taken, so the invoice day must be that day or later. ' +
+        `Each slip line is billed once; stock put back before it is billed is never billed, and a draft bill of stock that came back cannot be issued until the button is pressed again. Stock put back after its bill was issued leaves that bill standing: credit the quantity that came back, where a credit note of these bills can name one, or void the bill, before billing more of the same line. A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
+        'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record and its slips. A person confirms each press, also when the assistant proposes it.'
+      );
+    }
     const twins = (
       (to as { documentGenerations?: readonly DocumentGenerationDeclaration[] })
         .documentGenerations ?? []
@@ -3061,21 +4795,28 @@ function documentGenerationSentence(
       (g) =>
         g.operationId !== generation.operationId &&
         g.target.kind === 'bill' &&
+        g.target.lines.kind === 'relation' &&
         g.target.lines.relationId === lines.relationId,
     );
     return (
-      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}${lineSays(lines.words, named)}. ` +
+      wordsRule(lines.words) +
+      (lines.words ? `${draftNameWords(to, generation)} ` : '') +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
-      'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
+      pricedBillWords(to, lines, document, named) +
+      'A zero amount is skipped and named; a negative amount is refused. ' +
+      (lines.share
+        ? shareWords(lines.share, document, lines.amountFieldId, named)
+        : 'A line is billed once; to bill it again, void the invoice.') +
       (lines.lock === 'notIssued'
         ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`
         : lines.lock === 'notOnInvoice'
           ? ` A ${lineTable(lines.relationId)} line on an invoice cannot be changed or archived.`
-          : '') +
+          : ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be archived, or changed in what was billed, until that invoice is void.`) +
       twins
         .map(
           (g) =>
-            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”.`,
+            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”; ${lines.share && g.target.kind === 'bill' && g.target.lines.kind === 'relation' && g.target.lines.share ? 'both bill shares, and together never more than 100 % of a line' : 'a line stands on one of the two, never on both'}.`,
         )
         .join('') +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'
@@ -3097,6 +4838,24 @@ function documentGenerationSentence(
       ? ` through “${linkLabel(target.backLinkRelationId)}”`
       : '';
   // X5-DOCGEN-3a (design note §Stored shape, §Cap): one record per line.
+  // MANY-MAKERS-1: one record per record that names this one.
+  if (target.perLinked) {
+    const { relationId, stateIds } = target.perLinked;
+    const linked = entity(
+      String(
+        (
+          to.relations?.find((r) => r.relationId === relationId)
+            ?.sourceEntity as Json | undefined
+        )?.targetId,
+      ),
+    );
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each ${linked} that names it through “${linkLabel(relationId)}”, is ${stateIds.map((one) => stateNames([one])).join(' or ')} and has none yet, linked back to that ${linked}` +
+      (copies.length ? `, copying ${and(copies)}` : '') +
+      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand. A ${linked} the person may not see is counted, never named, and gets none.` +
+      ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
+    );
+  }
   if (target.perLine)
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +
@@ -3113,6 +4872,9 @@ function documentGenerationSentence(
         : `draft ${entity(target.entityId)}, which then goes through its own review and approval`
     }` +
     (copies.length ? `, copying ${and(copies)}` : '') +
+    (target.ownLine
+      ? `, with one line made from it (copying ${and(target.ownLine.map.map((m) => named(m.from)))}${target.ownLine.unit ? `, counted in the unit of its ${linkLabel(target.ownLine.unit.itemRelationId)}` : ''}), which can be changed before anything is confirmed`
+      : '') +
     (target.lines
       ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines${
           // DOCUMENT-FROM-SOURCE-1: only the lines short of what they need.
@@ -3224,7 +4986,11 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
           nextList
             ? `exactly these permissions: ${nextList.map((id) => named(to, id)).join('; ')}`
             : 'all permissions'
-        }${role.manageStaff ? ', and staff management' : ''}. Nobody holds it until an owner assigns it.`,
+        }${role.manageStaff ? ', and staff management' : ''}. Nobody holds it until an owner assigns it.${
+          role.sharedNames && nextList
+            ? ` Access change: ${sharedNamesOpens(to, nextList)}`
+            : ''
+        }`,
       );
       continue;
     }
@@ -3233,6 +4999,7 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
     const same =
       old.label === role.label &&
       Boolean(old.manageStaff) === Boolean(role.manageStaff) &&
+      Boolean(old.sharedNames) === Boolean(role.sharedNames) &&
       JSON.stringify(prior) === JSON.stringify(next);
     if (same) continue;
     const parts: string[] = [];
@@ -3256,8 +5023,18 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
       parts.push(
         role.manageStaff ? 'adds staff management' : 'removes staff management',
       );
+    if (Boolean(old.sharedNames) !== Boolean(role.sharedNames))
+      parts.push(
+        role.sharedNames
+          ? 'adds the names every company shares'
+          : 'removes the names every company shares',
+      );
     lines.push(
-      `Changes the staff role “${role.label}”: ${parts.join('; ')}. People who hold it lose what it removes when this goes live; nobody gains what it adds until an owner assigns this version.`,
+      `Changes the staff role “${role.label}”: ${parts.join('; ')}. People who hold it lose what it removes when this goes live; nobody gains what it adds until an owner assigns this version.${
+        role.sharedNames && nextList
+          ? ` Access change: ${sharedNamesOpens(to, nextList)}`
+          : ''
+      }`,
     );
   }
   for (const [key, role] of before)
@@ -3265,6 +5042,88 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
       lines.push(
         `Stops offering the staff role “${role.label}” for new assignments.`,
       );
+  lines.push(...byNameLines(from, to));
+  return lines;
+}
+
+/**
+ * LABOUR-COST-1 part 1 and review fixes (owner rulings 1 to 4): a mark (or
+ * its removal) changes who holds permissions without any role changing, so
+ * the card lists every permission it covers and every role it affects. At
+ * go-live a holder of a role with all permissions loses what is marked
+ * (0217); an unmark gives nobody anything at go-live: a person receives it
+ * with the next assignment of such a role. A role that names a permission
+ * keeps it; the owner seat keeps it.
+ */
+function byNameLines(from: DiffDefinition, to: DiffDefinition): string[] {
+  const lines: string[] = [];
+  const marks = (definition: DiffDefinition) => {
+    const map = new Map<string, { label: string; byName: boolean }>();
+    for (const entry of definition.permissions ?? [])
+      if ((entry as { lifecycle?: unknown }).lifecycle !== 'retired')
+        map.set(String(entry.permissionId), {
+          label: String(entry.label ?? entry.permissionId),
+          byName: (entry as { byNameOnly?: unknown }).byNameOnly === true,
+        });
+    return map;
+  };
+  const before = marks(from);
+  const after = marks(to);
+  const roles = (to.staffRoles ?? []) as readonly {
+    readonly label: string;
+    readonly applicationPermissions: 'all' | readonly string[];
+  }[];
+  const quoted = (list: readonly { label: string }[]) =>
+    list.map((role) => `“${role.label}”`).join(', ');
+  const named = (ids: readonly string[]) =>
+    ids.map((id) => `“${after.get(id)!.label}” (${id})`).join(', ');
+  const full = roles.filter((role) => role.applicationPermissions === 'all');
+  const naming = (ids: readonly string[]) =>
+    roles.flatMap((role) => {
+      if (role.applicationPermissions === 'all') return [];
+      const kept = ids.filter((id) => role.applicationPermissions.includes(id));
+      return kept.length
+        ? [
+            `“${role.label}” keeps ${kept.map((id) => `“${after.get(id)!.label}”`).join(', ')}`,
+          ]
+        : [];
+    });
+  const marked: string[] = [];
+  const added: string[] = [];
+  const opened: string[] = [];
+  for (const [id, now] of after) {
+    const was = before.get(id);
+    if (!was) {
+      if (now.byName) added.push(id);
+    } else if (now.byName && !was.byName) marked.push(id);
+    else if (!now.byName && was.byName) opened.push(id);
+  }
+  if (marked.length) {
+    const keep = naming(marked);
+    lines.push(
+      `Access change: given by name only from now on: ${named(marked)}. ${BY_NAME_SENTENCE} ${
+        full.length
+          ? `Everyone who holds a role with all permissions (${quoted(full)}) loses these when this goes live, in their open sessions and in the approvals waiting for them; nobody given such a role later receives them.`
+          : 'No published role has all permissions, so nobody loses them.'
+      } ${keep.length ? `Roles that name them keep what they name: ${keep.join('; ')}.` : 'No role names them yet.'} The owner keeps them and can give them by name. ${BY_NAME_COPIES_SENTENCE}`,
+    );
+  }
+  if (added.length)
+    lines.push(
+      `Adds ${named(added)} as given by name only. ${BY_NAME_SENTENCE} ${
+        full.length
+          ? `No role with all permissions receives them: ${quoted(full)}.`
+          : 'No role with all permissions receives them.'
+      } The owner holds them and can give them by name.`,
+    );
+  if (opened.length)
+    lines.push(
+      `Access change: no longer given by name only: ${named(opened)}. This opens them to every role with all permissions${
+        full.length
+          ? ` (${quoted(full)})`
+          : ' (no published role has all permissions)'
+      }. Nobody gains them when this goes live: people who already hold such a role do not get them; a person gets them with the next assignment of a role with all permissions.`,
+    );
   return lines;
 }
 

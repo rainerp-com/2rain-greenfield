@@ -1,6 +1,31 @@
+import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
+import {
+  bindDocumentEmails,
+  declaresDocumentEmail,
+} from '../../canonical-model/src/document-email.js';
+import {
+  bindDueAgain,
+  declaresDueAgain,
+} from '../../canonical-model/src/due-again.js';
+import {
+  compiledMoveConditions,
+  doneByOwnStep,
+  type MoveConditionDefinition,
+} from '../../canonical-model/src/move-condition.js';
+import {
+  compiledKeptRecords,
+  linksKeptAfterArchive,
+} from '../../canonical-model/src/kept-records.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import { namedDrafts } from '../../canonical-model/src/line-words.js';
+import {
+  STOCK_NUMBERS_SURFACE_READER,
+  takesStockNumbers,
+} from '../../canonical-model/src/stock-numbers.js';
 import {
   BOOKING_LIVE_SURFACE_READER,
+  BOOKING_CHANGES_SURFACE_READER,
+  BOOKING_PERIOD_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
 import {
@@ -8,12 +33,27 @@ import {
   DOCGEN_BUILT_IN_SURFACE_READER,
   DOCGEN_COLLECT_SURFACE_READER,
   DOCGEN_RATED_SURFACE_READER,
+  DOCGEN_CREDIT_SURFACE_READER,
+  DOCGEN_TIME_SURFACE_READER,
+  DOCGEN_WORDS_SURFACE_READER,
+  DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
+  DOCGEN_PER_LINKED_SURFACE_READER,
   DOCGEN_LINE_UNIT_SURFACE_READER,
+  DOCGEN_LINE_LINK_SURFACE_READER,
+  declaresGenerationLineLink,
+  DOCGEN_OWN_LINE_SURFACE_READER,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
+  DOCGEN_TAKEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import { BILLING_UNUSED_TIME_SURFACE_READER } from '../../canonical-model/src/billing.js';
+import { declaresLineWords } from '../../canonical-model/src/line-words.js';
+import {
+  billsPricedLines,
+  DOCGEN_PRICED_SURFACE_READER,
+} from '../../canonical-model/src/priced-supply.js';
 import {
   readsTimeClock,
   TIME_CLOCK_SURFACE_READER,
@@ -148,7 +188,14 @@ import {
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
-import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
+import {
+  billingReleaseTerms,
+  RUNNING_CHARGE_SURFACE_READER,
+} from '../../canonical-model/src/billing.js';
+import {
+  listNeedsRunningChargeReader,
+  surfacesShowTotals,
+} from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   POPUP_READER,
@@ -183,6 +230,7 @@ import {
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
   LIST_FILTER_SURFACE_READER,
+  SHOWN_TOTAL_SURFACE_READER,
   listNeedsListFilterReader,
   isViewerBoundView,
   UNIQUE_SCOPE_SURFACE_READER,
@@ -203,6 +251,8 @@ import {
   hasBookingResourceBlocks,
   hasBookingEligibility,
   LAYOUT_SURFACE_READER,
+  hidesFillFromFile,
+  LAYOUT_FILL_SURFACE_READER,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -229,7 +279,9 @@ import {
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
   CUSTOMER_DECISION_SURFACE_READER,
+  CUSTOMER_LINK_DAYS_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
+  staysOpenForDays,
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
@@ -946,6 +998,9 @@ export function lowerBaseProjectionPayloads(
                   ? CUSTOMER_LINK_SURFACE_READER
                   : 0,
               customerUploads(documents) ? CUSTOMER_UPLOAD_SURFACE_READER : 0,
+              documents.customerLinks?.some(staysOpenForDays)
+                ? CUSTOMER_LINK_DAYS_SURFACE_READER
+                : 0,
               documents.templates?.revisions.some(
                 (revision) => revision.documentKind === 'customerStatement',
               )
@@ -1119,6 +1174,41 @@ export function lowerBaseProjectionPayloads(
       ),
     };
   }
+  // LOT-SERIAL-2: a Task whose rows take lot or serial numbers.
+  if (takesStockNumbers(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.requiredRuntimeCapability = {
+      ...surface.requiredRuntimeCapability,
+      minimumVersion: Math.max(
+        STOCK_NUMBERS_SURFACE_READER,
+        surface.requiredRuntimeCapability.minimumVersion,
+      ),
+    };
+  }
+  // SEND-MAIL-1: what may be sent by email, resolved, rides the operation
+  // catalog: the operation is worked out from it, and the database reads it.
+  if (declaresDocumentEmail(verificationPackageRevision)) {
+    const catalog = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )!;
+    catalog.payload = {
+      ...(catalog.payload as object),
+      documentEmails: bindDocumentEmails(verificationPackageRevision),
+    };
+  }
+  // SERVICE-DUE-1: the resolved readings and rules ride the surface manifest;
+  // the operation catalog's floor asks for a runtime that keeps them.
+  if (declaresDueAgain(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      dueAgain: bindDueAgain(verificationPackageRevision),
+    };
+  }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by
   // the generate capability; the surface reader rises to rung 101.
   const generations = documentGenerationsOf(verificationPackageRevision);
@@ -1128,7 +1218,10 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      documentGenerations: generations,
+      documentGenerations: namedDrafts(
+        verificationPackageRevision,
+        generations,
+      ),
     };
     surface.requiredRuntimeCapability = {
       ...surface.requiredRuntimeCapability,
@@ -1140,6 +1233,12 @@ export function lowerBaseProjectionPayloads(
         // X5-DOCGEN-3a: a per-line Raise needs the reader that parses it.
         generations.some((g) => g.target.kind === 'create' && g.target.perLine)
           ? DOCGEN_PER_LINE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // MANY-MAKERS-1: one record for each linked record.
+        generations.some(
+          (g) => g.target.kind === 'create' && g.target.perLinked,
+        )
+          ? DOCGEN_PER_LINKED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // X5-DOCGEN-3b: a Raise into a built-in type (no back link, stamps).
         generations.some(
@@ -1161,6 +1260,16 @@ export function lowerBaseProjectionPayloads(
         )
           ? DOCGEN_LINE_UNIT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        // MAKE-STOCK-1: one line made from the record itself.
+        generations.some(
+          (g) => g.target.kind === 'create' && g.target.ownLine !== undefined,
+        )
+          ? DOCGEN_OWN_LINE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // SUPPLIER-CREDIT-1: each new line links to the line it came from.
+        declaresGenerationLineLink(generations)
+          ? DOCGEN_LINE_LINK_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         // BILLABLE-SOURCES-1: a collect generation needs its reader.
         generations.some((g) => g.target.kind === 'collect')
           ? DOCGEN_COLLECT_SURFACE_READER
@@ -1172,6 +1281,51 @@ export function lowerBaseProjectionPayloads(
             g.target.sources.some((src) => src.price.kind === 'calculated'),
         )
           ? DOCGEN_RATED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // BILL-TAKEN-1: billing what lines took needs its reader.
+        generations.some(
+          (g) => g.target.kind === 'bill' && g.target.lines.kind === 'taken',
+        )
+          ? DOCGEN_TAKEN_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // EVERY-LINKED-1: a runtime without it would bill the whole line.
+        generations.some(
+          (g) =>
+            g.target.kind === 'bill' &&
+            g.target.lines.kind === 'relation' &&
+            g.target.lines.share !== undefined,
+        )
+          ? DOCGEN_SHARE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // HOURS-TO-BILL-1: a bill of clocked time needs its reader.
+        generations.some(
+          (g) => g.target.kind === 'bill' && g.target.lines.kind === 'time',
+        )
+          ? DOCGEN_TIME_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // RETURN-CREDIT-1: a credit for what came back needs its reader.
+        generations.some((g) => g.target.kind === 'credit')
+          ? DOCGEN_CREDIT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // CREDIT-AHEAD-1: a credit for time not used needs its reader.
+        generations.some((g) => g.target.kind === 'unusedTime')
+          ? BILLING_UNUSED_TIME_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
+        // amount before its discount.
+        generations.some(
+          (g) =>
+            g.target.kind === 'bill' &&
+            g.target.lines.kind === 'relation' &&
+            billsPricedLines(verificationPackageRevision, {
+              lines: g.target.lines,
+            }),
+        )
+          ? DOCGEN_PRICED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // INVOICE-WORDS-1: a line that says what is billed needs its reader.
+        generations.some(declaresLineWords)
+          ? DOCGEN_WORDS_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
@@ -1532,7 +1686,22 @@ function compiledCapabilityEffect(
 function resolvedEffect(
   effect: NormalizedApplicationPackage['operations'][number]['effect'],
   packageRevision: NormalizedApplicationPackage,
+  /** FACTS-1: the package as written, with its counts and read models. */
+  original: unknown,
 ): unknown {
+  if (effect.kind === 'archiveRecordEffect' && effect.keeps) {
+    const keeps = compiledKeptRecords(
+      packageRevision,
+      effect.entity.targetId,
+      effect.keeps,
+    );
+    // A rule that is declared and not compiled would let the write through.
+    if (!keeps)
+      throw new Error(
+        `what ${effect.entity.targetId} keeps could not be compiled`,
+      );
+    return { ...effect, keeps };
+  }
   if (effect.kind !== 'transitionStateEffect') return effect;
   const machine = packageRevision.stateMachines.find((candidate) =>
     candidate.transitions.some(
@@ -1543,12 +1712,35 @@ function resolvedEffect(
   const transition = machine.transitions.find(
     (candidate) => candidate.transitionId === effect.transition.targetId,
   )!;
+  const conditions = compiledMoveConditions(
+    packageRevision,
+    machine,
+    transition,
+    original,
+  );
+  // A condition that is declared and not compiled would let the move through.
+  const declared = (
+    (transition as { conditions?: readonly MoveConditionDefinition[] })
+      .conditions ?? []
+  ).filter(
+    (condition) => !doneByOwnStep(packageRevision, transition, condition),
+  );
+  // A retired type makes no move, and its conditions are not checked either.
+  if (
+    machine.lifecycle !== 'retired' &&
+    declared.length !== (conditions?.length ?? 0)
+  )
+    throw new Error(
+      `a condition of ${transition.transitionId} could not be compiled`,
+    );
   return {
     // CANCEL-EFFECTS-1: a move the owner marked as cancelling says so in its
     // compiled effect, so the writer refuses a cancellation that would leave
     // the record's bookings open. Absent stays absent: every unmarked move
     // keeps its bytes.
     ...(transition.meaning === 'cancels' ? { cancels: true } : {}),
+    // BOOKING-EDGES-1: what the writer looks at before this move.
+    ...(conditions ? { conditions } : {}),
     entity: machine.entity,
     fromStateId: transition.fromState.targetId,
     kind: effect.kind,
@@ -1658,7 +1850,7 @@ function operationCatalogPayload(
   const approvals = compiledApprovalBindings(packageRevision);
   // LINKED-STEP S1: a move's step travels in its compiled effect, and the
   // move's contract admits the one generated `linkedSteps` input key.
-  const linkedSteps = compiledLinkedSteps(packageRevision).moves;
+  const linkedSteps = compiledLinkedSteps(mergedSteps(packageRevision)).moves;
   const capabilityDeclarations =
     compiledCapabilityDeclarations(packageRevision);
   const progress = bindProgress(original);
@@ -1709,6 +1901,14 @@ function operationCatalogPayload(
         ...('workLog' in operation && operation.workLog
           ? { workLog: operation.workLog }
           : {}),
+        // FREIGHT-COST-1: a bill's Add costs to stock or its undo.
+        ...('stockCost' in operation && operation.stockCost
+          ? { stockCost: operation.stockCost }
+          : {}),
+        // GREEN-TAG-1: the record this confirmed step also opens.
+        ...('opens' in operation && operation.opens
+          ? { opens: operation.opens }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
@@ -1725,6 +1925,7 @@ function operationCatalogPayload(
                 ...(resolvedEffect(
                   operation.effect,
                   packageRevision,
+                  original,
                 ) as object),
               }
             : capabilityDeclarations.operations.has(operation.operationId) &&
@@ -1733,7 +1934,7 @@ function operationCatalogPayload(
                   operation.effect,
                   capabilityDeclarations.operations.get(operation.operationId)!,
                 )
-              : resolvedEffect(operation.effect, packageRevision),
+              : resolvedEffect(operation.effect, packageRevision, original),
         ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {
@@ -1790,6 +1991,8 @@ function operationCatalogPayload(
                     'timeClock' in operation ||
                     // WORK-LOG: add carries no entry id.
                     'workLog' in operation ||
+                    // FREIGHT-COST-1: both acts take text arguments.
+                    'stockCost' in operation ||
                     openItems.operations.has(operation.operationId) ||
                     (operation.effect.kind === 'registeredCapabilityEffect' &&
                       operation.effect.capability.targetId ===
@@ -2108,6 +2311,14 @@ function surfaceManifestPayload(
     )
       ? LIST_FILTER_SURFACE_READER
       : 0,
+    // RUNNING-CHARGE: a List column read per row through a plan's quote.
+    original.surfaces.some((surface) =>
+      listNeedsRunningChargeReader((surface as { list?: unknown }).list),
+    )
+      ? RUNNING_CHARGE_SURFACE_READER
+      : 0,
+    // TOTALS-SHOWN-1: a total in a List or under a dataset.
+    surfacesShowTotals(original.surfaces) ? SHOWN_TOTAL_SURFACE_READER : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,
     )
@@ -2122,6 +2333,25 @@ function surfaceManifestPayload(
       (surface) => 'popupActions' in surface && surface.popupActions,
     )
       ? POPUP_READER
+      : 0,
+    [...compositions.values()].some((value) =>
+      value?.actions.some((action) =>
+        action.inputs.some((input) => input.periodFrom),
+      ),
+    )
+      ? BOOKING_PERIOD_SURFACE_READER
+      : 0,
+    [...compositions.values()].some((value) =>
+      value?.actions.some(
+        (action) =>
+          action.inputs.some((input) => input.periodOf) ||
+          action.conditions.some(
+            ({ value }) =>
+              value.source === 'booking' && value.field === 'recorded',
+          ),
+      ),
+    )
+      ? BOOKING_CHANGES_SURFACE_READER
       : 0,
     // BOOKING-SLOT-UI (§2.1): a booking value needs the live bookings read;
     // an interval input alone needs the Task reader that renders it.
@@ -2190,6 +2420,7 @@ function surfaceManifestPayload(
     )
       ? ITEM_FLOW_SURFACE_READER
       : 0,
+    hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader
@@ -3441,8 +3672,9 @@ function verificationPlanPayload(
   // LINKED-STEP S1 (P7, A9): every move with a linked step is witnessed:
   // no ordinary grant, and a review on a fresh record with no booking
   // returns no token. It never creates a booking, attests or hands over.
+  // STEPS-1: once per move, however many steps it does.
   for (const [operationId, ends] of [
-    ...compiledLinkedSteps(packageRevision).endpoints,
+    ...new Map(compiledLinkedSteps(mergedSteps(packageRevision)).endpoints),
   ].sort(([left], [right]) => (left < right ? -1 : 1)))
     addScenario({
       entityId: ends.sourceEntityId,
@@ -3578,10 +3810,13 @@ function verificationPlanPayload(
       });
     }
   }
+  // JOB-RIGHT-1: a link that stays after an archive refuses none.
+  const staysLinked = linksKeptAfterArchive(packageRevision);
   for (const relation of packageRevision.relations.filter(
     (entry) =>
       entry.lifecycle === 'active' &&
       entry.archiveBehavior === 'restrict' &&
+      !staysLinked.has(entry.relationId) &&
       !confirmedFacts.has(entry.targetEntity.targetId) &&
       !coreWrittenEntityIds.has(entry.sourceEntity.targetId),
   )) {

@@ -316,6 +316,21 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
       fillFrom: { datasetId: lines, columnId: id('column', 'open') },
     },
   });
+  /** LOT-SERIAL-2: the numbers a line sends, from what is on hand there. */
+  const chosenNumbers = (name: string, quantity: string, location: string) => ({
+    inputId: id('input', name),
+    label: 'Lot or serial numbers',
+    orderKey: 15,
+    type: 'text',
+    required: false,
+    perRow: {},
+    presentation: {
+      kind: 'stockNumbers',
+      quantity: id('input', quantity),
+      item: selected(field('sales_order_line_item_id')),
+      location: input(location),
+    },
+  });
   const consignee = (name: string) => ({
     inputId: id('input', name),
     label: 'Named delivery contact',
@@ -344,6 +359,7 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
   const reserveLine = (
     name: string,
     quantity: string,
+    numbers: string,
     location: string,
     reason: string,
   ) =>
@@ -358,6 +374,7 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
         quantity: input(quantity),
         unit_id: selected(field('sales_order_line_unit_id')),
         reason: literal(reason),
+        tracking_number: input(numbers),
       },
       { order_line: selected('recordId') },
     );
@@ -416,6 +433,20 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
           ),
         },
       },
+      {
+        // The whole line; its numbers share it out (LOT-SERIAL-2).
+        inputId: id('input', 'counter_quantity'),
+        label: 'Quantity',
+        orderKey: 11,
+        type: 'text',
+        required: true,
+        perRow: {},
+        presentation: {
+          kind: 'derived',
+          column: { datasetId: lines, columnId: id('column', 'ordered') },
+        },
+      },
+      chosenNumbers('counter_numbers', 'counter_quantity', 'counter_location'),
       ...(paid
         ? [
             {
@@ -468,9 +499,10 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
             state: literal(id('option', 'reservation_state_draft')),
             item_id: selected(field('sales_order_line_item_id')),
             location_id: input('counter_location'),
-            quantity: selected(field('sales_order_line_ordered_quantity')),
+            quantity: input('counter_quantity'),
             unit_id: selected(field('sales_order_line_unit_id')),
             reason: literal('Counter sale'),
+            tracking_number: input('counter_numbers'),
           },
           { order_line: selected('recordId') },
         ),
@@ -517,9 +549,10 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
           {
             line_number: selected(field('sales_order_line_line_number')),
             item_id: selected(field('sales_order_line_item_id')),
-            quantity: selected(field('sales_order_line_ordered_quantity')),
+            quantity: input('counter_quantity'),
             unit_id: selected(field('sales_order_line_unit_id')),
             reversal_of_movement_id: literal(null),
+            tracking_number: input('counter_numbers'),
           },
           {
             shipment: stepValue('counter_shipment', 'recordId'),
@@ -1014,6 +1047,12 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
               ['location_get', 'location_name'],
             ),
             column(
+              'reservation_lot',
+              'Lot or serial',
+              25,
+              field('reservation_tracking_number'),
+            ),
+            column(
               'quantity',
               'Original quantity',
               30,
@@ -1037,7 +1076,7 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
             column('available', 'Available', 80, id('metric', 'available')),
           ],
           'location',
-          ['state', 'reservation_unit'],
+          ['reservation_lot', 'state', 'reservation_unit'],
           ['remaining', 'on_hand', 'reserved_total', 'available'],
           ['reservation', 'quantity'],
         ),
@@ -1144,6 +1183,20 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
             defaultFrom: selected(id('metric', 'open_to_ship')),
           },
           {
+            // LOT-SERIAL-2: one hold keeps one number; hold again for another.
+            inputId: id('input', 'reserve_number'),
+            label: 'Lot or serial number',
+            orderKey: 30,
+            type: 'text',
+            required: false,
+            presentation: {
+              kind: 'stockNumbers',
+              quantity: id('input', 'quantity'),
+              item: selected(field('sales_order_line_item_id')),
+              location: input('location'),
+            },
+          },
+          {
             inputId: id('input', 'location'),
             label: 'Stock location',
             orderKey: 20,
@@ -1174,6 +1227,7 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
               quantity: input('quantity'),
               unit_id: selected(field('sales_order_line_unit_id')),
               reason: literal('Release unused stock'),
+              tracking_number: input('reserve_number'),
             },
             { order_line: selected('recordId') },
           ),
@@ -1209,6 +1263,11 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
         },
         inputs: [
           perRowQuantity('ship_lines_quantity', 'Quantity to ship'),
+          chosenNumbers(
+            'ship_lines_numbers',
+            'ship_lines_quantity',
+            'ship_lines_location',
+          ),
           stockLocation('ship_lines_location', 'Ship from'),
           consignee('ship_lines_consignee'),
           {
@@ -1286,6 +1345,7 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
             ...reserveLine(
               'ship_lines_reservation',
               'ship_lines_quantity',
+              'ship_lines_numbers',
               'ship_lines_location',
               'Ship order lines',
             ),
@@ -1309,6 +1369,7 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
                 quantity: input('ship_lines_quantity'),
                 unit_id: selected(field('sales_order_line_unit_id')),
                 reversal_of_movement_id: literal(null),
+                tracking_number: input('ship_lines_numbers'),
               },
               {
                 shipment: stepValue('ship_lines_shipment', 'recordId'),
@@ -1429,6 +1490,8 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
               quantity: input('quantity'),
               unit_id: selected(field('reservation_unit_id')),
               reversal_of_movement_id: literal(null),
+              // What the hold kept is what ships.
+              tracking_number: selected(field('reservation_tracking_number')),
             },
             {
               shipment: stepValue('shipment_draft', 'recordId'),

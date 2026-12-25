@@ -1,0 +1,12 @@
+{
+  "packet": "STEPS-2",
+  "rationale": {
+    "unobserved": "STEPS-2 lets a step of an action set a field the owner chose (setField, to the day of the confirmation or to a fixed value) and lets a step post, or set a field of, what an earlier step of the same list makes (madeBy). No first-party sample declares either; the step-field and step-posting unit tests place them through Customize, compile them, pin their rung and refuse each rule, and the PostgreSQL files test/postgres/step-field.test.ts, step-posting.test.ts, step-posting-approval.test.ts and step-posting-books.test.ts confirm them on tenant-built records through a released list."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].madeBy.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].setField.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].setField.value.kind",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].setField.value.value"
+  ]
+}

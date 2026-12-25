@@ -16,7 +16,7 @@
         {
           "file": "test/unit/document-match-customize.test.ts",
           "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
-          "expected": "review accepted a payable without the compiled posting pin"
+          "expected": "removed the source from a pinned bill"
         }
       ]
     },

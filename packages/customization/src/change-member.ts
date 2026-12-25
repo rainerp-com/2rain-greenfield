@@ -73,7 +73,8 @@ const KIND_EFFECTS: Readonly<
   addLineTable: NONE,
   declareLifecycle: LIFECYCLE,
   extendLifecycle: LIFECYCLE,
-  requireApproval: LIFECYCLE,
+  // OWNER-APPROVER-1: it also decides whose approval counts.
+  requireApproval: ['permission', 'lifecycle'],
   addLinkedStep: LIFECYCLE,
   // Tax posts, and is what a customer is charged.
   declareDocumentTax: ['posting', 'price'],
@@ -89,6 +90,7 @@ const KIND_EFFECTS: Readonly<
   addCalendarViewRevision: NONE,
   addCalendarResourceRowsRevision: NONE,
   addTimelineViewRevision: NONE,
+  addWorkPlan: NONE,
   declareBookingSet: NONE,
   addRecordTemplateBindingRevision: NONE,
   addReportRevision: NONE,
@@ -107,15 +109,36 @@ const KIND_EFFECTS: Readonly<
   declareOpenItem: POSTING,
   declareOpenItemApplication: POSTING,
   declareOpenItemCarryIn: POSTING,
+  // POSTING-RULES-1: an owner's own rule posts and reverses on named steps.
+  addPostingRule: POSTING,
+  endPostingRule: POSTING,
   // Access for a customer outside the company.
   declareCustomerLink: PRICE,
   addDocumentTemplateRevision: PRICE,
   retireDocumentTemplate: PRICE,
   narrowPermission: PERMISSION,
   unNarrowPermission: PERMISSION,
+  // LABOUR-COST-1: who may use a record type's permissions changes.
+  declarePermissionByName: PERMISSION,
+  // LABOUR-COST-2: two permissions given by name only.
+  declareLabourCost: PERMISSION,
+  // SERVICE-DUE-1: a check on readings, and what is shown as due.
+  addMeterReading: NONE,
+  declareDue: NONE,
+  // SEND-MAIL-1: a document may leave the company, as with a customer link.
+  declareDocumentEmail: PRICE,
+  // FREIGHT-COST-1: two permissions given by name only, and a new posting.
+  declareStockCosts: POSTING,
+  // REPEAT-BILL-1: when an invoice is drafted, never an amount.
+  declarePreparedBills: PRICE,
+  // JOB-RIGHT-1: what may still be changed or archived, and when.
+  declareKeptWhile: LIFECYCLE,
+  declareKeptLinks: LIFECYCLE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
+  // COMPANY-RULES-1: the action does less from then on.
+  removeCompanyRule: LIFECYCLE,
   // A set's effects are its members' own.
   changeSet: NONE,
 };
@@ -125,6 +148,7 @@ const KIND_EFFECTS: Readonly<
  * compile here.
  */
 const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
+  guardMove: 'Adds a rule on an action',
   declareJournalCostObject: 'Posts a cost object to the journal',
   declareResourceBlock: 'Plans a resource',
   declareResourceEligibility: 'Sets who a resource may serve',
@@ -146,6 +170,8 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareOpenItem: 'Tracks open amounts',
   declareOpenItemApplication: 'Applies payments to open amounts',
   declareOpenItemCarryIn: 'Carries in opening amounts',
+  addPostingRule: 'Adds a posting rule',
+  endPostingRule: 'Ends a posting rule',
   addDateTimeField: 'Adds a date and time field',
   addAddressField: 'Adds an address field',
   addMapPlacement: 'Places records on a map',
@@ -154,6 +180,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   addCalendarViewRevision: 'Changes a calendar view',
   addCalendarResourceRowsRevision: 'Changes calendar rows',
   addTimelineViewRevision: 'Changes a timeline view',
+  addWorkPlan: 'Plans work day by day',
   declareBookingSet: 'Books a set of resources together',
   addRecordTemplateBindingRevision: 'Binds a record template',
   addReportRevision: 'Changes a report',
@@ -181,6 +208,16 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   retireSignatureSlot: 'Retires a signature slot',
   addUploadCategory: 'Adds the upload category',
   addMetricCard: 'Adds the metric card',
+  declarePermissionByName:
+    'Gives a record type only to roles that name it, or to all again',
+  declareLabourCost: 'Adds pay rates and labour cost',
+  addMeterReading: 'Reads a meter',
+  declareDue: 'Says when it is due again',
+  declarePreparedBills: 'Says when invoices are prepared',
+  declareDocumentEmail: 'Sends a document by email',
+  declareStockCosts: 'Lets a bill’s costs be added to stock',
+  declareKeptWhile: 'Keeps what was agreed as it is',
+  declareKeptLinks: 'Lets a record end while old ones keep it',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [
@@ -209,14 +246,149 @@ function labelOf(member: unknown): string | null {
 const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
   addCalculatedDisplayField: 'Adds a calculated display',
   addValidation: 'Adds a validation',
-  guardMove: 'Adds a rule on an action',
   narrowPermission: 'Restricts an action to a role',
   unNarrowPermission: 'Lifts an action restriction',
+  removeCompanyRule: 'Takes off a company rule',
 };
+
+/**
+ * BATCH-249A (HOLD-EDIT-1 review I9): an `extendLifecycle` member is titled
+ * by what it carries, so a change that only says what actions mean, or only
+ * what they do to held stock, is not titled "Adds a stage".
+ */
+function lifecyclePhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'extendLifecycle') return null;
+  const m = member as {
+    readonly states?: readonly unknown[];
+    readonly transitions?: readonly unknown[];
+    readonly meanings?: readonly unknown[];
+    readonly stock?: unknown;
+    readonly editableIn?: readonly unknown[];
+  };
+  if ((m.states?.length ?? 0) + (m.transitions?.length ?? 0) > 0) return null;
+  if (m.meanings?.length)
+    return m.stock === undefined
+      ? 'Says what actions mean'
+      : 'Says what actions mean and what they do to held stock';
+  if (m.stock === undefined)
+    return m.editableIn ? 'Opens more stages for editing' : null;
+  return 'Changes what actions do to held stock';
+}
+
+/** UNIT-STOCK-2: a booking role's stock setting, or null for its Tasks. */
+function slotStockPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('stock' in choices)) return null;
+  return choices.stock === null
+    ? 'Stops moving stock with a booking role'
+    : 'Moves stock with a booking role';
+}
+
+/** BOOKING-EDGES-1: which dates a role's Hold starts from; or null. */
+function slotPeriodPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('period' in choices)) return null;
+  return choices.period === null
+    ? 'Stops taking the hours of a booking role from the record'
+    : 'Takes the hours of a booking role from the record’s dates';
+}
+
+/** UNIT-EXCHANGE-1: a booking role's exchange, or null for its other choices. */
+function slotExchangePhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('exchange' in choices)) return null;
+  return choices.exchange === null
+    ? 'Stops the exchange of a booked record'
+    : 'Lets a booked record be exchanged for another';
+}
+
+/** HIRE-CORRECT-1: whether a role's hand-overs and returns can be put right;
+ * or null. */
+function slotCorrectionsPhrase(member: {
+  readonly kind: string;
+}): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('corrections' in choices)) return null;
+  return choices.corrections === null
+    ? 'Stops the correction of a hand-over or return'
+    : 'Lets a recorded hand-over or return be corrected';
+}
+
+/** HIRE-CORRECT-1: a booking role's change of dates; or null. */
+function slotDatesPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('dates' in choices)) return null;
+  return choices.dates === null
+    ? 'Takes the change of dates off a booking role'
+    : 'Lets the dates of a booking be changed on its page';
+}
+
+/** PAUSE-RENT-1: a booking role's down time, or null for its other choices. */
+function slotPausePhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('downTime' in choices)) return null;
+  return choices.downTime === null
+    ? 'Stops recording when a booked record did not work'
+    : 'Records when a booked record did not work, and does not charge it';
+}
+
+/** PAUSE-RENT-1: whether a booking role's charge can stop before the return. */
+function slotStopPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('chargeStop' in choices)) return null;
+  return choices.chargeStop === null
+    ? 'No longer lets a charge stop before the return'
+    : 'Lets a charge stop before the booked record is back';
+}
+
+/** LINKED-STEP-MOVE-2 (review N2): a member that takes a step off says so. */
+function linkedStepPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addLinkedStep') return null;
+  const { remove, opens, operation } = member as {
+    readonly remove?: unknown;
+    readonly opens?: unknown;
+    readonly operation?: unknown;
+  };
+  // GREEN-TAG-1: a step that opens a record of another type.
+  if (opens) return 'Makes a step open a linked record';
+  if (remove !== true) return null;
+  return operation
+    ? 'Stops a step from opening a linked record'
+    : 'Takes off a linked step between records';
+}
+
+/** INVOICE-WORDS-1: words on a live button add no button and bill nothing. */
+function wordsPhrase(member: { readonly kind: string }): string | null {
+  const { target } = member as {
+    readonly target?: { readonly kind?: unknown; readonly words?: unknown };
+  };
+  if (member.kind !== 'declareDocumentGeneration' || target?.kind !== 'words')
+    return null;
+  return target.words === null
+    ? 'Takes the words off the invoice lines of'
+    : 'Changes the words on the invoice lines of';
+}
 
 /** "Adds the field “Due date”", or the kind's phrase alone. */
 export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
+    lifecyclePhrase(member) ??
+    slotStockPhrase(member) ??
+    slotPeriodPhrase(member) ??
+    slotExchangePhrase(member) ??
+    slotDatesPhrase(member) ??
+    slotCorrectionsPhrase(member) ??
+    slotPausePhrase(member) ??
+    slotStopPhrase(member) ??
+    linkedStepPhrase(member) ??
+    wordsPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
       ? MEMBER_KINDS[member.kind as ChangeSetMember['kind']]
       : undefined) ??
@@ -238,11 +410,30 @@ export function changeKindEffects(
     : null;
 }
 
-/** The effects a member's kind always has ([] when its kind has no entry). */
+/**
+ * The effects a member always has: its kind's ([] when its kind has no
+ * entry), plus `stock` for an `extendLifecycle` that carries the owner's
+ * stock answer (BATCH-249A, HOLD-EDIT-1 review I9), and `stock` and
+ * `permission` for a booking role's stock setting (UNIT-STOCK-2) or exchange
+ * (UNIT-EXCHANGE-1), or its corrections, which put an existing right to use
+ * (HIRE-CORRECT-1).
+ */
 export function changeMemberKindEffects(member: {
   readonly kind: string;
 }): readonly ChangeSetEffect[] {
-  return changeKindEffects(member.kind) ?? [];
+  const byKind = changeKindEffects(member.kind) ?? [];
+  if (
+    slotStockPhrase(member) !== null ||
+    slotExchangePhrase(member) !== null ||
+    slotCorrectionsPhrase(member) !== null
+  )
+    return ['permission', 'stock'];
+  const carriesStock =
+    member.kind === 'extendLifecycle' &&
+    (member as { readonly stock?: unknown }).stock !== undefined;
+  return carriesStock
+    ? CHANGE_SET_EFFECTS.filter((e) => e === 'stock' || byKind.includes(e))
+    : byKind;
 }
 
 /**

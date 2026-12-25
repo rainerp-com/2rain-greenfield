@@ -17,6 +17,11 @@ import {
 } from './workflow-execution.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+
+const ownerBuilt = (id: string | null) =>
+  (id?.split(':')[1] ?? '').split('.')[1]?.startsWith('custom_') === true;
 
 /** One scheduler pass. Separate pools keep enumeration off the request role. */
 export class PostgresWorkflowWorker {
@@ -70,7 +75,76 @@ export class PostgresWorkflowWorker {
     return this.#execution.remedy(operator, runIds, action);
   }
 
-  async worklist(operator: TrustedRequestContext) {
+  /**
+   * BATCH-250A (LABOUR-COST-1 trace, workflow approval tasks): the waiting
+   * steps whose operation writes an owner-built record the operator may not
+   * read, by run. The operation gateway would ask for that read when the run
+   * executes (its read-back); the worklist asks the same before showing the
+   * step's exact inputs, and Approve is refused for them (review M2 ruling:
+   * whoever may not read a record cannot approve a change to it).
+   */
+  async #unreadable(
+    operator: TrustedRequestContext,
+    approvals: readonly {
+      runId: string;
+      operationId: string;
+      companyId: string | null;
+    }[],
+  ): Promise<ReadonlySet<string>> {
+    const hidden = new Set<string>();
+    if (!approvals.some(({ operationId }) => ownerBuilt(operationId)))
+      return hidden;
+    const view = await this.#gateway.loadView(operator);
+    const operations = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    for (const approval of approvals) {
+      const operation = operations.find(
+        (candidate) => candidate.operationId === approval.operationId,
+      );
+      if (!operation) {
+        hidden.add(approval.runId);
+        continue;
+      }
+      const entity =
+        operation.effect.kind === 'registeredCapabilityEffect'
+          ? null
+          : operation.effect.entity.targetId;
+      if (!ownerBuilt(entity)) continue;
+      const read = registeredQueryFromPinnedView(
+        view,
+        operation.readBackQueryId,
+      )?.permissionId;
+      if (!read || read === operation.permissionId) continue;
+      const held = await withTrustedRequestTransaction(
+        this.runtimePool,
+        operator,
+        async (client) =>
+          (
+            await client.query<{ held: boolean }>(
+              `SELECT EXISTS (SELECT FROM platform.current_policy_memberships m
+                 JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+                 JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+                WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
+                  AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+                  AND g.permission_id = $4
+                  AND (m.legal_entity_id IS NULL OR m.legal_entity_id = $5::uuid)) AS held`,
+              [
+                operator.tenantId,
+                operator.environmentId,
+                operator.principalId,
+                read,
+                approval.companyId,
+              ],
+            )
+          ).rows[0]!.held,
+      );
+      if (!held) hidden.add(approval.runId);
+    }
+    return hidden;
+  }
+
+  async #approvals(operator: TrustedRequestContext) {
     const approvals = await withTrustedRequestTransaction(
       this.runtimePool,
       operator,
@@ -96,6 +170,16 @@ export class PostgresWorkflowWorker {
           )
         ).rows,
     );
+    const hidden = await this.#unreadable(operator, approvals);
+    return approvals.map((approval) =>
+      hidden.has(approval.runId)
+        ? { ...approval, input: null, valuesHidden: true as const }
+        : approval,
+    );
+  }
+
+  async worklist(operator: TrustedRequestContext) {
+    const approvals = await this.#approvals(operator);
     const capacity = await this.#gateway
       .withRemedyAuthority(operator, () =>
         withWorkflowTransaction(
@@ -138,11 +222,19 @@ export class PostgresWorkflowWorker {
     return { approvals, ...capacity };
   }
 
-  decide(
+  async decide(
     operator: TrustedRequestContext,
     selection: { runId: string; cursor: number; fence: string; digest: string },
     decision: 'APPROVED' | 'DECLINED',
   ) {
+    if (
+      decision === 'APPROVED' &&
+      (await this.#approvals(operator)).some(
+        (approval) =>
+          approval.runId === selection.runId && 'valuesHidden' in approval,
+      )
+    )
+      return false;
     return withTrustedRequestTransaction(
       this.runtimePool,
       operator,

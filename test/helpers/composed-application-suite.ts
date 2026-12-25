@@ -54,7 +54,10 @@ import {
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
-import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
+import {
+  RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+  SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
+} from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import {
   PostgresCurrentPolicyGateway,
   currentPolicyBindingsFromPermissions,
@@ -493,6 +496,7 @@ export async function assertApprovalEnforcementAndApprovedActivation(
       [
         INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
         RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+        SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
       ],
     ).executeSemanticCandidateAndPersist(context, {
       compiledRelease: application.compiled,
@@ -642,6 +646,7 @@ export async function assertApprovalRequiredForAdvancement(
         [
           INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
           RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+          SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
         ],
       ).executeSemanticCandidateAndPersist(context, {
         compiledRelease: application.compiled,
@@ -813,6 +818,7 @@ export async function assertReleaseServicesRejectNonExactReversePairs(
       [
         INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
         RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+        SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
       ],
     ).executeSemanticCandidateAndPersist(context, {
       compiledRelease: immediateTarget.compiled,
@@ -1900,6 +1906,7 @@ export async function assertFailClosedIdentitySeam(
     capabilityOperationExecutorFactories: [
       INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
       RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+      SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
     ],
     compiledApplication,
     databaseUrl,
@@ -5233,7 +5240,8 @@ export function assertReceivingVerificationCoverage(
     // PURCHASING-PARITY slices 2-3: the receipt's packing slip and notes, and
     // the amendment request's close flag, each a search exclusion.
     goods_receipt: 21,
-    goods_receipt_line: 17,
+    // LOT-SERIAL-2: the line's lot or serial number, one search exclusion.
+    goods_receipt_line: 18,
     purchase_order_received: 10,
     // PUR-1's 12 each, then PURCHASING-PARITY: terms (an enum check and an
     // exclusion), tax code, freight and fee with codes and frozen rates;
@@ -5271,7 +5279,8 @@ export function assertSalesVerificationCoverage(
   for (const [local, count] of Object.entries({
     // CUSTOM-RESERVATION-SOURCE-1: the held-for record and line, each a
     // search exclusion.
-    reservation: 16,
+    // LOT-SERIAL-2: its lot or serial number, one more.
+    reservation: 17,
     reservation_balance: 10,
     // SALES-PARITY: salesperson, terms, ship-to address and six ship-to lines,
     // then the tax code and two charges with codes and frozen rates;
@@ -5285,7 +5294,8 @@ export function assertSalesVerificationCoverage(
     // SALES-PARITY: carrier, reference type and reference, then six ship-to lines.
     // X14 also verifies the archive restriction on the named consignee.
     shipment: 30,
-    shipment_line: 14,
+    // LOT-SERIAL-2: its lot or serial number, one search exclusion.
+    shipment_line: 15,
     // SALES-PARITY (ruling C): the receivables documents.
     customer_invoice: 23,
     customer_invoice_line: 17,
@@ -5376,7 +5386,8 @@ export function assertCatalogExtrasVerificationCoverage(
     // rejection and search exclusion to the item's 19. BOM-6a's planning
     // option adds one search exclusion per non-searchable item field it
     // declares (lead time, preferred supplier), counted from the definition.
-    item: 23 + catalogPlanningItemSearchExclusions(),
+    // LOT-SERIAL-2: Tracking adds its enum's rejection and search exclusion.
+    item: 25 + catalogPlanningItemSearchExclusions(),
     // The alias: its walking slice (six evidence kinds), its folded
     // uniqueness, its kind's rejection and search exclusion, its typed
     // errors, its resolver, and its item's archive refused while it names it.
@@ -5635,6 +5646,7 @@ export function createRuntime(
     capabilityOperationExecutorFactories: [
       INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
       RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+      SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
     ],
     databaseUrl,
     inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,

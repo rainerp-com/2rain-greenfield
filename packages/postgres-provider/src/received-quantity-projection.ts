@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import {
+  RECEIPT_KIND_OPTIONS,
   receiptBinding,
   receiptColumn,
   receiptLineColumn,
@@ -95,6 +96,7 @@ export async function receivedFacts(
     }
   >();
   const seenLines = new Set<string>();
+  const roles = returnRoles(binding);
   for (const row of rows.rows) {
     const lineIdentity = JSON.stringify([
       scope.tenantId,
@@ -113,7 +115,9 @@ export async function receivedFacts(
       receiptQuantity(String(row.line_quantity)) !==
         receiptQuantity(String(row.quantity)) ||
       row.posting_role !==
-        receiptOption(m, 'inventory_movement_posting_role', 'receipt')
+        (row.receipt_kind === roles.returnKind
+          ? roles.returnRole
+          : roles.receiptRole)
     )
       throw receiptError(
         'RECEIPT_PROJECTION_DIVERGED',
@@ -150,6 +154,37 @@ export async function receivedFacts(
     }));
 }
 
+/** The released options of a receipt and of a supplier return. A release from
+ * before returns has neither return option, and no return to count. */
+function returnRoles(binding: ReceiptBinding) {
+  const optional = (
+    entity: ReceiptBinding['receipt'],
+    field: string,
+    option: string,
+  ) =>
+    entity.columns
+      .find((c) => c.canonicalFieldId.endsWith(`:field.${field}`))
+      ?.fieldContract.enumOptionIds.find((id) => id.endsWith(`_${option}`)) ??
+    null;
+  return {
+    receiptRole: receiptOption(
+      binding.movement,
+      'inventory_movement_posting_role',
+      'receipt',
+    ),
+    returnRole: optional(
+      binding.movement,
+      'inventory_movement_posting_role',
+      'supplier_return',
+    ),
+    returnKind: optional(
+      binding.receipt,
+      'goods_receipt_kind',
+      RECEIPT_KIND_OPTIONS.supplierReturn,
+    ),
+  };
+}
+
 /** Rebuild writer: an independent SQL aggregation over persisted immutable
  * facts. It deliberately does not call the reconciliation traversal above. */
 async function reconstructedReceivedFacts(
@@ -161,6 +196,7 @@ async function reconstructedReceivedFacts(
     l = binding.line,
     r = binding.receipt,
     o = binding.orderLine;
+  const roles = returnRoles(binding);
   const result = await client.query<{
     legal_entity_id: string;
     order_line_id: string;
@@ -200,7 +236,8 @@ async function reconstructedReceivedFacts(
         AND l.${q(receiptLineColumn(binding, 'item_id'))}::text=m.${q(receiptColumn(m, 'inventory_movement_item_id'))}::text
         AND l.${q(receiptLineColumn(binding, 'unit_id'))}=m.${q(receiptColumn(m, 'inventory_movement_unit_id'))}
         AND l.${q(receiptLineColumn(binding, 'quantity'))}=m.${q(receiptColumn(m, 'inventory_movement_quantity_delta'))}
-        AND m.${q(receiptColumn(m, 'inventory_movement_posting_role'))}=$5
+        AND m.${q(receiptColumn(m, 'inventory_movement_posting_role'))}=
+          CASE WHEN r.${q(receiptColumn(r, 'goods_receipt_kind'))}=$6::text THEN $7::text ELSE $5 END
       GROUP BY 1,2
       ORDER BY 1,2`,
     [
@@ -208,7 +245,9 @@ async function reconstructedReceivedFacts(
       scope.environmentId,
       scope.legalEntityIds ?? null,
       receiptOption(r, 'goods_receipt_state', 'posted'),
-      receiptOption(m, 'inventory_movement_posting_role', 'receipt'),
+      roles.receiptRole,
+      roles.returnKind,
+      roles.returnRole,
     ],
   );
   return result.rows.map((row) => {

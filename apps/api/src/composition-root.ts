@@ -1,6 +1,17 @@
+import {
+  formFillEndpoint,
+  type FormFillServices,
+} from './form-fill-services.js';
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
+import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
+import {
+  lineStockPositionRead,
+  slipStockPositionRead,
+} from '../../../packages/postgres-provider/src/line-stock-position-read.js';
+import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
+import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
 import { localDemoActor } from '../../../packages/runtime/src/local-demo-actor.js';
 import {
   canonicalAuthoredProjection,
@@ -17,7 +28,10 @@ import {
   type InventoryScopeProvisioning,
 } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerDiscussionInboxWork } from '@north-star/postgres-provider/personal-inbox';
+import { assertZoneDataCurrentAt } from '@north-star/postgres-provider/zone-data-guard';
+import { startPreparingBills } from '../../../packages/postgres-provider/src/prepared-bills.js';
 import { registerScheduledReversalWork } from '@north-star/postgres-provider/ledger-scheduled-reversals';
+import { registerDocumentEmailWork } from '@north-star/postgres-provider/document-email';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -73,12 +87,17 @@ export interface ComposedApplicationServerOptions {
    */
   readonly compiledApplication?: unknown;
   readonly databaseUrl: string;
+  /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
+  readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documentDemoScanner?: true;
   readonly stagedScanner?: StagedDocumentScanner;
   readonly host?: string;
   readonly port?: number;
   readonly rollbackReleaseRoot?: string;
   readonly workflowScheduler?: WorkflowSchedulerConfig;
+  /** REPEAT-BILL-1: prepare due draft invoices each day, in the local demo only,
+   * for an owner who signed for it. Absent, nothing is prepared by itself. */
+  readonly prepareBills?: Parameters<typeof startPreparingBills>[0];
   /**
    * Which authored seed to install. Defaults to `demo`, the small fixed
    * fixture the browser suite asserts against; the dev entry point asks for
@@ -100,6 +119,12 @@ export interface ComposedApplicationServerOptions {
   readonly assistantModel?: () => Promise<
     ModelAdapter | { unavailable: string }
   >;
+  /**
+   * FILL-FROM-FILE-2: what "Fill from file" reads and scans with. No provider
+   * reads files yet, so nothing deployed passes it; absent, no form draws the
+   * button and the route does not exist.
+   */
+  readonly formFill?: FormFillServices;
 }
 
 export interface RunningComposedApplication {
@@ -156,6 +181,9 @@ export async function startComposedApplication(
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) {
     throw new Error('the composed demo identity may bind only to loopback');
   }
+  // TIME-ZONE-DATA-1: refuse to start on zone data older than current IANA
+  // data (Node's or PostgreSQL's), with one plain operator sentence.
+  await assertZoneDataCurrentAt(options.databaseUrl);
   const runtime = await openComposedApplicationRuntime(options);
   // The Customize screen's service opens on first use (CUSTOMIZE), so a
   // server nobody customizes holds no extra connections.
@@ -184,6 +212,7 @@ export async function startComposedApplication(
     await pollingAddresses;
   }
   let workflows: ReturnType<typeof startWorkflowScheduler> | undefined;
+  let bills: Awaited<ReturnType<typeof startPreparingBills>> | undefined;
   // The Host values the assistant answers to, known once the server listens;
   // nothing is accepted before then (end review X10).
   let authorities: readonly string[] = [];
@@ -280,11 +309,23 @@ export async function startComposedApplication(
         [
           registerBookingDueWork,
           registerDiscussionInboxWork,
-          registerScheduledReversalWork,
+          // Reported under the ruling that allows it (SIGNIN-CARE-1), so the
+          // demo's cards say "automatically", as is true here.
+          (pool) =>
+            registerScheduledReversalWork(pool, undefined, {
+              date: '2026-12-23',
+              answer: 9,
+            }),
+          registerConfirmationGrantSweep,
+          registerDocumentEmailWork(NO_MAIL_SERVICE),
         ],
         INVENTORY_WRITE_INVARIANTS,
       );
     }
+    if (options.prepareBills && runtime.identityMode === 'LOCAL_DEMO')
+      bills = await startPreparingBills(options.prepareBills, runtime, () => {
+        process.stderr.write('PREPARE_BILLS_POLL_FAILED\n');
+      });
     if (
       runtime.identityMode === 'LOCAL_DEMO' &&
       process.env.NORTH_STAR_CONNECTOR_WORKER === '1'
@@ -335,8 +376,35 @@ export async function startComposedApplication(
         queryGateway: runtime.queryGateway,
         recordApprovals: runtime.recordApprovals,
         taskInputReview: runtime.taskInputReview,
+        ratePrices: runtime.ratePrices,
+        lineStockPosition: lineStockPositionRead(runtime.queryGateway),
+        bookedStock: bookedStockRead(runtime.queryGateway),
+        slipStockPosition: slipStockPositionRead(runtime.queryGateway),
+        returnCredit: runtime.returnCredit,
+        chargesSoFar: runtime.chargesSoFar,
+        preparedBills: runtime.preparedBills,
+        documentSends: runtime.documentSends,
+        documentEmails: {
+          read: runtime.documentEmails,
+          reminders: runtime.documentReminders,
+          sender: NO_MAIL_SERVICE,
+        },
+        recordInvoiced: runtime.recordInvoiced,
+        raisedFrom: runtime.raisedFrom,
+        unbilledLines: runtime.unbilledLines,
+        journalReversals: runtime.journalReversals,
+        linkedFigures: runtime.linkedFigures,
+        orderedFor: runtime.orderedFor,
+        whoHas: runtime.whoHas,
+        stockTracking: runtime.stockTracking,
+        stockNumbers: runtime.stockNumbers,
+        creditsWaiting: runtime.creditsWaiting,
+        taskJournal: runtime.taskJournal,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,
+        openAccounts: runtime.openAccounts as never,
+        dueAgain: runtime.dueAgain as never,
+        recordMerges: runtime.recordMerges as never,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,
@@ -354,6 +422,9 @@ export async function startComposedApplication(
         requestWork: createRequestWorkProbe(),
         ...(runtime.documents ? { documents: runtime.documents } : {}),
         ...(assistant ? { assistant } : {}),
+        ...(options.formFill
+          ? { formFill: formFillEndpoint(runtime, options.formFill) }
+          : {}),
         ...(workflows ? { workflowApprovals: workflows.worker } : {}),
         // LEARN-1 S1: the role guide reads the Customize service's release
         // loader, so it is served where Customize is (local demo).
@@ -378,6 +449,7 @@ export async function startComposedApplication(
     assistant?.close();
     await stopAddresses();
     await workflows?.close();
+    await bills?.close();
     await closeCustomization();
     await runtime.close();
     throw error;
@@ -391,6 +463,7 @@ export async function startComposedApplication(
     });
     await stopAddresses();
     await workflows?.close();
+    await bills?.close();
     await closeCustomization();
     await runtime.close();
     throw new Error('composed application server has no TCP address');
@@ -408,6 +481,7 @@ export async function startComposedApplication(
       });
       await stopAddresses();
       await workflows?.close();
+      await bills?.close();
       await closeCustomization();
       await runtime.close();
     },
@@ -460,6 +534,7 @@ export async function openComposedApplicationRuntime(
     ComposedApplicationServerOptions,
     | 'compiledApplication'
     | 'databaseUrl'
+    | 'confirmationGrantRows'
     | 'rollbackReleaseRoot'
     | 'tenantSlug'
     | 'documentDemoScanner'
@@ -470,6 +545,9 @@ export async function openComposedApplicationRuntime(
   let compiledApplication: unknown;
   return createComposedApplicationRuntime({
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+    ...(options.confirmationGrantRows
+      ? { confirmationGrantRows: options.confirmationGrantRows }
+      : {}),
     async loadCompiledApplication() {
       compiledApplication =
         options.compiledApplication ?? (await readCompiledApplication());

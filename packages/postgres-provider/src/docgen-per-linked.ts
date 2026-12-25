@@ -1,0 +1,269 @@
+import type { PoolClient } from 'pg';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+
+import {
+  DOCGEN_PER_LINKED_CAP,
+  DOCGEN_PER_LINKED_READ_CAP,
+  type DocumentGenerationDeclaration,
+} from '../../canonical-model/src/document-generation.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { sourceStateFieldId } from './docgen-bill.js';
+import {
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as identifier,
+} from './fulfillment.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+
+/**
+ * MANY-MAKERS-1: one press makes one record for every record that names the
+ * pressed one, is in a chosen stage and has none yet (`perLinked`). This file
+ * says which those are; the Raise engine (docgen-capability-executor.ts) makes
+ * them through the new type's own create, all in one transaction.
+ *
+ * A linked record has one when a live record of the new type links back to it,
+ * whoever made that, or when the once-store says so. One the person may not
+ * read, or of another company, is counted and never named, and nothing is
+ * made for it.
+ */
+type Entity = StorageTargetPayloadV1['entities'][number];
+export const LINKED_STALE =
+  'Something changed on one of the linked records. Look at them again and press once more; nothing was made.';
+
+export interface LinkedMaking {
+  readonly entity: Entity;
+  readonly created: Entity;
+  readonly link: string;
+  readonly backLink: string;
+  readonly state: string;
+  readonly stateIds: readonly string[];
+}
+
+/** The tables and columns one such button reads; undefined for any other. */
+export function linkedMaking(
+  storage: StorageTargetPayloadV1,
+  operationPayload: unknown,
+  { target }: DocumentGenerationDeclaration,
+  unbound: () => Error,
+): LinkedMaking | undefined {
+  if (target.kind !== 'create' || !target.perLinked) return undefined;
+  const { relationId, stateIds } = target.perLinked;
+  const relation = (id: string | undefined) => {
+    const found = storage.relations.find((r) => r.relationId === id);
+    if (!found) throw unbound();
+    return found;
+  };
+  const entityOf = (entityId: string) => {
+    const found = storage.entities.find((e) => e.entityId === entityId);
+    if (!found?.legalEntity) throw unbound();
+    return found;
+  };
+  const link = relation(relationId);
+  const entity = entityOf(link.sourceEntityId);
+  const stateField = sourceStateFieldId(operationPayload, entity.entityId);
+  const state =
+    entity.columns.find((c) => c.canonicalFieldId === stateField)
+      ?.physicalName ??
+    entity.derivedStateFields.find((d) => d.fieldId === stateField)
+      ?.physicalName;
+  if (!state) throw unbound();
+  return {
+    entity,
+    created: entityOf(target.entityId),
+    link: identifier(link.relationColumn.physicalName),
+    backLink: identifier(
+      relation(target.backLinkRelationId).relationColumn.physicalName,
+    ),
+    state: identifier(state),
+    stateIds,
+  };
+}
+
+/** One row of the once-store (0274): what a raised record answers for. */
+export interface RaisedFrom {
+  readonly legalEntityId: string;
+  readonly sourceEntityId: string;
+  readonly sourceRecordId: string;
+  readonly sourceLineId: string | null;
+  readonly targetEntityId: string;
+  readonly operationId: string;
+  /** A copied line table, '' for none, '*' for the whole record. */
+  readonly sourceTable: string;
+}
+
+/** Kept under the linked record, for every button that makes this type. */
+export const linkedStoreRow = (
+  company: string,
+  { entity }: LinkedMaking,
+  targetEntityId: string,
+  { operationId }: DocumentGenerationDeclaration,
+  recordId: string,
+): RaisedFrom => ({
+  legalEntityId: company,
+  sourceEntityId: entity.entityId,
+  sourceRecordId: recordId,
+  sourceLineId: null,
+  targetEntityId,
+  operationId,
+  sourceTable: '*',
+});
+
+/** Stands for the record a press is about to make. */
+const NOT_MADE_YET = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * The raised records that would be repeated by raising from each of `asked`
+ * (`at`, its place there), by the store's own rule; archived ones too.
+ */
+export async function raisedAgainst(
+  client: PoolClient,
+  asked: readonly RaisedFrom[],
+): Promise<readonly { readonly at: number; readonly target: string }[]> {
+  return (
+    await client.query<{ at: number; target: string }>(
+      `SELECT (a.at - 1)::int AS at, s.target_record_id::text AS target
+         FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY a(raised, at)
+        CROSS JOIN LATERAL platform.docgen_raised_against(a.raised) s`,
+      [
+        JSON.stringify(
+          asked.map((row) => ({ ...row, targetRecordId: NOT_MADE_YET })),
+        ),
+      ],
+    )
+  ).rows;
+}
+
+export interface LinkedRow {
+  readonly id: string;
+  readonly revision: string;
+  /** Of the pressed record's company. */
+  readonly own: boolean;
+  readonly values: (string | null)[];
+}
+
+/**
+ * The linked records in a chosen stage that no live record links back to, at
+ * most one more than a press looks through; `only`, these ones whatever their
+ * stage (a press sent again). Runs under the module role.
+ */
+export async function linkedRows(
+  client: PoolClient,
+  making: LinkedMaking,
+  at: readonly [tenant: string, environment: string],
+  sourceId: string,
+  company: string,
+  cells: readonly string[],
+  only?: readonly string[],
+): Promise<readonly LinkedRow[]> {
+  const { entity, created, link, backLink, state, stateIds } = making;
+  return (
+    await client.query<LinkedRow>(
+      `SELECT l.record_id::text AS id, l.revision::text AS revision,
+              l.${identifier(entity.legalEntity!.column)} = $4::uuid AS own,
+              ARRAY[${cells.map((c) => `${c}::text`).join(',') || 'NULL'}]::text[] AS values
+         FROM ${fulfillmentTable(entity)} l
+        WHERE l.tenant_id=$1 AND l.environment_id=$2
+          AND ${
+            only
+              ? '$3::uuid IS NOT NULL AND l.record_id = ANY($5::uuid[])'
+              : `l.${link}=$3::uuid AND l.archived_at IS NULL AND l.${state}::text = ANY($5::text[])
+          AND NOT EXISTS (SELECT FROM ${fulfillmentTable(created)} c
+            WHERE (c.tenant_id, c.environment_id) = (l.tenant_id, l.environment_id)
+              AND c.${backLink} = l.record_id AND c.archived_at IS NULL)`
+          }
+        ORDER BY l.record_id LIMIT ${String(DOCGEN_PER_LINKED_READ_CAP + 1)}`,
+      [...at, sourceId, company, [...(only ?? stateIds)]],
+    )
+  ).rows;
+}
+
+/** Holds the planned records as they were read; false when one moved on. */
+export async function holdLinkedRows(
+  client: PoolClient,
+  making: LinkedMaking,
+  at: readonly [tenant: string, environment: string],
+  sourceId: string,
+  company: string,
+  planned: readonly Pick<LinkedRow, 'id' | 'revision'>[],
+): Promise<boolean> {
+  await client.query(
+    `SELECT 1 FROM ${fulfillmentTable(making.entity)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+      ORDER BY record_id FOR SHARE`,
+    [...at, planned.map(({ id }) => id)],
+  );
+  // Read again under the locks: one that left its stage, was changed or was
+  // given its record by hand meanwhile is not there as it was.
+  const now = new Map(
+    (await linkedRows(client, making, at, sourceId, company, [])).map(
+      (row) => [row.id, row] as const,
+    ),
+  );
+  return planned.every(({ id, revision }) => {
+    const row = now.get(id);
+    return row?.own === true && row.revision === revision;
+  });
+}
+
+export interface LinkedPlan<Row> {
+  readonly planned: readonly (Row & { readonly label: string })[];
+  /** How many more this person may not see; nothing is made for them. */
+  readonly unseen: number;
+}
+
+/** What the person may see of them, by name; or why nothing is made. */
+export async function planLinked<Row extends LinkedRow>(
+  queries: SemanticQueryGateway,
+  view: RequestRuntimeView,
+  button: string,
+  entityId: string,
+  company: string,
+  rows: readonly Row[],
+): Promise<LinkedPlan<Row> | { readonly refusal: string }> {
+  if (!rows.length)
+    return {
+      refusal: `${button}: there is nothing to make. No linked record is in a chosen stage without one.`,
+    };
+  const own = rows.filter((row) => row.own);
+  // A name the person may not read is the same answer as no record at all.
+  const labels = await readRecordLabels(
+    queries,
+    view,
+    entityId,
+    own.map(({ id }) => id),
+    company,
+  );
+  const planned = own
+    .map((row) => ({ ...row, label: labels.get(row.id) ?? UNOPENABLE_RECORD }))
+    .filter(({ label }) => label !== UNOPENABLE_RECORD)
+    .sort((a, b) => a.label.localeCompare(b.label) || (a.id < b.id ? -1 : 1));
+  const unseen = rows.length - planned.length;
+  if (!planned.length)
+    return {
+      refusal: `${button}: nothing was made. ${unseen === 1 ? 'There is 1 linked record' : `There are ${String(unseen)} linked records`} without one that you may not see. Ask somebody who may.`,
+    };
+  return planned.length > DOCGEN_PER_LINKED_CAP
+    ? tooMany(button, String(planned.length))
+    : { planned, unseen };
+}
+
+/** Asked of what was READ: a longer list would leave some out unsaid. */
+export const readTooMany = (
+  button: string,
+  rows: readonly unknown[],
+): string | undefined =>
+  rows.length > DOCGEN_PER_LINKED_READ_CAP
+    ? tooMany(button, `More than ${String(DOCGEN_PER_LINKED_READ_CAP)}`).refusal
+    : undefined;
+
+const tooMany = (button: string, count: string) => ({
+  refusal: `${button}: ${count} linked records have none yet, and one press makes at most ${String(DOCGEN_PER_LINKED_CAP)}. Nothing was made. Make some of them one by one first, or move some to another stage.`,
+});
+
+/** Beside the review and the result, whenever somebody else would see more. */
+export const unseenWords = (unseen: number): readonly string[] =>
+  unseen
+    ? [
+        `${String(unseen)} more you may not see: nothing is made for ${unseen === 1 ? 'it' : 'them'}.`,
+      ]
+    : [];

@@ -45,12 +45,12 @@
       "original": "AND ${qualified(slip, stock.slipState)} = ${parameter(values, stock.taken)}::text",
       "replacement": "AND ${parameter(values, stock.taken)}::text IS NOT NULL",
       "test": {
-        "files": ["test/postgres/staff-stock-planning.test.ts"],
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
         "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-stock-planning.test.ts",
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
           "name": "an owner publishes independent supply and demand plans through signed-in decisions",
           "expected": "wrong Committed on the signed-in stock list"
         }
@@ -63,12 +63,12 @@
       "original": "AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text",
       "replacement": "AND ${parameter(values, stock.returned)}::text IS NOT NULL",
       "test": {
-        "files": ["test/postgres/staff-stock-planning.test.ts"],
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
         "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-stock-planning.test.ts",
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
           "name": "an owner publishes independent supply and demand plans through signed-in decisions",
           "expected": "wrong Committed on the signed-in stock list"
         }
@@ -81,12 +81,12 @@
       "original": "AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text",
       "replacement": "AND ${parameter(values, stock.returned)}::text IS NULL",
       "test": {
-        "files": ["test/postgres/staff-stock-planning.test.ts"],
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
         "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-stock-planning.test.ts",
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
           "name": "an owner publishes independent supply and demand plans through signed-in decisions",
           "expected": "wrong Committed on the signed-in stock list"
         }
@@ -99,12 +99,12 @@
       "original": "listQuery?.figures?.sums.some(",
       "replacement": "false && listQuery?.figures?.sums.some(",
       "test": {
-        "files": ["test/postgres/staff-stock-planning.test.ts"],
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
         "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-stock-planning.test.ts",
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
           "name": "an owner publishes independent supply and demand plans through signed-in decisions",
           "expected": "a hidden issue could change visible demand"
         }

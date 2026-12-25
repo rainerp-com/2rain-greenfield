@@ -474,3 +474,69 @@ owner; the decision path does not.
 
 Rejected: loosening the maker check for the owner or for upgrades; letting replayed patches stop
 counting as authored; an operator-created second approver at each platform release.
+
+## Amendment 2026-12-20 — the raise takes effect; the worker stages upgrades (accepted)
+
+**Status: accepted. Orchestrator charter, 2026-12-20 (packet OWNER-SEAT-3).**
+
+Correction to the amendment above: "a design reviewer may be raised to a full approver" never
+took effect. Its consume wrote an eligibility event equal to the current one, the approver policy
+trigger (0005) refused it, the decision rolled back and the owner saw "Confirmed". And "nothing
+in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held only in a test.
+
+- **The raise is its own event.** The trigger admits exactly one unchanged event: eligible=true
+  over a design-review-only eligibility whose authority is this tenant's `approver appoint`
+  proof naming that person (migration 0205). It bumps the approver policy version like every
+  event. Every other unchanged event is still refused. Lowering a full approver to design
+  reviewer is refused before signing: remove first, then name them design reviewer.
+- **A refused owner-seat decision says so.** A `reviewer`/`approver` decision the verifier
+  refuses is a terminal receipt (`not-applied`, with its reason), never retried; the decisions
+  screen reads "Not applied, because …".
+- **The worker stages upgrades.** Each staff worker pass stages every drafted upgrade of the live
+  release onto the worker's own first-party release through `prepareUpgradeReview`, which returns
+  the existing preparation for the same upgrade, pointer and fence. No new login or grant.
+- **Terms.** The appointment counts in every company and environment of the account; it unlocks
+  releases, upgrades, designs, workflow approval steps and workflow retry or cancel, each only
+  for another person's work; naming or removing any approver voids approvals stored but not yet
+  live. Corrected in review: releases, upgrades and designs need a staff role for all companies;
+  with a role for one company only, a full approver still retries or cancels that company's
+  workflows and decides its workflow approval steps (owner ruling: keep the behaviour, state it).
+  A removal takes effect when the staff worker next applies decisions (every 30 seconds by
+  default), not at the moment of confirming; until then the person can still approve.
+- **Review fixes.** The people list shows each person's Staff ID (names are not unique), lists
+  people after every pending decision, says when more than 50 match, pages and searches by name.
+  An upgrade the worker cannot stage is remembered for that upgrade and live pointer, fence and
+  release (no storage prepared again each pass) and shown on the owner's Customize page; the
+  storage login is fully checked before staging; a worker whose release was recorded before the
+  live base never stages the downgrade. Staging also runs under `STAFF_WORKER_UPGRADES=hold`
+  (owner ruling: hold means "do not go live", not "do not prepare"; it prepares inert storage).
+
+## Amendment 2026-12-22 — staff review admits the approval of a move (accepted design APPROVAL-ADMIT-1)
+
+- **A named list, not "anything without storage".** A staff review shows a reviewer a change without
+  storage only when its kind is on the list `staff_reviewable_without_storage`: a composed staff role
+  (0195), and now `requireApproval` for one move. Every other change still needs prepared storage.
+- **An exact shape.** Only `kind`, `entity`, `action`, `required`, `approver` and
+  `requesterMayDecide`. Values the asker enters, edits and `whileIn` are refused, by the worker (which
+  also rebuilds the change with the form's own function and compares the bytes) and again in SQL.
+- **On and off are not equal.** Putting an approval on only limits people. Taking it off, or naming who
+  approves, can give people more to do, so its author must hold the owner seat now, asked in
+  `staff_release_terms` when the design is reviewed, signed and applied.
+- SIGNIN-KINDS-1 (2026-12-23, owner: "Build meanwhile; switch nothing on until I say yes"): the kinds
+  a staff review admits, with storage or without, are one list read by the worker and by the
+  database (`staff_change_admitted`): what the ready forms write, plus the rows of
+  `staff_change_admissions`, a table that is empty after an install and that only the installer's
+  `staff open-kinds` writes, per customer, with the ruling as typed and the login that ran it. A kind is
+  judged by what it contains: customer links, tax, stock, posting steps and workflow starts stay
+  closed inside an open kind. A set holds only what the forms write, or only opened kinds. Taking a
+  live approval off or naming who approves inside a set, and any new action or opened stage on a type
+  that has an approval, asks the owner seat. A kind closed later stops a prepared or an approved
+  change that is not live yet.
+- PAIRS-FIX-1 (0287): one exact pair more is among what the ready forms write: an approval put on,
+  without a named approver, and the stages of the same record in which Take works. The database holds
+  its shape, the worker rebuilds it, and a type that has an approval already still asks the owner seat.
+- BATCH-267 (0289, owner: money, stock and bookings one by one): a part of a ready form can wait for a row
+  of its own in the same table: `finishedGoods`, `goodsBack` and `approvalStock` (the pair of PAIRS-FIX-1
+  above). Closing one stops a prepared change too.
+- **Unchanged.** Who approves a design (another person, or the sole owner under 0209), who decides a
+  record (0222), every permission, grant, limit and timeout.

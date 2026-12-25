@@ -5,6 +5,7 @@ import {
 } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   inspectValidation,
+  UNANSWERED,
   sameValidationValue,
   type ResolvedOperand,
   type ValidationOperand,
@@ -101,7 +102,12 @@ function readWitnessOperand(
     if (!row || !Object.hasOwn(row, operand.fieldId))
       return { status: 'refused', code: 'VALIDATION_OPERAND_UNREADABLE' };
     const value = row[operand.fieldId];
-    return value ? { status: 'present', scalar: value } : { status: 'absent' };
+    if (value) return { status: 'present', scalar: value };
+    const type = binding?.paths?.find(
+      (path) =>
+        path.relationId === relationId && path.fieldId === operand.fieldId,
+    )?.fieldType;
+    return type?.kind === 'boolean' ? UNANSWERED : { status: 'absent' };
   }
   if (operand.fieldId === BUSINESS_DATE_FIELD_ID) {
     return {
@@ -110,7 +116,11 @@ function readWitnessOperand(
     };
   }
   const scalar = witness.values[operand.fieldId];
-  return scalar ? { status: 'present', scalar } : { status: 'absent' };
+  if (scalar) return { status: 'present', scalar };
+  // HIRE-RIGHT-1: an unanswered yes/no is "not yes", as the runtime reads it.
+  return binding?.watchedFields[operand.fieldId]?.kind === 'boolean'
+    ? UNANSWERED
+    : { status: 'absent' };
 }
 
 function changesWatchedField(

@@ -32,14 +32,14 @@
         {
           "file": "test/postgres/tax-catalog.test.ts",
           "name": "re-applying the starter changes nothing and never overwrites an edited code",
-          "expected": "tax\\.versionNotAfterLatest"
+          "expected": "the starter was entered over a code the customer has"
         }
       ]
     },
     {
       "name": "tax-read-codes-at-date",
       "claim": "The codes offered on a day carry the version in force that day.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "AND w.effective_from <= at ORDER BY",
       "replacement": "ORDER BY",
       "test": {
@@ -50,13 +50,18 @@
           "file": "test/postgres/tax-catalog.test.ts",
           "name": "the codes read on a day give the version in force that day",
           "expected": "a later version answered for an earlier day"
+        },
+        {
+          "file": "test/postgres/tax-catalog.test.ts",
+          "name": "a version entered again for the same day, or for an earlier one, counts from its day on",
+          "expected": "the newest version did not count from its day on"
         }
       ]
     },
     {
       "name": "tax-read-code-at-date",
       "claim": "One code read on a day carries its version in force that day.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": " AND v.effective_from <= at\n",
       "replacement": "\n",
       "test": {
@@ -73,7 +78,7 @@
     {
       "name": "tax-read-codes-inactive",
       "claim": "An inactive code is never offered.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "WHERE c.tenant_id = t AND c.environment_id = e AND c.active",
       "replacement": "WHERE c.tenant_id = t AND c.environment_id = e",
       "test": {
@@ -90,7 +95,7 @@
     {
       "name": "tax-read-code-inactive",
       "claim": "An inactive code refuses an exact read.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "IF NOT held.active THEN RAISE EXCEPTION 'tax.codeInactive'; END IF;",
       "replacement": "",
       "test": {
@@ -107,7 +112,7 @@
     {
       "name": "tax-read-codes-tenant",
       "claim": "Another tenant reads none of these codes.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "WHERE c.tenant_id = t AND c.environment_id = e AND c.active",
       "replacement": "WHERE c.active",
       "test": {
@@ -135,40 +140,6 @@
           "file": "test/postgres/tax-catalog.test.ts",
           "name": "another tenant reads none of these registrations",
           "expected": "another tenant read this tenant's registrations"
-        }
-      ]
-    },
-    {
-      "name": "tax-version-strictly-increasing",
-      "claim": "A version must start after the latest version of its code.",
-      "file": "db/migrations/0072_tax_catalog.sql",
-      "original": "IF latest IS NOT NULL AND start_day <= latest THEN",
-      "replacement": "IF false AND latest IS NOT NULL AND start_day <= latest THEN",
-      "test": {
-        "files": ["test/postgres/tax-catalog.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/tax-catalog.test.ts",
-          "name": "a version on or before the latest version day is refused",
-          "expected": "Missing expected rejection: an earlier version was appended"
-        }
-      ]
-    },
-    {
-      "name": "tax-version-one-per-day",
-      "claim": "Storage holds at most one version of a code per day.",
-      "file": "db/migrations/0072_tax_catalog.sql",
-      "original": "  CONSTRAINT tax_catalog_versions_one_per_day UNIQUE (tenant_id, environment_id, code_id, effective_from),\n",
-      "replacement": "",
-      "test": {
-        "files": ["test/postgres/tax-catalog.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/tax-catalog.test.ts",
-          "name": "storage refuses two versions of one code on one day",
-          "expected": "Missing expected rejection: two versions of one code were stored on one day"
         }
       ]
     },
@@ -293,7 +264,7 @@
     },
     {
       "name": "tax-function-execute",
-      "claim": "Only north_star_runtime executes the five platform functions; no one executes the setters.",
+      "claim": "Only north_star_runtime executes the platform functions; no one executes the setters.",
       "file": "db/migrations/0072_tax_catalog.sql",
       "original": "EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine);",
       "replacement": "EXECUTE format('COMMENT ON FUNCTION %s IS NULL', routine);",
@@ -303,7 +274,7 @@
       "kills": [
         {
           "file": "test/postgres/tax-catalog.test.ts",
-          "name": "only north_star_runtime executes the five platform functions and no one the rest",
+          "name": "only north_star_runtime executes the platform functions and no one the rest",
           "expected": "a tax function is executable beyond its grant"
         }
       ]
@@ -311,7 +282,7 @@
     {
       "name": "tax-release-fence",
       "claim": "A review is bound to the release AND fence it was reviewed under.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "WHERE (tenant_id, environment_id, release_id, fence) = (t, e, r.release_id, r.fence) FOR SHARE;",
       "replacement": "WHERE (tenant_id, environment_id, release_id) = (t, e, r.release_id) FOR SHARE;",
       "test": {
@@ -328,7 +299,7 @@
     {
       "name": "tax-review-single-use",
       "claim": "A review is confirmed at most once.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "AND consumed_at IS NULL FOR UPDATE;",
       "replacement": "FOR UPDATE;",
       "test": {
@@ -345,7 +316,7 @@
     {
       "name": "tax-review-digest",
       "claim": "A confirm applies only the exact digest that was reviewed.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "IF NOT FOUND OR r.digest IS DISTINCT FROM reviewed_digest THEN",
       "replacement": "IF NOT FOUND THEN",
       "test": {
@@ -362,7 +333,7 @@
     {
       "name": "tax-review-principal",
       "claim": "Only the reviewing principal confirms a review.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "WHERE (tenant_id, environment_id, review_id, principal_id) = (t, e, review, p);",
       "replacement": "WHERE (tenant_id, environment_id, review_id) = (t, e, review);",
       "test": {
@@ -379,7 +350,7 @@
     {
       "name": "tax-code-write-grant",
       "claim": "A code change needs the catalog WRITE grant, not the read grant.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "tax_granted(NULL, 'northstar.tax:permission.tax_catalog_write', 'tenant')",
       "replacement": "tax_granted(NULL, 'northstar.tax:permission.tax_catalog_read', 'tenant')",
       "test": {
@@ -390,13 +361,18 @@
           "file": "test/postgres/tax-catalog.test.ts",
           "name": "a read grant cannot confirm a code change",
           "expected": "Missing expected rejection: a read grant changed a code"
+        },
+        {
+          "file": "test/postgres/tax-catalog.test.ts",
+          "name": "an AI employee never has more tax rights than the person who asks",
+          "expected": "an AI employee did more than the person who asked may"
         }
       ]
     },
     {
       "name": "tax-registration-write-grant",
       "claim": "A registration needs the registration WRITE grant, not the read grant.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "tax_granted(company, 'northstar.tax:permission.registration_write', 'company')",
       "replacement": "tax_granted(company, 'northstar.tax:permission.registration_read', 'company')",
       "test": {
@@ -407,13 +383,18 @@
           "file": "test/postgres/tax-catalog.test.ts",
           "name": "a read grant cannot confirm a registration",
           "expected": "Missing expected rejection: a read grant registered a company"
+        },
+        {
+          "file": "test/postgres/tax-catalog.test.ts",
+          "name": "an AI employee never has more tax rights than the person who asks",
+          "expected": "an AI employee did more than the person who asked may"
         }
       ]
     },
     {
       "name": "tax-shared-code-tenant-wide",
       "claim": "Only a tenant-wide membership changes a tenant-shared code (T2).",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "WHEN 'tenant' THEN m.legal_entity_id IS NULL",
       "replacement": "WHEN 'tenant' THEN true",
       "test": {
@@ -430,9 +411,9 @@
     {
       "name": "tax-company-scope",
       "claim": "A company-scoped principal reads and writes only its own company, the company taken from the stored row.",
-      "file": "db/migrations/0072_tax_catalog.sql",
-      "original": "ELSE (m.legal_entity_id IS NULL OR m.legal_entity_id = company) END)",
-      "replacement": "ELSE true END)",
+      "file": "db/migrations/0296_tax_settings.sql",
+      "original": "ELSE (m.legal_entity_id IS NULL OR m.legal_entity_id = company) END",
+      "replacement": "ELSE true END",
       "test": {
         "files": ["test/postgres/tax-catalog.test.ts"]
       },
@@ -501,7 +482,7 @@
     {
       "name": "tax-registration-company-stored",
       "claim": "A registration named by ID takes its company from the stored row, never from the proposal.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "  IF proposal ? 'registrationId' THEN",
       "replacement": "  IF proposal ? 'registrationId' AND NOT proposal ? 'companyId' THEN",
       "test": {
@@ -518,7 +499,7 @@
     {
       "name": "tax-confirm-live-grant",
       "claim": "The write grant is re-checked at confirm, so a grant revoked after the review refuses.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "  IF NOT north_star_internal.tax_may_write(r.action, r.proposal) THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -529,13 +510,18 @@
           "file": "test/postgres/tax-catalog.test.ts",
           "name": "a grant revoked after the review refuses the confirm",
           "expected": "Missing expected rejection: a review was confirmed after its grant was revoked"
+        },
+        {
+          "file": "test/postgres/tax-catalog.test.ts",
+          "name": "an AI employee never has more tax rights than the person who asks",
+          "expected": "an AI employee did more than the person who asked may"
         }
       ]
     },
     {
       "name": "tax-review-size",
       "claim": "A reviewed proposal is at most 16 KiB.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "octet_length(proposal::text) <= 16384",
       "replacement": "octet_length(proposal::text) <= 1048576",
       "test": {
@@ -552,7 +538,7 @@
     {
       "name": "tax-read-codes-grant",
       "claim": "Reading the codes needs the catalog read grant.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "IF at IS NULL OR NOT north_star_internal.tax_granted(NULL, 'northstar.tax:permission.tax_catalog_read', 'any') THEN",
       "replacement": "IF at IS NULL THEN",
       "test": {
@@ -563,13 +549,18 @@
           "file": "test/postgres/tax-catalog.test.ts",
           "name": "a member without the read grant is refused the codes",
           "expected": "Missing expected rejection: a member without the read grant read the codes"
+        },
+        {
+          "file": "test/postgres/tax-catalog.test.ts",
+          "name": "an AI employee never has more tax rights than the person who asks",
+          "expected": "an AI employee did more than the person who asked may"
         }
       ]
     },
     {
       "name": "tax-read-code-grant",
       "claim": "Reading one code needs the catalog read grant.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "IF NOT north_star_internal.tax_granted(NULL, 'northstar.tax:permission.tax_catalog_read', 'any') OR at IS NULL THEN",
       "replacement": "IF at IS NULL THEN",
       "test": {
@@ -603,7 +594,7 @@
     {
       "name": "tax-company-live-review",
       "claim": "A registration for a company that is not a live legal entity is refused at review.",
-      "file": "db/migrations/0072_tax_catalog.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "  IF requested_action = 'putRegistration' AND NOT proposal ? 'registrationId'\n     AND NOT north_star_internal.tax_company_live((proposal->>'companyId')::uuid, false) THEN\n    RAISE EXCEPTION 'tax.companyUnavailable'; END IF;\n",
       "replacement": "",
       "test": {
@@ -636,7 +627,7 @@
     },
     {
       "name": "tax-registration-date-iso",
-      "claim": "A registration end must be an ISO calendar date, so \"infinity\" is refused by name.",
+      "claim": "A registration end must be an ISO calendar date, so a word for a day is refused by name.",
       "file": "db/migrations/0085_document_tax_evidence.sql",
       "original": "        AND proposal->>'effectiveTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'\n        AND pg_input_is_valid(proposal->>'effectiveTo', 'date')) IS NOT TRUE THEN RAISE EXCEPTION 'tax.invalidRegistration'; END IF;",
       "replacement": "        AND pg_input_is_valid(proposal->>'effectiveTo', 'date')) IS NOT TRUE THEN RAISE EXCEPTION 'tax.invalidRegistration'; END IF;",
@@ -647,7 +638,7 @@
         {
           "file": "test/postgres/tax-catalog.test.ts",
           "name": "an end date of infinity is refused",
-          "expected": "an infinite registration end was accepted"
+          "expected": "a registration end that is no calendar date was accepted"
         }
       ]
     },

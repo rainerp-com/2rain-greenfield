@@ -1,0 +1,12 @@
+{
+  "packet": "OWNER-APPROVER-1",
+  "rationale": {
+    "unobserved": "OWNER-APPROVER-1 adds an optional named approver (a staff role key) to the approval of a transition and to an operation's changeApproval. No corpus package names one. test/unit/named-approver.test.ts covers its compile and catalog checks: a declared role that can approve, the closed shape and types shared between companies. test/postgres/named-approver.test.ts and test/postgres/named-approver-lapse.test.ts run it on PostgreSQL: only holders of the role decide, apply and count, and the pages say who can or why nobody can."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].changeApproval.approver.$presence",
+    "authoredLanguage:$.operations[].changeApproval.approver.kind",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.approver.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.approver.kind"
+  ]
+}

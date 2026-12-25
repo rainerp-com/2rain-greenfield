@@ -8,6 +8,11 @@ export const BILLING_READER = BILLING_SURFACE_READER;
 export const BILLING_INTERVAL_READER = 36;
 export const BILLING_ALLOCATION_READER = 41;
 export const BILLING_ARREARS_READER = 45;
+/** The most unbilled periods one press for a record drafts together. Here, in
+ * a file that imports no provider: the Generate press and the figures of a page
+ * both read it while they load, and each imports the other. */
+export const MOST_PERIODS = 60;
+
 export const BILLING_CYCLE_CALCULATION = 'northstar.billing-calculation/v3';
 /** Rate rules (combination, per-rate partials, a cap as a multiple of a
  * rate, per-quantity fees, record quantities, early return) and the
@@ -38,6 +43,11 @@ export const BILLING_ADVANCE_TIME_READER = 59;
  * every role as before keeps its bytes and reader. Rung 60, assigned at
  * TRAIN-AE (57-59 are BILLING-1 s3a-ii-b/c and WORKFLOW-3 s1b). */
 export const BILLING_ROLE_SOURCE_READER = 60;
+/** RUNNING-CHARGE: a declared List shows a running charge column, read per row
+ * through a bound plan's quote query after paging. An older reader would show
+ * the quote's raw explanation or drop the column. Provisional: renumbered at
+ * merge (node scripts/renumber-rungs.mjs). */
+export const RUNNING_CHARGE_SURFACE_READER = 144;
 /** Cumulative meter readings on the billed record beside an interval or
  * service-use source (BILLING-G8): time and metered use on one plan. Rung 59
  * refuses the key, and so does rung 60, so a plan that declares it takes its
@@ -54,6 +64,51 @@ export const BILLING_DRAFT_READER = 68;
  * and would refuse the key unnamed, so a plan that declares it takes its own
  * rung. Provisional 69 (top + 1): renumbered at merge. */
 export const BILLING_DRAFT_LINES_READER = 69;
+/** BILLING-MANY-1 fix round 1: several plans of one record type share one
+ * Generate operation, which drafts all of them. An older reader binds the
+ * operation to the first plan alone and would leave the others' charges
+ * undrafted without a word. The surface top + 1 (119). */
+export const BILLING_SHARED_GENERATE_SURFACE_READER = 119;
+/** RATE-CARD-1: a plan's drafts name the text field of the invoice line that
+ * takes the reason for each amount (`bindings.drafts.wordsFieldId`). An older
+ * reader strict-parses `drafts` and would refuse the release unnamed. The
+ * surface top + 1 (149). */
+export const BILLING_LINE_WORDS_SURFACE_READER = 149;
+/** RATE-START-1: a plan prices its time in one continuous window from the
+ * first charged moment (`pricingWindow: 'serviceTerm'`). An older reader does
+ * not know the value and would refuse the release unnamed. */
+export const BILLING_SERVICE_TERM_SURFACE_READER = 161;
+/** BILL-AT-CAP-1: an invoice period is also owed as soon as its price can no
+ * longer change (`schedule.orWhen: 'priceReached'`). An older reader would
+ * refuse the key unnamed. */
+export const BILLING_PRICE_REACHED_SURFACE_READER = 162;
+/** EARLY-OUT-1: a plan billed by the actual time says what a hand-over before
+ * the agreed start charges from (`arrearsSource.earlyHandOver`). An older
+ * reader strict-parses the source and would refuse the release unnamed.
+ * Provisional: renumbered at merge. */
+export const BILLING_EARLY_START_SURFACE_READER = 165;
+/**
+ * PRICE-KIND-1: a plan that says what it prices by (`bindings.pricedBy`). Its
+ * rate tables may be for one record, item or group and may leave a time price
+ * out, which an older program would neither read nor charge.
+ */
+export const BILLING_PRICED_BY_SURFACE_READER = 206;
+/** FEE-28-1: such a plan also charges percentages of its time price. An older
+ * reader admits only the time price and would refuse the release unnamed.
+ * Provisional: renumbered at merge. */
+export const BILLING_REACHED_PERCENTAGE_SURFACE_READER = 196;
+/** CREDIT-AHEAD-1: time billed in advance whose unused part is given back
+ * after an early end (`earlyEnd: 'prorateAndRefund'`), and the button that
+ * drafts that credit. An older reader refuses the value unnamed. Provisional:
+ * renumbered at merge. */
+export const BILLING_UNUSED_TIME_SURFACE_READER = 200;
+/** REPEAT-BILL-1: a plan's drafts may be prepared by the daily run on the day
+ * they are due (`bindings.drafts.prepared`). An older reader strict-parses
+ * `drafts` and would refuse the release unnamed. Provisional: renumbered at
+ * merge. */
+export const BILLING_PREPARED_SURFACE_READER = 204;
+/** The longest reason written on a line; its field holds at least this. */
+export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
 export const BILLING_GENERATE_CAPABILITY =
   'northstar.billing:capability.generate';
@@ -70,7 +125,13 @@ export type BillingPeriod = (typeof billingPeriods)[number];
 const id = z.string().min(1).max(160);
 const currency = z.enum(['CAD', 'USD', 'EUR']);
 const period = z.enum(billingPeriods);
-const civilPeriod = z.enum(['day', 'week', 'fourWeek', 'month']);
+const pricingWindow = z.enum([
+  'day',
+  'week',
+  'fourWeek',
+  'month',
+  'serviceTerm',
+]);
 const proration = z.enum(['activeCoverage', 'none']);
 const periodSlots = z.partialRecord(period, id);
 const term = z.strictObject({ period, count: z.int().min(1).max(744) });
@@ -96,7 +157,9 @@ const common = { id, taxClassification: id };
 // B2. Absent means arrears, so v2-v4 bytes replay unchanged; a plan that
 // states timing on any component states it on every time and recurring fixed
 // component. earlyEnd absent means keepPaidPeriod: no opened cycle is
-// refunded. prorateAndRefund waits for customer credit balances.
+// refunded. prorateAndRefund (CREDIT-AHEAD-1, time only): once the service has
+// ended, an opened cycle is no floor any more, and the part of it that is
+// billed and not used is given back by a credit note a person issues.
 const timing = z
   .strictObject({
     when: z.enum(['advance', 'arrears']),
@@ -117,8 +180,14 @@ const cadence = z.discriminatedUnion('kind', [
     boundaryMinutes: z.int().min(0).max(1439),
   }),
 ]);
-const schedule = z.union([
-  cadence,
+// BILL-AT-CAP-1: an invoice period is owed when it has ended, or already when
+// the time so far costs what the whole period costs. Absent: when it ended.
+const orWhen = z.literal('priceReached').optional();
+const [anniversary, fixedDays, calendarMonth] = cadence.options;
+const schedule = z.discriminatedUnion('kind', [
+  anniversary.extend({ orWhen }),
+  fixedDays.extend({ orWhen }),
+  calendarMonth.extend({ orWhen }),
   z.strictObject({ kind: z.literal('onServiceEnd') }),
 ]);
 const component = z.discriminatedUnion('kind', [
@@ -214,14 +283,51 @@ const component = z.discriminatedUnion('kind', [
   // component's line, before tax. gross is that line after its minimum, cap,
   // proration and quantity; net is after its discount. No default stage, and
   // tax is never a base. It mirrors its base's occurrences and timing.
-  z.strictObject({
-    ...common,
-    kind: z.literal('percentage'),
-    stage: z.literal('afterCapBeforeTax'),
-    rate: id,
-    base: z.strictObject({ componentId: id, stage: z.enum(['gross', 'net']) }),
-  }),
+  z.strictObject(
+    {
+      ...common,
+      kind: z.literal('percentage'),
+      stage: z.literal('afterCapBeforeTax'),
+      rate: id,
+      base: z.strictObject({
+        componentId: id,
+        stage: z.enum(['gross', 'net']),
+      }),
+    },
+    {
+      error: (issue) =>
+        issue.code === 'unrecognized_keys'
+          ? `A percentage is charged on the whole of one component and holds no ${issue.keys.join(' or ')}: a minimum could bill it where nothing else is billed, a maximum does not say for which bill it counts, and a part of the lines has no amount of its own`
+          : undefined,
+    },
+  ),
 ]);
+/** Where a record type's name is read: its own exact get and one text field. */
+const named = { entityId: id, queryId: id, nameFieldId: id };
+const PricedBySchema = z
+  .strictObject({
+    item: z
+      .strictObject({
+        source: z.discriminatedUnion('kind', [
+          z.strictObject({ kind: z.literal('booked'), slotId: id }),
+          z.strictObject({ kind: z.literal('link'), relationId: id }),
+        ]),
+        ...named,
+      })
+      .optional(),
+    group: z
+      .strictObject({
+        /** On the item, when there is one; else on the billed record. */
+        relationId: id,
+        ...named,
+      })
+      .optional(),
+    // A price a set leaves out is not charged. `fromList`: it is taken from
+    // the price list, or the price for everyone, instead.
+    gaps: z.literal('fromList').optional(),
+  })
+  .refine((by) => by.item ?? by.group, 'Prices by nothing');
+export type BillingPricedBy = z.infer<typeof PricedBySchema>;
 export const BillingPlanSchema = z
   .strictObject({
     schemaVersion: z.literal('v6'),
@@ -230,7 +336,9 @@ export const BillingPlanSchema = z
     currency,
     serviceUnit: id,
     schedule,
-    pricingWindow: civilPeriod.optional(),
+    // `serviceTerm` (RATE-START-1): one continuous window for the whole time,
+    // from the first charged moment.
+    pricingWindow: pricingWindow.optional(),
     bindings: z
       .strictObject({
         quoteQueryId: id,
@@ -288,6 +396,11 @@ export const BillingPlanSchema = z
                     .optional(),
                 })
                 .optional(),
+              // EARLY-OUT-1: a hand-over before the agreed start. Absent, the
+              // charges are refused until the start is changed. agreedStart
+              // charges nothing before the agreed start; handOver starts the
+              // whole service, its billing periods included, at the hand-over.
+              earlyHandOver: z.enum(['agreedStart', 'handOver']).optional(),
             }),
           ])
           .optional(),
@@ -338,8 +451,21 @@ export const BillingPlanSchema = z
               .min(1)
               .max(32)
               .optional(),
+            // RATE-CARD-1: an optional text field of the invoice's lines, in
+            // which Generate writes which rates a time charge used and why.
+            // Part of the plan's identity (billingPricingPlan keeps it, as 0084
+            // does): it is chosen once, with the rule, before any price.
+            wordsFieldId: id.optional(),
+            // REPEAT-BILL-1: the daily run may prepare these drafts when they
+            // are due. Not part of the plan's identity: it changes no amount.
+            prepared: z.literal('whenDue').optional(),
           })
           .optional(),
+        // PRICE-KIND-1: what the prices of this plan may differ by, by stable
+        // ID. `item`: what a tracked role of the billed record hands over, or
+        // a link of the record. `group`: a link of that item, or of the record
+        // itself. Absent: one set of prices for everything, as before.
+        pricedBy: PricedBySchema.optional(),
         publishOperationId: id,
         overrideOperationId: id,
         assignmentOperationId: id,
@@ -463,6 +589,8 @@ export const BillingPlanSchema = z
       }
     }
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
+    if (hasBillingPriceReached(plan))
+      for (const reason of priceReachedRefusals(plan)) issue(reason);
     // BILLING-G8: every declared reading stream is one meter's stream and
     // unit, and every meter beside readings has its stream declared.
     const readings = plan.bindings?.meterReadings;
@@ -528,8 +656,18 @@ export const BillingPlanSchema = z
           );
           continue;
         }
-        if (t.earlyEnd === 'prorateAndRefund')
-          issue('prorateAndRefund requires customer credit balances');
+        if (t.earlyEnd === 'prorateAndRefund' && c.kind !== 'time')
+          issue(
+            'Only a time price can give back what was not used: a fee names no cheaper price for fewer days',
+          );
+        if (
+          t.earlyEnd === 'prorateAndRefund' &&
+          arrears?.kind === 'evidenceQuery' &&
+          arrears.earlyReturn?.bill === 'agreedEnd'
+        )
+          issue(
+            'A rule that charges an early return to the agreed end has nothing to give back',
+          );
         if (t.when !== 'advance') {
           // keepPaidPeriod governs an opened advance cycle; arrears never
           // opens one, so the rule would be declared and never read.
@@ -583,8 +721,10 @@ export const BillingPlanSchema = z
     // certain cases refuse here; month lengths decide the rest at rating.
     function minimumFits(
       duration: { period: BillingPeriod; count: number },
-      window: z.infer<typeof civilPeriod>,
+      window: z.infer<typeof pricingWindow>,
     ) {
+      // A continuous window has no length to exceed.
+      if (window === 'serviceTerm') return;
       const longestWindowDays = { day: 1, week: 7, fourWeek: 28, month: 31 }[
         window
       ];
@@ -597,6 +737,75 @@ export const BillingPlanSchema = z
       if (!fits) issue('A minimum duration can never fit its pricing window');
     }
   });
+/**
+ * BILL-AT-CAP-1: why a plan may not bill a period before it has ended. The
+ * setting rests on one fact: with every price fixed on the day the time
+ * begins, and the cheapest combination of whole blocks, more time never costs
+ * less. So once the time so far costs what the whole period costs, nothing
+ * that happens later in the period changes it. What breaks that fact is
+ * refused, and so is what the words of the bill could not account for.
+ */
+function priceReachedRefusals(plan: {
+  readonly pricingWindow?: string | undefined;
+  readonly components: readonly z.infer<typeof component>[];
+  readonly bindings?:
+    { readonly arrearsSource?: object | undefined } | undefined;
+}): string[] {
+  const start = 'Billing as soon as the price is reached ';
+  const out: string[] = [];
+  const refuse = (reason: string) => out.push(start + reason);
+  if (plan.pricingWindow !== 'serviceTerm')
+    refuse(
+      'needs the whole time priced as one stretch: in months or weeks of their own, a new price can still arrive before the period ends',
+    );
+  if (plan.bindings && !plan.bindings.arrearsSource)
+    refuse('needs a rule that bills each period in turn');
+  const source = plan.bindings?.arrearsSource;
+  if (
+    source &&
+    'earlyReturn' in source &&
+    isRecord(source.earlyReturn) &&
+    source.earlyReturn.minimumTerm !== undefined
+  )
+    refuse(
+      'does not go with a minimum: the bill could not say which price was reached',
+    );
+  // FEE-28-1: a percentage of a final amount is final too, and it is on the
+  // same bill as that amount. Another percentage as its base is refused above.
+  const [c, ...more] = plan.components.filter((c) => c.kind !== 'percentage');
+  if (more.length || c?.kind !== 'time') {
+    refuse(
+      'is for a rule of time prices, and percentages of them, only: metered use is not known before the period ends, and a fee of a fixed amount is a rule of its own',
+    );
+    return out;
+  }
+  if (Object.keys(c.rates).length < 2)
+    refuse('needs several time prices, of which the cheapest is charged');
+  if (c.timing?.when === 'advance')
+    refuse('does not go with time billed in advance, which is billed earlier');
+  if (
+    (c.combination && c.combination.rule !== 'bestPrice') ||
+    c.partial ||
+    c.partialTime === 'prorateShortestTail'
+  )
+    refuse(
+      'needs the cheapest combination of whole started periods: under any other way of adding prices up, more time can cost less, or the price moves with every minute',
+    );
+  if (c.minimumMoney || c.minimumDuration)
+    refuse(
+      'does not go with a minimum: the bill could not say which price was reached',
+    );
+  if (c.cap)
+    refuse(
+      'does not go with a cap, which is for the whole time and not for each period',
+    );
+  if (c.discount)
+    refuse(
+      'does not go with a discount: the bill could not say which price was reached',
+    );
+  return out;
+}
+
 export const BillingPlansSchema = z
   .array(BillingPlanSchema)
   .min(1)
@@ -611,6 +820,10 @@ export const BillingPlansSchema = z
 export type AuthoredBillingPlan = z.infer<typeof BillingPlanSchema>;
 export type { BillingPlan, TimeComponent } from './billing-normalization.js';
 export type BillingSchedule = z.infer<typeof schedule>;
+const rateValues = z.record(
+  id,
+  z.string().regex(/^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u),
+);
 export const BillingRateTableSchema = z.strictObject({
   schemaVersion: z.literal('northstar.billing-rate-table/v1'),
   version: id,
@@ -622,8 +835,37 @@ export const BillingRateTableSchema = z.strictObject({
     z.strictObject({ kind: z.literal('base') }),
     z.strictObject({ kind: z.literal('customer'), customerId: id }),
     z.strictObject({ kind: z.literal('priceList'), listId: id }),
+    // PRICE-KIND-1, only for a plan with `bindings.pricedBy`.
+    z.strictObject({ kind: z.literal('record'), recordId: id }),
+    z.strictObject({ kind: z.literal('item'), itemId: id }),
+    z.strictObject({ kind: z.literal('group'), groupId: id }),
+    z.strictObject({
+      kind: z.literal('customerItem'),
+      customerId: id,
+      itemId: id,
+    }),
+    z.strictObject({
+      kind: z.literal('customerGroup'),
+      customerId: id,
+      groupId: id,
+    }),
+    z.strictObject({ kind: z.literal('listGroup'), listId: id, groupId: id }),
   ]),
-  values: z.record(id, z.string().regex(/^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u)),
+  values: rateValues,
+  // PRICE-KIND-1, only on one record's prices: what was on the record when
+  // they were agreed (they are for that and nothing else), that they are
+  // taken back from their first day on, and the percentage
+  // and the prices it was taken off. The values must be exactly that.
+  agreedFor: z
+    .strictObject({ itemId: id.optional(), groupId: id.optional() })
+    .optional(),
+  takenBack: z.literal(true).optional(),
+  agreed: z
+    .strictObject({
+      percentOff: z.string().regex(/^(0|[1-9]\d{0,2})(\.\d{1,4})?$/u),
+      before: rateValues,
+    })
+    .optional(),
 });
 export type BillingRateTable = z.infer<typeof BillingRateTableSchema>;
 
@@ -740,6 +982,18 @@ export function hasBillingAdvanceTime(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan gives back time billed in advance and not used (the
+ * unused-time reader). It reads the stored JSON shape. */
+export function hasBillingUnusedTimeCredit(plan: unknown): boolean {
+  if (!isRecord(plan) || !Array.isArray(plan.components)) return false;
+  return plan.components.some(
+    (c) =>
+      isRecord(c) &&
+      isRecord(c.timing) &&
+      c.timing.earlyEnd === 'prorateAndRefund',
+  );
+}
+
 /** Whether a plan declares an amount discount (the advance-time reader, which
  * s3a-ii-c's slice f shares). It reads the stored JSON shape. */
 export function hasBillingAmountDiscount(plan: unknown): boolean {
@@ -776,6 +1030,112 @@ export function hasBillingDraftLines(plan: unknown): boolean {
     isRecord(plan.bindings.drafts) &&
     plan.bindings.drafts.lines !== undefined
   );
+}
+
+/** Whether a plan's drafts name a field for the reason of each amount (the
+ * line-words reader). It reads the stored JSON shape. */
+export function hasBillingLineWords(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.drafts) &&
+    plan.bindings.drafts.wordsFieldId !== undefined
+  );
+}
+
+/** Whether a plan's drafts may be prepared by the daily run (the prepared
+ * reader). It reads the stored JSON shape. */
+export function hasBillingPrepared(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.drafts) &&
+    plan.bindings.drafts.prepared !== undefined
+  );
+}
+
+/** The Generate charges operations of a release whose drafts may be prepared:
+ * one price rule that says so is enough, because one press drafts them all. */
+export function preparedGenerates(surface: unknown): readonly string[] {
+  const plans = isRecord(surface) ? surface.billingPlans : undefined;
+  return [
+    ...new Set(
+      (Array.isArray(plans) ? plans : [])
+        .filter(hasBillingPrepared)
+        .map((plan) =>
+          String(
+            (plan as { bindings: { drafts: { generateOperationId: unknown } } })
+              .bindings.drafts.generateOperationId,
+          ),
+        ),
+    ),
+  ];
+}
+
+/** Whether a plan prices its time in one continuous window (the service-term
+ * reader). It reads the stored JSON shape. */
+export function hasBillingServiceTerm(plan: unknown): boolean {
+  return isRecord(plan) && plan.pricingWindow === 'serviceTerm';
+}
+
+/** Whether a plan says what a hand-over before the agreed start charges from
+ * (the early-start reader). It reads the stored JSON shape. */
+export function hasBillingEarlyHandOver(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.arrearsSource) &&
+    plan.bindings.arrearsSource.earlyHandOver !== undefined
+  );
+}
+
+/** Whether a plan says what its prices differ by (the priced-by reader). It
+ * reads the stored JSON shape. */
+export function hasBillingPricedBy(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    plan.bindings.pricedBy !== undefined
+  );
+}
+
+/** Whether a plan also bills a period as soon as its price is reached (the
+ * price-reached reader). It reads the stored JSON shape. */
+export function hasBillingPriceReached(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.schedule) &&
+    plan.schedule.orWhen !== undefined
+  );
+}
+
+/** FEE-28-1: the percentages charged beside the time price of a plan that also
+ * bills a period as soon as its price is reached, by their component IDs in
+ * order; none for any other plan. It reads the stored JSON shape. */
+export function reachedPercentages(plan: unknown): readonly string[] {
+  return hasBillingPriceReached(plan) &&
+    isRecord(plan) &&
+    Array.isArray(plan.components)
+    ? plan.components
+        .flatMap((c) =>
+          isRecord(c) && c.kind === 'percentage' ? [String(c.id)] : [],
+        )
+        .sort()
+    : [];
+}
+
+/** Whether several plans share one Generate operation (the shared-generate
+ * reader). It reads the stored JSON shape, as hasBillingDrafts does. */
+export function hasSharedBillingGenerate(plans: readonly unknown[]): boolean {
+  const seen = new Set<unknown>();
+  for (const plan of plans) {
+    if (!isRecord(plan) || !isRecord(plan.bindings)) continue;
+    const drafts = plan.bindings.drafts;
+    if (!isRecord(drafts)) continue;
+    if (seen.has(drafts.generateOperationId)) return true;
+    seen.add(drafts.generateOperationId);
+  }
+  return false;
 }
 
 /** Whether a plan needs calculation v5: timing or a pricing key. */
@@ -817,6 +1177,27 @@ export function billingReleaseTerms(
     floor: Math.max(
       Array.isArray(roleBindings) && roleBindings.length > 0
         ? BILLING_ROLE_SOURCE_READER
+        : 0,
+      hasSharedBillingGenerate(list)
+        ? BILLING_SHARED_GENERATE_SURFACE_READER
+        : 0,
+      list.some((plan) => reachedPercentages(plan).length > 0)
+        ? BILLING_REACHED_PERCENTAGE_SURFACE_READER
+        : 0,
+      list.some(hasBillingPriceReached)
+        ? BILLING_PRICE_REACHED_SURFACE_READER
+        : 0,
+      list.some(hasBillingServiceTerm)
+        ? BILLING_SERVICE_TERM_SURFACE_READER
+        : 0,
+      list.some(hasBillingPricedBy) ? BILLING_PRICED_BY_SURFACE_READER : 0,
+      list.some(hasBillingEarlyHandOver)
+        ? BILLING_EARLY_START_SURFACE_READER
+        : 0,
+      list.some(hasBillingPrepared) ? BILLING_PREPARED_SURFACE_READER : 0,
+      list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
+      list.some(hasBillingUnusedTimeCredit)
+        ? BILLING_UNUSED_TIME_SURFACE_READER
         : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
@@ -908,6 +1289,15 @@ export function billingReleaseMismatch(
         BILLING_METER_READINGS_READER,
         BILLING_DRAFT_READER,
         BILLING_DRAFT_LINES_READER,
+        BILLING_SHARED_GENERATE_SURFACE_READER,
+        BILLING_LINE_WORDS_SURFACE_READER,
+        BILLING_SERVICE_TERM_SURFACE_READER,
+        BILLING_PRICE_REACHED_SURFACE_READER,
+        BILLING_EARLY_START_SURFACE_READER,
+        BILLING_PRICED_BY_SURFACE_READER,
+        BILLING_REACHED_PERCENTAGE_SURFACE_READER,
+        BILLING_UNUSED_TIME_SURFACE_READER,
+        BILLING_PREPARED_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

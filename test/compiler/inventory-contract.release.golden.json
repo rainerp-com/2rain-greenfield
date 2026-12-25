@@ -555,7 +555,7 @@
     ],
     "kind": "quantityOnlyMovement"
   },
-  "releaseRoot": "c8ea48ffa8421bd1853dd57e9228987b4835132e597e4a9c6620abca165b8669",
+  "releaseRoot": "ff0d196471b41ec7035b52e888755ae150cd6eae2e151c045a24148a121be480",
   "storageTargetPayloadVersions": {
     "entityOwned": "northstar.storage-target-payload/v3",
     "tenantShared": "northstar.storage-target-payload/v1"

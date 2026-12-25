@@ -1,6 +1,6 @@
 import { slug } from '../../../canonical-model/src/record-field.js';
 export { slug };
-import { CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS } from '@north-star/canonical-model';
+import { isCustomizableRecordType } from '@north-star/canonical-model';
 import type { UnsupportedCustomization } from '../patch.js';
 
 export const version = 'v6' as const;
@@ -46,7 +46,18 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID'
   | 'CUSTOMIZE_TIME_CLOCK_INVALID'
   | 'CUSTOMIZE_WORK_LOG_INVALID'
-  | 'CUSTOMIZE_GUARD_MOVE_INVALID';
+  | 'CUSTOMIZE_GUARD_MOVE_INVALID'
+  | 'CUSTOMIZE_PREPARED_BILLS_INVALID'
+  | 'CUSTOMIZE_KEPT_WHILE_INVALID'
+  | 'CUSTOMIZE_KEPT_LINKS_INVALID'
+  | 'CUSTOMIZE_DOCUMENT_EMAIL_INVALID'
+  | 'CUSTOMIZE_WORK_PLAN_INVALID'
+  | 'CUSTOMIZE_METER_READING_INVALID'
+  | 'CUSTOMIZE_DUE_INVALID'
+  | 'CUSTOMIZE_STOCK_COSTS_INVALID'
+  | 'CUSTOMIZE_OPENED_STAGES_CONFLICT'
+  | 'CUSTOMIZE_LABOUR_COST_INVALID'
+  | 'CUSTOMIZE_PERMISSION_BY_NAME_INVALID';
 
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;
@@ -85,8 +96,12 @@ export const RECORD_RELATED_DISPLAY_LIMIT = 4;
 /** SurfaceCompositionSchema.children bounds the datasets on one record page. */
 export const LINE_TABLE_LIMIT = 12;
 
-export function recordTypeEntityId(namespace: string, label: string): string {
-  return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${slug(label)}`;
+export function recordTypeEntityId(
+  namespace: string,
+  label: string,
+  key?: string,
+): string {
+  return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${key ?? slug(label)}`;
 }
 
 /** The record type `addLineTable` creates for a header's lines. */
@@ -102,14 +117,7 @@ export function nextOrder(entries: Json[]): number {
 }
 
 export function tierBoundary(entityId: string): Outcome | null {
-  if (isTenantId(entityId)) return null;
-  if (
-    (CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
-      localOf(entityId),
-    )
-  ) {
-    return null;
-  }
+  if (isCustomizableRecordType(entityId)) return null;
   return refusal(
     'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
     `${entityId} is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized.`,

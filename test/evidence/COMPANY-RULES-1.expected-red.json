@@ -1,0 +1,555 @@
+{
+  "version": 1,
+  "packet": "COMPANY-RULES-1",
+  "entries": [
+    {
+      "name": "company-rule-reader-always",
+      "claim": "The reader number of a rule is written only where a rule is. The mutant writes it for every application; customer B's release changes.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);",
+      "replacement": "  if (design) declared.push(COMPANY_RULE_OPERATION_READER);",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "customer B and customer A without a rule are byte for byte what they were before this packet",
+          "expected": "customer B changed"
+        },
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "taking the only rule off gives the earlier bytes back, and putting it on again gives the same release",
+          "expected": "taking the rule off left something behind"
+        },
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "the reader number is written only when a rule is there",
+          "expected": "customer B asks for the reader of a rule"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-empty-part-left",
+      "claim": "Taking the last rule off takes the optional part with it. The mutant leaves an empty list; the definition never returns to its earlier bytes.",
+      "file": "packages/customization/src/apply/workflow.ts",
+      "original": "  if (left.length) authored.logicBlocks = left as unknown as Json[];",
+      "replacement": "  if (left.length >= 0) authored.logicBlocks = left as unknown as Json[];",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "taking the only rule off gives the earlier bytes back, and putting it on again gives the same release",
+          "expected": "an empty part was left behind"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-closed-list",
+      "claim": "A rule asks only for the kinds the catalogue marks. The mutant drops the mark; a rule can bill lines onto an invoice draft.",
+      "file": "packages/canonical-model/src/company-rule.ts",
+      "original": "    if (!act?.kind || !STEP_CATALOG[act.kind].proposable) return notListed;",
+      "replacement": "    if (!act?.kind) return notListed;",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "a step outside the closed list is refused at drafting, by its reason",
+          "expected": "a rule was bound to billing lines"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-raise-each-press",
+      "claim": "A rule presses only a button that makes its record once for a record. The mutant takes any; a hire returned twice would be charged twice.",
+      "file": "packages/canonical-model/src/company-rule.ts",
+      "original": "    return (button?.target as Json | undefined)?.repeat === 'once'\n",
+      "replacement": "    return button\n",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "a step outside the closed list is refused at drafting, by its reason",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-order-by-id",
+      "claim": "Two rules of one action run in the order of their positions, which the approver and the person read. The mutant sorts by the rule's ID.",
+      "file": "packages/canonical-model/src/merged-steps.ts",
+      "original": "            a.position - b.position ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "one merged list: an own step and a rule’s step are refused by the same rule, and two rules run in the order of their positions",
+          "expected": "the rules do not run by position"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-check-unmerged",
+      "claim": "No check reads the steps an action stores past the merged list. The mutant gives the form that offers steps the stored list, in which a rule's steps are missing.",
+      "file": "packages/customization/src/linked-step.ts",
+      "original": "      const already = stepsOfMove(source, t) as unknown as Row[];",
+      "replacement": "      const already = rows(t, 'linkedSteps');",
+      "test": {
+        "files": ["test/architecture/merged-steps.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/architecture/merged-steps.test.ts",
+          "name": "nothing but the merged list reads the steps an action stores",
+          "expected": "reads the stored steps past the merged list"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-posting-unseen",
+      "claim": "A rule's step that would skip a posting rule is seen like an own one. The mutant looks at the stored steps only; the loader reaches a posted stage without its journal entry.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "  const design = mergedSteps(definition);",
+      "replacement": "  const design = definition as ReturnType<\n    typeof mergedSteps<typeof definition>\n  >;",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "every check sees a rule’s step: a posting it would skip, a condition it may not bring about, and the compiler as a whole",
+          "expected": "a rule’s step skipped a posting unseen"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-condition-left-out",
+      "claim": "A condition is not left out because a rule might bring it about: the rule may answer no. The mutant counts a rule's step like an own one, and the action goes through although the loader is not in the wanted stage.",
+      "file": "packages/canonical-model/src/move-condition.ts",
+      "original": "      step.rule !== undefined ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "every check sees a rule’s step: a posting it would skip, a condition it may not bring about, and the compiler as a whole",
+          "expected": "the condition was left out because of a rule"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-on-posting-action",
+      "claim": "A rule never stands on an action that posts. The mutant does not look at the action's own posting.",
+      "file": "packages/canonical-model/src/company-rule.ts",
+      "original": "        presses.some((op) => POSTS.some((key) => key in op)) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "a rule on an action that is a step, the first move of an opened record, or that posts is refused by its reason",
+          "expected": "accepted|an action that posts to the books or the stock"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-on-first-move",
+      "claim": "A rule never stands on the first move of a record another action opens: it would run where nobody reads its answer. The mutant does not look.",
+      "file": "packages/canonical-model/src/company-rule.ts",
+      "original": "          ).some((move) => presses.some((one) => one.operationId === move)),",
+      "replacement": "          ).some((move) => move === ''),",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "a rule on an action that is a step, the first move of an opened record, or that posts is refused by its reason",
+          "expected": "the first move of a record that another action opens"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-reads-form-field",
+      "claim": "A rule that reads a value the action's own form asks for is refused: it would answer about the older value. The mutant does not compare them.",
+      "file": "packages/canonical-model/src/company-rule.ts",
+      "original": "        ...rows(transition, 'argumentFields').map(target),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "a rule reads no value the action’s form asks for, no stage, and stands on no built-in record type or missing action",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-answers-an-amount",
+      "claim": "A rule gives only yes or no. The mutant admits any answer, an amount included.",
+      "file": "packages/canonical-model/src/logic-block.ts",
+      "original": "      if (type !== 'boolean')\n        return `${key} is not",
+      "replacement": "      if (type === 'rows')\n        return `${key} is not",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "a rule answers yes or no to each prepared step and gives nothing else",
+          "expected": "an amount"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-on-save",
+      "claim": "A rule never runs on an ordinary save. The mutant binds it as a calculation; every save of a hire runs it, and empty hours stop the save.",
+      "file": "packages/postgres-provider/src/logic-block-binding.ts",
+      "original": "      if (use.entityId === entityId && !use.proposes)",
+      "replacement": "      if (use.entityId === entityId)",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "a rule never runs on a save, and the form that takes steps off lists only the action’s own",
+          "expected": "deepStrictEqual|deep-equal|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-examples-skipped",
+      "claim": "A release runs the examples of every rule before it is admitted. The mutant skips them; an engine that answers otherwise goes live.",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);",
+      "replacement": "  if (logicIssues.length < 0) throw new LogicBlockReleaseRefusal(logicIssues);",
+      "test": {
+        "files": ["test/postgres/company-rule-engine.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-engine.test.ts",
+          "name": "a release whose rule answers otherwise than its examples is refused by the rule’s name",
+          "expected": "a release whose rule fails its own example was admitted"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-signed-in-draft",
+      "claim": "A signed-in person neither writes a rule nor takes one off. The mutant lets them draft it.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      (channel === 'conversationalAi' || (actor && isStaffRequest(actor)))",
+      "replacement": "      channel === 'conversationalAi'",
+      "test": {
+        "files": ["test/postgres/company-rule-setup.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-setup.test.ts",
+          "name": "our setup puts a rule into a customer’s application before their sign-in opens, the staff server serves it, and nobody signed in can write one",
+          "expected": "saveLogicBlock: "
+        }
+      ]
+    },
+    {
+      "name": "company-rule-steps-answered-no",
+      "claim": "A step the rule answers no to is not done. The mutant does every listed step; 250 hours are charged 150.00 on the staff server.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      const yes = rules.answers[step.stepId] === true;",
+      "replacement": "      const yes = rules.answers[step.stepId] !== undefined;",
+      "test": {
+        "files": ["test/postgres/company-rule-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-staff.test.ts",
+          "name": "on the staff server a signed-in owner presses an action with a rule: nothing at 250 hours, the loader in service and one billed charge of 150.00 at 251",
+          "expected": "250 hours were charged"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-other-output",
+      "claim": "A rule answers yes or no to its own steps and nothing else. The mutant drops the check of what the engine returns; one answer more passes.",
+      "file": "packages/postgres-provider/src/logic-block-runtime.ts",
+      "original": "  const outputProblem = logicBlockValuesProblem(block.outputs, output);",
+      "replacement": "  const outputProblem = null as string | null;",
+      "test": {
+        "files": ["test/unit/company-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule-press.test.ts",
+          "name": "an engine that returns anything but the declared yes or no, breaks, runs on or gives two answers fails, and no step is offered",
+          "expected": "one answer more"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-own-step-left-out",
+      "claim": "Only a step of a rule may be left out of a yes. The mutant accepts a yes that leaves out a step of the action itself.",
+      "file": "packages/runtime/src/company-rules.ts",
+      "original": "        (runsStep(entry) || steps[at]!.rule !== undefined),",
+      "replacement": "        true,",
+      "test": {
+        "files": ["test/unit/company-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule-press.test.ts",
+          "name": "a yes holds every step of the list in its order, and only a rule’s step may be left out",
+          "expected": "an own step left out"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-takes-hold",
+      "claim": "A rule’s move into a stage that stops bookings never makes the pressed record have the other one: the database does not see such a step. The mutant lets it take hold; the loader could never leave service.",
+      "file": "packages/postgres-provider/src/record-holds.ts",
+      "original": "        // COMPANY-RULES-1: a kind of its own.\n        asked,",
+      "replacement": "        asked: false,",
+      "test": {
+        "files": ["test/unit/company-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule-press.test.ts",
+          "name": "a rule’s move into a stage that stops bookings never takes the other record, and nothing counts on it",
+          "expected": "a rule’s move takes the other record"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-called-off-keeps",
+      "claim": "The writer works on the action without the steps answered no. The mutant hands it the whole list; a hire that is called off keeps its loader for ever.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (linkedDefinition && linkedPlan?.left?.length) {",
+      "replacement": "    if (linkedDefinition && (linkedPlan?.left?.length ?? 0) > 9) {",
+      "test": {
+        "files": ["test/postgres/company-rule-press.test.ts"],
+        "namePattern": "^a person presses an action with a company rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-press.test.ts",
+          "name": "a hire that is called off lets its loader go, also when the rule there asks for no move",
+          "expected": "the called off hire still has the loader"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-older-read",
+      "claim": "A yes is about the record the rule read. The mutant takes the record as it is later; hours of 251 meet an answer for 249.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (now.revision !== rules.revision)",
+      "replacement": "    if (now.revision < rules.revision)",
+      "test": {
+        "files": ["test/postgres/company-rule-press.test.ts"],
+        "namePattern": "^a person presses an action with a company rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-press.test.ts",
+          "name": "while a rule waits no connection is held and other saves go on; a hire changed meanwhile gets no yes; past the places the press says to try again",
+          "expected": "This record was changed"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-changed-inside",
+      "claim": "What the rule read is compared again after the action’s own write. The mutant leaves the comparison out; a calculation makes 251 hours of 249 and nothing is charged.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            if (linkedPlan.read && pressed) {",
+      "replacement": "            if (linkedPlan.read && !pressed) {",
+      "test": {
+        "files": ["test/postgres/company-rule-press.test.ts"],
+        "namePattern": "a calculation that changes the hours inside the press undoes everything and names the field"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-press.test.ts",
+          "name": "a calculation that changes the hours inside the press undoes everything and names the field",
+          "expected": "a yes for hours the action itself made"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-raised-again",
+      "claim": "A charge that stands is told and none is added. The mutant forgets it; the action is refused as every other press of that button.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "        stepFamily(step) === 'action'\n          ? await raisedStanding(",
+      "replacement": "        stepFamily(step) === 'booking'\n          ? await raisedStanding(",
+      "test": {
+        "files": ["test/postgres/company-rule-press.test.ts"],
+        "namePattern": "^a person presses an action with a company rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-press.test.ts",
+          "name": "returned again after a reopening: the charge that stands is told, with both amounts, and none is added",
+          "expected": "already raised one"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-raised-gone",
+      "claim": "A charge the person was told still stands is looked at again at the yes. The mutant does not look; the hire is returned with no charge at all.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (told.expect !== 'raisedBefore') continue;",
+      "replacement": "    if (told.expect !== 'raisedBefore' || compiled) continue;",
+      "test": {
+        "files": ["test/postgres/company-rule-press.test.ts"],
+        "namePattern": "^a person presses an action with a company rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-press.test.ts",
+          "name": "returned again after a reopening: the charge that stands is told, with both amounts, and none is added",
+          "expected": "MODULE_LINKED_STEP_REFUSED:stale"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-holds-a-connection",
+      "claim": "A rule runs with no connection held. The mutant runs it inside the read; a waiting rule keeps a transaction open.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        return readRules(rules, record);\n      },\n    );\n    return askRules(read, { tenant: request.context.tenantId });",
+      "replacement": "        return askRules(readRules(rules, record), {\n          tenant: request.context.tenantId,\n        });\n      },\n    );\n    return read;",
+      "test": {
+        "files": ["test/postgres/company-rule-press.test.ts"],
+        "namePattern": "^a person presses an action with a company rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-press.test.ts",
+          "name": "while a rule waits no connection is held and other saves go on; a hire changed meanwhile gets no yes; past the places the press says to try again",
+          "expected": "a waiting rule holds a transaction"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-empty-field",
+      "claim": "An empty field stops the action and is named. The mutant goes on without it, and the person is offered the action without the charge.",
+      "file": "packages/postgres-provider/src/company-rule-press.ts",
+      "original": "    if (typeof value === 'string')\n      throw new CompanyRuleStop(",
+      "replacement": "    if (typeof value === 'number')\n      throw new CompanyRuleStop(",
+      "test": {
+        "files": ["test/unit/company-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule-press.test.ts",
+          "name": "an empty or unreadable field stops and is named; it is no failure of the rule",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-busy-is-failed",
+      "claim": "A server that is busy says to press again. The mutant calls it a failure of the rule, and offers the action without the charge.",
+      "file": "packages/postgres-provider/src/company-rule-press.ts",
+      "original": "    if (!release) throw busy();",
+      "replacement": "    if (!release) return { failed: true, answers: {} };",
+      "test": {
+        "files": ["test/unit/company-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule-press.test.ts",
+          "name": "rules have places of their own; a full or slow server says to press again, never to go on without the rule",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-not-admitted",
+      "claim": "The closed list is asked again when a release is admitted. The mutant asks only the compiler; a release made with a wider list goes live.",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "    if (ruleProblem)\n      throw integrity('COMPANY_RULE_NOT_ADMITTED', ruleProblem.rule);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/company-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule-press.test.ts",
+          "name": "a release whose rule asks for a step this server does not list is not admitted, whoever compiled it",
+          "expected": "the release was admitted"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-guest-in-release-check",
+      "claim": "The release check presses every action on a made-up record and asks no rule. The mutant asks it; the rule proposes nothing for a thousand million hours, and A's release is refused.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (this.#documentNumbers === 'verificationSentinel') return null;\n    const { effect } = request.definition;",
+      "replacement": "    const { effect } = request.definition;",
+      "test": {
+        "files": ["test/postgres/company-rule-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-release.test.ts",
+          "name": "customer A puts a rule on, takes it off and puts it on again, and customer B’s stored release stays byte for byte the same",
+          "expected": "a move with a linked step must refuse an ordinary grant"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-older-kind",
+      "claim": "A step a rule asks for is its own move or already done; anything else refuses the whole press. The mutant gives it the older kind, of a step that gives a record back: the hire is returned with a loader left On hire, another action is pressed than the one approved, and a loader another hire has is passed over.",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "original": "  if (step.asked) return 'asked';",
+      "replacement": "  if (step.asked) return 'lets';",
+      "test": {
+        "files": ["test/postgres/company-rule-press.test.ts"],
+        "namePattern": "^a person presses an action with a company rule"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-rule-press.test.ts",
+          "name": "what a rule asks for is that very move or already done: a loader that stands anywhere else refuses the whole press",
+          "expected": "a yes is offered although the loader would not go to service"
+        },
+        {
+          "file": "test/postgres/company-rule-press.test.ts",
+          "name": "a rule’s move lets go of a loader the hire has, and never moves one that another hire still has",
+          "expected": "a yes is offered for a loader another hire still has"
+        }
+      ]
+    },
+    {
+      "name": "company-rule-not-started-is-failed",
+      "claim": "An engine that does not start is no failure of the rule. The mutant calls it one, and offers the action without the charge.",
+      "file": "packages/postgres-provider/src/company-rule-press.ts",
+      "original": "            evaluation.code === 'LOGIC_BLOCK_NOT_STARTED')",
+      "replacement": "            evaluation.code === 'LOGIC_BLOCK_BUSY')",
+      "test": {
+        "files": ["test/unit/company-rule-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule-press.test.ts",
+          "name": "rules have places of their own; a full or slow server says to press again, never to go on without the rule",
+          "expected": "a server that cannot start the engine offers the action without the rule"
+        }
+      ]
+    }
+  ]
+}

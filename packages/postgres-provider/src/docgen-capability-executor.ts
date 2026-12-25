@@ -1,3 +1,8 @@
+import {
+  dueAgainOf,
+  dueRulesBehind,
+} from '../../canonical-model/src/due-again.js';
+import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import { createHash } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
@@ -14,6 +19,7 @@ import {
   documentGenerationSchemas,
   type DocumentGenerationDeclaration,
 } from '../../canonical-model/src/document-generation.js';
+import { BILL_SHARES } from '../../canonical-model/src/bill-share.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -23,6 +29,8 @@ import {
   type RegisteredRecordOperationDefinition,
   type RegisteredCapabilityOperationExecutor,
   type SemanticOperationExecutionRequest,
+  type TaskStepPreview,
+  type TaskStepPreviewRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registeredQueryFromPinnedView,
@@ -37,9 +45,26 @@ import {
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { executeBill, sourceStateFieldId } from './docgen-bill.js';
+import { executeBillTime } from './docgen-time.js';
 import { executeCollect } from './docgen-collect.js';
+import { executeCredit, previewCredit } from './docgen-credit.js';
+import { returnCreditBindings } from './return-credit-plan.js';
+import { unusedTimeBindings } from './unused-time-plan.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  holdLinkedRows,
+  linkedMaking,
+  linkedRows,
+  linkedStoreRow,
+  LINKED_STALE,
+  planLinked,
+  raisedAgainst,
+  readTooMany,
+  unseenWords,
+  type RaisedFrom,
+} from './docgen-per-linked.js';
+import { openFollowUp } from './due-again-read.js';
+import { withRecordWrite } from './record-writer-transaction.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §3 "Record
@@ -63,6 +88,12 @@ const STALE =
   'Something changed on this record while you were raising it; try again.';
 const UNBOUND_REASON =
   'Raise requires a declared generation and its exact record';
+/** EVERY-LINKED-1: only such a button is told percents. */
+const billsShares = ({ target }: DocumentGenerationDeclaration): boolean =>
+  target.kind === 'bill' &&
+  target.lines.kind === 'relation' &&
+  target.lines.share !== undefined;
+
 const unbound = () =>
   Object.assign(new Error(UNBOUND_REASON), { code: 'DOCGEN_TARGET_INVALID' });
 /** A named refusal in a plain sentence (the press shows it to the person). */
@@ -90,7 +121,7 @@ function generationsIn(
 type Entity = StorageTargetPayloadV1['entities'][number];
 
 /** A stored cell as a create input value (canonical strings, booleans). */
-function inputValue(
+export function inputValue(
   entity: Entity,
   fieldId: string,
   value: string | null,
@@ -207,8 +238,44 @@ function docgenExecutor(
     return generation;
   };
 
+  /** RETURN-CREDIT-1: one `credit` generation with all it names resolved. */
+  const creditOf = (
+    view: Parameters<typeof unusedTimeBindings>[0],
+    operationId: string,
+  ) => {
+    const found = [
+      ...returnCreditBindings(view.projections),
+      ...unusedTimeBindings(view),
+    ].find((b) => b.generation.operationId === operationId);
+    if (!found) throw unbound();
+    return found;
+  };
+
   return {
     capabilityId: DOCGEN_CAPABILITY,
+    // RETURN-CREDIT-1: the drafts a person confirms, read first. Other
+    // buttons say nothing here, as before.
+    async previewTaskStep(request) {
+      const generation = bind(
+        request.definition.operationId,
+        request.readBackDefinition.sourceEntityId,
+      );
+      if (generation.target.kind === 'create' && generation.target.perLinked)
+        return previewLinked(ctx, storage, generation, request, unbound);
+      if (
+        generation.target.kind !== 'credit' &&
+        generation.target.kind !== 'unusedTime'
+      )
+        return null;
+      return previewCredit(
+        {
+          ctx,
+          storage,
+          binding: creditOf(request.view, generation.operationId),
+        },
+        request,
+      );
+    },
     async prepareAuthorization(r) {
       const i = r.input,
         q = r.readBackDefinition;
@@ -219,16 +286,20 @@ function docgenExecutor(
         typeof i.recordId !== 'string' ||
         !('expectedRevision' in i) ||
         !Number.isSafeInteger(i.expectedRevision) ||
-        Object.keys(i).length !== 2 ||
+        Object.keys(i).some(
+          (key) => !['recordId', 'expectedRevision', BILL_SHARES].includes(key),
+        ) ||
         q.queryType !== 'get' ||
         q.legalEntityScope?.cardinality !== 'exactlyOne'
       )
         throw unbound();
       const generation = bind(r.definition.operationId, q.sourceEntityId);
+      if (Object.hasOwn(i, BILL_SHARES) && !billsShares(generation))
+        throw unbound();
       const source = entityOf(generation.sourceEntityId);
       const recordId = i.recordId;
       // D2: the company is the source's STORED company, never an input.
-      const company = await withTrustedRequestTransaction(
+      const company = await withRecordWrite(
         ctx.pool,
         r.context,
         async (client) =>
@@ -274,18 +345,33 @@ function docgenExecutor(
         r.readBackDefinition.sourceEntityId,
       );
       // X5-DOCGEN slice 2: a bill generation drafts invoice lines.
-      if (generation.target.kind === 'bill')
+      if (generation.target.kind === 'bill') {
+        const { lines } = generation.target;
+        // HOURS-TO-BILL-1: the time clocked on the record, not its lines.
+        if (lines.kind === 'time')
+          return executeBillTime(
+            ctx,
+            r,
+            generation,
+            { ...generation.target, lines },
+            storage,
+            company,
+            sourceId,
+            expectedRevision,
+            unbound,
+          );
         return executeBill(
           ctx,
           r,
           generation,
-          generation.target,
+          { ...generation.target, lines },
           storage,
           company,
           sourceId,
           expectedRevision,
           unbound,
         );
+      }
       // BILLABLE-SOURCES-1: a collect generation fills a draft invoice.
       if (generation.target.kind === 'collect')
         return executeCollect(
@@ -296,6 +382,23 @@ function docgenExecutor(
           storage,
           company,
           sourceId,
+          expectedRevision,
+          unbound,
+        );
+      // RETURN-CREDIT-1: what came back, on draft credit notes.
+      if (
+        generation.target.kind === 'credit' ||
+        generation.target.kind === 'unusedTime'
+      )
+        return executeCredit(
+          {
+            ctx,
+            storage,
+            binding: creditOf(r.view, generation.operationId),
+            company,
+            recordId: sourceId,
+          },
+          r,
           expectedRevision,
           unbound,
         );
@@ -353,12 +456,12 @@ function docgenExecutor(
         storage.relations.find(
           (x) => x.relationId === target.lines!.fromRelationId,
         );
+      const lineInto = target.lines ?? target.ownLine;
       const lineTarget =
-        target.lines &&
-        storage.relations.find(
-          (x) => x.relationId === target.lines!.toRelationId,
-        );
-      if (target.lines && (!lineSource || !lineTarget)) throw unbound();
+        lineInto &&
+        storage.relations.find((x) => x.relationId === lineInto.toRelationId);
+      if ((target.lines && !lineSource) || (lineInto && !lineTarget))
+        throw unbound();
       const sourceLines = lineSource && entityOf(lineSource.sourceEntityId);
       const targetLines = lineTarget && entityOf(lineTarget.sourceEntityId);
       // X5-DOCGEN-3a: one record per live line of `perLine` (line -> source).
@@ -368,8 +471,16 @@ function docgenExecutor(
           (x) => x.relationId === target.perLine!.relationId,
         );
       if (target.perLine && !perLineRelation) throw unbound();
+      // MANY-MAKERS-1: or one record per record that names the source.
+      const linked = linkedMaking(
+        storage,
+        r.view.projections.operation.payload,
+        generation,
+        unbound,
+      );
       const perLine =
-        perLineRelation && entityOf(perLineRelation.sourceEntityId);
+        linked?.entity ??
+        (perLineRelation && entityOf(perLineRelation.sourceEntityId));
       // A header map `from` names a field or link of the source header or,
       // per line, of the line (canonical IDs name their own record type).
       const onLine = (id: string) =>
@@ -404,6 +515,28 @@ function docgenExecutor(
                 )
               ).rows.map((x) => x.record_id),
             );
+      // MANY-MAKERS-1: what one raised record answers for (0274): the whole
+      // linked record, one line, or the line table this button copies.
+      const storeRow = (
+        line: { readonly id: string } | undefined,
+      ): RaisedFrom =>
+        linked
+          ? linkedStoreRow(
+              company,
+              linked,
+              target.entityId,
+              generation,
+              line!.id,
+            )
+          : {
+              legalEntityId: company,
+              sourceEntityId: source.entityId,
+              sourceRecordId: sourceId,
+              sourceLineId: line?.id ?? null,
+              targetEntityId: target.entityId,
+              operationId: generation.operationId,
+              sourceTable: line ? '' : (target.lines?.fromRelationId ?? ''),
+            };
       /** The store's live rows for this source and target type. */
       const raisedRows = async (client: PoolClient) =>
         (
@@ -417,11 +550,35 @@ function docgenExecutor(
             [company, sourceId],
           )
         ).rows.filter((x) => x.target_entity_id === target.entityId);
+      /**
+       * What was raised already, by the store's own rule: the lines of `asked`
+       * with a live record, and the raised records since archived.
+       */
+      const raisedAlready = async (
+        client: PoolClient,
+        asked: readonly ({ readonly id: string } | undefined)[],
+      ) => {
+        const rows = await raisedAgainst(client, asked.map(storeRow));
+        const live = await liveTargets(
+          client,
+          rows.map((x) => x.target),
+        );
+        return {
+          taken: new Set(
+            rows.filter((x) => live.has(x.target)).map((x) => asked[x.at]?.id),
+          ),
+          archived: [
+            ...new Set(
+              rows.filter((x) => !live.has(x.target)).map((x) => x.target),
+            ),
+          ],
+        };
+      };
       // Fix round (P5): the press's receipt is the target create's, under the
       // press key. It is looked up BEFORE planning, so a retry of a made
       // press replays it: the plan neither refuses ("nothing new") nor
       // re-plans the lines a made press left.
-      const read = await withTrustedRequestTransaction(
+      const read = await withRecordWrite(
         ctx.pool,
         r.context,
         async (client) => {
@@ -433,6 +590,28 @@ function docgenExecutor(
                 [...scope, createOp.operationId, r.idempotencyKey],
               )
             ).rowCount === 1;
+          // SUPPLIER-CREDIT-1: a date and time an owner built is written as a
+          // person in the company's own zone would type this moment.
+          const zone =
+            target.stampFieldIds && /:entity\.custom_/u.test(target.entityId)
+              ? (
+                  await client.query<{ zone: string }>(
+                    'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
+                    [company],
+                  )
+                ).rows[0]?.zone
+              : undefined;
+          /** A press sent again: what its first run made, by its own key. */
+          const madeByPress =
+            replay && linked
+              ? (
+                  await client.query<{ source: string; target: string }>(
+                    `SELECT source_record_id::text AS source, target_record_id::text AS target
+                       FROM platform.docgen_raised_by_press($1,$2) WHERE target_entity_id=$3 ORDER BY 2`,
+                    [company, r.idempotencyKey, target.entityId],
+                  )
+                ).rows
+              : [];
           const plan = await withModuleRuntimeRole(client, async () => {
             const headerColumns = target.header.map(({ from }) =>
               onLine(from)
@@ -492,6 +671,9 @@ function docgenExecutor(
                 lineColumns.push(
                   `(COALESCE(${needed},0) - COALESCE(${have},0))`,
                 );
+              // SUPPLIER-CREDIT-1: the new line's link to the line it came from.
+              if (target.lines.backLinkRelationId)
+                lineColumns.push('record_id');
               const numberField = docgenLineNumberFieldId(sourceLines.entityId);
               const numbered = sourceLines.columns.some(
                 (c) => c.canonicalFieldId === numberField,
@@ -538,6 +720,39 @@ function docgenExecutor(
                 lines = lines.map((x) => x.slice(0, copiedCells));
               }
             }
+            // MAKE-STOCK-1: one line from the record itself, in its item's
+            // own unit. The person changes it before anything is confirmed.
+            const own = target.ownLine;
+            if (own) {
+              const cells = own.map.map(({ from }) =>
+                isRelation(from) ? relationColumn(from) : column(source, from),
+              );
+              const item =
+                own.unit &&
+                storage.relations.find(
+                  (x) => x.relationId === own.unit!.itemRelationId,
+                );
+              // An item belongs to every company, so it has none of its own.
+              const items =
+                item &&
+                storage.entities.find(
+                  (e) => e.entityId === item.targetEntityId,
+                );
+              const unitCell =
+                own.unit && item && items
+                  ? `(SELECT i.${column(items, own.unit.baseUnitFieldId)} FROM ${fulfillmentTable(items)} i
+                      WHERE (i.tenant_id,i.environment_id,i.record_id)=($1,$2,s.${relationColumn(own.unit.itemRelationId)}))`
+                  : undefined;
+              if (own.unit && !unitCell) throw unbound();
+              lines = (
+                await client.query<{ values: (string | null)[] }>(
+                  `SELECT ARRAY[${[...cells.map((c) => `s.${c}`), ...(unitCell ? [unitCell] : [])].map((c) => `${c}::text`).join(',')}]::text[] AS values
+                     FROM ${sourceTable} s
+                    WHERE s.tenant_id=$1 AND s.environment_id=$2 AND s.record_id=$3`,
+                  [...scope, sourceId],
+                )
+              ).rows.map((x) => x.values);
+            }
             // X5-DOCGEN-3a: every live line of the per-line table, in line
             // order, with its revision (re-read under the key) and the
             // header map's line cells.
@@ -546,8 +761,27 @@ function docgenExecutor(
               revision: string;
               number: string | null;
               values: (string | null)[];
+              own?: boolean;
             }[] = [];
-            if (perLine && perLineRelation) {
+            if (linked)
+              each = (
+                await linkedRows(
+                  client,
+                  linked,
+                  scope,
+                  sourceId,
+                  company,
+                  target.header.map(({ from }) =>
+                    !onLine(from)
+                      ? 'NULL'
+                      : isRelation(from)
+                        ? relationColumn(from)
+                        : column(linked.entity, from),
+                  ),
+                  replay ? madeByPress.map((x) => x.source) : undefined,
+                )
+              ).map((row) => ({ ...row, number: null }));
+            else if (perLine && perLineRelation) {
               const cells = target.header.map(({ from }) =>
                 !onLine(from)
                   ? 'NULL'
@@ -584,41 +818,56 @@ function docgenExecutor(
             return { values: row.values, lines, each };
           });
           if (!perLine)
-            return { ...plan, replay, replayed: [], planned: [], left: 0 };
+            return {
+              ...plan,
+              zone,
+              replay,
+              replayed: [],
+              planned: [],
+              left: 0,
+            };
+          const unread =
+            linked && !replay && readTooMany(generation.label, plan.each);
+          if (unread) refused(unread);
           // The plan: lines with no live raised record, in line order.
-          const rows = await raisedRows(client);
-          const live = await liveTargets(
-            client,
-            rows.map((x) => x.target_record_id),
-          );
-          const raisedLines = new Set(
-            rows
-              .filter((x) => live.has(x.target_record_id))
-              .map((x) => x.source_line_id),
-          );
-          const open = plan.each.filter((line) => !raisedLines.has(line.id));
+          const { taken } = await raisedAlready(client, plan.each);
+          const open = plan.each.filter((line) => !taken.has(line.id));
           if (replay) {
             // The replayed press's records, in line order (the store keeps
             // its request key); its input only has to parse, the receipt is
             // bound to the press's own input (below).
             const at = new Map(plan.each.map((line, k) => [line.id, k]));
-            const replayed = rows
-              .filter((x) => x.request_key === r.idempotencyKey)
-              .sort(
-                (a, b) =>
-                  (at.get(a.source_line_id ?? '') ?? Infinity) -
-                  (at.get(b.source_line_id ?? '') ?? Infinity),
-              )
-              .map((x) => x.target_record_id);
+            const replayed = linked
+              ? madeByPress.map((x) => x.target)
+              : (await raisedRows(client))
+                  .filter((x) => x.request_key === r.idempotencyKey)
+                  .sort(
+                    (a, b) =>
+                      (at.get(a.source_line_id ?? '') ?? Infinity) -
+                      (at.get(b.source_line_id ?? '') ?? Infinity),
+                  )
+                  .map((x) => x.target_record_id);
             const line = open[0] ?? plan.each[0];
             return {
               ...plan,
+              zone,
               replay,
               replayed,
               planned: line ? [line] : [],
-              left: open.length,
+              left: linked ? 0 : open.length,
             };
           }
+          // Which of them the person may see is asked after this read.
+          if (linked)
+            return {
+              ...plan,
+              each: open,
+              zone,
+              replay,
+              replayed: [],
+              planned: [],
+              left: 0,
+            };
           if (open.length === 0)
             refused(
               `${generation.label}: nothing new to raise on this record.`,
@@ -626,6 +875,7 @@ function docgenExecutor(
           const planned = open.slice(0, DOCGEN_PER_LINE_CAP);
           return {
             ...plan,
+            zone,
             replay,
             replayed: [],
             planned,
@@ -633,8 +883,32 @@ function docgenExecutor(
           };
         },
       );
+      // MANY-MAKERS-1: by name, only what the person may see, at most a cap.
+      const chosen =
+        linked && !read.replay
+          ? await planLinked(
+              ctx.queryGateway,
+              r.view,
+              generation.label,
+              linked.entity.entityId,
+              company,
+              read.each.map((row) => ({ ...row, own: row.own === true })),
+            )
+          : undefined;
+      if (chosen && 'refusal' in chosen) refused(chosen.refusal);
+      const planned: readonly ((typeof read.each)[number] & {
+        readonly label?: string;
+      })[] = chosen?.planned ?? read.planned;
       if (!read.replay && target.lines?.shortfall && read.lines.length === 0)
         refused(`${generation.label}: no line of this record is short.`);
+      if (
+        !read.replay &&
+        target.ownLine &&
+        read.lines.some((cells) => cells.some((cell) => cell === null))
+      )
+        refused(
+          `${generation.label}: this record leaves something empty that the new line is made from. Fill it in first, then press again.`,
+        );
       if (!read.replay && read.lines.length > DOCGEN_LINE_CAP)
         refused(
           `This record has more than ${String(DOCGEN_LINE_CAP)} lines; ${generation.label} copies up to ${String(DOCGEN_LINE_CAP)}.`,
@@ -644,15 +918,19 @@ function docgenExecutor(
       const inputFor = (
         recordId: string,
         lineValues: readonly (string | null)[] | undefined,
+        /** The linked record it is made for, when not the pressed one. */
+        madeFor?: string,
       ) => {
         const values: Record<string, ImmutableJsonValue> = {};
         const relations: Record<string, string> = target.backLinkRelationId
-          ? { [target.backLinkRelationId]: sourceId }
+          ? { [target.backLinkRelationId]: madeFor ?? sourceId }
           : {};
         // X5-DOCGEN-3b: the fields a built-in target's module stamps with
         // the press instant (the server's, never the request's).
         for (const fieldId of target.stampFieldIds ?? [])
-          values[fieldId] = pressInstant;
+          values[fieldId] = read.zone
+            ? (dateTimeWriteAt(pressInstant, read.zone) as ImmutableJsonValue)
+            : pressInstant;
         target.header.forEach(({ from, to }, k) => {
           const raw = (onLine(from) ? lineValues?.[k] : read.values[k]) ?? null;
           if (raw === null) return;
@@ -667,14 +945,20 @@ function docgenExecutor(
       // Fix round 1 (P2): a line link is copied into the line's own create
       // input, where the line create's relation checks apply as for a person.
       const rows =
-        target.lines && targetLines
+        lineInto && targetLines
           ? read.lines.map((cells) => {
               const row: Record<string, ImmutableJsonValue> = {};
               const links: Record<string, string> = {};
               [
-                ...target.lines!.map,
-                ...(target.lines!.shortfall
-                  ? [{ to: target.lines!.shortfall.toFieldId }]
+                ...lineInto.map,
+                ...(target.ownLine?.unit
+                  ? [{ to: target.ownLine.unit.toFieldId }]
+                  : []),
+                ...(target.lines?.shortfall
+                  ? [{ to: target.lines.shortfall.toFieldId }]
+                  : []),
+                ...(target.lines?.backLinkRelationId
+                  ? [{ to: target.lines.backLinkRelationId }]
                   : []),
               ].forEach(({ to }, k) => {
                 const raw = cells[k] ?? null;
@@ -718,10 +1002,11 @@ function docgenExecutor(
       // line); the first record is the receipt's, the others ride with it.
       // I2: a refusing record names its source line (its number, else its
       // place in line order).
-      const labelOf = (line: (typeof read.planned)[number]) =>
+      const labelOf = (line: (typeof planned)[number]) =>
+        line.label ??
         `Line ${line.number ?? String(read.each.findIndex((x) => x.id === line.id) + 1)}`;
       const made = perLine
-        ? read.planned.map((line) => ({
+        ? planned.map((line) => ({
             line,
             label: labelOf(line),
             recordId: pressRecordId(
@@ -747,7 +1032,11 @@ function docgenExecutor(
       // stamp is taken once, on the miss, and stored in the record the
       // receipt names.
       const request = requestFor(
-        inputFor(first!.recordId, first!.line?.values),
+        inputFor(
+          first!.recordId,
+          first!.line?.values,
+          linked && first!.line?.id,
+        ),
         r.idempotencyKey,
         digestOperationInput({
           pressOperationId: r.definition.operationId,
@@ -757,7 +1046,7 @@ function docgenExecutor(
       const further = others.map(({ line, label, recordId }) => ({
         label,
         request: requestFor(
-          inputFor(recordId, line?.values),
+          inputFor(recordId, line?.values, linked && line?.id),
           pressRecordId(
             `${r.definition.operationId}:request`,
             `${r.idempotencyKey}\u0000${line!.id}`,
@@ -772,12 +1061,17 @@ function docgenExecutor(
       // per generation or line, so every button on one source serializes).
       // A retry of a made press replays the create's receipt before this
       // runs (P5); the key ends with the create's transaction (P4).
-      const key = JSON.stringify([...scope, company, sourceId]);
       const serialize = async (client: PoolClient) => {
-        await client.query(
-          "SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen:' || $1, 0))",
-          [key],
-        );
+        // MANY-MAKERS-1: with the key of every linked record it makes one for,
+        // all in one order, so the button on such a record waits here too.
+        for (const key of [
+          sourceId,
+          ...(linked ? planned.map((x) => x.id) : []),
+        ].sort())
+          await client.query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen:' || $1, 0))",
+            [JSON.stringify([...scope, company, key])],
+          );
         await withModuleRuntimeRole(client, async () => {
           const current = await client.query<{ revision: string }>(
             `SELECT revision::text AS revision FROM ${sourceTable}
@@ -788,17 +1082,29 @@ function docgenExecutor(
           if (Number(current.rows[0]?.revision) !== expectedRevision)
             refused(STALE);
           // I2 (am. 3): each planned line still live at its planned revision.
-          if (perLine && perLineRelation) {
+          if (linked) {
+            if (
+              !(await holdLinkedRows(
+                client,
+                linked,
+                scope,
+                sourceId,
+                company,
+                planned,
+              ))
+            )
+              refused(LINKED_STALE);
+          } else if (perLine && perLineRelation) {
             const now = await client.query<{ id: string; revision: string }>(
               `SELECT record_id::text AS id, revision::text AS revision
                  FROM ${fulfillmentTable(perLine)}
                 WHERE tenant_id=$1 AND environment_id=$2
                   AND ${identifier(perLineRelation.relationColumn.physicalName)}=$3
                   AND record_id = ANY($4::uuid[]) AND archived_at IS NULL`,
-              [...scope, sourceId, read.planned.map((x) => x.id)],
+              [...scope, sourceId, planned.map((x) => x.id)],
             );
             const at = new Map(now.rows.map((x) => [x.id, x.revision]));
-            if (read.planned.some((x) => at.get(x.id) !== x.revision))
+            if (planned.some((x) => at.get(x.id) !== x.revision))
               refused(STALE);
           }
         });
@@ -817,39 +1123,48 @@ function docgenExecutor(
                 `${generation.label}: you need permission to create this record in this company.`,
               );
           }
+        // SERVICE-DUE-1: a button that does what is due again waits until the
+        // last one it (or a person) made is finished. Under the same key.
+        // More than one rule may stand behind it: each is asked.
+        for (const due of dueRulesBehind(
+          dueAgainOf(r.view.projections.surface.payload),
+          r.definition.operationId,
+        ))
+          if (
+            await withModuleRuntimeRole(client, () =>
+              openFollowUp(client, storage, due, company, sourceId),
+            )
+          )
+            refused(
+              `${generation.label}: the last ${due.followUp.label} of this record is not finished yet. Open it from this page.`,
+            );
         if (!once) return;
         // I1: the once-store. A raised record archived since its raise
         // releases its row (the definer re-checks that it is archived).
-        const stored = await raisedRows(client);
-        const live = await liveTargets(
+        const { taken, archived } = await raisedAlready(
           client,
-          stored.map((x) => x.target_record_id),
+          perLine ? planned : [undefined],
         );
-        const archived = stored
-          .filter((x) => !live.has(x.target_record_id))
-          .map((x) => x.target_record_id);
         if (archived.length > 0)
           await client.query(
             'SELECT platform.docgen_release_raised($1,$2,$3::uuid[])',
             [created.physicalTableName, target.entityId, archived],
           );
-        const raisedLines = new Set(
-          stored
-            .filter((x) => live.has(x.target_record_id))
-            .map((x) => x.source_line_id),
-        );
+        if (linked) {
+          if (taken.size) refused(LINKED_STALE);
+          return;
+        }
         if (perLine) {
-          const taken = read.planned.filter((x) => raisedLines.has(x.id));
-          if (taken.length === read.planned.length)
+          if (taken.size === planned.length)
             refused(
               `${generation.label}: nothing new to raise on this record.`,
             );
-          if (taken.length > 0) refused(STALE);
+          if (taken.size > 0) refused(STALE);
           return;
         }
         // Q: once means once, while a live raised record stands (the store;
         // pre-tenant, no record was raised before it, so nothing else is read).
-        if (raisedLines.has(null))
+        if (taken.size)
           refused(
             target.backLinkRelationId
               ? `${generation.label}: this record already raised one; open it from the link on that record.`
@@ -863,13 +1178,8 @@ function docgenExecutor(
               created.physicalTableName,
               JSON.stringify(
                 made.map(({ line, recordId }) => ({
-                  legalEntityId: company,
-                  sourceEntityId: source.entityId,
-                  sourceRecordId: sourceId,
-                  sourceLineId: line?.id ?? null,
-                  targetEntityId: target.entityId,
+                  ...storeRow(line),
                   targetRecordId: recordId,
-                  operationId: r.definition.operationId,
                   requestKey: r.idempotencyKey,
                 })),
               ),
@@ -881,6 +1191,7 @@ function docgenExecutor(
           targetLines && lineTarget
             ? {
                 lineEntityId: targetLines.entityId,
+                ...(target.ownLine && { readsLinks: true as const }),
                 parentRelationId: lineTarget.relationId,
                 lineNumberFieldId,
               }
@@ -931,15 +1242,133 @@ function docgenExecutor(
           capabilityResult: {
             raised: raisedIds,
             left: read.left,
-            notes: [
-              read.left > 0
-                ? `Raised ${String(raisedIds.length)}; ${String(read.left)} ${read.left === 1 ? 'line is' : 'lines are'} left, press again.`
-                : `Raised ${String(raisedIds.length)}.`,
-            ],
+            notes: linked
+              ? [
+                  `Made ${String(raisedIds.length)}, one for each linked record.`,
+                  ...unseenWords(chosen?.unseen ?? 0),
+                ]
+              : [
+                  read.left > 0
+                    ? `Raised ${String(raisedIds.length)}; ${String(read.left)} ${read.left === 1 ? 'line is' : 'lines are'} left, press again.`
+                    : `Raised ${String(raisedIds.length)}.`,
+                ],
           },
         }),
       };
     },
+  };
+}
+
+/** MANY-MAKERS-1: which linked records Confirm makes one for, by name. */
+async function previewLinked(
+  ctx: PostgresCapabilityOperationExecutorContext,
+  storage: StorageTargetPayloadV1,
+  generation: DocumentGenerationDeclaration,
+  request: TaskStepPreviewRequest,
+  unbound: () => Error,
+): Promise<TaskStepPreview | null> {
+  const payload = request.view.projections.operation.payload;
+  const making = linkedMaking(storage, payload, generation, unbound)!;
+  const source = storage.entities.find(
+    (e) => e.entityId === generation.sourceEntityId,
+  )!;
+  const { company, recordId } = request;
+  const scope = [
+    request.context.tenantId,
+    request.context.environmentId,
+  ] as const;
+  const gateField = sourceStateFieldId(payload, source.entityId);
+  const gate =
+    source.columns.find((c) => c.canonicalFieldId === gateField)
+      ?.physicalName ??
+    source.derivedStateFields.find((d) => d.fieldId === gateField)
+      ?.physicalName;
+  const read = await withRecordWrite(
+    ctx.pool,
+    request.context,
+    async (client) => {
+      if (
+        request.retryOf !== undefined &&
+        (
+          await client.query(
+            'SELECT 1 FROM platform.docgen_raised_by_press($1,$2) LIMIT 1',
+            [company, request.retryOf],
+          )
+        ).rowCount === 1
+      )
+        return null;
+      const found = await withModuleRuntimeRole(client, async () => ({
+        head: (
+          await client.query<{ revision: string; state: string | null }>(
+            `SELECT revision::text AS revision, ${gate ? `${identifier(gate)}::text` : 'NULL::text'} AS state
+               FROM ${fulfillmentTable(source)}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+                AND ${identifier(source.legalEntity!.column)}=$4 AND archived_at IS NULL`,
+            [...scope, recordId, company],
+          )
+        ).rows[0],
+        rows: await linkedRows(client, making, scope, recordId, company, []),
+      }));
+      const created = generation.target as { readonly entityId: string };
+      const raised = await raisedAgainst(
+        client,
+        found.rows.map(({ id }) =>
+          linkedStoreRow(company, making, created.entityId, generation, id),
+        ),
+      );
+      const live = await withModuleRuntimeRole(client, () =>
+        client.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM ${fulfillmentTable(making.created)}
+            WHERE tenant_id=$1 AND environment_id=$2
+              AND record_id = ANY($3::uuid[]) AND archived_at IS NULL`,
+          [...scope, raised.map((x) => x.target)],
+        ),
+      );
+      const stands = new Set(live.rows.map(({ id }) => id));
+      const taken = new Set(
+        raised.filter((x) => stands.has(x.target)).map((x) => x.at),
+      );
+      return {
+        head: found.head,
+        unread: readTooMany(generation.label, found.rows),
+        rows: found.rows.filter((_, k) => !taken.has(k)),
+      };
+    },
+  );
+  if (!read) return null;
+  const { head, rows, unread } = read;
+  if (!head || Number(head.revision) !== request.expectedRevision)
+    return { kind: 'refused', message: STALE };
+  if (
+    generation.gateStateIds?.length &&
+    !generation.gateStateIds.includes(head.state ?? '')
+  )
+    return {
+      kind: 'refused',
+      message: `${generation.label} is not available in this record's current state.`,
+    };
+  if (unread) return { kind: 'refused', message: unread };
+  const plan = await planLinked(
+    ctx.queryGateway,
+    request.view,
+    generation.label,
+    making.entity.entityId,
+    company,
+    rows,
+  );
+  if ('refusal' in plan) return { kind: 'refused', message: plan.refusal };
+  const count = plan.planned.length;
+  return {
+    kind: 'preview',
+    summary: [
+      count === 1
+        ? 'Confirm makes one record, for the linked record below.'
+        : `Confirm makes ${String(count)} records, one for each linked record below: all of them, or none when one is refused.`,
+      'A linked record that has one already is left out.',
+      ...unseenWords(plan.unseen),
+    ].join(' '),
+    columns: ['Made for'],
+    rows: plan.planned.map(({ label }) => [label]),
   };
 }
 

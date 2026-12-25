@@ -700,15 +700,15 @@ async function observeStaging({ pool }: BrowserStaffFixture) {
       BEGIN PERFORM nextval('north_star_internal.staging_attempts'); RETURN NEW; END $$;
     CREATE TRIGGER observe_staging BEFORE INSERT ON north_star_internal.module_storage_generations
       FOR EACH ROW EXECUTE FUNCTION north_star_internal.observe_staging()`);
-  return async () =>
+  return async (attempts = 1) =>
     assert.deepEqual(
       (
         await pool.query(
           'SELECT is_called, last_value::int FROM north_star_internal.staging_attempts',
         )
       ).rows,
-      [{ is_called: true, last_value: 1 }],
-      'expected one storage staging attempt',
+      [{ is_called: true, last_value: attempts }],
+      `expected ${attempts} storage staging attempt(s)`,
     );
 }
 
@@ -773,7 +773,12 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
         CREATE TRIGGER stop_test_review BEFORE INSERT ON platform.release_activation_preparations
           FOR EACH ROW EXECUTE FUNCTION north_star_internal.stop_test_review()`);
       try {
-        await assert.rejects(submitNext(), /test cut after storage/);
+        // STAFF-DRAFTS-1: the cut is inside the staff worker's pass; the
+        // request stays requested and nothing became visible to reviewers.
+        await assert.rejects(
+          submitNext(),
+          /did not prepare the review: REQUESTED/,
+        );
       } finally {
         await pool.query(
           'DROP TRIGGER stop_test_review ON platform.release_activation_preparations',
@@ -797,21 +802,37 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
           beforeCut[table],
           table + ' changed across a failed submission',
         );
-      await assert.rejects(
-        submitNext(),
-        /interrupted review needs recovery/,
-        'interrupted staging was repeated',
-      );
+      // STAFF-DRAFTS-1 (review R5): the next worker pass retires the storage
+      // the cut pass staged and prepares that request again; a different
+      // field cannot stage storage while that review is pending.
       await assert.rejects(
         review.prepare(other.patchId, actor, base),
-        /interrupted review needs recovery/,
-        'a different field staged over an interrupted generation',
+        /ANOTHER_REVIEW_PENDING/,
+        'a different field staged over a pending generation',
       );
-      await assertStagedOnce();
       assert.deepEqual(
-        await snapshot(f),
-        cut,
-        'retry wrote over an interrupted generation',
+        (
+          await pool.query<{ state: string }>(
+            `SELECT state FROM north_star_internal.module_storage_generations
+              WHERE target_release_id=$1 ORDER BY created_at`,
+            [next.releaseId],
+          )
+        ).rows.map((row) => row.state),
+        ['EXPIRED', 'PREPARED'],
+        'an interrupted generation was kept or staging was repeated over it',
+      );
+      assert.equal((await submitNext()).status, 'prepared');
+      // The cut pass and its one retry staged; the other field never did.
+      await assertStagedOnce(2);
+      assert.equal(
+        (
+          await pool.query(
+            'SELECT count(*)::int AS n FROM north_star_internal.module_storage_generations WHERE target_release_id=$1',
+            [other.releaseId],
+          )
+        ).rows[0].n,
+        0,
+        'a different field staged over a pending generation',
       );
     },
     { drafts: true },

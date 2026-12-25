@@ -11,6 +11,7 @@ import {
   documentAttachPermission,
   documentAttachOperation,
   documentGenerateOperation,
+  staysOpenForDays,
 } from '../../canonical-model/src/documents.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import { DocumentsProjectionSchema } from '../../canonical-model/src/schemas.js';
@@ -18,6 +19,7 @@ import {
   DocumentRequestError,
   type DocumentGateway,
   type ContactRecordAccess,
+  type EndedCustomerLink,
   type RecordSignatures,
   type DocumentDeadline,
   DOCUMENT_PAGE_SIZE,
@@ -85,6 +87,10 @@ import {
   type GeneratedDocumentSource,
 } from './document-template-sources.js';
 import { holdBusinessWriteFence } from './write-fence.js';
+import {
+  customerDecisionCandidates,
+  customerDecisionsHeldBySlip,
+} from './line-stock-guard.js';
 import {
   sealVerdicts,
   trustedKeys,
@@ -221,15 +227,78 @@ export class PostgresDocumentGateway implements DocumentGateway {
             definitionId: link.definitionId,
             kind: link.purpose.kind,
             canEnroll: Boolean(authority?.can_enroll),
-            versions: choices.rows,
+            // BOOKED-STAGES-1: outside its signing stages nothing is offered
+            // to send. What was made before cannot be signed there anyway.
+            versions:
+              link.purpose.kind === 'sign' &&
+              outsideSigningStages(view, link.purpose.templateId, record.record)
+                ? []
+                : choices.rows,
             ...(link.purpose.kind === 'submitFiles' && { request: true }),
           });
         }
+        // HOLD-EDIT-1 (orchestrator ruling 3b): why a customer's decision
+        // is refused while a slip waits, in plain words for staff.
+        // BATCH-249A (review M2): decided from the release first; only a
+        // record type with a decided move that leaves its take steps reads.
+        const candidates = customerDecisionCandidates(
+          view.projections.operation.payload,
+          links,
+          record.entity.entityId,
+        );
+        const { storage } = candidates.length
+          ? await this.release(view.release.releaseId)
+          : { storage: null };
+        const notices = storage
+          ? await noticeOrNothing(c, () =>
+              // Read as the module runtime role, as this file reads the record.
+              withModuleRuntimeRole(c, () =>
+                customerDecisionsHeldBySlip(
+                  c,
+                  storage,
+                  view.projections.operation.payload,
+                  candidates,
+                  record.entity.entityId,
+                  record.recordId,
+                  record.scope,
+                ),
+              ),
+            )
+          : [];
         return {
           commands,
           events: events.rows.map((e) => ({ ...e, at: e.at.toISOString() })),
+          ...(notices.length && { notices }),
         };
       },
+    );
+  }
+
+  /**
+   * LINK-DAYS-1: asked only where the live design has such a link. The
+   * function itself asks, for each record, whether this person may send it.
+   */
+  async contactLinksEnded(
+    view: RequestRuntimeView,
+    { companyId, entityId }: { companyId: string; entityId: string },
+  ): Promise<readonly EndedCustomerLink[]> {
+    if (
+      !uuid.test(companyId) ||
+      !documentDefinition(view)?.customerLinks?.some(
+        (link) => link.entityId === entityId && staysOpenForDays(link),
+      )
+    )
+      return [];
+    return withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (c) =>
+        (
+          await c.query<EndedCustomerLink>(
+            'SELECT record_id AS "recordId",record_label AS record,recipient,definition_id AS "definitionId",label,version_id AS "versionId" FROM platform.contact_links_ended($1,$2) ORDER BY record_label,label',
+            [companyId, entityId],
+          )
+        ).rows,
     );
   }
 
@@ -585,7 +654,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     const generated: GeneratedDocumentSource = {
       templateId,
       revisionId: template.revisionId,
-      issuedIdentity: rendered.input.identity!,
+      issuedIdentity: rendered.input.identity,
       releaseRoot: view.release.contentHash,
       renderer: DOCUMENT_TEMPLATE_RENDERER,
       brandRevision: rendered.brandRevision,
@@ -607,11 +676,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
         ),
       ),
     };
-    const title = template.label.slice(
-      0,
-      175 - generated.issuedIdentity.length,
-    );
-    const fileName = `${title} ${generated.issuedIdentity}.pdf`;
+    const number =
+      generated.issuedIdentity === null ? '' : ` ${generated.issuedIdentity}`;
+    const fileName = `${template.label.slice(0, 176 - number.length)}${number}.pdf`;
     return this.acceptUpload(
       view,
       target,
@@ -697,6 +764,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         return record;
       },
     );
+    if (!preview) requireSigningStage(view, template, initial.record);
     const context = { storage, fields: documentFields };
     const { inputs, brand } = await withReadSnapshot(
       this.pool,
@@ -1406,6 +1474,41 @@ function documentDefinition(view: RequestRuntimeView) {
     : null;
 }
 
+/** The rule that keeps this document to its signing stages, when the record is
+ * in none of them; null when the document may be made and sent now. */
+function outsideSigningStages(
+  view: RequestRuntimeView,
+  templateId: string,
+  record: SemanticRecordDto,
+) {
+  const rule = documentDefinition(view)?.signingStages?.find(
+    (entry) => entry.templateId === templateId,
+  );
+  const state = rule && record.values[rule.stateFieldId];
+  return rule && !rule.states.some(({ stateId }) => stateId === state)
+    ? rule
+    : null;
+}
+
+/**
+ * BOOKED-STAGES-1: a document to sign is made only in the stages its design
+ * names. The record cannot leave that stage under it: the same revision is
+ * checked again before the file is stored, and before it is sent.
+ */
+function requireSigningStage(
+  view: RequestRuntimeView,
+  template: DocumentTemplateRevision,
+  record: SemanticRecordDto,
+) {
+  const rule = outsideSigningStages(view, template.templateId, record);
+  if (!rule) return;
+  const names = rule.states.map(({ label }) => `“${label}”`).join(' or ');
+  throw new DocumentRequestError(
+    409,
+    `${template.label} can be made only while the record is ${names}, because the customer signs it there. You can still preview it.`,
+  );
+}
+
 function checkSameRecord(initial: GoverningRecord, current: GoverningRecord) {
   if (initial.revision !== current.revision || initial.scope !== current.scope)
     throw new DocumentRequestError(
@@ -1429,4 +1532,49 @@ function notFound(): DocumentRequestError {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * BATCH-249A (HOLD-EDIT-1 review M2): a staff notice is never the reason a
+ * record page fails. The read runs under a savepoint; any error rolls back
+ * to it (which also undoes the role switch, a SET LOCAL inside it) and the
+ * page shows without the notice. The customer's refusal itself is the
+ * door's and stays strict. A savepoint that cannot be rolled back to (a
+ * lost connection) still fails the page, with the original error.
+ * BATCH-249 (249A review N1): a cancelled statement (the request deadline)
+ * is not swallowed: it fails the page as the deadline it is; any other
+ * swallowed error is logged.
+ */
+export async function noticeOrNothing(
+  client: Pick<PoolClient, 'query'>,
+  read: () => Promise<readonly string[]>,
+): Promise<readonly string[]> {
+  await client.query('SAVEPOINT contact_notices');
+  try {
+    const notices = await read();
+    await client.query('RELEASE SAVEPOINT contact_notices');
+    return notices;
+  } catch (error) {
+    if (isStatementCancelled(error)) throw error;
+    try {
+      await client.query('ROLLBACK TO SAVEPOINT contact_notices');
+      await client.query('RELEASE SAVEPOINT contact_notices');
+    } catch {
+      throw error;
+    }
+    errorLine({
+      event: 'contact_notice_read_failed',
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return [];
+  }
+}
+
+function isStatementCancelled(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === '57014'
+  );
 }

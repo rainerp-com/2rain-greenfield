@@ -29,6 +29,25 @@ import {
   slotRevision,
   slotTasksRevision,
 } from '../../packages/customization/src/booking-slot.js';
+import { slotPeriodRevision } from '../../packages/customization/src/booking-slot-period.js';
+import { slotStockRevision } from '../../packages/customization/src/booking-slot-stock.js';
+import {
+  slotExchangeIds,
+  slotExchangeRevision,
+} from '../../packages/customization/src/booking-slot-exchange.js';
+import {
+  slotCorrectionsIds,
+  slotCorrectionsRevision,
+} from '../../packages/customization/src/booking-slot-corrections.js';
+import { slotDatesRevision } from '../../packages/customization/src/booking-slot-dates.js';
+import {
+  slotPauseIds,
+  slotPauseRevision,
+} from '../../packages/customization/src/booking-slot-pause.js';
+import {
+  slotStopIds,
+  slotStopRevision,
+} from '../../packages/customization/src/booking-slot-stop.js';
 import { recordComposition } from '../../packages/customization/src/apply/editor.js';
 import {
   BOOKING_SLOT_REFUSALS,
@@ -617,7 +636,8 @@ test('every refusal cause has a plain sentence with its ID', () => {
       .replaceAll('{Resource}', '[^()]+')
       .replaceAll('{role}', '[^()]+')
       .replaceAll('{count}', '\\d+')
-      .replaceAll('{more}', '\\d+');
+      .replaceAll('{more}', '\\d+')
+      .replaceAll('{sentence}', '[^()]+');
     assert.match(
       refused.message,
       new RegExp(
@@ -958,6 +978,117 @@ test('every refusal cause has a plain sentence with its ID', () => {
     bookingSlotTasks: { action: 'add', slotId: s.slotId },
   });
   check('slotUnknown', apply([...rentalTypes, r, tasks]), s.slotId);
+  // UNIT-STOCK-2: a scheduled role has no hand-over to move stock with.
+  const none = { stock: null };
+  check(
+    'slotStock',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotStockRevision(s.slotId, none),
+        choices: none,
+      },
+    ]),
+    s.slotId,
+  );
+  // BOOKING-EDGES-1: a role that takes no dates has none to take off.
+  const undated = { period: null };
+  check(
+    'slotPeriod',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotPeriodRevision(s.slotId, undated),
+        choices: undated,
+      },
+    ]),
+    s.slotId,
+  );
+  // UNIT-EXCHANGE-1: nor is there anything to exchange on it.
+  const allowed = { exchange: slotExchangeIds(s.slotId) };
+  const DATES = { dates: null };
+  const CORRECTIONS = { corrections: slotCorrectionsIds(s.slotId) };
+  check(
+    'slotExchange',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotExchangeRevision(s.slotId, allowed),
+        choices: allowed,
+      },
+    ]),
+    s.slotId,
+  );
+  // HIRE-CORRECT-1: there is no button to change its dates to take away, and
+  // only a role that tracks has a hand-over to put right.
+  for (const [cause, choices, revision] of [
+    ['slotDates', DATES, slotDatesRevision(s.slotId, DATES)],
+    [
+      'slotCorrections',
+      CORRECTIONS,
+      slotCorrectionsRevision(s.slotId, CORRECTIONS),
+    ],
+  ] as const)
+    check(
+      cause,
+      apply([
+        ...rentalTypes,
+        r,
+        s,
+        {
+          kind: 'addBookingSlotTasks',
+          slotId: s.slotId,
+          revision,
+          choices,
+        } as CustomizationPatch,
+      ]),
+      s.slotId,
+    );
+  // PAUSE-RENT-1: nor any time out to take something off.
+  const recorded = { downTime: slotPauseIds(s.slotId) };
+  check(
+    'slotPause',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotPauseRevision(s.slotId, recorded),
+        choices: recorded,
+      },
+    ]),
+    s.slotId,
+  );
+  const stopped = { chargeStop: slotStopIds(s.slotId) };
+  check(
+    'slotStop',
+    apply([
+      ...rentalTypes,
+      r,
+      s,
+      {
+        kind: 'addBookingSlotTasks',
+        slotId: s.slotId,
+        revision: slotStopRevision(s.slotId, stopped),
+        choices: stopped,
+      },
+    ]),
+    s.slotId,
+  );
   check(
     'slotTasksRevision',
     apply([...rentalTypes, r, v1, { ...tasks, revision: stale }]),

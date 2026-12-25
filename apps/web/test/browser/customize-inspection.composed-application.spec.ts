@@ -241,10 +241,12 @@ test('a person builds Goods Receipt Inspection with the Customize screen and use
           .getByRole('button', { name: 'Confirm Archive', exact: true })
           .click();
         await expect(
-          page.locator(
-            '[data-diagnostic-code="OPERATION_ARCHIVE_HAS_DEPENDENTS"]',
-          ),
+          page.getByRole('heading', { name: 'Archive: not done', exact: true }),
         ).toBeVisible();
+        // HIRE-RIGHT-1 (claim 6): the refusal names what still depends on it.
+        await expect(page.locator('[data-plain-refusal] p')).toHaveText(
+          'This record still has lines (Inspection results). Archive its lines first, then the record. Nothing was changed.',
+        );
         await page.goto(detailUrl);
         await page.getByRole('link', { name: 'Edit', exact: true }).click();
         await page

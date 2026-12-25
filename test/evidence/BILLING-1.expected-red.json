@@ -1256,8 +1256,8 @@
       "name": "billing-discount-after-cap",
       "claim": "B13: a percent discount reduces the capped amount (after the minimum and the cap), never the uncapped cover.",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "totalNet = totalNet.plus(net.times(keep));",
-      "replacement": "totalNet = totalNet.plus(gross.times(keep));",
+      "original": "        const discounted = agreed?.comes.net ?? net.times(keep);",
+      "replacement": "        const discounted = agreed?.comes.net ?? gross.times(keep);",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^B13: a percent discount applies after the minimum and the cap \\(E3\\)$"

@@ -100,7 +100,7 @@
       "kills": [
         {
           "file": "test/postgres/record-import.test.ts",
-          "name": "rehearsal checks deferred module constraints",
+          "name": "a scanned company job logs rehearsal through Create, reports the duplicate, and saves zero rows",
           "expected": "rehearsal missed the deferred module refusal"
         }
       ]

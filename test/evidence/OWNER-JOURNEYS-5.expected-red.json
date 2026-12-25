@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "OWNER-JOURNEYS-5",
+  "entries": [
+    {
+      "name": "long-list-words-exact",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "Words typed or picked in a long closed list become exactly the option they name, never another one (a wrong value stored without a word): were the reader to take the first option for any words, the unit test fails.",
+      "original": "  return named.length === 1 ? named[0]!.optionId : raw;",
+      "replacement": "  return named.length === 1 ? field.options[0]!.optionId : raw;",
+      "test": {
+        "files": ["test/unit/long-list-words.test.ts"],
+        "namePattern": "the words of exactly one option"
+      },
+      "kills": [
+        {
+          "file": "test/unit/long-list-words.test.ts",
+          "name": "the words of exactly one option become that option; anything else is kept",
+          "expected": "northstar.app:option.in_transit"
+        }
+      ]
+    },
+    {
+      "name": "second-approver-owner-not-offered",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "claim": "With a second approver named by the owner on Decisions, the owner is never offered their own design (a release approved that should be refused): were the sole-owner rule to ignore other approvers, the clicked second-approver journey fails before anyone approves.",
+      "original": "    AND north_star_internal.staff_design_approvers(t,e,p,target) = 0) IS NOT TRUE THEN RETURN NULL; END IF;",
+      "replacement": "    ) IS NOT TRUE THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/owner-clicks-second-approver.test.ts"],
+        "namePattern": "with a second approver chosen by name"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-second-approver.test.ts",
+          "name": "with a second approver chosen by name, the owner’s design is approved by that person",
+          "expected": "the owner was offered their own change beside a second approver"
+        }
+      ]
+    },
+    {
+      "name": "decisions-row-names-design",
+      "file": "apps/api/src/staff-identity.ts",
+      "claim": "A pending design's row on Decisions names its record type and what changes, the same words as the owner's request line on Customize, never the cut diff text: were Decisions to keep the database's diff label, the second approver finds no row by those words and the clicked second-approver journey fails before anyone approves.",
+      "original": "    if (title) row.label = title;",
+      "replacement": "    if (title && row.kind === 'none') row.label = title;",
+      "test": {
+        "files": ["test/postgres/owner-clicks-second-approver.test.ts"],
+        "namePattern": "with a second approver chosen by name"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-second-approver.test.ts",
+          "name": "with a second approver chosen by name, the owner’s design is approved by that person",
+          "expected": "no pending change named Source requests: new record type and 6 more changes within 90 s"
+        }
+      ]
+    },
+    {
+      "name": "change-title-record-type-first",
+      "file": "packages/postgres-provider/src/change-title.ts",
+      "claim": "A design's title names every record type it creates and counts every other change in it (BATCH-250B, review R7): were the title to name only the first record type, a set that also creates \"Customer bill\" reads \"Dispatch orders: new record type and 2 more changes\" and the unit test fails.",
+      "original": "      .filter((member) => member.kind === 'addRecordType')",
+      "replacement": "      .filter((member) => member.kind === 'addRecordType')\n      .slice(0, 1)",
+      "test": {
+        "files": ["test/unit/change-title.test.ts"],
+        "namePattern": "a set creating several record types"
+      },
+      "kills": [
+        {
+          "file": "test/unit/change-title.test.ts",
+          "name": "a set creating several record types names each of them",
+          "expected": "Dispatch orders and Customer bill: new record types and 1 more change"
+        }
+      ]
+    }
+  ]
+}

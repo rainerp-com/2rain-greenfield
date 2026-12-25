@@ -36,6 +36,13 @@ import {
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { priceDemoNotebook } from '../helpers/price-demo-notebook.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  databaseFingerprint,
+  migrationsDigest,
+  plainJsonDigest,
+  preparedTemplateKey,
+  preparedTemplates,
+} from '../helpers/prepared-template.js';
 
 export const NS = 'northstar.app';
 export const COMPANY = COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId;
@@ -55,6 +62,19 @@ export function seededId(name: string): string {
 
 export interface AgentWorld {
   readonly compiledApplication?: unknown;
+  /**
+   * CI-SPEED-1: the prepared template this world's database was cloned from
+   * (test/helpers/prepared-template.ts), or undefined when the world opened
+   * its release itself (the first world over an application, a fresh
+   * install, the seeded release, or an application that is not plain JSON).
+   */
+  readonly preparedFrom?: string;
+  /**
+   * CI-SPEED-2: true on the first world over given compiled application
+   * bytes, which opened (installed) the release in its own database and runs
+   * on that same runtime; its template is made on the next request.
+   */
+  readonly installedInPlace?: true;
   readonly runtime: ComposedApplicationRuntime;
   readonly databaseName: string;
   readonly databaseUrl: string;
@@ -146,13 +166,57 @@ export async function withAgentWorlds<T>(
       } finally {
         await base.close();
       }
+      // CI-SPEED-1: later worlds over the same compiled application bytes
+      // are clones of a prepared template. CI-SPEED-2 (review M1): the first
+      // world of each key is opened the old way, in place, so its test runs on
+      // the very runtime that installed the release; the template is made on
+      // the second request for that key.
+      const migrations = migrationsDigest('db/migrations');
+      const keysSeen = new Set<string>();
+      const templates = preparedTemplates({
+        admin: pool,
+        base: BASE_DATABASE,
+        fingerprintOf: async (databaseName) => {
+          const reader = new pg.Pool({ ...connection, database: databaseName });
+          try {
+            return await databaseFingerprint(reader);
+          } finally {
+            await reader.end();
+          }
+        },
+      });
       return run({
         async fresh(name, compiledApplication, { freshInstall = false } = {}) {
           const databaseName = `agent_${name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '_')}_${randomUUID().slice(0, 8)}`;
-          const template = freshInstall ? MIGRATED_DATABASE : BASE_DATABASE;
-          await pool.query(
-            `CREATE DATABASE ${databaseName} TEMPLATE ${template}`,
-          );
+          const applicationDigest =
+            compiledApplication === undefined || freshInstall
+              ? undefined
+              : plainJsonDigest(compiledApplication);
+          const key =
+            applicationDigest === undefined
+              ? undefined
+              : preparedTemplateKey(applicationDigest, migrations);
+          const firstOfKey = key !== undefined && !keysSeen.has(key);
+          if (key !== undefined) keysSeen.add(key);
+          let preparedFrom: string | undefined;
+          if (key === undefined || firstOfKey) {
+            const template = freshInstall ? MIGRATED_DATABASE : BASE_DATABASE;
+            await pool.query(
+              `CREATE DATABASE ${databaseName} TEMPLATE ${template}`,
+            );
+          } else {
+            preparedFrom = (
+              await templates.clone(key, databaseName, async (templateName) => {
+                const opened = await openComposedApplicationRuntime({
+                  compiledApplication,
+                  databaseUrl: url(templateName),
+                  tenantSlug: TENANT_SLUG,
+                });
+                await opened.close();
+                await settleConnections(pool, templateName);
+              })
+            ).databaseName;
+          }
           const runtime = await openComposedApplicationRuntime({
             compiledApplication,
             databaseUrl: url(databaseName),
@@ -164,6 +228,8 @@ export async function withAgentWorlds<T>(
             worldOver(runtime, databaseName, url(databaseName), TENANT_SLUG),
             {
               compiledApplication,
+              ...(preparedFrom === undefined ? {} : { preparedFrom }),
+              ...(firstOfKey ? { installedInPlace: true } : {}),
               close: async () => {
                 await runtime.close();
                 await dropWorldDatabase(pool, databaseName);
@@ -195,16 +261,41 @@ async function dropWorldDatabase(
   pool: pg.Pool,
   databaseName: string,
 ): Promise<void> {
+  await waitForDepartures(pool, databaseName);
+  await pool.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
+}
+
+/** Lets backends that are already leaving a database leave (at most 2 s). */
+async function waitForDepartures(
+  pool: pg.Pool,
+  databaseName: string,
+): Promise<number> {
   const settleBy = performance.now() + 2_000;
   for (;;) {
     const { rows } = await pool.query<{ live: number }>(
       'SELECT count(*)::int AS live FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
       [databaseName],
     );
-    if (rows[0]!.live === 0 || performance.now() >= settleBy) break;
+    if (rows[0]!.live === 0 || performance.now() >= settleBy)
+      return rows[0]!.live;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  await pool.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
+}
+
+/**
+ * CI-SPEED-1: a template is copied only with no session connected to it. The
+ * runtime that prepared it is closed; a backend still open after the bounded
+ * wait is an error, never silently terminated.
+ */
+async function settleConnections(
+  pool: pg.Pool,
+  databaseName: string,
+): Promise<void> {
+  const live = await waitForDepartures(pool, databaseName);
+  if (live !== 0)
+    throw new Error(
+      `PREPARED_TEMPLATE_BUSY: ${String(live)} session(s) still connected to ${databaseName} after its runtime closed`,
+    );
 }
 
 export function worldOver(

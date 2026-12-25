@@ -621,7 +621,7 @@ test('receipt uniqueness controls refuse duplicate claims and produced receipts'
 });
 
 test('receipt credit refuses reachability evidence from another run or suite', () => {
-  const producer = getReachabilityProducer('unit');
+  const producer = getReachabilityProducer('unit-1');
   const evidence = JSON.stringify({
     argv: producer.argv,
     files: [{ path: resolve(testFile), realResultCount: 1 }],
@@ -634,7 +634,7 @@ test('receipt credit refuses reachability evidence from another run or suite', (
   assert.throws(
     () => parseReachabilityEvidence(evidence, producer, runId),
     new RegExp(
-      `Stale reachability evidence for unit: expected run ${runId}, received previous-run`,
+      `Stale reachability evidence for unit-1: expected run ${runId}, received previous-run`,
       'u',
     ),
   );

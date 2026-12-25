@@ -6,10 +6,12 @@
  * the page's lines). The writer, the grant chokepoint and the engine are
  * pinned in test/postgres/linked-step.test.ts.
  */
+import { OPERATION_CATALOG_PAYLOAD_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { mergedSteps } from '../../packages/canonical-model/src/merged-steps.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   linkedStepLine,
@@ -85,7 +87,7 @@ test('addLinkedStep declares one step on the action, and remove: true takes it o
       whenLinkEmpty: 'stop',
     },
   ]);
-  assert.ok(declaresLinkedSteps(d));
+  assert.ok(declaresLinkedSteps(mergedSteps(d)));
   const base = linkedStepBase();
   const { before, step } = linkedStepChain(base);
   const twice = applyCustomizationPatches(base, [...before, step, step]);
@@ -223,21 +225,36 @@ function refusalOf(mutate: (d: Row) => void): string | undefined {
 }
 
 test('admission refuses each rule by its own sentence', () => {
+  // ONE-DOOR-1 (b): an approval covers the step too; with values to enter as
+  // well it is still refused, wherever the values are declared.
+  const approval = {
+    kind: 'moveApproval',
+    decider: {
+      kind: 'permissionReference',
+      schemaVersion: 'v6',
+      targetId: 'x',
+    },
+    schemaVersion: 'v6',
+  };
   assert.equal(
     refusalOf((d) => {
-      const t = transitionOf(d);
-      t.approval = {
-        kind: 'moveApproval',
-        decider: {
-          kind: 'permissionReference',
-          schemaVersion: 'v6',
-          targetId: 'x',
-        },
-        schemaVersion: 'v6',
-      };
+      transitionOf(d).approval = approval;
     }),
-    'A move that needs an approval cannot also do a linked step.',
+    undefined,
   );
+  const values = [
+    { kind: 'fieldReference', schemaVersion: 'v6', targetId: 'y' },
+  ];
+  for (const asks of [
+    { approval: { ...approval, argumentFields: values } },
+    { approval, argumentFields: values },
+  ])
+    assert.equal(
+      refusalOf((d) => {
+        Object.assign(transitionOf(d), asks);
+      }),
+      'A move that needs an approval and asks for values cannot also do a linked step yet.',
+    );
   assert.equal(
     refusalOf((d) => {
       const t = transitionOf(d);
@@ -246,7 +263,7 @@ test('admission refuses each rule by its own sentence', () => {
         { ...(t.linkedSteps as Row[])[0], stepId: `${NS}:linkedstep.other` },
       ];
     }),
-    'A move does one linked step.',
+    'A list of steps does the same action on the same record only once.',
   );
   assert.equal(
     refusalOf((d) => {
@@ -380,12 +397,12 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
     ],
   };
   assert.equal(
-    compiledLinkedSteps(source).problem?.rule,
+    compiledLinkedSteps(mergedSteps(source)).problem?.rule,
     'Two record types cannot step into each other.',
   );
   // One direction alone binds.
   const one = { ...source, stateMachines: [source.stateMachines[0]!] };
-  assert.equal(compiledLinkedSteps(one).problem, null);
+  assert.equal(compiledLinkedSteps(mergedSteps(one)).problem, null);
   // Storage rules: one company through the link, and disjoint ownership trees.
   const entity = (
     entityId: string,
@@ -417,7 +434,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   const ab = relation(`${NS}:relation.ab`, `${NS}:entity.a`, `${NS}:entity.b`);
   assert.equal(
     linkedStepProblem(
-      one,
+      mergedSteps(one),
       storage(
         [
           entity(`${NS}:entity.a`),
@@ -450,7 +467,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   ];
   assert.equal(
     linkedStepProblem(
-      withArgument,
+      mergedSteps(withArgument),
       storage(
         [
           entity(`${NS}:entity.a`, true, columnFor('note')),
@@ -465,7 +482,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   );
   assert.equal(
     linkedStepProblem(
-      withArgument,
+      mergedSteps(withArgument),
       storage(
         [
           entity(`${NS}:entity.a`, true, columnFor('x')),
@@ -479,7 +496,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   );
   assert.equal(
     linkedStepProblem(
-      one,
+      mergedSteps(one),
       storage(
         [entity(`${NS}:entity.a`), entity(`${NS}:entity.b`, false)],
         [ab],
@@ -489,7 +506,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   );
   assert.equal(
     linkedStepProblem(
-      one,
+      mergedSteps(one),
       storage(
         [
           entity(`${NS}:entity.a`),
@@ -511,7 +528,7 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   );
   assert.equal(
     linkedStepProblem(
-      one,
+      mergedSteps(one),
       storage(
         [
           entity(`${NS}:entity.a`),
@@ -950,7 +967,20 @@ const runRequest = {
   input: { recordId: '76000000-0000-4000-8000-000000000041' },
   idempotencyKey: '76000000-0000-4000-8000-000000000060',
   channel: 'UI',
-  view: { release: { releaseId: 'r' }, pointer: { fence: 1 } },
+  view: {
+    release: { releaseId: 'r' },
+    pointer: { fence: 1 },
+    // DELIVER-UNIT-1: a release in which this role moves no stock.
+    projections: {
+      operation: {
+        payload: {
+          kind: 'operationCatalogPayload',
+          schemaVersion: OPERATION_CATALOG_PAYLOAD_VERSION,
+          operations: [],
+        },
+      },
+    },
+  },
 } as never;
 const run = (client: never) =>
   runLinkedSteps(
@@ -1040,4 +1070,16 @@ test('only a person on the page confirms a linked step: any channel but UI is re
     );
   assert.deepEqual([...LINKED_STEP_CHANNELS], ['UI']);
   assert.deepEqual([...LINKED_STEP_REVIEW_CHANNELS], ['UI']);
+});
+
+test('a release that holds no design declares no step and is still read', () => {
+  assert.doesNotThrow(
+    () => declaresLinkedSteps(mergedSteps(null)),
+    'a release without a design cannot be read',
+  );
+  for (const none of [null, undefined, {}])
+    assert.deepEqual(
+      postingOperationReaderFloors(none),
+      postingOperationReaderFloors({ stateMachines: [], operations: [] }),
+    );
 });

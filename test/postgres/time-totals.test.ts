@@ -1,4 +1,4 @@
-// postgres-suite: postgres-17 (estimate 150 s)
+// postgres-suite: postgres-445 (estimate 190 s)
 /**
  * TIME-TOTALS-1 on PostgreSQL (docs/design-notes/TIME-TOTALS-1-DESIGN.md;
  * FAB-GAPS-3 §5 F4 with the design read's amendments). A Repair order's
@@ -19,14 +19,21 @@ import {
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { canonicalize } from '../../packages/canonical-model/src/index.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
+import { provisionLocalDemoAuthorization } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import { sha256 } from '../../packages/postgres-provider/src/workflow-execution.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { WorkflowRunPin } from '../../packages/postgres-provider/src/workflow-execution.js';
 import {
   detachedFromReadSnapshot,
   withTrustedRequestRead,
 } from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  totalsRead,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
   ENTRIES_PERMISSION,
@@ -866,4 +873,169 @@ test('review 5: the record page shows a clocked total with the open-clock note, 
   } finally {
     await restore();
   }
+});
+
+test('TOTALS-SHOWN-1: a read that shows some totals works out no other clocked one, and names each as withheld', async () => {
+  const { w, at } = await world();
+  const j = await job(w, 'J-ONLY', '2');
+  const ro = await order(w, 'RO-ONLY', j);
+  await clocked(w, at, ro, 30);
+  const only = (local: string, recordId: string, shown: readonly string[]) =>
+    w.run('manager', async (view) => {
+      const get = registeredSemanticQueryFromPinnedView(view, GET(local));
+      assert.ok(get?.queryType === 'get');
+      const result = await w.world.runtime.queryGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: GET(local),
+          arguments: { recordId, [GET_SCOPE(local)]: COMPANY },
+        },
+        { onlyTotals: totalsRead(get, shown) },
+      );
+      const { values, withheldFieldIds = [] } = result.records[0]!;
+      return { values, withheld: withheldFieldIds };
+    });
+  const one = await only(REPAIR, ro, [ORDER_HOURS]);
+  assert.equal(one.values[ORDER_HOURS], '0.5');
+  assert.deepEqual(
+    [...one.withheld].sort(),
+    [ORDER_ENTRIES, ORDER_SUB_HOURS].sort(),
+  );
+  // A formula brings the totals it reads; one nobody asked for tells nothing.
+  const percent = await only(JOB, j, [JOB_PERCENT]);
+  assert.equal(percent.values[JOB_PERCENT], '25');
+  const none = await only(JOB, j, []);
+  assert.deepEqual([...none.withheld].sort(), [JOB_HOURS, JOB_PERCENT].sort());
+  assert.equal(Object.hasOwn(none.values, JOB_PERCENT), false);
+});
+
+// BATCH-250A (LABOUR-COST-1 review M4): a workflow's own identity (its
+// automation principal) holds what its current-policy memberships grant,
+// intersected with the approver's pinned grants and limited to the calls its
+// definition declares (workflow-gateway.ts dispatch). Without a person it may
+// only create (an update needs a human-approved step, whose dispatch runs the
+// same policy). A write to an owner-built record returns the record, so the
+// operation gateway also asks for the record's read: a workflow identity that
+// holds only the create is refused at the live policy, and with the read the
+// same unattended call passes it.
+test('review M4: a workflow that only writes an owner-built record needs the record read', async () => {
+  const { w } = await world();
+  const gateway = new PostgresWorkflowGateway(w.runtimePool, [], null);
+  const view = await gateway.loadView({
+    tenantId: w.tenant,
+    environmentId: w.environment,
+    principalId: w.ben.principal,
+  });
+  const approverGrants = (
+    await w.admin.query<{
+      permission_id: string;
+      resource_id: string;
+      legal_entity_id: string | null;
+      role_id: string;
+    }>(
+      `SELECT g.permission_id,g.resource_id,m.legal_entity_id,m.role_id
+     FROM platform.current_policy_permission_grants g
+     JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+     WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
+       AND g.revoked_at IS NULL AND m.revoked_at IS NULL`,
+      [w.tenant, w.environment, w.ben.principal],
+    )
+  ).rows;
+  const CREATE = `${NS}:operation.${JOB}_create`;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === CREATE)!;
+  assert.equal(operation.confirmation, 'none');
+  const automation = randomUUID();
+  // Provisioned as the workflow suites provision a workflow identity: the
+  // runtime boundary bindings plus the named application bindings.
+  const provision = (actions: readonly string[]) =>
+    provisionLocalDemoAuthorization(
+      w.admin,
+      {
+        tenantId: w.tenant,
+        environmentId: w.environment,
+        principalId: automation,
+      },
+      actions.map((action) => ({
+        action,
+        permissionId: `${NS}:permission.${JOB}_${action}`,
+        resourceId: `${NS}:entity.${JOB}`,
+      })),
+      `m4-workflow-${automation.slice(0, 8)}`,
+    );
+  await provision(['create']);
+  const pin: WorkflowRunPin = {
+    tenant_id: w.tenant,
+    environment_id: w.environment,
+    trigger_principal_id: w.ben.principal,
+    legal_entity_id: COMPANY,
+    trigger_record_id: randomUUID(),
+    record_type: null,
+    event_id: randomUUID(),
+    kind: null,
+    from_state: null,
+    to_state: null,
+    fact_id: null,
+    subject_id: null,
+    run_id: randomUUID(),
+    instance_id: randomUUID(),
+    pointer_id: view.pointer.pointerId,
+    release_id: view.release.releaseId,
+    release_root: view.release.contentHash,
+    initial_fence: String(view.pointer.fence),
+    execution_fence: String(view.pointer.fence),
+    automation_principal_id: automation,
+    approver_id: w.ben.principal,
+    grants: { queries: [], operations: [CREATE] },
+    unattended_operations: {
+      [CREATE]: {
+        releaseRoot: view.release.contentHash,
+        operationDigest: sha256(canonicalize(operation)),
+        inputContractDigest: sha256(canonicalize(operation.inputContract!)),
+        reachableWriteEntities: [`${NS}:entity.${JOB}`],
+        tierBIntersections: [],
+      },
+    } as unknown as WorkflowRunPin['unattended_operations'],
+    approver_grants: approverGrants.map((g) => [
+      g.permission_id,
+      g.resource_id,
+      g.legal_entity_id,
+      g.role_id,
+    ]),
+  };
+  const outcome = () =>
+    gateway
+      .dispatch(
+        pin,
+        {
+          kind: 'operation',
+          id: CREATE,
+          input: {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            values: { [`${NS}:field.${JOB}_name`]: 'JOB-M4' },
+            relations: {},
+          },
+        },
+        randomUUID(),
+      )
+      .then(
+        () => 'succeeded',
+        (error: unknown) => String((error as Error).message),
+      );
+  assert.equal(
+    await outcome(),
+    'current-policy-refused',
+    'a workflow identity that may create but not read the record ran the create',
+  );
+  await provision(['create', 'read']);
+  // The live policy now allows it; the executor's next check finds no staged
+  // run (this test pins one without a run row), so it stops there.
+  assert.equal(
+    await outcome(),
+    'run-not-runnable',
+    'a workflow identity holding the create and the read was refused at the live policy',
+  );
 });

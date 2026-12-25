@@ -1,4 +1,4 @@
-// postgres-suite: postgres-85 (estimate 130 s)
+// postgres-suite: postgres-135 (estimate 431 s)
 /**
  * Use the signed-in Builder's document constructor and the Customize billing
  * chooser. Install their output as a test release with explicit permissions
@@ -161,6 +161,8 @@ function application(valued: boolean, enrolled: boolean) {
         kind: 'relation',
         relation: choice.lines,
         amount: choice.amount,
+        // INVOICE-WORDS-1: and each line says its own text or its product.
+        words: choice.words!.suggested,
       },
       'billing key selected the wrong amount',
     );

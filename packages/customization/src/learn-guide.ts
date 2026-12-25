@@ -18,7 +18,12 @@
  */
 import { createHash } from 'node:crypto';
 
-import { canonicalize } from '@north-star/canonical-model';
+import {
+  SHARED_NAMES_PERMISSION_ID,
+  SHARED_NAMES_RESOURCE_ID,
+  canonicalize,
+  payRatePermissionIds,
+} from '@north-star/canonical-model';
 import {
   diffCompiledReleases,
   type CompileSuccess,
@@ -74,6 +79,7 @@ interface StaffRole {
   readonly label: string;
   readonly applicationPermissions: 'all' | readonly string[];
   readonly manageStaff: boolean;
+  readonly sharedNames?: true;
 }
 
 /** The parts of a normalized definition the guide reads. */
@@ -220,7 +226,9 @@ export function staffRoleGrants(
     pairs.set(`${pair[0]}\u0000${pair[1]}`, pair);
   RUNTIME_BOUNDARY_GRANTS.forEach(add);
   if (role.manageStaff) add(STAFF_MANAGE_GRANT);
-  // "all" never includes an explicit-only permission (owner ruling).
+  // "all" never includes an explicit-only permission (owner ruling), nor
+  // (LABOUR-COST-1) one declared given by name only: explicitOnlyPermissions
+  // takes both.
   const explicit = listed
     ? new Set<string>()
     : explicitOnlyPermissions(definition);
@@ -250,6 +258,9 @@ export function staffRoleGrants(
     definition,
     new Set([...pairs.values()].map(([permissionId]) => permissionId)),
   ).forEach(add);
+  // SHARED-NAMES-1: the mark's own pair (staff_role_catalog, 0240).
+  if (listed && role.sharedNames === true)
+    add([SHARED_NAMES_PERMISSION_ID, SHARED_NAMES_RESOURCE_ID]);
   const grants = [...pairs.values()].sort(
     (left, right) =>
       byCodeUnit(left[0], right[0]) || byCodeUnit(left[1], right[1]),
@@ -337,11 +348,14 @@ function capabilitiesOf(
   if (!role) return null;
   const definition = guideDefinitionOf(release);
   const granted = new Set(role.grants.map(([permission]) => permission));
+  // LABOUR-COST-2: seeing pay rates is not reading the record type.
+  const payRates = payRatePermissionIds(definition);
   const readableEntities = new Set(
     definition.permissions
       .filter(
         (permission) =>
           permission.action === 'read' &&
+          !payRates.has(String(permission.permissionId)) &&
           granted.has(String(permission.permissionId)),
       )
       .map((permission) => targetId(permission.resource)),

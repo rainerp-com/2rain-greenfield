@@ -4,6 +4,43 @@ export const CUSTOMER_DECISION_SURFACE_READER = 85;
 // X14 slice 2: Submit files links and customer upload categories. Rung 86
 // (orchestrator ruling; X17-DISPATCH-S2 moves to 87).
 export const CUSTOMER_UPLOAD_SURFACE_READER = 86;
+// LINK-DAYS-1: a link that asks for a yes or no and stays open for days.
+export const CUSTOMER_LINK_DAYS_SURFACE_READER = 220;
+/** What every customer link may last at most, in hours. */
+export const CUSTOMER_LINK_HOURS = 24;
+/** What a link that asks to approve or decline may last at most, in days. */
+export const CUSTOMER_LINK_DAYS = 14;
+/** Said by the form, the assistant's builder and the compiler alike. */
+export const LINK_DAYS_REFUSAL =
+  'Only a link that asks the customer to approve or decline can stay open for days. A link to read, to send files or to sign lasts at most 24 hours.';
+/** The open links to customers, and how many of them stay open for days. */
+export interface OpenCustomerLinks {
+  readonly links: number;
+  readonly ofDays: number;
+}
+/** What the approver of any change reads while customers hold open links;
+ * null when they could not be counted. The list is named only to a company
+ * that has such links. */
+export const customerLinksEndSentence = (
+  open: OpenCustomerLinks | null,
+): string => {
+  if (open?.links === 0) return '';
+  const ends =
+    open === null
+      ? 'Open links to customers, if there are any, end'
+      : open.links === 1
+        ? '1 open link to customers ends'
+        : `${String(open.links)} open links to customers end`;
+  return `${ends} when this goes live. Nothing is sent by itself.${
+    open?.ofDays
+      ? ' Those that were open for days then stand under “Links to send again” on their list.'
+      : ''
+  }`;
+};
+/** Elapsed hours, never calendar days: a day with a clock change is not 24. */
+export const staysOpenForDays = (link: {
+  readonly maximumLifetimeHours: number;
+}): boolean => link.maximumLifetimeHours > CUSTOMER_LINK_HOURS;
 /** An older reader would treat a customer category or file request as unknown. */
 export function customerUploads(documents: {
   readonly categories?: readonly { readonly visibility: string }[];
@@ -61,4 +98,16 @@ export function documentAttachOperation(entityId: string): string {
 export function documentGenerateOperation(entityId: string): string {
   const [namespace, local] = entityId.split(':entity.');
   return `${namespace}:operation.document_generate_${local}`;
+}
+
+/**
+ * The first character the PDF renderer's built-in WinAnsi fonts cannot print,
+ * or null. The renderer refuses such a text; a drafter asks here first.
+ */
+export function unprintableInPdf(text: string): string | null {
+  return (
+    /[^\n\x20-\x7e\xa0-\xff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u2013\u2014\u2018\u2019\u201a\u201c\u201d\u201e\u2020\u2021\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]/u.exec(
+      text.normalize('NFC').replaceAll('\u202f', '\u00a0'),
+    )?.[0] ?? null
+  );
 }

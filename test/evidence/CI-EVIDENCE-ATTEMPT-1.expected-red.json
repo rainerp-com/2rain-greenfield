@@ -6,8 +6,8 @@
       "name": "executed-file-prior-attempt",
       "claim": "An executed-file download must exclude earlier attempts of the same commit.",
       "file": ".github/workflows/ci.yml",
-      "original": "pattern: reachability-*[9]-${{ github.sha }}-attempt-${{ github.run_attempt }}",
-      "replacement": "pattern: reachability-*[9]-${{ github.sha }}-attempt-*",
+      "original": "pattern: reachability-*[13579][9]-${{ github.sha }}-attempt-${{ github.run_attempt }}",
+      "replacement": "pattern: reachability-*[13579][9]-${{ github.sha }}-attempt-*",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "CI assigns each executed-file artifact to one bounded download"

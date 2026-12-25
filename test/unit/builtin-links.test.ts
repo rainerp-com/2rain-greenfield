@@ -135,11 +135,19 @@ function scripted(kind: string, input: unknown): DraftingModel {
   };
 }
 
-test('the shared catalog lists the built-in sales and purchase orders as link sources, and nothing else built in', () => {
+test('the shared catalog lists the built-in sales and purchase orders, and the shared item and location, as link sources, and nothing else built in', () => {
   const targets = customizationTargets(types as never);
   assert.deepEqual(
-    targets.builtInLinkSources?.map((s) => s.entityId),
-    [LINKS.purchaseOrder, LINKS.salesOrder],
+    targets.builtInLinkSources?.map((s) => [
+      s.entityId,
+      s.sharedTargetsOnly ?? false,
+    ]),
+    [
+      ['northstar.app:entity.item', true],
+      ['northstar.app:entity.location', true],
+      [LINKS.purchaseOrder, false],
+      [LINKS.salesOrder, false],
+    ],
     'only company-scoped documents are link sources',
   );
 });
@@ -189,7 +197,7 @@ test('a required link, a link to a built-in record, and a link on another built-
       // A shared built-in (read in every company) never links to one
       // company's record.
       { ...salesOrderAgreementLink(), entity: 'northstar.app:entity.item' },
-      /Choose a tenant record type with its own list and record page\./u,
+      /Item is shared by every company, so its link points to a shared record type you built\. Agreement belongs to one company\./u,
     ],
     [
       { ...salesOrderAgreementLink(), entity: 'northstar.app:entity.party' },

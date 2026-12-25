@@ -1,7 +1,7 @@
 # SHARED-RECORD-TYPE-1 — two business setups share one record type: "use the existing record type" or "keep both", resolved into an ordinary draft
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50611346376
 Lane 2026-12-19/20, `packet/SHARED-RECORD-TYPE-1` from `claude/fix-245` at `b8c587ad3`; review fix round on REVISE `bf645ee5f`. No migration, no rung, no grant, no Critical path. G01 closed.
 
 ## Start (owner-endorsed review 2026-12-18)

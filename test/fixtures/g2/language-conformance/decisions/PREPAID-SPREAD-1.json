@@ -1,0 +1,9 @@
+{
+  "packet": "PREPAID-SPREAD-1",
+  "rationale": {
+    "unobserved": "PREPAID-SPREAD-1 adds one optional shape no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. holdingRoleId beside a bill's recognition dates (the existing asset role a cost paid ahead waits on) is set only by declareOpenItemPosting with spreadCosts; its execution evidence is test/postgres/prepaid-costs.test.ts and test/postgres/owner-clicks-prepaid-costs.test.ts (issue, month, early end, void, closed month) and test/unit/prepaid-costs.test.ts (the form's member, the approver's words, the reader)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItemPostings[].counterRole.recognition.holdingRoleId"
+  ]
+}

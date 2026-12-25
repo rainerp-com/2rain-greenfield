@@ -2,6 +2,7 @@ import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import { withoutEdges } from '../../canonical-model/src/linear-text.js';
 import type {
   CompiledDerivedField,
   CompiledResolvedValue,
@@ -145,7 +146,7 @@ import {
 import { runThenCleanup } from './run-then-cleanup.js';
 import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
 import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
-import { fulfillmentBinding } from './fulfillment.js';
+import { stockHoldBinding } from './fulfillment.js';
 import {
   archiveInDependencyOrder,
   cleanupReports,
@@ -158,6 +159,18 @@ import {
   type CleanupPool,
 } from './verification-cleanup-order.js';
 import { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
+import {
+  changeDocumentsProof,
+  classifyLeftovers,
+  leftoverCandidateReleases,
+  leftoverChangeDocuments,
+  recordChangeDocuments,
+  recordName,
+  releaseScopeLockHeld,
+  verificationRefusalSentence,
+  type LeftoverFindings,
+  type LeftoverRecord,
+} from './verification-leftovers.js';
 
 type ResultSetVersion =
   | typeof VERIFICATION_PARTITIONED_RESULT_SET_VERSION
@@ -362,6 +375,8 @@ export class PostgresReleaseVerificationService {
     command: ExecuteReleaseVerificationCommand,
     executor: VerificationScenarioExecutor,
     view?: IssuedRequestRuntimeView,
+    leftovers?: LeftoverHooks,
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<() => Promise<DurableReleaseVerificationEvidence>> {
     assertClosedCommand(command);
     assertUuid(command.evidenceId, 'evidenceId');
@@ -374,7 +389,7 @@ export class PostgresReleaseVerificationService {
       command.compiledRelease,
     );
     if (existing) return () => Promise.resolve(existing);
-    await this.#refuseLiveProbeRecords(context, command);
+    await this.#recoverLeftovers(context, command, leftovers);
 
     const workflowPool = binding.workflows
       ? this.workflowVerifierPool
@@ -420,8 +435,20 @@ export class PostgresReleaseVerificationService {
       );
     }
 
-    return () =>
-      this.#persistEvidence(context, command, binding, executed, workflows);
+    // STAFF-APPROVAL-MERGE-1 (BATCH-248A port): the staff worker's witness
+    // is written inside the persisting step, so only for a run whose probe
+    // cleanup succeeded and whose evidence is about to be stored. An existing
+    // evidence row returns above without calling it.
+    return async () => {
+      await beforePersist?.(executed);
+      return this.#persistEvidence(
+        context,
+        command,
+        binding,
+        executed,
+        workflows,
+      );
+    };
   }
 
   async #persistEvidence(
@@ -479,48 +506,154 @@ export class PostgresReleaseVerificationService {
   }
 
   /**
-   * Review H1: a record verification created for this candidate release
-   * (its first change document is written under the release id) whose last
-   * change document is not its archive is a probe row an earlier, failed
-   * attempt left live. It is reported by name and the approval refused;
-   * it is never admitted.
+   * PUBLISH-RETRY-1 (review H1 and M1 of PUBLISH-SPEED-3-CLEANUP): before any
+   * scenario, the probe records an earlier, unfinished verification of this
+   * release left live (`classifyLeftovers`: by proof from the change
+   * documents, never by name or age) are archived through the same
+   * dependency-ordered cleanup and the same audited write path, and named in
+   * the report and the log. With the release-scope lock held (every
+   * production caller: Customize and start-up), the leftovers of abandoned
+   * drafts (other releases with neither admission nor evidence) are archived
+   * too, where this candidate has their record type. The scenarios start only
+   * once a second read finds none of this release's left. A record this
+   * release's verification created that someone else changed since is
+   * refused by name and nothing is changed. Without the lock (a direct call)
+   * leftovers are refused by name, as before: a concurrent verification's
+   * records in flight would look the same.
+   *
+   * When this release had an earlier attempt at all, this attempt's probe
+   * tokens take a fresh salt, so its record ids, values and idempotency keys
+   * do not replay the earlier attempt's (a clean first attempt is unchanged).
    */
-  async #refuseLiveProbeRecords(
+  async #recoverLeftovers(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
+    hooks: LeftoverHooks | undefined,
   ): Promise<void> {
-    const left = await withTrustedRequestTransaction(
-      this.pool,
-      context,
-      (client) =>
-        client.query<{ record_type: string; record_id: string }>(
-          `WITH created AS (
-             SELECT record_type, record_id
-               FROM platform.trust_business_change_documents
-              WHERE tenant_id = $1 AND environment_id = $2
-                AND release_id = $3 AND revision = 1),
-           last AS (
-             SELECT DISTINCT ON (d.record_type, d.record_id)
-                    d.record_type, d.record_id, d.changes
-               FROM platform.trust_business_change_documents d
-               JOIN created USING (record_type, record_id)
-              WHERE d.tenant_id = $1 AND d.environment_id = $2
-              ORDER BY d.record_type, d.record_id, d.revision DESC,
-                       d.recorded_at DESC)
-           SELECT record_type, record_id FROM last
-            WHERE NOT changes @> '[{"fieldId": "archiveStatus", "newState": {"state": "VALUE", "value": true}}]'::jsonb
-            ORDER BY record_type, record_id
-            LIMIT 21`,
-          [context.tenantId, context.environmentId, command.releaseId],
-        ),
-    );
-    if (!left.rows.length) return;
-    throw failure(
-      'VERIFICATION_PROBE_RECORDS_LEFT_LIVE',
-      `an earlier verification of this release left probe records live, so it cannot be approved again: ${left.rows
+    const find = () =>
+      withTrustedRequestTransaction(this.pool, context, async (client) => {
+        const held = await releaseScopeLockHeld(client, context);
+        const releases = await leftoverCandidateReleases(
+          client,
+          context,
+          command.releaseId,
+          held && hooks !== undefined,
+        );
+        const findings = classifyLeftovers(
+          await leftoverChangeDocuments(
+            client,
+            context,
+            context.principalId,
+            releases,
+          ),
+          {
+            principalId: context.principalId,
+            candidateReleaseIds: new Set(releases),
+            releaseId: command.releaseId,
+          },
+        );
+        return { held, findings };
+      });
+    const own = <T extends LeftoverRecord>(records: readonly T[]) =>
+      records.filter((record) => record.releaseId === command.releaseId);
+    const named = (records: readonly LeftoverRecord[]) =>
+      `${records
         .slice(0, 20)
-        .map((row) => `${row.record_id} of ${row.record_type}`)
-        .join('; ')}${left.rows.length > 20 ? '; and more' : ''}`,
+        .map(recordName)
+        .join(
+          '; ',
+        )}${records.length > 20 ? `; and ${String(records.length - 20)} more` : ''}`;
+    const { held, findings } = await find();
+    const touched = own(findings.touched);
+    if (touched.length)
+      throw refusal(
+        'VERIFICATION_PROBE_RECORDS_TOUCHED',
+        `${touched
+          .slice(0, 20)
+          .map((record) => `${recordName(record)} (${record.reason})`)
+          .join('; ')}${touched.length > 20 ? '; and more' : ''}`,
+      );
+    const mine = own(findings.leftovers);
+    if (!held || !hooks) {
+      if (mine.length)
+        throw refusal('VERIFICATION_PROBE_RECORDS_LEFT_LIVE', named(mine));
+      return;
+    }
+    // Review H1: salt whenever this release had an earlier attempt (its own
+    // records, or another draft's leftovers an attempt of it archived) or any
+    // leftover is found now: an unsalted recovery replays the idempotency
+    // keys of a recovery that was cut part way, with other records as input.
+    if (findings.attempted || findings.leftovers.length)
+      hooks.beginRetryAttempt();
+    if (!findings.leftovers.length) return;
+    const skipped: LeftoverRecord[] = [];
+    // Review H2: only this release's own leftovers can refuse it.
+    if (mine.length) {
+      try {
+        skipped.push(...(await hooks.archiveLeftovers(findings, mine)));
+      } catch (error) {
+        // Review M1: changed after its proof: refused as touched, by name.
+        if (
+          (error as { code?: unknown } | null)?.code ===
+          'VERIFICATION_PROBE_RECORDS_TOUCHED'
+        )
+          throw error;
+        throw Object.assign(
+          refusal(
+            'VERIFICATION_LEFTOVER_CLEANUP_FAILED',
+            `${named(mine)}: ${String((error as Error)?.message ?? error)}`,
+          ),
+          { cause: error },
+        );
+      }
+      const again = await find();
+      const left = own(again.findings.leftovers);
+      if (left.length || own(again.findings.touched).length)
+        throw refusal(
+          'VERIFICATION_LEFTOVER_CLEANUP_FAILED',
+          `still live after clearing: ${named(left)}`,
+        );
+    }
+    // Review H2: other releases' leftovers in a second pass, one release at
+    // a time; a release whose leftovers cannot be archived is logged by name
+    // and refuses nothing (their own approval would refuse on them).
+    const others = findings.leftovers.filter(
+      (record) => record.releaseId !== command.releaseId,
+    );
+    const failed: { releaseId: string; reason: string }[] = [];
+    for (const releaseId of [
+      ...new Set(others.map((record) => record.releaseId)),
+    ]) {
+      try {
+        skipped.push(
+          ...(await hooks.archiveLeftovers(
+            findings,
+            others.filter((record) => record.releaseId === releaseId),
+          )),
+        );
+      } catch (error) {
+        failed.push({
+          releaseId,
+          reason: String((error as Error)?.message ?? error),
+        });
+      }
+    }
+    const kept = new Set(skipped.map(recordName));
+    let stuck: LeftoverRecord[] = [];
+    if (failed.length) {
+      const remaining = await find();
+      stuck = remaining.findings.leftovers.filter(
+        (record) =>
+          record.releaseId !== command.releaseId &&
+          !kept.has(recordName(record)),
+      );
+    }
+    const unarchived = new Set([...kept, ...stuck.map(recordName)]);
+    const archivedNow = findings.leftovers.filter(
+      (record) => !unarchived.has(recordName(record)),
+    );
+    console.warn(
+      `VERIFICATION_LEFTOVERS_ARCHIVED: before checking release ${command.releaseId}, archived ${String(archivedNow.length)} test records an earlier, unfinished check left live (${String(mine.length)} of this release, ${String(archivedNow.length - mine.length)} of abandoned drafts): ${named(archivedNow)}${skipped.length ? `; left for a later check, whose release has their record type: ${named(skipped)}` : ''}${failed.length ? `; could not be cleared (left live; this change is not refused for them): ${failed.map((entry) => `release ${entry.releaseId}: ${named(stuck.filter((record) => record.releaseId === entry.releaseId))} (${entry.reason.slice(0, 300)})`).join('; ')}` : ''}`,
     );
   }
 
@@ -547,6 +680,13 @@ export class PostgresReleaseVerificationService {
   async executeSemanticCandidateAndPersist(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
+    /**
+     * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): called with the
+     * executed result set after it conforms and before it is persisted, so
+     * the staff worker can record the digest it produced where the runtime
+     * login cannot write. Not called when evidence already exists.
+     */
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<DurableReleaseVerificationEvidence> {
     const snapshot = snapshotExecutionCommand(command);
     const actorIssuer = verificationActorIssuer();
@@ -567,6 +707,7 @@ export class PostgresReleaseVerificationService {
       snapshot,
       interpreter,
       actorIssuer,
+      beforePersist,
     );
   }
 
@@ -611,6 +752,7 @@ export class PostgresReleaseVerificationService {
     command: ExecuteReleaseVerificationCommand,
     executorProvider: SemanticOperationExecutor & SemanticQueryExecutor,
     actorIssuer: TrustedActorEnvelopeIssuer,
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<DurableReleaseVerificationEvidence> {
     const binding = releaseVerificationBinding(command.compiledRelease);
     const persist = await this.#executeSemanticCandidateWithExecutor(
@@ -625,6 +767,12 @@ export class PostgresReleaseVerificationService {
           command,
           (scenario) => executor.execute(scenario),
           view,
+          {
+            beginRetryAttempt: () => executor.beginRetryAttempt(),
+            archiveLeftovers: (findings, records) =>
+              executor.archiveLeftoverProbeRecords(findings, records),
+          },
+          beforePersist,
         ),
     );
     // Review H1: reached only once the probe cleanup has succeeded.
@@ -1794,6 +1942,8 @@ class SemanticVerificationExecutor {
   readonly #systemInputValues = new Map<string, Promise<string>>();
   #fixtureIndex = new Map<string, ObservedFixture>();
   #fixtureClears = 0;
+  /** PUBLISH-RETRY-1: empty on a first attempt; a fresh salt on a retry. */
+  #attemptSalt = '';
   readonly #storage: StorageTargetPayloadV1;
   /** Each quantity entry's subject, unit, conversion and owner entities. */
   readonly #quantityEntrySets: string[][] = [];
@@ -2058,12 +2208,84 @@ class SemanticVerificationExecutor {
    * (`cleanupPlan`: children before parents along every compiled storage
    * relation, strongly connected and guard-coupled entities as one group,
    * newest first inside a group) on at most three workers. Each record takes
-   * exactly the serial steps (`#archiveProbeRecord`). Nothing is retried: the
+   * exactly the serial steps (`#archiveProbeRecord`). Nothing is retried but a
+   * deadlock victim's transaction, once (`deadlockRetryNotice`): the
    * first refusal or timeout stops the hand-out, the archives in flight
    * settle, and then it is thrown.
    */
   async archiveProbeRecords(): Promise<void> {
-    const records = [...this.#createdRecords];
+    return this.#archiveRecords([...this.#createdRecords], null);
+  }
+
+  /** PUBLISH-RETRY-1: salts this attempt's probe tokens (see `#token`). */
+  beginRetryAttempt(): void {
+    this.#attemptSalt ||= randomUUID();
+  }
+
+  /**
+   * PUBLISH-RETRY-1: archives the leftovers of earlier, unfinished
+   * verifications through the same dependency-ordered cleanup and the same
+   * per-record steps as `archiveProbeRecords`. A leftover is read in the
+   * company its create recorded, which must itself be a record a
+   * verification created (`findings.proven`). A quantity entry with an
+   * entered quantity is cleared first with its witness's clear, as the
+   * accepted fixture record is. Just before each archive its change
+   * documents are read again (review H3): any written since its proof is a
+   * change by someone else, refused as touched; otherwise it is archived at
+   * the row revision just read. `records` are the leftovers to archive now
+   * (of one release).
+   * Returns those whose record type this candidate does not have (an
+   * abandoned draft's own types): left for a later verification whose
+   * release has them.
+   */
+  async archiveLeftoverProbeRecords(
+    findings: LeftoverFindings,
+    leftovers: readonly LeftoverRecord[],
+  ): Promise<readonly LeftoverRecord[]> {
+    const entities = new Set(
+      this.#storageEntities.map((entity) => entity.entityId),
+    );
+    const master = this.#storageEntities.find(
+      (entity) => entity.legalEntityMaster !== undefined,
+    )?.entityId;
+    for (const record of findings.proven)
+      if (record.entityId === master)
+        this.#arrangedLegalEntityIds.add(record.recordId);
+    const skipped = leftovers.filter(
+      (record) => !entities.has(record.entityId),
+    );
+    const proofs = new Map<string, string>();
+    const records = leftovers
+      .filter((record) => entities.has(record.entityId))
+      .map((record): VerificationRecord =>
+        Object.freeze({
+          entityId: record.entityId,
+          legalEntityId: record.legalEntityId,
+          recordId: record.recordId,
+          relations: Object.freeze({}),
+          values: Object.freeze({}),
+        }),
+      );
+    const clears = new Map<string, Record<string, unknown>>();
+    for (const scenario of this.#coupledPlans.values()) {
+      const witness = this.#fixtures.get(scenario.subjectId);
+      if (!witness) continue;
+      clears.set(
+        scenario.entityId,
+        this.#resolveInput(witness.clear, new Map()).values,
+      );
+    }
+    for (const record of leftovers)
+      proofs.set(recordKey(record), record.documents);
+    await this.#archiveRecords(records, { clears, proofs });
+    return skipped;
+  }
+
+  async #archiveRecords(
+    records: VerificationRecord[],
+    leftover: LeftoverArchive | null,
+  ): Promise<void> {
+    const leftoverClears = leftover?.clears ?? null;
     const entityIds = [
       ...this.#storageEntities.map((entity) => entity.entityId),
       ...records.map((record) => record.entityId),
@@ -2081,9 +2303,17 @@ class SemanticVerificationExecutor {
           .filter((entity) => Boolean(entity.legalEntity))
           .map((entity) => entity.entityId),
         quantityEntries: this.#quantityEntrySets,
-        fixtureEntityIds: [...this.#observedFixtures.values()].map(
-          (fixture) => fixture.record.entityId,
-        ),
+        fixtureEntityIds: leftoverClears
+          ? [
+              ...new Set(
+                records
+                  .map((record) => record.entityId)
+                  .filter((entityId) => leftoverClears.has(entityId)),
+              ),
+            ]
+          : [...this.#observedFixtures.values()].map(
+              (fixture) => fixture.record.entityId,
+            ),
         stockHolds: this.#stockHolds(),
         totalled: this.#totalledHeaders(),
       },
@@ -2096,10 +2326,11 @@ class SemanticVerificationExecutor {
     // A2: the fixture each record clears, indexed once (the first observed
     // fixture of the record, as the linear search found it).
     this.#fixtureIndex = new Map();
-    for (const fixture of this.#observedFixtures.values()) {
-      const key = recordKey(fixture.record);
-      if (!this.#fixtureIndex.has(key)) this.#fixtureIndex.set(key, fixture);
-    }
+    if (!leftoverClears)
+      for (const fixture of this.#observedFixtures.values()) {
+        const key = recordKey(fixture.record);
+        if (!this.#fixtureIndex.has(key)) this.#fixtureIndex.set(key, fixture);
+      }
     this.#fixtureClears = 0;
     const unreadable: { at: number; reason: string }[] = [];
     let at = records.length;
@@ -2133,9 +2364,9 @@ class SemanticVerificationExecutor {
               inFlight++;
               maxInFlight = Math.max(maxInFlight, inFlight);
               try {
-                fault?.(archived);
+                await fault?.(archived);
                 const reason = await Promise.race([
-                  this.#archiveProbeRecord(record),
+                  this.#archiveProbeRecord(record, leftover),
                   watch.wait,
                 ]);
                 const slot = slots.get(record)!.shift()!;
@@ -2159,6 +2390,12 @@ class SemanticVerificationExecutor {
           fixtureClears: this.#fixtureClears,
           maxInFlight,
           deadlockRetries,
+          ...(leftoverClears
+            ? {
+                leftovers: records.length,
+                leftoverNames: records.slice(0, 20).map(recordName),
+              }
+            : {}),
         }),
       );
     }
@@ -2182,12 +2419,14 @@ class SemanticVerificationExecutor {
   #stockHolds(): CleanupFacts['stockHolds'] {
     const holding = lineStockBindings(this.view.projections.operation.payload)
       .map(({ binding }) => binding)
-      .filter((binding) => binding.host.hold !== undefined);
+      .filter(
+        ({ host }) => host.hold !== undefined || host.orderedOn !== undefined,
+      );
     if (!holding.length) return [];
     let reservation: string | null = null;
     try {
       reservation =
-        fulfillmentBinding(this.#storage)?.reservation.entityId ?? null;
+        stockHoldBinding(this.#storage)?.reservation.entityId ?? null;
     } catch {
       reservation = null;
     }
@@ -2237,7 +2476,9 @@ class SemanticVerificationExecutor {
    */
   async #archiveProbeRecord(
     record: VerificationRecord,
+    leftover: LeftoverArchive | null = null,
   ): Promise<string | null> {
+    const leftoverClears = leftover?.clears ?? null;
     const get = this.#findQueryForEntity(
       record.entityId,
       'get',
@@ -2275,7 +2516,55 @@ class SemanticVerificationExecutor {
       return `${record.recordId} of ${record.entityId} through ${get.queryId} (${queryAnswer(current)})`;
     }
     let revision = Number(row.revision);
-    const fixture = this.#fixtureIndex.get(recordKey(record));
+    // Review H3 (replacing the M1 revision rule): a leftover's change
+    // documents are read again now, after its row revision; one written since
+    // its proof (a person's edit always writes one) refuses it as touched,
+    // by name. Otherwise it is archived at the row revision just read, as the
+    // normal cleanup does: a line write that refreshed its header's stored
+    // totals moved the header's revision with no change document of its own.
+    // An edit after this read moves the revision, and the archive (or the
+    // clear) answers a conflict, caught below as touched.
+    const proof = leftover?.proofs.get(recordKey(record));
+    const touched = (why: string) =>
+      refusal(
+        'VERIFICATION_PROBE_RECORDS_TOUCHED',
+        `${recordName(record)} (${why})`,
+      );
+    if (proof !== undefined) {
+      const documents = await withTrustedRequestTransaction(
+        this.pool,
+        this.context,
+        (client) => recordChangeDocuments(client, this.context, record),
+      );
+      if (changeDocumentsProof(documents) !== proof)
+        throw touched(
+          `a change document was written to it after its proof (${String(documents.length)} now, last revision ${String(documents.at(-1)?.revision ?? 0)})`,
+        );
+    }
+    const moved = async (error: unknown): Promise<never> => {
+      if (proof !== undefined) {
+        const now = await this.#invokeQuery(
+          get,
+          { recordId: record.recordId },
+          record,
+        );
+        const after =
+          isRecord(now) && Array.isArray(now.records)
+            ? now.records.find(
+                (candidate) =>
+                  isRecord(candidate) && candidate.recordId === record.recordId,
+              )
+            : null;
+        if (isRecord(after) && Number(after.revision) !== revision)
+          throw touched(
+            `its revision moved to ${String(after.revision)} while it was being cleared`,
+          );
+      }
+      throw error;
+    };
+    const fixture = leftoverClears
+      ? leftoverFixture(leftoverClears.get(record.entityId), row.values)
+      : this.#fixtureIndex.get(recordKey(record));
     if (fixture) {
       const cleared = await this.#invokeEffect(
         record.entityId,
@@ -2285,7 +2574,7 @@ class SemanticVerificationExecutor {
           expectedRevision: revision,
           patch: fixture.clear,
         },
-      );
+      ).catch(moved);
       if (cleared.outcome !== 'succeeded')
         throw failure(
           'VERIFICATION_FIXTURE_MISMATCH',
@@ -2297,7 +2586,7 @@ class SemanticVerificationExecutor {
     await this.#invokeEffect(record.entityId, 'archiveRecordEffect', {
       expectedRevision: revision,
       recordId: record.recordId,
-    });
+    }).catch(moved);
     return null;
   }
 
@@ -3012,12 +3301,18 @@ class SemanticVerificationExecutor {
     // LINKED-STEP-MOVE (note §8 Witness): a move step on a fresh record has
     // an empty link, so its line stops; it never moves a B.
     const moveLines = reviewed.review.moveLines ?? [];
+    // STEPS-1 (c): an engine action is not run here, so it reviews to no
+    // token: its own operation is verified by its own scenario.
+    const actionLines = reviewed.review.actionLines ?? [];
     if (
       ordinary ||
       otherChannel ||
       reviewed.grant !== undefined ||
       reviewed.review.linkedSteps !== undefined ||
-      !(reviewed.review.lines.length + moveLines.length) ||
+      !(reviewed.review.lines.length + moveLines.length + actionLines.length) ||
+      actionLines.some(
+        (line) => line.outcome !== 'refused' && line.outcome !== 'linkEmpty',
+      ) ||
       reviewed.review.lines.some(
         (line) =>
           !(
@@ -3032,9 +3327,11 @@ class SemanticVerificationExecutor {
         'a move with a linked step must refuse an ordinary grant and a review through any channel but the page, and review to no token on a record without a booking',
       );
     return {
-      positiveProbe: [...reviewed.review.lines, ...moveLines].map(
-        (line) => line.outcome,
-      ),
+      positiveProbe: [
+        ...reviewed.review.lines,
+        ...moveLines,
+        ...actionLines,
+      ].map((line) => line.outcome),
     };
   }
 
@@ -3056,6 +3353,29 @@ class SemanticVerificationExecutor {
         'a move approval scenario names a move of its record type',
       );
     const record = await this.#create(scenario.entityId, token);
+    // ONE-DOOR-1: a move that also does a step takes no ordinary grant (the
+    // linked step witness proves that), so the refusal is witnessed where a
+    // person meets it: the review asks the very function the confirm asks,
+    // says that no approval covers the fresh record, and makes no token.
+    if ((effect as { linkedSteps?: readonly unknown[] }).linkedSteps?.length) {
+      const reviewed = await this.operationGateway.prepareMoveReview(
+        this.view,
+        this.mediation.issueInvocation(this.view, 'UI'),
+        operation.operationId,
+        record.recordId,
+        record.legalEntityId ?? '',
+      );
+      if (
+        reviewed.review.needsApproval !== true ||
+        reviewed.grant !== undefined ||
+        reviewed.review.linkedSteps !== undefined
+      )
+        throw failure(
+          'VERIFICATION_MOVE_APPROVAL_INVALID',
+          'a move with a linked step that needs an approval must review to no token on a record nobody approved',
+        );
+      return { positiveProbe: MOVE_APPROVAL_REQUIRED };
+    }
     const argumentFields = operation.inputContract.fields;
     const entity = this.#requiredStorageEntity(scenario.entityId);
     const args = Object.fromEntries(
@@ -4327,7 +4647,7 @@ class SemanticVerificationExecutor {
 
   #token(label: string): string {
     this.#ordinal += 1;
-    return createHash('sha256')
+    const hash = createHash('sha256')
       .update('northstar.semantic-verification-probe/v1', 'utf8')
       .update(Uint8Array.of(0))
       .update(this.view.release.contentHash, 'utf8')
@@ -4336,9 +4656,12 @@ class SemanticVerificationExecutor {
       .update(Uint8Array.of(0))
       .update(label, 'utf8')
       .update(Uint8Array.of(0))
-      .update(String(this.#ordinal), 'utf8')
-      .digest('hex')
-      .slice(0, 12);
+      .update(String(this.#ordinal), 'utf8');
+    // PUBLISH-RETRY-1: a retry's tokens differ from the earlier attempt's;
+    // a first attempt hashes exactly what it did before.
+    if (this.#attemptSalt)
+      hash.update(Uint8Array.of(0)).update(this.#attemptSalt, 'utf8');
+    return hash.digest('hex').slice(0, 12);
   }
 }
 
@@ -4687,7 +5010,7 @@ function booleanPredicateValue(
 ): boolean | null {
   const normalizedTerms = predicate
     .split(/\s+AND\s+/iu)
-    .map((term) => term.trim().replace(/^\(+|\)+$/gu, ''));
+    .map((term) => withoutEdges(term.trim(), '(', ')'));
   const fieldTerm = normalizedTerms.find(
     (term) =>
       term.split(/\s+/u)[0]?.toLowerCase() === physicalColumnName.toLowerCase(),
@@ -5037,6 +5360,23 @@ function constantPredicateValue(predicate: unknown): boolean | undefined {
   return receipt.outcome === 'evaluated' ? receipt.result : undefined;
 }
 
+/**
+ * PUBLISH-RETRY-1: a leftover quantity entry is cleared before its archive
+ * exactly when it holds an entered quantity (a field its witness's clear
+ * empties is set), as only the accepted fixture record does.
+ */
+function leftoverFixture(
+  clear: Record<string, unknown> | undefined,
+  values: unknown,
+): { readonly clear: Record<string, unknown> } | undefined {
+  if (!clear || !isRecord(values)) return undefined;
+  return Object.entries(clear).some(
+    ([fieldId, value]) => value === null && values[fieldId] != null,
+  )
+    ? { clear }
+    : undefined;
+}
+
 /** A query result's outcome, with the gateway's reason when it has one. */
 function queryAnswer(result: unknown): string {
   if (!isRecord(result)) return 'no result';
@@ -5303,4 +5643,36 @@ function failure(
   message: string,
 ): ReleaseVerificationIntegrityError {
   return new ReleaseVerificationIntegrityError(code, message);
+}
+
+/** A refusal of the leftover family: its plain sentence, then the detail. */
+function refusal(
+  code: string,
+  detail: string,
+): ReleaseVerificationIntegrityError {
+  return failure(
+    code,
+    `${verificationRefusalSentence(code) ?? code} Records: ${detail}`,
+  );
+}
+
+/** PUBLISH-RETRY-1: how leftovers are archived (fixture clears, proven revisions). */
+interface LeftoverArchive {
+  readonly clears: ReadonlyMap<string, Record<string, unknown>>;
+  /** `recordKey` -> its change documents as the proof saw them (review H3). */
+  readonly proofs: ReadonlyMap<string, string>;
+}
+
+/** PUBLISH-RETRY-1: what the leftover recovery asks of the executor. */
+interface LeftoverHooks {
+  /** This release had an earlier attempt: salt this attempt's probe tokens. */
+  readonly beginRetryAttempt: () => void;
+  /**
+   * Archives `records` (leftovers of one release, from `findings`) where it
+   * can; returns those whose type it lacks.
+   */
+  readonly archiveLeftovers: (
+    findings: LeftoverFindings,
+    records: readonly LeftoverRecord[],
+  ) => Promise<readonly LeftoverRecord[]>;
 }

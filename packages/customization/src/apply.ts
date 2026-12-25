@@ -1,7 +1,13 @@
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
+import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
 import { changeMemberTitle } from './change-member.js';
-import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import {
+  askingSteps,
+  isBookingRule,
+  retiredBookingRules,
+  undecidedSteps,
+} from './booking-rules.js';
 import { declareBookingRule } from './apply/booking-rule.js';
 import { retiredBookingClasses } from './booking-class.js';
 import { retiredBookableResources } from './booking-slot.js';
@@ -39,6 +45,7 @@ import {
 } from './apply/document.js';
 import { addDerivedValue, headerReadsStatus } from './apply/derived-value.js';
 import { declareOpenItemPosting } from './apply/open-item-posting.js';
+import { addPostingRule, endPostingRule } from './apply/posting-rule.js';
 import { declareDocumentTax } from './apply/document-tax.js';
 import { declareDocumentMatch } from './apply/document-match.js';
 import { addDateTimeField, addField } from './apply/field.js';
@@ -48,6 +55,7 @@ import { requireApproval } from './apply/approval.js';
 import { addLinkedStep } from './apply/linked-step.js';
 import { addLineTable } from './apply/line-table.js';
 import { addPricedRecord } from './apply/priced-record.js';
+import { unnamedTakenTotal } from './priced-bill-copies.js';
 import {
   addLink,
   checkCreateTimeLinks,
@@ -74,7 +82,10 @@ import { declareStructure } from './apply/structure.js';
 import { declareItemFlow } from './apply/item-flow.js';
 import { addTimeEntries, setTimeClockRules } from './apply/time-clock.js';
 import { addWorkLog } from './apply/work-log.js';
-import { declareDocumentGeneration } from './apply/document-generation.js';
+import {
+  billedOntoAnotherType,
+  declareDocumentGeneration,
+} from './apply/document-generation.js';
 import { addRecordTemplateBindingRevision } from './apply/record-template.js';
 import { addRecordType } from './apply/record-type.js';
 import { addMeasureRevision, addReportRevision } from './apply/report.js';
@@ -88,7 +99,15 @@ import {
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
-import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
+import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
+import { keptTotalProblem } from '../../canonical-model/src/kept-records.js';
+import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
+import { mutualWaits } from '../../canonical-model/src/record-hold.js';
+import {
+  removeCompanyRule,
+  saveLogicBlock,
+  saveWorkflow,
+} from './apply/workflow.js';
 import {
   applyDescribed,
   describedBoardSupersession,
@@ -114,6 +133,7 @@ export {
   checkCreateTimeLinks,
   linkableBuiltInHeader,
   linkableLaterTypes,
+  linkableSharedBuiltIn,
   REQUIRED_LINK_LATER_CAPABILITY,
   requiredLinkLaterRefusal,
 } from './apply/link.js';
@@ -177,6 +197,13 @@ export function applyCustomizationPatches(
    * runs.
    */
   onLastSetMember?: (memberIndex: number, authored: Readonly<Json>) => void,
+  /**
+   * BOOKING-EDGES-1 (review round 9): every change here is a recorded one,
+   * applied again. What this packet newly asks of a change is asked when it
+   * is saved, never of a recorded one: a company whose older change would be
+   * refused today could otherwise never save another.
+   */
+  recorded = false,
 ): CustomizationApplication {
   const decisions = chainDecisions(patches, origins);
   const resumed = onLastSetMember
@@ -192,9 +219,26 @@ export function applyCustomizationPatches(
   const authored = resumed?.authored ?? (structuredClone(base) as Json);
   const previous: SingleCustomizationPatch[] = resumed?.previous ?? [];
   if (applier && !resumed) applier.work.fullReplays += 1;
+  /** BOOKING-EDGES-1: what waited for each other before the last change. */
+  let waitedBefore: ReturnType<typeof mutualWaits> | undefined;
+  /** JOB-RIGHT-1: actions that already went past a posting before it. */
+  let unpostedBefore: ReturnType<typeof unpostedEntrances> | undefined;
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
+    if (!recorded && index === patches.length - 1) {
+      waitedBefore = mutualWaits(authored);
+      unpostedBefore = unpostedEntrances(authored);
+    }
+    // BOOKING-EDGES-1: which steps asked who has the record before a change
+    // that is being saved; a recorded change is applied as it was accepted.
+    const askedBefore =
+      !recorded &&
+      checkLinksOnLastChange &&
+      index === patches.length - 1 &&
+      members.some((m) => m.kind === 'declareResourceBlock')
+        ? askingSteps(authored)
+        : undefined;
     // SHARED-RECORD-TYPE-1: a "use an existing record type" choice is
     // resolved into ordinary members before drafting; never applied as is.
     if (change.kind === 'changeSet' && change.reuse)
@@ -255,7 +299,22 @@ export function applyCustomizationPatches(
           patchIndex: index,
           ...memberOf(change, memberIndex),
         });
+      const undecided =
+        askedBefore &&
+        isBookingRule(effectivePatch) &&
+        undecidedSteps(askedBefore, authored, effectivePatch);
+      if (undecided)
+        return Object.freeze({
+          status: 'refused' as const,
+          code: 'CUSTOMIZE_BOOKING_RULE_CONFLICT' as const,
+          message: undecided,
+          patchIndex: index,
+          ...memberOf(change, memberIndex),
+        });
       previous.push(effectivePatch);
+      // LABOUR-COST-1 (owner ruling 4): a permission minted for a record
+      // type given by name only is born given by name only.
+      keepByNameFamilies(authored);
       if (
         onLastSetMember &&
         change.kind === 'changeSet' &&
@@ -263,6 +322,24 @@ export function applyCustomizationPatches(
       )
         onLastSetMember(memberIndex, authored);
     }
+  }
+  // BILL-TAKEN-1: whichever way a new button was made, it names the line
+  // total it compares with. A change already recorded is replayed as it is.
+  if (!recorded && checkLinksOnLastChange && patches.length) {
+    const last = patches.at(-1)!;
+    const members = last.kind === 'changeSet' ? last.patches : [last];
+    const message =
+      unnamedTakenTotal(authored, members) ??
+      members
+        .map((member) => billedOntoAnotherType(authored, member))
+        .find((said) => said !== null);
+    if (message)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID' as const,
+        message,
+        patchIndex: patches.length - 1,
+      });
   }
   applier?.[keep](
     base,
@@ -287,6 +364,71 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
         message: headerReads.message,
+        patchIndex: patches.length - 1,
+      });
+    // BOOKING-EDGES-1: two records that would wait for each other for good,
+    // whichever of the two changes came last; the compiler asks it again. One
+    // that was so before this change stops nothing: it may be live. Nor is a
+    // recorded change asked.
+    const waits = recorded ? [] : mutualWaits(authored);
+    if (waits.length && !waitedBefore)
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+      );
+    const waiting = waits.find(
+      (one) => !waitedBefore?.some((before) => before.rule === one.rule),
+    );
+    if (waiting)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_GUARD_MOVE_INVALID' as const,
+        message: waiting.rule,
+        patchIndex: patches.length - 1,
+      });
+    // JOB-RIGHT-1: an action beside the one that posts, or a posting beside an
+    // action, whichever came last. One that was so before is left as it is.
+    const unposted = recorded ? [] : unpostedEntrances(authored);
+    if (unposted.length && !unpostedBefore)
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+      );
+    const skips = unposted.find(
+      (one) => !unpostedBefore?.some((before) => before.key === one.key),
+    );
+    if (skips)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_POSTING_CONFLICT' as const,
+        message: skips.rule,
+        patchIndex: patches.length - 1,
+      });
+    // JOB-RIGHT-1: a rule that keeps a record beside a total that adds records
+    // nothing keeps, whichever came last.
+    const loose = recorded ? null : keptTotalProblem(authored);
+    if (loose)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_KEPT_WHILE_INVALID' as const,
+        message: loose.rule,
+        patchIndex: patches.length - 1,
+      });
+    // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a
+    // customer's signature or decision added after its stages were opened.
+    // Asked of the change being saved, not of a recorded one.
+    const settled = recorded ? null : openedStagesProblem(authored);
+    if (settled)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_OPENED_STAGES_CONFLICT' as const,
+        message: settled.rule,
         patchIndex: patches.length - 1,
       });
   }
@@ -412,6 +554,10 @@ export function applyOne(
       return declareJournalCostObject(authored, patch);
     case 'declareOpenItemPosting':
       return declareOpenItemPosting(authored, patch, previous);
+    case 'addPostingRule':
+      return addPostingRule(authored, patch);
+    case 'endPostingRule':
+      return endPostingRule(authored, patch);
     case 'declareResourceBlock':
     case 'declareResourceEligibility':
       return declareBookingRule(authored, patch, previous, identityOnly);
@@ -472,6 +618,8 @@ export function applyOne(
       return saveWorkflow(authored, patch);
     case 'saveLogicBlock':
       return saveLogicBlock(authored, patch);
+    case 'removeCompanyRule':
+      return removeCompanyRule(authored, patch);
     case 'addDocumentField':
     case 'addUploadCategory':
       return addDocumentDeclaration(authored, patch);

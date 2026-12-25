@@ -114,8 +114,8 @@
       "name": "x39-read-grants",
       "claim": "A known rule without its read grant is unavailable.",
       "file": "packages/postgres-provider/src/quantity-mutation.ts",
-      "original": "if (!ctx.company || !(await ctx.grant(id, ctx.company))) unavailable(ctx);",
-      "replacement": "if (!ctx.company || !(await ctx.grant(id, ctx.company))) continue;",
+      "original": "    if (!ctx.company || !(await ctx.grant(ctx.client, id, ctx.company)))\n      unavailable(ctx);",
+      "replacement": "    if (!ctx.company || !(await ctx.grant(ctx.client, id, ctx.company)))\n      continue;",
       "test": {
         "files": ["test/postgres/measured-entry.test.ts"],
         "namePattern": "^Measured entries retain the exact accepted revision in two unrelated records$"

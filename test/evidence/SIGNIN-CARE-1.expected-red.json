@@ -1,0 +1,254 @@
+{
+  "version": 1,
+  "packet": "SIGNIN-CARE-1",
+  "entries": [
+    {
+      "name": "care-off-when-absent",
+      "claim": "A worker whose deployment names no housekeeping does none: it posts nothing to the books.",
+      "file": "apps/api/src/staff-housekeeping.ts",
+      "original": "  const names = entries.map((entry) => entry.split('@')[0]!);",
+      "replacement": "  if (entries.length === 0) entries.push('reversals@2026-12-23/9');\n  const names = entries.map((entry) => entry.split('@')[0]!);",
+      "test": {
+        "files": ["test/postgres/staff-housekeeping.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-housekeeping.test.ts",
+          "name": "absent: nothing runs, as before this packet",
+          "expected": "a worker nobody told to do so posted to the books"
+        }
+      ]
+    },
+    {
+      "name": "care-count-only-first",
+      "claim": "Old bookings are only counted until the deployment accepts the number.",
+      "file": "apps/api/src/staff-housekeeping.ts",
+      "original": "waiting === 0 || asked.acceptsBacklog ? 'runs' : 'waits';",
+      "replacement": "waiting >= 0 || asked.acceptsBacklog ? 'runs' : 'waits';",
+      "test": {
+        "files": ["test/postgres/staff-housekeeping-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-housekeeping-work.test.ts",
+          "name": "old bookings: the first pass counts them and ends none, now or later",
+          "expected": "an old hold was ended though only counted"
+        },
+        {
+          "file": "test/postgres/staff-housekeeping-work.test.ts",
+          "name": "accepted, they are ended here and nowhere else",
+          "expected": "the accepted worker did not count exactly this environment’s one old hold"
+        }
+      ]
+    },
+    {
+      "name": "care-one-failure-alone",
+      "claim": "A refused piece of housekeeping leaves the others to run.",
+      "file": "apps/api/src/staff-housekeeping.ts",
+      "original": "          reason: detail(error),\n        });",
+      "replacement": "          reason: detail(error),\n        });\n        return;",
+      "test": {
+        "files": ["test/postgres/staff-housekeeping-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-housekeeping-work.test.ts",
+          "name": "a notice reaches the inbox; a refused piece is named and stops no other",
+          "expected": "a refused piece stopped the next one"
+        }
+      ]
+    },
+    {
+      "name": "care-sweep-own-environment",
+      "claim": "The booking sweep of a staff worker ends no booking of another environment.",
+      "file": "db/migrations/0278_housekeeping_and_reversal_by_hand.sql",
+      "original": "platform.booking_resources d WHERE (d.tenant_id,d.environment_id)=(t,e) AND EXISTS",
+      "replacement": "platform.booking_resources d WHERE EXISTS",
+      "test": {
+        "files": ["test/postgres/staff-housekeeping-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-housekeeping-work.test.ts",
+          "name": "accepted, they are ended here and nowhere else",
+          "expected": "the sweep did not end exactly this environment’s hold"
+        }
+      ]
+    },
+    {
+      "name": "care-count-own-environment",
+      "claim": "The number printed counts this environment only.",
+      "file": "db/migrations/0278_housekeeping_and_reversal_by_hand.sql",
+      "original": "WHERE (b.tenant_id, b.environment_id) = (t, e) AND (d.tenant_id, d.environment_id) = (t, e) AND b.parent_id IS NULL",
+      "replacement": "WHERE b.parent_id IS NULL",
+      "test": {
+        "files": ["test/postgres/staff-housekeeping-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-housekeeping-work.test.ts",
+          "name": "old bookings: the first pass counts them and ends none, now or later",
+          "expected": "the first pass did not count this environment’s one old hold"
+        },
+        {
+          "file": "test/postgres/staff-housekeeping-work.test.ts",
+          "name": "accepted, they are ended here and nowhere else",
+          "expected": "the accepted worker did not count exactly this environment’s one old hold"
+        }
+      ]
+    },
+    {
+      "name": "care-right-to-post",
+      "claim": "Only a person who may post journals is offered a reversal to review.",
+      "file": "db/migrations/0278_housekeeping_and_reversal_by_hand.sql",
+      "original": "    OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')\n    OR NOT EXISTS",
+      "replacement": "    OR NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/staff-reversal-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-reversal-by-hand.test.ts",
+          "name": "without the right to post journals there is nothing to press",
+          "expected": "the reversal is offered to a person who may not post journals"
+        }
+      ]
+    },
+    {
+      "name": "care-exact-opposite",
+      "claim": "The person reads the exact opposite of the entry before confirming it. That the posted mirror is exact rests on the older controls reverse-mirror-sides and reverse-mirror-cost-sets of REVERSE-1.",
+      "file": "db/migrations/0278_housekeeping_and_reversal_by_hand.sql",
+      "original": "CASE leg.side WHEN 'C' THEN amount_text ELSE '' END, CASE leg.side WHEN 'D' THEN amount_text ELSE '' END",
+      "replacement": "CASE leg.side WHEN 'D' THEN amount_text ELSE '' END, CASE leg.side WHEN 'C' THEN amount_text ELSE '' END",
+      "test": {
+        "files": ["test/postgres/staff-reversal-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-reversal-by-hand.test.ts",
+          "name": "the journal shows the exact mirror, and the press posts it",
+          "expected": "the review does not show the exact opposite of the entry"
+        }
+      ]
+    },
+    {
+      "name": "care-not-before-its-day",
+      "claim": "A person cannot post a reversal before the day the journal named.",
+      "file": "db/migrations/0278_housekeeping_and_reversal_by_hand.sql",
+      "original": "  IF due.reverse_on > north_star_internal",
+      "replacement": "  IF false AND due.reverse_on > north_star_internal",
+      "test": {
+        "files": ["test/postgres/staff-reversal-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-reversal-by-hand.test.ts",
+          "name": "never before its day, and by two people at once only once",
+          "expected": "a reversal was posted before its day"
+        }
+      ]
+    },
+    {
+      "name": "care-second-press",
+      "claim": "Of two presses one posts and the other is told the reversal is in the books.",
+      "file": "db/migrations/0278_housekeeping_and_reversal_by_hand.sql",
+      "original": "  IF due.state = 'posted' THEN RAISE",
+      "replacement": "  IF false AND due.state = 'posted' THEN RAISE",
+      "test": {
+        "files": ["test/postgres/staff-reversal-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-reversal-by-hand.test.ts",
+          "name": "never before its day, and by two people at once only once",
+          "expected": "the second of two presses was not told that the reversal is posted"
+        }
+      ]
+    },
+    {
+      "name": "care-close-says-why",
+      "claim": "A close refused for a reversal says which journals stop it.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "if (current.next === 0 && reversalStopsClose(failure)) {",
+      "replacement": "if (current.next < 0 && reversalStopsClose(failure)) {",
+      "test": {
+        "files": ["test/postgres/staff-reversal-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-reversal-by-hand.test.ts",
+          "name": "the refused close names the journal and links to it",
+          "expected": "the refused close does not say why"
+        }
+      ]
+    },
+    {
+      "name": "care-press-asks-the-right",
+      "claim": "The last press asks the ledger itself for the right to post journals, whatever came before it.",
+      "file": "db/migrations/0278_housekeeping_and_reversal_by_hand.sql",
+      "original": "     OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')\n     OR north_star_internal.ledger_company_live",
+      "replacement": "     OR north_star_internal.ledger_company_live",
+      "test": {
+        "files": ["test/postgres/staff-reversal-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-reversal-by-hand.test.ts",
+          "name": "without the right to post journals there is nothing to press",
+          "expected": "the last press does not ask for the right to post journals"
+        }
+      ]
+    },
+    {
+      "name": "care-press-posts-what-was-read",
+      "claim": "The last press posts nothing unless it carries the digest of what the person read.",
+      "file": "db/migrations/0278_housekeeping_and_reversal_by_hand.sql",
+      "original": "  IF p.digest IS DISTINCT FROM input#>>'{arguments,reversalDigest}' THEN",
+      "replacement": "  IF false AND p.digest IS DISTINCT FROM input#>>'{arguments,reversalDigest}' THEN",
+      "test": {
+        "files": ["test/postgres/staff-reversal-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-reversal-by-hand.test.ts",
+          "name": "the last press posts only what was read",
+          "expected": "the last press posted without the digest of what was read"
+        }
+      ]
+    },
+    {
+      "name": "care-needs-its-ruling",
+      "claim": "A job whose deployment names no ruling of the owner does not start.",
+      "file": "apps/api/src/staff-housekeeping.ts",
+      "original": "    if (ruling && isDay(ruling[1]!) && Number(ruling[2]) === ANSWERS[job])\n      jobs.push({ job, rulingDate: ruling[1]!, answer: ANSWERS[job] });",
+      "replacement": "    if (!ruling || Number(ruling[2]) === ANSWERS[job])\n      jobs.push({\n        job,\n        rulingDate: ruling?.[1] ?? '2026-12-23',\n        answer: ANSWERS[job],\n      });",
+      "test": {
+        "files": ["test/postgres/staff-housekeeping.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-housekeeping.test.ts",
+          "name": "without its ruling the job does not start, and the worker does",
+          "expected": "a job opened without a ruling posted to the books"
+        }
+      ]
+    },
+    {
+      "name": "care-refusal-is-told",
+      "claim": "A reversal the books refused is told to people with the reason.",
+      "file": "db/migrations/0278_housekeeping_and_reversal_by_hand.sql",
+      "original": "  SELECT CASE WHEN r.attempts = 0 OR coalesce(r.held_reason, r.last_error) IS NULL THEN '{}'::jsonb",
+      "replacement": "  SELECT CASE WHEN r.attempts >= 0 OR coalesce(r.held_reason, r.last_error) IS NULL THEN '{}'::jsonb",
+      "test": {
+        "files": ["test/postgres/staff-housekeeping.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-housekeeping.test.ts",
+          "name": "the pages say who, what runs here, and why one could not be posted",
+          "expected": "the journal does not say why the reversal was not posted"
+        }
+      ]
+    }
+  ]
+}

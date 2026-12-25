@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import { customerDecisionBookingRefusal } from '../../canonical-model/src/cancel-effects.js';
 import { statePrecondition } from './apply/editor.js';
+import { chargeLimitWords } from './charge-stages.js';
 import type { SingleCustomizationPatch } from './patch.js';
 
 /**
@@ -560,6 +561,11 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
         ? `A ${owner} cannot move to another state while its ${role} booking is held, confirmed or in use, whatever moves it (a person, stock, posting, settlement or delivery), and cannot be archived then: cancel or return it first. A ${owner} already outside ${listed} with such a booking keeps it until it is cancelled or returned, and until then can move only back into ${listed}.`
         : `${role} already booked stays booked if the ${owner} moves to another state: it can still be cancelled, and it can be confirmed or moved only while the ${owner} is ${listed}.${cancelling(to, String((op.booking as Row).ownerEntity)) ? ` A move that cancels the ${owner} is refused while it is booked.` : ''}`,
     );
+    const charges = chargeLimitWords(
+      to,
+      String((op.booking as Row).ownerEntity),
+    );
+    if (charges && !lines.includes(charges)) lines.push(charges);
   }
   return lines;
 }

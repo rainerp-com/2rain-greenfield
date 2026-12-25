@@ -1,0 +1,10 @@
+{
+  "packet": "FILL-FROM-FILE-2",
+  "rationale": {
+    "unobserved": "FILL-FROM-FILE-2 adds an optional fillFromFile: false to a form layout, present only when an owner hid the \"Fill from file\" button in Customize. No corpus package hides it. test/unit/form-fill-customize.test.ts covers the edit, its round trip and the reader floor; test/postgres/form-fill.test.ts serves such a form to a signed-in person, who sees no button and whose request reads no file."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].layouts[].body.fillFromFile",
+    "authoredLanguage:$.surfaces[].layouts[].body.fillFromFile.$presence"
+  ]
+}

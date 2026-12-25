@@ -1,0 +1,764 @@
+{
+  "version": 1,
+  "packet": "RETURN-CREDIT-1",
+  "entries": [
+    {
+      "name": "return-credit-goods-twice",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Goods that are on a credit note already are never credited a second time.",
+      "original": "above0(moved.returned - credited)",
+      "replacement": "above0(moved.returned)",
+      "test": {
+        "files": ["test/unit/return-credit.test.ts"],
+        "namePattern": "^the cents of each part, worked out by hand$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "the cents of each part, worked out by hand",
+          "expected": "goods credited before were credited a second time"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-money-twice",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Money taken off a billed line before is never given again with the goods.",
+      "original": "let lower = open;",
+      "replacement": "let lower = 0n;",
+      "test": {
+        "files": ["test/unit/return-credit.test.ts"],
+        "namePattern": "^money without a quantity is taken off once and settles no goods$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "money without a quantity is taken off once and settles no goods",
+          "expected": "money credited before was given again"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-goods-with-the-customer",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Goods that came back and were sent again on the same bill are not credited.",
+      "original": "above0(room - moved.out)",
+      "replacement": "room",
+      "test": {
+        "files": ["test/unit/return-credit.test.ts"],
+        "namePattern": "^goods that were sent again are on the bill they were on$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "goods that were sent again are on the bill they were on",
+          "expected": "goods the customer has were credited"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-older-runtime",
+      "file": "packages/compiler/src/projections.ts",
+      "claim": "A program that cannot read the button refuses the release.",
+      "original": "generations.some((g) => g.target.kind === 'credit')",
+      "replacement": "generations.some((g) => g.target.kind === ('none' as string))",
+      "test": {
+        "files": ["test/unit/return-credit.test.ts"],
+        "namePattern": "^the box adds a number and a button, is rebuilt whole and said in words$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "the box adds a number and a button, is rebuilt whole and said in words",
+          "expected": "an older program would accept a release it cannot read"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-two-presses",
+      "file": "packages/postgres-provider/src/docgen-credit.ts",
+      "claim": "Two people who press at once make one draft: what is to be credited is worked out again under the locks.",
+      "original": "drawn(again.drafts) !== planned",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/return-credit.test.ts"],
+        "namePattern": "^billed goods that came back are credited once, for what they were billed at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit.test.ts",
+          "name": "two people press at once: one draft",
+          "expected": "two presses at once did not make one draft"
+        },
+        {
+          "file": "test/postgres/return-credit.test.ts",
+          "name": "billed goods that came back are credited once, for what they were billed at",
+          "expected": "the open draft was not named"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-open-draft-not-named",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "An open draft credit of the invoice is named and nothing is drafted beside it.",
+      "original": "if (drafts.length)\n        blocked.set(",
+      "replacement": "if (drafts.length > 1000)\n        blocked.set(",
+      "test": {
+        "files": ["test/postgres/return-credit.test.ts"],
+        "namePattern": "^billed goods that came back are credited once, for what they were billed at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit.test.ts",
+          "name": "billed goods that came back are credited once, for what they were billed at",
+          "expected": "the open draft was not named"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-issued-beyond-the-return",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "A draft the button made is not issued for more than came back and is not credited yet.",
+      "original": "if (answer.problem !== null) return refused(answer.problem);",
+      "replacement": "if (answer.problem !== null) continue;",
+      "test": {
+        "files": ["test/postgres/return-credit-edges.test.ts"],
+        "namePattern": "^what came back is credited where it was billed, and never twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-edges.test.ts",
+          "name": "a removed draft put back is not a second credit",
+          "expected": "the same goods were credited by two drafts"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-over-the-invoice",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "All credits of an invoice together, typed ones too, never take more than it billed.",
+      "original": "const taken = l.cents < room ? l.cents : room;",
+      "replacement": "const taken = room > 0n ? l.cents : 0n;",
+      "test": {
+        "files": ["test/postgres/return-credit-edges.test.ts"],
+        "namePattern": "^what came back is credited where it was billed, and never twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-edges.test.ts",
+          "name": "a credit used elsewhere, or on nothing, is named first",
+          "expected": "more was drafted than the invoice has left"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-elsewhere-not-named",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "A typed credit of the customer that was used on another invoice, or not yet, is named before the draft is made.",
+      "original": "    if (drafts.length && !request.lock)\n      notes.push(...(await typedCredits(r, drafts)));",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/return-credit-edges.test.ts"],
+        "namePattern": "^what came back is credited where it was billed, and never twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-edges.test.ts",
+          "name": "a credit used elsewhere, or on nothing, is named first",
+          "expected": "not named: 60.00"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-older-invoice-first",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "With several invoices of one line the newest is credited first.",
+      "original": "b.day.localeCompare(a.day) ||\n          b.number.length - a.number.length ||\n          b.number.localeCompare(a.number) ||",
+      "replacement": "a.day.localeCompare(b.day) ||\n          a.number.length - b.number.length ||\n          a.number.localeCompare(b.number) ||",
+      "test": {
+        "files": ["test/postgres/return-credit-edges.test.ts"],
+        "namePattern": "^what came back is credited where it was billed, and never twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-edges.test.ts",
+          "name": "two invoices of one line: the newest first, each up to its own",
+          "expected": "the older invoice was credited first"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-of-a-draft-invoice",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "Goods on an invoice that is not issued are not credited.",
+      "original": "r.binding.credit.credits.invoice.live.includes(i.state)",
+      "replacement": "i.state !== 'none'",
+      "test": {
+        "files": ["test/postgres/return-credit-left-out.test.ts"],
+        "namePattern": "^what is not credited is said, and nothing is guessed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-left-out.test.ts",
+          "name": "nothing billed, or only drafted: no credit",
+          "expected": "a draft invoice was credited"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-price-guessed",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "A line that changed after it was billed is left to a person: no price per unit is guessed.",
+      "original": "claim.source === host.revision",
+      "replacement": "claim.source !== null",
+      "test": {
+        "files": ["test/postgres/return-credit-left-out.test.ts"],
+        "namePattern": "^what is not credited is said, and nothing is guessed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-left-out.test.ts",
+          "name": "a line changed after it was billed is left to a person",
+          "expected": "a price per unit was guessed"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-of-another-company",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "Another company's invoice is never credited.",
+      "original": "AND ${s.company(entity)}=$3::uuid\n            AND ${where(at)}",
+      "replacement": "AND $3::uuid IS NOT NULL\n            AND ${where(at)}",
+      "test": {
+        "files": ["test/postgres/return-credit-left-out.test.ts"],
+        "namePattern": "^what is not credited is said, and nothing is guessed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-left-out.test.ts",
+          "name": "an invoice of another company is not credited",
+          "expected": "another company's invoice was credited"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-without-the-right",
+      "file": "packages/postgres-provider/src/docgen-credit.ts",
+      "claim": "A person who may not read the invoice or its amounts gets no draft and no figure.",
+      "original": "    refused(NO_RIGHT);",
+      "replacement": "    void NO_RIGHT;",
+      "test": {
+        "files": ["test/postgres/return-credit-left-out.test.ts"],
+        "namePattern": "^what is not credited is said, and nothing is guessed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-left-out.test.ts",
+          "name": "without the right to the invoice: no figure and no draft",
+          "expected": "a person without the right was offered a credit"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-way-out-after-use",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "An amount that lowered a credit already is never offered as one to void and give again.",
+      "original": "          ofCredits(\n            words,",
+      "replacement": "          ofCredits(\n            amountCreditSentence(\n              [{ number: pair.by.number, cents: pair.by.cents }],\n              '1',\n            ),",
+      "test": {
+        "files": ["test/postgres/return-credit-money.test.ts"],
+        "namePattern": "^money without a quantity is taken off once, and every way out works$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-money.test.ts",
+          "name": "used once: the way out is not said again",
+          "expected": "the page sends a person to a credit that was used already"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-voided-under-another",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "A credit without a quantity is not voided while another credit stands lowered by it.",
+      "original": "if (problem !== null) return refused(sayFor([problem], told)[0]!.text);",
+      "replacement": "if (problem !== null) continue;",
+      "test": {
+        "files": ["test/postgres/return-credit-money.test.ts"],
+        "namePattern": "^money without a quantity is taken off once, and every way out works$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-money.test.ts",
+          "name": "used once: the way out is not said again",
+          "expected": "a credit was voided while another one was lowered by it"
+        },
+        {
+          "file": "test/postgres/return-credit-money.test.ts",
+          "name": "an open draft that was lowered holds it too",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-other-invoice-forgotten",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "An amount given on one invoice of a line is taken off the credit proposed on another one.",
+      "original": "for (const part of parts) lowered(part, part.cents);",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/return-credit.test.ts"],
+        "namePattern": "^an amount counts for the line, on whichever invoice it stands$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "an amount counts for the line, on whichever invoice it stands",
+          "expected": "an amount on another invoice of the line was given again"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-not-asked-at-issue",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "Two reviewed drafts for the same goods are not both issued: the Issue asks again under its locks.",
+      "original": "    await this.#returnedQuantity(\n      client,\n      request,\n      binding.item,\n      prepared.company,\n      prepared.recordId,\n    );",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/return-credit-money.test.ts"],
+        "namePattern": "^money without a quantity is taken off once, and every way out works$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-money.test.ts",
+          "name": "two reviewed drafts, then both confirmed",
+          "expected": "the same goods were credited on both invoices"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-typed-above-the-bill",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "A person never credits more goods of a line than were billed.",
+      "original": "if (here > room)",
+      "replacement": "if (here > room && !line.lineId)",
+      "test": {
+        "files": ["test/postgres/return-credit-money.test.ts"],
+        "namePattern": "^money without a quantity is taken off once, and every way out works$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-money.test.ts",
+          "name": "a person credits goods the customer keeps",
+          "expected": "more goods were credited than were billed"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-page-without-the-right",
+      "file": "packages/postgres-provider/src/docgen-credit.ts",
+      "claim": "The page says nothing of a bill to a person who may not read it.",
+      "original": "!found?.plan.anythingBack ||\n        !(await readsInvoices(",
+      "replacement": "!found?.plan.anythingBack ||\n        !(await ((..._: unknown[]) => Promise.resolve(true))(",
+      "test": {
+        "files": ["test/postgres/return-credit-left-out.test.ts"],
+        "namePattern": "^what is not credited is said, and nothing is guessed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-left-out.test.ts",
+          "name": "without the right to the invoice: no figure and no draft",
+          "expected": "the page tells a person without the right about the bill"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-bill-of-another-slip",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Where each slip is billed by itself, goods are credited on the bill of the slip they came back of.",
+      "original": "const bySlip = lines.some((line) => line.out !== undefined);",
+      "replacement": "const bySlip = lines.some((line) => line.out === -1n);",
+      "test": {
+        "files": ["test/unit/return-credit.test.ts"],
+        "namePattern": "^a line billed by its slip is credited for what came back of that slip$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "a line billed by its slip is credited for what came back of that slip",
+          "expected": "the bill of another slip was credited"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-used-amount-on-billing",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "The billing page and press never ask to void an amount that lowered a credit already.",
+      "original": "used: used > 0n };",
+      "replacement": "used: false };",
+      "test": {
+        "files": ["test/postgres/return-credit-slips.test.ts"],
+        "namePattern": "^what came back is credited on the bill of its own slip$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-slips.test.ts",
+          "name": "an amount that was used is not asked for again",
+          "expected": "took back 4.00 without saying how many"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-nothing-beside-a-credit",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "claim": "\"Nothing was credited\" never stands beside a live credit of that bill.",
+      "original": "    for (const row of rows) found.add(row.bill);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/return-credit.test.ts"],
+        "namePattern": "^billed goods that came back are credited once, for what they were billed at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit.test.ts",
+          "name": "billed goods that came back are credited once, for what they were billed at",
+          "expected": "the page says that nothing was credited beside a live credit"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-draft-that-cannot-be-issued",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A draft line whose own goods came back never holds up the correction of an older bill.",
+      "original": "if (blocked && row.kept && !row.returned) {",
+      "replacement": "if (blocked && row.kept) {",
+      "test": {
+        "files": ["test/postgres/bill-taken-credits.test.ts"],
+        "namePattern": "^BILL-TAKEN-1: a credited quantity is billable again only when it is sent again$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "a refused press takes off a draft whose own goods came back",
+          "expected": "came back, so no more of this line is billed yet"
+        },
+        {
+          "file": "test/postgres/bill-taken-credits.test.ts",
+          "name": "INVOICE-WORDS-1: words on a line taken off because its goods came back are quoted once, as gone",
+          "expected": "came back, so no more of this line is billed yet"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-rest-dropped",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "What a bill cannot give back of its own goods is never dropped without a word: the page and the review name it before the yes.",
+      "original": "const cents = above0(min(one.cents, rest));",
+      "replacement": "const cents = 0n;",
+      "test": {
+        "files": ["test/postgres/return-credit-rest.test.ts"],
+        "namePattern": "^what a bill cannot give back is named, and an open amount is asked for first$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-rest.test.ts",
+          "name": "the rest is named before the yes, and given",
+          "expected": "the draft is too low and the page does not say so"
+        },
+        {
+          "file": "test/postgres/return-credit-rest.test.ts",
+          "name": "a bill that can give nothing more",
+          "expected": "what the bill cannot give is not named"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-dates-forgotten",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "An amount given after a lower credit is still open: the billing press and page name it and never ask for more credit beside it.",
+      "original": "      if (at(amount.credit) >= at(one.credit)) continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/return-credit-rest.test.ts"],
+        "namePattern": "^what a bill cannot give back is named, and an open amount is asked for first$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-rest.test.ts",
+          "name": "the rest is named before the yes, and given",
+          "expected": "does not name the open amount"
+        },
+        {
+          "file": "test/postgres/return-credit-rest.test.ts",
+          "name": "an amount given after a lower credit is open",
+          "expected": "does not name the open amount"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-void-names-withheld",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "The refusal of a void tells number and amount of another credit only to a person who may read it.",
+      "original": "sayFor([problem], told)[0]!.text",
+      "replacement": "problem.text",
+      "test": {
+        "files": ["test/postgres/return-credit-rest.test.ts"],
+        "namePattern": "^what a bill cannot give back is named, and an open amount is asked for first$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-rest.test.ts",
+          "name": "a void names no credit that may not be read",
+          "expected": "This credit cannot be voided yet"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-merge-taken-finished",
+      "file": "packages/postgres-provider/src/record-merge-owed.ts",
+      "claim": "A finished order with goods out that no issued bill holds is not merged away as if nothing were owed.",
+      "original": "'::text),0)>0 AND NOT',",
+      "replacement": "'::text),0)<0 AND NOT',",
+      "test": {
+        "files": ["test/postgres/merge-taken.test.ts"],
+        "namePattern": "^goods taken and not billed keep a customer from being merged away$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-taken.test.ts",
+          "name": "goods taken and not billed keep a customer from being merged away",
+          "expected": "taken and not billed was taken for finished"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-second-draft-beside-a-lowered-one",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "While an open draft of a line is lowered, no second one is made: issued first it would hide why the first is low, and the customer is given less than the goods were billed at without a word.",
+      "original": "(c.quantity === null || lowered.has(c))",
+      "replacement": "c.quantity === null",
+      "test": {
+        "files": [
+          "test/unit/return-credit.test.ts",
+          "test/postgres/return-credit-one-draft.test.ts"
+        ],
+        "namePattern": "^(while a draft is lowered|drafts that stay open|one lowered draft at a time)"
+      },
+      "kills": [
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "while a draft is lowered, nothing more of the line is drafted",
+          "expected": "a second draft would hide why the first is low"
+        },
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "drafts that stay open, issued in any order: given and named is what is due",
+          "expected": "is named"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a lowered draft is issued before the next one is made",
+          "expected": "a second draft beside one that was lowered"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a lowered draft that is removed frees the line",
+          "expected": "a second draft beside one that was lowered"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-draft-too-low-beside-an-open-one",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Where the bill with the open draft is to give what this bill cannot, nothing is drafted until that draft is gone.",
+      "original": "openOn(one.invoiceId) && one.cents > one.full",
+      "replacement": "openOn(one.invoiceId) && one.cents > one.full * 1000n",
+      "test": {
+        "files": ["test/unit/return-credit.test.ts"],
+        "namePattern": "^(while a draft is lowered|drafts that stay open)"
+      },
+      "kills": [
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "while a draft is lowered, nothing more of the line is drafted",
+          "expected": "CB-1 was drafted 3.19 too low and nothing said so"
+        },
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "drafts that stay open, issued in any order: given and named is what is due",
+          "expected": "is named"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-refused-credit-advised",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "claim": "The billing button never advises a credit by quantity that would be refused, or that an open amount covers: it names the credits to void, in an order that works.",
+      "original": "    voids: stuck\n",
+      "replacement": "    voids: !stuck\n",
+      "test": {
+        "files": [
+          "test/unit/taken-billing.test.ts",
+          "test/postgres/return-credit-one-draft.test.ts"
+        ],
+        "namePattern": "^(a credit by quantity is advised only|one lowered draft at a time)"
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-billing.test.ts",
+          "name": "a credit by quantity is advised only where the bill can still give one",
+          "expected": "a credit is advised that is then refused"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a bill with nothing left names what to void",
+          "expected": "does not name what works"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-merged-away-untold",
+      "file": "packages/postgres-provider/src/record-merge-credits.ts",
+      "claim": "A merge names the credit its customer is still owed for goods that came back on a finished order.",
+      "original": "if (own.length)",
+      "replacement": "if (own.length > 1000)",
+      "test": {
+        "files": ["test/postgres/merge-credits-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-credits-owed.test.ts",
+          "name": "a merge names the credit its customer is still owed",
+          "expected": "a customer who is owed a credit is merged away without a word"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-merge-changed-meanwhile",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "claim": "Goods that came back after the page was read are shown before the merge is made.",
+      "original": "        now.confirmation.digest !== pair.digest ||",
+      "replacement": "        planPart(now.confirmation.digest) !== planPart(pair.digest) ||",
+      "test": {
+        "files": ["test/postgres/merge-credits-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-credits-owed.test.ts",
+          "name": "a merge names the credit its customer is still owed",
+          "expected": "a credit that came up meanwhile was not shown"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-merge-amount-withheld",
+      "file": "packages/postgres-provider/src/record-merge-credits.ts",
+      "claim": "The merge tells the amount of a credit still owed only to a person who may read the bill and its lines.",
+      "original": "const told = await reads(id, invoices);",
+      "replacement": "const told = (await reads(id, invoices)) || true;",
+      "test": {
+        "files": ["test/postgres/merge-credits-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-credits-owed.test.ts",
+          "name": "a merge names the credit its customer is still owed",
+          "expected": "an amount was told to a person who may not read the bill"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-left-asked-of-the-wrong-bill",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "A true price reduction is never advised to be voided while the bill of the goods that came back has money left: the customer would lose it.",
+      "original": "const line = billed.find((one) => one.lineId === due.lineId)!;",
+      "replacement": "const line = billed.find((one) => one.lineId === invoiceLineId)!;",
+      "test": {
+        "files": ["test/postgres/return-credit-one-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a price reduction that filled its own bill stays",
+          "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction of a whole bill, and goods of both bills back",
+          "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction, and goods of the other bill later",
+          "expected": "the page gives goods that came back later no way out"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction on each bill, and the other goods later",
+          "expected": "the page gives goods that came back later no way out"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-own-bill-alone",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Goods of another bill that the amount is taken off as well are named beside those of its own bill: a true price reduction is not advised to be voided.",
+      "original": ".filter(({ taken, left }) => taken || (next && left))",
+      "replacement": ".filter((due) => (own ? due.lineId === own.lineId : due.taken))",
+      "test": {
+        "files": ["test/postgres/return-credit-one-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction of a whole bill, and goods of both bills back",
+          "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction that leaves its bill something, and both back",
+          "expected": "the page advises to void a true price reduction"
+        },
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction that its own bill still covers, and both back",
+          "expected": "the page advises to void a true price reduction"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-lowered-next-untold",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Goods that the amount is taken off only after its own bill gave its last money are named with it, or the customer loses that part and nothing says so.",
+      "original": "taken || (next && left)",
+      "replacement": "taken || (next && left && taken)",
+      "test": {
+        "files": ["test/postgres/return-credit-one-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/return-credit-one-draft.test.ts",
+          "name": "a reduction that its own bill still covers, and both back",
+          "expected": "the page advises to void a true price reduction"
+        }
+      ]
+    },
+    {
+      "name": "return-credit-merge-return-told",
+      "file": "apps/web/src/record-merge.ts",
+      "claim": "A person who may not read the invoices is not told by a merge that billed goods came back.",
+      "original": "const told = owed.filter((one) => one.told);\n  const withheld = owed.filter((one) => !one.told);",
+      "replacement": "const told = owed;\n  const withheld = owed.slice(owed.length);",
+      "test": {
+        "files": ["test/postgres/merge-credits-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-credits-owed.test.ts",
+          "name": "a merge names the credit its customer is still owed",
+          "expected": "goods that came back were told to a person who may not read the bill"
+        }
+      ]
+    }
+  ]
+}

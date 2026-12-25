@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import {
+  COST_HOLDING_ROLES,
+  HELD_MONEY_ROLE,
+  PRICE_DIFFERENCE_ROLE,
+} from '@north-star/canonical-model';
 import { isTenantId, localOf } from './apply/shared.js';
 
 const role = <T extends string>(name: T) =>
@@ -18,7 +23,17 @@ const expense = [
 ] as const;
 const receipt = [role('cash'), role('undeposited_funds')] as const;
 const payment = [role('cash')] as const;
-const roles = z.enum([...income, ...expense, ...receipt]);
+// DEPOSIT-HOLD-1: HELD_MONEY_ROLE is offered to no document by its shape;
+// only `creditRefund` (apply/open-item-posting.ts) admits it.
+// SUPPLIER-CREDIT-1: nor is PRICE_DIFFERENCE_ROLE; only a supplier credit for
+// goods sent back takes it, alone.
+const roles = z.enum([
+  ...income,
+  ...expense,
+  ...receipt,
+  HELD_MONEY_ROLE,
+  PRICE_DIFFERENCE_ROLE,
+]);
 export const postingShape = z.strictObject({
   direction: z.enum(['receivable', 'payable']),
   side: z.enum(['debit', 'credit']),
@@ -72,6 +87,13 @@ export function postingChoiceSchema(entity: z.ZodString) {
      * that invoice's unrecognized periods pro rata.
      */
     creditsInvoiceRelationId: z.string().min(1).max(200).optional(),
+    /**
+     * PREPAID-SPREAD-1: lines of a lined bill may be paid for several months.
+     * Adds "Cost from" (a date) and "Number of months" to the lines. A line
+     * with both posts to this existing asset account and moves to its own cost
+     * account in equal monthly shares, each confirmed by a person.
+     */
+    spreadCosts: z.enum(COST_HOLDING_ROLES).optional(),
   });
 }
 
@@ -136,6 +158,7 @@ export function postingRuleId(choice: {
   lineChoosesAccount?: boolean | undefined;
   recognizeOverTime?: 'endDate' | 'periods' | undefined;
   creditsInvoiceRelationId?: string | undefined;
+  spreadCosts?: string | undefined;
   receiptComparison?:
     | { orderAccountRelationId: string; orderUnitPriceFieldId: string }
     | undefined;
@@ -172,6 +195,7 @@ export function postingRuleId(choice: {
         ...(choice.creditsInvoiceRelationId
           ? ['credits', choice.creditsInvoiceRelationId]
           : []),
+        ...(choice.spreadCosts ? ['spreadCosts', choice.spreadCosts] : []),
       ]),
     )
     .digest('hex');

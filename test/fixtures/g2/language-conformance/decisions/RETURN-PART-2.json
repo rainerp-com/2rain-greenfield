@@ -1,0 +1,11 @@
+{
+  "packet": "RETURN-PART-2",
+  "rationale": {
+    "unobserved": "RETURN-PART-2 lets a return of part of a slip answer \"Send them again?\" (`operations[].lineStock.return.sendAgain`) and name, on a line, a place whose stock is not offered (`documentPosting.lines.place`). An owner chooses part returns in Customize; no first-party sample declares them, and their absence is every published design, whose slips come back whole. Their binding and refusals are exercised in test/unit/line-stock-part-returns.test.ts, what is owed, held and offered on PostgreSQL in test/postgres/put-back-part.test.ts and put-back-upgrade.test.ts, and the value to the cent in owner-clicks-put-back.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].documentPosting.lines.place.$presence",
+    "authoredLanguage:$.operations[].lineStock.return.sendAgain.$presence",
+    "loweredStorage:$.documentStock.operations[].block.lines.place.$presence"
+  ]
+}

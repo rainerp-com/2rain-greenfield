@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "packet": "TASKS-SURVIVE-1",
+  "entries": [
+    {
+      "name": "tasks-survive-finish-keeps-request-keys",
+      "claim": "Finish runs each step under the request key it was confirmed with, so a write that committed before the journal recorded it is found by its own receipt and never made a second time.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      keys: [...frame.keys],",
+      "replacement": "      keys: frame.keys.map(() => randomUUID()),",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "d. a Task killed after each of its writes committed, before the journal recorded it: finished from the record page, every write happens once",
+          "expected": "Finish did not finish|killed after write|exactly one sale"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "e. the sweep erases a journal no step of which started, and never a half-done Task",
+          "expected": "Finish did not finish|killed after write|exactly one sale"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "f. a half-done Task's typed values are returned only to the person who started it, presenting its token",
+          "expected": "Finish did not finish|killed after write|exactly one sale"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "m. BATCH-249G (F4): the statement that finishes a Task fails after every step committed: the page says it is done, with its receipt, never \"moved on\"; Finish on the record page closes it, nothing twice",
+          "expected": "Finish did not finish"
+        }
+      ]
+    },
+    {
+      "name": "tasks-survive-step-input-written-first",
+      "claim": "Every step's exact input is in the journal before the step runs; a step run without it is refused progress, so no write runs that a later Finish could not account for.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        if (current.journaled && !journalWritten.has(current.next)) {\n          current.attempt = randomUUID();\n          input = (await gateways.taskJournal!.write(view, token!, {",
+      "replacement": "        if (current.journaled && current.next < 0) {\n          current.attempt = randomUUID();\n          input = (await gateways.taskJournal!.write(view, token!, {",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "b. a Task whose answer is lost after every write committed: pressed again after a restart it is unavailable; opened again it is not offered; one sale",
+          "expected": "Task unavailable"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "c. a Task killed while its shipment write waits: the record page says who started it and which steps are done; another person cannot finish it; the person who started it finishes it with exactly the remaining steps, once",
+          "expected": "Finish did not finish"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "d. a Task killed after each of its writes committed, before the journal recorded it: finished from the record page, every write happens once",
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 0 AND OLD"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "e. the sweep erases a journal no step of which started, and never a half-done Task",
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 0 AND OLD"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "f. a half-done Task's typed values are returned only to the person who started it, presenting its token",
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 3 AND OLD"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "h. BATCH-249B (P2): a Dismiss while the Task is running changes nothing, the database refuses it too, and the Task then completes once",
+          "expected": "steps: 1"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "i. BATCH-249B: a person who may not edit the record cannot dismiss another person's unfinished Task, on the page or in the database; once they may, the cut step is listed done from its receipt",
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 0 AND OLD"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "l. BATCH-249D: a confirmed Task writes its journal in one statement per boundary (its runs plus one), and calls no other journal write",
+          "expected": "journal statements are not one per boundary"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "k. BATCH-249D: a journal boundary the database already holds when its process is killed may still commit; the journal says what it knows either way, and Finish does exactly the rest, once",
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 1 AND OLD"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "m. BATCH-249G (F4): the statement that finishes a Task fails after every step committed: the page says it is done, with its receipt, never \"moved on\"; Finish on the record page closes it, nothing twice",
+          "expected": "0 !== 10"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "n. BATCH-249G (F2): a Task a later design cut to one step leaves its unfinished journal on a record page whose actions are all one step: the box is shown and Dismiss clears it; until then a new Task there is refused",
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 3 AND OLD"
+        }
+      ]
+    },
+    {
+      "name": "tasks-survive-sweep-keeps-half-done",
+      "claim": "The sweep never erases a journal one of whose steps started: a half-done Task stays finishable however long it waits.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "            AND NOT EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest))",
+      "replacement": "            )",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "e. the sweep erases a journal no step of which started, and never a half-done Task",
+          "expected": "the sweep erased a half-done Task"
+        }
+      ]
+    },
+    {
+      "name": "tasks-survive-only-the-starter",
+      "claim": "Only the person who started a Task can claim its journal: another person, even holding its cookie, can neither finish it nor read its typed values.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "  IF NOT FOUND OR j.principal_id <> p THEN RETURN NULL; END IF;",
+      "replacement": "  IF NOT FOUND THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "c. a Task killed while its shipment write waits: the record page says who started it and which steps are done; another person cannot finish it; the person who started it finishes it with exactly the remaining steps, once",
+          "expected": "another person finished the task"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "f. a half-done Task's typed values are returned only to the person who started it, presenting its token",
+          "expected": "another person was given the typed values"
+        }
+      ]
+    },
+    {
+      "name": "tasks-survive-record-status-has-no-values",
+      "claim": "What the record page is given about an unfinished Task (who, when, which steps) carries no typed value.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "  SELECT j.journal_id, j.action_id, j.task_label, j.starter_name,",
+      "replacement": "  SELECT j.journal_id, j.action_id, j.task_label, j.frame::text,",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "c. a Task killed while its shipment write waits: the record page says who started it and which steps are done; another person cannot finish it; the person who started it finishes it with exactly the remaining steps, once",
+          "expected": "was started by another person"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "f. a half-done Task's typed values are returned only to the person who started it, presenting its token",
+          "expected": "the record status returned a typed value"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "i. BATCH-249B: a person who may not edit the record cannot dismiss another person's unfinished Task, on the page or in the database; once they may, the cut step is listed done from its receipt",
+          "expected": "was started by another person"
+        }
+      ]
+    },
+    {
+      "name": "tasks-survive-runtime-login-logs-no-parameters",
+      "claim": "The ERP login's statements never print their bind parameters (typed values) to the PostgreSQL log.",
+      "file": "db/migrations/0213_confirmation_grants.sql",
+      "original": "ALTER ROLE north_star_runtime SET log_parameter_max_length = 0;\n",
+      "replacement": "SELECT 1;\n",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "g. an oversized and a refused journal write leave no typed value in the PostgreSQL log or in the server processes' output",
+          "expected": "the runtime login logs bind parameters"
+        }
+      ]
+    }
+  ]
+}

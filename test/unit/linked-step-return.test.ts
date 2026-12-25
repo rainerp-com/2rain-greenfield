@@ -7,10 +7,12 @@
  * the writer's compares, and the page's lines. The engine, billing and the
  * start guard are pinned in test/postgres/linked-step-return.test.ts.
  */
+import { OPERATION_CATALOG_PAYLOAD_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { mergedSteps } from '../../packages/canonical-model/src/merged-steps.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   linkedStepLine,
@@ -88,14 +90,14 @@ test('S2: addLinkedStep takes Return on the same member; the move compiles its s
     },
   ]);
   // A runtime at rung 103 reads Hand over only; a Return step asks for 108.
-  assert.ok(declaresLinkedReturn(d));
+  assert.ok(declaresLinkedReturn(mergedSteps(d)));
   assert.ok(
     postingOperationReaderFloors(d).every(
       (floor) => floor >= LINKED_STEP_RETURN_OPERATION_READER,
     ),
   );
   const handOverOnly = linkedStepAuthored();
-  assert.equal(declaresLinkedReturn(handOverOnly), false);
+  assert.equal(declaresLinkedReturn(mergedSteps(handOverOnly)), false);
   assert.ok(LINKED_STEP_RETURN_OPERATION_READER > LINKED_STEP_OPERATION_READER);
 });
 
@@ -323,7 +325,20 @@ test('S2: the Return command is built once, with no quantity, time or reason; al
     channel: 'UI',
     confirmationGrant: 'token',
     context: { tenantId: u(2), environmentId: u(3), principalId: u(50) },
-    view: { release: { releaseId: 'r' }, pointer: { fence: 1 } },
+    view: {
+      release: { releaseId: 'r' },
+      pointer: { fence: 1 },
+      // DELIVER-UNIT-1: a release in which this role moves no stock.
+      projections: {
+        operation: {
+          payload: {
+            kind: 'operationCatalogPayload',
+            schemaVersion: OPERATION_CATALOG_PAYLOAD_VERSION,
+            operations: [],
+          },
+        },
+      },
+    },
   } as never;
   const actor = {
     actor: { executionPrincipal: { kind: 'HUMAN', principalId: u(50) } },
@@ -415,7 +430,20 @@ const run = (
       input: { recordId: u(41) },
       idempotencyKey: u(60),
       channel: 'UI',
-      view: { release: { releaseId: 'r' }, pointer: { fence: 1 } },
+      view: {
+        release: { releaseId: 'r' },
+        pointer: { fence: 1 },
+        // DELIVER-UNIT-1: a release in which this role moves no stock.
+        projections: {
+          operation: {
+            payload: {
+              kind: 'operationCatalogPayload',
+              schemaVersion: OPERATION_CATALOG_PAYLOAD_VERSION,
+              operations: [],
+            },
+          },
+        },
+      },
     } as never,
     moveDefinition,
     {

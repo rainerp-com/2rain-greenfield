@@ -1,0 +1,11 @@
+{
+  "packet": "RUNNING-CHARGE-2",
+  "rationale": {
+    "unobserved": "RUNNING-CHARGE-2 lets a List column show what each record has been charged so far, read through the quote of a price rule that drafts charges for that record type. No first-party sample declares one; its absence is every shipped List. The column's admission and each refusal are exercised on a tenant-built agreement (test/unit/charge-so-far.test.ts), and its amounts, permissions, company boundary and page limits on PostgreSQL (test/postgres/charge-so-far*.test.ts)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.columns[].charge.$presence",
+    "authoredLanguage:$.surfaces[].list.columns[].charge.query.kind",
+    "authoredLanguage:$.surfaces[].list.columns[].charge.query.schemaVersion"
+  ]
+}

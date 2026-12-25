@@ -212,7 +212,10 @@ export async function previewJourney(page: Page, f: PreviewFixture) {
   await page.locator('summary[aria-label="More record actions"]').click();
   await customize.click();
   await page.getByText('New record with lines', { exact: true }).click();
-  const recordName = page.getByLabel('Record type name', { exact: true });
+  // The starter app's panel asks for a record type name in its own form.
+  const recordName = page
+    .locator('form:not([data-starter-form])')
+    .getByLabel('Record type name', { exact: true });
   await recordName.fill('Work log');
   await page.getByLabel('Line table name', { exact: true }).fill('Entries');
   await page.getByLabel('Line field name', { exact: true }).fill('Units');

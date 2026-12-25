@@ -1,0 +1,27 @@
+/**
+ * SIGNIN-CARE-1: why a journal's reversal could not be posted and what to do,
+ * from the ledger's own refusal (0154 `held_reason` or `last_error`). A person
+ * who may post the journal reads it; the refusal's name never reaches a page.
+ */
+export function reversalRefusalWords(reason: string): string {
+  const closed = /ledger\.closedBooks(?:: (\d{4}-\d{2}-\d{2}))?/u.exec(reason);
+  if (closed)
+    return `The books are closed${closed[1] ? ` through ${closed[1]}` : ' for that day'}. Reopen them to a day before the reversal’s own day first.`;
+  if (reason.includes('fixedAsset.sourceCapitalized'))
+    return 'A fixed asset in service was registered from this entry. Withdraw or dispose of that asset first.';
+  if (reason.includes('ledger.controlRoleRefused'))
+    return 'One of its accounts is now kept by documents only, such as what customers owe. Ask your bookkeeper to check the accounts of this entry.';
+  if (reason.includes('ledger.accountUnavailable'))
+    return 'One of its accounts can no longer be used. Ask your bookkeeper to check the accounts of this entry.';
+  if (/calendarUn|companyUnavailable/u.test(reason))
+    return 'The company has no calendar that says which day it is there. Ask whoever set the company up to add it.';
+  if (/\b(?:40001|40P01|55P03|57014)\b/u.test(reason))
+    return 'The books were busy at that moment. Try it again.';
+  return 'An internal check stopped it. Ask whoever runs this installation to look in the staff worker’s log.';
+}
+
+/** Whether a failed press by hand has words of its own here. */
+export const reversalRefusalKnown = (reason: string): boolean =>
+  /^(?:ledger\.closedBooks|ledger\.controlRoleRefused|ledger\.accountUnavailable|fixedAsset\.sourceCapitalized)\b/u.test(
+    reason,
+  );

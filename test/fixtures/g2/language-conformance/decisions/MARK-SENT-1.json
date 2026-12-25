@@ -1,0 +1,10 @@
+{
+  "packet": "MARK-SENT-1",
+  "rationale": {
+    "unobserved": "Whether people record that an issued document was sent is an owner's choice on a type built in Customize; the unit fixture compiles both values and the default. No first-party type states it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItems[].sending",
+    "authoredLanguage:$.openItems[].sending.$presence"
+  ]
+}

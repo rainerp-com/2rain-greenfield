@@ -1,0 +1,10 @@
+{
+  "packet": "REPEAT-BILL-1",
+  "rationale": {
+    "unobserved": "REPEAT-BILL-1: whether the drafts of a price rule are prepared when they are due (`bindings.drafts.prepared`) is written only by declarePreparedBills on an owner-built record type; no coverage sample binds one. test/unit/declare-prepared-bills-customize.test.ts declares it and takes it off, and test/postgres/prepared-bills.test.ts prepares by it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.billingPlans[].bindings.drafts.prepared",
+    "authoredLanguage:$.billingPlans[].bindings.drafts.prepared.$presence"
+  ]
+}

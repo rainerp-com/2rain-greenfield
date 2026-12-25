@@ -1,0 +1,10 @@
+{
+  "packet": "MAKE-STOCK-1",
+  "rationale": {
+    "unobserved": "A button that makes one line of the document from its own record: declared only by an owner's change (finished goods), never by the first-party release. Compiled, drafted, pressed and read back in finished-goods.test.ts, stock-finish.test.ts and owner-clicks-finish.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.ownLine.$presence",
+    "authoredLanguage:$.documentGenerations[].target.ownLine.unit.$presence"
+  ]
+}

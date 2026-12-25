@@ -18,6 +18,7 @@
  *
  * A repair order is a test case only (rule 17).
  */
+import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
@@ -354,7 +355,8 @@ test('the release compiles, says what the flow counts, and needs reader rung 107
   );
   const result = await compileInSandbox({
     acknowledgement: acknowledgement(),
-    base: base(),
+    // LOT-SERIAL-2: without the later rung the shipped number inputs need.
+    base: withoutNumberInputs(base()),
     chain: [
       hostChange(),
       usedField,
@@ -592,7 +594,8 @@ test('a net demand flow follows its own stock button and raises the surface read
   );
   const built = await compileInSandbox({
     acknowledgement: acknowledgement(),
-    base: base(),
+    // LOT-SERIAL-2: without the later rung the shipped number inputs need.
+    base: withoutNumberInputs(base()),
     chain: chain.map((entry) => preparePatchForRecording(parse(entry))),
     tip: serializeRelease(tip()),
   });

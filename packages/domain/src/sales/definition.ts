@@ -1157,6 +1157,16 @@ function fulfillmentFields(ids: SalesIds): Array<Record<string, unknown>> {
       ([name, label, maximumLength]) =>
         ['shipment', name, label, text(maximumLength), true] as const,
     ),
+    // LOT-SERIAL-2: the lot or serial a hold keeps (none: a quantity of the
+    // item) and the one a shipment line sends, as typed.
+    ['reservation', 'tracking_number', 'Lot or serial number', text(80), true],
+    [
+      'shipment_line',
+      'tracking_number',
+      'Lot or serial number',
+      text(80),
+      true,
+    ],
   ];
   return specs.map(([local, name, label, type, optional], index) =>
     field(
@@ -1570,6 +1580,7 @@ function selectedFieldsForEntity(
       'reason',
       'held_for_record',
       'held_for_line',
+      'tracking_number',
     ],
     reservation_balance: ['remaining_quantity', 'unit_id'],
     shipment: [
@@ -1592,6 +1603,7 @@ function selectedFieldsForEntity(
       'quantity',
       'unit_id',
       'reversal_of_movement_id',
+      'tracking_number',
     ],
     sales_order_shipped: ['shipped_quantity', 'unit_id'],
     ...Object.fromEntries(

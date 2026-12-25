@@ -46,6 +46,7 @@ const { chromium } = createRequire(__filename)('playwright') as {
   };
 };
 
+import { closingOnFailure } from './closing-on-failure.js';
 import { withEphemeralPostgres, LINEAGE_INSTALL_VOLUME } from './postgres.js';
 import { prepareLineStockWorld } from './line-stock-world.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -89,7 +90,10 @@ void withEphemeralPostgres(
       pool,
       'line-stock-screens',
     );
-    const browser = await chromium.launch();
+    const browser = await closingOnFailure(
+      () => w.close(),
+      () => chromium.launch(),
+    );
     try {
       const context = await browser.newContext({ deviceScaleFactor: 2 });
       const url = new URL(w.app.baseUrl);

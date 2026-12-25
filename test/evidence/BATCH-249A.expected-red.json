@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "packet": "BATCH-249A",
+  "entries": [
+    {
+      "name": "batch-249a-meanings-stock-skips-booking-check",
+      "claim": "HOLD-EDIT-1 review I3: a change that marks a move as cancelling and carries a stock answer is still checked against the booking roles (CANCEL-EFFECTS-1). The mutant returns on the stock answer before the booking check, as the auto-merge did: the change is not refused by the booking limit sentence. BATCH-249 (review N2): on a type whose lines take stock the mutant applies the change.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "    if (!patch.stock) {\n      const held = rederiveHoldsForMeanings(authored, patch.entity);\n      if (held) return refusal('CUSTOMIZE_LINE_STOCK_INVALID', held);\n    }\n",
+      "replacement": "    if (patch.stock) return null;\n    {\n      const held = rederiveHoldsForMeanings(authored, patch.entity);\n      if (held) return refusal('CUSTOMIZE_LINE_STOCK_INVALID', held);\n    }\n",
+      "test": {
+        "files": ["test/unit/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "BATCH-249A I3: marking a move as cancelling with a stock answer in the same change still meets the booking limit",
+          "expected": "Choose lines of Visit that take stock; these lines do not\\."
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "BATCH-249 (249A review N2): on a type whose lines take stock, marking a move as cancelling with a stock answer is still refused by the booking limit",
+          "expected": "\\+ 'applied'\\n- 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "batch-249a-new-cancelling-action-skips-booking-check",
+      "claim": "HOLD-EDIT-1 review I4: a new action marked as cancelling is checked against the booking roles at apply. The mutant takes HOLD-EDIT-1's side of the conflict whole (no booking check on a new cancelling action): an action into a state a role may be booked in is applied.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "  if (patch.transitions.some((transition) => transition.cancels)) {\n    const booked = cancelMarkProblem(authored, patch.entity);\n",
+      "replacement": "  if (patch.transitions.some((transition) => transition.cancels) && false) {\n    const booked = cancelMarkProblem(authored, patch.entity);\n",
+      "test": {
+        "files": ["test/unit/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "BATCH-249A I4: a new cancelling action into a state a booking limit names is refused at apply",
+          "expected": "\\+ 'applied'\\n- 'refused'"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,397 @@
+import type { PoolClient } from 'pg';
+import { postingRuleReadIds } from '../../canonical-model/src/posted-amounts.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+
+/**
+ * POSTING-RULES-1: the generic press's one call into the posting kernel.
+ * After a company-owned record of a type an approved posting rule posts (or
+ * one of its lines) has been written, in the same transaction and outside the
+ * module role, `platform.posting_rule_step` (migration 0210) runs: on the
+ * rule's post or reverse step it posts (the rule from that release, the
+ * amounts from the stored document; the journal writer stays the only writer
+ * of journal rows); on any other write it guards a posted record (an edit
+ * that changes what the rule posted, an archive, or a step out of the posted
+ * state other than the reverse step is refused). Any refusal rolls the write
+ * back and is told to the person in a plain sentence.
+ */
+
+interface CatalogRule {
+  readonly sourceTypeId?: unknown;
+  readonly retired?: unknown;
+  readonly stateFieldId?: unknown;
+  readonly dateFieldId?: unknown;
+  readonly currencyFieldId?: unknown;
+  readonly lines?: {
+    readonly entityId?: unknown;
+    readonly relationId?: unknown;
+  } | null;
+  readonly post?: {
+    readonly transitionId?: unknown;
+    readonly toStateId?: unknown;
+  };
+  readonly reverse?: { readonly transitionId?: unknown } | null;
+  readonly legs?: readonly {
+    readonly scope?: unknown;
+    readonly amount?: { readonly kind?: unknown; readonly fieldId?: unknown };
+    readonly dimension?: { readonly relationId?: unknown } | null;
+  }[];
+}
+
+/** What a write to this record type is to a rule of the query catalog. */
+export type PostingRuleWrite = 'post' | 'reverse' | 'edit';
+
+/**
+ * `post` or `reverse` when the write is the rule's named step; `edit` for any
+ * other write to the type a rule posts or to its lines (the kernel's guard);
+ * null when no rule reads the type.
+ */
+export function postingRuleWriteOf(
+  queryCatalog: unknown,
+  entityId: string,
+  transitionId: string | null,
+): PostingRuleWrite | null {
+  const rules = (
+    queryCatalog as { postingRules?: { rules?: readonly CatalogRule[] } } | null
+  )?.postingRules?.rules;
+  if (!Array.isArray(rules)) return null;
+  const header = rules.find((rule) => rule.sourceTypeId === entityId);
+  if (header && transitionId !== null) {
+    if (header.post?.transitionId === transitionId) return 'post';
+    if (header.reverse?.transitionId === transitionId) return 'reverse';
+  }
+  return header || rules.some((rule) => rule.lines?.entityId === entityId)
+    ? 'edit'
+    : null;
+}
+
+/**
+ * POSTING-RULES-3 (review M-2): the run-time backstop of the compile refusal
+ * `POSTING_RULE_LINKED_STEP_REFUSAL`. A linked move never calls the posting
+ * kernel, so it may not be a rule's post or reverse step, nor move a record
+ * into or out of a rule's posted state. Ended rules count (an ended rule's
+ * reverse still mirrors), as at compile.
+ */
+export function linkedMoveBypassesRule(
+  queryCatalog: unknown,
+  entityId: string,
+  move: {
+    readonly transitionId: string;
+    readonly fromStateId: string;
+    readonly toStateId: string;
+  },
+): boolean {
+  const rules = (
+    queryCatalog as { postingRules?: { rules?: readonly CatalogRule[] } } | null
+  )?.postingRules?.rules;
+  if (!Array.isArray(rules)) return false;
+  return rules.some(
+    (rule) =>
+      rule.sourceTypeId === entityId &&
+      (rule.post?.transitionId === move.transitionId ||
+        rule.reverse?.transitionId === move.transitionId ||
+        rule.post?.toStateId === move.fromStateId ||
+        rule.post?.toStateId === move.toStateId),
+  );
+}
+
+export class PostingRuleRefusal extends Error {
+  constructor(
+    readonly reason: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const roleName = (id: string) =>
+  (id.split('.').at(-1) ?? id).replaceAll('_', ' ');
+
+/** The plain sentence for a kernel refusal (never a code alone). */
+export function postingRuleRefusalMessage(
+  raw: string,
+  write: PostingRuleWrite = 'post',
+): string {
+  const colon = raw.indexOf(':');
+  const reason = colon < 0 ? raw : raw.slice(0, colon);
+  const detail = colon < 0 ? '' : raw.slice(colon + 1).trim();
+  switch (reason) {
+    case 'ledger.closedBooks':
+      // Owner ruling 2 (corrected): a reversal is dated as the original and
+      // never moved, so changing the date is no answer for the reverse step.
+      return write === 'reverse'
+        ? `This record was posted on a day in a period that is closed through ${detail}. Reopen that period before reversing it.`
+        : `The books are closed through ${detail}. Reopen that period or change the date before taking this step.`;
+    case 'postingRule.recordPosted':
+      return 'This record is posted. Take its reverse step before changing it.';
+    case 'postingRule.leftPosted':
+      return 'This record is posted. Only its reverse step takes it out of its posted state; take that step first.';
+    case 'postingRule.recordChanged':
+      return 'This record changed while the step was taken. Read it again and retry.';
+    case 'ledger.staleRelease':
+      return 'The application changed while this step was taken. Read the record again and retry.';
+    case 'postingRule.negativeAmount':
+      return `An amount this step posts is negative (${detail}). Correct it: a posting rule never moves a negative amount to the other side.`;
+    case 'postingRule.roleUnmapped':
+      return `The company has no account designated for ${roleName(detail)}. Designate one in the books before taking this step.`;
+    case 'postingRule.forwardDate':
+      return 'The date is after today: the books do not post a future date.';
+    case 'postingRule.dateChanged':
+      return 'This record is already posted on another date. Take its reverse step first, then post again.';
+    case 'postingRule.currencyChanged':
+      return 'This record is already posted in another currency. Take its reverse step first, then post again.';
+    case 'postingRule.alreadyPosted':
+      return 'This record is already posted with other amounts. Take its reverse step first, then post again.';
+    case 'postingRule.fractionalMinorUnit':
+      return `An amount (${detail}) has more decimals than its currency allows.`;
+    case 'postingRule.amountMissing':
+      return `An amount this step posts is empty (${detail}).`;
+    case 'postingRule.dateMissing':
+      return 'The accounting date is empty.';
+    case 'ledger.booksNotStarted':
+      return "The company's books have not started: set the books start before taking this step.";
+    case 'ledger.beforeBooksStart':
+      return 'The date is before the books start.';
+    case 'ledger.accountInactive':
+      return 'An account designated for this posting is inactive.';
+    case 'ledger.previewChanged':
+    case 'ledger.roleMisfit':
+      return 'An account designated for this posting is not of its role. Correct the designation in the books.';
+    case 'ledger.controlRoleRefused':
+      return 'A posting rule may not post a customer or supplier account.';
+    case 'ledger.costObjectUnavailable':
+    case 'ledger.dimensionUnavailable':
+      return 'A line names a cost object or dimension this company cannot post to.';
+    case 'ledger.unknownCurrency':
+      return 'The currency is not one the books know.';
+    // POSTING-RULES-3 (review M-1): the two guards a reverse step meets
+    // beside the kernel (0199/0211, 0191/0206/0211/0212). Neither names the
+    // deposit or the asset: the person reversing may not see the books.
+    case 'bank.receiptDeposited':
+      return "This record's money is in a bank deposit. Void the deposit first, then take this step.";
+    case 'fixedAsset.sourceCapitalized':
+      return "This record's cost is registered as a fixed asset. Dispose of or withdraw the asset first, then take this step.";
+    case 'postingRule.linkedStep':
+      return "A linked step may not take a posting rule's post or reverse step, or move a record into or out of the rule's posted state: the posting would be skipped.";
+    case 'ledger.oneEntryPerTransaction':
+      return 'This step already wrote a journal entry; a posting rule cannot add a second.';
+    default:
+      return `The posting rule refused this step (${reason}).`;
+  }
+}
+
+/** Posts the step's entry (or nothing), or guards a posted record, through the kernel. */
+export async function postRuleStep(
+  client: PoolClient,
+  releaseId: string,
+  entityId: string,
+  transitionId: string | null,
+  recordId: string,
+  write: PostingRuleWrite = 'post',
+): Promise<void> {
+  try {
+    await client.query('SELECT platform.posting_rule_step($1,$2,$3,$4)', [
+      releaseId,
+      entityId,
+      transitionId,
+      recordId,
+    ]);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (/^(postingRule|ledger|bank|fixedAsset)\.[A-Za-z]+/u.test(message))
+      throw new PostingRuleRefusal(
+        message.split(':')[0]!,
+        postingRuleRefusalMessage(message, write),
+      );
+    throw error;
+  }
+}
+
+type StorageEntity = StorageTargetPayloadV1['entities'][number];
+
+/** The write the shared mutation preparation is about to make, as it will be written. */
+export interface PostingRuleLockWrite {
+  readonly effectKind: string;
+  /** The step a move takes (null for every other write). */
+  readonly transitionId: string | null;
+  readonly recordId: string;
+  readonly patch: Readonly<Record<string, unknown>>;
+  readonly relations: Readonly<Record<string, string>>;
+  readonly linkSet?:
+    Readonly<{ relationId: string; target: string | null }> | undefined;
+}
+
+const readsLines = (rule: CatalogRule) =>
+  rule.lines != null &&
+  (rule.legs ?? []).some(
+    (leg) => leg.scope === 'line' || leg.amount?.kind === 'lineSum',
+  );
+
+const lockRefusal = (reason: 'recordPosted' | 'leftPosted') =>
+  new PostingRuleRefusal(
+    'postingRule.' + reason,
+    postingRuleRefusalMessage('postingRule.' + reason, 'edit'),
+  );
+
+const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
+
+/**
+ * POSTING-RULES-1, orchestrator rulings (third round): the posted-record
+ * lock, enforced in the one place every press write of a record passes
+ * through -- the generic press's shared mutation preparation (create,
+ * update, move, set link, archive and restore; line fill, template and
+ * raised lines, progress source lines, and the lines a header edit
+ * re-derives all prepare through it) -- against the row as it will be
+ * written, before anything is written.
+ *
+ * The lock starts when a record stands in its active rule's posted state
+ * (the post step's to-state; the compiler refuses a rule whose posted state
+ * is the initial one, so no record is created there), whether or not any
+ * amount posted, and lasts until its reverse step. While it holds, a write
+ * that changes a link the rule reads (a header or line dimension, a line's
+ * link to its document), an archive, for a rule that reads lines a line
+ * added, archived or restored, or a step out of the posted state other than
+ * the reverse step is refused with a sentence.
+ *
+ * POSTING-RULES-2 (batch-246 review M1): a FIELD the rule reads (date,
+ * currency, a header or line amount) and every value a stored formula or
+ * calculation computes it from are frozen by the platform's one derivation
+ * (`frozenValueIds` / `postedAmountRules` over the query catalog's rules,
+ * `refuseFrozenValueWrite`, earlier in the same preparation), for an active
+ * or an ended rule alike, with this lock's sentence; the field comparison
+ * this lock made is gone. The links it compares are the same derivation's
+ * (`postingRuleReadIds`). What an ended rule posted stays guarded by the
+ * kernel's held-entry check after the write.
+ */
+export async function requirePostingRuleUnlocked(
+  client: PoolClient,
+  queryCatalog: unknown,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  write: PostingRuleLockWrite,
+): Promise<void> {
+  const rules = (
+    queryCatalog as { postingRules?: { rules?: readonly CatalogRule[] } } | null
+  )?.postingRules?.rules;
+  if (!Array.isArray(rules)) return;
+  const live = rules.filter((rule) => rule.retired !== true);
+  const header = live.find((rule) => rule.sourceTypeId === entity.entityId);
+  const rule =
+    header ??
+    live.find(
+      (candidate) =>
+        candidate.lines?.entityId === entity.entityId && readsLines(candidate),
+    );
+  if (!rule) return;
+  const kind = write.effectKind;
+  if (header && kind === 'createRecordEffect') return;
+  const columnOf = (target: StorageEntity, fieldId: unknown) => {
+    const column = target.columns.find(
+      (candidate) => candidate.canonicalFieldId === fieldId,
+    );
+    if (!column)
+      throw new Error(`posting rule field ${String(fieldId)} is not stored`);
+    return column.physicalName;
+  };
+  const relationColumn = (relationId: unknown) => {
+    const relation = storage.relations.find(
+      (candidate) =>
+        candidate.relationId === relationId &&
+        candidate.sourceEntityId === entity.entityId,
+    );
+    if (!relation)
+      throw new Error(`posting rule link ${String(relationId)} is not stored`);
+    return relation.relationColumn.physicalName;
+  };
+  // The links the rule reads that start at the written record (its
+  // document's dimension links, or a line's dimension links and its link to
+  // the document), from the one derivation of what a rule reads.
+  const reads = postingRuleReadIds(rule);
+  const readRelations = new Set<unknown>(
+    storage.relations
+      .filter(
+        (relation) =>
+          relation.sourceEntityId === entity.entityId &&
+          reads.has(relation.relationId),
+      )
+      .map((relation) => relation.relationId),
+  );
+  // Fourth review F6: by tenant, environment and record id, without the
+  // company. It reads only the written record's own row and state (and, for a
+  // line, its document by the stored parent link); the press has already
+  // scoped the write to the authorized company.
+  const scope =
+    'tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()';
+  let documentId: string | null = write.recordId;
+  let changed = false;
+  if (kind === 'createRecordEffect')
+    documentId = write.relations[String(rule.lines?.relationId)] ?? null;
+  else {
+    // The written values against the stored row, compared in the column's
+    // own type (a parameter takes the type of the column it is compared to).
+    const values: unknown[] = [write.recordId];
+    const distinct: string[] = [];
+    const links: Record<string, string | null> = { ...write.relations };
+    if (write.linkSet) links[write.linkSet.relationId] = write.linkSet.target;
+    for (const [relationId, target] of Object.entries(links))
+      if (readRelations.has(relationId)) {
+        values.push(target);
+        distinct.push(
+          `${quote(relationColumn(relationId))} IS DISTINCT FROM $${values.length}::uuid`,
+        );
+      }
+    const row = (
+      await client.query<{
+        document: string | null;
+        archived: boolean;
+        changed: boolean;
+      }>(
+        `SELECT ${header ? quote(entity.recordIdentity.column) : quote(relationColumn(rule.lines?.relationId))}::text AS document,
+                ${quote(entity.archive.archivedAtColumn)} IS NOT NULL AS archived,
+                ${distinct.length ? distinct.join(' OR ') : 'false'} AS changed
+           FROM north_star_module.${quote(entity.physicalTableName)}
+          WHERE ${scope} AND ${quote(entity.recordIdentity.column)} = $1 FOR NO KEY UPDATE`,
+        values,
+      )
+    ).rows[0];
+    if (!row) return;
+    // An archived document is not posted-and-standing (an archive of a
+    // posted one is refused below); a restore of a live line writes nothing.
+    if (header ? row.archived : kind === 'restoreRecordEffect' && !row.archived)
+      return;
+    documentId = row.document;
+    changed = row.changed;
+  }
+  if (documentId === null) return;
+  const documentEntity = header
+    ? entity
+    : storage.entities.find(
+        (candidate) => candidate.entityId === rule.sourceTypeId,
+      );
+  if (!documentEntity) throw new Error('posting rule document is not stored');
+  const document = (
+    await client.query<{ state: string | null; archived: boolean }>(
+      `SELECT ${quote(columnOf(documentEntity, rule.stateFieldId))}::text AS state,
+              ${quote(documentEntity.archive.archivedAtColumn)} IS NOT NULL AS archived
+         FROM north_star_module.${quote(documentEntity.physicalTableName)}
+        WHERE ${scope} AND ${quote(documentEntity.recordIdentity.column)} = $1${header ? '' : ' FOR SHARE'}`,
+      [documentId],
+    )
+  ).rows[0];
+  if (!document || document.archived || document.state !== rule.post?.toStateId)
+    return;
+  if (header && kind === 'archiveRecordEffect')
+    throw lockRefusal('recordPosted');
+  if (header && kind === 'transitionStateEffect') {
+    if (write.transitionId !== rule.reverse?.transitionId)
+      throw lockRefusal('leftPosted');
+    return;
+  }
+  if (
+    !header &&
+    (kind === 'createRecordEffect' ||
+      kind === 'archiveRecordEffect' ||
+      kind === 'restoreRecordEffect')
+  )
+    throw lockRefusal('recordPosted');
+  if (changed) throw lockRefusal('recordPosted');
+}

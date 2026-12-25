@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "packet": "AGEING-STATEMENTS-1",
+  "entries": [
+    {
+      "name": "ageing-ledger-difference-stated",
+      "claim": "A total that is not the control account is never shown as equal to it.",
+      "file": "packages/canonical-model/src/open-item-history.ts",
+      "original": "renderDecimal(ours - books, wide)",
+      "replacement": "renderDecimal(ours - ours, wide)",
+      "test": {
+        "files": ["test/unit/open-item-history.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-history.test.ts",
+          "name": "the comparison covers a currency only one side has",
+          "expected": "a ledger difference was not stated"
+        },
+        {
+          "file": "test/unit/open-item-history.test.ts",
+          "name": "the page keeps its words apart from its data",
+          "expected": "the page hid a ledger difference"
+        }
+      ]
+    },
+    {
+      "name": "ageing-later-payment",
+      "claim": "A payment received after the chosen day does not reduce what was owed on it.",
+      "file": "packages/canonical-model/src/open-item-history.ts",
+      "original": "if (!live({ from, withdrawn: application.withdrawn }, day)) continue;",
+      "replacement": "if (application.withdrawn !== null && application.withdrawn <= day) continue;",
+      "test": {
+        "files": ["test/unit/open-item-history.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-history.test.ts",
+          "name": "an application counts between its own days and never before both ends",
+          "expected": "a later payment reached an earlier day"
+        },
+        {
+          "file": "test/unit/open-item-history.test.ts",
+          "name": "a charge moves through the chosen bands and credits stay beside them",
+          "expected": "a later payment reached an earlier day"
+        }
+      ]
+    },
+    {
+      "name": "ageing-later-withdrawal",
+      "claim": "A document withdrawn later still counts, as the ledger does, on an earlier day.",
+      "file": "packages/postgres-provider/src/open-accounts.ts",
+      "original": "withdrawn: !isVoid ? null : voidDay! > from ? voidDay! : from,",
+      "replacement": "withdrawn: !isVoid ? null : from,",
+      "test": {
+        "files": ["test/postgres/open-accounts.test.ts"],
+        "namePattern": "^receivable "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-accounts.test.ts",
+          "name": "an earlier day ignores what happened later",
+          "expected": "a later payment or withdrawal reached an earlier day"
+        },
+        {
+          "file": "test/postgres/open-accounts.test.ts",
+          "name": "each currency stands alone and equals its control account",
+          "expected": "two currencies were added together"
+        },
+        {
+          "file": "test/postgres/open-accounts.test.ts",
+          "name": "the pages show it and the statement prints",
+          "expected": "the page total is not the control account"
+        }
+      ]
+    },
+    {
+      "name": "ageing-other-company",
+      "claim": "Another company’s document of the same customer is never counted.",
+      "file": "packages/postgres-provider/src/open-accounts.ts",
+      "original": "AND i.legal_entity_id=$3::uuid\n           AND i.archived_at IS NULL",
+      "replacement": "AND $3::uuid IS NOT NULL\n           AND i.archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/open-accounts.test.ts"],
+        "namePattern": "^receivable "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-accounts.test.ts",
+          "name": "one company never counts another, and a gap is stated",
+          "expected": "another company’s document was counted here"
+        }
+      ]
+    },
+    {
+      "name": "ageing-two-currencies",
+      "claim": "Amounts of two currencies are never added.",
+      "file": "packages/canonical-model/src/open-item-history.ts",
+      "original": "let currency = currencies.get(item.currency);",
+      "replacement": "let currency =\n      currencies.get(item.currency) ?? [...currencies.values()][0];",
+      "test": {
+        "files": ["test/unit/open-item-history.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-history.test.ts",
+          "name": "two currencies are never one total",
+          "expected": "two currencies were added"
+        }
+      ]
+    },
+    {
+      "name": "ageing-withheld-list",
+      "claim": "A person who may not read one of the lists sees no total.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      if (!read) return null;\n      visible.push(read.partyCompanyIds);",
+      "replacement": "      visible.push(read?.partyCompanyIds ?? null);",
+      "test": {
+        "files": ["test/postgres/open-accounts.test.ts"],
+        "namePattern": "^receivable "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-accounts.test.ts",
+          "name": "one withheld list withholds the whole answer",
+          "expected": "a total was shown without a list the person may not read"
+        }
+      ]
+    },
+    {
+      "name": "ageing-history-proves-today",
+      "claim": "A stored balance that its own applications do not prove is never shown or added up.",
+      "file": "packages/postgres-provider/src/open-accounts.ts",
+      "original": "applied !== (live.get(row.key) ?? 0n) ||",
+      "replacement": "applied < 0n ||",
+      "test": {
+        "files": ["test/postgres/open-accounts.test.ts"],
+        "namePattern": "^receivable "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-accounts.test.ts",
+          "name": "a stored amount its own history does not prove shows no figure",
+          "expected": "a figure was shown that its own history does not prove"
+        }
+      ]
+    },
+    {
+      "name": "ageing-account-list-refusal",
+      "claim": "A person refused the account list, or one of its amounts, does not see the same total on the dated page.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      if (!shown) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/open-item-accounts.test.ts"],
+        "namePattern": "^live declared accounts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-accounts.test.ts",
+          "name": "a hidden credit withholds the account without exposing its existence",
+          "expected": "the dated page showed a total the account list refuses"
+        }
+      ]
+    }
+  ]
+}

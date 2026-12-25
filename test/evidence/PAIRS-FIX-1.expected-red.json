@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "packet": "PAIRS-FIX-1",
+  "entries": [
+    {
+      "name": "pairs-fix-stages-restate-stock",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "claim": "Stages added after lines take stock leave the same design as the other way round: were the stock setting not derived again, the way back to the first stage would not wait for a slip and the design is refused.",
+      "original": "    declareLifecycleShape(authored, patch) ??\n    redeclareLineStock(authored, before, patch.entity, undefined)",
+      "replacement": "    declareLifecycleShape(authored, patch) ??\n    (before ? null : null)",
+      "test": {
+        "files": ["test/unit/pairs-fix.test.ts"],
+        "namePattern": "lines take stock first, stages afterwards"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pairs-fix.test.ts",
+          "name": "lines take stock first, stages afterwards: the same design as the other way round",
+          "expected": "says"
+        }
+      ]
+    },
+    {
+      "name": "pairs-fix-edit-keeps-approval",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "claim": "A price added after edits need an approval takes nothing off Edit: were the approval removed from Edit itself and not from its copy, an agreed order could be edited by one person.",
+      "original": "  const workUpdate = {\n    ...find(workOperations, 'operationId', String(update.operationId)),\n  };",
+      "replacement": "  const workUpdate = find(\n    workOperations,\n    'operationId',\n    String(update.operationId),\n  );",
+      "test": {
+        "files": ["test/unit/pairs-fix.test.ts"],
+        "namePattern": "edits need approval first, a price afterwards"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pairs-fix.test.ts",
+          "name": "edits need approval first, a price afterwards: Edit alone keeps it, and prices keep the stages Edit has",
+          "expected": "northstar.app:operation.custom_orders_update"
+        }
+      ]
+    },
+    {
+      "name": "pairs-fix-early-take-said",
+      "file": "packages/customization/src/move-approval-draft.ts",
+      "claim": "Stock never leaves before the approval without the person saying so: were every stage chosen for Take also allowed before it, the approval form would accept it in silence.",
+      "original": "            ...((choice.stock.early.length || hold.length) && {\n              beforeApproval: { take: choice.stock.early, hold },",
+      "replacement": "            ...((choice.stock.takeIn.length || hold.length) && {\n              beforeApproval: { take: choice.stock.takeIn, hold },",
+      "test": {
+        "files": ["test/unit/pairs-fix.test.ts"],
+        "namePattern": "Take before the approval is never allowed"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pairs-fix.test.ts",
+          "name": "Take before the approval is never allowed without being said",
+          "expected": "early.status"
+        }
+      ]
+    },
+    {
+      "name": "pairs-fix-account-never-guessed",
+      "file": "packages/customization/src/document-generation-draft.ts",
+      "claim": "The account of billed lines is chosen by a person: were the first allowed one taken instead, the lines would be posted to an account nobody named.",
+      "original": "const role = target.roles?.find((r) => r.id === roleId);",
+      "replacement": "const role =\n    target.roles?.find((r) => r.id === roleId) ?? target.roles?.[0];",
+      "test": {
+        "files": ["test/unit/pairs-fix.test.ts"],
+        "namePattern": "bill lines that choose their account, then"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pairs-fix.test.ts",
+          "name": "bill lines that choose their account, then raise.bill: the form asks which, and the approver reads it",
+          "expected": "Missing expected exception"
+        },
+        {
+          "file": "test/unit/pairs-fix.test.ts",
+          "name": "bill lines that choose their account, then raise.billTaken: the form asks which, and the approver reads it",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "pairs-fix-account-on-the-books",
+      "file": "packages/customization/src/document-generation-draft.ts",
+      "claim": "The bill is posted to the account that was chosen, to the cent: were the default account drafted, 21.53 would stand on revenue.",
+      "original": "            ...(t.share && { share: t.share }),\n            ...(roleId !== undefined && { role: { roleId } }),",
+      "replacement": "            ...(t.share && { share: t.share }),\n            ...(roleId !== undefined && {\n              role: { roleId: 'northstar.ledger:role.revenue' },\n            }),",
+      "test": {
+        "files": ["test/postgres/pairs-fix.test.ts"],
+        "namePattern": "one order counted, booked, billed, charged, clocked and logged"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pairs-fix.test.ts",
+          "name": "all of it on one order adds up, and is taken back",
+          "expected": "the lines are billed to the cent, on the account that was chosen"
+        },
+        {
+          "file": "test/postgres/pairs-fix.test.ts",
+          "name": "the same bill pressed twice, by two at once, is one bill",
+          "expected": "two presses are one bill, on the account that was chosen"
+        }
+      ]
+    },
+    {
+      "name": "pairs-fix-delivery-side-closed",
+      "file": "packages/canonical-model/src/progress.ts",
+      "claim": "Nothing but the count writes on the record that counts: were the named writers let onto a delivery too, a booking or a price could move it out of its counted stage without the count.",
+      "original": "      !governed.some((type) => counts.has(type!))",
+      "replacement": "      governed.length > 0",
+      "test": {
+        "files": ["test/unit/pairs-fix.test.ts"],
+        "namePattern": "counting stands beside the named writers"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pairs-fix.test.ts",
+          "name": "counting stands beside the named writers on the order side only",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "pairs-fix-unnamed-writer-refused",
+      "file": "packages/canonical-model/src/progress.ts",
+      "claim": "A capability nobody named stays refused on a counted order: were any capability let through, one could change an ordered quantity below what was delivered.",
+      "original": "      beside.has(op.effect.capability.targetId) &&",
+      "replacement": "      beside.size > 0 &&",
+      "test": {
+        "files": ["test/unit/pairs-fix.test.ts"],
+        "namePattern": "counting stands beside the named writers"
+      },
+      "kills": [
+        {
+          "file": "test/unit/pairs-fix.test.ts",
+          "name": "counting stands beside the named writers on the order side only",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "pairs-fix-reviewed-pair-exact",
+      "file": "db/migrations/0287_staff_review_approval_with_stock.sql",
+      "claim": "Only the exact pair is shown to a reviewer: were a named approver let into it, a person without the owner seat could change who approves.",
+      "original": "['kind','entity','action','requesterMayDecide'] = '{}'::jsonb\n      AND change#>>'{patches,1,kind}'",
+      "replacement": "['kind','entity','action','requesterMayDecide','approver'] = '{}'::jsonb\n      AND change#>>'{patches,1,kind}'",
+      "test": {
+        "files": ["test/postgres/pairs-fix-approval.test.ts"],
+        "namePattern": "an approval on an order that takes stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pairs-fix-approval.test.ts",
+          "name": "an approval on an order that takes stock is asked for, saved, reviewed and live as one change",
+          "expected": "with a named approver"
+        }
+      ]
+    }
+  ]
+}

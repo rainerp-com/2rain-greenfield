@@ -9,12 +9,27 @@ export class BillingReviewRefusal extends Error {
   constructor(
     readonly code:
       | 'billing.invalidServicePeriod'
+      | 'billing.startNotAgreed'
       | 'billing.checkpointRequiresCutoverEvidence'
       | 'billing.customerChanged'
+      | 'billing.coverageUnknown'
       | 'billing.possessionBeforeStart'
+      | 'billing.returnedBeforeStart'
+      | 'billing.neverHandedOver'
+      | 'billing.movedAcrossPrices'
+      | 'billing.movedBeforePrices'
       | 'billing.agreedEndDiffersFromBooking'
+      | 'billing.endNotAgreed'
       | 'billing.oneBookingPerRecord'
-      | 'billing.issuedChargesUnmatched',
+      | 'billing.issuedChargesUnmatched'
+      | 'billing.quantityInvalid'
+      | 'billing.quantitiesDisagree'
+      | 'billing.quantityAdded'
+      | 'billing.readingsInvalid'
+      | 'billing.pauseNeedsReadings'
+      | 'billing.periodTooLong'
+      | 'billing.pricesReplaced'
+      | 'billing.pricedItemMissing',
     message: string,
     readonly sentence?: string,
     /** The instants a sentence was built from, so a caller that knows more
@@ -62,6 +77,10 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   asOf: time,
   // Arrears can be reviewed after close, using terms published by the review.
   coverageThrough: time.optional(),
+  // BILL-AT-CAP-1: why this period is owed. Absent: it has ended by `asOf`.
+  // Present: it has not, and the time until `asOf` already costs what the
+  // whole period costs, which the calculation proves again on every replay.
+  owed: z.literal('priceReached').optional(),
   serviceEnd: time.nullable(),
   // The agreed end before actual use moves the service end (calculation v5).
   // Advance fees are rated on agreed coverage; absent on earlier plans.
@@ -142,5 +161,70 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
     )
     .max(8192)
     .optional(),
+  // RATE-START-1, only with one continuous window (`serviceTerm`): the opening
+  // whose pinned prices already billed this service's time. A corrected first
+  // charged moment moves the window, never the prices of what was billed.
+  pricedAt: time.optional(),
+  // REPEAT-BILL-1, only when a period was invoiced for another quantity than
+  // the bands have now: the quantity those days were invoiced for. The amount
+  // of invoiced days never moves with a quantity changed since.
+  billedQuantities: z
+    .array(
+      z.strictObject({
+        componentId: id,
+        occurrence: id.max(512),
+        start: time,
+        end: time,
+        quantity: value,
+      }),
+    )
+    .max(4096)
+    .optional(),
+  // EARLY-OUT-1, only when the plan charges from an early hand-over and there
+  // was one: the start that was agreed. `anchor` is then the hand-over.
+  agreedStart: time.optional(),
+  // PRICE-KIND-1, only for a plan with `bindings.pricedBy`: what the billed
+  // record's prices may be for, beside the record (`serviceId`) itself.
+  priced: z
+    .strictObject({
+      itemId: id.optional(),
+      groupId: id.optional(),
+      // When it was handed over: prices published since are for others.
+      frozenAt: time.optional(),
+    })
+    .optional(),
 });
 export type BillingQuoteEvidence = z.infer<typeof BillingQuoteEvidenceSchema>;
+
+/** EARLY-OUT-1: a hand-over before the agreed start, as the evidence of a
+ * review carries it, and which of the two the charges count from; null when
+ * it went out at the agreed start or later. */
+export function earlyHandOver(
+  evidence: Pick<
+    BillingQuoteEvidence,
+    'basis' | 'anchor' | 'agreedStart' | 'bands'
+  >,
+): {
+  readonly out: string;
+  readonly agreed: string;
+  readonly from: 'agreedStart' | 'handOver';
+} | null {
+  if (evidence.agreedStart !== undefined)
+    return {
+      out: evidence.anchor,
+      agreed: evidence.agreedStart,
+      from: 'handOver',
+    };
+  if (evidence.basis !== 'actual') return null;
+  const [out] = evidence.bands
+    .flatMap((band) => band.intervals.map((interval) => interval.start))
+    .sort((a, b) => Date.parse(a) - Date.parse(b));
+  return out !== undefined && Date.parse(out) < Date.parse(evidence.anchor)
+    ? { out, agreed: evidence.anchor, from: 'agreedStart' }
+    : null;
+}
+
+/** The identity of a band's committed interval: the time from the last
+ * return to a service end held later by a declared early-return rule. */
+export const committedIntervalId = (bandId: string) =>
+  JSON.stringify(['committed', bandId]);

@@ -1179,6 +1179,7 @@ here once.
 | Context | Runs | May iterate | Iteration form |
 | ------- | ---- | ----------- | -------------- |
 | Expression | inside a user request | **no** | bounded folds and quantifiers over a declared relation |
+| Pure calculation or company rule | inside a user request | only within a metered budget | tenant code on the sandbox host, no host calls; over budget is refused |
 | Bulk operation | worker, durable job | yes | platform-owned, checkpointed, per-target idempotent |
 | Workflow (N2) | worker, durable engine | yes | a TypeScript body on the sandbox host; every host call is journaled, and replay is deterministic (section 12.5) |
 
@@ -2187,6 +2188,20 @@ mistakes and came up with inefficient designs". Code is never allowed where a pr
 belongs. A workflow body cannot serve as a validation, guard or derived value, because
 it never runs in a request path.
 
+A calculation block (SANDBOXED-LOGIC-1 and -2, December 2026) may run while a caller
+waits, so that an owner can add a pure calculation without a platform change. It runs on
+the sandbox host with no host calls and a fixed budget, and returns only declared
+values, which pass every check of the save.
+
+A company rule (owner, 2026-12-23, COMPANY-RULES-1) belongs to one customer's app only.
+It runs only when a person presses an action, on the same host with the same limits. It
+answers yes or no to steps that the approved design binds to it from the platform's
+closed list. The person reads the exact steps and figures and says yes; the steps then
+run under that person's own rights. The limit of 16 December stands: no tenant scripts
+with posting or approval authority. New or wider permissions, rules that act with nobody
+watching, posting without a person's yes, network access and tax each need the owner's
+own decision.
+
 ### 10.5 First whole-module proof
 
 The first generated module after launch should be **Goods Receipt Inspection**:
@@ -2214,6 +2229,9 @@ by precedent.
 > display values. They may not produce or mutate a stored fact declared as an authoritative
 > input or output of a Tier B capability. Each capability version publishes that dependency
 > set.**
+
+A company rule may propose steps. A proposal changes nothing until a person has
+confirmed it.
 
 Two earlier formulations are recorded as rejected so they are not reintroduced.
 

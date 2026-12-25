@@ -1,0 +1,10 @@
+{
+  "packet": "BILL-AT-CAP-1",
+  "rationale": {
+    "unobserved": "BILL-AT-CAP-1: an invoice period owed as soon as its price is reached (`schedule.orWhen: 'priceReached'`) is written only by a price rule with several time prices on an owner-built record type; no coverage sample declares one. test/unit/bill-at-cap.test.ts parses, refuses and rates it, and test/postgres/bill-at-cap.test.ts bills by it through the record's own Generate charges."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.billingPlans[].schedule.orWhen",
+    "authoredLanguage:$.billingPlans[].schedule.orWhen.$presence"
+  ]
+}

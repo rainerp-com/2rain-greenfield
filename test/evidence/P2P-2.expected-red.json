@@ -449,7 +449,7 @@
     {
       "name": "p2p2-dispatch-decided-once",
       "claim": "Finding 5: an activated release's chain dispatch is decided once, from its catalog, and kept by key.",
-      "file": "db/migrations/0149_progress_chain.sql",
+      "file": "db/migrations/0267_progress_remaining_record.sql",
       "original": "IF ops IS NOT NULL THEN\n    INSERT INTO platform.progress_chain_releases",
       "replacement": "IF false THEN\n    INSERT INTO platform.progress_chain_releases",
       "test": {

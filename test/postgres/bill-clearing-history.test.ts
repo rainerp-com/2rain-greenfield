@@ -1,4 +1,4 @@
-// postgres-suite: postgres-91 (estimate 16 s)
+// postgres-suite: postgres-113 (estimate 25 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -58,7 +58,10 @@ test('bill claim and settlement history stays private and append only', async ()
         for (const sql of [
           'UPDATE ' + table + ' SET claim_id=claim_id WHERE false',
           'DELETE FROM ' + table + ' WHERE false',
-          'TRUNCATE ' + (table === tables[0] ? tables.join(',') : table),
+          // Returned goods refer to a claim (SUPPLIER-CREDIT-1), so it only goes
+          // with them.
+          'TRUNCATE ' +
+            (table === tables[0] ? tables.join(',') + ' CASCADE' : table),
         ]) {
           await db.query('SAVEPOINT immutable');
           await assert.rejects(

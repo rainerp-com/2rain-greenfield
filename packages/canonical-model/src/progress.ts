@@ -2,7 +2,16 @@ import { canonicalize } from './canonicalize.js';
 import { guardRefusesState } from './document-posting.js';
 import { headerReadingFieldIds } from './header-reads.js';
 import {
+  BILLING_GENERATE_CAPABILITY,
+  BILLING_TERMS_CAPABILITY,
+} from './billing.js';
+import { BOOKING_CAPABILITY } from './booking.js';
+import { DOCGEN_CAPABILITY } from './document-generation.js';
+import { TIME_CAPABILITY } from './time-clock.js';
+import { WORK_LOG_CAPABILITY } from './work-log.js';
+import {
   STOCK_RECEIVE_BINDING_VERSION,
+  STOCK_SEND_BACK_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
 } from './document-posting-schema.js';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from './inventory-document-posting.js';
@@ -72,6 +81,98 @@ export function declaresProgress(value: unknown): boolean {
       Object.hasOwn(value, 'progressLinks'))
   );
 }
+
+/**
+ * The record types whose quantities other records count: the lines a measure
+ * reads with their record, and the documents its links count them on.
+ */
+export function progressTypes(
+  revision: Pick<Revision, 'relations'> & {
+    readonly progressMeasures?:
+      | readonly {
+          readonly sourceLineType: string;
+          readonly sourceParentRelation: string;
+        }[]
+      | undefined;
+    readonly progressLinks?:
+      | readonly {
+          readonly targetHeaderType: string;
+          readonly targetLineType: string;
+        }[]
+      | undefined;
+  },
+): ReadonlySet<string> {
+  return new Set([
+    ...(revision.progressMeasures ?? []).flatMap((measure) => {
+      const parent = revision.relations.find(
+        (r) => r.relationId === measure.sourceParentRelation,
+      );
+      return [
+        measure.sourceLineType,
+        ...(parent ? [parent.targetEntity.targetId as string] : []),
+      ];
+    }),
+    ...(revision.progressLinks ?? []).flatMap((l) => [
+      l.targetHeaderType,
+      l.targetLineType,
+    ]),
+  ]);
+}
+
+/**
+ * PAIRS-FIX-1: of those, the record types that DO the counting (a delivery and
+ * its lines). No clock, log or other action writes on them; the counted order
+ * takes them (`besideCountedOrder`).
+ */
+export function countingTypes(revision: {
+  readonly progressLinks?:
+    | readonly {
+        readonly targetHeaderType: string;
+        readonly targetLineType: string;
+      }[]
+    | undefined;
+}): ReadonlySet<string> {
+  return new Set(
+    (revision.progressLinks ?? []).flatMap((l) => [
+      l.targetHeaderType,
+      l.targetLineType,
+    ]),
+  );
+}
+
+/**
+ * LINE-HOST-1, PAIRS-FIX-1: why a record type whose lines count another
+ * record's quantities takes no clock, no work log and no other action that
+ * writes on it by itself.
+ */
+export const PROGRESS_HOST_SENTENCES = {
+  clock: (label: string) =>
+    `People cannot clock in on ${label}: its lines count the quantities of another record, and nothing else writes on it. Let people clock in on that other record.`,
+  log: (label: string) =>
+    `${label} cannot have a work log: its lines count the quantities of another record, and nothing else writes on it. Keep the log on that other record.`,
+  other: (label: string, action: string) =>
+    `“${action}” cannot stand on ${label}, because quantities are counted there and this action could change one without the count. Put it on another record type, or take the counting off first.`,
+} as const;
+
+/**
+ * PAIRS-FIX-1: what counting protects on the order side is the ordered
+ * quantity and unit, the line's record and the line itself. Each capability
+ * here writes only rows of its own, or cells of the order that are none of
+ * these: bookings (and the stage the order moves to), published prices (their
+ * own text field), the drafts charges and lines are billed onto, clocked time
+ * and the work log. The ordinary edit and archive of the order keep their
+ * floor. A capability that is not named here stays refused.
+ */
+const besideCountedOrder = (): ReadonlySet<string> =>
+  // Read when asked: these modules import one another.
+  new Set([
+    BOOKING_CAPABILITY,
+    BILLING_TERMS_CAPABILITY,
+    BILLING_GENERATE_CAPABILITY,
+    DOCGEN_CAPABILITY,
+    TIME_CAPABILITY,
+    WORK_LOG_CAPABILITY,
+  ]);
 
 export function bindProgress(
   revision: Revision,
@@ -267,6 +368,12 @@ export function bindProgress(
         links.some(
           (other) =>
             other !== link &&
+            // SUPPLIER-CREDIT-1: goods of this arrival that go back, or come
+            // in again, count under the same ceiling and never raise it.
+            !(
+              other.measureId === link.measureId &&
+              goodsBackSeat(revision, other)?.arrival === link.targetHeaderType
+            ) &&
             (other.measureId === link.measureId ||
               other.targetHeaderType === link.targetHeaderType ||
               other.targetLineType === link.targetLineType),
@@ -386,6 +493,39 @@ export function bindProgress(
           );
         receiptSeats.add(op.operationId);
       }
+    }
+    const seat = goodsBackSeat(revision, link);
+    if (seat) {
+      const { operation: op, block } = seat;
+      if (
+        link.referenceMatch ||
+        (link.kind === 'reduce') !== (block.effect === 'sendBack') ||
+        !links.some(
+          (l) =>
+            l.measureId === link.measureId &&
+            l.referenceMatch &&
+            l.targetHeaderType === seat.arrival,
+        ) ||
+        op.effect.kind !== 'registeredCapabilityEffect' ||
+        op.effect.capability.targetId !== block.engine ||
+        op.confirmation !== 'humanRequired' ||
+        block.lines.relation !== link.lineParentRelation ||
+        block.lines.entity !== link.targetLineType ||
+        block.lines.quantity !== link.quantityField ||
+        block.state.field !== machine.stateField.fieldId ||
+        block.state.from !== counted ||
+        block.state.to === machine.initialState.targetId ||
+        machine.transitions.some(
+          (t) =>
+            t.toState.targetId === block.state.to ||
+            t.fromState.targetId === block.state.to,
+        )
+      )
+        return problem(
+          'Goods that go back count against the order line of the arrival they came in with, from their counted state.',
+          op.operationId,
+        );
+      receiptSeats.add(op.operationId);
     }
     if (
       machine.transitions.some(
@@ -553,15 +693,28 @@ export function bindProgress(
         measure.id,
         'A chained cap cannot depend on itself.',
       );
-  const governedTypes = new Set([
-    ...sourceTypes,
-    ...links.flatMap((l) => [l.targetHeaderType, l.targetLineType]),
-  ]);
+  const governedTypes = progressTypes(revision);
+  // SUPPLIER-CREDIT-1: a button that makes a new draft of another record type
+  // goes through that type's own create and writes nothing on this record.
+  const raises = new Set(
+    (revision.documentGenerations ?? []).flatMap((g) =>
+      g.target.kind === 'create' ? [g.operationId] : [],
+    ),
+  );
+  // PAIRS-FIX-1: on the ORDER side (the counted lines and their record) the
+  // named writers stand beside counting. On the delivery side nothing does.
+  const counts = countingTypes(revision);
+  const beside = besideCountedOrder();
+  const label = (entityId: string | undefined) =>
+    String(
+      revision.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
+    );
   for (const op of revision.operations) {
     if (
       op.lifecycle !== 'active' ||
       op.effect.kind !== 'registeredCapabilityEffect' ||
-      receiptSeats.has(op.operationId)
+      receiptSeats.has(op.operationId) ||
+      raises.has(op.operationId)
     )
       continue;
     const readBack = revision.queries.find(
@@ -570,17 +723,56 @@ export function bindProgress(
     const permission = revision.permissions.find(
       (p) => p.permissionId === op.permission.targetId,
     );
+    const governed = [
+      readBack?.sourceEntity.targetId as string | undefined,
+      permission?.resource.targetId as string | undefined,
+    ].filter((type) => type !== undefined && governedTypes.has(type));
+    if (!governed.length) continue;
     if (
-      (readBack && governedTypes.has(readBack.sourceEntity.targetId)) ||
-      (permission && governedTypes.has(permission.resource.targetId))
+      beside.has(op.effect.capability.targetId) &&
+      !governed.some((type) => counts.has(type!))
     )
-      return refuse(
-        '$.operations',
-        op.operationId,
-        'A capability writer of a progress record requires a posting seat with the progress block.',
-      );
+      continue;
+    const on = label(governed.find((type) => counts.has(type!)) ?? governed[0]);
+    return refuse(
+      '$.operations',
+      op.operationId,
+      op.timeClock
+        ? PROGRESS_HOST_SENTENCES.clock(on)
+        : op.workLog
+          ? PROGRESS_HOST_SENTENCES.log(on)
+          : PROGRESS_HOST_SENTENCES.other(on, String(op.label)),
+    );
   }
   return { status: 'bound', operations };
+}
+
+/** The stock action of a return or take back that a link counts, if it is one. */
+function goodsBackSeat(
+  revision: Extract<Revision, { languageVersion: 'v6' }>,
+  link: { readonly targetHeaderType: string },
+) {
+  const blockOf = (id: string) =>
+    revision.operations.find(
+      (op) => op.operationId === id && op.lifecycle === 'active',
+    )?.documentPosting;
+  for (const operation of revision.operations) {
+    const block = operation.documentPosting;
+    if (
+      operation.lifecycle !== 'active' ||
+      block?.bindingVersion !== STOCK_SEND_BACK_BINDING_VERSION ||
+      block.header.entity !== link.targetHeaderType
+    )
+      continue;
+    const sent =
+      block.effect === 'takeBack' ? blockOf(block.sendBackOperation) : block;
+    const arrival =
+      sent && 'receiveOperation' in sent
+        ? blockOf(sent.receiveOperation)?.header.entity
+        : undefined;
+    return arrival ? { operation, block, arrival } : undefined;
+  }
+  return undefined;
 }
 
 const object = (value: unknown): value is Record<string, unknown> =>

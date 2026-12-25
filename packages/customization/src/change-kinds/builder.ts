@@ -64,7 +64,11 @@ export function changeKindFormInput(
         .map((o) => o.value);
       continue;
     }
-    const value = form[field.name];
+    // A browser sends the line breaks of a text box as CRLF.
+    const value =
+      field.control === 'textarea'
+        ? form[field.name]?.replaceAll('\r\n', '\n')
+        : form[field.name];
     if (value !== undefined && (value !== '' || field.required))
       values[field.name] = value;
   }

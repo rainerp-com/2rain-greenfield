@@ -24,6 +24,10 @@ export interface AssistantMount {
     response: ServerResponse,
     url: URL,
   ): Promise<boolean>;
+  /** SIGNIN-KEY-1: what the panel says before anybody types. */
+  readonly notice?: string;
+  /** SIGNIN-KEY-1: whether this page's person gets the panel; absent, yes. */
+  readonly offered?: (cookie: string | undefined) => Promise<boolean>;
 }
 
 /**
@@ -111,9 +115,11 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   root.querySelector('[data-assistant-close]').addEventListener('click', () => setOpen(false, true));
   setOpen(read('-open') === '1');
 
+  // A signed-in page's own token; the demo's pages have none.
+  const csrf = document.querySelector('meta[name="erp-csrf"]')?.content;
   const post = (action, body) => fetch('/?assistant=' + action, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-northstar-assistant': '1' },
+    headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json', 'x-northstar-assistant': '1' },
     body: JSON.stringify({ screen: { surfaceId: new URLSearchParams(location.search).get('surface') }, ...body, page: location.search }),
     keepalive: action === 'ask',
   });
@@ -248,7 +254,10 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       const item = list.appendChild(element('li', step.text));
       if (step.target) item.appendChild(element('div', 'On: ' + step.target, 'assistant-muted'));
       if (step.review && step.review.rows.length) {
-        const table = item.appendChild(element('table'));
+        // Label and value pairs, as every page that posts shows on a phone: this
+        // panel is as narrow on a desktop, and a figure must not be broken.
+        const table = item.appendChild(element('table', null, 'review-pairs'));
+        table.setAttribute('role', 'table');
         const header = table.createTHead().insertRow();
         for (const label of step.review.columns) {
           const cell = header.appendChild(element('th', label));
@@ -257,7 +266,13 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         const body = table.createTBody();
         for (const values of step.review.rows) {
           const row = body.insertRow();
-          for (const value of values) row.insertCell().textContent = value;
+          row.setAttribute('role', 'row');
+          values.forEach((value, at) => {
+            const cell = row.insertCell();
+            cell.textContent = value;
+            cell.setAttribute('role', 'cell');
+            cell.setAttribute('data-column-label', step.review.columns[at] || '');
+          });
         }
       }
       for (const input of step.inputs || []) {
@@ -567,10 +582,16 @@ const PANEL_STYLES = `
 .assistant-did{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 0;padding:8px 10px;border-radius:4px;background:var(--status-success-ground);color:var(--status-success-ink)}
 .assistant-plan{margin:6px 0 0;padding:10px 12px;border:1px solid var(--rule-2);border-radius:6px;background:var(--sheet)}
 .assistant-plan ol,.assistant-plan ul{margin:0 0 8px;padding-left:18px}
+.assistant-plan table.review-pairs,.assistant-plan table.review-pairs :is(tbody,tr){display:block}
+.assistant-plan table.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.assistant-plan table.review-pairs tr{padding:6px 0;border-bottom:1px solid var(--rule)}
+.assistant-plan table.review-pairs td{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:10px;padding:2px 0;border:0}
+.assistant-plan table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)}
 .assistant-plan button{margin:4px 8px 0 0}
 .assistant-plan button:first-of-type{border-color:var(--accent);background:var(--accent);color:var(--paper)}
 .assistant-status{display:flex;align-items:center;gap:8px;padding:8px 16px;border-top:1px solid var(--rule);background:var(--status-inprogress-ground);color:var(--status-inprogress-ink);font-size:12px}
 .assistant-status[hidden]{display:none}
+.assistant-notice{margin:0;padding:8px 16px;border-top:1px solid var(--rule)}
 .assistant-status [data-assistant-elapsed]{margin-left:auto;font-family:var(--f-mono)}
 .assistant-panel form{display:flex;align-items:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--rule);background:var(--sheet)}
 .assistant-panel textarea{flex:1;min-height:44px;padding:8px 10px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font:inherit;resize:vertical}
@@ -582,6 +603,7 @@ const PANEL_STYLES = `
 @media (min-width:960px){
   body:has(.assistant-panel:not([hidden])){--dock-width:clamp(320px,var(--assistant-width,420px),50vw)}
   .ledger-viewport{container:ledger / inline-size;margin-right:var(--dock-width,0px)}
+  .ledger-viewport:has(.shell-account[open]){position:relative;z-index:71}
   .ledger-viewport .topbar{margin-right:calc(-1 * var(--dock-width,0px));position:sticky;top:0;z-index:58}
   body:has(.assistant-panel:not([hidden])) .topbar{height:48px;flex-wrap:nowrap}
   body:has(.assistant-panel:not([hidden])) .shell-search{order:0;flex:0 1 340px}
@@ -617,7 +639,7 @@ const PANEL_MARKUP = `<aside id="assistant-panel" class="assistant-panel" data-a
  */
 export function withAssistantPanel<
   T extends { statusCode: number; html: string; download?: unknown },
->(result: T, workflowApprovalsHref?: string): T {
+>(result: T, workflowApprovalsHref?: string, notice?: string): T {
   if (
     (result.statusCode !== 200 &&
       !(
@@ -645,12 +667,18 @@ export function withAssistantPanel<
         .replace(SHELL_ACCOUNT, `${TOGGLE('inline')}${SHELL_ACCOUNT}`)
     : result.html;
   const index = html.lastIndexOf('</body>');
-  const panel = workflowApprovalsHref
+  const approvals = workflowApprovalsHref
     ? PANEL_MARKUP.replace(
         '<h2>Assistant</h2>',
         `<h2>Assistant</h2><a href="${escapeHtml(workflowApprovalsHref)}">Workflow approvals</a>`,
       )
     : PANEL_MARKUP;
+  const panel = notice
+    ? approvals.replace(
+        '<form data-assistant-form>',
+        `<p class="assistant-muted assistant-notice" data-assistant-notice>${escapeHtml(notice)}</p><form data-assistant-form>`,
+      )
+    : approvals;
   return {
     ...result,
     html: `${html.slice(0, index)}${inShell && html.includes('<div class="ledger-viewport">') ? '</div>' : ''}<link rel="stylesheet" href="${ASSISTANT_PANEL_STYLESHEET_HREF}">${inShell ? '' : TOGGLE('floating')}${panel}<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>${html.slice(index)}`,

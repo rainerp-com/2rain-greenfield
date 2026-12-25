@@ -152,11 +152,22 @@ test('guardMove is a patch kind the drafter emits, in its own draft', () => {
 test('the catalog lists the moves and the links to record types with stages', () => {
   const targets = guardMoveTargets(authored([types]) as never);
   assert.deepEqual(
-    targets.map((t) => t.entityId),
+    targets.filter((t) => t.linkedLifecycles.length).map((t) => t.entityId),
     [assembly],
-    'Fabrication links nothing, so it is not offered',
+    'Fabrication links nothing, so no rule on a link is offered',
   );
-  const [target] = targets;
+  // FACTS-1: Assembly links to Fabrication, and only that is offered there.
+  const linkedTo = targets.filter((t) => t.entityId !== assembly);
+  assert.deepEqual(
+    linkedTo.map((t) => [
+      t.label,
+      t.linkedLifecycles,
+      t.linkedHere?.map((from) => [from.relationId, from.label]),
+      t.booked ?? t.lineAnswers ?? t.parts ?? t.clocks ?? t.signatures ?? null,
+    ]),
+    [['Fabrication', [], [[link, 'Assembly']], null]],
+  );
+  const target = targets.find((t) => t.entityId === assembly);
   assert.deepEqual(
     target!.moves.map((m) => [m.label, m.to]),
     [
@@ -334,7 +345,7 @@ function scripted(answers: readonly { tool: string; input: unknown }[]) {
 
 test('the drafter chooses listed IDs and drafts the same member the form does', async () => {
   const offers = customizationTargets(authored([types]) as never);
-  const [target] = offers.guardMoves!;
+  const target = offers.guardMoves!.find((t) => t.entityId === assembly);
   const choice = {
     kind: 'guardMove',
     entity: assembly,

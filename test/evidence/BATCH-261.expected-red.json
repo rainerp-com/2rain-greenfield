@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "BATCH-261",
+  "entries": [
+    {
+      "name": "batch-261-later-goods-told",
+      "file": "packages/canonical-model/src/return-credit.ts",
+      "claim": "Goods that come back later on another bill than the reduced one get a way out. Without it whoever follows the page gives 15.00 where 25.00 is due, and nothing says so.",
+      "original": "  return goods.some((due) => due.lineId !== invoiceLineId) ? goods : [];",
+      "replacement": "  return goods.length < 0 ? goods : [];",
+      "test": {
+        "files": ["test/unit/return-credit.test.ts"],
+        "namePattern": "^goods that come back later, and a second reduction: the words still end at what is due$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/return-credit.test.ts",
+          "name": "goods that come back later, and a second reduction: the words still end at what is due",
+          "expected": "the walk met other cases than before"
+        }
+      ]
+    }
+  ]
+}

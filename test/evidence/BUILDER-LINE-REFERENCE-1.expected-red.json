@@ -6,8 +6,8 @@
       "name": "line-reference-source",
       "claim": "The server attaches the link to the new line, independently of the required parent on the header.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "entity: lineTableEntityId(entity),",
-      "replacement": "entity,",
+      "original": "entity: lineTableEntityId(entity),\n              label: reference.label.trim(),",
+      "replacement": "entity,\n              label: reference.label.trim(),",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "a linked document with an Item reference compiles its own stock issue and return"
@@ -96,8 +96,8 @@
       "name": "line-reference-submit-epoch",
       "claim": "A read permission removed after the last form check prevents submit.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "await checkStaffAuthor(client, actor, epoch);",
-      "replacement": "await checkStaffAuthor(client, actor, undefined);",
+      "original": "        await checkStaffAuthor(client, actor, preview.policyEpoch);\n",
+      "replacement": "        await checkStaffAuthor(client, actor, undefined);\n",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"

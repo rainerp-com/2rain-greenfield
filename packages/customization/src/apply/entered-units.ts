@@ -8,6 +8,7 @@
  * every receipt that opts in; a conversion may name one item (a case of 24
  * of this product) or none (a dozen is 12 of anything).
  */
+import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import type { QuantityEntry } from '../../../canonical-model/src/quantity-entry-schema.js';
 import { fieldDefinition } from './field-definition.js';
 import { addLink } from './link.js';
@@ -93,6 +94,9 @@ function unitCatalogue(
         kind: 'addRecordType',
         label: 'Unit conversion',
         companyOwnership: 'entityOwned',
+        // STOCK-DIMENSIONS-1: as every company-owned type Customize makes;
+        // without it a released conversion could not be read back.
+        companyAccessIndex: COMPANY_ACCESS_INDEX,
         fields: [
           { label: 'Name', type: 'text', required: false },
           { label: 'Stock units', type: 'decimal', scale: 0, required: true },

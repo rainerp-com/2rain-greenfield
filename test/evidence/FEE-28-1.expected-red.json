@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "packet": "FEE-28-1",
+  "entries": [
+    {
+      "name": "fee28-percentage-billed-again",
+      "claim": "A percentage of the time is billed once (silent harm: the same 120.00 again at every press).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      allocated = prior?.allocatedCents ?? '0',",
+      "replacement": "      allocated = c.kind === 'percentage' ? '0' : (prior?.allocatedCents ?? '0'),",
+      "test": {
+        "files": ["test/unit/reached-percentages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/reached-percentages.test.ts",
+          "name": "the owner’s example: after 18 days 1,000.00, 120.00 and 20.00 for the whole 28 days, once",
+          "expected": "waiver: 12000"
+        },
+        {
+          "file": "test/unit/reached-percentages.test.ts",
+          "name": "the second period starts on day 29: its fees are for its own time only",
+          "expected": "waiver: 14400"
+        },
+        {
+          "file": "test/unit/reached-percentages.test.ts",
+          "name": "a pause holds the time and its fees back together; two of a kind pay for two",
+          "expected": "cents: '20000'"
+        },
+        {
+          "file": "test/unit/reached-percentages.test.ts",
+          "name": "rounding: any split of a hire adds up to the fee on the whole, half a cent up",
+          "expected": "a fee is billed without its time"
+        },
+        {
+          "file": "test/unit/reached-percentages.test.ts",
+          "name": "the rounding of the worked example: 40.00 and then 40.01 of 333.37 twice",
+          "expected": "8001"
+        },
+        {
+          "file": "test/unit/reached-percentages.test.ts",
+          "name": "the prices are told in full, the percentages by their names, and only for such a rule",
+          "expected": "is billed already"
+        }
+      ]
+    },
+    {
+      "name": "fee28-first-thing-only",
+      "claim": "Every time amount of the invoice carries its percentages (silent harm: the second thing out is billed without its fee).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "    for (const base of rated.filter(\n      (r) => r.componentId === c.base.componentId,\n    )) {",
+      "replacement": "    for (const base of rated\n      .filter((r) => r.componentId === c.base.componentId)\n      .slice(0, 1)) {",
+      "test": {
+        "files": ["test/unit/reached-percentages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/reached-percentages.test.ts",
+          "name": "two things out for different times: every fee is of its own time",
+          "expected": "waiver: 12000"
+        }
+      ]
+    },
+    {
+      "name": "fee28-percentage-on-invoiced-time",
+      "claim": "A rule made again with other percentages never prices time invoiced under the earlier form, and says so (silent harm: 168.00 of fee beside 400.00 of time). A second guard stands behind it: the pinned price list of the earlier rule is refused, without words, and then a draft never sent holds the record up too.",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "            !!line.fence.reached !== reached ||\n            (line.fence.percentages ?? []).join() !== percentages)",
+      "replacement": "            !!line.fence.reached !== reached ||\n            (line.fence.percentages ?? []).join() === '-')",
+      "test": {
+        "files": ["test/unit/reached-percentages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/reached-percentages.test.ts",
+          "name": "time billed while the rule had other percentages is of another form",
+          "expected": "a fee would be charged on time invoiced without it"
+        }
+      ]
+    },
+    {
+      "name": "fee28-older-reader-admits",
+      "claim": "A program that cannot bill percentages beside a reached price refuses the release by its reader (silent harm: a release activated that should be refused).",
+      "file": "packages/canonical-model/src/billing.ts",
+      "original": "      list.some((plan) => reachedPercentages(plan).length > 0)",
+      "replacement": "      list.some((plan) => reachedPercentages(plan).length > 99)",
+      "test": {
+        "files": ["test/unit/reached-percentages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/reached-percentages.test.ts",
+          "name": "a rule without percentages keeps its bytes and its reader; one with them takes its own",
+          "expected": "162 !== 196"
+        }
+      ]
+    },
+    {
+      "name": "fee28-tax-code-of-the-time",
+      "claim": "A percentage without a tax code of its own is refused, never taxed as its time (silent harm: tax charged that nobody chose).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            : (stored.get(code.fieldId) ?? null),",
+      "replacement": "            : (stored.get(code.fieldId) ??\n              declared.flatMap((e) =>\n                e.taxCode && 'code' in e.taxCode ? [e.taxCode.code] : [],\n              )[0] ??\n              null),",
+      "test": {
+        "files": ["test/postgres/billing-supply-tax.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-supply-tax.test.ts",
+          "name": "FEE-28-1: a percentage without a tax code of its own is refused, never taxed as its time",
+          "expected": "a percentage takes the tax code of its time"
+        }
+      ]
+    },
+    {
+      "name": "fee28-old-percentage-holds-the-draft",
+      "claim": "A draft never sent is made anew whole when its rule is made again with other percentages: time and every percentage of the rule as it is now (without it the old percentage stands on the draft and nothing can be billed, or an invoice nobody sent has to be voided).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            otherForm.includes(line) || periodKind(line.occurrence) === 'time',",
+      "replacement": "            otherForm.includes(line),",
+      "test": {
+        "files": ["test/postgres/reached-percentages-remade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/reached-percentages-remade.test.ts",
+          "name": "made again with one more percentage: a draft that has one is made anew, all together",
+          "expected": "billing\\.pricesReplaced"
+        },
+        {
+          "file": "test/postgres/reached-percentages-remade.test.ts",
+          "name": "made again without it: a draft that has one is made anew, the time alone",
+          "expected": "billing\\.coverageUnknown"
+        }
+      ]
+    }
+  ]
+}

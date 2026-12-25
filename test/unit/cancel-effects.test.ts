@@ -39,6 +39,7 @@ import {
 } from '../../packages/customization/src/move-kind.js';
 import { bookingRefusal } from '../../packages/runtime/src/refusal-sentences.js';
 import { bookingRuleChain } from '../helpers/booking-rule-fixture.js';
+import { parse } from '../helpers/line-stock-fixture.js';
 import { applied } from '../helpers/booking-states-fixture.js';
 import { MOVE_KIND_SENTENCES } from '../../packages/customization/src/apply/move-meaning.js';
 import { assertRecordStateMove } from '../../packages/postgres-provider/src/record-state-move.js';
@@ -134,11 +135,21 @@ test('a release with a cancelling move declares the reader rung; one without doe
 function client(open: readonly Row[], named = true) {
   const queries: string[] = [];
   const params: unknown[][] = [];
+  /** HAS-NOW-1: the finishing record's own question, counted apart. */
+  const finishing: unknown[][] = [];
   return {
     queries,
     params,
+    finishing,
     client: {
       async query(sql: string, values: unknown[] = []) {
+        if (sql.includes('current_user')) return { rows: [{ role: 'login' }] };
+        if (sql.includes('record_holds_of')) {
+          finishing.push(values);
+          return {
+            rows: [{ now: { who: [], has: [], waiting: 0, zone: null } }],
+          };
+        }
         queries.push(sql);
         params.push(values);
         if (sql.includes('booking_move_open'))
@@ -152,7 +163,11 @@ const PRINCIPAL = '00000000-0000-4000-8000-0000000000aa';
 const view = {
   release: { releaseId: '00000000-0000-4000-8000-0000000000bb' },
   principalId: PRINCIPAL,
-  projections: { operation: { payload }, query: { payload: { queries: [] } } },
+  projections: {
+    operation: { payload },
+    query: { payload: { queries: [] } },
+    surface: { payload: {} },
+  },
 } as unknown as RequestRuntimeView;
 const edge = (from: string, to: string) => ({
   entityId: VISIT,
@@ -242,6 +257,11 @@ test('the writer lets a cancelling move with no open booking through', async () 
     edge('contract', 'dropped'),
   );
   assert.equal(c.queries.length, 1);
+  // And it is asked once what the record still has, about this very record.
+  assert.deepEqual(
+    c.finishing.map((values) => values.slice(1)),
+    [[VISIT, edge('contract', 'dropped').recordId]],
+  );
 });
 
 test('an unmarked move is never checked, whatever the record has booked', async () => {
@@ -699,6 +719,90 @@ test("ruling 6: marking a move is refused in the form draft and in apply while a
   assert.ok(JSON.stringify(result).includes(sentence));
 });
 
+/** Visit with Drop unmarked and Equipment limited to Contract and `extra`. */
+function limitedVisit(extra: string, voided = false): Row {
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Row;
+  const unmarked = structuredClone(cancellingLifecycle) as unknown as Row;
+  for (const t of unmarked.transitions as Row[]) delete t.cancels;
+  let authored = applied(base, [
+    ...bookingRuleChain(base),
+    unmarked as unknown as CustomizationPatch,
+  ]);
+  if (voided)
+    authored = (
+      applyOne(authored, {
+        kind: 'extendLifecycle',
+        entity: VISIT,
+        states: [{ label: 'Voided' }],
+        transitions: [],
+      }) as { authored: Row }
+    ).authored;
+  return (
+    applyCustomizationPatches(
+      authored,
+      draftBookingStates(bookingStatesTargets(authored), {
+        kind: 'limitBookingStates',
+        bookingStates: {
+          action: 'limit',
+          slotId: SLOT,
+          states: ['Contract', extra],
+        },
+      }),
+    ) as { authored: Row }
+  ).authored;
+}
+
+test('BATCH-249A I3: marking a move as cancelling with a stock answer in the same change still meets the booking limit', () => {
+  const authored = limitedVisit('Dropped');
+  const sentence = MOVE_KIND_SENTENCES.limitNamesCancelled(
+    'Equipment',
+    'Visit',
+    'Dropped',
+  );
+  const result = applyOne(authored, {
+    kind: 'extendLifecycle',
+    entity: VISIT,
+    states: [],
+    transitions: [],
+    meanings: [{ action: 'Drop', cancels: true }],
+    stock: {
+      lines: `${NS}:relation.custom_visit_lines`,
+      moves: [{ action: 'Drop', does: 'releases' }],
+    },
+  });
+  assert.equal(result.status, 'refused');
+  assert.ok(JSON.stringify(result).includes(sentence), JSON.stringify(result));
+});
+
+test('BATCH-249A I4: a new cancelling action into a state a booking limit names is refused at apply', () => {
+  const authored = limitedVisit('Voided', true);
+  const sentence = MOVE_KIND_SENTENCES.limitNamesCancelled(
+    'Equipment',
+    'Visit',
+    'Voided',
+  );
+  const result = applyOne(authored, {
+    kind: 'extendLifecycle',
+    entity: VISIT,
+    states: [],
+    transitions: [
+      { label: 'Void', from: 'Contract', to: 'Voided', cancels: true },
+    ],
+  });
+  assert.equal(result.status, 'refused');
+  assert.ok(JSON.stringify(result).includes(sentence), JSON.stringify(result));
+  // The same action unmarked is applied: the refusal is the booking check.
+  const plain = applyOne(authored, {
+    kind: 'extendLifecycle',
+    entity: VISIT,
+    states: [],
+    transitions: [{ label: 'Void', from: 'Contract', to: 'Voided' }],
+  });
+  assert.notEqual(plain.status, 'refused', JSON.stringify(plain));
+});
+
 // ---- Review B2 / ruling 5: the sentence reaches the page ----
 
 test('review B2: the page shows the open-booking sentence, escaped, with the code as reference', async () => {
@@ -736,4 +840,82 @@ test("ruling 6: the booking executor's refusal on a cancelled record reads as a 
     )?.sentence,
     'This Visit is in a state that only a move cancelling it reaches, so nothing can be held, confirmed or moved on it. Reopen it first; Cancel stays allowed.',
   );
+});
+
+/** limitedVisit('Dropped') whose lines take stock, held from Contract. */
+function stockedLimitedVisit(): Row {
+  const visitLines = `${NS}:entity.custom_visit_lines`;
+  const chain = [
+    {
+      kind: 'addLink',
+      entity: VISIT,
+      label: 'Take from',
+      target: `${NS}:entity.location`,
+    },
+    {
+      kind: 'addLineTable',
+      entity: VISIT,
+      label: 'Lines',
+      fields: [
+        { label: 'Description', type: 'text' },
+        { label: 'Qty', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: visitLines,
+      label: 'Item',
+      target: `${NS}:entity.item`,
+    },
+    {
+      kind: 'declareLineStock',
+      schemaVersion: 'v6',
+      recordType: VISIT,
+      lines: `${NS}:relation.custom_visit_lines_parent`,
+      item: `${NS}:relation.custom_visit_lines_item`,
+      quantity: `${NS}:field.custom_visit_lines_qty`,
+      location: { on: 'header', link: `${NS}:relation.custom_visit_take_from` },
+      take: { when: 'button', inStates: [`${NS}:state.custom_visit_contract`] },
+      hold: {
+        on: [`${NS}:operation.custom_visit_action_sign`],
+        releaseOn: [
+          `${NS}:operation.custom_visit_action_reopen`,
+          `${NS}:operation.custom_visit_action_drop`,
+        ],
+      },
+      costing: 'quantityOnly',
+    },
+  ];
+  let authored = limitedVisit('Dropped');
+  for (const patch of chain) {
+    const result = applyOne(authored, parse(patch));
+    assert.equal(result.status, 'applied', JSON.stringify(result));
+    authored = (result as { authored: Row }).authored;
+  }
+  return authored;
+}
+
+test('BATCH-249 (249A review N2): on a type whose lines take stock, marking a move as cancelling with a stock answer is still refused by the booking limit', () => {
+  const authored = stockedLimitedVisit();
+  const sentence = MOVE_KIND_SENTENCES.limitNamesCancelled(
+    'Equipment',
+    'Visit',
+    'Dropped',
+  );
+  const result = applyOne(
+    authored,
+    parse({
+      kind: 'extendLifecycle',
+      entity: VISIT,
+      states: [],
+      transitions: [],
+      meanings: [{ action: 'Drop', cancels: true }],
+      stock: {
+        lines: `${NS}:relation.custom_visit_lines_parent`,
+        moves: [{ action: 'Drop', does: 'releases' }],
+      },
+    }),
+  );
+  assert.equal(result.status, 'refused');
+  assert.ok(JSON.stringify(result).includes(sentence), JSON.stringify(result));
 });

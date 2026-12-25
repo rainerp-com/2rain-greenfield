@@ -3,6 +3,10 @@
     "operation": "goods_receipt_post",
     "family": "goods_receipt",
     "capability": "northstar.purchasing:capability.receiving",
+    "sendBack": {
+      "operation": "goods_receipt_return",
+      "capability": "northstar.returns:capability.supplier_return"
+    },
     "counters": ["northstar.ledger:role.accrued_liability"]
   },
   "shipment": {

@@ -1,15 +1,23 @@
+// The longest numerator and denominator, sign included, in decimal digits.
+const LIMIT = 10n ** 128n;
+const NEGATIVE_LIMIT = -(10n ** 127n);
 /** Billing v1 keeps civil-day ratios, prices and partial blocks exact until allocation. */
 export class Fraction {
   readonly n: bigint;
   readonly d: bigint;
   constructor(n: bigint, d = 1n) {
     if (d <= 0n) throw new Error('Billing denominator must be positive');
-    let a = n < 0n ? -n : n;
-    let b = d;
-    while (b) [a, b] = [b, a % b];
-    this.n = n / a;
-    this.d = d / a;
-    if (this.n.toString().length > 128 || this.d.toString().length > 128)
+    if (d === 1n) {
+      this.n = n;
+      this.d = d;
+    } else {
+      let a = n < 0n ? -n : n;
+      let b = d;
+      while (b) [a, b] = [b, a % b];
+      this.n = n / a;
+      this.d = d / a;
+    }
+    if (this.n >= LIMIT || this.n <= NEGATIVE_LIMIT || this.d >= LIMIT)
       throw new Error('Billing rational precision limit exceeded');
   }
   plus(b: Fraction) {
@@ -25,7 +33,7 @@ export class Fraction {
     return new Fraction(this.n * b.d, this.d * b.n);
   }
   compare(b: Fraction) {
-    const delta = this.n * b.d - b.n * this.d;
+    const delta = this.d === b.d ? this.n - b.n : this.n * b.d - b.n * this.d;
     return delta < 0n ? -1 : delta > 0n ? 1 : 0;
   }
   min(b: Fraction) {

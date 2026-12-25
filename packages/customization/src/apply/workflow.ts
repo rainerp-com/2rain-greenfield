@@ -6,6 +6,10 @@ import {
   logicBlockUseFieldProblem,
   type LogicBlockUseField,
 } from '../../../canonical-model/src/logic-block-use.js';
+import {
+  isCompanyRule,
+  type LogicBlockDefinition,
+} from '../../../canonical-model/src/logic-block.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
@@ -29,6 +33,16 @@ export function saveLogicBlock(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'saveLogicBlock' }>,
 ): Outcome | null {
+  const what = isCompanyRule(patch.block) ? 'rule' : 'calculation';
+  const before = (
+    authored.logicBlocks as readonly LogicBlockDefinition[] | undefined
+  )?.find(({ logicBlockId }) => logicBlockId === patch.block.logicBlockId);
+  // The next version of a calculation is a calculation, and of a rule a rule.
+  if (before && isCompanyRule(before) !== isCompanyRule(patch.block))
+    return refusal(
+      'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+      `“${before.label}” is a ${what === 'rule' ? 'calculation' : 'company rule'} already. Give the ${what} an ID of its own.`,
+    );
   // SANDBOXED-LOGIC-2: a use names a record type and active fields of it.
   for (const use of patch.block.uses ?? []) {
     if (
@@ -38,7 +52,7 @@ export function saveLogicBlock(
     )
       return refusal(
         'CUSTOMIZE_TARGET_NOT_FOUND',
-        `The calculation is used on ${use.entityId}, which is not a record type here.`,
+        `The ${what} is used on ${use.entityId}, which is not a record type here.`,
       );
     const fields = new Set(
       list(authored, 'fields')
@@ -55,7 +69,25 @@ export function saveLogicBlock(
     if (missing)
       return refusal(
         'CUSTOMIZE_TARGET_NOT_FOUND',
-        `The calculation uses ${missing.fieldId}, which is not a field of ${use.entityId}.`,
+        `The ${what} uses ${missing.fieldId}, which is not a field of ${use.entityId}.`,
+      );
+    // COMPANY-RULES-1: the action it stands on; whether the two go together is
+    // the compiler's to say, in either order of adding (`companyRuleProblem`).
+    const { proposes } = use;
+    if (
+      proposes &&
+      !list(authored, 'stateMachines').some(
+        (machine) =>
+          (machine.entity as Json).targetId === use.entityId &&
+          machine.lifecycle !== 'retired' &&
+          (machine.transitions as Json[]).some(
+            ({ transitionId }) => transitionId === proposes.transitionId,
+          ),
+      )
+    )
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `The rule stands on ${proposes.transitionId}, which is not an action of ${use.entityId}.`,
       );
     // SANDBOXED-LOGIC-2 (review S5, S2): each port meets its field's kind
     // and scale, and no assigned number is a target. The full platform-owned
@@ -86,5 +118,29 @@ export function saveLogicBlock(
     ),
     patch.block,
   ];
+  return null;
+}
+
+/**
+ * COMPANY-RULES-1: takes a company rule off. The last block takes the optional
+ * part with it, so the definition is byte for byte what it was before.
+ */
+export function removeCompanyRule(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'removeCompanyRule' }>,
+): Outcome | null {
+  const blocks = (authored.logicBlocks ??
+    []) as unknown as readonly LogicBlockDefinition[];
+  const rule = blocks.find(
+    ({ logicBlockId }) => logicBlockId === patch.logicBlockId,
+  );
+  if (!rule || !isCompanyRule(rule))
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `There is no company rule ${patch.logicBlockId}.`,
+    );
+  const left = blocks.filter((block) => block !== rule);
+  if (left.length) authored.logicBlocks = left as unknown as Json[];
+  else delete authored.logicBlocks;
   return null;
 }

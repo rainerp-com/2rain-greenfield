@@ -1,3 +1,12 @@
+import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
+import {
+  DUE,
+  dueTypes,
+  jobReading,
+  plainReading,
+  serviceDue,
+} from '../helpers/due-changes.js';
+import { KEPT, keptPatches } from '../helpers/kept-records-fixture.js';
 import { deliveryId, linkedStepChain } from '../helpers/linked-step-fixture.js';
 import {
   bookingRuleChain,
@@ -23,6 +32,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+  CLEANING_RULE,
+  cleaningRule,
+  hireAuthored,
+  RETURNED,
+  takeOffCleaningRule,
+} from '../helpers/company-rule-fixture.js';
+import {
   discloseUpgradeReport,
   type UpgradeReport,
 } from '../../packages/postgres-provider/src/customization-service.js';
@@ -33,6 +49,7 @@ import {
 } from '../../packages/customization/src/booking-slot.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
+import * as postingRuleFixture from '../helpers/posting-rule-fixture.js';
 import * as matchFixture from '../fixtures/document-match.js';
 import * as lineStockFixture from '../helpers/line-stock-fixture.js';
 import { fillHostPatches } from '../helpers/line-fill-fixture.js';
@@ -67,6 +84,11 @@ import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { DELIVERY, rolesChain } from '../helpers/resource-rows-fixture.js';
 import { setFixture } from '../helpers/booking-set-fixture.js';
+import {
+  EMAIL,
+  quoteEmail,
+  quoteTypes,
+} from '../helpers/document-email-changes.js';
 import {
   lifecycle as statesLifecycle,
   limitTo,
@@ -270,6 +292,12 @@ const logicBlock = {
     ],
   },
 } as const;
+const ruleHosts = hireAuthored() as Base;
+const withoutReturned = structuredClone(ruleHosts);
+for (const machine of withoutReturned.stateMachines as Base[])
+  machine.transitions = (machine.transitions as Base[]).filter(
+    (transition) => transition.transitionId !== RETURNED,
+  );
 const item = id('entity.item');
 const itemList = id('surface.item_list');
 const itemSku = id('field.item_sku');
@@ -510,10 +538,53 @@ const taxableFeeNotes = openItemAuthored().authored as Base;
 const postedFeeNotes = openItemAuthored({ posting: true }).authored as Base;
 const carriedFeeNotes = openItemAuthored({ posting: true, carryIn: true })
   .authored as Base;
+// POSTING-RULES-1: owner-built deposits, and the same with deposits retired.
+const deposits = postingRuleFixture.postingRuleCustomized().authored as Base;
+// A destination whose deposits already carry the forfeiture rule.
+const postedDeposits = postingRuleFixture.postingRuleCustomized([
+  postingRuleFixture.forfeitMember,
+]).authored as Base;
+const retiredDeposits = structuredClone(deposits);
+declaration(
+  retiredDeposits,
+  'entities',
+  'entityId',
+  postingRuleFixture.DEPOSIT,
+).lifecycle = 'retired';
 const retiredFeeNotes = structuredClone(taxableFeeNotes);
 declaration(retiredFeeNotes, 'entities', 'entityId', FEE_NOTE).lifecycle =
   'retired';
 // P2P-1: a charging document with order lines, and the same retired.
+// REPEAT-BILL-1: agreements billed a fixed amount every month on an invoice.
+const agreements = applied(base, [
+  customization.draftBookedRecord(base, {
+    label: 'Agreements',
+    customer: { target: id('entity.party'), label: 'Customer' },
+    booked: { newLabel: 'Places' },
+  }),
+]);
+const billedAgreements = applied(agreements, [
+  customization.draftPriceRule(agreements, {
+    record: id('entity.custom_agreements'),
+    name: 'Monthly amount',
+    unit: 'eachMonth',
+    schedule: 'month',
+    currency: 'CAD',
+    customer: id('relation.custom_agreements_customer'),
+    currencyField: id('field.custom_agreements_currency'),
+    start: id('field.custom_agreements_starts_at'),
+    end: id('field.custom_agreements_ends_at'),
+    zone: 'America/Edmonton',
+    invoice: { newLabel: 'Agreement invoice', prefix: 'AI' },
+  }),
+]);
+const retiredRepeatBilled = structuredClone(billedAgreements);
+declaration(
+  retiredRepeatBilled,
+  'entities',
+  'entityId',
+  id('entity.custom_agreements'),
+).lifecycle = 'retired';
 const matchableCharges = matchFixture.matchCustomized(matchFixture.MILL)
   .authored as Base;
 const retiredCharges = structuredClone(matchableCharges);
@@ -574,6 +645,38 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+// SEND-MAIL-1: a quote with its customer and PDF, before it is sent by email.
+const quotes = applied(base, quoteTypes()) as Base;
+const retiredQuotes = structuredClone(quotes);
+declaration(retiredQuotes, 'entities', 'entityId', EMAIL.quote).lifecycle =
+  'retired';
+// SERVICE-DUE-1: the four types before a Job reads a meter, and with both
+// readings before a Plan is due again; each with its own type retired.
+const dueHosts = applied(base, [
+  { kind: 'changeSet', patches: dueTypes() },
+]) as Base;
+const dueReadings = applied(dueHosts, [jobReading(), plainReading()]) as Base;
+const [retiredDueJob, retiredDuePlan] = (
+  [
+    [dueHosts, DUE.job],
+    [dueReadings, DUE.plan],
+  ] as const
+).map(([from, entityId]) => {
+  const copy = structuredClone(from);
+  declaration(copy, 'entities', 'entityId', entityId).lifecycle = 'retired';
+  return copy;
+}) as [Base, Base];
+// JOB-RIGHT-1: jobs, their sections and the kinds of work a section names.
+const keptTypes = applied(base, [
+  { kind: 'changeSet', patches: keptPatches() },
+]) as Base;
+const [retiredKept, retiredEnding] = [KEPT.while.entity, KEPT.links.entity].map(
+  (entityId) => {
+    const copy = structuredClone(keptTypes);
+    declaration(copy, 'entities', 'entityId', entityId).lifecycle = 'retired';
+    return copy;
+  },
+) as [Base, Base];
 // BOM-1: the Pattern and Sheet record types before the Sheet fills its
 // lines from its Pattern, and the same with the Sheet retired.
 const fillHosts = applied(base, fillHostPatches()) as Base;
@@ -593,6 +696,41 @@ const [timeBlock, timeRules] = customization.draftTimeEntries(
   customization.TimeEntriesPatch,
   customization.TimeClockRulesPatch,
 ];
+// LABOUR-COST-2: pay rates on a clocked repair order that is a cost object.
+// FREIGHT-COST-1: a supplier bill that posts to expense, and the same retired.
+const supplierBills = applied(base, [
+  customization.draftSupplierSettlement(base, 'Other bill', {
+    target: id('entity.party'),
+    prefix: 'OB',
+    paymentLabel: 'Money out',
+    paymentPrefix: 'MO',
+    applicationLabel: 'Pay a bill',
+  }),
+]) as Base;
+const retiredSupplierBills = structuredClone(supplierBills);
+declaration(
+  retiredSupplierBills,
+  'entities',
+  'entityId',
+  id('entity.custom_other_bill'),
+).lifecycle = 'retired';
+const clockedRepairOrders = applied(repairOrders, [
+  changeSet(timeBlock, timeRules),
+  {
+    kind: 'declareJournalCostObject',
+    entityId: id('entity.custom_repair_order'),
+    scope: 'line',
+    relationId: id('relation.custom_journal_repair_order'),
+    operationId: id('operation.bookkeeping_draft_post'),
+  },
+]) as Base;
+const retiredClockedRepairOrders = structuredClone(clockedRepairOrders);
+declaration(
+  retiredClockedRepairOrders,
+  'entities',
+  'entityId',
+  id('entity.custom_repair_order'),
+).lifecycle = 'retired';
 // WORK-LOG slice 1: the block replays over the same retired-type destination.
 const workLogBlock = customization.draftWorkLog(repairOrders as never, {
   entityId: id('entity.custom_repair_order'),
@@ -1174,6 +1312,16 @@ const cases = {
       target.logicBlocks = [{ ...logicBlock.block, label: 'Another rate' }];
     },
   ),
+  // COMPANY-RULES-1: a destination without the action the rule stood on never
+  // held the rule, so there is none to take off.
+  removeCompanyRule: {
+    source: ruleHosts,
+    prefix: [cleaningRule()],
+    conflict: withoutReturned,
+    change: takeOffCleaningRule,
+    code: 'RETIRED_TARGET',
+    subject: CLEANING_RULE,
+  },
   // OPEN-ITEM-1 s3: a destination that already declares the role of the
   // type collides; the compatible replay compiles the tenant-declared role
   // in the sandbox (the in-app path).
@@ -1338,6 +1486,28 @@ const cases = {
     code: 'INCOMPATIBLE_TYPE',
     subject: FEE_NOTE,
   },
+  // POSTING-RULES-1: the rule replays verbatim; a destination that retired
+  // the record type identifies it.
+  addPostingRule: {
+    source: deposits,
+    conflict: retiredDeposits,
+    change: postingRuleFixture.forfeitMember,
+    code: 'RETIRED_TARGET',
+    subject: postingRuleFixture.DEPOSIT,
+  },
+  // POSTING-RULES-1: ending a rule replays onto a destination with the rule;
+  // one without a rule in force names the type.
+  endPostingRule: {
+    source: postedDeposits,
+    conflict: deposits,
+    change: {
+      kind: 'endPostingRule',
+      schemaVersion: 'v6',
+      entity: postingRuleFixture.DEPOSIT,
+    },
+    code: 'INCOMPATIBLE_TYPE',
+    subject: postingRuleFixture.DEPOSIT,
+  },
   // OO-2a: the carry-in replays onto posted fee notes; a destination that
   // already declares one collides on its action.
   declareOpenItemCarryIn: {
@@ -1469,6 +1639,113 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: DOCGEN.inspection,
   },
+  // LABOUR-COST-1: a destination that retired the marked permission names it.
+  declarePermissionByName: (() => {
+    const read = id('permission.custom_repair_order_read');
+    const conflict = structuredClone(repairOrders);
+    declaration(conflict, 'permissions', 'permissionId', read).lifecycle =
+      'retired';
+    return {
+      source: repairOrders,
+      conflict,
+      change: {
+        kind: 'declarePermissionByName',
+        permission: read,
+        mark: 'byName',
+      },
+      code: 'RETIRED_TARGET',
+      subject: read,
+    };
+  })(),
+  // LABOUR-COST-2: a retired record type identifies it.
+  declareLabourCost: {
+    source: clockedRepairOrders,
+    conflict: retiredClockedRepairOrders,
+    change: {
+      kind: 'declareLabourCost',
+      entity: id('entity.custom_repair_order'),
+      worker: id('entity.party'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // SERVICE-DUE-1: a retired record type identifies each.
+  addMeterReading: {
+    source: dueHosts,
+    conflict: retiredDueJob,
+    change: jobReading(),
+    code: 'RETIRED_TARGET',
+    subject: DUE.job,
+  },
+  declareDue: {
+    source: dueReadings,
+    conflict: retiredDuePlan,
+    change: serviceDue(),
+    code: 'RETIRED_TARGET',
+    subject: DUE.plan,
+  },
+  // FREIGHT-COST-1: a retired supplier bill identifies it.
+  declareStockCosts: {
+    source: supplierBills,
+    conflict: retiredSupplierBills,
+    change: {
+      kind: 'declareStockCosts',
+      entity: id('entity.custom_other_bill'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_other_bill'),
+  },
+  // REPEAT-BILL-1: a retired record type with a price rule identifies it.
+  declarePreparedBills: {
+    source: billedAgreements,
+    conflict: retiredRepeatBilled,
+    change: {
+      kind: 'declarePreparedBills',
+      entity: id('entity.custom_agreements'),
+      prepare: 'whenDue',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_agreements'),
+  },
+  // JOB-RIGHT-1: a retired record type identifies each.
+  declareKeptWhile: {
+    source: keptTypes,
+    conflict: retiredKept,
+    change: KEPT.while,
+    code: 'RETIRED_TARGET',
+    subject: KEPT.while.entity,
+  },
+  declareKeptLinks: {
+    source: keptTypes,
+    conflict: retiredEnding,
+    change: KEPT.links,
+    code: 'RETIRED_TARGET',
+    subject: KEPT.links.entity,
+  },
+  // SEND-MAIL-1: a retired record type identifies it.
+  declareDocumentEmail: {
+    source: quotes,
+    conflict: retiredQuotes,
+    change: quoteEmail(),
+    code: 'RETIRED_TARGET',
+    subject: EMAIL.quote,
+  },
+  // SHOP-PLAN-1: a destination whose link to the machine was retired names it.
+  addWorkPlan: (() => {
+    const { chain, revision } = shopWithPlan(base, WORKSHOP);
+    const source = applied(base, chain.slice(0, -1));
+    const link = id('relation.custom_job_station');
+    const conflict = structuredClone(source);
+    declaration(conflict, 'relations', 'relationId', link).lifecycle =
+      'retired';
+    return {
+      source,
+      change: revision,
+      conflict,
+      subject: link,
+      code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

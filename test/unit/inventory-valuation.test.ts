@@ -10,7 +10,11 @@ import {
   shippedProductRevenue,
 } from '../../packages/postgres-provider/src/inventory-shipment-cost.js';
 import {
+  fraction,
   itemCostFigures,
+  landedCoverageSentence,
+  laterCostHeld,
+  laterCostWords,
   replayInventoryValue,
   display,
   divide,
@@ -693,7 +697,10 @@ import {
   freezeReceiptCosts,
   freezeStockCosts,
   type BookInputs,
+  frozenCostBook,
 } from '../../packages/postgres-provider/src/document-stock-cost.js';
+import { readableCostBook } from '../../packages/postgres-provider/src/frozen-cost-book.js';
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 const bookInput = (
   history: CostMovement[],
   receipts: Map<string, ReceiptCost>,
@@ -925,6 +932,38 @@ test('full monetary return mirrors stored relief after the average changes', () 
     'return repriced the stored relief',
   );
 });
+test('RETURN-PART-1: each part takes the cents due so far less the cents already back', () => {
+  // [cost of one unit, zero-cost units beside it, put back, cents]
+  for (const [paid, free, parts, cents] of [
+    ['10', '2', ['1', '1', '1'], '333 334 333'],
+    ['0.01', '2', ['1', '1', '1'], '0 1 0'],
+    ['10', '6', ['2', '3', '2'], '286 428 286'],
+    ['0.05', '1', ['1', '1'], '3 2'],
+  ] as const) {
+    const b = bookInput(
+      [movement('1', '1'), movement('2', free)],
+      costs([
+        ['1', paid],
+        ['2', '0'],
+      ]),
+    );
+    const out = String(1 + Number(free));
+    freeze(b, issue('3', '-' + out));
+    const back = parts.map((quantity, index) =>
+      freeze(b, {
+        ...issue(String(4 + index), quantity),
+        reversal: '3',
+        role: 'return',
+      }),
+    );
+    assert.equal(
+      back.map((c) => c.components[0]?.minorDelta).join(' '),
+      cents,
+      `${parts.join(' + ')} of ${out} for ${paid}`,
+    );
+    assert.equal(back[0]!.components[0]!.coveredQuantityDelta.n, parts[0]);
+  }
+});
 test('the last unit exhausts the book cents actually left after earlier issues', () => {
   const b = bookInput(
     [movement('1', '1'), movement('2', '2')],
@@ -1100,5 +1139,297 @@ test('stock issues reserve the last cent for an exhausted item before sharing th
     ['3', '4', '5', '6'].map((id) => result[id]!.components[0]?.minorDelta),
     ['-1', '0', '-1', '0'],
     'open stock took the last cent of an exhausted item',
+  );
+});
+
+test('OWNER-DISTRIBUTION-1: the value page reads the posted costs, so a returned slip is back at the cost it left at', () => {
+  const b = bookInput([], new Map());
+  const post = (m: CostMovement, unitCost?: string) => {
+    if (!unitCost) {
+      freeze(b, m);
+      return;
+    }
+    const prices = new Map([[m.sourceLine, price(unitCost)]]);
+    const cost = freezeReceiptCosts(b, [m], prices)[m.sourceLine]!;
+    b.history.push(m);
+    b.facts.set(m.id, cost);
+  };
+  const shown = () => {
+    const { inventory_value, average_cost, on_hand, unvalued_quantity } =
+      itemCostFigures(
+        replayInventoryValue(
+          b.history,
+          b.receipts,
+          b.charges,
+          frozenCostBook(b.facts, b.minorUnits),
+        ).items.get('item'),
+      );
+    return [on_hand, inventory_value, average_cost, unvalued_quantity];
+  };
+  post({ ...fresh('1'), quantity: '4' }, '2.5');
+  post({ ...fresh('2'), quantity: '3' }, '3.25');
+  assert.deepEqual(shown(), ['7', 'CAD 19.75', 'CAD 2.821429', '0']);
+  post(issue('3', '-7'));
+  assert.deepEqual(shown(), ['0', '0.00', null, '0']);
+  post({ ...fresh('4'), quantity: '5' }, '3.1');
+  post(issue('5', '-3'));
+  assert.deepEqual(shown(), ['2', 'CAD 6.20', 'CAD 3.1', '0']);
+  post({ ...issue('6', '7'), reversal: '3', role: 'return' });
+  assert.deepEqual(
+    shown(),
+    ['9', 'CAD 25.95', 'CAD 2.883333', '0'],
+    'the returned slip is not shown at the cost it left at',
+  );
+  const posted = [...b.facts.values()].reduce(
+    (sum, cost) =>
+      sum + cost.components.reduce((s, c) => s + BigInt(c.minorDelta), 0n),
+    0n,
+  );
+  assert.equal(posted, 2595n, 'the page and the posted cents disagree');
+});
+
+test('OWNER-DISTRIBUTION-1: a receipt dated before booked stock is refused in words, not as a missing permission', () => {
+  const b = bookInput([movement('1', '10')], costs([['1', '8']]));
+  freeze(b, issue('5', '-10'));
+  let refusal: unknown;
+  try {
+    freezeReceiptCosts(
+      { ...b, history: [...b.history, movement('9', '1')] },
+      [fresh('4')],
+      new Map([['4', price('3')]]),
+    );
+  } catch (error) {
+    refusal = error;
+  }
+  assert.equal(
+    plainRefusalSentence(refusal),
+    'Stock of this item has already moved at a later date and time, and its cost is fixed. Enter a date and time after that, then try again.',
+    'the refusal has no plain sentence',
+  );
+});
+
+/** Ten received at CAD 8 on a built-in receipt, its cost stored when it was
+ * posted, with CAD 10 of charges on its live supplier bill. */
+function chargedReceipt() {
+  const receipt = movement('1', '10');
+  const rational = (n: string) => ({ n, d: '1' });
+  return {
+    history: [receipt],
+    receipts: costs([['1', '8']]),
+    charges: new Map([['1', { n: 10n, d: 1n }]]),
+    book: {
+      facts: {
+        '1': {
+          disposition: 'complete' as const,
+          coverageReason: null,
+          unvaluedQuantityDelta: rational('0'),
+          components: [
+            {
+              currency: 'CAD',
+              minorScale: 2,
+              coveredQuantityDelta: rational('10'),
+              unitCost: rational('8'),
+              valueDelta: rational('80'),
+              minorDelta: '8000',
+            },
+          ],
+        },
+      },
+      withheld: [] as string[],
+      minorUnits: { CAD: 2 },
+    },
+  };
+}
+
+test('OWNER-DISTRIBUTION-1: a receipt with a posted cost keeps the ledger value, and the page says its bill charges are not in it', () => {
+  const { history, receipts, charges, book } = chargedReceipt();
+  const stated = (frozen?: ReturnType<typeof readableCostBook>) => [
+    itemCostFigures(
+      replayInventoryValue(history, receipts, charges, frozen).items.get(
+        'item',
+      ),
+    ).inventory_value,
+    landedCoverageSentence('item', history, charges, frozen),
+  ];
+  assert.deepEqual(stated(), [
+    'CAD 90.00',
+    'Allocated by actual receipt value',
+  ]);
+  assert.deepEqual(
+    stated(readableCostBook(book, history)),
+    [
+      'CAD 80.00',
+      'Freight and other bill charges are not included: the receipts have a posted cost',
+    ],
+    'the sentence claims charges the value does not hold',
+  );
+  // One receipt before stock accounting was on, one after it.
+  history.push(movement('2', '10'));
+  receipts.set(JSON.stringify(['2', '2']), {
+    ...receipts.get(JSON.stringify(['1', '1']))!,
+  });
+  charges.set('2', { n: 5n, d: 1n });
+  assert.deepEqual(stated(readableCostBook(book, history)), [
+    'CAD 165.00',
+    'Freight and other bill charges are included only for receipts without a posted cost',
+  ]);
+});
+
+test('OWNER-DISTRIBUTION-1: an item with one withheld cost is stated from none of its stored costs, and other items keep theirs', () => {
+  const { history, receipts, charges, book } = chargedReceipt();
+  const readable = { ...fresh('2', '4') };
+  const hidden = { ...fresh('3', '4') };
+  const other = { ...fresh('4', '4'), item: 'other' };
+  history.push(readable, hidden, other);
+  const lot = {
+    ...book.facts['1'],
+    components: [
+      {
+        ...book.facts['1'].components[0]!,
+        coveredQuantityDelta: { n: '4', d: '1' },
+        minorDelta: '1000',
+      },
+    ],
+  };
+  const facts = { ...book.facts, '2': lot, '4': lot };
+  const frozen = readableCostBook({ ...book, facts, withheld: ['3'] }, history);
+  const items = replayInventoryValue(history, receipts, charges, frozen).items;
+  const shown = (item: string) => {
+    const f = itemCostFigures(items.get(item));
+    return [f.inventory_value, f.unvalued_quantity];
+  };
+  // The built-in receipt is again stated from its own lines, charges included.
+  assert.deepEqual(
+    shown('item'),
+    ['CAD 90.00', '8'],
+    'a stored cost was shown beside a withheld one',
+  );
+  assert.equal(
+    landedCoverageSentence('item', history, charges, frozen),
+    'Allocated by actual receipt value',
+  );
+  assert.deepEqual(shown('other'), ['CAD 10.00', '0']);
+});
+
+/** A company with stored costs: every value is in cents (`frozenCostBook`). */
+const centsBook = () => frozenCostBook(new Map(), { CAD: 2 });
+const itemValue = (
+  rows: CostMovement[],
+  actual: Map<string, ReceiptCost>,
+  book = centsBook(),
+) => {
+  const { items, effects } = replayInventoryValue(
+    rows,
+    actual,
+    new Map(),
+    book,
+  );
+  const figures = itemCostFigures(items.get('item'));
+  return {
+    stated: [figures.on_hand, figures.inventory_value],
+    left: rows
+      .filter((row) => row.reversal)
+      .map((row) => display(effects.get(row.id)!.pools.get('CAD')!.value, 2)),
+  };
+};
+
+test('SUPPLIER-RETURN-1: parts sent back add up to the cent, whatever else is on hand', () => {
+  const back = (id: string, role = 'supplier_return', quantity = '-1') =>
+    movement(id, quantity, { role, reversal: '1' });
+  const three = [movement('1', '3'), back('3'), back('4'), back('5')];
+  const alone = itemValue(three, costs([['1', '3.3333']]));
+  assert.deepEqual(
+    alone.stated,
+    ['0', '0.00'],
+    'a cent was left on goods that all went back',
+  );
+  assert.deepEqual(alone.left, ['-3.33', '-3.34', '-3.33']);
+  assert.deepEqual(
+    itemValue(
+      [movement('1', '3'), movement('2', '5'), ...three.slice(1)],
+      costs([
+        ['1', '3.3333'],
+        ['2', '4'],
+      ]),
+    ).stated,
+    ['5', 'CAD 20.00'],
+    'a cent was left on goods that all went back',
+  );
+  // A correction is part of what is already back, in any order.
+  assert.deepEqual(
+    itemValue(
+      [
+        movement('1', '3'),
+        back('3', 'receipt'),
+        back('4'),
+        back('5', 'receipt'),
+      ],
+      costs([['1', '3.3333']]),
+    ).stated,
+    ['0', '0.00'],
+  );
+  // The whole receipt at once is its exact opposite.
+  assert.deepEqual(
+    itemValue(
+      [movement('1', '3'), back('3', 'supplier_return', '-3')],
+      costs([['1', '3.3333']]),
+    ).left,
+    ['-10.00'],
+  );
+});
+
+test('what is left of a later cost follows takes, returns, goods sent back and a merge', () => {
+  const at = (id: string, quantity: string, more: Partial<CostMovement> = {}) =>
+    movement(id, quantity, {
+      sourceType: 'documentStock',
+      sourceId: `document-${id}`,
+      role: 'issue',
+      ...more,
+    });
+  const cents = new Map<string, bigint>();
+  const later = (moves: CostMovement[]) => {
+    const effects = new Map(
+      [...cents].map(([id, value]) => [
+        id,
+        {
+          quantity: fraction(0n),
+          unvalued: fraction(0n),
+          pools: new Map([
+            ['CAD', { quantity: fraction(0n), value: fraction(value, 100n) }],
+          ]),
+        },
+      ]),
+    );
+    const held = laterCostHeld(moves, effects);
+    return (item: string) => laterCostWords(held.get(item));
+  };
+  const added = at('2', '0', { sourceType: 'stockCost', role: 'cost' });
+  cents.set('2', 1200n);
+  const moves = [at('1', '10', { role: 'receive' }), added, at('3', '-2')];
+  // 12.00 on ten, two gone: 9.60.
+  assert.equal(later(moves)('item'), 'CAD 9.60');
+  // Three go back to the supplier: all of it is on the five that stay.
+  const sent = [...moves, at('4', '-3', { role: 'x', reversal: '1' })];
+  assert.equal(later(sent)('item'), 'CAD 9.60');
+  // One of the two comes back with its 1.20.
+  const back = [...sent, at('5', '1', { role: 'return', reversal: '3' })];
+  assert.equal(later(back)('item'), 'CAD 10.80');
+  // A merge takes all of it along, whichever line of the document reads first.
+  const merged = [
+    ...back,
+    at('6', '6', { sourceId: 'merge', item: 'kept', role: 'mergeIn' }),
+    at('7', '-6', { sourceId: 'merge', role: 'mergeOut' }),
+  ];
+  assert.equal(later(merged)('item'), null);
+  assert.equal(later(merged)('kept'), 'CAD 10.80');
+  // An undone cost is nothing.
+  cents.set('8', -1200n);
+  assert.equal(
+    later([
+      at('1', '10', { role: 'receive' }),
+      added,
+      at('8', '0', { sourceType: 'stockCost', role: 'cost' }),
+    ])('item'),
+    null,
   );
 });

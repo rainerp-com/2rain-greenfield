@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg, { type PoolClient } from 'pg';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
+import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
 import {
   openItemLineSetDigest,
   recognitionEnd,
@@ -1571,6 +1573,143 @@ test(
                 // Recognized 9000 - 2250, the reduction 2250, less the note.
                 ['0', '6500'],
                 'the credit note was not spread exactly',
+              );
+            },
+          );
+
+          await t.test(
+            'PREPAID-SPREAD-1: nothing due and a line below zero are said in words for income too',
+            async () => {
+              const owner = await company();
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '60',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-01-31',
+                },
+              ]);
+              await ok(doc.issue('60'));
+              assert.equal(
+                (await run(owner, '2026-01-31')).outcome,
+                'admitted',
+              );
+              const shown = await app.entry.run(MANAGER, (view) =>
+                submitSurfaceRuntimeIntent(
+                  view,
+                  `/?surface=${NS}surface.legal_entity_detail&record=${owner}`,
+                  {
+                    operationId: RUN,
+                    recordId: owner,
+                    idempotencyKey: randomUUID(),
+                  },
+                  {
+                    queryGateway: app.queryGateway,
+                    operationGateway: app.operationGateway,
+                    operationMediation: app.operationMediation,
+                  },
+                ),
+              );
+              assert.equal(
+                shown.statusCode,
+                422,
+                'the company page did not say in words that nothing is due',
+              );
+              assert.match(shown.html, /No month is due to be booked now\./u);
+              assert.doesNotMatch(shown.html, /Access denied/u);
+              const below = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '-5',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-01-31',
+                },
+              ]);
+              assert.match(
+                await app.entry
+                  .run(MANAGER, (view) =>
+                    app.operationGateway.prepareIssueConfirmation(
+                      view,
+                      `${NS}operation.custom_fee_note_action_issue`,
+                      below.recordId,
+                      owner,
+                    ),
+                  )
+                  .then(
+                    () => 'admitted',
+                    (error: unknown) =>
+                      plainRefusalSentence(error) ?? (error as Error).message,
+                  ),
+                /^A line with an amount below zero cannot be booked on this document\./u,
+              );
+            },
+          );
+
+          await t.test(
+            'PREPAID-SPREAD-1: a credit note and a void of its invoice at the same moment wait for each other, never in a circle',
+            async () => {
+              const owner = await company();
+              const doc = await invoice(owner, '2026-01-15', [
+                {
+                  amount: '90',
+                  role: REVENUE,
+                  from: '2026-01-01',
+                  until: '2026-03-31',
+                },
+              ]);
+              await ok(doc.issue('90'));
+              const deadlocks = async () =>
+                (
+                  await pool.query<{ count: string }>(
+                    'SELECT deadlocks::text AS count FROM pg_stat_database WHERE datname=current_database()',
+                  )
+                ).rows[0]!.count;
+              const waiting = async (count: number) => {
+                for (let turn = 0; turn < 400; turn += 1) {
+                  const { rows } = await pool.query<{ n: number }>(
+                    "SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+                  );
+                  if (rows[0]!.n >= count) return;
+                  await new Promise((resolve) => setTimeout(resolve, 25));
+                }
+                assert.fail(`${String(count)} writers never waited`);
+              };
+              const before = await deadlocks();
+              // The journal's counter is held, so both writers are under way
+              // before either can post: the credit note first, then the void.
+              const holder = await pool.connect();
+              let credit: ReturnType<typeof creditNote> | undefined;
+              let voided: Promise<string> | undefined;
+              try {
+                await holder.query('BEGIN');
+                await holder.query(
+                  'SELECT FROM platform.ledger_entry_counters WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) FOR UPDATE',
+                  [...scope, owner],
+                );
+                credit = creditNote(owner, '2026-02-10', doc.recordId, '30');
+                await waiting(1);
+                voided = doc.void().then(
+                  (result) => result.outcome,
+                  (error: unknown) => (error as Error).message,
+                );
+                await waiting(2);
+              } finally {
+                await holder.query('ROLLBACK');
+                holder.release();
+              }
+              const issued = (await credit).issued;
+              const refused = await voided;
+              // A session reports its deadlock when it is idle again.
+              await new Promise((resolve) => setTimeout(resolve, 1_500));
+              assert.deepEqual(
+                [issued, await deadlocks()],
+                ['succeeded', before],
+                'a credit note and a void ended in a deadlock (40P01)',
+              );
+              assert.equal(
+                refused,
+                'recognition.creditStands: void the credit note first',
+                'an invoice was voided under the credit note it waited for',
               );
             },
           );

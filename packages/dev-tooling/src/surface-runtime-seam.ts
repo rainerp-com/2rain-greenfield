@@ -36,6 +36,7 @@ const paths = Object.freeze({
   componentRegistry: 'apps/web/src/component-registry.ts',
   board: 'apps/web/src/board.ts',
   calendar: 'apps/web/src/calendar.ts',
+  workPlan: 'apps/web/src/work-plan.ts',
   mapView: 'apps/web/src/map-view.ts',
   controlSemantics: 'apps/web/src/control-semantics.ts',
   documentEditor: 'apps/web/src/document-editor.ts',
@@ -636,6 +637,9 @@ function scanForBypass(
     paths.mapView,
     paths.board,
     paths.calendar,
+    // SHOP-PLAN-1: the calendar's own part for a planned-work source, called
+    // by calendar.ts alone; no surface authority of its own.
+    paths.workPlan,
     paths.componentRegistry,
     paths.documentEditor,
     // The editor's own typed controls, consumed only by the generic editor.
@@ -650,6 +654,10 @@ function scanForBypass(
     // FILES-DROPZONE-1: the generic files-field block, rendered only through
     // the component registry's record page and form; no surface authority.
     'apps/web/src/files-fields.ts',
+    // CONTRACT-DRAFT-1: the "Document to sign" controls of the signed-in
+    // Builder form, rendered only through the component registry (by
+    // BOOKED-STAGES-1); no surface authority.
+    'apps/web/src/staff-contract-fields.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface
@@ -659,7 +667,15 @@ function scanForBypass(
     // collect form (BILLABLE-SOURCES-1), split out of customize-screen.ts and
     // imported only by it; same local-demo exception (batch 245).
     'apps/web/src/customize-formula.ts',
+    // INVOICE-WORDS-1: the one words control those forms and Customize share.
+    'apps/web/src/customize-line-words.ts',
     'apps/web/src/customize-collect-form.ts',
+    // SHOP-PLAN-1's work plan form, imported only by customize-screen.ts;
+    // same local-demo exception.
+    'apps/web/src/work-plan-form.ts',
+    // POSTING-RULES-3's posting rule form, imported only by
+    // customize-screen.ts; same local-demo exception (BATCH-249C).
+    'apps/web/src/customize-posting-rule.ts',
     // Owner ruling 2026-11-17 (AGENT-3 charter, "chat panel seam
     // exception"): the assistant panel, local demo only, one panel on every
     // app page. It renders no surface and reads no business data itself.
@@ -674,6 +690,9 @@ function scanForBypass(
     paths.mapView,
     paths.board,
     paths.calendar,
+    // SHOP-PLAN-1: the calendar's own part for a planned-work source, called
+    // by calendar.ts alone; no surface authority of its own.
+    paths.workPlan,
     paths.componentRegistry,
     paths.documentEditor,
     paths.editorControls,
@@ -687,6 +706,9 @@ function scanForBypass(
     paths.mapView,
     paths.board,
     paths.calendar,
+    // SHOP-PLAN-1: the calendar's own part for a planned-work source, called
+    // by calendar.ts alone; no surface authority of its own.
+    paths.workPlan,
   ]);
   const structuralMarkup =
     /<\s*(?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])(?:\s|>)|createElement\(\s*['"](?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])['"]|(?:jsx|jsxs|jsxDEV)\(\s*['"](?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])['"]|data-surface-archetype\s*=|data-component\s*=/i;

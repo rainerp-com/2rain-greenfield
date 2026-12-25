@@ -15,6 +15,7 @@ import {
   BookingWindowAnswerSchema,
   WindowPositionSchema,
   WindowRequestSchema,
+  WINDOW_SEGMENTS,
   type ResourceWindowPage,
 } from '../../canonical-model/src/resource-window.js';
 import {
@@ -178,7 +179,10 @@ export async function readBookingWindow(
         pos?.recordId ?? null,
         pos?.at ?? null,
         pos?.key ?? null,
-        Math.min(d.maximumResultCount, segments),
+        // Only a work plan is let through with more (the query gateway).
+        segments > WINDOW_SEGMENTS
+          ? segments
+          : Math.min(d.maximumResultCount, segments),
         after,
         rows,
         ask.resourceLabel,

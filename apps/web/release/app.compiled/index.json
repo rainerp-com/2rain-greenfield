@@ -73,6 +73,22 @@
     {
       "releaseRoot": "3bca00ee2bd60fc704f55639147624e5b903727a296b4d3cd83a004e8129ebbb",
       "sha256": "a0cdf30e7579d1b49f76dbc327357074bbcb0123ac73bbc93c13253f1d71e629"
+    },
+    {
+      "releaseRoot": "6d5eabc314ea2e009d125f7585231ff0a9ae6108e0573878ced3cbe59e1cf02f",
+      "sha256": "8788554ba7fe7a5288d708ce14a3c2803a8883c70ef50c07e2345aac6373f47f"
+    },
+    {
+      "releaseRoot": "b0cad6ef2594beb19463ea7f608fb3d8b89985a2d23f377f4331bb995a3d17da",
+      "sha256": "88ac34ef4f98625aead20f7b0858287b5f8630b35c949f9f5834ae5f092590c5"
+    },
+    {
+      "releaseRoot": "94a477436a8ced0c2f47fe6c9486147f1e5938b221d34d0075f32b1d4ab42960",
+      "sha256": "12fd298ade35aae96e4eb640cc22d7b6b6d2196af25db821d6678d3fbbed6111"
+    },
+    {
+      "releaseRoot": "97d1d9079624dc3c1f1ac64adceb60f98d7a26b4a1223502fa9d87fda92c4d5b",
+      "sha256": "127ffdda6ec0a24312c9c1505ed63c77fbfc509364717f3a574ef0505d313f20"
     }
   ]
 }

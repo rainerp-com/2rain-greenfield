@@ -27,6 +27,16 @@ export async function fulfillRequest(
   location: string,
   valued: boolean,
   books?: Awaited<ReturnType<typeof enrolBuilderBooks>>,
+  // UI-GAPS-1: how the review names the product, location and request.
+  names: { product: string; location: string; record: string } = {
+    product: 'Sample (UNIT-1)',
+    location: 'Main (MAIN)',
+    record: 'Order 1',
+  },
+  // COST-OBJECT-SOURCES-2: run just before the issue is confirmed; `held`
+  // when it makes the issue's journal wait (its books check is then the
+  // caller's).
+  hooks?: { beforeIssue?: () => Promise<void>; held?: boolean },
 ) {
   const { runtime } = world;
   const stock = deriveLineStockIds(ns + 'entity.' + source + '_lines');
@@ -45,7 +55,7 @@ export async function fulfillRequest(
       // document route, including the return of an already approved issue.
       await assert.rejects(
         review,
-        { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+        { code: 'INVENTORY_STOCK_ACTION_NOT_ENABLED' },
         'review accepted a document route before setup',
       );
       await books.enable(operationId);
@@ -66,7 +76,7 @@ export async function fulfillRequest(
     if (check)
       assert.deepEqual(
         reviewed.review.rows.map((row) => row.slice(0, 5)),
-        [[product, location, '6', 'EA', recordId]],
+        [[names.product, names.location, '6', 'EA', names.record]],
         'review must identify the original request, product, location, quantity and unit',
       );
     if (
@@ -247,6 +257,7 @@ export async function fulfillRequest(
   assert.equal(pending.lines[0].slip, slip);
   assert.equal(pending.lines[0].origin, requestLine);
   await books?.check('receipt', before.movements[0].id);
+  await hooks?.beforeIssue?.();
   await post(stock.issueOperationId, slip, true);
   const issued = await readStock();
   assert.deepEqual(issued.lines, pending.lines);
@@ -257,7 +268,7 @@ export async function fulfillRequest(
     issued.slips.map((s) => s.id),
     [slip],
   );
-  await books?.check('issue', issued.movements[0].id);
+  if (!hooks?.held) await books?.check('issue', issued.movements[0].id);
   const frozen = async () =>
     (
       await pool.query(

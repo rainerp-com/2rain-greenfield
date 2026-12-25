@@ -5,7 +5,7 @@
     {
       "name": "tax2-round-once",
       "claim": "Tax is rounded once per component per document, never per line.",
-      "file": "db/migrations/0081_document_tax.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "(CASE WHEN r.scope IS NULL THEN r.base * r.rate_percent * 0.01 ELSE 0 END)",
       "replacement": "(CASE WHEN r.scope IS NULL THEN round(r.base * r.rate_percent * 0.01, doc_scale) ELSE 0 END)",
       "test": {
@@ -57,7 +57,7 @@
     {
       "name": "tax2-declared-first",
       "claim": "The tax point is the declared date when one is set, before the document date.",
-      "file": "db/migrations/0081_document_tax.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "IF declared_point IS NOT NULL THEN point := declared_point;",
       "replacement": "IF false THEN point := declared_point;",
       "test": {
@@ -84,7 +84,7 @@
     {
       "name": "tax2-rate-at-point",
       "claim": "Each line takes the version of its code in force on the tax point.",
-      "file": "db/migrations/0081_document_tax.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "(t, e, c.code_id) AND w.effective_from <= point\n      ORDER BY",
       "replacement": "(t, e, c.code_id)\n      ORDER BY",
       "test": {
@@ -116,7 +116,7 @@
     {
       "name": "tax2-exemption-unmatched",
       "claim": "An exemption that matches no line component refuses; it never falls through to taxed.",
-      "file": "db/migrations/0081_document_tax.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "RAISE EXCEPTION 'tax.exemptionUnmatched'",
       "replacement": "RAISE NOTICE 'tax.exemptionUnmatched'",
       "test": {
@@ -201,7 +201,7 @@
     {
       "name": "tax2-unregistered-recovers-zero",
       "claim": "A company with no registration in the jurisdiction on the tax point recovers no input tax.",
-      "file": "db/migrations/0081_document_tax.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "WHEN requested_direction = 'input' AND reg.registration_id IS NOT NULL",
       "replacement": "WHEN requested_direction = 'input'",
       "test": {
@@ -218,7 +218,7 @@
     {
       "name": "tax2-version-before-assessed",
       "claim": "A version cannot start on or before the tax point of a live assessment of its code.",
-      "file": "db/migrations/0081_document_tax.sql",
+      "file": "db/migrations/0296_tax_settings.sql",
       "original": "AND a.tax_point >= NEW.effective_from",
       "replacement": "AND false",
       "test": {

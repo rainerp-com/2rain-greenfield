@@ -13,11 +13,10 @@ runs:
       with:
         path: ~/.cache/ms-playwright
         key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-    - name: Install system dependencies
-      if: steps.browsers.outputs.cache-hit == 'true'
-      shell: bash
-      run: corepack pnpm exec playwright install-deps chromium
-    - name: Install Chromium and its system dependencies
+    - name: Download Chromium
       if: steps.browsers.outputs.cache-hit != 'true'
       shell: bash
-      run: corepack pnpm exec playwright install --with-deps chromium
+      run: corepack pnpm exec playwright install chromium
+    - name: Install the libraries Chromium lacks on this runner
+      shell: bash
+      run: bash .github/actions/install-chromium/libraries.sh ~/.cache/ms-playwright

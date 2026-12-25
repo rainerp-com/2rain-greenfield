@@ -3,6 +3,11 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
+import {
+  sharedNamesOpens,
+  sharedReadsWithoutNames,
+} from './shared-name-words.js';
+import { clockPermissionWords } from './time-clock.js';
 
 /**
  * Build a proposed role from the active permissions of a published definition.
@@ -153,6 +158,8 @@ export function proposeStaffRole(
 export interface StaffRoleRequest {
   readonly label: string;
   readonly permissionIds: readonly string[];
+  /** SHARED-NAMES-1: sees the names every company shares; off unless true. */
+  readonly sharedNames?: boolean;
 }
 
 export interface StaffRolePermissionChoice {
@@ -164,12 +171,19 @@ export interface StaffRoleTerms {
   readonly roleKey: string;
   readonly label: string;
   readonly permissions: readonly StaffRolePermissionChoice[];
+  /**
+   * SHARED-NAMES-1: what the mark opens, in words; or, when the role is not
+   * marked and names shared reads, that those have no effect.
+   */
+  readonly sharedNames?: { readonly on: boolean; readonly sentence: string };
   /** Present when the name selects an existing role: what changes. */
   readonly revises?: {
     /** The existing role's current name: this changes that role. */
     readonly priorLabel: string;
     readonly added: readonly StaffRolePermissionChoice[];
     readonly removed: readonly StaffRolePermissionChoice[];
+    /** SHARED-NAMES-1: the mark, when this change gives or takes it. */
+    readonly sharedNames?: 'added' | 'removed';
   };
 }
 
@@ -182,6 +196,7 @@ export type StaffRoleComposition =
           readonly roleKey: string;
           readonly label: string;
           readonly applicationPermissions: readonly string[];
+          readonly sharedNames?: true;
         };
       };
       readonly terms: StaffRoleTerms;
@@ -208,11 +223,122 @@ export function staffRoleKey(label: string): string {
   return /^[a-z]/u.test(joined) ? joined : `r-${joined}`;
 }
 
+/**
+ * OWNER-REPAIR-1: the words that name each permission on the role screen.
+ * Two record types may both have "Open" or "Entries create"; a label more
+ * than one active permission carries also names its record type (a line
+ * table's parent), so nobody ticks another record's permission. Display
+ * only: the ID beside it is what the role stores.
+ */
+function permissionWords(
+  definition: VersionedNormalizedApplicationPackage,
+): ReadonlyMap<string, string> {
+  const clocks = new Set<string>(
+    definition.operations.flatMap((operation) =>
+      'timeClock' in operation && operation.timeClock
+        ? [operation.permission.targetId]
+        : [],
+    ),
+  );
+  const permissions = definition.permissions.map((permission) => ({
+    ...permission,
+    label: clocks.has(permission.permissionId)
+      ? clockPermissionWords(permission.label)
+      : permission.label,
+  }));
+  const uses = new Map<string, number>();
+  for (const { label, lifecycle } of permissions)
+    if (lifecycle === 'active') uses.set(label, (uses.get(label) ?? 0) + 1);
+  const labels = new Map<string, string>(
+    definition.entities.map((e) => [e.entityId, e.label] as const),
+  );
+  const parents = new Map<string, string>(
+    definition.relations
+      .filter((relation) => relation.ownership === 'parentScopedChild')
+      .map((r) => [r.sourceEntity.targetId, r.targetEntity.targetId] as const),
+  );
+  const named = permissions.map(({ permissionId, label, resource }) => {
+    const on = labels.get(parents.get(resource.targetId) ?? resource.targetId);
+    return [
+      permissionId,
+      (uses.get(label) ?? 0) > 1 && on ? `${label} (${on})` : label,
+    ] as const;
+  });
+  // Two permissions on one record can still read the same: a button that
+  // creates it has its own. That one is named by its button.
+  const same = new Map<string, number>();
+  for (const [, words] of named) same.set(words, (same.get(words) ?? 0) + 1);
+  const buttons = new Map<string, string>(
+    definition.operations.flatMap((operation) =>
+      'label' in operation && operation.label
+        ? [[operation.permission.targetId, operation.label] as const]
+        : [],
+    ),
+  );
+  const buttoned = named.map(([permissionId, words]) => {
+    const button = buttons.get(permissionId);
+    return [
+      permissionId,
+      (same.get(words) ?? 0) > 1 && button ? `${words}: ${button}` : words,
+    ] as const;
+  });
+  return distinctWords(definition, labels, buttoned);
+}
+
+/**
+ * BOOKING-EDGES-1 (C1): no two boxes read the same. What is still shared
+ * after the button's name is told apart by what the permission is for: the
+ * price rule a charge read belongs to, or the record type a button is on; and
+ * as a last resort by the permission's own ID, which is never shared.
+ */
+function distinctWords(
+  definition: VersionedNormalizedApplicationPackage,
+  labels: ReadonlyMap<string, string>,
+  named: readonly (readonly [string, string])[],
+): ReadonlyMap<string, string> {
+  const about = new Map<string, string>();
+  const plans = 'billingPlans' in definition ? definition.billingPlans : null;
+  for (const query of definition.queries) {
+    const plan = plans?.find((p) => p.bindings?.quoteQueryId === query.queryId);
+    if (plan) about.set(query.permission.targetId, `charge of ${plan.id}`);
+  }
+  const generations =
+    'documentGenerations' in definition ? definition.documentGenerations : null;
+  for (const one of generations ?? []) {
+    const button = definition.operations.find(
+      (operation) => operation.operationId === one.operationId,
+    );
+    const source = labels.get(one.sourceEntityId);
+    if (button && source) about.set(button.permission.targetId, `on ${source}`);
+  }
+  const active = new Set<string>(
+    definition.permissions
+      .filter((permission) => permission.lifecycle === 'active')
+      .map((permission) => permission.permissionId),
+  );
+  const shared = (entries: readonly (readonly [string, string])[]) => {
+    const count = new Map<string, number>();
+    for (const [id, words] of entries)
+      if (active.has(id)) count.set(words, (count.get(words) ?? 0) + 1);
+    return (words: string) => (count.get(words) ?? 0) > 1;
+  };
+  const isShared = shared(named);
+  const told = named.map(([id, words]) => {
+    const more = about.get(id);
+    return [id, isShared(words) && more ? `${words}, ${more}` : words] as const;
+  });
+  const still = shared(told);
+  return new Map(
+    told.map(([id, words]) => [id, still(words) ? `${words} [${id}]` : words]),
+  );
+}
+
 /** Active declared application permissions the author holds, by label. */
 export function staffRoleChoices(
   definition: VersionedNormalizedApplicationPackage,
   held: ReadonlySet<string>,
 ): readonly StaffRolePermissionChoice[] {
+  const words = permissionWords(definition);
   return Object.freeze(
     definition.permissions
       .filter(
@@ -224,7 +350,7 @@ export function staffRoleChoices(
       .map((permission) =>
         Object.freeze({
           permissionId: permission.permissionId,
-          label: permission.label,
+          label: words.get(permission.permissionId) ?? permission.label,
         }),
       )
       .sort(
@@ -292,13 +418,20 @@ export function composeStaffRole(
   )
     return no({ reason: 'role.labelTaken', label });
   const applicationPermissions = [...seen].sort(compareCodeUnits);
+  const words = permissionWords(definition);
   const choice = (id: string) =>
-    Object.freeze({ permissionId: id, label: byId.get(id)?.label ?? id });
+    Object.freeze({ permissionId: id, label: words.get(id) ?? id });
+  const sharedNames = request.sharedNames === true;
+  const without = sharedNames
+    ? null
+    : sharedReadsWithoutNames(definition, applicationPermissions);
   let revises: StaffRoleTerms['revises'];
   if (prior && Array.isArray(prior.applicationPermissions)) {
     const before = prior.applicationPermissions as readonly string[];
+    const saw = prior.sharedNames === true;
     if (
       prior.label === label &&
+      saw === sharedNames &&
       JSON.stringify(before) === JSON.stringify(applicationPermissions)
     )
       return no({ reason: 'role.unchanged' });
@@ -308,6 +441,9 @@ export function composeStaffRole(
         .filter((id) => !before.includes(id))
         .map(choice),
       removed: before.filter((id) => !seen.has(id)).map(choice),
+      ...(saw !== sharedNames && {
+        sharedNames: sharedNames ? ('added' as const) : ('removed' as const),
+      }),
     });
   }
   return Object.freeze({
@@ -318,12 +454,21 @@ export function composeStaffRole(
         roleKey,
         label,
         applicationPermissions: Object.freeze(applicationPermissions),
+        ...(sharedNames && { sharedNames: true as const }),
       }),
     }),
     terms: Object.freeze({
       roleKey,
       label,
       permissions: Object.freeze(applicationPermissions.map(choice)),
+      ...(sharedNames
+        ? {
+            sharedNames: {
+              on: true,
+              sentence: sharedNamesOpens(definition, applicationPermissions),
+            },
+          }
+        : without && { sharedNames: { on: false, sentence: without } }),
       ...(revises && { revises }),
     }),
   });

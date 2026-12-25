@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "LABOUR-COST-2",
+  "entries": [
+    {
+      "name": "lc2-viewer-without-permission",
+      "claim": "A viewer without the pay-rate read receives no labour figure for a job with valued time on it: not the amount, not a zero, not a count, only 'withheld' (claim 3).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "  SELECT company IS NOT NULL AND north_star_internal.time_holds(t,e,p,company,permission,entity)\n",
+      "replacement": "  SELECT company IS NOT NULL AND true\n",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: by-name rates, valued per work day, all or nothing",
+          "expected": "a role with all permissions gets no labour figure"
+        },
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: one entry Ben may not read withholds the whole figure",
+          "expected": "one unreadable entry withholds the whole figure"
+        },
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: a viewer without the permission gets no figure for valued time",
+          "expected": "a viewer without the permission receives the value of clocked time"
+        },
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "pay rate list: a holder sees every rate of the company, nobody else any",
+          "expected": "a person without the permission receives a rate through the list"
+        }
+      ]
+    },
+    {
+      "name": "lc2-one-unreadable-entry",
+      "claim": "One entry whose rate the viewer may not read withholds the whole labour figure, never a partial total (claim 3).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "        AND NOT coalesce(north_star_internal.labour_rates_readable(t,e,p,h.company_id,permission,entity),false))",
+      "replacement": "        AND false)",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: one entry Ben may not read withholds the whole figure",
+          "expected": "one unreadable entry withholds the whole figure"
+        }
+      ]
+    },
+    {
+      "name": "lc2-rate-change-old-entry",
+      "claim": "A rate effective later never changes an older entry: each entry is valued at the rate in force on its work day (claim 2).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "     AND l.effective_from <= day\n",
+      "replacement": "     AND true\n",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: by-name rates, valued per work day, all or nothing",
+          "expected": "a later rate leaves the 6 May entry at its own rate"
+        },
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "pay rate list: a holder sees every rate of the company, nobody else any",
+          "expected": "the list says which rate is in force today"
+        }
+      ]
+    },
+    {
+      "name": "lc2-missing-rate-zero",
+      "claim": "An entry with no rate in force is counted and named, never valued at zero (claim 2).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "      'missing',(SELECT count(*) FROM counted WHERE rate IS NULL),",
+      "replacement": "      'missing',0,",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: by-name rates, valued per work day, all or nothing",
+          "expected": "Ben's entry has no rate: counted as missing, never as zero"
+        }
+      ]
+    },
+    {
+      "name": "lc2-all-role-rate-read",
+      "claim": "No role with all permissions holds the pay-rate read: Customize writes it given by name only (claim 1).",
+      "file": "packages/customization/src/apply/declare-labour-cost.ts",
+      "original": "      label: 'See ' + Type + ' pay rates',\n      byNameOnly: true,",
+      "replacement": "      label: 'See ' + Type + ' pay rates',",
+      "test": {
+        "files": ["test/unit/declare-labour-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-labour-cost-customize.test.ts",
+          "name": "declareLabourCost writes two by-name permissions, the rate operation and its Task",
+          "expected": "northstar.app:permission.custom_repair_order_pay_rates is given by name only"
+        },
+        {
+          "file": "test/unit/declare-labour-cost-customize.test.ts",
+          "name": "no role with all permissions holds a pay-rate permission",
+          "expected": "northstar.app:permission.custom_repair_order_pay_rates"
+        },
+        {
+          "file": "test/unit/declare-labour-cost-customize.test.ts",
+          "name": "pay rates leave the record type as it was, and marking it leaves them by name",
+          "expected": "northstar.app:permission.custom_repair_order_pay_rates"
+        }
+      ]
+    },
+    {
+      "name": "lc2-all-role-rate-compile",
+      "claim": "The compiler refuses a pay-rate permission that a role with all permissions would hold (claim 1).",
+      "file": "packages/canonical-model/src/time-clock.ts",
+      "original": "        (p as { byNameOnly?: unknown }).byNameOnly === true,",
+      "replacement": "        true,",
+      "test": {
+        "files": ["test/unit/declare-labour-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-labour-cost-customize.test.ts",
+          "name": "the compiler refuses pay rates whose read any full role would hold",
+          "expected": "the compiler refuses a pay-rate permission a full role would hold"
+        }
+      ]
+    },
+    {
+      "name": "lc2-ai-answer",
+      "claim": "An AI answer never carries labour or a rate: the model's record view is values only (claim 5).",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    recordId: record.recordId,\n    ...(record.archived ? { archived: true } : {}),",
+      "replacement": "    recordId: record.recordId,\n    ...(record.labourCost ? { labourCost: record.labourCost } : {}),\n    ...(record.archived ? { archived: true } : {}),",
+      "test": {
+        "files": ["test/unit/labour-cost-routes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/labour-cost-routes.test.ts",
+          "name": "the AI sees record values only: never labour, a rate or a margin after labour",
+          "expected": "the AI sees record values only"
+        }
+      ]
+    },
+    {
+      "name": "lc2-formula-reads-rates",
+      "claim": "A calculated value (formula or total) cannot read pay rates or labour: its time source is clocked seconds only (claim 5).",
+      "file": "packages/customization/src/derived-value.ts",
+      "original": "      source: z.strictObject({ kind: z.literal('timeEntries') }).optional(),",
+      "replacement": "      source: z.strictObject({ kind: z.enum(['timeEntries', 'payRates']) }).optional(),",
+      "test": {
+        "files": ["test/unit/labour-cost-routes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/labour-cost-routes.test.ts",
+          "name": "a calculated value cannot read pay rates or labour",
+          "expected": "a calculated value cannot read payRates"
+        }
+      ]
+    },
+    {
+      "name": "lc2-list-without-permission",
+      "claim": "The rate list goes through the same gate: a person without the pay-rate read receives no rate through it (claim 6).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "  IF NOT north_star_internal.labour_rates_readable(t,e,p,company,binding->>'rateReadPermission',entity) THEN RETURN NULL; END IF;",
+      "replacement": "  IF false THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "pay rate list: a holder sees every rate of the company, nobody else any",
+          "expected": "a person without the permission receives a rate through the list"
+        },
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: an AI employee gets no more than the person it acts for",
+          "expected": "an AI employee shows pay to a person who may not see it"
+        }
+      ]
+    },
+    {
+      "name": "lc2-list-other-company",
+      "claim": "The rate list never shows another company's rates (claim 6).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "      AND l.company_id = company),'[]'::jsonb)",
+      "replacement": "      AND true),'[]'::jsonb)",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "pay rate list: a holder sees every rate of the company, nobody else any",
+          "expected": "the list shows another company's rates"
+        }
+      ]
+    },
+    {
+      "name": "lc2-correction-clock-back",
+      "claim": "A same-date correction is in force whatever the server clock does: order is the append sequence, never a clock (claim 2).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "ORDER BY l.effective_from DESC, l.sequence DESC LIMIT 1",
+      "replacement": "ORDER BY l.effective_from DESC, l.recorded_at DESC LIMIT 1",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: a same-date correction wins whatever the server clock does",
+          "expected": "a correction entered after the clock stepped back is in force"
+        }
+      ]
+    },
+    {
+      "name": "lc2-unknown-currency",
+      "claim": "A mistyped currency is refused, never a figure of its own beside the posted margin (claim 2).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "    IF NOT EXISTS (SELECT FROM platform.ledger_currencies k WHERE k.currency_code=input->>'currency')",
+      "replacement": "    IF length(input->>'currency') <> 3",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: by-name rates, valued per work day, all or nothing",
+          "expected": "a mistyped pay rate is refused in its own words: 2031-05-01 60 CDN"
+        }
+      ]
+    },
+    {
+      "name": "lc2-report-reads-rates",
+      "claim": "No report, list, export or search can read a pay rate: no serving role is granted the table (claim 5).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "REVOKE ALL ON platform.labour_rate_lines FROM PUBLIC;",
+      "replacement": "GRANT SELECT ON platform.labour_rate_lines TO north_star_module_runtime;",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "reports, lists, exports and search run under roles that cannot read a pay rate",
+          "expected": "a report can read pay rates"
+        }
+      ]
+    },
+    {
+      "name": "lc2-ai-acts-for-person",
+      "claim": "An AI employee with the pay-rate read shows nothing to a person who lacks it (claims 3 and 5).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "    AND (NOT platform.is_ai_employee(t,e,p) OR EXISTS (",
+      "replacement": "    AND (true OR EXISTS (",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: an AI employee gets no more than the person it acts for",
+          "expected": "an AI employee shows pay to a person who may not see it"
+        }
+      ]
+    },
+    {
+      "name": "lc2-add-without-read",
+      "claim": "A person who may not see rates cannot add one (claim 4).",
+      "file": "db/migrations/0220_labour_rate_lines.sql",
+      "original": "      OR NOT north_star_internal.time_holds(t,e,principal,company,binding->>'rateReadPermission',binding->>'entityId')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: by-name rates, valued per work day, all or nothing",
+          "expected": "a person who may not see rates adds one"
+        }
+      ]
+    },
+    {
+      "name": "lc2-journal-labour",
+      "claim": "A labour figure is never written down in a Task journal (claim 2).",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  delete kept.labourCost;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/labour-cost-routes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/labour-cost-routes.test.ts",
+          "name": "a Task's journal stores a read-back without labour",
+          "expected": "a labour figure is written down in a Task journal"
+        }
+      ]
+    },
+    {
+      "name": "lc2-journal-opening-labour",
+      "claim": "The Task journal's opening write keeps no labour figure (J1 of the review, batch 251): the reviewed record comes from the record page's own read, which carries the figure for a person who may see pay (silent harm: pay kept in a stored journal and its backups after the right to read it is lost). The mutation stores the reviewed record as it was read.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "            record: withoutLabour(current.data.record),",
+      "replacement": "            record: current.data.record,",
+      "test": {
+        "files": ["test/postgres/task-journal-labour.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/task-journal-labour.test.ts",
+          "name": "a Task journal stores no labour figure: not in the reviewed record its opening keeps, not in what a step produced",
+          "expected": "a labour figure is written down in the Task journal's opening write"
+        }
+      ]
+    }
+  ]
+}

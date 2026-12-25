@@ -87,7 +87,11 @@ const EXPECTED_REPAIRABLE: Readonly<
   Record<keyof typeof AUTHORING_RULES, boolean>
 > = {
   CUSTOMIZE_CHOICE_PLATFORM_OWNED: true,
+  // SHOP-PLAN-1: every refusal names a listed choice to correct.
+  CUSTOMIZE_WORK_PLAN_INVALID: true,
   CUSTOMIZE_POSTING_CONFLICT: true,
+  CUSTOMIZE_KEPT_WHILE_INVALID: true,
+  CUSTOMIZE_KEPT_LINKS_INVALID: true,
   CUSTOMIZE_DUPLICATE_LABEL: true,
   CUSTOMIZE_RECORD_TYPE_EXISTS: true,
   // SHARED-RECORD-TYPE-1: the owner's choice; a refusal is final (the
@@ -141,6 +145,17 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_WORK_LOG_INVALID: false,
   // CROSS-RECORD-RULES S1: the drafter emits guardMove from listed choices.
   CUSTOMIZE_GUARD_MOVE_INVALID: true,
+  // LABOUR-COST-1: not repairable; the drafter chooses a listed permission
+  // and a mark, and a refusal means the choice itself is wrong.
+  CUSTOMIZE_PERMISSION_BY_NAME_INVALID: false,
+  CUSTOMIZE_LABOUR_COST_INVALID: false,
+  CUSTOMIZE_METER_READING_INVALID: false,
+  CUSTOMIZE_DUE_INVALID: false,
+  CUSTOMIZE_DOCUMENT_EMAIL_INVALID: false,
+  // FREIGHT-COST-1: only a listed supplier bill can be named.
+  CUSTOMIZE_STOCK_COSTS_INVALID: false,
+  CUSTOMIZE_PREPARED_BILLS_INVALID: false,
+  CUSTOMIZE_OPENED_STAGES_CONFLICT: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

@@ -132,6 +132,8 @@ export const bindOrder = (extra: Record<string, unknown> = {}) => ({
 export const listedBinding = (a: Authored, typed: Record<string, unknown>) => {
   const choice: Record<string, unknown> = { ...typed };
   delete choice.schemaVersion;
+  // Worked out from the booking limit (S13b), never typed.
+  delete choice.stages;
   const drafted = draftRatePlanBinding(
     customizationTargets(normalizeApplicationPackage(a) as never)
       .ratePlanBindings!,
@@ -372,7 +374,9 @@ export const STEPS: readonly Step[] = [
   { id: 'S21 open item posts to the ledger', kind: 'declareOpenItemPosting', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareOpenItemPosting', entity: ent('invoice'), defaultRoleId: 'northstar.ledger:role.revenue', allowedRoleIds: ['northstar.ledger:role.revenue'], lineChoosesAccount: false }) },
   { id: 'S22 "Generate charges" drafting invoice lines from the rate plan (bindRatePlan with drafts)', kind: 'bindRatePlan', drafter: true, expect: 'accepted', text: '', keep: false,
-    build: (a) => listedBinding(a, bindOrder({ drafts: { documentType: ent('invoice') } })) },
+    build: (a) => listedBinding(a, bindOrder({ drafts: { documentType: ent('invoice') },
+      // BOOKED-STAGES-1: S13b books only when Reserved, so an order is charged there and in the stages after it.
+      stages: { stateField: `${NS}:derived_state_field.machine.custom_rental_order`, states: ['reserved', 'out', 'returned', 'invoiced'].map((state) => `${NS}:state.custom_rental_order_${state}`) } })) },
   // ---- 6. Customer links, documents, signature ----------------------------
   { id: 'S23 quote document template', kind: 'addDocumentTemplateRevision', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId: linkPurpose.templateId, revisionId: linkPurpose.revisionId, previousRevisionId: null, entityId: ent('rental_order'), label: 'Rental quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_rental_order_get`, identityFieldId: fld('rental_order_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('rental_order_name') }], pageNumbers: true }) },
@@ -447,9 +451,12 @@ export const STEPS: readonly Step[] = [
   { id: 'S33b a status that the lifecycle does not have is refused, with the ones it has', kind: 'saveListView', drafter: true, expect: 'refused',
     text: "CUSTOMIZE_LIST_VIEW_INVALID: 'Lost' is not a status of Rental order. Choose one of: Quote, Sent, Accepted, Declined, Reserved, Out, Returned, Invoiced.",
     build: (a) => viewFilter('Lost', [{ field: stateFieldOf(a), value: 'Lost' }]) },
-  { id: 'S34 on-rent running charge column (rate plan quote on a list)', kind: 'none exists', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "addRunningChargeColumn".',
-    build: () => ({ kind: 'addRunningChargeColumn', surface: orderList }) },
+  // RUNNING-CHARGE-2: built as `chargeSoFar` on a saved view. Here the order
+  // is priced by no rule yet, so it is refused in words; the accepted column
+  // is proved in test/unit/charge-so-far.test.ts and on PostgreSQL.
+  { id: 'S34 a charge so far column on a list nothing bills yet is refused, with the way out', kind: 'saveListView', drafter: true, expect: 'refused',
+    text: "CUSTOMIZE_LIST_VIEW_INVALID: Nothing bills this list's record type yet. Add a price rule that drafts onto an invoice first.",
+    build: (a) => ({ ...viewFilter('Charges on rent', [{ field: stateFieldOf(a), value: 'Out' }]), chargeSoFar: true }) },
   // ---- 8. Return inspection and repair ------------------------------------
   { id: 'S35 return inspection and repair order record types', kind: 'addRecordType + addLink + addLineTable', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [

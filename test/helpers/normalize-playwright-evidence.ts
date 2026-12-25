@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 
 import type { JSONReport, JSONReportSuite } from '@playwright/test/reporter';
 
+import type { EvidenceTest } from '../../scripts/ci-times.mjs';
 import type { SuiteEvidence } from './reachability-evidence.js';
 import { getPlaywrightReachabilityProducer } from './reachability-producers.js';
 import { resolveReachabilityRunId } from './reachability-run.mjs';
@@ -29,11 +30,13 @@ const rawReport = JSON.parse(
 ) as JSONReport;
 const counts = new Map<string, number>();
 const durations = new Map<string, number>();
+// RUN-FASTER-1: each test's time and its own limit, for scripts/ci-times.mjs.
+const tests = new Map<string, EvidenceTest[]>();
 
 for (const suite of rawReport.suites)
   collectSuiteResults(suite, rawReport, counts);
 
-const evidence: SuiteEvidence = {
+const evidence: SuiteEvidence & { readonly suiteDurationMs: number } = {
   version: 2,
   suiteId: producer.id,
   runId: currentRunId,
@@ -41,11 +44,13 @@ const evidence: SuiteEvidence = {
   runner: producer.runner,
   suiteSucceeded:
     rawReport.errors.length === 0 && rawReport.stats.unexpected === 0,
+  suiteDurationMs: rawReport.stats.duration,
   files: [...counts]
     .map(([path, realResultCount]) => ({
       path,
       realResultCount,
       durationMs: durations.get(path) ?? 0,
+      tests: tests.get(path) ?? [],
     }))
     .sort((left, right) => left.path.localeCompare(right.path)),
 };
@@ -85,6 +90,7 @@ function collectSuiteResults(
   for (const spec of suite.specs) {
     let realResultCount = 0;
     let durationMs = 0;
+    const timed: EvidenceTest[] = [];
     for (const test of spec.tests) {
       if (test.status === 'skipped' || test.expectedStatus === 'skipped')
         continue;
@@ -92,11 +98,17 @@ function collectSuiteResults(
         if (!result.status || result.status === 'skipped') continue;
         realResultCount += 1;
         durationMs += result.duration;
+        timed.push({
+          name: spec.title,
+          durationMs: result.duration,
+          timeoutMs: test.timeout,
+        });
       }
     }
     if (realResultCount > 0) {
       const path = resolve(report.config.rootDir, spec.file);
       durations.set(path, (durations.get(path) ?? 0) + durationMs);
+      tests.set(path, [...(tests.get(path) ?? []), ...timed]);
       counts.set(path, (counts.get(path) ?? 0) + realResultCount);
     }
   }

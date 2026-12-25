@@ -141,8 +141,7 @@ export function aggregateShape(
   if (directlyWrittenEntityIds(revision, bound).has(childEntityId))
     return {
       status: 'refused',
-      message:
-        'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.',
+      message: `A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. ${serverWriterWords(revision, childEntityId, bound)}`,
     };
   const source = relation.ownership === 'parentScopedChild' ? 'lines' : 'link';
   const operator = declaration.operator;
@@ -275,6 +274,76 @@ export function directlyWrittenEntityIds(
     out.add(application.entityId);
   for (const id of declaredWrites) out.add(id);
   return out;
+}
+
+/**
+ * TOTALS-KEPT-1: which action stands in the way of a total over this type, and
+ * what a person can do. Asked only when the total is refused: each action's
+ * own reach is worked out by the same rule, first the ones that make the type
+ * itself, then the ones it only links to.
+ */
+function serverWriterWords(
+  revision: Parameters<typeof directlyWrittenEntityIds>[0],
+  entityId: string,
+  bound: Parameters<typeof directlyWrittenEntityIds>[1],
+): string {
+  const label = (id: string) =>
+    String(
+      (
+        revision.entities.find((entity) => entity.entityId === id) as
+          { label?: string } | undefined
+      )?.label ?? id,
+    );
+  const child = label(entityId);
+  const alone = (operations: PackageV6['operations'], relations: boolean) =>
+    directlyWrittenEntityIds(
+      {
+        entities: revision.entities,
+        permissions: revision.permissions,
+        queries: revision.queries,
+        relations: relations
+          ? revision.relations
+          : // An action's own reach still needs the lines of what it makes.
+            revision.relations.filter(
+              ({ ownership }) => ownership === 'parentScopedChild',
+            ),
+        operations,
+        // What a generation or a price rule makes is read from these.
+        ...Object.fromEntries(
+          Object.entries(revision).filter(([key]) =>
+            ['documentGenerations', 'billingPlans'].includes(key),
+          ),
+        ),
+      },
+      bound,
+    );
+  // Name an action that is known to make the type before one that only may,
+  // and of those one of the type's own module.
+  const home = revision.entities.find((entity) => entity.entityId === entityId)
+    ?.module.targetId;
+  const makes = (operation: PackageV6['operations'][number]) =>
+    declaredAggregateWrite(operation) !== undefined ||
+    capabilityInserts(operation, revision).kind === 'entities';
+  const rank = (operation: PackageV6['operations'][number]) =>
+    makes(operation) ? 0 : operation.module.targetId === home ? 1 : 2;
+  const writers = revision.operations
+    .filter(
+      (operation) => operation.effect.kind === 'registeredCapabilityEffect',
+    )
+    .sort((a, b) => rank(a) - rank(b));
+  const advice = 'Total records that people add themselves';
+  for (const linked of [false, true]) {
+    const writer = writers.find((operation) =>
+      alone([operation], linked).has(entityId),
+    );
+    if (!writer) continue;
+    const action = `“${operationWords(writer)}”`;
+    const known = makes(writer);
+    return linked
+      ? `${child} links to records ${known ? `${action} makes` : `${action} may make: it does not say which`}. ${advice}, or take that link or that action off first.`
+      : `${known ? `${action} makes ${child} itself` : `${action} does not say which records it makes, so ${child} counts as made by it`}. ${advice}, or take that action off first.`;
+  }
+  return `${child} keeps what is owed or paid, and only issuing and settling write it. ${advice}; what is owed shows on the document's own page.`;
 }
 
 /** The child fields an aggregate reads (the aggregand, filter and window). */
@@ -504,6 +573,25 @@ export interface AggregateStageField {
   readonly totalLabel: string;
   readonly stateIds: ReadonlySet<string>;
   readonly movedBy?: string;
+  /** TOTALS-KEPT-1: the action's name, when it moves the record by posting it. */
+  readonly postedBy?: string;
+}
+
+/** An action's label, or the words of its ID when it has none. */
+function operationWords(operation: PackageV6['operations'][number]): string {
+  return (
+    (operation as { label?: string }).label ??
+    operation.operationId.split(':operation.').pop()!.replaceAll('_', ' ')
+  );
+}
+
+/** The stage field of the move an operation's declared posting makes. */
+function postedStateField(
+  operation: PackageV6['operations'][number],
+): string | undefined {
+  return (
+    operation.documentPosting as { state?: { field?: string } } | undefined
+  )?.state?.field;
 }
 
 /**
@@ -525,7 +613,7 @@ export function aggregateStageField(
   const moves = new Set(
     machine.transitions.map((transition) => transition.transitionId),
   );
-  const mover = revision.operations.find(
+  const declared = revision.operations.find(
     (operation) =>
       operation.lifecycle === 'active' &&
       operation.effect.kind === 'registeredCapabilityEffect' &&
@@ -533,6 +621,14 @@ export function aggregateStageField(
         moves.has(transition.targetId),
       ),
   );
+  // TOTALS-KEPT-1: the one move a posted document declares.
+  const poster = revision.operations.find(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      operation.effect.kind === 'registeredCapabilityEffect' &&
+      postedStateField(operation) === machine.stateField.fieldId,
+  );
+  const mover = declared ?? poster;
   const entity = revision.entities.find(
     (entry) => entry.entityId === childEntityId,
   );
@@ -546,6 +642,7 @@ export function aggregateStageField(
     ...(mover && mover.effect.kind === 'registeredCapabilityEffect'
       ? { movedBy: mover.effect.capability.targetId }
       : {}),
+    ...(poster ? { postedBy: operationWords(poster) } : {}),
   });
 }
 
@@ -572,6 +669,8 @@ function stageTerm(
     return stage
       ? `A total counts ${stage.typeLabel} by its own stage only.`
       : 'The records this total counts have no stages to count by.';
+  if (stage.postedBy !== undefined)
+    return `A total cannot count ${stage.typeLabel} by stage: “${stage.postedBy}” moves its stage when it posts, outside the record's own actions. Count ${stage.typeLabel} without a stage, or by a field that people fill in.`;
   if (stage.movedBy)
     return `A total cannot count ${stage.typeLabel} by stage: ${capabilityWords(stage.movedBy)} moves its stage outside its own actions.`;
   if (

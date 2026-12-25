@@ -4,7 +4,7 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
-import { staffBillingCommands } from './staff-issued-invoice.js';
+import { billingReads, staffBillingCommands } from './staff-issued-invoice.js';
 import {
   paymentReleasePage,
   checkStaffPostingReview,
@@ -14,6 +14,8 @@ import {
   retryStaffIssue,
 } from './staff-payment-form.js';
 import type { planningSession } from './staff-planning-session.js';
+import { ISSUE_PREVIEW_COLUMNS } from './from-blank-journey.js';
+import { assertColumns, type StaffPages } from './staff-record-pages.js';
 
 /** SALE-RETURN-REFUND-1: the paid sale after its stock came back and its
  * CAD 33.06 allocation was released: the posted invoice and receipt, both
@@ -35,24 +37,23 @@ export async function staffAppliedReceipt(
   invoice: string,
   customer: string,
   accounts: Readonly<Record<string, string>>,
-  issueVia: 'service' | 'form',
+  // OWNER-JOURNEYS-3: 'page' reads every preview from its page and sends
+  // nothing through the gateway (the from-blank journeys).
+  issueVia: 'service' | 'form' | 'page',
   refund?: (released: ReleasedPayment) => Promise<void>,
+  // OWNER-JOURNEYS-4 (review B2): with 'page', Issue is pressed on the
+  // receipt's own record page, reached from its list.
+  pages?: StaffPages,
 ) {
   const ns = 'northstar.app:';
   const receipt = 'custom_customer_receipt';
   const bill = 'custom_customer_bill';
   const allocation = 'custom_payment_allocation';
-  const {
-    entry,
-    operationGateway,
-    request,
-    invoke,
-    scope,
-    table,
-    link,
-    live,
-    ledger,
-  } = await staffBillingCommands(f, session.handle);
+  const { scope, table, link, live, ledger } = billingReads(f);
+  const commands =
+    issueVia === 'page'
+      ? undefined
+      : await staffBillingCommands(f, session.handle);
   const field = (name: string) =>
     physicalNameFor('column', ns + 'field.' + name);
   const headers = async (entity: string) => {
@@ -128,33 +129,61 @@ export async function staffAppliedReceipt(
     [payment, ns + 'state.' + receipt + '_draft', customer, 'CAD'],
   );
   const operationId = ns + 'operation.' + receipt + '_action_issue';
-  const { review, grant } = await entry.run({}, (view) =>
-    operationGateway.prepareIssueConfirmation(
-      view,
-      operationId,
-      payment,
-      f.company,
-    ),
-  );
-  assert.match(review.summary, /^Total CAD 33\.06\./u);
-  assert.deepEqual(review.rows.map((row) => row.slice(1)).sort(), [
-    ['receivable', '', '', '33.06'],
-    ['undeposited funds', '', '33.06', ''],
-  ]);
+  const expectReview = (review: {
+    readonly summary: string;
+    readonly rows: readonly (readonly string[])[];
+  }) => {
+    assert.match(review.summary, /^Total CAD 33\.06\./u);
+    assert.deepEqual(review.rows.map((row) => row.slice(1)).sort(), [
+      ['receivable', '', '', '33.06'],
+      ['undeposited funds', '', '33.06', ''],
+    ]);
+  };
+  const service = commands
+    ? await commands.entry.run({}, (view) =>
+        commands.operationGateway.prepareIssueConfirmation(
+          view,
+          operationId,
+          payment,
+          f.company,
+        ),
+      )
+    : undefined;
+  if (service) expectReview(service.review);
   // Both owner-designed stock flows use the published issue and confirmation
   // controls. Keep the installed-stock journey as a service replay control.
   const revision = drafts[0].revision;
+  const onPage =
+    issueVia === 'page' && pages
+      ? await (async () => {
+          await pages.record('Customer receipt', payment);
+          const pressed = await pages.command('Issue', operationId);
+          assert.ok(pressed.preview, 'Issue showed no preview');
+          assertColumns(pressed.preview.columns, ISSUE_PREVIEW_COLUMNS);
+          // Review M2: whole rows, the account a person reads included.
+          assert.match(pressed.preview.summary, /^Total CAD 33\.06\./u);
+          assert.deepEqual(
+            [...pressed.preview.rows].sort(),
+            [
+              ['1050 Undeposited funds', 'undeposited funds', '', '33.06', ''],
+              ['1100 Accounts receivable', 'receivable', '', '', '33.06'],
+            ],
+            'the receipt page did not move CAD 33.06 from the receivable to undeposited funds',
+          );
+          return pressed;
+        })()
+      : undefined;
   const confirm =
-    issueVia === 'form'
-      ? await checkStaffPostingReview(
+    issueVia === 'service' || onPage
+      ? null
+      : await checkStaffPostingReview(
           f,
           session.visit,
           receipt,
           payment,
           revision,
-          review,
-        )
-      : null;
+          service ? service.review : expectReview,
+        );
   assert.deepEqual(await headers(receipt), drafts, 'review changed the draft');
   assert.deepEqual(await headers(bill), billed);
   assert.deepEqual(await allocations(), []);
@@ -164,15 +193,21 @@ export async function staffAppliedReceipt(
     'receipt draft or preview posted a journal',
   );
   let retryIssue: () => Promise<void>;
-  if (confirm) {
+  if (onPage) {
+    await onPage.confirm();
+    retryIssue = async () => {
+      await onPage.retry();
+    };
+  } else if (confirm) {
     const submitted = await confirm();
     retryIssue = () => retryStaffIssue(session, operationId, submitted);
   } else {
+    const { invoke } = commands!;
     const issue = {
       schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
       operationId,
-      input: review.input,
-      confirmationGrant: grant,
+      input: service!.review.input,
+      confirmationGrant: service!.grant,
       idempotencyKey: randomUUID(),
     } as const;
     const posted = await invoke(issue);
@@ -231,8 +266,9 @@ export async function staffAppliedReceipt(
   await retryIssue();
   await unallocated();
   const form =
-    issueVia === 'form'
-      ? await checkOpenBalances(
+    issueVia === 'service'
+      ? null
+      : await checkOpenBalances(
           f,
           session.visit,
           receipt,
@@ -243,19 +279,27 @@ export async function staffAppliedReceipt(
           invoice,
           billed[0]!.number,
           '33.06',
-        )
-      : null;
+          // On the page the one cent over the balance is refused there.
+          issueVia === 'page'
+            ? {
+                balance: '33.06',
+                otherPartyDocument: payment,
+                overPayment: '33.07',
+              }
+            : undefined,
+        );
   await unallocated();
   const apply = (applicationId: string, amount: string) =>
-    request(allocation + '_create', {
+    commands!.request(allocation + '_create', {
       recordId: payment,
       expectedRevision: revision + 1,
       arguments: { lines: [{ applicationId, target: invoice, amount }] },
     });
-  await assert.rejects(
-    async () => invoke(await apply(randomUUID(), '33.07')),
-    /openItem\.exceedsBalance/u,
-  );
+  if (commands)
+    await assert.rejects(
+      async () => commands.invoke(await apply(randomUUID(), '33.07')),
+      /openItem\.exceedsBalance/u,
+    );
   await unallocated();
   const id = form?.applicationId ?? randomUUID();
   const settled = async (expectedBooks = books) => {
@@ -298,9 +342,9 @@ export async function staffAppliedReceipt(
     );
   } else {
     const command = await apply(id, '33.06');
-    const result = await invoke(command);
+    const result = await commands!.invoke(command);
     await settled();
-    assert.deepEqual((await invoke(command)).trust, result.trust);
+    assert.deepEqual((await commands!.invoke(command)).trust, result.trust);
   }
   await settled();
   // Capture every non-stock journal, including unrelated or newly
@@ -468,6 +512,9 @@ export async function staffAppliedReceipt(
   // payment. This separately confirmed correction is for a mistaken sale
   // and receipt. It does not send money back to a customer.
   return async () => {
+    // The later correction still sends its probes through the gateway.
+    const { request, invoke } =
+      commands ?? (await staffBillingCommands(f, session.handle));
     const returned = await ledger();
     const otherEntries = (rows: typeof returned) =>
       rows.filter((r) => r.record_id !== invoice && r.record_id !== payment);
@@ -513,7 +560,7 @@ export async function staffAppliedReceipt(
     // published receipt page with the owner's existing fixture grant. Only
     // the installed journey keeps the direct service release as a control.
     const releaseKey =
-      issueVia === 'form'
+      issueVia !== 'service'
         ? await releaseOnPaymentPage(paymentRevision, returned)
         : await (async () => {
             const undo = await release(paymentRevision);
@@ -650,7 +697,7 @@ export async function staffAppliedReceipt(
       [receipt, reopenedReceipt],
       [bill, reopenedBill],
     ] as const) {
-      if (issueVia === 'form') {
+      if (issueVia !== 'service') {
         const confirm = await checkStaffVoidReview(
           f,
           session,

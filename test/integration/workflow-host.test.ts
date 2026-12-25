@@ -198,7 +198,9 @@ test('dispatch refuses ungranted targets and malformed pinned inputs even withou
         raw(`sdk.${kind}("northstar.test:${kind}.missing", {});`),
         event,
       ).step(),
-      new RegExp(`${kind} grant refused`),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes(`${kind} grant refused`),
     );
   }
   await assert.rejects(

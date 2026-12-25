@@ -1,4 +1,4 @@
-// postgres-suite: postgres-38 (estimate 75 s)
+// postgres-suite: postgres-259 (estimate 151 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -786,6 +786,29 @@ test(
           );
 
           await t.test(
+            'SUPPLIER-CREDIT-1: a journal by hand never reaches Price difference',
+            async () => {
+              // Nobody designates it: adding the account protects it.
+              await pool.query(
+                `INSERT INTO platform.ledger_accounts
+                  (tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+                  VALUES ($1,$2,$3,$4,'5100','northstar.ledger:role.purchase_price_variance',true,'Price difference')`,
+                [tenant, environment, companyB, randomUUID()],
+              );
+              const draft = await readyDraftOf(companyB, [
+                { code: '5100', side: 'debit', amount: '80' },
+                { code: '3000', side: 'credit', amount: '80' },
+              ]);
+              assert.match(
+                await tryPost({ draft }),
+                /ledger\.originClaimRequired/u,
+                'a journal by hand reached Price difference',
+              );
+              assert.deepEqual(await entriesOf(draft), []);
+            },
+          );
+
+          await t.test(
             'amounts are whole minor units: 0, -1.00 and 0.001 CAD refuse, and the conversion is exact at exponents 0, 2, 3 and 4',
             async () => {
               const convert = (amount: string, exponent: number) =>
@@ -1398,9 +1421,25 @@ test(
                 );
                 // After the backoff, the refusal still stands: held, not reported again.
                 await backoffElapsed(failingEntry);
-                await registerScheduledReversalWork(worker, (line) =>
-                  reported.push(line),
+                // This host names its ruling, so pages say it does the job.
+                const byItself = () =>
+                  pool
+                    .query<{ ruled: string }>(
+                      `SELECT ruling_date::text || '/' || ruling_answer AS ruled
+                         FROM platform.staff_housekeeping_jobs WHERE job = 'reversals'`,
+                    )
+                    .then(({ rows }) => rows);
+                assert.deepEqual(await byItself(), []);
+                await registerScheduledReversalWork(
+                  worker,
+                  (line) => reported.push(line),
+                  { date: '2026-12-23', answer: 9 },
                 ).poll();
+                assert.deepEqual(
+                  await byItself(),
+                  [{ ruled: '2026-12-23/9' }],
+                  'a host that reverses by itself did not say so',
+                );
               });
               assert.deepEqual(
                 reported,

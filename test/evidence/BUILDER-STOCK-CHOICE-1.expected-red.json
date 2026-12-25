@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/staff-field-preview.test.ts",
           "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
-          "expected": "stock choice did not change the reviewed proposal"
+          "expected": "cost method was absent from the signed proposal"
         }
       ]
     }

@@ -1,0 +1,9 @@
+{
+  "packet": "MANY-MAKERS-1",
+  "rationale": {
+    "unobserved": "MANY-MAKERS-1 adds perLinked to the create target of documentGenerations: one new record for each record that names the pressed one, is in a chosen stage and has none yet. No first-party sample declares one. test/unit/many-makers.test.ts covers the Customize member, the shared binder, the reader and the forms, test/postgres/many-makers-linked.test.ts the press and its races, and test/postgres/many-makers-clicks.test.ts the way from the Customize page to the made records."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.perLinked.$presence"
+  ]
+}

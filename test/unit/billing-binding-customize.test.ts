@@ -601,10 +601,10 @@ const REFUSALS: readonly {
     base: unboundBase,
     members: [
       member({
-        timing: { time: { when: 'advance', earlyEnd: 'prorateAndRefund' } },
+        timing: { time: { when: 'arrears', earlyEnd: 'prorateAndRefund' } },
       }),
     ],
-    message: `Rate plan ${WEEKLY_PLAN}: prorateAndRefund requires customer credit balances`,
+    message: `Rate plan ${WEEKLY_PLAN}: An early-end rule applies only to an advance component`,
   },
   {
     row: 'R17 a terms field too short for a rate table',
@@ -899,6 +899,8 @@ test('preview names the actions, the two relaxed fields, when each charge bills 
       ' Reads the customer from “Customer” and the currency from “Currency”.' +
       ' Adds actions “Publish prices”, “Override price”, “Assign price” and “Generate charges” (drafts “Fee note”).' +
       ' Makes “Name” on Fee note and “Line number” on its lines optional so charges can be drafted.' +
+      ' Once this is live and priced, “Generate charges” on an existing “Agreement” drafts these charges for its earlier dates too.' +
+      ' An existing “Agreement” already billed for those dates under a rate plan that is no longer bound is refused, with all its charges, until that invoice is voided or that rate plan is bound again.' +
       ' “time” bills in advance; an early end keeps the paid period.' +
       ' Who can use them: “Admin” (all permissions). Other roles cannot be given them yet.' +
       ' A person confirms each of these actions, also when the assistant proposes it.',
@@ -911,7 +913,7 @@ test('preview says when each charge bills: arrears when unstated, refund on earl
     billingDraftsAuthored({ unbound: true }).authored,
   ) as unknown as customization.DiffDefinition;
   // Wording only: the timing is set on the normalized definition, past the
-  // authoring rules (prorateAndRefund needs credit balances to compile).
+  // authoring rules (giving time back needs its button to compile).
   const render = (timing?: Authored) => {
     const authored = billingDraftsAuthored({ member: true }).authored;
     const plan = (authored.billingPlans as Authored[]).find(
@@ -938,7 +940,7 @@ test('preview says when each charge bills: arrears when unstated, refund on earl
   assert.match(render(), /“time” bills in arrears\./u);
   assert.match(
     render({ when: 'advance', earlyEnd: 'prorateAndRefund' }),
-    /“time” bills in advance; an early end refunds the unused part\./u,
+    /“time” bills in advance; an early end gives back what was not used: /u,
   );
 });
 

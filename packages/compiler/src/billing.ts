@@ -5,17 +5,29 @@ import {
   BILLING_TERMS_CAPABILITY,
   billingEvidenceQuery,
   type AuthoredBillingPlan,
+  hasBillingUnusedTimeCredit,
 } from '../../canonical-model/src/billing.js';
 import {
   isOpenItemIssue,
   bindOpenItems,
   draftLinesProblem,
 } from '../../canonical-model/src/open-item.js';
+import {
+  documentGenerationsOf,
+  UNUSED_TIME_NEEDS_BUTTON,
+} from '../../canonical-model/src/document-generation.js';
+import { bindProgress } from '../../canonical-model/src/progress.js';
 import { resolveEngineRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import {
   BILLING_PARENT_QUERY_KEY,
   billingPlanRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
+import { pricedByResolves } from '../../canonical-model/src/billing-priced-by.js';
+import {
+  pausesUnseenBy,
+  recordsPauses,
+  stopsUndoneBy,
+} from '../../canonical-model/src/billing-pauses.js';
 import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
 import {
   PRICED_LINES_NOT_SUPPLIED,
@@ -59,6 +71,20 @@ export function billingBindingProblem(
       b.assignmentOperationId,
     ];
     const model = outer && 'readModel' in outer ? outer.readModel : null;
+    // PAUSE-RENT-1: time that is said not to be charged is not charged.
+    const billed = source?.sourceEntity.targetId;
+    if (
+      billed !== undefined &&
+      recordsPauses(def, billed) &&
+      pausesUnseenBy(def, billed).includes(p.id)
+    )
+      return 'a record type that records when its booked record did not work is billed by the time it was out';
+    if (
+      billed !== undefined &&
+      recordsPauses(def, billed, 'chargeStops') &&
+      stopsUndoneBy(def, billed).includes(p.id)
+    )
+      return 'a record type whose charge can stop before the return is not charged for time after it';
     const selectedField = (q: typeof source, fieldId: string) =>
       q?.queryType === 'get' &&
       q.legalEntityScope?.cardinality === 'exactlyOne' &&
@@ -233,6 +259,11 @@ export function billingBindingProblem(
     )
       return 'BILLING_SOURCE_FIELDS_REQUIRED';
     if (
+      b.pricedBy &&
+      !(source && pricedByResolves(def, p, source.sourceEntity.targetId))
+    )
+      return 'BILLING_PRICED_BY_UNRESOLVED';
+    if (
       owners.has(b.quoteQueryId) ||
       publishers.has(b.publishOperationId) ||
       outer.lifecycle !== 'active' ||
@@ -265,12 +296,23 @@ export function billingBindingProblem(
     owners.add(b.quoteQueryId);
     writes.forEach((id) => publishers.add(id));
     if (b.drafts) {
-      if (generators.has(b.drafts.generateOperationId))
-        return 'BILLING_DRAFT_TARGET_INVALID';
       generators.add(b.drafts.generateOperationId);
-      const problem = billingDraftProblem(def, p, boundGenerates);
+      const problem =
+        sharedGenerateProblem(plans, p) ??
+        billingDraftProblem(def, p, boundGenerates);
       if (problem) return problem;
     }
+    // CREDIT-AHEAD-1: money is promised back only where a button of the same
+    // record can draft it, so no approved rule promises what nobody can give.
+    if (
+      hasBillingUnusedTimeCredit(p) &&
+      !documentGenerationsOf(def).some(
+        (g) =>
+          g.target.kind === 'unusedTime' &&
+          g.sourceEntityId === source?.sourceEntity.targetId,
+      )
+    )
+      return `BILLING_DRAFT_TARGET_INVALID: ${UNUSED_TIME_NEEDS_BUTTON}`;
   }
   for (const op of def.operations)
     if (
@@ -301,6 +343,39 @@ type V6 = Extract<
 >;
 
 /**
+ * BILLING-MANY-1 fix round 1 (D2): one Generate drafts every plan of one
+ * record type that drafts onto one document type, all or nothing. So plans
+ * share a Generate exactly when they bill the same record type onto the same
+ * document type, and then for the same customer, in the same currency, each
+ * under its own plan ID (coverage is kept per plan ID).
+ */
+function sharedGenerateProblem(
+  plans: readonly AuthoredBillingPlan[],
+  p: AuthoredBillingPlan,
+): string | undefined {
+  const b = p.bindings!;
+  for (const other of plans) {
+    const o = other.bindings;
+    if (other === p || !o?.drafts) continue;
+    const shared =
+      o.drafts.generateOperationId === b.drafts!.generateOperationId;
+    const together =
+      o.evidenceQueryId === b.evidenceQueryId &&
+      o.drafts.documentEntityId === b.drafts!.documentEntityId;
+    if (
+      shared !== together ||
+      (shared &&
+        (other.id === p.id ||
+          other.currency !== p.currency ||
+          o.agreedInterval?.customerFieldId !==
+            b.agreedInterval?.customerFieldId))
+    )
+      return 'BILLING_DRAFT_TARGET_INVALID';
+  }
+  return undefined;
+}
+
+/**
  * BILLING-1 s3b: a plan's drafts bind to a declared receivable document type
  * with lines, resolved through its compiled issue binding (never by name).
  * Billing writes a draft's company, counterparty, currency and state, and a
@@ -308,7 +383,8 @@ type V6 = Extract<
  * link would refuse each draft at insert. The customer must be a required
  * link to the counterparty's record type: a typed code is never a party.
  * Generate is a registered operation of the generate capability that reads
- * back the plan's quote, under a dedicated create grant on the document type
+ * back the plan's quote (or, shared, the quote of one plan it drafts),
+ * under a dedicated create grant on the document type
  * that no other operation holds (a transition's grant is a holder too, R4).
  */
 function billingDraftProblem(
@@ -320,7 +396,17 @@ function billingDraftProblem(
   const b = p.bindings!;
   const drafts = b.drafts!;
   const bound = bindOpenItems(def);
-  if (bound.status !== 'bound') return invalid;
+  // TOTALS-KEPT-1: the reason is another block's, so its own words are passed
+  // on instead of blaming the price rule. Counting first: a document that
+  // reads what was received is refused only because counting is.
+  if (bound.status !== 'bound') {
+    const counting = bindProgress(def);
+    if (counting.status !== 'refused') return `${invalid}: ${bound.message}`;
+    const action = def.operations.find(
+      (o) => o.operationId === counting.subjectId,
+    );
+    return `${invalid}: How lines are counted stands in the way, not the price rule. ${action ? `“${String(action.label)}”: ` : ''}${counting.message}`;
+  }
   const item = [...bound.binding.operations.values()].find(
     (binding) =>
       isOpenItemIssue(binding) &&
@@ -406,7 +492,11 @@ function billingDraftProblem(
     op.lifecycle !== 'active' ||
     op.effect.kind !== 'registeredCapabilityEffect' ||
     op.effect.capability.targetId !== BILLING_GENERATE_CAPABILITY ||
-    op.readBack.targetId !== b.quoteQueryId ||
+    !(def.billingPlans ?? []).some(
+      (plan) =>
+        plan.bindings?.drafts?.generateOperationId === op.operationId &&
+        plan.bindings.quoteQueryId === op.readBack.targetId,
+    ) ||
     permission?.action !== 'create' ||
     permission.resource.targetId !== document.entityId ||
     def.operations.some(

@@ -22,7 +22,9 @@ import {
 } from '../../packages/compiler/src/index.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import {
+  applyCustomizationPatches,
   compileInSandbox,
+  customPermissionBindings,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import { parseSerializedRelease } from '../../packages/customization/src/release-envelope.js';
@@ -38,6 +40,9 @@ import {
   SemanticQueryPolicyDeniedError,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { projectionPayload } from '../compiler/helpers.js';
+import { firstPartyAuthored } from '../helpers/customization-fixture.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { withPartReturns } from '../helpers/part-return-design.js';
 import {
   NS,
   acknowledgement,
@@ -139,26 +144,47 @@ const chain = [
   },
 ];
 
-let compiled:
-  | Promise<{
-      storage: StorageTargetPayloadV1;
-      projections: Row;
-      definition: Uint8Array;
-    }>
-  | undefined;
-function release() {
-  compiled ??= (async () => {
-    const result = await compileInSandbox({
-      acknowledgement: acknowledgement(),
-      base: base(),
-      chain: chain.map(parse).map((p) => preparePatchForRecording(p)),
-      tip: serializeRelease(tip()),
-    });
-    assert.ok(
-      result.status === 'compiled',
-      JSON.stringify(result).slice(0, 900),
+interface Released {
+  storage: StorageTargetPayloadV1;
+  projections: Row;
+  definition: Uint8Array;
+}
+const compiled = new Map<boolean, Promise<Released>>();
+/** RETURN-PART-1: `part` gives the return its own lines (documentStock/v7). */
+async function partReturnRelease() {
+  const applied = applyCustomizationPatches(
+    firstPartyAuthored,
+    chain.map(parse).map((p) => preparePatchForRecording(p)),
+    undefined,
+    true,
+  );
+  assert.ok(applied.status === 'applied');
+  const authored = withPartReturns(applied.authored, LINE, 3);
+  return rentalApplication(
+    authored as never,
+    customPermissionBindings(authored),
+  ).application;
+}
+function release(part = false) {
+  const known = compiled.get(part);
+  if (known) return known;
+  const made = (async () => {
+    const steps = async () => {
+      const result = await compileInSandbox({
+        acknowledgement: acknowledgement(),
+        base: base(),
+        chain: chain.map(parse).map((p) => preparePatchForRecording(p)),
+        tip: serializeRelease(tip()),
+      });
+      assert.ok(
+        result.status === 'compiled',
+        JSON.stringify(result).slice(0, 900),
+      );
+      return result.steps.at(-1)!.release;
+    };
+    const last = parseSerializedRelease(
+      part ? await partReturnRelease() : await steps(),
     );
-    const last = parseSerializedRelease(result.steps.at(-1)!.release);
     const payload = (family: string) =>
       projectionPayload<Row>(last.compiled, family as never);
     const projection = (familyId: string, family: string) => {
@@ -192,7 +218,8 @@ function release() {
       },
     };
   })();
-  return compiled;
+  compiled.set(part, made);
+  return made;
 }
 
 const READ_LINE: ReservationLineRead = Object.freeze({
@@ -210,18 +237,14 @@ const READ_LINE: ReservationLineRead = Object.freeze({
 });
 
 // The release's own names, from its stock settlement.
-const S = (() => {
-  let s: ReturnType<typeof stockSettlementRead> = null;
-  return async () => {
-    if (s) return s as Extract<typeof s, { direction: 'demand' }>;
-    const { projections } = await release();
-    const payload = (projections.operation as { payload: Row }).payload;
-    const take = (payload.operations as Row[]).find((op) => op.lineStock)!;
-    s = stockSettlementRead(payload, String(take.operationId));
-    assert.ok(s && s.direction === 'demand');
-    return s as Extract<typeof s, { direction: 'demand' }>;
-  };
-})();
+const S = async (part = false) => {
+  const { projections } = await release(part);
+  const payload = (projections.operation as { payload: Row }).payload;
+  const take = (payload.operations as Row[]).find((op) => op.lineStock)!;
+  const s = stockSettlementRead(payload, String(take.operationId));
+  assert.ok(s && s.direction === 'demand');
+  return s;
+};
 const UNIT = fld('dispatch_order_lines_stock_slip_lines_unit');
 
 interface Stored {
@@ -315,8 +338,8 @@ interface Fixture {
   tamper?: (queryId: string, result: Row, call: number, f: Fixture) => void;
 }
 
-async function setup(change: (f: Fixture) => void = () => {}) {
-  const { storage, projections } = await release();
+async function setup(change: (f: Fixture) => void = () => {}, part = false) {
+  const { storage, projections } = await release(part);
   const view = {
     tenantId: 'tenant',
     environmentId: 'environment',
@@ -375,6 +398,19 @@ async function setup(change: (f: Fixture) => void = () => {}) {
           ),
           'reference scope is not a reference of the queried entity',
         );
+      const parent = list?.parentScope as
+        { relationId: string; recordId: string } | undefined;
+      if (parent)
+        assert.ok(
+          storage.relations.some(
+            (r) =>
+              r.relationId === parent.relationId &&
+              r.sourceEntityId === query.sourceEntityId &&
+              r.ownership === 'parentScopedChild',
+          ),
+          'parent scope is not the parent of the queried entity',
+        );
+      const within = reference ?? parent;
       const found = f.records
         .filter(
           (r) =>
@@ -383,8 +419,7 @@ async function setup(change: (f: Fixture) => void = () => {}) {
             (args.includeArchived === true || !r.archived) &&
             (query.queryType === 'get'
               ? r.recordId === args.recordId
-              : !reference ||
-                r.links[reference.relationId] === reference.recordId),
+              : !within || r.links[within.relationId] === within.recordId),
         )
         .sort((a, b) => (a.recordId < b.recordId ? -1 : 1));
       const dto = (r: Stored) => ({
@@ -439,7 +474,7 @@ async function setup(change: (f: Fixture) => void = () => {}) {
             includeArchived: false,
             matchMode: 'substring',
             pageOffset: offset,
-            parentScope: null,
+            parentScope: parent ?? null,
             ...(reference ? { referenceScope: reference } : {}),
             projectedSearchValueCount: 0,
             returnedCount: page.length,
@@ -930,4 +965,71 @@ test('mixed identity, missing and malformed facts are never counted', async () =
     ],
   ] as const)
     await unavailable(name, change, reason);
+});
+
+test('a part return leaves the rest shipped; a return without lines takes all of it back', async () => {
+  const s = await S(true);
+  const own = s.returnLine;
+  assert.ok(own, 'the settlement names no return lines');
+  assert.equal(
+    (await S()).returnLine,
+    undefined,
+    'a whole return gained lines',
+  );
+  const back = (n: number, state: string): Stored => ({
+    entityId: s.returnEntityId,
+    recordId: id(400 + n),
+    company: COMPANY,
+    archived: false,
+    revision: 1,
+    fields: { [s.returnStateFieldId]: state },
+    links: {
+      [s.returnSlipRelationId]: id(101),
+      [s.returnHostRelationId]: ORDER_ID,
+    },
+  });
+  const backLine = (n: number, of: number, line: number, quantity: string) => ({
+    entityId: own.entityId,
+    recordId: id(500 + n),
+    company: COMPANY,
+    archived: false,
+    revision: 1,
+    fields: { [own.quantityFieldId]: quantity },
+    links: {
+      [own.parentRelationId]: id(400 + of),
+      [own.originalLineRelationId]: id(200 + line),
+    },
+  });
+  const shipped = async (more: Stored[]) => {
+    const { input } = await setup((f) => f.records.push(...more), true);
+    const result = await readReservationLineFigures(input);
+    return result.shipped.status === 'available'
+      ? result.shipped.quantity
+      : result.shipped.reason;
+  };
+  // Slip 1 holds 2 and 1.5 of this line, slip 3 holds 0.5.
+  assert.equal(await shipped([]), '4');
+  const some = [
+    back(1, s.returnedState),
+    backLine(1, 1, 1, '0.5'),
+    backLine(2, 1, 3, '6'),
+    back(2, s.returnedState),
+    backLine(3, 2, 1, '1'),
+  ];
+  assert.equal(await shipped(some), '2.5', 'the rest of the slip is still out');
+  assert.equal(
+    await shipped([
+      ...some,
+      back(3, s.returnedState.replace(/_returned$/u, '_ready')),
+      backLine(4, 3, 2, '1.5'),
+    ]),
+    '2.5',
+    'a return still waiting put nothing back',
+  );
+  assert.equal(await shipped([...some, back(3, s.returnedState)]), '0.5');
+  assert.equal(
+    await shipped([...some, backLine(5, 2, 1, '1')]),
+    'quantity',
+    'more back than was taken is not a figure',
+  );
 });

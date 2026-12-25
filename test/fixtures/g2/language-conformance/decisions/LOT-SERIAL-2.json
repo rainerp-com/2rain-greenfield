@@ -1,0 +1,19 @@
+{
+  "packet": "LOT-SERIAL-2",
+  "rationale": {
+    "unobserved": "The G2 fixtures hold no stock document whose line names a lot or serial number, and no Task that takes one. The Customize unit tests check the minted binding and its reader rung; the PostgreSQL tests stock-tracking-trade, stock-tracking-documents and stock-tracking-clicks drive the Task inputs and the bindings over the application's own pages."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].documentPosting.roles.trackingNumber.$presence",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].presentation.item.datasetId.$presence",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].presentation.item.field",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].presentation.item.source",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].presentation.item.value",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].presentation.location.$presence",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].presentation.location.datasetId.$presence",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].presentation.location.field",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].presentation.location.source",
+    "authoredLanguage:$.surfaces[].composition.actions[].inputs[].presentation.location.value",
+    "loweredStorage:$.documentStock.operations[].block.roles.trackingNumber.$presence"
+  ]
+}

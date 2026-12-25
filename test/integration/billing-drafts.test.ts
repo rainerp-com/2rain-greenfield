@@ -12,11 +12,15 @@ import {
   chargeSetOf,
   coverageEvidence,
   EMPTY_BILLING_COVERAGE,
+  liveCoverage,
   reusableDraft,
   sameFence,
+  unaccountedLines,
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../packages/canonical-model/src/billing-charge-set.js';
+import type { BillingQuoteEvidence } from '../../packages/canonical-model/src/billing-evidence.js';
+import { owedThrough } from '../../packages/domain/src/billing/running-total.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 
 const start = '2027-06-10T06:00:00.000Z';
@@ -122,49 +126,50 @@ class Service {
       this.customer,
     );
     const end = this.end === null ? null : day(this.end);
+    const evidence: BillingQuoteEvidence = {
+      schemaVersion: 'northstar.billing-quote-evidence/v1',
+      release: 'r',
+      sourceQueryId: 's',
+      sourceRevision: String(this.revision),
+      cursor: String(this.revision),
+      serviceId: 'agreement',
+      companyId: 'co',
+      tenantId: 't',
+      environmentId: 'e',
+      customerId: this.customer,
+      serviceUnit: 'each',
+      currency: 'CAD',
+      anchor: start,
+      zone: 'America/Edmonton',
+      asOf: day(asOf),
+      periodStart: state.periodStart,
+      serviceEnd: end,
+      basis: 'agreed',
+      bands: [
+        {
+          id: 'band',
+          quantity: this.quantity,
+          intervals: [{ id: 'leg', revision: '1', start, end }],
+        },
+      ],
+      usage: [],
+      pauses: [],
+      assignments: [],
+      tables: this.tables as never,
+      allocations: state.allocations,
+      ...(state.termPins.length && { termPins: state.termPins }),
+    };
     const review = reviewArrearsCharges(
       compileRatePlan(this.p).plan,
-      {
-        schemaVersion: 'northstar.billing-quote-evidence/v1',
-        release: 'r',
-        sourceQueryId: 's',
-        sourceRevision: String(this.revision),
-        cursor: String(this.revision),
-        serviceId: 'agreement',
-        companyId: 'co',
-        tenantId: 't',
-        environmentId: 'e',
-        customerId: this.customer,
-        serviceUnit: 'each',
-        currency: 'CAD',
-        anchor: start,
-        zone: 'America/Edmonton',
-        asOf: day(asOf),
-        periodStart: state.periodStart,
-        serviceEnd: end,
-        basis: 'agreed',
-        bands: [
-          {
-            id: 'band',
-            quantity: this.quantity,
-            intervals: [{ id: 'leg', revision: '1', start, end }],
-          },
-        ],
-        usage: [],
-        pauses: [],
-        assignments: [],
-        tables: this.tables as never,
-        allocations: state.allocations,
-        ...(state.termPins.length && { termPins: state.termPins }),
-      },
+      evidence,
       undefined,
       { checkpoint: true },
     );
-    return { review, checkpoint: state.periodStart };
+    return { review, evidence, checkpoint: state.periodStart };
   }
   /** One Generate: returns the drafted [from, to, cents] or a status. */
   generate(asOf: number) {
-    const { review, checkpoint } = this.review(asOf);
+    const { review, evidence, checkpoint } = this.review(asOf);
     if (review.status !== 'due') return review.status;
     // A re-reviewed cycle is already checkpointed: only a cycle that closes
     // after the checkpoint is a new closed cycle.
@@ -176,6 +181,10 @@ class Service {
       closed,
       this.coverage,
       this.fence,
+      {
+        start,
+        owed: owedThrough(compileRatePlan(this.p).plan, evidence),
+      },
     );
     if (set.status === 'refused') return set.reason;
     if (set.status !== 'draft') return set.status;
@@ -223,6 +232,7 @@ class Service {
           occurrence: l.occurrence,
           periodStart: l.periodStart,
           periodEnd: l.periodEnd,
+          covers: l.covers,
           cents: l.cents,
           issued: false,
           released: false,
@@ -392,6 +402,49 @@ test('s3b fix 1 and finding 8: a voided week after the last cycle is billed agai
   assert.equal(s.generate(23), 'nothingDue');
 });
 
+test('BILLING-FOLLOWUPS-1 B1: a voided FIRST week is billed again under its own period, never as a later week', () => {
+  const s = issuedArrears();
+  s.void('D1');
+  assert.deepEqual(
+    s.generate(23),
+    [['D4', 0, 7, '21000']],
+    'a voided first week must be billed again under its own days',
+  );
+  assert.deepEqual(s.supplements, []);
+  assert.equal(s.generate(23), 'nothingDue');
+});
+
+test('BILLING-FOLLOWUPS-1 B1: a week at no price is not among the days a later line is for', () => {
+  const p = plan({ window: 'day', timing: 'arrears' });
+  const s = new Service(p, [
+    table(p, 'free', '0'),
+    table(p, 'paid', '30', day(7)),
+  ]);
+  s.end = 21;
+  assert.deepEqual(s.generate(7), []);
+  assert.deepEqual(s.generate(14), [['D2', 7, 14, '21000']]);
+  assert.deepEqual(s.coverage.lines[0]!.covers, [[day(7), day(14)]]);
+});
+
+test('BILLING-FOLLOWUPS-1 B1: a line that also corrects billed weeks covers them, and one that does not covers only its own', () => {
+  const s = issuedArrears(14);
+  assert.deepEqual(
+    s.coverage.lines.map((l) => l.covers),
+    [[[day(0), day(7)]], [[day(7), day(14)]]],
+  );
+  // Two of them from the start, noticed a week later: the new week and the
+  // second unit of the two weeks before are one amount.
+  s.revision = 2;
+  s.end = 21;
+  s.quantity = '2';
+  assert.deepEqual(s.generate(21), [['D3', 14, 21, '84000']]);
+  assert.deepEqual(
+    s.coverage.lines.at(-1)!.covers,
+    [[day(0), day(21)]],
+    'a correction must cover the days it corrects, whatever dates it prints',
+  );
+});
+
 test('s3b fix 1: a return corrected after the last cycle is reviewed, the excess refused', () => {
   const s = issuedArrears();
   // Corrected to day 17: owed 510.00, billed 630.00: a visible refusal.
@@ -473,4 +526,41 @@ test('s3b: a return before the first week ends re-drafts the days used (the Post
   s.void('D1');
   assert.deepEqual(s.generate(3), [['D2', 0, 2, '6000']]);
   assert.equal(s.generate(3), 'nothingDue');
+});
+
+test('BATCH-251L B1: a plan version without a billed component cannot account for its live lines, though its own review finds nothing due', () => {
+  const p = plan({ timing: 'arrears' });
+  const s = new Service(p, [table(p, 't1', '30')]);
+  assert.deepEqual(s.generate(8), [['D1', 0, 7, '21000']]);
+  const missing = (ids: readonly string[]) =>
+    unaccountedLines(liveCoverage(s.coverage, s.fence).live, {
+      components: ids.map((id) => ({ id })),
+    }).map((l) => l.componentId);
+  // The same ID bound again for a fee: the billed week is not its own, drafted
+  // or issued, whatever schedule or timing the fee has.
+  assert.deepEqual(missing(['cleaning']), ['time']);
+  s.issue('D1');
+  assert.deepEqual(missing(['cleaning']), ['time']);
+  // A newer version that keeps the component, alone or with more, has none.
+  assert.deepEqual(missing(['time']), []);
+  assert.deepEqual(missing(['cleaning', 'time']), []);
+  // Voided, nothing is left to account for.
+  s.void('D1');
+  assert.deepEqual(missing(['cleaning']), []);
+  // A stale draft line is withdrawn by the next Generate, never refused: it
+  // could be neither issued nor voided.
+  assert.deepEqual(s.generate(8), [['D2', 0, 7, '21000']]);
+  s.revision = 2;
+  assert.deepEqual(missing(['cleaning']), []);
+});
+
+test('BATCH-251L B1: a newer version of a weekly plan never bills an issued week again: its new prices disagree with the pinned ones, aloud', () => {
+  const p = plan({ timing: 'arrears' });
+  const s = new Service(p, [table(p, 't1', '30')]);
+  assert.deepEqual(s.generate(8), [['D1', 0, 7, '21000']]);
+  s.issue('D1');
+  const newer = { ...p, version: '2' };
+  const after = new Service(newer, [table(newer, 't1', '30')]);
+  after.coverage = s.coverage;
+  assert.throws(() => after.generate(8), /Pinned billing terms disagree/u);
 });

@@ -736,6 +736,11 @@ export class PostgresReleaseActivationService {
         await lockApproverAccount(client, context, record.approving_human_id);
         const epoch = await lockAuthorityEpoch(client, context.tenantId);
         const locked = await lockPointerForReconciliation(client, context);
+        // BATCH-250C fix round 2 (review D3): the record was read before this
+        // lock. The staff worker's settle holds the pointer while it expires a
+        // generation, so its state is read again now that no settle can be
+        // half done; an expired one takes the not-ready outcome below.
+        const storageStillReady = await generationStillReady(client, record);
         if (record.expected_release_id !== null) {
           await authorizeReverseTransitionIfApplicable(client, context, {
             recoveryOfAttemptId: record.recovery_of_attempt_id,
@@ -855,6 +860,7 @@ export class PostgresReleaseActivationService {
         }
         if (
           !record.readiness_valid ||
+          !storageStillReady ||
           Number(record.target_artifact_count) < 1
         ) {
           return {
@@ -2070,6 +2076,30 @@ async function lockPointerForReconciliation(
     [context.tenantId, context.environmentId],
   );
   return requiredRow(result.rows[0], 'active release pointer is unavailable');
+}
+
+/** True when the attempt's storage generation (if it has one) is still
+ *  READY_TO_SWAP; read after the pointer lock (BATCH-250C, review D3). */
+async function generationStillReady(
+  client: PoolClient,
+  record: AttemptRecordRow,
+): Promise<boolean> {
+  const result = await client.query<{ state: string }>(
+    `SELECT generation.state
+       FROM platform.transition_preparation_receipts AS receipt
+       JOIN north_star_internal.module_storage_generations AS generation
+         ON generation.tenant_id = receipt.tenant_id
+        AND generation.environment_id = receipt.environment_id
+        AND generation.generation_id = receipt.generation_id
+      WHERE receipt.tenant_id = $1 AND receipt.environment_id = $2
+        AND receipt.receipt_id = $3`,
+    [
+      record.tenant_id,
+      record.environment_id,
+      record.transition_preparation_receipt_id,
+    ],
+  );
+  return result.rows.every((row) => row.state === 'READY_TO_SWAP');
 }
 
 async function lockPointerForVerification(

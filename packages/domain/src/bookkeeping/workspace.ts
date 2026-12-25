@@ -162,7 +162,7 @@ function accountPutAction(id: (kind: string, name: string) => string) {
     actionId: id('action', 'bookkeeping_account_put'),
     label: 'Put account',
     description:
-      "Add an account to this company's chart by a new code, or rename, deactivate or reactivate the account with that code. Its kind cannot change once it exists.",
+      "Add an account to this company's chart by a new code, or rename or switch off the account with that code; its kind is fixed. For returned goods credited at another price: kind purchase_price_variance, name Price difference, code 5100.",
     orderKey: 20,
     conditions: [],
     inputs: inputs.map(([name, label, required], index) =>
@@ -206,7 +206,10 @@ function accountPutAction(id: (kind: string, name: string) => string) {
 function chartSetupAction(id: (kind: string, name: string) => string) {
   const inputs = [
     ['starter', 'Starter (canada)'],
-    ['version', 'Starter version (2 includes inventory and customer credits)'],
+    [
+      'version',
+      'Starter version (3 includes inventory, customer credits and Price difference)',
+    ],
     ['jurisdiction', 'Country or province (CA, or CA-BC, CA-SK, CA-MB)'],
   ] as const;
   return {
@@ -260,8 +263,9 @@ function chartSetupAction(id: (kind: string, name: string) => string) {
  * accounts by code. The review step shows each account's code, name and kind
  * and the confirmation binds those exact accounts. The accounts are permanent
  * once chosen; the starter chart may suggest codes but never chooses them.
- * After a new design is published, the same task enables the action again
- * with the same accounts.
+ * An enabled action stays enabled when a design goes live, unless the design
+ * changes how it works; then the same task enables it again with the same
+ * accounts (STOCK-BOOKS-CARRY-2).
  */
 function stockSetupAction(id: (kind: string, name: string) => string) {
   const inputs = [
@@ -290,7 +294,7 @@ function stockSetupAction(id: (kind: string, name: string) => string) {
     actionId: id('action', 'bookkeeping_stock_setup'),
     label: 'Set up stock accounting',
     description:
-      'Choose the accounts stock posts to and enable one published stock action. The review shows each account by code, name and kind. The accounts are permanent once chosen. Enable each action again after a new design is published.',
+      'Choose the accounts stock posts to and enable one published stock action. The review shows each account by code, name and kind. The accounts are permanent once chosen. An enabled action stays enabled until a design changes how it works.',
     orderKey: 35,
     conditions: [],
     inputs: inputs.map(([name, , label, required], index) => ({

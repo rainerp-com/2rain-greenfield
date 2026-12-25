@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 308,
+  "expectedTableCount": 344,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -34,6 +34,12 @@
     {
       "schema": "north_star_internal",
       "table": "inventory_projection_discrepancies",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "north_star_internal",
+      "table": "ledger_entry_plans",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -114,6 +120,24 @@
     {
       "schema": "north_star_internal",
       "table": "semantic_aggregate_generations",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "assistant_chat_openings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "assistant_spending_calls",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "assistant_spending_limits",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -657,6 +681,12 @@
       "reason": "Migrations define the engine grants each registered capability needs, for every deployment. Seat and role grants derived from it carry the tenant and environment."
     },
     {
+      "schema": "north_star_internal",
+      "table": "staff_workflow_decision_openings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
       "schema": "platform",
       "table": "staff_decision_kinds",
       "classification": "tenant-independent",
@@ -713,6 +743,18 @@
     },
     {
       "schema": "platform",
+      "table": "staff_customize_review_requests",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "staff_worker_evidence_witness",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "staff_attempts",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -739,6 +781,12 @@
     {
       "schema": "north_star_internal",
       "table": "staff_role_narrowings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "north_star_internal",
+      "table": "staff_change_admissions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -792,6 +840,12 @@
     },
     {
       "schema": "platform",
+      "table": "record_holds",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "time_clock_people",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -811,6 +865,12 @@
     {
       "schema": "platform",
       "table": "time_receipts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "labour_rate_lines",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1008,6 +1068,12 @@
     },
     {
       "schema": "platform",
+      "table": "record_move_approval_decisions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "line_fill_claims",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -1155,6 +1221,12 @@
     },
     {
       "schema": "platform",
+      "table": "open_item_credited_claims",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "open_item_post_dispositions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -1250,6 +1322,12 @@
     {
       "schema": "platform",
       "table": "tax_components",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "tax_places",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1411,6 +1489,24 @@
     },
     {
       "schema": "platform",
+      "table": "stock_return_credits_due",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "supplier_credit_claims",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_return_credit_uses",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "stock_books_claims",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -1423,7 +1519,43 @@
     },
     {
       "schema": "platform",
+      "table": "stock_tracking_switches",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "stock_cost_of_sales_accounts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_cost_additions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_cost_shares",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_finishes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_finish_sources",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_cost_claims",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1683,7 +1815,49 @@
     },
     {
       "schema": "platform",
+      "table": "open_item_sends",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "open_item_send_withdrawals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "document_emails",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "document_email_events",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "document_email_queue",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "document_email_signatures",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ledger_scheduled_reversals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "staff_housekeeping_jobs",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1809,6 +1983,24 @@
     },
     {
       "schema": "platform",
+      "table": "standing_robots",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "standing_authorities",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "daily_items",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "bank_deposits",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -1870,6 +2062,30 @@
     {
       "schema": "platform",
       "table": "staff_activation_waits",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "task_journals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "task_journal_steps",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "task_journal_dismissals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "confirmation_grants",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     }

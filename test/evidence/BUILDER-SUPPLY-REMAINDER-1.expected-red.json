@@ -40,10 +40,10 @@
     },
     {
       "name": "supply-net-direction",
-      "claim": "Only offer incoming settlement on supply.",
+      "claim": "Only offer incoming settlement on supply: a demand plan is never read as the open supply a receipt settles.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "flow.direction === 'supply' && origin.queries.includes(flow.lineQueryId)",
-      "replacement": "origin.queries.includes(flow.lineQueryId)",
+      "original": "          flow.direction === 'supply' &&\n          base.queries.some(",
+      "replacement": "          base.queries.some(",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "a signed supply receipt changes only its published open supply after confirmation"
@@ -52,7 +52,7 @@
         {
           "file": "test/unit/customization.test.ts",
           "name": "a signed supply receipt changes only its published open supply after confirmation",
-          "expected": "a demand plan offered to settle incoming stock"
+          "expected": "a demand plan was read as the supply a receipt settles"
         }
       ]
     },

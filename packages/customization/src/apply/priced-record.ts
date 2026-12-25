@@ -148,7 +148,9 @@ export function addPricedRecord(
     return unavailable();
 
   const ns = namespaceOf(authored);
-  const entity = recordTypeEntityId(ns, patch.label);
+  // FIELD-ID-CHOICE-1 (review F4): a keyed record type builds its line
+  // table and price rule on the key, as `addRecordType` does.
+  const entity = recordTypeEntityId(ns, patch.label, patch.key);
   const child = lineTableEntityId(entity);
   const id = (name: string) =>
     ns + ':field.' + localOf(entity) + '_' + slug(name);

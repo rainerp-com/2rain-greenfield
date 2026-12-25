@@ -258,7 +258,7 @@ main() {
   cd "$root"
   valid_target "$branch" || die "Invalid packet branch: $branch"
   repo=$(gh repo view "$(git remote get-url origin)" --json nameWithOwner --jq .nameWithOwner)
-  [[ $repo == arpabove/arp ]] || die "Unexpected origin repository: $repo"
+  [[ $repo == rainerp-com/2rain-greenfield ]] || die "Unexpected origin repository: $repo"
   git fetch --no-tags origin "refs/heads/main:refs/remotes/origin/main" "refs/heads/$branch:refs/remotes/origin/$branch"
   base=$(git rev-parse refs/remotes/origin/main)
   published=$(git rev-parse "refs/remotes/origin/$branch")

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "BATCH-249B",
+  "entries": [
+    {
+      "name": "b249b-dismiss-refuses-running-task",
+      "claim": "Dismiss of a Task touched in the last two minutes is refused by the database itself, not only by the page: a step's write still in flight is never recorded as never done.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "  IF j.touched_at > clock_timestamp() - interval '2 minutes' AND j.refused_run IS DISTINCT FROM j.next_run THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "h. BATCH-249B (P2): a Dismiss while the Task is running changes nothing, the database refuses it too, and the Task then completes once",
+          "expected": "the database dismissed a running Task"
+        }
+      ]
+    },
+    {
+      "name": "b249b-dismiss-needs-starter-or-editor",
+      "claim": "A person who neither started the Task nor may edit the record cannot dismiss it, in the database as on the page.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "  IF j.principal_id <> p AND may_edit IS NOT TRUE THEN RETURN NULL; END IF;",
+      "replacement": "  IF false THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "i. BATCH-249B: a person who may not edit the record cannot dismiss another person's unfinished Task, on the page or in the database; once they may, the cut step is listed done from its receipt",
+          "expected": "a person who may not edit dismissed the Task in the database"
+        }
+      ]
+    },
+    {
+      "name": "b249b-dismiss-editor-is-general-edit",
+      "claim": "Who may dismiss another person's Task is decided by every active update of the record type, never by the first in catalog order (a narrow update is not the general edit).",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    .map((operation) => operation.operationId);",
+      "replacement": "    .map((operation) => operation.operationId)\n    .slice(0, 1);",
+      "test": {
+        "files": ["test/unit/task-dismiss-edit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/task-dismiss-edit.test.ts",
+          "name": "holding only a narrow update listed first does not make a person an editor who may dismiss",
+          "expected": "the first update in catalog order was enough to dismiss"
+        }
+      ]
+    },
+    {
+      "name": "b249b-oversized-task-refused-before-posting",
+      "claim": "A Task whose journal frame is over the 256 KB limit is refused at Confirm before any step is posted, never run without its journal (the form admits 100 lines; 100 counter-sale lines are over it).",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "            : null;\n        return taskDocument(\n          () =>\n            `<div role=\"alert\" data-task-journal-refusal><p>${\n              reason === 'tooLarge'",
+      "replacement": "            : null;\n        if (reason === 'tooLarge') current.journaled = false;\n        else return taskDocument(\n          () =>\n            `<div role=\"alert\" data-task-journal-refusal><p>${\n              reason === 'tooLarge'",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "j. BATCH-249B: the journal frame of a counter sale measured against the 256 KB limit: 50 lines fit and finish once; the most lines the form admits (100) are over the limit and refused in plain words before anything is posted, never run without a journal",
+          "expected": "a Task over the journal limit posted a step"
+        }
+      ]
+    }
+  ]
+}

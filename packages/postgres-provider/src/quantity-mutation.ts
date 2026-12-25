@@ -14,7 +14,9 @@ import {
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Values = Readonly<Record<string, ImmutableJsonValue>>;
 type Refuse = (code: string, message: string) => Error;
+/** Decided on `client`: the write it belongs to holds the person's session. */
 export type QuantityGrant = (
+  client: PoolClient,
   queryId: string,
   company: string,
 ) => Promise<boolean>;
@@ -95,7 +97,8 @@ async function requireGrants(ctx: Context, b: QuantityEntry, rules: boolean) {
     ...(b.owner ? [b.owner.queryId] : []),
   ];
   for (const id of queries)
-    if (!ctx.company || !(await ctx.grant(id, ctx.company))) unavailable(ctx);
+    if (!ctx.company || !(await ctx.grant(ctx.client, id, ctx.company)))
+      unavailable(ctx);
 }
 
 function storageEntity(ctx: Context, id: string) {

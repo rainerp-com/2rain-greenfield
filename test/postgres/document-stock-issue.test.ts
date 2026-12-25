@@ -1,4 +1,4 @@
-// postgres-suite: postgres-34 (estimate 105 s)
+// postgres-suite: postgres-306 (estimate 306 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -26,6 +26,8 @@ import {
 } from '../agent/arrange.js';
 import { actualReceiptBooks } from '../helpers/actual-receipt-books.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
+import { inventoryValueReader } from '../helpers/inventory-value-reader.js';
+import { onPoolOfOne } from '../helpers/pool-of-one.js';
 
 test(
   'a reviewed declared stock issue is one terminal effect',
@@ -521,7 +523,14 @@ test(
           'the review did not describe a fresh unpriced receipt',
         );
         assert.deepEqual(ready.review.rows, [
-          [item, location, '5', 'EA', cost],
+          // UI-GAPS-1: the review names its records, never their ids.
+          [
+            'Field notebook (OFF-100)',
+            'Calgary warehouse (CAL-WH)',
+            '5',
+            'EA',
+            'a record with no title',
+          ],
         ]);
         const movement = f.storage.entities.find((e) => e.factStorage)!;
         const columns = movement.factStorage!.fieldColumns;
@@ -779,10 +788,12 @@ test(
         const current = await world.read('goods_receipt', receipt.recordId);
         assert.equal(
           (
-            await world.invoke('goods_receipt_post', {
-              recordId: receipt.recordId,
-              expectedRevision: current.revision,
-            })
+            await onPoolOfOne('receiving goods', () =>
+              world.invoke('goods_receipt_post', {
+                recordId: receipt.recordId,
+                expectedRevision: current.revision,
+              }),
+            )
           ).outcome,
           'succeeded',
         );
@@ -843,6 +854,7 @@ function actualReceiptScenario(enrolled: boolean) {
         field,
         review,
         post,
+        runtime,
       }) => {
         const draft = async (
           { name, block }: Pick<typeof f, 'name' | 'block'>,
@@ -897,7 +909,7 @@ function actualReceiptScenario(enrolled: boolean) {
         if (books) {
           await assert.rejects(
             review(source.id),
-            { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
+            { code: 'INVENTORY_STOCK_ACTION_NOT_ENABLED' },
             'receipt review bypassed route setup',
           );
           await books.enable(f.operation.operationId);
@@ -931,11 +943,11 @@ function actualReceiptScenario(enrolled: boolean) {
           ready.review.rows,
           [
             [
-              item,
-              location,
+              'Field notebook (OFF-100)',
+              'Calgary warehouse (CAL-WH)',
               '5',
               'EA',
-              source.id,
+              'a record with no title',
               'CAD 4',
               'complete',
               'CAD 20.00',
@@ -1018,6 +1030,29 @@ function actualReceiptScenario(enrolled: boolean) {
         );
         assert.deepEqual(read.postingFacts, first.readBack?.postingFacts);
 
+        // OWNER-DISTRIBUTION-1: the Inventory value page. The release also has
+        // a valued issue; its reads never vouch for the cost of this receipt.
+        const costs = inventoryValueReader({ runtime, pool, ns, item });
+        assert.deepEqual(
+          await costs.shown(),
+          ['CAD 20.00', 'CAD 4', '0'],
+          'inventory value lost the cost of the posted receipt',
+        );
+        await costs.without(f.name + '_read', async () =>
+          assert.deepEqual(
+            await costs.shown(),
+            ['0.00', null, '5'],
+            'one readable action showed the cost another action posted',
+          ),
+        );
+        await costs.without(f.take!.name + '_read', async () =>
+          assert.deepEqual(
+            await costs.shown(),
+            ['CAD 20.00', 'CAD 4', '0'],
+            'an unreadable action hid the cost of a readable one',
+          ),
+        );
+
         // Recheck the consumed grant without changing the immutable evidence.
         // Each change keeps the same reviewed figures and physical movement.
         const checked = await pool.query(
@@ -1093,6 +1128,30 @@ function actualReceiptScenario(enrolled: boolean) {
           ],
           'the remaining three units must carry exactly CAD 12',
         );
+
+        assert.deepEqual(
+          await costs.shown(),
+          ['CAD 12.00', 'CAD 4', '0'],
+          'inventory value differs from the stored cents',
+        );
+        // What was taken left at the receipt's cost: with either cost
+        // withheld, the item's value is not stated at all.
+        for (const name of [f.name, f.take!.name])
+          await costs.without(name + '_read', async () =>
+            assert.deepEqual(
+              await costs.shown(),
+              ['0.00', null, '3'],
+              'an item with a withheld cost still stated a value',
+            ),
+          );
+        if (books)
+          await costs.withoutRoutes(async () =>
+            assert.deepEqual(
+              await costs.shown(),
+              ['CAD 12.00', 'CAD 4', '0'],
+              'an action not enabled in the company hid costs its reader may read',
+            ),
+          );
 
         if (books) {
           await books.check(source, item, f.block.header.entity, use);

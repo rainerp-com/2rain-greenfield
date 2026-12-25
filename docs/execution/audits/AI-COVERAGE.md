@@ -111,6 +111,7 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | goods_receipt_line_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
 | goods_receipt_line_update | updateRecord | o0/none | yes | yes | yes | yes |  |
 | goods_receipt_post | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| goods_receipt_return | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | goods_receipt_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
 | goods_receipt_update | updateRecord | o0/none | yes | yes | yes | yes |  |
 | inventory_transaction_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
@@ -557,6 +558,8 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareDocumentMatch | yes (schema) | yes | - |
 | declareJournalCostObject | yes (schema) | yes | - |
 | declareOpenItemPosting | yes (schema) | yes | - |
+| addPostingRule | yes (schema) | yes | - |
+| endPostingRule | yes (schema) | yes | - |
 | arrangeLayout | yes (schema) | yes | - |
 | addLayoutRevision | yes (choice) | no | - |
 | addMapViewRevision | yes (choice) | yes | - |
@@ -567,6 +570,16 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addCalendarResourceRowsRevision | yes (schema) | yes | - |
 | declareBookingSet | yes (schema) | yes | - |
 | addTimelineViewRevision | yes (schema) | yes | - |
+| declarePreparedBills | yes (schema) | yes | - |
+| declareKeptWhile | yes (schema) | yes | - |
+| declareKeptLinks | yes (schema) | yes | - |
+| declareDocumentEmail | yes (schema) | yes | - |
+| addWorkPlan | yes (schema) | yes | - |
+| addMeterReading | yes (schema) | yes | - |
+| declareDue | yes (schema) | yes | - |
+| declareStockCosts | yes (schema) | yes | - |
+| declareLabourCost | yes (schema) | yes | - |
+| declarePermissionByName | yes (schema) | yes | - |
 | guardMove | yes (choice) | no | - |
 | addRecordTemplateBindingRevision | yes (schema) | yes | - |
 | addReportRevision | yes (choice) | yes | - |
@@ -590,7 +603,8 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | unNarrowPermission | yes (schema) | no | - |
 | saveStaffRole | yes (schema) | no | - |
 | saveWorkflow | yes (schema) | no | - |
-| saveLogicBlock | yes (schema) | no | - |
+| saveLogicBlock | yes (schema; a calculation only) | no | - |
+| removeCompanyRule | no | - | 2026-12-23 COMPANY-RULES-1 slice 4 |
 | changeSet | yes (schema) | no | - |
 
 ## F. What is missing to meet the owner's ask (measured, not designed)

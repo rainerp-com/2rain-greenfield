@@ -6,8 +6,8 @@
       "name": "ci8-control-checkout-shallow",
       "claim": "Every control checkout fetches the whole history, so tests that read git history do not fail as an empty run.",
       "file": ".github/workflows/evidence.yml",
-      "original": "          ref: ${{ needs.select-controls.outputs.head_sha }}\n          fetch-depth: 0",
-      "replacement": "          ref: ${{ needs.select-controls.outputs.head_sha }}\n          fetch-depth: 1",
+      "original": "        control: ${{ fromJSON(needs.select-controls.outputs.names_a) }}\n    steps:\n      # Whole history for every control (CI-8): tests read it (`git show\n      # SHA:file`, archived worktrees, readReportsPredecessor), and with one\n      # commit they fail as \"the mutated run executed no test\".\n      - name: Check out the commit under test\n        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ needs.select-controls.outputs.head_sha }}\n          fetch-depth: 0",
+      "replacement": "        control: ${{ fromJSON(needs.select-controls.outputs.names_a) }}\n    steps:\n      # Whole history for every control (CI-8): tests read it (`git show\n      # SHA:file`, archived worktrees, readReportsPredecessor), and with one\n      # commit they fail as \"the mutated run executed no test\".\n      - name: Check out the commit under test\n        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ needs.select-controls.outputs.head_sha }}\n          fetch-depth: 1",
       "test": {
         "files": ["test/architecture/evidence-on-demand.test.ts"],
         "namePattern": "the evidence workflow is label-gated, read-only and pinned"
@@ -24,8 +24,8 @@
       "name": "ci8-control-checkout-by-name",
       "claim": "The control checkout depth does not depend on the control name.",
       "file": ".github/workflows/evidence.yml",
-      "original": "          ref: ${{ needs.select-controls.outputs.head_sha }}\n          fetch-depth: 0",
-      "replacement": "          ref: ${{ needs.select-controls.outputs.head_sha }}\n          fetch-depth: ${{ matrix.control == 'x' && 0 || 1 }}",
+      "original": "        control: ${{ fromJSON(needs.select-controls.outputs.names_a) }}\n    steps:\n      # Whole history for every control (CI-8): tests read it (`git show\n      # SHA:file`, archived worktrees, readReportsPredecessor), and with one\n      # commit they fail as \"the mutated run executed no test\".\n      - name: Check out the commit under test\n        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ needs.select-controls.outputs.head_sha }}\n          fetch-depth: 0",
+      "replacement": "        control: ${{ fromJSON(needs.select-controls.outputs.names_a) }}\n    steps:\n      # Whole history for every control (CI-8): tests read it (`git show\n      # SHA:file`, archived worktrees, readReportsPredecessor), and with one\n      # commit they fail as \"the mutated run executed no test\".\n      - name: Check out the commit under test\n        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ needs.select-controls.outputs.head_sha }}\n          fetch-depth: ${{ matrix.control == 'x' && 0 || 1 }}",
       "test": {
         "files": ["test/architecture/evidence-on-demand.test.ts"],
         "namePattern": "the evidence workflow is label-gated, read-only and pinned"

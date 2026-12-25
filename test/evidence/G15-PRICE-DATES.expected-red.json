@@ -238,7 +238,7 @@
     },
     {
       "name": "g15-default-civil-day",
-      "claim": "The untouched preview and saved order use the company day at the request instant.",
+      "claim": "The untouched preview and saved order use the company day at the request instant. Without that day the date stays blank, so the previewed line finds no price.",
       "file": "apps/web/src/document-editor.ts",
       "original": "        dates,\n        pricingDates.has(field.fieldId),",
       "replacement": "        undefined,\n        pricingDates.has(field.fieldId),",
@@ -250,7 +250,7 @@
         {
           "file": "test/postgres/price-lists.test.ts",
           "name": "G15 prices and evidence follow the declared sources through the generic record effect",
-          "expected": "saved order lost its company civil day"
+          "expected": "the previewed line has no price"
         }
       ]
     },
@@ -328,7 +328,7 @@
     },
     {
       "name": "g15-delivery-interval",
-      "claim": "The delivery offset starts from the same company civil day as the order.",
+      "claim": "The delivery offset starts from the same company civil day as the order. Without that day the delivery date stays blank.",
       "file": "apps/web/src/document-editor.ts",
       "original": "        dates,\n        pricingDates.has(field.fieldId),",
       "replacement": "        field.defaultDaysFromToday === 0 ? dates : undefined,\n        pricingDates.has(field.fieldId),",
@@ -340,7 +340,7 @@
         {
           "file": "test/postgres/price-lists.test.ts",
           "name": "G15 prices and evidence follow the declared sources through the generic record effect",
-          "expected": "delivery default lost its 21-day interval"
+          "expected": "a declared date default is blank"
         }
       ]
     },

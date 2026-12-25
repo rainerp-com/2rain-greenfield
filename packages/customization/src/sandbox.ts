@@ -38,6 +38,12 @@ export interface SandboxRequest {
   readonly startAt?: number;
   /** Reproducing an already recorded revision uses its own permission census. */
   readonly historical?: boolean;
+  /**
+   * BOOKING-EDGES-1 (review round 9): every step is a recorded change that is
+   * compiled again, not one being saved. Questions that came after it was
+   * accepted are not asked of it. Unlike `historical` it changes nothing else.
+   */
+  readonly recorded?: boolean;
   readonly stepAcknowledgements?: readonly AcknowledgementInput[];
   /** Per step from `startAt`: the profile each recorded step was compiled at. */
   readonly stepProfiles?: readonly CompilerSemanticProfileVersion[];

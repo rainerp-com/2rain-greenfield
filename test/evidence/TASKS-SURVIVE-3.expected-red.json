@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "packet": "TASKS-SURVIVE-3",
+  "entries": [
+    {
+      "name": "ts3-staff-finish-keeps-request-keys",
+      "claim": "On the staff server, Finish runs each remaining step under the request key it was confirmed with: a write that committed before the journal recorded it is found by its receipt and never made a second time.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      keys: [...frame.keys],",
+      "replacement": "      keys: frame.keys.map(() => randomUUID()),",
+      "test": {
+        "files": ["test/postgres/tasks-survive-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "B2/B3: started on A, A is killed after the first write committed and before the journal recorded it; finished on B by the same person; every write once",
+          "expected": "aliases|Finish did not finish|newer values were used|Task stopped|unavailable"
+        },
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "sign-out and the 30-minute idle rule: the old session finishes nothing; the journal waits; the same person signed in again finishes it",
+          "expected": "aliases|Finish did not finish|newer values were used|Task stopped|unavailable"
+        },
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "M1: Finish binds the reviewed revision: the item changed after Confirm, so the archive is refused in plain words, never done with newer values; Dismiss by another person who may edit it ends the Task with an audit line",
+          "expected": "aliases|Finish did not finish|newer values were used|Task stopped|unavailable"
+        }
+      ]
+    },
+    {
+      "name": "ts3-staff-only-the-starter",
+      "claim": "Another signed-in person, holding the starter's cookie and token, can neither finish a half-done Task nor read its typed values.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "  IF NOT FOUND OR j.principal_id <> p THEN RETURN NULL; END IF;",
+      "replacement": "  IF NOT FOUND THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/tasks-survive-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "B2/B3: started on A, A is killed after the first write committed and before the journal recorded it; finished on B by the same person; every write once",
+          "expected": "another person finished the task|another person was shown a typed value"
+        }
+      ]
+    },
+    {
+      "name": "ts3-staff-record-status-has-no-values",
+      "claim": "What another signed-in person sees of an unfinished Task on the record page (who, when, which steps) carries no typed value.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "  SELECT j.journal_id, j.action_id, j.task_label, j.starter_name,",
+      "replacement": "  SELECT j.journal_id, j.action_id, j.task_label, j.frame::text,",
+      "test": {
+        "files": ["test/postgres/tasks-survive-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "M1: Finish binds the reviewed revision: the item changed after Confirm, so the archive is refused in plain words, never done with newer values; Dismiss by another person who may edit it ends the Task with an audit line",
+          "expected": "the record page showed a typed value"
+        }
+      ]
+    },
+    {
+      "name": "ts3-staff-claim-outside-snapshot",
+      "claim": "Finish works for a staff session: the journal is claimed in its own read-write transaction, where the live session check can publish its clock observation; no step is lost to a swallowed refusal.",
+      "file": "packages/postgres-provider/src/task-journal.ts",
+      "original": "        // it.\n        return await withTrustedRequestTransaction(",
+      "replacement": "        // it.\n        return await withTrustedRequestRead(",
+      "test": {
+        "files": ["test/postgres/tasks-survive-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "B2/B3: started on A, A is killed after the first write committed and before the journal recorded it; finished on B by the same person; every write once",
+          "expected": "aliases|Finish did not finish|newer values were used|Task stopped|unavailable"
+        },
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "sign-out and the 30-minute idle rule: the old session finishes nothing; the journal waits; the same person signed in again finishes it",
+          "expected": "aliases|Finish did not finish|newer values were used|Task stopped|unavailable"
+        },
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "M1: Finish binds the reviewed revision: the item changed after Confirm, so the archive is refused in plain words, never done with newer values; Dismiss by another person who may edit it ends the Task with an audit line",
+          "expected": "aliases|Finish did not finish|newer values were used|Task stopped|unavailable"
+        }
+      ]
+    },
+    {
+      "name": "ts3-finish-binds-reviewed-values",
+      "claim": "Finish binds the record as it was reviewed and confirmed; a step is never done with newer values (here: a newer revision) than the ones confirmed.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  data.record = frame.reviewed.record;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/tasks-survive-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "M1: Finish binds the reviewed revision: the item changed after Confirm, so the archive is refused in plain words, never done with newer values; Dismiss by another person who may edit it ends the Task with an audit line",
+          "expected": "newer values were used"
+        }
+      ]
+    },
+    {
+      "name": "ts3-sweep-keeps-unknown-outcome",
+      "claim": "The sweep never erases a journal whose first step's outcome is unknown (its door does not write its receipt with its business write).",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "            AND j.frame -> 'receipted' -> 0 = 'true'::jsonb\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/tasks-survive-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "M4: the staff worker process sweeps confirmation grants and Task journals on the workflow worker login; a journal with a step that committed, or whose outcome is unknown, is never swept",
+          "expected": "the sweep erased a journal whose outcome is unknown"
+        }
+      ]
+    },
+    {
+      "name": "ts3-sweep-keeps-committed-step",
+      "claim": "The sweep never erases a journal whose first step committed (a receipt under its key exists), however old.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "            AND NOT EXISTS (SELECT FROM platform.semantic_operation_receipts receipt\n                             WHERE receipt.tenant_id = j.tenant_id AND receipt.environment_id = j.environment_id\n                               AND receipt.principal_id = j.principal_id\n                               AND receipt.idempotency_key::text = j.frame -> 'keys' ->> 0))",
+      "replacement": "            )",
+      "test": {
+        "files": ["test/postgres/tasks-survive-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "M4: the staff worker process sweeps confirmation grants and Task journals on the workflow worker login; a journal with a step that committed, or whose outcome is unknown, is never swept",
+          "expected": "the sweep erased a journal whose step committed"
+        }
+      ]
+    },
+    {
+      "name": "ts3-staff-grant-session-compare",
+      "claim": "A stored confirmation page of a staff session is refused in any other session of the same person (a later sign-in, after sign-out): it is never confirmed with authority it was not reviewed under.",
+      "file": "db/migrations/0213_confirmation_grants.sql",
+      "original": "      AND g.session_digest IS NOT DISTINCT FROM session AND g.expires_at",
+      "replacement": "      AND g.expires_at",
+      "test": {
+        "files": ["test/postgres/tasks-survive-staff.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "review 2 item 2: a passkey session reviews a stored page on A; A is killed; confirmed on B, once; the 30-minute idle rule, a later sign-in and sign-out each refuse it",
+          "expected": "This review has expired|Archive complete|revision"
+        }
+      ]
+    }
+  ]
+}

@@ -60,8 +60,8 @@
       "name": "stock-reducers-observe-live-reservations",
       "claim": "Every stock-reducing posting path refuses a final on-hand quantity below live reservation coverage; zero coverage does not replace the existing negative-stock policy.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    if (reservedBefore !== null) {\n",
-      "replacement": "    if (false && reservedBefore !== null) {\n",
+      "original": "    if (reserved !== null) {\n",
+      "replacement": "    if (false && reserved !== null) {\n",
       "test": {
         "files": ["test/postgres/fulfillment.test.ts"],
         "namePattern": "fulfillment serializes"
@@ -78,8 +78,8 @@
       "name": "correction-validates-resulting-reservation-backing",
       "claim": "Shipment correction validates zero-to-positive resulting live reservation coverage against resulting on-hand inside the posting transaction.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    if (reservedBefore !== null) {\n",
-      "replacement": "    if (reservedBefore !== null && reservedBefore > 0n) {\n",
+      "original": "    if (reserved !== null) {\n",
+      "replacement": "    if (reserved !== null && reserved.total > 0n) {\n",
       "test": {
         "files": ["test/postgres/fulfillment.test.ts"],
         "namePattern": "fulfillment serializes"

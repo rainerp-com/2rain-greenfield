@@ -33,5 +33,26 @@ export async function readCostObjectProfitAndLoss(
     record.recordId,
     queryId,
   ]);
-  return row?.pl ? { ...record, costObjectProfitAndLoss: row.pl } : record;
+  const withPl = row?.pl
+    ? { ...record, costObjectProfitAndLoss: row.pl }
+    : record;
+  // LABOUR-COST-2: labour beside the posted figures, from the time clocked on
+  // the record and the rates in force. SQL answers figures only to a viewer
+  // who may read the rate of every entry; otherwise "withheld" and nothing
+  // else; NULL when the record type has no pay rates.
+  const {
+    rows: [labour],
+  } = await client.query<{
+    labour: SemanticRecordDto['labourCost'] | null;
+    finished: SemanticRecordDto['finishedGoods'] | null;
+  }>(
+    // MAKE-STOCK-1: beside it, what the record makes and what still stands on it.
+    'SELECT north_star_internal.labour_cost_for_record($1,$2,$3,$4) AS labour,north_star_internal.stock_finish_standing($1,$2,$3,$4) AS finished',
+    [releaseId, record.entityId, record.recordId, company],
+  );
+  return {
+    ...withPl,
+    ...(labour?.labour && { labourCost: labour.labour }),
+    ...(labour?.finished && { finishedGoods: labour.finished }),
+  };
 }

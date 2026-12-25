@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "LINKED-STEP-MOVE-2",
+  "entries": [
+    {
+      "name": "linked-move-skipped",
+      "claim": "The linked move the person confirmed is never skipped unseen. The mutant does not run it; A4 then finds the delivery completed and the visit where it was. It does not prove that the two commit together (LINKED-MOVE-ATOMIC-1).",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (reviewed.expect === 'move') {\n    try {\n",
+      "replacement": "  if (reviewed.expect === 'move' && Date.now() < 0) {\n    try {\n",
+      "test": {
+        "files": ["test/postgres/linked-move-approval.test.ts"],
+        "namePattern": "^(?:A4: the visit's own rule refuses after its approval was taken \\-> neither record moves and the approval is kept)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-move-approval.test.ts",
+          "name": "A4: the visit's own rule refuses after its approval was taken -> neither record moves and the approval is kept",
+          "expected": "one half was done"
+        }
+      ]
+    },
+    {
+      "name": "linked-approval-current",
+      "claim": "A linked move runs only on an approval of the linked record exactly as it is now. The mutant lets an approval of an older version count; A3 then finds the edited visit sent out though nobody approved the edit. (An approval missing altogether is refused twice, by the consume step and by the single state writer, so no single mutation shows that move.)",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "          AND c.image_digest = p_digest\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/linked-move-approval.test.ts"],
+        "namePattern": "^(?:A3: an approval of an older version of the visit does not count)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-move-approval.test.ts",
+          "name": "A3: an approval of an older version of the visit does not count",
+          "expected": "moved on an approval of an older version"
+        }
+      ]
+    },
+    {
+      "name": "linked-wrong-record",
+      "claim": "Only the record the person reviewed is moved. The mutant drops the comparison with the reviewed record; A5 then finds another approved visit moved.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (a.target !== reviewed.targetRecordId) throw refuse('stale');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/linked-move-approval.test.ts"],
+        "namePattern": "^(?:A5: the delivery linked to another approved visit after the review \\-> neither visit moves)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-move-approval.test.ts",
+          "name": "A5: the delivery linked to another approved visit after the review -> neither visit moves",
+          "expected": "a visit nobody reviewed was moved"
+        }
+      ]
+    },
+    {
+      "name": "linked-changed-record",
+      "claim": "A linked record changed after the review is not moved. The mutant takes the revision from the live row instead of the review; M-T4b then sees the changed visit moved.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (now.revision !== reviewed.targetRevision)\n",
+      "replacement": "    if (now.revision < 0)\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move.test.ts"],
+        "namePattern": "^(?:M\\-T4b: the visit edited after the review \\(same state, new revision\\) \\-> stale, nothing moved)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move.test.ts",
+          "name": "M-T4b: the visit edited after the review (same state, new revision) -> stale, nothing moved",
+          "expected": "a visit changed after the review was moved"
+        }
+      ]
+    },
+    {
+      "name": "linked-review-keeps-approval",
+      "claim": "Reviewing uses no approval up. The mutant keeps what the review tried; A1 then finds the approval gone at the second review.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "'ROLLBACK TO SAVEPOINT linked_move_approval'",
+      "replacement": "'RELEASE SAVEPOINT linked_move_approval'",
+      "test": {
+        "files": ["test/postgres/linked-move-approval.test.ts"],
+        "namePattern": "^(?:A1: with no approval the review says so and gives no button; approved, one confirmation moves both and uses the approval up once)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-move-approval.test.ts",
+          "name": "A1: with no approval the review says so and gives no button; approved, one confirmation moves both and uses the approval up once",
+          "expected": "needsApproval"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-exchange-said",
+      "claim": "Exchanging one linked step for another on the same action is never signed as no change. The mutant compares steps by ID alone again (review B1).",
+      "file": "packages/customization/src/render.ts",
+      "original": "    return bare(a) === bare(b);",
+      "replacement": "    return a.stepId === b.stepId;",
+      "test": {
+        "files": ["test/unit/linked-move-approval.test.ts"],
+        "namePattern": "^(?:exchanging the linked step of a move in one change set is said in words: another move, another booking step, another link)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-move-approval.test.ts",
+          "name": "exchanging the linked step of a move in one change set is said in words: another move, another booking step, another link",
+          "expected": "LINKED-STEP-MOVE-2 B1: a changed move reads as nothing"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-approval-said",
+      "claim": "An approval put on a move that a live linked step does tells the approver that the first record waits too (review N1). The mutant says nothing about it.",
+      "file": "packages/customization/src/render.ts",
+      "original": "      if (waited !== waits)\n",
+      "replacement": "      if (waited !== waits && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/linked-move-approval.test.ts"],
+        "namePattern": "^(?:an approval put on or taken off a move that a live linked step does names the first record too)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-move-approval.test.ts",
+          "name": "an approval put on or taken off a move that a live linked step does names the first record too",
+          "expected": "so it now waits too"
+        }
+      ]
+    },
+    {
+      "name": "approval-values-said",
+      "claim": "An approval taken off and put on again with values to enter is never signed as no change. The mutant does not compare the values.",
+      "file": "packages/customization/src/render.ts",
+      "original": "    if (was.asks !== asks)\n",
+      "replacement": "    if (was.asks !== asks && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/linked-move-approval.test.ts"],
+        "namePattern": "^(?:two more blocks that keep their ID: an approval that now covers values, and a new action on a lifecycle)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-move-approval.test.ts",
+          "name": "two more blocks that keep their ID: an approval that now covers values, and a new action on a lifecycle",
+          "expected": "LINKED-STEP-MOVE-2 B1: a changed move reads as nothing"
+        }
+      ]
+    }
+  ]
+}

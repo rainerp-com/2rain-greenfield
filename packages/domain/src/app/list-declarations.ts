@@ -1025,10 +1025,15 @@ export const ITEM_BUYING_LIST = 'item_buying_list';
  * reservations set aside. An item is due at or below its reorder point; one
  * without a reorder point never is, and without a reorder-up-to level its
  * suggestion is unstated. Figures are shown, never sorted.
+ *
+ * HOLDS-HOME-1: what comes from purchase and sales orders is a part that may
+ * be absent. A figure whose orders the application does not compose is left
+ * out with its column and out of every total; it is never shown as 0.
  */
 function itemFigureList(
   namespace: string,
   local: typeof ITEM_STOCK_LIST | typeof ITEM_BUYING_LIST,
+  composed?: ReadonlySet<string>,
 ): ListSpec {
   const field = (name: string) => `${namespace}:field.${name}`;
   const query = (name: string) => `${namespace}:query.${name}`;
@@ -1075,6 +1080,18 @@ function itemFigureList(
     },
     sum: 'related' as const,
   };
+  const has = (...queries: string[]) =>
+    composed === undefined || queries.every((id) => composed.has(id));
+  const buys = has(
+    query('purchase_order_list'),
+    query('purchase_order_line_list'),
+    query('purchase_order_received_list'),
+  );
+  const sells = has(
+    query('sales_order_list'),
+    query('commercial_lines'),
+    query('sales_order_shipped_list'),
+  );
   const sums: ListFiguresSpec['sums'] = [
     { figureId: figure('on_hand'), rows: onHand, sum: 'rows' },
     {
@@ -1091,38 +1108,46 @@ function itemFigureList(
       ...reservations,
       within: usable('reservation_location_id'),
     },
-    {
-      figureId: figure('incoming'),
-      rows: {
-        query: query('purchase_order_line_list'),
-        match: field('purchase_order_line_item_id'),
-        quantity: field('purchase_order_line_ordered_quantity'),
-      },
-      within: lines('purchase_order', ['released']),
-      related: {
-        query: query('purchase_order_received_list'),
-        relation: relation('purchase_order_received_order_line'),
-        quantity: field('purchase_order_received_received_quantity'),
-      },
-      sum: 'remaining',
-    },
+    ...(buys
+      ? [
+          {
+            figureId: figure('incoming'),
+            rows: {
+              query: query('purchase_order_line_list'),
+              match: field('purchase_order_line_item_id'),
+              quantity: field('purchase_order_line_ordered_quantity'),
+            },
+            within: lines('purchase_order', ['released']),
+            related: {
+              query: query('purchase_order_received_list'),
+              relation: relation('purchase_order_received_order_line'),
+              quantity: field('purchase_order_received_received_quantity'),
+            },
+            sum: 'remaining' as const,
+          },
+        ]
+      : []),
     // The plain clone of the line list: the line list carries the
     // fulfillment read model, which the statement never runs.
-    {
-      figureId: figure('open_demand'),
-      rows: {
-        query: query('commercial_lines'),
-        match: field('sales_order_line_item_id'),
-        quantity: field('sales_order_line_ordered_quantity'),
-      },
-      within: lines('sales_order', ['released']),
-      related: {
-        query: query('sales_order_shipped_list'),
-        relation: relation('sales_order_shipped_order_line'),
-        quantity: field('sales_order_shipped_shipped_quantity'),
-      },
-      sum: 'remaining',
-    },
+    ...(sells
+      ? [
+          {
+            figureId: figure('open_demand'),
+            rows: {
+              query: query('commercial_lines'),
+              match: field('sales_order_line_item_id'),
+              quantity: field('sales_order_line_ordered_quantity'),
+            },
+            within: lines('sales_order', ['released']),
+            related: {
+              query: query('sales_order_shipped_list'),
+              relation: relation('sales_order_shipped_order_line'),
+              quantity: field('sales_order_shipped_shipped_quantity'),
+            },
+            sum: 'remaining' as const,
+          },
+        ]
+      : []),
   ];
   // CATALOG-EXTRAS: an item's reorder point is its own, or -- under the
   // company rule -- the company's percentage of its reorder-up-to level, in
@@ -1171,8 +1196,11 @@ function itemFigureList(
       // demand (PaneFlow's projected = usable + incoming - demand).
       {
         figureId: figure('projected'),
-        plus: [{ figure: figure('usable') }, { figure: figure('incoming') }],
-        minus: [{ figure: figure('open_demand') }],
+        plus: [
+          { figure: figure('usable') },
+          ...(buys ? [{ figure: figure('incoming') }] : []),
+        ],
+        minus: sells ? [{ figure: figure('open_demand') }] : [],
       },
       // Back up to the item's level; unstated without one.
       ...(buying
@@ -1220,7 +1248,7 @@ function itemFigureList(
     ],
     // The supplier of the newest released or closed purchase order with a
     // line for the item, named through the party list.
-    ...(buying
+    ...(buying && buys
       ? {
           latest: [
             {
@@ -1263,8 +1291,8 @@ function itemFigureList(
             shown('reserved', 'Reserved'),
           ]),
       shown('available', 'Available'),
-      shown('incoming', 'Incoming'),
-      shown('open_demand', 'Open demand'),
+      ...(buys ? [shown('incoming', 'Incoming')] : []),
+      ...(sells ? [shown('open_demand', 'Open demand')] : []),
       shown('projected', 'Projected'),
       // The point the bands judge: the item's own, or the company's rule.
       shown('reorder_point', 'Reorder point'),
@@ -1275,8 +1303,14 @@ function itemFigureList(
               label: 'Reorder up to',
               field: field('item_reorder_up_to'),
             },
-            shown('suggested', 'Suggested'),
-            shown('last_supplier', 'Last supplier'),
+            shown(
+              'suggested',
+              // Without either kind of order it says what it is made of.
+              buys && sells
+                ? 'Suggested'
+                : 'Suggested (reorder up to less projected)',
+            ),
+            ...(buys ? [shown('last_supplier', 'Last supplier')] : []),
           ]
         : [
             {
@@ -1514,10 +1548,10 @@ function figuresComposed(
   source: Record<string, unknown>,
   queries: readonly Record<string, unknown>[],
 ): boolean {
-  const spec = composedListSpecs(namespace)[local];
+  const composed = new Set(queries.map((query) => String(query.queryId)));
+  const spec = composedListSpecs(namespace, composed)[local];
   if (!spec?.figures) return true;
   const figures = spec.figures;
-  const composed = new Set(queries.map((query) => String(query.queryId)));
   const read = [
     ...figures.sums.flatMap((sum) => [
       sum.rows.query,
@@ -1776,6 +1810,8 @@ function counterSaleList(namespace: string): ListSpec {
 /** The declared Lists of the composed application, by List surface local id. */
 export function composedListSpecs(
   namespace: string,
+  /** The queries the application composes; without them, all are taken to be. */
+  composed?: ReadonlySet<string>,
 ): Readonly<Record<string, ListSpec>> {
   const item = (labelField: string) => ({
     query: `${namespace}:query.item_list`,
@@ -1855,8 +1891,8 @@ export function composedListSpecs(
     inventory_transaction_list: inventoryTransactionList(namespace),
     stock_count_list: stockCountList(namespace),
     // Stock by item and the Buying worklist (REPLENISHMENT).
-    [ITEM_STOCK_LIST]: itemFigureList(namespace, ITEM_STOCK_LIST),
-    [ITEM_BUYING_LIST]: itemFigureList(namespace, ITEM_BUYING_LIST),
+    [ITEM_STOCK_LIST]: itemFigureList(namespace, ITEM_STOCK_LIST, composed),
+    [ITEM_BUYING_LIST]: itemFigureList(namespace, ITEM_BUYING_LIST, composed),
     // Every location with its type and inventory status (LOCATIONS).
     location_list: locationList(namespace),
     // The catalog's own Items List (CATALOG-EXTRAS): found by an alias as by

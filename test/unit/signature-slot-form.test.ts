@@ -375,6 +375,23 @@ test('sign-slot-drafter: the assistant drafts the slot and its link; the revisio
     'the drafter proposed a stored revision',
   );
   assert.equal(patch.patches[1]!.kind, 'declareCustomerLink');
+  // BATCH-255: words nobody chose are said to the person who asked.
+  const said = (proposal as { assumed?: readonly string[] }).assumed ?? [];
+  assert.equal(said.length, 1, 'the assumed words are not said');
+  assert.match(
+    said[0]!,
+    /did not say what the signer signs as, so the draft says “Authorized representative”/u,
+  );
+  assert.ok(JSON.stringify(patch).includes('Authorized representative'));
+  const chosen = await drafted(
+    targets,
+    definition,
+    'addDocumentField',
+    { ...selection, capacityLabel: 'Customer' },
+    () => Promise.resolve(4),
+  );
+  assert.equal(chosen.status, 'parsed');
+  assert.equal('assumed' in chosen, false);
   // C10: no stored maximum, nothing drafted.
   const unread = await drafted(
     targets,
@@ -700,7 +717,7 @@ test('sign-slot-two-contacts: each contact link is named by its own label; the c
   }).text;
   assert.ok(
     text.includes(
-      'The contact in the link “Customer” signs, shown as “Customer”.',
+      'The contact in the link “Customer” signs, shown as “Customer”, and signs as “Authorized representative”.',
     ),
     text,
   );

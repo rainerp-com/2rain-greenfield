@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { Page } from '@playwright/test';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { previewPaths } from './staff-builder-preview.js';
 import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
@@ -48,7 +49,13 @@ export async function passkeyPlanningSession(
  * deployment's staff worker process runs for the rest of the journey and
  * makes each approved design live.
  */
-export async function ownerOnlySession(f: BrowserStaffFixture) {
+export async function ownerOnlySession(
+  f: BrowserStaffFixture,
+  // OWNER-JOURNEYS-4 (review B1): a click-through journey clicks the first
+  // location in the owner's own page and returns its record id; otherwise
+  // the signed-in form post the test assembles (`createLocation`).
+  firstLocation?: (page: Page) => Promise<string>,
+) {
   assert.ok(f.review);
   assert.equal(f.locationId, '', 'the fixture seeded a location');
   const worker = startStaffWorkerProcess(f);
@@ -59,7 +66,9 @@ export async function ownerOnlySession(f: BrowserStaffFixture) {
     (entry) => entry.name === '__Host-erp-session',
   );
   assert.ok(cookie?.secure && cookie.httpOnly && cookie.value);
-  f.locationId = await createLocation(f, cookie.value);
+  f.locationId = firstLocation
+    ? await firstLocation(page)
+    : await createLocation(f, cookie.value);
   const session = await beginPlanning(f, cookie.value);
   const approve = await inviteNamedReviewer(
     f,
@@ -68,7 +77,14 @@ export async function ownerOnlySession(f: BrowserStaffFixture) {
     session.actor.principalId,
     worker,
   );
-  return { ...session, worker, review: { ...session.review, approve } };
+  // OWNER-JOURNEYS-4: the owner's own signed-in browser page (scripts and
+  // styles on, the cookie its sign-in set), for the click-through journeys.
+  return {
+    ...session,
+    worker,
+    owner: { browser, context, page },
+    review: { ...session.review, approve },
+  };
 }
 
 // Check the author observed by the workflow independently of the login helper.
@@ -163,6 +179,9 @@ async function beginPlanning(f: BrowserStaffFixture, handle: string) {
     environmentId,
     actor,
     active,
+    // OWNER-JOURNEYS-4: the journey's scoreboard, where the design helpers
+    // record the steps a person does not yet click (absent for older tests).
+    debts: f.debts,
   };
 }
 

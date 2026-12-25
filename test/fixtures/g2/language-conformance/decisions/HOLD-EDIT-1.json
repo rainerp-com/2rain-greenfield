@@ -1,0 +1,9 @@
+{
+  "packet": "HOLD-EDIT-1",
+  "rationale": {
+    "unobserved": "Outside the G2 corpus (no corpus package edits a hold after it is declared), test/unit/hold-edit.test.ts checks the remembered steps (hold.inFlight: held, unheld, declined) as apply writes them on every change to a hold and compile re-reads them (lineStockInFlightProblem, reader rung 140), and refuses a change that lets a record already standing at a remembered step reach Take with nothing held. test/postgres/hold-edit.test.ts runs it on PostgreSQL. Owed at HOLD-EDIT-1; found and added at BATCH-249A integration."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.host.hold.inFlight.$presence"
+  ]
+}

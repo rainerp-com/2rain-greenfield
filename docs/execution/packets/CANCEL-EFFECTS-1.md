@@ -2,7 +2,7 @@
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/CANCEL-EFFECTS-1` (base `d6c05f6cb`; `origin/claude/batch-246b` merged in, so MOVE-KIND-1 and RESOURCE-ALLOCATION-1 are below). Migration 0203 (next free after the batch's 0202; replaces this packet's unreleased 0184), reader rung 139, shards 153 (`cancel-effects`), 154 (`move-kind-marked`), 155 (`cancel-effects-lines`); all provisional. Critical: `db/migrations/0203_booking_move_open.sql` (two read-only definers, EXECUTE to the writer logins as 0119/0196 do). 0196 is not edited; its function is called from 0203.
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50611346376
 
 ## Today, missing, slice
 - **Rulings applied.** (a) refusal on every route is this packet; (b) a reviewed cancel on a person's own press is CANCEL-EFFECTS-2; (c) never. Lock-order danger for (b): `booking_apply` locks diaries, then the owner row (0141); a cancel issued after the move's UPDATE inverts that order against a concurrent booking command on the same record, so (b) must cancel first, then move.

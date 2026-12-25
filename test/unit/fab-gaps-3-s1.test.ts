@@ -150,7 +150,7 @@ const refusalOf = (authored: Authored) => {
     : 'bound';
 };
 const SERVER_WRITTEN =
-  'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.';
+  'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. “Raise task” makes Task itself. Total records that people add themselves, or take that action off first.';
 
 // ---------------------------------------------------------------- F1 ----
 

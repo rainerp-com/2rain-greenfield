@@ -4,6 +4,23 @@ export const INVENTORY_CONTRACT_RELEASE_VERSION =
   'northstar.inventory-contract-release/v1' as const;
 export const STOCK_DIMENSION_SET_ID =
   'northstar.stock-dimension-set/v1' as const;
+/**
+ * LOT-SERIAL-1 (ADR-0016 v2). The declared unspecified member of the tracking
+ * number: what a v1 movement's tracking number resolves to, shown as
+ * "Not tracked". It is never stored and never accepted as a real number.
+ */
+export const STOCK_TRACKING_UNSPECIFIED_MEMBER =
+  'northstar.stock-tracking-number:unspecified' as const;
+/** How an item is tracked: untracked items carry no field value. */
+export const STOCK_TRACKING_MODES = Object.freeze(['batch', 'unit'] as const);
+export type StockTrackingMode = (typeof STOCK_TRACKING_MODES)[number];
+/** The number's one canonical form, its length and the owner's switch are read
+ * outside this module too, so the shared model holds them. */
+export {
+  canonicalStockTrackingNumber,
+  STOCK_TRACKING_NUMBER_MAX_LENGTH,
+  STOCK_TRACKING_SETTING,
+} from '../../../canonical-model/src/stock-tracking.js';
 export const INVENTORY_POSTING_DEPENDENCY_SET_ROOT =
   'ffd4e9f6103b5c6053c39b62fe64e69dd255cb0c86cfd349ae465ab25179b3d3' as const;
 export const LEGAL_ENTITY_FAMILY_CONTRACT_VERSION =
@@ -592,6 +609,18 @@ export interface InventoryContractDefinitionV1 {
       readonly membersRequiredAtPosting: true;
       readonly unspecifiedMembers: 'structurallyUnreachable';
     };
+    /**
+     * LOT-SERIAL-1, ADR-0016 v2 (accepted 2026-12-22): one added member.
+     * A v1 movement resolves the tracking number to the declared unspecified
+     * member by its stamp; a v2 movement carries a real number.
+     */
+    readonly v2: {
+      readonly addedMember: 'trackingNumber';
+      readonly allowedVersions: readonly ['v1', 'v2'];
+      readonly membersRequiredAtPosting: true;
+      readonly unspecifiedMember: typeof STOCK_TRACKING_UNSPECIFIED_MEMBER;
+      readonly unspecifiedMembers: 'resolvedFromVersionStamp';
+    };
   };
   readonly temporal: {
     readonly businessCalendar: {
@@ -907,7 +936,7 @@ export const INVENTORY_CONTRACT_V1 = Object.freeze({
     fields: [
       movementField('movementId', 'identifier'),
       movementField('stockDimensionSetVersion', 'stockDimensionSetVersion', {
-        allowedValues: ['v1'],
+        allowedValues: ['v1', 'v2'],
       }),
       movementField('quantityDelta', 'quantity', {
         precision: 38,
@@ -955,6 +984,13 @@ export const INVENTORY_CONTRACT_V1 = Object.freeze({
       allowedVersions: ['v1'],
       membersRequiredAtPosting: true,
       unspecifiedMembers: 'structurallyUnreachable',
+    },
+    v2: {
+      addedMember: 'trackingNumber',
+      allowedVersions: ['v1', 'v2'],
+      membersRequiredAtPosting: true,
+      unspecifiedMember: STOCK_TRACKING_UNSPECIFIED_MEMBER,
+      unspecifiedMembers: 'resolvedFromVersionStamp',
     },
   },
   temporal: {

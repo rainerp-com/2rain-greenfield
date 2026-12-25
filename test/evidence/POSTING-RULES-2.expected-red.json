@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "packet": "POSTING-RULES-2",
+  "entries": [
+    {
+      "name": "prs2-model-linked-step-admitted",
+      "claim": "Repeated or skipped posting (review H1): the model check refuses a posting rule whose post or reverse step, or posted state, a linked move step would take.",
+      "file": "packages/canonical-model/src/posting-rule.ts",
+      "original": "    if (linkedStepBypassesRule(pkg) === rule.ruleId)",
+      "replacement": "    if (linkedStepBypassesRule(pkg) === rule.ruleId && false)",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a linked step never takes a ruled step or touches the posted state (POSTING-RULES-2, review H1)",
+          "expected": "the model admitted a linked step on forfeit \\(rule first\\)"
+        }
+      ]
+    },
+    {
+      "name": "prs2-compiler-linked-step-admitted",
+      "claim": "Skipped posting (review H1): the compiler's linked-step check refuses a linked move step that takes a ruled step or touches the posted state, with its plain sentence.",
+      "file": "packages/compiler/src/linked-step-admission.ts",
+      "original": "      ) !== undefined\n    )\n      return { subject: operationId, rule: POSTING_RULE_LINKED_STEP_REFUSAL };",
+      "replacement": "      ) !== undefined && false\n    )\n      return { subject: operationId, rule: POSTING_RULE_LINKED_STEP_REFUSAL };",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a linked step never takes a ruled step or touches the posted state (POSTING-RULES-2, review H1)",
+          "expected": "the linked-step check admitted a step on forfeit \\(rule first\\)"
+        }
+      ]
+    },
+    {
+      "name": "prs2-bank-trigger-rule-mirror",
+      "claim": "Wrong amount (review H2 scenario A): a posting rule's reverse of a record whose receipt line is in a live deposit is refused; without it the mirror posts and the deposit stays live.",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "original": "  WHEN (NEW.reason_code IN ('openItem.void','postingRule.reverse'))",
+      "replacement": "  WHEN (NEW.reason_code IN ('openItem.void'))",
+      "test": {
+        "files": ["test/postgres/posting-rule-mirror-guards.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-mirror-guards.test.ts",
+          "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
+          "expected": "a deposited cash sale was cancelled \\(H2 scenario A\\)"
+        }
+      ]
+    },
+    {
+      "name": "prs2-rule-post-undone",
+      "claim": "Wrong amount (review H2 scenario B): a posting rule's post that its reverse has mirrored no longer stands, for the bank deposit and fixed-asset guards alike.",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "original": "    OR (x.reason_code = 'postingRule.post' AND EXISTS",
+      "replacement": "    OR (false AND EXISTS",
+      "test": {
+        "files": ["test/postgres/posting-rule-mirror-guards.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-mirror-guards.test.ts",
+          "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
+          "expected": "a reversed cash sale is offered as a receipt \\(H2 scenario B\\)"
+        }
+      ]
+    },
+    {
+      "name": "prs2-deposit-candidates-rule-mirror",
+      "claim": "Wrong amount (review H2 scenario B): the deposit form does not offer a posting rule's reversed post or its mirror as an undeposited receipt.",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "original": "        AND NOT north_star_internal.posting_rule_entry_undone(x)\n",
+      "replacement": "        AND true\n",
+      "test": {
+        "files": ["test/postgres/posting-rule-mirror-guards.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-mirror-guards.test.ts",
+          "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
+          "expected": "a reversed cash sale is offered as a receipt \\(H2 scenario B\\)"
+        }
+      ]
+    },
+    {
+      "name": "prs2-asset-stands-rule-mirror",
+      "claim": "Wrong amount (review H2 scenario C): a posting rule's reversed post cannot be registered as a fixed asset's cost.",
+      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
+      "original": "     OR north_star_internal.posting_rule_entry_undone(x)\n",
+      "replacement": "     OR false\n",
+      "test": {
+        "files": ["test/postgres/posting-rule-mirror-guards.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-mirror-guards.test.ts",
+          "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
+          "expected": "a reversed purchase was registered as an asset \\(H2 scenario C\\)"
+        }
+      ]
+    },
+    {
+      "name": "prs2-asset-guard-rule-mirror",
+      "claim": "Wrong amount (review H2 scenario C): a posting rule's reverse of a post that is a registered asset's cost is refused (fixedAsset.sourceCapitalized).",
+      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
+      "original": "          OR x.entry_id = ruled\n",
+      "replacement": "          OR false\n",
+      "test": {
+        "files": ["test/postgres/posting-rule-mirror-guards.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-mirror-guards.test.ts",
+          "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
+          "expected": "a capitalized purchase was cancelled \\(H2 scenario C\\)"
+        }
+      ]
+    },
+    {
+      "name": "prs2-freeze-reads-rules",
+      "claim": "Wrong amount (review M1): the platform freeze reads posting rules, so a posted record's stored formula the kernel does not compare is not recalculated (re-pointed by BATCH-249C: an ended rule no longer holds a record it never posted, the M-3 ruling). BATCH-249C fix (review R2): second kill, a line move on a ticket posted under its rule.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    rules = postedAmountRules(catalog, entityId, ruled.rules);",
+      "replacement": "    rules = postedAmountRules(catalog, entityId, []);",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "a stored formula of a posted record was recalculated"
+        },
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "a ticket posted under its rule keeps its stored Total against a line move, also after the rule ended, until its reverse step (review R2)",
+          "expected": "a line move rewrote the stored total of a ticket posted under its rule in force"
+        }
+      ]
+    },
+    {
+      "name": "prs2-frozen-ids-rule-reads",
+      "claim": "Wrong amount (review M1): what a posting rule reads, and what computes it, is in the one derivation of frozen values.",
+      "file": "packages/canonical-model/src/posted-amounts.ts",
+      "original": "    for (const id of postingRuleReadIds(rule)) frozen.add(id);",
+      "replacement": "    for (const id of postingRuleReadIds(rule)) void id;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a posting rule is in the one derivation of frozen values, active or ended (POSTING-RULES-2, review M1)",
+          "expected": "is not frozen"
+        }
+      ]
+    },
+    {
+      "name": "prs2-posted-rules-rule-state",
+      "claim": "Wrong amount (review M1): a ruled record is held in its post step's to-state as a posted document is.",
+      "file": "packages/canonical-model/src/posted-amounts.ts",
+      "original": "    if (rule.sourceTypeId === entityId) add({ relationId: null, ...held });",
+      "replacement": "    void entityId;",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a posting rule is in the one derivation of frozen values, active or ended (POSTING-RULES-2, review M1)",
+          "expected": "a ruled record is not held in its posted state"
+        }
+      ]
+    },
+    {
+      "name": "prs2-drafter-linked-step-sentence",
+      "claim": "AI parity (review M3): the drafter's posting-rule guidance keeps its sentences, including that no linked step may take a ruled step.",
+      "file": "packages/customization/src/ai-draft-kinds.ts",
+      "original": " No linked step, customer decision or capability may take its post or reverse step or move a record into or out of the posted state (the posting would be skipped); if the request needs one, return unsupported.",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/posting-rule.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "the drafter keeps its posting-rule sentences (POSTING-RULES-2, review M3)",
+          "expected": "No linked step"
+        }
+      ]
+    },
+    {
+      "name": "prs2-calculation-kept-whole",
+      "claim": "A record never shows two versions of one calculation (POSTED-FREEZE-1 review M-b): when a revised calculation's frozen value is kept on an issued record, every value it sets is kept.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          if (!dropped.has(set.fieldId)) {",
+      "replacement": "          if (false) {",
+      "test": {
+        "files": ["test/postgres/posted-freeze.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posted-freeze.test.ts",
+          "name": "an issued document keeps every value it was issued from on a line move and a calculation, and refuses an approval of its line edits; an unbilled value stays editable; a line change refreshes a header total whose edits need approval",
+          "expected": "POSTED-FREEZE-1 M-b: a revised calculation showed two versions on an issued line"
+        }
+      ]
+    }
+  ]
+}

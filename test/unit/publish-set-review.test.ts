@@ -332,6 +332,7 @@ test('BATCH-247: a drafted set without sharing opens a review page that lists ev
         patchId,
         renderedDiff: 'the whole diff',
         changeSet,
+        assumed: ['You did not say what the signer signs as.'],
       });
     },
   } as unknown as CustomizeScreenService;
@@ -357,6 +358,10 @@ test('BATCH-247: a drafted set without sharing opens a review page that lists ev
   assert.equal(reviewed, 'set-1');
   for (const { detail } of effects)
     assert.ok(review.includes(escapeHtml(detail)), detail);
+  assert.ok(
+    review.includes('You did not say what the signer signs as.'),
+    'what the assistant assumed is not said',
+  );
   assert.ok(review.includes('value="approve"'));
 });
 

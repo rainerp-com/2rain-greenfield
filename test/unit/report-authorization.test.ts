@@ -28,6 +28,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryGateway,
   type GroupedExecution,
+  type SemanticQueryExecutionRequest,
   type SemanticQueryExecutor,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import type {
@@ -38,6 +39,7 @@ import {
   REPORT_EXPORT_PERMISSION,
   reportColumnPermission,
 } from '../../packages/canonical-model/src/declared-report.js';
+import { ITEM_COST_RESULT } from '../../packages/canonical-model/src/item-costs.js';
 import { ReportBodyV4Schema } from '../../packages/canonical-model/src/schemas.js';
 import {
   ReportGrantMissingError,
@@ -266,11 +268,19 @@ const projection = <T extends RequestRuntimeProjectionFamily>(
   semanticDigest: 'c'.repeat(64),
 });
 
-function world(registered: ReturnType<typeof report>) {
+function world(
+  registered: ReturnType<typeof report>,
+  /** The query catalog this release has instead. */
+  catalog: (payload: ImmutableJsonValue) => ImmutableJsonValue = (payload) =>
+    payload,
+  surfaces: ImmutableJsonValue = [],
+) {
   const policy = new ScriptedPolicy();
+  const listed: SemanticQueryExecutionRequest[] = [];
   const executed: GroupedExecution[] = [];
   const executor: SemanticQueryExecutor = {
-    async execute() {
+    async execute(request) {
+      listed.push(request);
       throw new Error('a list read is not part of this fixture');
     },
     async executeGrouped(request) {
@@ -341,7 +351,7 @@ function world(registered: ReturnType<typeof report>) {
           query: projection(
             REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
             'northstar.query-catalog-payload/v0-provisional',
-            queryPayload,
+            catalog(queryPayload),
           ),
           surface: projection(
             REQUEST_RUNTIME_PROJECTION_FAMILIES.surface,
@@ -350,7 +360,7 @@ function world(registered: ReturnType<typeof report>) {
               kind: 'surfaceManifestPayload',
               schemaVersion:
                 'northstar.surface-manifest-payload/v0-provisional',
-              surfaces: [],
+              surfaces,
             },
           ),
         },
@@ -385,6 +395,8 @@ function world(registered: ReturnType<typeof report>) {
   return {
     policy,
     executed,
+    /** What reached the executor of a list, which this fixture never answers. */
+    lists: listed,
     gateway,
     /** One page (or file) for the viewer, through the gateway's report path. */
     run: (extra: Partial<ReportRequest> = {}) =>
@@ -694,4 +706,142 @@ test('TRAIN-9 pivot link: a row link used by a column must be readable', async (
   );
   assert.equal(await w.listed(true), false);
   assert.equal(w.executed.length, 1);
+});
+
+// COST-HIDDEN-1: the reads a release works out what an item costs from.
+const valuedItems = {
+  ...listQuery(ns + 'query.t_value_get', LIST_READ, ns + 'entity.item', [
+    STATUS,
+  ]),
+  queryType: 'get',
+  maximumResultCount: 1,
+  readModel: {
+    capability: {
+      kind: 'capabilityReference',
+      schemaVersion: 'v6',
+      targetId: 'northstar.inventory:capability.valuation',
+    },
+    binding: 'northstar.inventory:read_model.item_cost',
+    queries: {
+      vendor_bill: {
+        kind: 'queryReference',
+        schemaVersion: 'v6',
+        targetId: ns + 'query.t_supplier_bill_list',
+      },
+    },
+    resultFields: { [ITEM_COST_RESULT]: ns + 'metric.average_cost' },
+  },
+};
+const supplierBills = listQuery(
+  ns + 'query.t_supplier_bill_list',
+  ns + 'permission.t_supplier_bill_read',
+  ns + 'entity.t_supplier_bill',
+  [F('supplier')],
+);
+// COST-HIDDEN-1: the report's own grants do not show what an item costs.
+test('a report that sums an item’s standard cost needs every read of what items cost', async () => {
+  const cost = ns + 'field.item_standard_cost_cad';
+  const asItems = (value: unknown, more: readonly unknown[] = []) => {
+    const renamed = JSON.parse(
+      JSON.stringify(value)
+        .replaceAll(MARGIN, cost)
+        .replaceAll(ns + 'entity.t_bill', ns + 'entity.item'),
+    ) as Record<string, unknown>;
+    return {
+      ...renamed,
+      queries: [...(renamed.queries as unknown[]), ...more],
+    } as unknown as ImmutableJsonValue;
+  };
+  const w = world(report(), (payload) =>
+    asItems(payload, [valuedItems, supplierBills]),
+  );
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
+  w.policy.denied.add(ns + 'permission.t_supplier_bill_read');
+  assert.equal(served(await w.run()), false, 'the cost was summed');
+  assert.equal(await w.listed(), false);
+  assert.equal(
+    served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
+    false,
+  );
+  // A release that does not say who may read costs shows them to nobody.
+  const unsaid = world(report(), (payload) => asItems(payload));
+  assert.equal(served(await unsaid.run()), false);
+});
+
+// A map's groups are titled by the linked record, read beside the list.
+test('a map group titled by an item’s standard cost is not titled for who may not read it', async () => {
+  const cost = ns + 'field.item_standard_cost_cad';
+  const map = {
+    revisionId: 'd8000000-0000-4000-8000-000000000008',
+    predecessor: null,
+    resultDigest: 'd'.repeat(64),
+    body: {
+      version: 1,
+      viewport: 'map.viewport/v1',
+      entityId: ns + 'entity.t_bill',
+      listSurfaceId: ns + 'surface.t_bill_list',
+      listQueryId: LIST,
+      recordSurfaceId: ns + 'surface.t_bill_record',
+      getQueryId: ns + 'query.t_bill_get',
+      companyScope: 'none',
+      label: { fieldId: STATUS, fieldType: 'textFieldType' },
+      addressFieldId: F('address'),
+      group: {
+        fieldType: 'relation',
+        fieldId: SITE,
+        queryId: ns + 'query.item_list',
+        titleFieldId: cost,
+      },
+      order: {
+        kind: 'byField',
+        field: { fieldId: STATUS, fieldType: 'textFieldType' },
+        direction: 'asc',
+      },
+      defaultScope: { kind: 'collection' },
+    },
+  };
+  const surfaceId = ns + 'surface.t_bill_map';
+  const w = world(
+    report(),
+    (payload) => {
+      const catalog = payload as { readonly queries: readonly unknown[] };
+      return {
+        ...catalog,
+        queries: [
+          ...catalog.queries,
+          listQuery(
+            ns + 'query.item_list',
+            ns + 'permission.item_read',
+            ns + 'entity.item',
+            [cost],
+          ),
+          valuedItems,
+          supplierBills,
+        ],
+      } as unknown as ImmutableJsonValue;
+    },
+    [{ archetype: 'map', lifecycle: 'active', map, surfaceId }],
+  );
+  const groups = async () => {
+    await assert.rejects(
+      w.as((view) =>
+        w.gateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: LIST,
+          arguments: {
+            mapPage: {
+              companyId: company,
+              revisionId: map.revisionId,
+              surfaceId,
+            },
+          },
+        }),
+      ),
+      /not part of this fixture/u,
+    );
+    return w.lists.at(-1)?.mapGroupRead?.queryId;
+  };
+  assert.equal(await groups(), ns + 'query.item_list', EVERY_GRANT);
+  w.policy.denied.add(ns + 'permission.t_supplier_bill_read');
+  assert.equal(await groups(), undefined, 'the cost titled the groups');
 });

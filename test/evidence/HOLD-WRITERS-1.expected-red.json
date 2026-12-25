@@ -198,8 +198,8 @@
       "name": "hold-writers-linked-move-rederives",
       "claim": "Review M1: a linked move whose prepared patch carries a value a calculation set re-derives the moved record's lines, as the by-hand press does, so the lines never keep the quantity from before the calculation. The mutant passes an empty patch to the re-derive.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "          parsed.recordId,\n          preparation.input.patch,\n          verifier,\n",
-      "replacement": "          parsed.recordId,\n          {},\n          verifier,\n",
+      "original": "              parsed.recordId,\n              preparation.input.patch,\n              verifier,\n",
+      "replacement": "              parsed.recordId,\n              {},\n              verifier,\n",
       "test": {
         "files": ["test/postgres/hold-writers-linked-calculation.test.ts"]
       },

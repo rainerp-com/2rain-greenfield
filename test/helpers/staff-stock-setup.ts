@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { decodeEntities } from './visible-text.js';
 import type { Pool } from 'pg';
 import { stockActions } from '../../packages/postgres-provider/src/stock-setup-review.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
@@ -55,7 +56,7 @@ export async function stockActionName(
 /** The values the review step resolved and showed, in input order. */
 const reviewedValues = (html: string) =>
   [...html.matchAll(/<dd data-task-reviewed>([^<]*)<\/dd>/gu)].map((m) =>
-    m[1]!.replaceAll('&amp;', '&').replaceAll('&#39;', "'"),
+    decodeEntities(m[1]!),
   );
 
 /**

@@ -135,7 +135,8 @@ New platform tables in `db/migrations` (number taken at merge per MIGRATION-RULE
   table; the line's currency must equal the entry's. A source amount finer than the currency's minor unit is never
   rounded: it holds as "unrepresentable amount". The one computed split is recognition: earned through day D is
   floor(total x elapsed days / total days) in BigInt, and the last period takes the remainder, so a replay is
-  bit-identical.
+  bit-identical. Costs paid ahead are split in equal months (1,000.00 over three months: 333.33, 333.33, 333.34),
+  income by days.
 - **Storage invariants, checked before commit by a deferred constraint trigger:** one currency per entry, at least two
   lines, debits equal credits, every amount positive, every line's account belongs to the entry's company. A trigger
   refuses UPDATE and DELETE on both tables, and those privileges are revoked from every role.
@@ -242,6 +243,19 @@ versions, shown as "waiting on held version n", until cleared. A re-post or free
   can deadlock. Until the fix, no caller makes two writer calls in one transaction. The fix lands before the first
   multi-entry write (slice 1b: one entry per currency; re-post's reversal and replacement): every lock that precedes
   the counter is taken for the whole transaction, in this order, before its first counter take.
+  **Amended 2026-12-23 (LEDGER-ENTRIES-1): the fix has landed.** `platform.ledger_plan_entries` takes, for all entries
+  of one transaction and before the first: number series keys; item rows ascending; the company's stock period row;
+  its closed-through row, now FOR NO KEY UPDATE. Every holder of an account, the map, a balance, a dimension set or
+  the counter takes that row first, so behind it they are free. Records and stock identity keys come before the plan.
+  In a transaction with a plan the writer accepts only entries whose rows are in it, read from stored rows: a slip at
+  cost and a customer's invoice, in one company. Everything else keeps one entry in a transaction. The intercompany
+  pair keeps its own rule. Another kind is added only together with every row it locks.
+  **Amended 2026-12-23 (LEDGER-ENTRIES-2): mirrors.** `platform.ledger_plan_mirrors` plans the undo of several entries:
+  the void of a customer's issued invoice and the whole put-back of a slip at cost, in one company. The caller names the
+  documents, the database finds their entries. First it asks, without waiting, for what a caller holds already: invoice
+  row, customer's key, supplied lines, recognition rows, place. Then it waits for: number series keys; the originals by
+  ID; items; stock period; books. Such a plan accepts those mirrors, each once, and no other entry. At commit each named
+  entry has its POSTED mirror, all of the day of the press; a put-back that could only be held refuses the press first.
 - **Holds, never drops.** All 15 reasons, classified:
   - *Input-derived (superseded by a later version):* unbalanced, unsupported currency, unrepresentable amount, source
     unreadable, tax evidence missing, rule ended, date moves across books start, predates rule.
@@ -449,3 +463,17 @@ difference to a variance account"); design `docs/design-notes/BILL-CLAIM.md` §3
   not ruled by this amendment. No pool, revaluation or relief reads a bill price.
 - The arithmetic is `packages/canonical-model/src/clearing-relief.ts` (BC-0). The role ID itself stays behind
   door 2: it is added by LEDGER-STARTER-3 and posts nothing until the owner ratifies it.
+
+### 2026-12-22 amendment to §3 · The price difference role is ratified for returned goods
+
+The owner was asked on 2026-12-22: 'Add a "Price difference" account so goods a supplier already billed can go back?',
+with the example that the supplier credits 48 for parts held at 50 and the 2 goes to an account called Price difference.
+The owner answered: "Yes, add it". This opens door 2 of the 2026-12-11 amendment for one use only.
+
+- `northstar.ledger:role.purchase_price_variance`, expense class, normal balance debit, no control subledger, permanent ID.
+  Its account is named "Price difference": code 5100 in starter version 3, or added by a person with "Put account",
+  whose form names it. Nothing creates or maps it without that confirmation.
+- It may carry only the difference between the receipt cost of goods sent back after they were billed and what the
+  supplier credits for them. No posting rule, credit note choice or counter leg may name it.
+- **Not approved:** a difference on an ordinary supplier bill (its refusal stays word for word), any tax treatment, and
+  the open question of non-recoverable tax in the variance.

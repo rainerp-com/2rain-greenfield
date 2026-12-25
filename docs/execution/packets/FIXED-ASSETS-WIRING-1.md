@@ -1,7 +1,7 @@
 # FIXED-ASSETS-WIRING-1 — Fixed assets kept, depreciated, corrected and disposed of from the company page
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50611346376
 Branch `packet/FIXED-ASSETS-WIRING-1` from `origin/packet/ACCOUNTING-WIRING-2` at `b6a15e206` (in its own fix round: not merged). Migration **0201** (provisional). Critical: `db/migrations/**`. Slice 4 (an owner-built record or bill line as an asset's source through Customize, and its drafter twin) is a later packet, FIXED-ASSETS-3 (ruling A).
 
 ## Today, missing, slice

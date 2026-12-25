@@ -13,6 +13,7 @@
  * Everything is written on a copy and committed only when every check
  * passes, so a refused binding leaves nothing behind.
  */
+import { isDeepStrictEqual } from 'node:util';
 import {
   bindOpenItems,
   draftLinesProblem,
@@ -42,14 +43,28 @@ import {
   isRequiredLink,
   resolveEngineRoleSource,
 } from '../../../canonical-model/src/engine-role-source.js';
+import {
+  pausesUnseenBy,
+  recordsPauses,
+  stopsUndoneBy,
+} from '../../../canonical-model/src/billing-pauses.js';
 import { canonicalZone } from '../../../canonical-model/src/date-time-field.js';
 import {
+  otherCurrency,
+  billedTwiceProblem,
+  billedWork,
+  bindingWords,
   deriveBindingIds,
   type BindRatePlan,
   type RecordedBindingIds,
 } from '../billing-binding.js';
+import {
+  chargeStagesKnown,
+  chargeStagesPrecondition,
+} from '../charge-stages.js';
 import type { SingleCustomizationPatch } from '../patch.js';
-import { recordComposition } from './editor.js';
+import { pricedByResolves } from '../../../canonical-model/src/billing-priced-by.js';
+import { linkTarget, recordComposition } from './editor.js';
 import { addField } from './field.js';
 import {
   type Json,
@@ -188,6 +203,58 @@ function rolesProblem(
   return null;
 }
 
+const pricedByProblem = (billedLabel: string) =>
+  `Choose what the prices go by: something a tracked booking role of ${billedLabel} hands over, or a link of ${billedLabel}, to a record type with a list, a page and a name.`;
+/** PRICE-KIND-1: the choice with the types, gets and name fields it reads. */
+function pricedByOf(
+  work: Json,
+  { item, group, gaps }: NonNullable<BindRatePlan['pricedBy']>,
+): Json | null {
+  const linked = (relationId: string) =>
+    targetOf(
+      rows(work, 'relations').find((r) => r.relationId === relationId)
+        ?.targetEntity,
+    );
+  const named = (entityId: string | undefined) => {
+    const found = entityId === undefined ? null : linkTarget(work, entityId);
+    return (
+      found && {
+        entityId,
+        queryId: found.getQueryId,
+        nameFieldId: found.fieldId,
+      }
+    );
+  };
+  const booked =
+    item && 'slotId' in item
+      ? rows(work, 'operations')
+          .map((op) => op.booking as Json | undefined)
+          .find((b) => b?.slotId === item.slotId)
+      : undefined;
+  const itemName =
+    item &&
+    named(
+      'slotId' in item
+        ? (booked?.resourceEntity as string | undefined)
+        : linked(item.link),
+    );
+  const groupName = group === undefined ? undefined : named(linked(group));
+  if (itemName === null || groupName === null) return null;
+  return {
+    ...(item && {
+      item: {
+        source:
+          'slotId' in item
+            ? { kind: 'booked', slotId: item.slotId }
+            : { kind: 'link', relationId: item.link },
+        ...itemName,
+      },
+    }),
+    ...(group !== undefined && { group: { relationId: group, ...groupName } }),
+    ...(gaps && { gaps }),
+  };
+}
+
 export function bindRatePlan(
   authored: Json,
   patch: BindRatePlan,
@@ -244,13 +311,61 @@ export function bindRatePlan(
     return invalid(
       "Timing is part of the plan's price; add a new version of the plan with it.",
     );
+  // BILLING-MANY-1: a record type may carry several named bindings, each
+  // under its own plan; a second binding under the same name (the first is
+  // unnamed) or the same plan is still refused, and so is one that would
+  // bill the same time, meter or fee again (fix round 1, D1; round 2, N1). Every binding on
+  // one type reads one customer and drafts onto one invoice type in one
+  // currency, so one Generate charges drafts them onto one invoice.
+  const named = (patch.ids ?? deriveBindingIds(patch)).quoteQueryId;
+  const alreadyBills = (label: string, planId: string) =>
+    `${label} already bills under rate plan ${planId}${patch.binding === undefined ? '' : ` as "${patch.binding}"`}. Changing a binding is not available yet.`;
+  const siblings: Json[] = [];
+  let sameName: { id: string; label: string } | undefined;
   for (const other of plans) {
     if (!other.bindings) continue;
     const bills = billedTypeOf(authored, other);
-    if (other.id === patch.plan.id || bills?.entityId === patch.billedType)
+    const sibling = bills?.entityId === patch.billedType;
+    const label = bills?.label ?? billedLabel;
+    if (other.id === patch.plan.id)
+      return invalid(alreadyBills(label, String(other.id)));
+    if (!sibling) continue;
+    siblings.push(other);
+    if ((other.bindings as Json).quoteQueryId === named)
+      sameName = { id: String(other.id), label };
+  }
+  // A name already used is said first; a new or missing name never hides
+  // that the work itself is billed already.
+  if (sameName && patch.binding !== undefined)
+    return invalid(alreadyBills(sameName.label, sameName.id));
+  const twice = billedTwiceProblem(
+    billedLabel,
+    billedWork(plan),
+    siblings.map((sibling) => billedWork(sibling)),
+  );
+  if (twice) return invalid(twice);
+  if (sameName)
+    return invalid(
+      `${sameName.label} already bills under rate plan ${sameName.id}. Name this binding, such as "fees", to bill it a second way.`,
+    );
+  // The record type's one Generate charges, once a binding drafts.
+  let sharedGenerateId: string | undefined;
+  for (const sibling of siblings) {
+    const bindings = sibling.bindings as Json;
+    const interval = bindings.agreedInterval as Json | undefined;
+    const drafted = bindings.drafts as Json | undefined;
+    if (interval?.customerFieldId !== patch.roles.customer)
       return invalid(
-        `${bills?.label ?? billedLabel} already bills under rate plan ${String(other.id)}. Changing a binding is not available yet.`,
+        `Every binding on ${billedLabel} bills the same customer; choose the customer its other binding reads.`,
       );
+    if (!drafted || !patch.drafts) continue;
+    if (drafted.documentEntityId !== patch.drafts.documentType)
+      return invalid(
+        `Every binding on ${billedLabel} drafts onto one invoice type; choose the one its other binding drafts onto.`,
+      );
+    if (sibling.currency !== plan.currency)
+      return invalid(otherCurrency(billedLabel, String(sibling.currency)));
+    sharedGenerateId = String(drafted.generateOperationId);
   }
 
   // 3. The invoice type (R8), then the roles through the shared resolver.
@@ -369,7 +484,7 @@ export function bindRatePlan(
       ['Action', 'operations', 'operationId', ids.publishOperationId],
       ['Action', 'operations', 'operationId', ids.overrideOperationId],
       ['Action', 'operations', 'operationId', ids.assignmentOperationId],
-      ...(patch.drafts
+      ...(patch.drafts && sharedGenerateId === undefined
         ? ([
             [
               'Permission',
@@ -413,7 +528,13 @@ export function bindRatePlan(
       {
         kind: 'addField',
         entity: patch.billedType,
-        field: { label: 'Billing proposal', type: 'text' },
+        field: {
+          label:
+            patch.binding === undefined
+              ? 'Billing proposal'
+              : `${bindingWords(patch.binding)} billing proposal`,
+          type: 'text',
+        },
         screens: 'record',
       },
       previous,
@@ -422,7 +543,7 @@ export function bindRatePlan(
     const created = rows(work, 'fields').at(-1)!;
     if (created.fieldId !== ids.termsFieldId)
       return invalid(
-        `Billing proposal on ${billedLabel} must have the ID ${ids.termsFieldId}.`,
+        `${String(created.label)} on ${billedLabel} must have the ID ${ids.termsFieldId}.`,
       );
     (created.fieldType as Json).maximumLength = 4000;
   }
@@ -432,11 +553,12 @@ export function bindRatePlan(
   const find = (table: Json[], key: string, value: string) =>
     table.find((row) => row[key] === value)!;
   const workGet = find(workQueries, 'queryId', String(get.queryId));
-  const workUpdate = find(
-    workOperations,
-    'operationId',
-    String(update.operationId),
-  );
+  // PAIRS-FIX-1: the price actions and Generate are copies of Edit without
+  // its approval, which is about edits and stays on Edit.
+  const workUpdate = {
+    ...find(workOperations, 'operationId', String(update.operationId)),
+  };
+  delete workUpdate.changeApproval;
   // Dedicated grants: the quote reads under its own copy of the type's read
   // grant, the price actions write under their own copy of its update grant.
   workPermissions.push(
@@ -469,10 +591,15 @@ export function bindRatePlan(
   // A person confirms every price change, also when the assistant asks. Each
   // action carries the name the preview gives it, so the confirmation step
   // names it too.
+  // A named binding's carry its words, so two bindings are told apart.
+  const own =
+    patch.binding === undefined
+      ? ''
+      : `${bindingWords(patch.binding).toLowerCase()} `;
   for (const [operationId, label] of [
-    [ids.publishOperationId, 'Publish prices'],
-    [ids.overrideOperationId, 'Override price'],
-    [ids.assignmentOperationId, 'Assign price'],
+    [ids.publishOperationId, `Publish ${own}prices`],
+    [ids.overrideOperationId, `Override ${own}price`],
+    [ids.assignmentOperationId, `Assign ${own}price`],
   ] as const)
     workOperations.push({
       ...workUpdate,
@@ -519,9 +646,18 @@ export function bindRatePlan(
             patch.source.earlyReturn && {
               earlyReturn: patch.source.earlyReturn,
             }),
+          ...(patch.source.kind === 'bookingPossession' &&
+            patch.source.earlyHandOver && {
+              earlyHandOver: patch.source.earlyHandOver,
+            }),
         }
       : { kind: 'agreedInterval' },
   };
+  if (patch.pricedBy) {
+    const pricedBy = pricedByOf(work, patch.pricedBy);
+    if (!pricedBy) return invalid(pricedByProblem(billedLabel));
+    bound.bindings = { ...(bound.bindings as Json), pricedBy };
+  }
   const requirements = rows(work, 'capabilityRequirements');
   const require = (capabilityId: string, effects: string[]) => {
     if (!requirements.some((c) => c.capabilityId === capabilityId))
@@ -531,9 +667,24 @@ export function bindRatePlan(
   require(BILLING_QUOTE_CAPABILITY, ['read']);
 
   // 6. Generate charges: the two relaxed fields (§1.1), the dedicated grant
-  // and the person-confirmed action that reads back the quote.
+  // and the person-confirmed action that reads back the quote. One per record
+  // type (BILLING-MANY-1 fix round 1, D2): a binding added beside one that
+  // drafts joins its Generate, with no button, action or grant of its own.
   if (patch.drafts && document) {
     relaxDraftedDocumentFields(work, document.entityId, document.lineEntityId);
+    bound.bindings = {
+      ...(bound.bindings as Json),
+      drafts: {
+        generateOperationId: sharedGenerateId ?? ids.generateOperationId!,
+        documentEntityId: document.entityId,
+        ...(patch.drafts.lines && { lines: patch.drafts.lines }),
+        ...(patch.drafts.wordsField && {
+          wordsFieldId: patch.drafts.wordsField,
+        }),
+      },
+    };
+  }
+  if (patch.drafts && document && sharedGenerateId === undefined) {
     const create = permissions.find(
       (p) =>
         p.permissionId ===
@@ -545,10 +696,11 @@ export function bindRatePlan(
       ...find(workPermissions, 'permissionId', String(create.permissionId)),
       permissionId: ids.generatePermissionId!,
     });
+    const generateLabel = 'Generate charges';
     const generate: Json = {
       ...workUpdate,
       operationId: ids.generateOperationId!,
-      label: 'Generate charges',
+      label: generateLabel,
       tier: 'o1',
       confirmation: 'humanRequired',
       permission: ref('permissionReference', ids.generatePermissionId!),
@@ -560,6 +712,8 @@ export function bindRatePlan(
       },
     };
     delete generate.precondition;
+    if (patch.stages)
+      generate.precondition = chargeStagesPrecondition(patch.stages);
     workOperations.push(generate);
     // The record Task on the billed type's page: one step bound to the
     // record and its revision, as Customize adds page actions (addLink,
@@ -581,12 +735,12 @@ export function bindRatePlan(
       );
     if (actions.length >= RECORD_ACTION_DISPLAY_LIMIT)
       return invalid(
-        `The ${billedLabel} page already shows ${String(RECORD_ACTION_DISPLAY_LIMIT)} actions; Generate charges needs one more.`,
+        `The ${billedLabel} page already shows ${String(RECORD_ACTION_DISPLAY_LIMIT)} actions; ${generateLabel} needs one more.`,
       );
     actions.push({
       actionId: taskId,
-      label: 'Generate charges',
-      description: `Draft this ${billedLabel}'s charges onto a new ${document.label}.`,
+      label: generateLabel,
+      description: `Draft this ${billedLabel}'s charges onto a draft ${document.label}.`,
       orderKey: nextOrder(actions),
       conditions: [],
       inputs: [],
@@ -608,14 +762,36 @@ export function bindRatePlan(
       ],
     });
     require(BILLING_GENERATE_CAPABILITY, ['recordMutation']);
-    bound.bindings = {
-      ...(bound.bindings as Json),
-      drafts: {
-        generateOperationId: ids.generateOperationId!,
-        documentEntityId: document.entityId,
-        ...(patch.drafts.lines && { lines: patch.drafts.lines }),
-      },
-    };
+  }
+  // BOOKED-STAGES-1 (review B2): the one Generate of a record type takes the
+  // stages the newest binding states; one that states none leaves its limit.
+  if (patch.stages) {
+    if (
+      !patch.drafts ||
+      !chargeStagesKnown(work, patch.billedType, patch.stages)
+    )
+      return invalid(
+        `The stages ${billedLabel} can be billed in changed since this was drafted; draft it again.`,
+      );
+    const shared = workOperations.find(
+      (o) => o.operationId === sharedGenerateId,
+    );
+    const limit = chargeStagesPrecondition(patch.stages);
+    if (shared && !isDeepStrictEqual(shared.precondition, limit)) {
+      // A placed button's contract carries the condition of its operation.
+      const placed = rows(work, 'surfaces')
+        .flatMap((s) => rows(s, 'popupActions'))
+        .find(
+          (p) =>
+            p.status !== 'retired' &&
+            (p.target as Json | undefined)?.operationId === sharedGenerateId,
+        );
+      if (placed)
+        return invalid(
+          `A button on ${billedLabel} runs Generate charges, which this change limits to stages. Remove that button first and place it again afterwards.`,
+        );
+      shared.precondition = limit;
+    }
   }
   // 7. Timing, while the version is unbound (checked above).
   if (patch.timing) {
@@ -629,6 +805,22 @@ export function bindRatePlan(
       component.timing = timing;
     }
   }
+  // PAUSE-RENT-1: a type that records down time is not billed past it.
+  // Asked once the timing chosen with the binding stands in the plan.
+  if (
+    recordsPauses(work, patch.billedType) &&
+    pausesUnseenBy(work, patch.billedType).includes(patch.plan.id)
+  )
+    return invalid(
+      `A ${billedLabel} records when its booked record did not work, and that time is not charged. This rule would charge it by the agreed dates or in advance. Bill it from the hand-over to the return.`,
+    );
+  if (
+    recordsPauses(work, patch.billedType, 'chargeStops') &&
+    stopsUndoneBy(work, patch.billedType).includes(patch.plan.id)
+  )
+    return invalid(
+      `The charge of a ${billedLabel} can stop before the return. This rule charges to the agreed end or for a minimum term, whenever it comes back, so the two do not fit. Bill it to the return.`,
+    );
   // 8. The bound plan parses (its rules depend on the bindings) (R15).
   const parsed = BillingPlanSchema.safeParse(bound);
   if (!parsed.success)
@@ -649,6 +841,8 @@ export function bindRatePlan(
     return invalid(
       `Choose a currency field and a start and end date-time on ${billedLabel}.`,
     );
+  if (patch.pricedBy && !pricedByResolves(after, afterPlan, patch.billedType))
+    return invalid(pricedByProblem(billedLabel));
   if (patch.drafts && document) {
     const bindingAfter = bindOpenItems(after);
     const item =
