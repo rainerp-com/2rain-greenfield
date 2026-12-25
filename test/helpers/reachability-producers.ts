@@ -241,7 +241,6 @@ export const reachabilityProducers = [
     'test/unit/declare-made-plan-customize.test.ts',
     'test/unit/step-deadline.test.ts',
     'test/unit/tax-rules-form.test.ts',
-    'test/unit/several-units-forms.test.ts',
     'test/unit/several-units-twice.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
@@ -341,7 +340,6 @@ export const reachabilityProducers = [
     'test/unit/made-plan.test.ts',
     'test/unit/declare-journal-tax-customize.test.ts',
     'test/unit/declare-held-money-customize.test.ts',
-    'test/unit/several-units-twice.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',
@@ -440,7 +438,6 @@ export const reachabilityProducers = [
     'test/unit/made-totals.test.ts',
     'test/unit/supplier-tax-design.test.ts',
     'test/unit/linked-paper.test.ts',
-    'test/unit/several-units.test.ts',
     'test/unit/several-units.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
