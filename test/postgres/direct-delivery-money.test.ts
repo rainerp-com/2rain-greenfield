@@ -190,6 +190,9 @@ test(
             `SELECT record_id::text AS id FROM ${w.table(`${ns}entity.${CUSTOMER_BILL}`).name}
               WHERE archived_at IS NULL`,
           );
+          await d.change(CUSTOMER_BILL, bill!.id, {
+            [`${ns}field.${CUSTOMER_BILL}_document_date`]: companyDay(),
+          });
           await w.posted(
             `${ns}operation.${CUSTOMER_BILL}_action_issue`,
             bill!.id,
