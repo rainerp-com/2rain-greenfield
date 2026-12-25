@@ -22,11 +22,11 @@ file cells: 32,767 characters; stored numbers: column type; HTTP bodies: capped)
   tags matched without regard to case, closing tag may hold spaces.
 
 ## Gates
-- typecheck, eslint and prettier on touched files, `regen-shared --check`, expected-red validate (7251).
+- typecheck, eslint and prettier on touched files, `regen-shared --check`, expected-red validate.
 - Unit: `linear-text`, `declare-buying-orders-customize`: 15 of 15.
 - PostgreSQL, 16 files, 191 pass, 0 fail or skip: `role-choices`, `buying-orders` (4), `docgen-bill`,
   `docgen-raise`, `open-items`, `open-item-*` (8, not the carry-in ones).
-- Control run red (5 tests) and restored: `scan1-only-one-zero-trimmed`.
+- No expected-red control: owner's ruling of 25 December, lane note on this branch. No older control changed.
 
 ## Follow-up (not done)
 - `module-runtime-interpreter.ts` `validateMutationInput` (priced values) still uses `/0+$/u` on a request
