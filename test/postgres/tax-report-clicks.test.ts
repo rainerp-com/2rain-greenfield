@@ -94,6 +94,14 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
           'from the menu to a quarter: both taxes, and the books agree',
           async () => {
             await open();
+            await page
+              .locator('main select[name=company]')
+              .selectOption({ label: 'Harbour Tax' });
+            await page
+              .locator('main')
+              .getByRole('button', { name: 'Show', exact: true })
+              .click();
+            assert.match(await said(), /This is the current month\./u);
             await quarter();
             assert.deepEqual(flat(await rows('taxes')), [
               'Tax A Place 1 99.99 0.00 10.00 5.00 5.00 0.00',
@@ -106,6 +114,17 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
             ]);
             const text = await said();
             assert.match(text, /agrees with the tax accounts in the books/u);
+            assert.deepEqual(flat(await rows('sales')), [
+              'All sales 99.99',
+              'On documents with a tax answer 99.99',
+              'On documents without tax settings 0.00',
+            ]);
+            assert.match(text, /Your accountant decides/u);
+            assert.match(
+              text,
+              /Which day counts\. Here a bill counts on its own date/u,
+            );
+            assert.match(text, /Made on /u);
             assert.match(text, /Every document issued in this period is in/u);
           },
         );
@@ -119,7 +138,7 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
               .getByRole('link', { name: '10.00', exact: true })
               .click();
             await page
-              .getByRole('heading', { name: 'Collected: Tax A' })
+              .getByRole('heading', { name: 'Tax on sales: Tax A' })
               .waitFor();
             const behind = await said();
             assert.match(
@@ -180,6 +199,8 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
             const paper = await said();
             assert.match(paper, /Harbour Tax/iu);
             assert.match(paper, /2026-01-01 to 2026-03-31/u);
+            assert.match(paper, /Your accountant decides/iu);
+            assert.match(paper, /Made on /u);
             assert.match(paper, /Tax A Place 1 99\.99 0\.00 10\.00 5\.00/u);
             assert.equal(await page.locator('.print-document a').count(), 0);
           },
@@ -206,7 +227,7 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
             );
             assert.match(
               text,
-              /2026-01-15: Fee note FN-000001 holds CAD 10\.00 of Tax A, collected, but the books hold 9\.00 on account 2100/u,
+              /2026-01-15: Fee note FN-000001 holds CAD 10\.00 of Tax A, on sales, but the books hold 9\.00 on account 2100/u,
               'a tie that fails does not name its bill',
             );
             await page
@@ -223,8 +244,10 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
         await t.test(
           'a person without the ledger reports finds no entry and no page',
           async () => {
-            const { holds, everything } = await w.secondPerson();
+            // Who closes the books has the engine's right, but not the report.
+            const { holds, everything, role } = await w.secondPerson();
             await holds(null, everything);
+            await holds(null, await role('bookkeeping_books_close'));
             const buyer = await person('buyer');
             await buyer.goto(app.baseUrl);
             await buyer.locator('.shell-account > summary').click();

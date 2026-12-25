@@ -157,11 +157,6 @@
           "file": "test/postgres/tax-report.test.ts",
           "name": "a tie that fails is named, each bill by itself, never netted",
           "expected": "two wrong bills that cancel out were hidden"
-        },
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "a bill issued before the books started is counted and named as not in them",
-          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -182,8 +177,8 @@
         },
         {
           "file": "test/postgres/tax-report.test.ts",
-          "name": "a bill issued before the books started is counted and named as not in them",
-          "expected": "Expected values to be strictly equal"
+          "name": "a bill older than the books is named once, apart, and is no fault",
+          "expected": "a bill older than the books is a standing alarm"
         }
       ]
     },
@@ -205,41 +200,90 @@
       ]
     },
     {
-      "name": "t8-gate",
-      "claim": "The report asks for the right to read the ledger reports of that company.",
+      "name": "t8-ledger-reports-right",
+      "claim": "The page, its print and its file ask for the right to the ledger reports, not only for the engine right that closing the books brings too.",
       "file": "db/migrations/0304_tax_report.sql",
-      "original": "IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;",
-      "replacement": "IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NULL THEN RETURN NULL; END IF;",
+      "original": "    AND north_star_internal.tax_report_may_read(company,north_star_internal.tax_report_queries(released))",
+      "replacement": "    AND north_star_internal.tax_report_may_read(company,north_star_internal.tax_report_queries(released)) IS NOT NULL",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"]
+        "files": ["test/postgres/tax-report-rights.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "who reads the ledger reports of a company reads its report, nobody else, and no name they may not open",
-          "expected": "the database gave the report to a person without the right"
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "bookkeeping_books_close alone opens nothing here",
+          "expected": "the database gave the report to who may not read the ledger reports"
         },
         {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "days that cannot be, and books not started",
-          "expected": "Expected values to be strictly equal"
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "bookkeeping_intercompany_post alone opens nothing here",
+          "expected": "the database gave the report to who may not read the ledger reports"
+        },
+        {
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "bookkeeping_intercompany_designate alone opens nothing here",
+          "expected": "the database gave the report to who may not read the ledger reports"
         }
       ]
     },
     {
-      "name": "t8-menu-gate",
-      "claim": "The menu names the report only to who may read the ledger reports.",
+      "name": "t8-engine-right",
+      "claim": "The report asks for the engine right behind the ledger reports.",
       "file": "db/migrations/0304_tax_report.sql",
-      "original": "      AND north_star_internal.ledger_may_read(c.company_id))",
-      "replacement": "      AND c.company_id IS NOT NULL)",
+      "original": "  SELECT platform.ledger_report_access(company,released,pinned_fence,epoch)\n",
+      "replacement": "  SELECT platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT NULL\n",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"]
+        "files": ["test/postgres/tax-report-rights.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "who reads the ledger reports of a company reads its report, nobody else, and no name they may not open",
-          "expected": "Expected values to be strictly equal"
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "without the engine right nothing opens",
+          "expected": "a person without the ledger right read the tax report"
+        }
+      ]
+    },
+    {
+      "name": "t8-menu-right",
+      "claim": "The menu names the report only to who may read the ledger reports.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "i WHERE north_star_internal.ledger_may(c.company_id,i->>0,i->>1)))",
+      "replacement": "i WHERE north_star_internal.ledger_may(c.company_id,i->>0,i->>1) IS NOT NULL))",
+      "test": {
+        "files": ["test/postgres/tax-report-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "bookkeeping_books_close alone opens nothing here",
+          "expected": "the menu names the report to who may not read the ledger reports"
+        },
+        {
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "bookkeeping_intercompany_post alone opens nothing here",
+          "expected": "the menu names the report to who may not read the ledger reports"
+        },
+        {
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "bookkeeping_intercompany_designate alone opens nothing here",
+          "expected": "the menu names the report to who may not read the ledger reports"
+        }
+      ]
+    },
+    {
+      "name": "t8-right-ended",
+      "claim": "Nothing is shown to a person whose right ended while the report was read.",
+      "file": "packages/postgres-provider/src/tax-report.ts",
+      "original": "return live ? report : { kind: 'unavailable' };",
+      "replacement": "return live || !live ? report : { kind: 'unavailable' };",
+      "test": {
+        "files": ["test/postgres/tax-report-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "a right that ends while the report is read shows nothing",
+          "expected": "the report was shown to who had lost the right meanwhile"
         }
       ]
     },
@@ -250,114 +294,103 @@
       "original": "'type',visible->>'source_type_id','record',visible->>'record_id','amount'",
       "replacement": "'type',source_type_id,'record',record_id::text,'amount'",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"]
+        "files": ["test/postgres/tax-report-rights.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "who reads the ledger reports of a company reads its report, nobody else, and no name they may not open",
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "\"Read posted books\" opens the report of its company, and no other",
           "expected": "the database named a document the reader may not open"
-        },
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "3000 bills are added up in time; past the limit no figure is shown",
-          "expected": "'failed' !== 'report'"
         }
       ]
     },
     {
-      "name": "t8-one-company",
-      "claim": "No line of another company is added.",
+      "name": "t8-without-tax-settings",
+      "claim": "Sales of a bill without tax settings stand on a line of their own.",
       "file": "db/migrations/0304_tax_report.sql",
-      "original": "WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day\n        AND a.kind_role_id",
-      "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.accounting_date BETWEEN since_day AND through_day\n        AND a.kind_role_id",
+      "original": "UNION ALL SELECT currency_code,0,net,document_entity_id,record_id FROM bare) f",
+      "replacement": "UNION ALL SELECT currency_code,0,net,document_entity_id,record_id FROM bare WHERE false) f",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"]
+        "files": ["test/postgres/tax-report-credits.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "2.00 entered by hand stands apart and still ties; so does tax brought over",
-          "expected": "an entry by hand counts as tax collected"
+          "file": "test/postgres/tax-report-credits.test.ts",
+          "name": "500.00 from before tax and 99.99 after it: 599.99 in all, 500.00 of it without tax settings",
+          "expected": "sales without tax settings are missing"
         },
         {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "one account for both taxes ties at 14.00",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "a bill from before the account changed ties on the account it used",
-          "expected": "Expected values to be strictly equal"
-        },
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "two currencies are never added",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "a sale without one tax, or without any, is a sale without it; a credit is a minus",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "a voided bill stays in its own period and comes back as a minus on the day of the void",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "a tie that fails is named, each bill by itself, never netted",
-          "expected": "Expected values to be strictly equal"
-        },
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "a bill issued before the books started is counted and named as not in them",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "who reads the ledger reports of a company reads its report, nobody else, and no name they may not open",
-          "expected": "a document the reader may not open was named"
-        },
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "3000 bills are added up in time; past the limit no figure is shown",
+          "file": "test/postgres/tax-report-credits.test.ts",
+          "name": "a credit and a void of such a bill are a minus on the same line",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
     {
       "name": "t8-never-a-part",
-      "claim": "Past the limit no figure is shown.",
+      "claim": "Past the limit no figure is shown, and the longest period that works is named.",
       "file": "db/migrations/0304_tax_report.sql",
-      "original": "SELECT CASE WHEN (SELECT count(*) FROM lines)>10000 OR",
-      "replacement": "SELECT CASE WHEN (SELECT count(*) FROM lines)>99999 OR",
+      "original": "SELECT CASE WHEN (SELECT count(*) FROM lines)>most OR",
+      "replacement": "SELECT CASE WHEN (SELECT count(*) FROM lines)>9*most OR",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"]
+        "files": ["test/postgres/tax-report-size.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "3000 bills are added up in time; past the limit no figure is shown",
+          "file": "test/postgres/tax-report-size.test.ts",
+          "name": "20,000 bills: no figure, and the longest period that works is named and works",
+          "expected": "a part of the bills was shown as the whole"
+        }
+      ]
+    },
+    {
+      "name": "t8-longest-that-works",
+      "claim": "The longest period that is named really works.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "WHERE f.lines<=most AND f.documents<=most;",
+      "replacement": "WHERE f.lines<=2*most AND f.documents<=most;",
+      "test": {
+        "files": ["test/postgres/tax-report-size.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report-size.test.ts",
+          "name": "20,000 bills: no figure, and the longest period that works is named and works",
           "expected": "a part of the bills was shown as the whole"
         }
       ]
     },
     {
       "name": "t8-whole-or-refused",
-      "claim": "A print or spreadsheet never holds a part of the rows.",
+      "claim": "A print or file never holds a part of the rows.",
       "file": "packages/postgres-provider/src/tax-report.ts",
       "original": "rows.count > WHOLE",
       "replacement": "rows.count < 0",
+      "test": {
+        "files": ["test/postgres/tax-report-size.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report-size.test.ts",
+          "name": "the last page of 100 holds the rest, and paper of 500 documents names each",
+          "expected": "a part of the rows was given for paper as the whole"
+        }
+      ]
+    },
+    {
+      "name": "t8-early-named",
+      "claim": "A bill older than the books is named.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "'earlyCount',(SELECT count(*) FROM early)",
+      "replacement": "'earlyCount',(SELECT count(*) FROM early WHERE false)",
       "test": {
         "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/tax-report.test.ts",
-          "name": "3000 bills are added up in time; past the limit no figure is shown",
-          "expected": "Expected values to be strictly equal"
+          "name": "a bill older than the books is named once, apart, and is no fault",
+          "expected": "a bill older than the books is a standing alarm"
         }
       ]
     },
@@ -392,6 +425,55 @@
           "file": "test/unit/tax-report-page.test.ts",
           "name": "the spreadsheet says that the books do not agree, and names what",
           "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "t8-file-holds-the-sales",
+      "claim": "The file holds the sales that the page shows.",
+      "file": "apps/web/src/tax-report.ts",
+      "original": "...report.sales.flatMap((row) => [",
+      "replacement": "...report.sales.slice(1).flatMap((row) => [",
+      "test": {
+        "files": ["test/unit/tax-report-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "a sale without any tax in its period stands in the file",
+          "expected": "the file leaves out the sales of the page"
+        },
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "the file holds every figure and every sentence that the page holds",
+          "expected": "the file leaves out what the page holds"
+        },
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "page, print and file say what the accountant decides, and claim nothing",
+          "expected": "not said: 1 document"
+        }
+      ]
+    },
+    {
+      "name": "t8-accountant-decides",
+      "claim": "The file says what the accountant decides, as the page does.",
+      "file": "apps/web/src/tax-report.ts",
+      "original": "...TAX_COUNTING.points.map((point) => [point]),",
+      "replacement": "...TAX_COUNTING.points.slice(4).map((point) => [point]),",
+      "test": {
+        "files": ["test/unit/tax-report-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "page, print and file say what the accountant decides, and claim nothing",
+          "expected": "not said: Which day counts"
+        },
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "the file holds every figure and every sentence that the page holds",
+          "expected": "the file leaves out what the page holds"
         }
       ]
     },

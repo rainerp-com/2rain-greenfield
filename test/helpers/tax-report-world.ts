@@ -25,10 +25,15 @@ import {
 
 export const TAX_A = 'tax-a';
 export const TAX_B = 'tax-b';
-/** The one right that reads the ledger reports of a company. */
+/** The engine right that comes with every ledger report, and with more. */
 export const READS_LEDGER = [
   'northstar.ledger:permission.journal_read',
   'northstar.ledger:capability.journal',
+] as const;
+/** The application's own right to its ledger reports, "Read posted books". */
+export const READS_REPORTS = [
+  'northstar.app:permission.bookkeeping_report_read',
+  'northstar.app:entity.legal_entity',
 ] as const;
 export type Kind = 'fee_note' | 'credit_note' | 'supplier_bill';
 const role = (name: string) => `northstar.ledger:role.${name}`;
@@ -149,6 +154,8 @@ export function taxReportApplication() {
 export interface TaxLine {
   readonly amount: string;
   readonly code?: string;
+  /** The tax this line is free of, with a reason. */
+  readonly exempt?: string;
 }
 
 export async function taxReportWorld(
@@ -194,6 +201,9 @@ export async function taxReportWorld(
     ['BOTH', [TAX_A, TAX_B]],
     ['ONLY-A', [TAX_A]],
     ['NONE', []],
+    // Half of A is claimed back; A at a rate of 0.
+    ['HALF', [TAX_A]],
+    ['ZERO', [TAX_A]],
   ] as const)
     await pool.query('SELECT north_star_internal.tax_put_code($1,$2,$3,$4)', [
       ...scope,
@@ -207,8 +217,9 @@ export async function taxReportWorld(
             componentId: id,
             jurisdictionId: 'place-1',
             label: id === TAX_A ? 'Tax A' : 'Tax B',
-            ratePercent: id === TAX_A ? '10' : '4',
-            recoverablePercent: id === TAX_A ? '100' : '0',
+            ratePercent: code === 'ZERO' ? '0' : id === TAX_A ? '10' : '4',
+            recoverablePercent:
+              code === 'HALF' ? '50' : id === TAX_A ? '100' : '0',
           })),
         },
       }),
@@ -303,7 +314,7 @@ export async function taxReportWorld(
       relations: { [`${NS}:relation.${type}_account`]: party },
     });
     const ids: { recordId: string; revision: number }[] = [];
-    for (const { amount, code = 'BOTH' } of lines) {
+    for (const { amount, code = 'BOTH', exempt } of lines) {
       const line = randomUUID();
       await ok(`${type}_lines_create`, {
         recordId: line,
@@ -314,6 +325,10 @@ export async function taxReportWorld(
           [field('lines_tax_code')]: code,
           ...(kind === 'fee_note' && {
             [field('lines_item')]: role('revenue'),
+            ...(exempt && {
+              [field('lines_exemption_reason')]: 'Proof on file',
+              [field('lines_exempt_components')]: exempt,
+            }),
           }),
         },
         relations: { [`${NS}:relation.${type}_lines_parent`]: recordId },
@@ -393,6 +408,96 @@ export async function taxReportWorld(
       client.release();
     }
   };
+  /**
+   * `count` more bills like an issued one, `perDay` on each day from `from`:
+   * the document itself, its stored tax, its entry and its disposition, copied
+   * row by row under new IDs. A fault-free company of any size, quickly.
+   */
+  const copies = async (
+    company: string,
+    seed: string,
+    [first, last]: readonly [number, number],
+    { from, perDay }: { readonly from: string; readonly perDay: number },
+  ) => {
+    const {
+      rows: [header],
+    } = await inScope((client) =>
+      client.query<{ name: string; numbered: string }>(
+        `SELECT v->>'physicalTableName' AS name, (SELECT c->>'physicalName' FROM jsonb_array_elements(v->'columns') c
+          WHERE c->>'canonicalFieldId' = '${NS}:field.custom_fee_note_number') AS numbered
+         FROM platform.active_release_pointers p, jsonb_array_elements(
+           north_star_internal.ledger_release_projection(p.release_id,'northstar.compiler:projection-family.storage-target')->'entities') v
+        WHERE (p.tenant_id,p.environment_id) = ($1,$2) AND v->>'entityId' = '${NS}:entity.custom_fee_note'`,
+        [...scope],
+      ),
+    );
+    const id = (tag: string) =>
+      `overlay(overlay(md5('${tag}'||n||'${company}') placing '4' from 13 for 1) placing '8' from 17 for 1)`;
+    const day = `(date '${from}' + ((n - 1) / ${String(perDay)})::integer)`;
+    const fresh = {
+      entry: `'entry_id',${id('e')},'record_id',${id('r')}`,
+      tax: `'assessment_id',${id('a')}`,
+    };
+    const ofBill = `(SELECT assessment_id FROM platform.document_tax_assessments WHERE record_id = $1)`;
+    const ofEntry = `(SELECT entry_id FROM platform.ledger_entries WHERE record_id = $1)`;
+    await Promise.all(
+      (
+        [
+          [
+            'platform.ledger_entries',
+            `${fresh.entry},'entry_number',1000000+n,'accounting_date',${day}`,
+            'x.record_id = $1',
+          ],
+          [
+            'platform.ledger_lines',
+            `'entry_id',${id('e')}`,
+            `x.entry_id = ${ofEntry}`,
+          ],
+          [
+            'platform.open_item_post_dispositions',
+            `${fresh.entry},'grant_id',${id('g')}`,
+            'x.record_id = $1',
+          ],
+          [
+            'platform.document_tax_assessments',
+            `${fresh.tax},'record_id',${id('r')},'invocation_id',${id('i')},'tax_point',${day}`,
+            'x.record_id = $1',
+          ],
+          [
+            'platform.document_tax_lines',
+            fresh.tax,
+            `x.assessment_id = ${ofBill}`,
+          ],
+          [
+            'platform.document_tax_component_totals',
+            fresh.tax,
+            `x.assessment_id = ${ofBill}`,
+          ],
+          [
+            `north_star_module.${header!.name}`,
+            `'record_id',${id('r')},'${header!.numbered}','FN-C'||n`,
+            'x.record_id = $1',
+          ],
+        ] as const
+      ).map(async ([table, changed, where]) => {
+        const columns = (
+          await pool.query<{ name: string }>(
+            `SELECT quote_ident(attname) AS name FROM pg_attribute
+              WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum`,
+            [table],
+          )
+        ).rows.map(({ name }) => name);
+        await planted(
+          `INSERT INTO ${table} (${columns.join(',')})
+           SELECT ${columns.map((name) => `(made.r).${name}`).join(',')} FROM (
+             SELECT jsonb_populate_record(NULL::${table}, to_jsonb(x) || jsonb_build_object(${changed})) AS r
+               FROM ${table} x CROSS JOIN generate_series(${String(first)},${String(last)}) n WHERE ${where} OFFSET 0) made`,
+          [seed],
+        );
+      }),
+    );
+    await pool.query('ANALYZE');
+  };
   /** An entry somebody types, in cents, by the ledger's one writer. */
   const byHand = (
     date: string,
@@ -425,7 +530,8 @@ export async function taxReportWorld(
         ],
       );
     });
-  /** The demo's second person, with every right of today but the ledger's. */
+  /** The demo's second person, with every right of today but the two that
+   * read the ledger reports. `role`: what a role with this permission alone gets. */
   const secondPerson = async () => {
     const principal = await app.runtime.entry.run(
       { headers: { cookie: 'northstar-demo-actor=buyer' } },
@@ -454,15 +560,23 @@ export async function taxReportWorld(
     const everything = (
       await pool.query<{ p: string; r: string }>(
         `SELECT DISTINCT g.permission_id AS p, g.resource_id AS r FROM platform.current_policy_permission_grants g
-          WHERE g.revoked_at IS NULL AND g.permission_id <> $1`,
-        [READS_LEDGER[0]],
+          WHERE g.revoked_at IS NULL AND g.permission_id <> ALL($1)`,
+        [[READS_LEDGER[0], READS_REPORTS[0]]],
       )
     ).rows.map(({ p, r }) => [p, r] as const);
     await pool.query(
       'UPDATE platform.current_policy_memberships SET revoked_at = now() WHERE principal_id = $1 AND revoked_at IS NULL',
       [principal],
     );
-    return { holds, everything };
+    const role = async (permission: string) =>
+      (
+        await pool.query<{ grants: (readonly [string, string])[] }>(
+          `SELECT north_star_internal.staff_selected_grants(platform.document_app($1,$2,p.release_id),$3,false) AS grants
+             FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id) = ($1,$2)`,
+          [...scope, JSON.stringify([`${NS}:permission.${permission}`])],
+        )
+      ).rows[0]!.grants;
+    return { holds, everything, role };
   };
   return {
     app,
@@ -478,6 +592,7 @@ export async function taxReportWorld(
     voided,
     byHand,
     planted,
+    copies,
   };
 }
 export type TaxReportWorld = Awaited<ReturnType<typeof taxReportWorld>>;

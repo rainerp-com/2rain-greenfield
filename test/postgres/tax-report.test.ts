@@ -18,12 +18,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import {
-  READS_LEDGER,
-  TAX_A,
-  TAX_B,
-  taxReportWorld,
-} from '../helpers/tax-report-world.js';
+import { TAX_A, TAX_B, taxReportWorld } from '../helpers/tax-report-world.js';
 
 const QUARTER = { from: '2026-01-01', through: '2026-03-31' };
 const THREE = ['33.33', '33.33', '33.33'].map((amount) => ({ amount }));
@@ -39,7 +34,7 @@ test(
       async ({ connection: c, pool }) => {
         const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
         const w = await taxReportWorld(pool, databaseUrl, slug);
-        const { app, issue, voided, company, scope } = w;
+        const { app, issue, voided, company } = w;
         try {
           const as = <T>(
             actor: Actor,
@@ -93,15 +88,14 @@ test(
           ) => {
             const report = await read(company, period);
             const figures: [TaxReportFigure, string][] = [
-              ...report.sales.map((r): [TaxReportFigure, string] => [
-                {
-                  figure: 'sold',
-                  currency: r.currency,
-                  tax: null,
-                  account: null,
-                },
-                r.net,
-              ]),
+              ...report.sales.flatMap((r) =>
+                (['all', 'sold', 'bare'] as const).map(
+                  (figure): [TaxReportFigure, string] => [
+                    { figure, currency: r.currency, tax: null, account: null },
+                    r[figure],
+                  ],
+                ),
+              ),
               ...report.taxes.flatMap((r) =>
                 (
                   [
@@ -198,7 +192,7 @@ test(
           await t.test(
             'every figure opens the documents behind it, by name, and they add up to it',
             async () => {
-              assert.equal(await opened(first.id), 25);
+              assert.equal(await opened(first.id), 27);
               const names = async (
                 figure: TaxReportFigure['figure'],
                 tax: string,
@@ -239,6 +233,63 @@ test(
                 '4.00',
               ]);
               assert.deepEqual(await of('2026-01-16', '2026-02-09'), []);
+            },
+          );
+
+          await t.test('it opens on the month of the last day', async () => {
+            const { meta } = await read(first.id, { through: '2026-02-20' });
+            assert.deepEqual(
+              [meta.from, meta.through, meta.opened],
+              ['2026-02-01', '2026-02-20', true],
+            );
+            assert.equal((await read(first.id)).meta.opened, false);
+          });
+
+          await t.test(
+            'half of a tax claimed, a rate of 0 and an exempt line each stand where the page says',
+            async () => {
+              const one = await company('Shares');
+              await issue(
+                'supplier_bill',
+                '2026-02-10',
+                [{ amount: '50', code: 'HALF' }],
+                { company: one.id },
+              );
+              await issue(
+                'fee_note',
+                '2026-01-15',
+                [
+                  { amount: '100', code: 'ZERO' },
+                  { amount: '40', exempt: TAX_A },
+                  { amount: '10' },
+                ],
+                { company: one.id },
+              );
+              const report = await read(one.id);
+              assert.deepEqual(taxes(report), [
+                [
+                  'CAD',
+                  'Tax A',
+                  '110.00',
+                  '40.00',
+                  '1.00',
+                  '2.50',
+                  '-1.50',
+                  '2.50',
+                ],
+                [
+                  'CAD',
+                  'Tax B',
+                  '50.00',
+                  '100.00',
+                  '2.00',
+                  '0.00',
+                  '2.00',
+                  '0.00',
+                ],
+              ]);
+              assert.equal(report.ties, true);
+              await opened(one.id);
             },
           );
 
@@ -419,7 +470,7 @@ test(
                 ],
               );
               assert.deepEqual(
-                report.sales.map((r) => r.net),
+                report.sales.map((r) => r.sold),
                 ['140.00'],
               );
               assert.equal(report.ties, true);
@@ -566,7 +617,7 @@ test(
           );
 
           await t.test(
-            'a bill issued before the books started is counted and named as not in them',
+            'a bill older than the books is named once, apart, and is no fault',
             async () => {
               const one = await company('Early');
               const start = (day: string | null) =>
@@ -582,21 +633,26 @@ test(
               await start('2026-02-01');
               const report = await read(one.id);
               assert.deepEqual(report.taxes, []);
-              assert.equal(report.ties, false);
+              // Named once, with both its taxes; it is not a fault in the books.
               assert.deepEqual(
-                report.broken.map((r) => [r.document?.record, r.why]),
-                [
-                  [early, 'noEntry'],
-                  [early, 'noEntry'],
-                ],
+                [report.ties, report.brokenCount, report.earlyCount],
+                [true, 0, 1],
+                'a bill older than the books is a standing alarm',
+              );
+              assert.deepEqual(
+                report.early.map((r) => [r.document?.record, r.day, r.stored]),
+                [[early, '2026-01-15', '14.00']],
+                'a bill older than the books is not named',
               );
               assert.deepEqual(report.unposted!.counts, [
                 { currency: 'CAD', reason: 'booksNotStarted', count: 1 },
               ]);
               assert.equal(report.unposted!.rows[0]!.document?.record, early);
-              assert.equal(
-                (await read(one.id, { ...QUARTER, from: '2026-02-01' })).ties,
-                true,
+              // Opened without a first day it starts with the books.
+              const opened = await read(one.id, { through: '2026-02-20' });
+              assert.deepEqual(
+                [opened.meta.from, opened.meta.opened, opened.earlyCount],
+                ['2026-02-01', true, 0],
               );
             },
           );
@@ -622,174 +678,6 @@ test(
                 [none.id],
               );
               assert.equal(await kind({ company: none.id }), 'booksNotStarted');
-            },
-          );
-
-          await t.test(
-            'who reads the ledger reports of a company reads its report, nobody else, and no name they may not open',
-            async () => {
-              const other = await company('Other');
-              await issue('fee_note', '2026-01-15', THREE, {
-                company: other.id,
-              });
-              const offered = () =>
-                as('buyer', (view) => app.runtime.taxReport.offered(view));
-              const { holds, everything } = await w.secondPerson();
-              await holds(first.id, everything);
-              const collected = {
-                ...QUARTER,
-                behind: {
-                  figure: 'collected',
-                  currency: 'CAD',
-                  tax: TAX_A,
-                  account: null,
-                },
-              } as const;
-              /** The database asked by itself, without the reader over it. */
-              const asked = (id: string) =>
-                as('buyer', async (view) => {
-                  const client = await pool.connect();
-                  try {
-                    await client.query('BEGIN READ ONLY');
-                    await client.query(
-                      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
-                      [...scope, view.principalId],
-                    );
-                    return (
-                      await client.query<{
-                        answer: {
-                          behind: {
-                            rows: { amount: string; record: string }[];
-                          };
-                        } | null;
-                      }>(
-                        'SELECT platform.tax_report_page($1,$2,$3,$4,$5,$6,$7,0,50) AS answer',
-                        [
-                          id,
-                          view.release.releaseId,
-                          view.pointer.fence,
-                          view.entryPolicyVersion,
-                          QUARTER.from,
-                          QUARTER.through,
-                          JSON.stringify(collected.behind),
-                        ],
-                      )
-                    ).rows[0]!.answer;
-                  } finally {
-                    await client.query('ROLLBACK');
-                    client.release();
-                  }
-                });
-              const kind = async (id: string) =>
-                (await ask({ company: id, ...QUARTER }, 'buyer')).kind;
-              assert.equal(
-                await kind(first.id),
-                'unavailable',
-                'a person without the ledger reports read the tax report',
-              );
-              assert.equal(
-                await asked(first.id),
-                null,
-                'the database gave the report to a person without the right',
-              );
-              assert.equal(await offered(), false);
-              await holds(other.id, [READS_LEDGER]);
-              assert.equal(await offered(), true);
-              assert.equal(
-                await kind(first.id),
-                'unavailable',
-                'the right in one company opened the report of another',
-              );
-              const seen = await read(other.id, collected, 'buyer');
-              assert.deepEqual(
-                seen.behind!.rows.map((r) => [r.amount, r.source, r.document]),
-                [['10.00', true, null]],
-                'a document the reader may not open was named',
-              );
-              assert.deepEqual(
-                (await asked(other.id))!.behind.rows.map((r) => [
-                  r.amount,
-                  r.record,
-                ]),
-                [['1000', null]],
-                'the database named a document the reader may not open',
-              );
-              await holds(first.id, [READS_LEDGER]);
-              const named = await read(first.id, collected, 'buyer');
-              assert.equal(
-                named.behind!.rows[0]!.document?.number,
-                'FN-000001',
-              );
-            },
-          );
-
-          await t.test(
-            '3000 bills are added up in time; past the limit no figure is shown',
-            async () => {
-              const one = await company('Many');
-              const many = (from: number, to: number) =>
-                [
-                  `INSERT INTO platform.document_tax_assessments(tenant_id,environment_id,assessment_id,company_id,document_entity_id,record_id,invocation_id,direction,effect,currency_code,tax_point,tax_point_source,scale,subtotal,tax_total,grand_total)
-                   SELECT $1,$2,md5('a'||n||$3)::uuid,$3::uuid,'northstar.app:entity.custom_fee_note',md5('r'||n||$3)::uuid,md5('i'||n||$3)::uuid,'output','charge','CAD','2026-02-01','documentDate',2,100,14,114 FROM generate_series(${String(from)},${String(to)}) n`,
-                  `INSERT INTO platform.document_tax_lines(tenant_id,environment_id,assessment_id,line_id,code_id,code_version,base)
-                   SELECT $1,$2,md5('a'||n||$3)::uuid,gen_random_uuid(),gen_random_uuid(),1,100 FROM generate_series(${String(from)},${String(to)}) n`,
-                  `INSERT INTO platform.document_tax_component_totals(tenant_id,environment_id,assessment_id,component_id,jurisdiction_id,taxable_base,exempt_base,unrounded,tax,recoverable)
-                   SELECT $1,$2,md5('a'||n||$3)::uuid,k,'place-1',100,0,v,v,0 FROM generate_series(${String(from)},${String(to)}) n CROSS JOIN (VALUES ('${TAX_A}',10),('${TAX_B}',4)) x(k,v)`,
-                  `INSERT INTO platform.ledger_entries(tenant_id,environment_id,entry_id,company_id,currency_code,accounting_date,recorded_at,entry_kind,source_type_id,record_id,source_header_revision,source_line_set_version,rule_id,rule_version,reason_code,entry_number,inputs_digest)
-                   SELECT $1,$2,md5('e'||n||$3)::uuid,$3::uuid,'CAD','2026-02-01',now(),'posting','northstar.app:entity.custom_fee_note',md5('r'||n||$3)::uuid,1,0,'t8:rule',1,'openItem.issue',n,repeat('a',64) FROM generate_series(${String(from)},${String(to)}) n`,
-                  `INSERT INTO platform.ledger_lines(tenant_id,environment_id,entry_id,line_number,company_id,account_id,role_id,qualifier,side,currency_code,amount)
-                   SELECT $1,$2,md5('e'||n||$3)::uuid,m,$3::uuid,a.account_id,'northstar.ledger:role.tax_payable',k,'C','CAD',v FROM generate_series(${String(from)},${String(to)}) n
-                     CROSS JOIN (VALUES (1,'2100','${TAX_A}',1000),(2,'2110','${TAX_B}',400)) x(m,code,k,v)
-                     JOIN platform.ledger_accounts a ON (a.company_id,a.account_code)=($3::uuid,x.code)`,
-                ].map((sql) => w.planted(sql, [...scope, one.id]));
-              await Promise.all(many(1, 3000));
-              await pool.query('ANALYZE');
-              const began = performance.now();
-              const report = await read(one.id);
-              const took = performance.now() - began;
-              assert.deepEqual(
-                taxes(report).map((r) => r[4]),
-                ['30000.00', '12000.00'],
-              );
-              assert.equal(report.ties, true);
-              const paged = await read(one.id, {
-                ...QUARTER,
-                page: 60,
-                behind: {
-                  figure: 'collected',
-                  currency: 'CAD',
-                  tax: TAX_A,
-                  account: null,
-                },
-              });
-              assert.deepEqual(
-                [
-                  paged.behind!.count,
-                  paged.behind!.pages,
-                  paged.behind!.sum,
-                  paged.behind!.rows.length,
-                ],
-                [3000, 60, '30000.00', 50],
-              );
-              t.diagnostic(`3000 bills read in ${took.toFixed(0)} ms`);
-              const whole = await ask({
-                company: one.id,
-                ...QUARTER,
-                whole: true,
-                behind: {
-                  figure: 'collected',
-                  currency: 'CAD',
-                  tax: TAX_A,
-                  account: null,
-                },
-              });
-              assert.equal(whole.kind, 'tooManyRows');
-              await Promise.all(many(3001, 5100));
-              assert.equal(
-                (await ask({ company: one.id, ...QUARTER })).kind,
-                'narrow',
-                'a part of the bills was shown as the whole',
-              );
             },
           );
         } finally {

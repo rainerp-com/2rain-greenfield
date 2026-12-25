@@ -23,6 +23,7 @@ const report = (over: Partial<TaxReport> = {}): TaxReport => ({
     company: COMPANY,
     from: '2026-01-01',
     through: '2026-03-31',
+    opened: false,
     booksStart: '2020-01-01',
     closedThrough: null,
     zone: 'UTC',
@@ -30,7 +31,15 @@ const report = (over: Partial<TaxReport> = {}): TaxReport => ({
     readInstant: '2026-04-01T00:00:00Z',
   },
   currencies: { CAD: 2 },
-  sales: [{ currency: 'CAD', net: '-99.99' }],
+  sales: [
+    {
+      currency: 'CAD',
+      all: '400.01',
+      sold: '-99.99',
+      bare: '500.00',
+      bareCount: 1,
+    },
+  ],
   taxes: [
     {
       currency: 'CAD',
@@ -59,6 +68,8 @@ const report = (over: Partial<TaxReport> = {}): TaxReport => ({
       difference: '0.00',
     },
   ],
+  earlyCount: 0,
+  early: [],
   brokenCount: 0,
   broken: [],
   ties: true,
@@ -134,7 +145,10 @@ test('the spreadsheet says that the books do not agree, and names what', () => {
     null,
   );
   assert.match(csv, /Agrees with the books,No/u);
-  assert.match(csv, /A document holds CAD 10\.00 of Tax A, collected, but/u);
+  assert.match(
+    csv,
+    /A document you may not open holds CAD 10\.00 of Tax A, on sales, but/u,
+  );
 });
 
 test('the rows behind a figure are exported with their total', () => {
@@ -171,7 +185,7 @@ test('each way not to tie has its own sentence', () => {
     brokenSentence({ ...broken, why }, 'Invoice IN-1');
   assert.equal(
     say('differs'),
-    'Invoice IN-1 holds CAD 10.00 of Tax A, collected, but the books hold 9.00 on account 2100.',
+    'Invoice IN-1 holds CAD 10.00 of Tax A, on sales, but the books hold 9.00 on account 2100.',
   );
   assert.match(say('noStoredTax'), /no such tax is stored with it/u);
   assert.match(say('noEntry'), /it is not in the books/u);
@@ -197,6 +211,181 @@ test('the page escapes names and never says that broken books agree', () => {
     bad.indexOf('data-tax-tie="differs"') < bad.indexOf('data-tax-currency'),
     'the figures stand above the warning',
   );
+});
+
+test('the file holds every figure and every sentence that the page holds', () => {
+  const named = (number: string) => ({
+    type: 't',
+    record: COMPANY,
+    number,
+  });
+  const whole = report({
+    taxes: [
+      {
+        ...report().taxes[0]!,
+        label: 'Tax A',
+        place: 'Place 1',
+        taxed: '101.01',
+        untaxed: '102.02',
+        collected: '103.03',
+        claimed: '104.04',
+        difference: '105.05',
+        unclaimed: '106.06',
+      },
+    ],
+    accounts: [
+      {
+        ...report().accounts[0]!,
+        bills: '107.07',
+        hand: '108.08',
+        opening: '109.09',
+        movement: '110.10',
+        difference: '111.11',
+      },
+    ],
+    ties: false,
+    brokenCount: 52,
+    broken: [{ ...broken, document: named('IN-1') }],
+    earlyCount: 53,
+    early: [
+      {
+        currency: 'CAD',
+        day: '2019-12-30',
+        stored: '14.14',
+        document: named('IN-2'),
+      },
+    ],
+    unposted: {
+      counts: [{ currency: 'CAD', reason: 'noDisposition', count: 54 }],
+      rows: [
+        {
+          currency: 'CAD',
+          reason: 'noDisposition',
+          day: '2026-02-03',
+          document: named('IN-3'),
+        },
+      ],
+    },
+  });
+  const ask = at(`/?taxReport=&company=${COMPANY}`)!;
+  const { html } = taxReportBody(
+    ask,
+    whole,
+    [{ recordId: COMPANY, label: 'Harbour' }],
+    links,
+  );
+  const csv = taxReportCsv(whole, 'Harbour', () => 'Invoice', null)
+    .replaceAll('""', '"')
+    .replaceAll(/[",\r\n]+/gu, ' ');
+  // What a person reads, piece by piece, without the form and the ways on.
+  const pieces = html
+    .slice(html.indexOf('data-tax-tie'))
+    .replace(/^[^>]*>/u, '')
+    .split(
+      /<\/?(?:td|th|li|h2|h3|p|section|ul|table|tr|thead|tbody|div)\b[^>]*>/u,
+    )
+    .map((piece) =>
+      piece
+        .replaceAll(/<[^>]*>/gu, '')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&quot;', '"')
+        .replaceAll(/[",\s]+/gu, ' ')
+        .trim(),
+    )
+    .filter(Boolean);
+  assert.ok(pieces.length > 50, String(pieces.length));
+  // Said by the page's own head, or by the file in its own words.
+  const own = [
+    'Do not use these figures before this is cleared up. Ask whoever keeps the books.',
+    'Nothing here is counted above.',
+    'Compared with the books',
+    'Place',
+    'CAD',
+  ];
+  const missing = pieces.filter(
+    (piece) =>
+      !own.includes(piece) &&
+      !csv.includes(piece) &&
+      !csv.includes(piece.replace(/\.$/u, '')) &&
+      // A named list item: each of its words stands in the file.
+      !piece.split(/[:.]? /u).every((word) => csv.includes(word)),
+  );
+  assert.deepEqual(missing, [], 'the file leaves out what the page holds');
+});
+
+test('a sale without any tax in its period stands in the file', () => {
+  const csv = taxReportCsv(
+    report({
+      taxes: [],
+      accounts: [],
+      sales: [
+        {
+          currency: 'CAD',
+          all: '500.00',
+          sold: '500.00',
+          bare: '0.00',
+          bareCount: 0,
+        },
+      ],
+    }),
+    'Harbour',
+    () => 'Invoice',
+    null,
+  );
+  assert.match(
+    csv,
+    /CAD,All sales,500\.00\r\n/u,
+    'the file leaves out the sales of the page',
+  );
+});
+
+test('page, print and file say what the accountant decides, and claim nothing', () => {
+  const companies = [{ recordId: COMPANY, label: 'Harbour' }];
+  const texts = [
+    ...['page', 'print'].map(
+      (output) =>
+        taxReportBody(
+          at(`/?taxReport=&company=${COMPANY}&output=${output}`)!,
+          report(),
+          companies,
+          links,
+        ).html,
+    ),
+    taxReportCsv(report(), 'Harbour', () => 'Invoice', null),
+  ];
+  for (const text of texts) {
+    for (const said of [
+      'Your accountant decides',
+      'Which day counts',
+      'void, a credit or a late bill',
+      'Sales at a rate of 0',
+      'also when it is not paid',
+      'Made on ',
+      'Entries by hand and tax brought over are not in these figures',
+      '1 document has no tax answer',
+    ])
+      assert.ok(text.includes(said), `not said: ${said}`);
+    assert.doesNotMatch(
+      text.replaceAll(/<[^>]*>/gu, ' '),
+      /Collected|claimed back/iu,
+      'a bill is said to be paid or claimed',
+    );
+  }
+});
+
+test('too many bills: no figure, and the longest period that works', () => {
+  const said = (longest: string | null) =>
+    taxReportBody(
+      at(`/?taxReport=&company=${COMPANY}`)!,
+      { kind: 'narrow', from: '2026-01-01', longest },
+      [],
+      links,
+    ).html;
+  assert.match(
+    said('2026-02-19'),
+    /From 2026-01-01 the longest period that works ends on 2026-02-19\./u,
+  );
+  assert.match(said(null), /Choose a shorter period\./u);
 });
 
 test('the page is composed in the local demo and not in the real sign-in', () => {
