@@ -1,5 +1,63 @@
-Verdict: REVISE
-7036f6c4fcacc97d0ba030f24e88f3394b9a6417
+Verdict: ACCEPT
+093672d48bb3556733ddf5144195b83d60bd6ac4
+
+# WAITING-STOCK-1, Round 2
+Read: the difference from 7036f6c4f only. No test was run by me. **This accepts the code, not the proof:** the record still holds `@@PROOF@@`, `@@CONTROLS@@`, `@@GATES@@`, `@@PROOF2@@`, and GitHub has no run for this commit. The three blocking points are repaired. Six small points are left; none loses stock or holds it twice.
+
+## The points of round 1
+| Point | Now | Where |
+|---|---|---|
+| B1 a draft takes goods | **done** | `lineStockWaitingAt` (`line-stock.ts`): only steps where a move holds, plus `waits.states`, which compile works out again. `waits` is offered only with "ordered on". The Job D line is back; `holds-without-shipment`, `holds-ordered-for-removed`, `part-for-record-cost` equal the base |
+| B2 nobody can let go | **done** | `lineStockHoldsLetsGo`: a hold of free stock at any step, bought goods before the holding step; same permission; a hold a move made still refuses |
+| B3a back to the supplier | **done** | `givingHosts`, `planGivingWay`, youngest first; named in the review |
+| B3b a count | **done** | the same plan; locked, posted and read back in the count. An adjustment or scrap by hand still refuses: as ruled, and the record says so |
+| 1 deadlock | **done** | `document-stock-executor.ts` 930-941: posted once more, never inside a list of steps; whole transaction, so nothing is doubled. The test forces a real deadlock. A count needs no repeat: every record it locks holds stock under the key it already has |
+| 2 unreadable record | **done** | `forArrival` gives null: "For another record."; the slip's name needs the right to read slips |
+| 3 letting go says nothing | **done** | the page of the hold: "Held for the next in line" |
+| 4 untrue sentences | **half done** | see small point 1 below |
+| 5 order | **done** | said in the record |
+| 6 speed | **done** | 500 waiting lines, 20,000 reservations: 1,094 to 1,277 ms, page 170 ms (the lane's figures) |
+| 7 missing tests | **done** | taken in again, finished, set aside, declined, Let go in a design with a hold move |
+
+## My own calculation (K older; K and L need 4 each)
+| Step | K | L | Free |
+|---|---|---|---|
+| the company says "from Draft on"; both drafts; 6 arrive | 4 | 2 | 0 |
+| a person lets K's go: L still needs 2, K is left out | 0 | 4 | 2 |
+| two arrivals of 3 at one moment, one stock key, so one after the other | 3, then 4 | 0, then 2 | 0 |
+| undo: 1 of the 6 goes back | 4 | 1 | 0 |
+| undo: 5 go back (missing 5: L 2, then K 3) | 1 | 0 | 0 |
+| undo: all 6 go back | 0 | 0 | 0 |
+| nothing said, no move holds: 6 arrive | 0 | 0 | 6 |
+| nothing said, Open holds, both drafts | 0 | 0 | 6 |
+| nothing said, Open holds, both already Open and short | 4 | 2 | 0 |
+The last row follows the ruling ("from the holding step"), but it changes what a company with such a design sees without a new choice. That is why small point 1 matters.
+
+## Small points, to be done before BUILT
+1. **The approver is not told.** Round 1's sentence "Goods that name no line are held the same way" was taken out of `orderedOnSentence`. What replaced it appears only when `derived.waits` is set. In a design where a move holds and nothing is said, lines at Open do wait, and the text says "is then free stock". Use `derived.waits || holds` in both places, and say for that design: "While a move holds stock for it, goods that name no line are held for it too, the line that waits longest first." One unit test.
+2. **A partly used hold is passed over, and an unlocked record is written** (`waiting-stock.ts` 638-655). `gone` skips the whole hold when the arrival's own plan took only a part; `givingHosts` had counted it in full. Example: K older holds 4, L younger holds 4, both of free stock; 4 more were ordered for L after the yes and sold as free. 3 of L's and 1 of nobody's go back: L's hold falls to 1, then K, whose record is not locked, loses 1. Right is L 0, K 4. The stock key guards the figures, so nothing is lost, but the kernel note says every such record is locked. Repair: leave out of `givingHosts` the holds of records the arrival names (or count on past them), hand `locked` to `planGivingWay`, and use up the rest of a partly used hold.
+3. **After the choice is taken back** and no move holds, `linesWait` is false: holds made before stay, but a return and a count are refused again. Ask for given holds, not for waiting steps, in `givingHosts`, `planGivingWay` and `givingWayWords`. Until then Let go is the way out.
+4. **A return is not bound to the names in its review.** A count asks again when its review changed (`previewStep`); a return compares only its lines. Another record than the one named may give way. Put the plan's text into what the yes is compared with, or tell it after posting.
+5. **The two click paths** "Let go" at Open in a design with a hold move, and the review of a count on its page, are tested at the gateway only.
+6. Fill the record's empty places from runs that were really made.
+
+## Looked for and found right
+- Stock held twice or missing: a hold gives way only for what is missing after what is free and after the arrival's own holds; the kernel still refuses below what is held.
+- Locks: stock keys, records in ID order, item rows; no line row is locked after its header by this change, so ADR-0094 point 9 stands.
+- Another company: every read asks for company, tenant and environment. A design without "ordered on" returns at `linesWait` before any read. Customer B's pins moved only in the schema and one sentence of guidance.
+- Controls: the 27 here and the 32 of PART-FOR-JOB-1 each match exactly once. No older test was made weaker; the one control pointed anew still breaks what it names.
+
+## For the lane that joins batch 271
+1. **Reader:** `LINE_STOCK_WAITS_OPERATION_READER = 227` is taken (227 to 231 are in the batch). Give it 232 or later and move the pins with it.
+2. **DROP-SHIP-1, delivery:** `freeing.stock` in `inventory-posting-service.ts` takes every line that is not set aside. The receipt of a direct delivery would give the customer's 1 to another waiting job, and the slip in the same act would then be refused. Leave the lines of such a delivery out of `freeing`.
+3. **DROP-SHIP-1, undo:** put back, then send back. Without a change: M (younger) holds 1, K (older) waits. The put-back gives K 1, the send-back takes 1 from the youngest: M loses its part, for goods that were never on the shelf. Leave these lines out of `freeing` and out of `leaving` in both halves.
+4. **DROP-SHIP-1, lines marked "Supplier delivers it":** they must not wait for shelf goods. `waitingLines` needs `!fact.direct`. git shows no conflict there.
+5. **Joined tests for 2 to 4:** two jobs that wait for the same item, one that holds 1; deliver straight, undo; both unchanged.
+6. **SHOP-STOCK-1:** items followed by lot or number are never given, so expiry does not meet it. A hold can now give way after a pick list was printed: the list must read the holds again when it is taken.
+7. **TAKEN-LINE-1:** the order is settleArrivedHolds, holdSavedLine, passOn; what an ended line frees goes through `passOn`.
+8. **MOVE-IN-1:** opening stock posts as a count: it serves no waiting line, and its undo now takes from holds of free stock. Decide both and test the undo.
+
+---
 
 # WAITING-STOCK-1, full review, round 1
 Base 50bda0f31. Read only: no test was run. The record still says "controls and gates running" and holds three unfilled places (@@NEIGHBOURS@@, @@CONTROLS@@, @@GATES@@); this judges the code.
