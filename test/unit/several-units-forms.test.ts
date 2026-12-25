@@ -234,3 +234,42 @@ test('a fee of the record is no time: it stands beside the time of its lines', (
   assert.equal((authored.billingPlans as Json[]).length, 2);
   assert.ok((authored.billingPlans as Json[]).some((p) => p.id === RULE));
 });
+
+test('a stage of a line means only what the design says of it', () => {
+  const billedIn = (steps: readonly Step[]) => {
+    const plans = made([...steps, price]).billingPlans as Json[];
+    const within = plans
+      .map(
+        (p) =>
+          (p.bindings as { drafts?: { within?: Json } } | undefined)?.drafts
+            ?.within,
+      )
+      .find((one) => one !== undefined)!;
+    return (within.stages as Json | undefined)?.states;
+  };
+  const state = (label: string) => `northstar.app:state.${UNIT}_${label}`;
+  // Stages nobody tied anything to: a line is billed in each of them.
+  const unmarked = UNIT_STEPS.filter((s) => !/agreed unit books/u.test(s.name));
+  assert.equal(unmarked.length, UNIT_STEPS.length - 1);
+  assert.equal(billedIn(unmarked), undefined);
+  assert.deepEqual(billedIn(UNIT_STEPS), [state('agreed'), state('closed')]);
+  // A shortcut past the agreed stage changes nothing of that.
+  const shortcut = UNIT_STEPS.map((step): Step =>
+    step.name !== `Stages of ${UNIT}`
+      ? step
+      : {
+          ...step,
+          draft: (authored) => {
+            const lifecycle = step.draft(authored) as Json;
+            return {
+              ...lifecycle,
+              transitions: [
+                ...(lifecycle.transitions as Json[]),
+                { label: 'Close at once', from: 'Draft', to: 'Closed' },
+              ],
+            };
+          },
+        },
+  );
+  assert.deepEqual(billedIn(shortcut), [state('agreed'), state('closed')]);
+});
