@@ -731,6 +731,15 @@ export const LOST_DATES_CASES: readonly LostCase[] = [
       await w.undo(rental);
     },
   },
+  {
+    name: 'an order that was over by its dates before the loss is owed as agreed',
+    async run(w) {
+      const rental = await w.out('Hire 5', await w.unit('Loader 5'), 10, -6);
+      const known = ids(await w.bills());
+      await w.report(rental, w.day(-3));
+      assert.equal(rentOf(await w.bills(known)), 400);
+    },
+  },
   ...(
     [
       ['before the loss', -9, 500],

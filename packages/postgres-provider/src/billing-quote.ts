@@ -513,14 +513,14 @@ async function reviewService(
       // what it booked was lost.
       lostAt = byDates ? endOfLosses(await lossesOf(base, company)) : undefined,
       agreedEnd = dated('end'),
-      end =
+      // What was over by agreement before the loss is owed as agreed.
+      cutShort =
         lostAt !== undefined &&
         !(
           typeof agreedEnd === 'string' &&
           Date.parse(agreedEnd) <= Date.parse(lostAt)
-        )
-          ? lostAt
-          : agreedEnd;
+        ),
+      end = cutShort ? lostAt : agreedEnd;
     if (
       lostAt !== undefined &&
       typeof anchor === 'string' &&
@@ -691,7 +691,7 @@ async function reviewService(
         anchor,
         periodStart: prior?.periodStart ?? anchor,
         serviceEnd: end,
-        ...(lostAt !== undefined && { noMinimum: true as const }),
+        ...(cutShort && { noMinimum: true as const }),
         asOf: snapshot.as_of.toISOString(),
         basis: 'agreed',
         bands: [
