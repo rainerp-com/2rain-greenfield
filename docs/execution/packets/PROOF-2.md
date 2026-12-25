@@ -59,7 +59,8 @@ Not every scenario has a control of its own. The share of a bill and the share o
 - **PROOF-1's files run again, 0 failed:** `proof-hire-price` 8, `-plans` 9, `-rules` 4, `-staff` 1, `-stock` 20, `proof-make-price` 11, `proof-repair-bill` 10, `proof-repair-money` 9. `proof-hire-rules` first ran out of its 15 minutes with three others beside it; with less it took 856 s, so its limit is close on a slow machine.
 - `contract-sign-browser` 1 (S42). Unit: `proof-refusals` 3, `proof2-refusals` 3.
 - Typecheck, eslint and prettier on the touched files, `regen-shared --check`, expected-red `validate`: green. Shards 356 to 368, one for each new file; this changes the generated lists of `.github/workflows/ci.yml`.
-- Architecture, the whole folder: 423 of 429. Red only what this sandbox cannot do: four need a real Docker (three of `dependency-boundaries`, one of `repository-hygiene`), two of `test-lock-observability` fail for user root.
+- Round 2 again: typecheck, eslint, prettier, `regen-shared --check`, `validate` (6,813 entries) and the unit files green; the control `proof2-finish-undone-while-out` red as declared (its file changed) and restored. The other two controls were not run again: their files did not change.
+- Architecture, the whole folder: 423 of 429, in both rounds. Red only what this sandbox cannot do: four need a real Docker (three of `dependency-boundaries`, one of `repository-hygiene`), two of `test-lock-observability` fail for user root.
 
 ## Not verified
 - Hosted CI and the full matrix. Nothing was sent to a real model.
