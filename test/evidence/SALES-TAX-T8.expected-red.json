@@ -28,8 +28,8 @@
       "name": "t8-hand-not-collected",
       "claim": "An entry by hand on a tax account is never tax collected.",
       "file": "db/migrations/0305_tax_report.sql",
-      "original": "FROM lines WHERE origin='bills') f GROUP BY 1,2",
-      "replacement": "FROM lines) f GROUP BY 1,2",
+      "original": "FROM lines WHERE origin='bills'\n      UNION ALL SELECT currency_code,tax_id,0,0,0,0,",
+      "replacement": "FROM lines\n      UNION ALL SELECT currency_code,tax_id,0,0,0,0,",
       "test": {
         "files": ["test/postgres/tax-report.test.ts"]
       },

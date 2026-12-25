@@ -38,6 +38,7 @@ export const TAX_FIGURES = [
   'untaxed',
   'collected',
   'claimed',
+  'claimedByHand',
   'difference',
   'unclaimed',
 ] as const;
@@ -107,6 +108,8 @@ const answered = z.object({
       untaxed: minor,
       collected: minor,
       claimed: minor,
+      /** A line of the journal that says so (SALES-TAX-T7A); in no other figure. */
+      claimedByHand: minor,
       difference: minor,
       unclaimed: minor,
     }),
@@ -478,6 +481,7 @@ export function createTaxReportGateway({
         claimed: money(row.claimed, row.currency),
         difference: money(row.difference, row.currency),
         unclaimed: money(row.unclaimed, row.currency),
+        claimedByHand: money(row.claimedByHand, row.currency),
       })),
       accounts: facts.accounts.map((row) => ({
         ...row,

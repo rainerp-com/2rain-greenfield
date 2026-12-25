@@ -50,6 +50,7 @@ const report = (over: Partial<TaxReport> = {}): TaxReport => ({
       untaxed: '0.00',
       collected: '-10.00',
       claimed: '0.00',
+      claimedByHand: '0.00',
       difference: '-10.00',
       unclaimed: '0.00',
     },
@@ -132,7 +133,7 @@ test('a figure below zero stays a number in the spreadsheet, a name never starts
   const csv = taxReportCsv(report(), '@Company', () => 'Invoice', null);
   assert.match(
     csv,
-    /\r\nCAD,"'=Tax ""A"", <b>",'\+Place,-99\.99,0\.00,-10\.00,0\.00,-10\.00,0\.00\r\n/u,
+    /\r\nCAD,"'=Tax ""A"", <b>",'\+Place,-99\.99,0\.00,-10\.00,0\.00,0\.00,-10\.00,0\.00\r\n/u,
   );
   assert.match(csv, /^Tax report,'@Company\r\n/u);
 });
@@ -229,6 +230,7 @@ test('the file holds every figure and every sentence that the page holds', () =>
         untaxed: '102.02',
         collected: '103.03',
         claimed: '104.04',
+        claimedByHand: '108.80',
         difference: '105.05',
         unclaimed: '106.06',
       },

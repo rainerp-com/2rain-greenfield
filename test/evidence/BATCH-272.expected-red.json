@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "BATCH-272",
+  "entries": [
+    {
+      "name": "b272-payment-told-from-claimed-back",
+      "claim": "A payment to the tax office is never shown as tax claimed back by hand.",
+      "file": "db/migrations/0305_tax_report.sql",
+      "original": "h.tax_use IS NOT DISTINCT FROM 'claimedBack' AS by_hand",
+      "replacement": "h.tax_use IS NOT NULL AS by_hand",
+      "test": {
+        "files": ["test/postgres/batch-272-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-joined.test.ts",
+          "name": "claimed back by hand has its own figure; a payment has none; neither is in the difference",
+          "expected": "tax claimed back by hand is not told from a payment"
+        }
+      ]
+    },
+    {
+      "name": "b272-reversal-means-its-entry",
+      "claim": "The reversal of tax claimed back by hand takes that figure back.",
+      "file": "db/migrations/0305_tax_report.sql",
+      "original": "coalesce(x.reverses_entry_id,x.entry_id),l.line_number",
+      "replacement": "x.entry_id,l.line_number",
+      "test": {
+        "files": ["test/postgres/batch-272-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-joined.test.ts",
+          "name": "the reversal of such an entry takes the figure back on its own day",
+          "expected": "a reversal does not mean what its entry meant"
+        }
+      ]
+    }
+  ]
+}

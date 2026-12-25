@@ -11,7 +11,8 @@
 --    day it was booked. Never by today's rates, codes or accounts.
 -- 2. Tax on sales and to claim back are ledger lines (role and tax of the
 --    line). Sales are the bills' stored evidence, a credit or a void as a
---    minus. Sales whose document has no tax answer stand apart, from their
+--    minus. Tax claimed back by hand (0304) has a figure of its own, beside the
+--    difference. Sales whose document has no tax answer stand apart, from their
 --    entry, and are never put under "without this tax".
 -- 3. The tie, for each tax account and currency: tax stored with the bills, on
 --    the account each bill's OWN entry used, plus entered by hand, plus brought
@@ -78,9 +79,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     SELECT x.entry_id,x.entry_number,x.accounting_date AS day,x.entry_kind,x.reason_code,x.source_type_id,x.record_id,
       l.currency_code,l.account_id,l.qualifier AS tax_id,a.kind_role_id='northstar.ledger:role.tax_payable' AS collects,
       CASE WHEN (l.side='C')=(a.kind_role_id='northstar.ledger:role.tax_payable') THEN l.amount ELSE -l.amount END::numeric AS amount,
-      CASE WHEN x.entry_kind='opening' THEN 'opening' WHEN x.entry_kind IN ('posting','recognition') THEN 'bills' ELSE 'hand' END AS origin
+      CASE WHEN x.entry_kind='opening' THEN 'opening' WHEN x.entry_kind IN ('posting','recognition') THEN 'bills' ELSE 'hand' END AS origin,
+      -- What a line by hand says of itself; a reversal means what its entry meant.
+      h.tax_use IS NOT DISTINCT FROM 'claimedBack' AS by_hand
       FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,company_id,entry_id,currency_code)
       JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+      LEFT JOIN platform.ledger_hand_tax_lines h ON (h.tenant_id,h.environment_id,h.entry_id,h.line_number)
+        =(t,e,coalesce(x.reverses_entry_id,x.entry_id),l.line_number)
       WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day
         AND a.kind_role_id IN ('northstar.ledger:role.tax_payable','northstar.ledger:role.tax_recoverable')
       LIMIT most+1
@@ -170,11 +175,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     SELECT currency_code,day,source_type_id,record_id,sum(stored) AS stored,
       row_number() OVER (ORDER BY day,source_type_id COLLATE "C",record_id) AS n FROM wrong WHERE why='noEntry' AND day<books GROUP BY 1,2,3,4
   ), taxes AS (
-    SELECT currency_code,tax_id,sum(taxed) AS taxed,sum(collected) AS collected,sum(claimed) AS claimed,sum(unclaimed) AS unclaimed FROM (
+    SELECT currency_code,tax_id,sum(taxed) AS taxed,sum(collected) AS collected,sum(claimed) AS claimed,sum(unclaimed) AS unclaimed,sum(by_hand) AS by_hand FROM (
       SELECT currency_code,tax_id,CASE WHEN collects THEN base ELSE 0 END AS taxed,0 AS collected,0 AS claimed,
-        CASE WHEN collects THEN 0 ELSE unclaimed END AS unclaimed FROM stored WHERE entry_id IS NOT NULL
-      UNION ALL SELECT currency_code,tax_id,0,CASE WHEN collects THEN amount ELSE 0 END,CASE WHEN collects THEN 0 ELSE amount END,0
-        FROM lines WHERE origin='bills') f GROUP BY 1,2
+        CASE WHEN collects THEN 0 ELSE unclaimed END AS unclaimed,0 AS by_hand FROM stored WHERE entry_id IS NOT NULL
+      UNION ALL SELECT currency_code,tax_id,0,CASE WHEN collects THEN amount ELSE 0 END,CASE WHEN collects THEN 0 ELSE amount END,0,0
+        FROM lines WHERE origin='bills'
+      UNION ALL SELECT currency_code,tax_id,0,0,0,0,CASE WHEN collects THEN -amount ELSE amount END FROM lines WHERE by_hand) f GROUP BY 1,2
   ), nets AS (
     SELECT currency_code,sum(net) AS net,sum(bare) AS bare,count(DISTINCT (document_entity_id,record_id)) FILTER (WHERE bare IS NOT NULL) AS bare_count FROM (
       SELECT currency_code,net,NULL::numeric AS bare,document_entity_id,record_id FROM sales
@@ -202,6 +208,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       UNION ALL SELECT 'collected',currency_code,tax_id,NULL,entry_number,day,source_type_id,record_id,reason_code,origin,amount FROM lines WHERE origin='bills' AND collects
       UNION ALL SELECT 'claimed',currency_code,tax_id,NULL,entry_number,day,source_type_id,record_id,reason_code,origin,amount FROM lines WHERE origin='bills' AND NOT collects
       UNION ALL SELECT 'difference',currency_code,tax_id,NULL,entry_number,day,source_type_id,record_id,reason_code,origin,CASE WHEN collects THEN amount ELSE -amount END FROM lines WHERE origin='bills'
+      UNION ALL SELECT 'claimedByHand',currency_code,tax_id,NULL,entry_number,day,source_type_id,record_id,reason_code,origin,CASE WHEN collects THEN -amount ELSE amount END FROM lines WHERE by_hand
       UNION ALL SELECT 'unclaimed',currency_code,tax_id,NULL,entry_number,day,document_entity_id,record_id,reason,'bills',unclaimed FROM stored WHERE NOT collects AND entry_id IS NOT NULL
       UNION ALL SELECT 'bills',currency_code,NULL,account_id,entry_number,day,source_type_id,record_id,reason_code,'bills',stored FROM compared WHERE account_id IS NOT NULL
       UNION ALL SELECT origin,currency_code,NULL,account_id,entry_number,day,source_type_id,record_id,reason_code,origin,amount FROM lines WHERE origin<>'bills'
@@ -228,7 +235,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         'bare',trim_scale(coalesce(bare,0))::text,'bareCount',bare_count) ORDER BY currency_code COLLATE "C"),'[]') FROM nets),
     'taxes',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',x.currency_code,'tax',x.tax_id,'label',c.label,'place',p.label,
         'taxed',trim_scale(x.taxed)::text,'untaxed',trim_scale(coalesce(n.net,0)-x.taxed)::text,'collected',x.collected::text,'claimed',x.claimed::text,
-        'difference',(x.collected-x.claimed)::text,'unclaimed',trim_scale(x.unclaimed)::text)
+        'difference',(x.collected-x.claimed)::text,'unclaimed',trim_scale(x.unclaimed)::text,'claimedByHand',x.by_hand::text)
         ORDER BY x.currency_code COLLATE "C",x.tax_id IS NULL,c.label COLLATE "C",x.tax_id COLLATE "C"),'[]')
       FROM taxes x LEFT JOIN nets n USING (currency_code)
       LEFT JOIN platform.tax_components c ON (c.tenant_id,c.environment_id,c.component_id)=(t,e,x.tax_id)
