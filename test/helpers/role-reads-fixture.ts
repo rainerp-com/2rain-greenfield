@@ -292,7 +292,7 @@ export const roleReadsRelease = (...changes: readonly Change[]) =>
   installed((authored) => authored, changes);
 export const releaseWithGiving = (...changes: readonly Change[]) =>
   installed(giveJobs, changes);
-const installed = (
+export const installed = (
   revise: (authored: Row) => Row,
   changes: readonly Change[],
 ) => {
