@@ -31,7 +31,7 @@ Entering, ending and reading the list: whoever may enter this company's tax numb
 | a proof taken back while a bill is being issued | it waits; the bill is 110.00, no deadlock |
 | a type without posting (5 % and 7 % of 20.20, proof for the 7 %) | 21.21; a reason typed on a line stays for that line |
 
-## Migration 0304 (provisional), and the join with T4A and T7A
+## Migration 0307 (provisional), and the join with T4A and T7A
 One table, 15 new functions. Six are restated whole from their last text, each with a call or a few words more: 0296 `tax_subject_state` (two WHEN), `tax_review` (two actions, two IDs, the company check), `tax_confirm` (two WHEN, two refusals); 0297 `open_item_post_preview` (`tax_with_proofs(...)` around `exemptions`), `open_item_assess_tax` (`tax_issue_exemptions(...)` around `exemptions`), `open_item_post` (`exemption_scope='line'` in the line check, and one `PERFORM tax_require_proofs(...)`). At the join put these calls into the text of T4A and T7A; never take one side whole.
 - **T4A:** the codes come from `facts->'lines'` and from what the executor sends, so a code that a rule answered counts as typed. Two CHECK lists of actions join.
 - **T8:** what a proof left untaxed is `document_tax_line_components.exemption_scope = 'party'`; the base stands in `exempt_base`.
