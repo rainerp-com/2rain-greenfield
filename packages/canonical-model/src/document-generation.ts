@@ -1,3 +1,4 @@
+import { taxReasonFieldIds } from './document-tax-schema.js';
 import type {
   ReportCurrencyBinding,
   VersionedNormalizedApplicationPackage,
@@ -522,6 +523,8 @@ function pairProblem(
   {
     if (skip.has(pair.to))
       return `${to.label}: that field is filled by the button itself.`;
+    if (taxReasonFieldIds(def).has(pair.to))
+      return `${to.label}: the reason for another tax code is typed by a person, never copied.`;
     const sourceField = fieldOf(from.entityId, pair.from);
     const sourceLink = linkOf(from.entityId, pair.from);
     if (!sourceField && !sourceLink)

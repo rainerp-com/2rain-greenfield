@@ -18,6 +18,8 @@ import type {
 } from '../../packages/postgres-provider/src/tax-catalog.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { bindOpenItems } from '../../packages/canonical-model/src/open-item.js';
+import { documentGenerationCopyProblem } from '../../packages/canonical-model/src/document-generation.js';
+import { settableFields } from '../../packages/canonical-model/src/linked-step.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
   taxAnswerRefusal,
@@ -37,6 +39,18 @@ import {
   taxRulesSentences,
   taxRulesTargets,
 } from '../../packages/customization/src/index.js';
+
+import { lineFillGuarded } from '../../packages/customization/src/line-fill.js';
+import {
+  keepTaxChoices,
+  suppliedLineCells,
+  type OpenItemIssueBinding,
+  type SuppliedLine,
+} from '../../packages/postgres-provider/src/open-item-capability-executor.js';
+import {
+  droppedWordsNotes,
+  NOTHING_DROPPED,
+} from '../../packages/postgres-provider/src/supplied-line-words.js';
 
 type Json = Record<string, unknown>;
 const ns = 'northstar.app:';
@@ -419,4 +433,180 @@ test('a rule typed on the Sales tax page, and what is shown before the yes', () 
       () => taxProposal(settings, 'rule', { ...typed, ...over }),
       sentence,
     );
+});
+
+const LINES = 'field.custom_customer_bill_lines_';
+const REASON = ns + LINES + 'reason_for_another_tax_code';
+const KIND = ns + LINES + 'kind_of_line';
+const CODE = ns + LINES + 'tax_code';
+const ruledDesign = () =>
+  apply(
+    placed,
+    draftTaxRules(taxRulesTargets(placed), {
+      invoice: BILL,
+      places: { [ORDER]: DELIVERED },
+    }),
+  );
+
+test('no fill, copy or step writes a reason, and none sets the place that decides the tax', () => {
+  const ruled = ruledDesign();
+  const fill = lineFillGuarded(ruled);
+  assert.ok(
+    fill.unwritable(REASON),
+    'a fill may write the reason in the name of a person',
+  );
+  assert.ok(fill.unwritable(ns + 'field.custom_customer_bill_place'));
+  assert.ok(!fill.unwritable(KIND), 'a kind may be filled');
+  const model = normalized(ruled);
+  const [orderText] = (ruled.fields as Json[])
+    .filter(
+      (f) =>
+        (f.entity as Json).targetId === ORDER &&
+        (f.fieldType as Json).kind === 'textFieldType',
+    )
+    .map((f) => String(f.fieldId));
+  const copied = (to: string) =>
+    documentGenerationCopyProblem(
+      model,
+      { from: orderText!, to },
+      { entityId: ORDER, label: 'Orders' },
+      { entityId: BILL + '_lines', label: 'Lines' },
+      new Set(),
+    );
+  assert.match(
+    copied(REASON) ?? '',
+    /typed by a person, never copied/u,
+    'a button may copy a reason',
+  );
+  assert.doesNotMatch(copied(KIND) ?? '', /typed by a person/u);
+  const settable = (from: Json) =>
+    settableFields(from, ORDER).map(({ fieldId }) => fieldId);
+  assert.ok(settable(placed).includes(DELIVERED));
+  assert.ok(
+    !settable(ruled).includes(DELIVERED),
+    'an automatic step may change the place that decides the tax',
+  );
+});
+
+test('a code and its reason stay when a button drafts the line again, or are named', () => {
+  const issue = {
+    item: {},
+    tax: {
+      lineTaxCodeFieldId: CODE,
+      rules: { lineKindFieldId: KIND, lineReasonFieldId: REASON },
+    },
+  } as unknown as OpenItemIssueBinding;
+  const line = (over: Partial<SuppliedLine>): SuppliedLine => ({
+    lineId: 'new',
+    cents: '110000',
+    taxKind: 'Rent',
+    replaces: { lineId: 'old' } as never,
+    ...over,
+  });
+  const keep = (
+    stored: { code?: string; reason?: string; kind?: string },
+    lines: readonly SuppliedLine[] = [line({})],
+    typedOver: readonly string[] = [],
+  ) => {
+    const cells: Record<string, string | undefined> = {
+      [CODE]: stored.code,
+      [REASON]: stored.reason,
+      [KIND]: stored.kind,
+    };
+    const { lines: kept, dropped } = keepTaxChoices(
+      { issue, lines },
+      ['old'],
+      (_, fieldId) => cells[fieldId] ?? null,
+      () => typedOver,
+    );
+    return [
+      kept[0] &&
+        Object.fromEntries(
+          suppliedLineCells(issue, kept[0]).map(({ fieldId, value }) => [
+            fieldId.split(LINES)[1],
+            value,
+          ]),
+        ),
+      dropped,
+    ];
+  };
+  const agreed = { code: 'X2', reason: 'Agreed in writing' };
+  assert.deepEqual(
+    keep({ ...agreed, kind: 'rent' }),
+    [
+      {
+        tax_code: 'X2',
+        kind_of_line: 'Rent',
+        reason_for_another_tax_code: 'Agreed in writing',
+      },
+      [],
+    ],
+    'a chosen code was lost when the line was drafted again',
+  );
+  // A charge that names a fixed code, and no kind: the kind was typed too.
+  assert.deepEqual(
+    keep({ ...agreed, kind: 'Rent' }, [
+      line({ taxKind: undefined, taxCode: 'X1' }),
+    ]),
+    [
+      {
+        tax_code: 'X2',
+        kind_of_line: 'Rent',
+        reason_for_another_tax_code: 'Agreed in writing',
+      },
+      [],
+    ],
+  );
+  // Nothing of a person's: the button's own code, or none.
+  assert.deepEqual(
+    keep({ code: 'X9', kind: 'Rent' }, [
+      line({ taxKind: undefined, taxCode: 'X1' }),
+    ])[0],
+    {
+      tax_code: 'X1',
+      kind_of_line: null,
+      reason_for_another_tax_code: null,
+    },
+  );
+  const anotherKind = keep({ ...agreed, kind: 'Fee' });
+  assert.deepEqual(
+    anotherKind[1],
+    ['X2, Agreed in writing'],
+    'a chosen code was dropped without a word',
+  );
+  assert.deepEqual(keep(agreed, [])[1], ['X2, Agreed in writing']);
+  assert.deepEqual(keep({}, [])[1], []);
+  const [note] = droppedWordsNotes(
+    { ...NOTHING_DROPPED, codes: anotherKind[1] as string[] },
+    BILL,
+  );
+  assert.match(
+    note!.text,
+    /^A tax code a person chose was not kept, .*: “X2, Agreed in writing”\. .*before you issue/u,
+  );
+});
+
+test('a code that Issue would refuse is never shown as no tax', () => {
+  const why = (unusable: 'unknown' | 'retired' | 'noRate' | null) =>
+    taxReasonRows({
+      issued: false,
+      lines: [
+        {
+          lineId: 'a',
+          number: '1',
+          kind: 'Rent',
+          place: 'Place 1',
+          code: 'X1',
+          ruleFrom: '2026-01-01',
+          ruleCode: 'X1',
+          reason: null,
+          taxes: [],
+          unusable,
+        },
+      ],
+    })[0]![2];
+  assert.match(why(null), /^No tax\. /u);
+  assert.match(why('noRate'), /^This code has no rate yet on the day/u);
+  assert.match(why('retired'), /^This code is no longer used/u);
+  assert.match(why('unknown'), /^This code is not on the list/u);
 });

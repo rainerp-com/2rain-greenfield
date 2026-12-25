@@ -51,6 +51,29 @@ export interface DocumentTaxDeclaration {
   readonly rules?: DocumentTaxRulesDeclaration | undefined;
 }
 
+/**
+ * The fields that say why a person chose another code than the rule's. Nothing
+ * but a person's own typing ever writes one: no default, fill, copy, step or
+ * import, or a bill would keep a reason that nobody gave. (A starting value is
+ * an amount, never a text.)
+ */
+export function taxReasonFieldIds(revision: unknown): ReadonlySet<string> {
+  const taxes = (
+    revision as {
+      readonly documentTaxes?:
+        | readonly {
+            readonly rules?: DocumentTaxRulesDeclaration | undefined;
+          }[]
+        | undefined;
+    } | null
+  )?.documentTaxes;
+  return new Set(
+    (taxes ?? []).flatMap(({ rules }) =>
+      rules ? [rules.lineReasonFieldId] : [],
+    ),
+  );
+}
+
 export function documentTaxSchemas(canonicalId: z.ZodType<string>) {
   const declaration: z.ZodType<DocumentTaxDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),

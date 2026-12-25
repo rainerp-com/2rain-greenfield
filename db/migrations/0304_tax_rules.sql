@@ -442,7 +442,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
             WHERE (v.tenant_id, v.environment_id, v.code_id) = (t, e, c.code_id) AND v.effective_from <= point ORDER BY v.version DESC LIMIT 1) v
           JOIN platform.tax_catalog_version_components x ON (x.tenant_id, x.environment_id, x.code_id, x.version) = (t, e, c.code_id, v.version)
           JOIN platform.tax_components k ON (k.tenant_id, k.environment_id, k.component_id) = (t, e, x.component_id)
-          WHERE (c.tenant_id, c.environment_id, c.code) = (t, e, l->>'code'))) ORDER BY n), '[]') INTO lines
+          WHERE (c.tenant_id, c.environment_id, c.code) = (t, e, l->>'code')),
+        -- A code that Issue would refuse is never shown as "no tax".
+        'unusable', CASE WHEN l->>'code' IS NULL THEN NULL
+          WHEN NOT EXISTS (SELECT FROM platform.tax_catalog_codes c WHERE (c.tenant_id, c.environment_id, c.code) = (t, e, l->>'code')) THEN 'unknown'
+          WHEN NOT EXISTS (SELECT FROM platform.tax_catalog_codes c WHERE (c.tenant_id, c.environment_id, c.code) = (t, e, l->>'code') AND c.active) THEN 'retired'
+          WHEN NOT EXISTS (SELECT FROM platform.tax_catalog_codes c JOIN platform.tax_catalog_versions v USING (tenant_id, environment_id, code_id)
+            WHERE (c.tenant_id, c.environment_id, c.code) = (t, e, l->>'code') AND v.effective_from <= point) THEN 'noRate' END) ORDER BY n), '[]') INTO lines
     FROM jsonb_array_elements(north_star_internal.tax_rule_lines(binding, storage, record, company)) WITH ORDINALITY AS answers(l, n);
   RETURN jsonb_build_object('issued', false, 'lines', lines); END $$;
 

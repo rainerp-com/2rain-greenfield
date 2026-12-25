@@ -56,6 +56,9 @@ export interface LineEdits {
   readonly words: readonly string[];
   /** The other fields that changed, when the change names them. */
   readonly claimed: readonly string[];
+  /** SALES-TAX-T4A: a tax code or its reason, where tax rules leave both to a
+   * person. */
+  readonly chosen: readonly string[];
 }
 
 const wordsOf = new WeakMap<object, Map<string, ReadonlySet<string>>>();
@@ -216,13 +219,14 @@ export async function editsSinceClaim(
       });
       const typed = new Set<string>();
       const claimed = new Set<string>();
+      const chosen = new Set<string>();
       let unnamed = false;
       for (const name of since.flatMap((row) => row.fields)) {
         const fieldId = byAudit.get(name);
         if (fieldId === undefined) unnamed = true;
         else if (words.has(fieldId)) typed.add(fieldId);
-        else if (answered.includes(name) || codes.always.includes(name))
-          continue;
+        else if (codes.always.includes(name)) chosen.add(fieldId);
+        else if (answered.includes(name)) continue;
         else claimed.add(fieldId);
       }
       return [
@@ -235,6 +239,7 @@ export async function editsSinceClaim(
             claimed.size === 0,
           words: [...typed].sort(),
           claimed: [...claimed].sort(),
+          chosen: [...chosen].sort(),
         },
       ] as const;
     }),
@@ -617,15 +622,25 @@ export interface DroppedWords {
   readonly anew: readonly string[];
   /** On a line that was taken off. */
   readonly gone: readonly string[];
+  /** SALES-TAX-T4A: tax codes a person chose, each with its reason. */
+  readonly codes: readonly string[];
 }
-export const NOTHING_DROPPED: DroppedWords = { anew: [], gone: [] };
+export const NOTHING_DROPPED: DroppedWords = { anew: [], gone: [], codes: [] };
+export const alsoDropped = (
+  one: DroppedWords,
+  other: DroppedWords,
+): DroppedWords => ({
+  anew: [...one.anew, ...other.anew],
+  gone: [...one.gone, ...other.gone],
+  codes: [...one.codes, ...other.codes],
+});
 
 /**
  * What a press says of them: which, for a person who may read the lines of
  * the document (`line`), so that a correction can be typed again.
  */
 export function droppedWordsNotes(
-  { anew, gone }: DroppedWords,
+  { anew, gone, codes }: DroppedWords,
   line: string,
 ): PressSentence[] {
   const note = (
@@ -659,6 +674,11 @@ export function droppedWordsNotes(
       gone,
       (which) =>
         `Words typed on the draft went with the lines that were taken off it${which}.`,
+    ),
+    ...note(
+      codes,
+      (which) =>
+        `A tax code a person chose was not kept, because its line is of another kind now or was taken off${which}. The tax rules answer for the lines that stand. Look at the tax code of each line before you issue, and choose again where it is needed.`,
     ),
   ];
 }

@@ -72,7 +72,11 @@ import {
   storedPressNotes,
 } from '../../runtime/src/press-notes.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
-import { droppedWordsNotes, NOTHING_DROPPED } from './supplied-line-words.js';
+import {
+  alsoDropped,
+  droppedWordsNotes,
+  NOTHING_DROPPED,
+} from './supplied-line-words.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -1134,6 +1138,9 @@ export async function reviewChargeBinding(
             // SALES-TAX-T3A: a charge that names no code leaves it to a person.
             (issued.tax !== undefined &&
               classify(line.componentId).taxCode !== undefined &&
+              // SALES-TAX-T4A: another code that stands with a person's reason
+              // is no edit of what the button claimed.
+              now.taxReason === null &&
               now.taxCode !== classify(line.componentId).taxCode) ||
             (classify(line.componentId).taxKind !== undefined &&
               now.taxKind !== classify(line.componentId).taxKind)),
@@ -2799,10 +2806,7 @@ function generateExecutor(
                 ),
                 documentDate,
               });
-              dropped = {
-                anew: [...dropped.anew, ...written.wordsDropped.anew],
-                gone: [...dropped.gone, ...written.wordsDropped.gone],
-              };
+              dropped = alsoDropped(dropped, written.wordsDropped);
               for (const [lineId, words] of written.said)
                 said.set(lineId, words);
               for (const supply of invoice.supplies)

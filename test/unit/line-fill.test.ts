@@ -209,6 +209,11 @@ test('line fill refuses wrong owners, scaled text, incompatible links, monetary,
   rejected((pkg, f) => {
     pkg.documentTaxes = [{ lineTaxCodeFieldId: f.map[1]!.to }] as never;
   }, /unwritableTarget/u);
+  // SALES-TAX-T4A: a reason is a person's own, and a place decides the tax.
+  for (const key of ['lineReasonFieldId', 'placeFieldId'])
+    rejected((pkg, f) => {
+      pkg.documentTaxes = [{ rules: { [key]: f.map[1]!.to } }] as never;
+    }, /unwritableTarget/u);
   rejected((pkg, f) => {
     pkg.rollups = [{ fieldId: f.map[2]!.to }] as never;
   }, /unwritableTarget/u);

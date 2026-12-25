@@ -756,6 +756,10 @@ function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
       add(tax.rules.lineKindFieldId);
       add(tax.rules.lineReasonFieldId);
       add(tax.rules.placeFieldId);
+      // The place on a billed record decides the tax as well.
+      if (Array.isArray(tax.rules.sources))
+        for (const source of tax.rules.sources as readonly unknown[])
+          if (record(source)) add(source.fieldId);
     }
   }
   for (const { counterRole } of source?.openItemPostings ?? [])

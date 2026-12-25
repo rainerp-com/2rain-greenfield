@@ -13,11 +13,18 @@ import {
   taxReasonRows,
 } from '../../packages/canonical-model/src/tax-answer-words.js';
 import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
-import { controls, DAY, withHires, words } from '../helpers/rate-hires.js';
+import {
+  controls,
+  DAY,
+  UNITS,
+  withHires,
+  words,
+} from '../helpers/rate-hires.js';
 import {
   atOnce,
   INVOICE,
   salesTax,
+  TAX_A,
   TAX_ON,
 } from '../helpers/sales-tax-world.js';
 import {
@@ -363,6 +370,114 @@ test(
           },
         );
 
+        await t.test(
+          "a person's code and reason stay when the price changes and the button is pressed again: 110.00, not 154.00",
+          async () => {
+            const on = await billed('Place 2');
+            const chosen = async () => {
+              const rent = (await rules.drafted(on.bill))[1]!;
+              const values = await tax.stored(`${INVOICE}_lines`, rent.id);
+              return [
+                rent.id,
+                values[lineField('tax_code')],
+                values[lineField('reason_for_another_tax_code')],
+              ];
+            };
+            const [first] = await chosen();
+            await tax.typeCode([first as string], 'ONLY-A');
+            await rules.change(`${INVOICE}_lines`, first as string, {
+              [lineField('reason_for_another_tax_code')]: 'Agreed in writing',
+            });
+            const own = await review(on, ['100', '400', '1100', '10'], 'own');
+            const saved = await on.post(
+              controls(own.html, 'confirmationGrant'),
+            );
+            assert.equal(saved.status, 303, words(saved.html));
+            await publishedEarlier({ pool });
+            await on.generate();
+            const [now, ...kept] = await chosen();
+            assert.notEqual(now, first, 'the line was not drafted again');
+            assert.deepEqual(
+              kept,
+              ['ONLY-A', 'Agreed in writing'],
+              'a chosen code was lost when the button was pressed again',
+            );
+            await issue(on.bill);
+            assert.deepEqual((await figures(on.bill)).slice(0, 3), [
+              '1210.00',
+              '110.00',
+              '1320.00',
+            ]);
+          },
+        );
+        await t.test(
+          'a charge that names a fixed code leaves a chosen one alone, however often it is pressed',
+          async () => {
+            const fixed = await hire(UNITS, AGREED, 2, party);
+            const prices = await review(fixed, ['25', '100', '400', '1000']);
+            await fixed.post(controls(prices.html, 'confirmationGrant'));
+            await publishedEarlier({ pool });
+            await fixed.elapsed(3 * DAY);
+            await fixed.generate();
+            const [{ line, invoice } = { line: '', invoice: '' }] =
+              await fixed.lines();
+            assert.equal(
+              (await tax.stored(`${INVOICE}_lines`, line))[
+                lineField('tax_code')
+              ],
+              'BOTH',
+            );
+            await rules.change(`${INVOICE}_lines`, line, {
+              [lineField('tax_code')]: 'NONE',
+              [lineField('kind_of_line')]: 'Rent',
+              [lineField('reason_for_another_tax_code')]: 'Agreed',
+            });
+            const [task] = await Promise.all([
+              fixed.refused().catch(() => fixed.generate()),
+            ]);
+            assert.ok(task);
+            assert.deepEqual(
+              (await tax.generatedOn(invoice)).filter((id) => id !== line),
+              [],
+              'a line nobody changed was drafted again',
+            );
+            await books.date(invoice, DATE);
+            await rules.change(INVOICE, invoice, { [PLACE]: 'Place 2' });
+            await issue(invoice);
+            assert.deepEqual((await figures(invoice)).slice(0, 3), [
+              '400.00',
+              '0.00',
+              '400.00',
+            ]);
+          },
+        );
+        await t.test(
+          'a code without a rate yet, or one no longer used, is not shown as "no tax"',
+          async () => {
+            await tax.code('LATER', { [TAX_A]: '10' }, '2027-01-01');
+            await tax.code('OLD', { [TAX_A]: '10' });
+            for (const code of ['LATER', 'OLD'])
+              await rules.enter(`On ${code}`, code);
+            await pool.query(
+              "UPDATE platform.tax_catalog_codes SET active=false WHERE code='OLD'",
+            );
+            const invoice = await typed(
+              [{ kind: 'On LATER' }, { kind: 'On OLD' }],
+              'Place 1',
+            );
+            const rows = taxReasonRows((await rules.reasons(invoice))!);
+            assert.match(
+              rows[0]![2],
+              /^This code has no rate yet on the day of the invoice/u,
+              'a code without a rate is shown as no tax',
+            );
+            assert.match(rows[1]![2], /^This code is no longer used/u);
+            assert.match(
+              (await said(invoice)) + (await said(invoice)),
+              /Nothing was issued\./u,
+            );
+          },
+        );
         await t.test(
           'the day of the invoice picks the rule; "no answer" stops it again; the last one entered counts',
           async () => {

@@ -29,6 +29,7 @@ import { docgenLineNumberFieldId } from '../../canonical-model/src/document-gene
 import {
   lineExemptions,
   TAX_CODE_PATTERN,
+  taxLineFieldIds,
   type LineExemption,
 } from '../../canonical-model/src/document-tax.js';
 import {
@@ -4358,6 +4359,14 @@ export type OpenItemIssueBinding = Extract<
   { bindingVersion: 'openItem.issue/v1' | 'openItem.issue/v2' }
 >;
 
+/** SALES-TAX-T4A: a code and its reason as a person typed them, and the kind
+ * where the button names none. Never checked here: Issue does. */
+export interface TaxChoice {
+  readonly code: string | null;
+  readonly reason: string | null;
+  readonly kind: string | null;
+}
+
 export interface SuppliedLine {
   readonly lineId: string;
   /** Amount in minor units of two decimals (cents). */
@@ -4368,6 +4377,8 @@ export interface SuppliedLine {
   readonly taxCode?: string | undefined;
   /** SALES-TAX-T4A: the kind of line the company's tax rules answer for. */
   readonly taxKind?: string | undefined;
+  /** What a person chose on the line this one replaces (`keptTaxChoice`). */
+  readonly taxChoice?: TaxChoice | undefined;
   /**
    * X5-DOCGEN slice 2 (A11): plain line cells copied from the supplier's
    * source, the same field IDs on every line of one supply (null is blank).
@@ -4474,7 +4485,10 @@ export interface SuppliedDraft {
  */
 export function suppliedLineCells(
   issue: OpenItemIssueBinding,
-  line: Pick<SuppliedLine, 'roleId' | 'taxCode' | 'taxKind'>,
+  line: Pick<
+    SuppliedLine,
+    'roleId' | 'taxCode' | 'taxKind' | 'taxChoice' | 'cells'
+  >,
 ): readonly { readonly fieldId: string; readonly value: string | null }[] {
   const cells: { fieldId: string; value: string | null }[] = [];
   const role = issue.item.posting?.counterRole;
@@ -4491,20 +4505,89 @@ export function suppliedLineCells(
       return refused('openItem.supplyTaxCodeMissing');
     cells.push({
       fieldId: issue.tax.lineTaxCodeFieldId!,
-      value: line.taxCode ?? null,
+      value: line.taxChoice?.code ?? line.taxCode ?? null,
     });
-    // SALES-TAX-T4A: only a button that names a kind writes the cell; one that
-    // copies it from its record does so with its other cells.
-    if (line.taxKind !== undefined) {
-      if (!issue.tax.rules) return refused('openItem.supplyTaxCodeUnbound');
+    // SALES-TAX-T4A: every line of one supply writes the same cells. A button
+    // that copies the kind from its record does so with its other cells.
+    const { rules } = issue.tax;
+    if (!rules && line.taxKind !== undefined)
+      return refused('openItem.supplyTaxCodeUnbound');
+    if (rules) {
+      if (!line.cells?.some(({ fieldId }) => fieldId === rules.lineKindFieldId))
+        cells.push({
+          fieldId: rules.lineKindFieldId,
+          value: line.taxKind ?? line.taxChoice?.kind ?? null,
+        });
       cells.push({
-        fieldId: issue.tax.rules.lineKindFieldId,
-        value: line.taxKind,
+        fieldId: rules.lineReasonFieldId,
+        value: line.taxChoice?.reason ?? null,
       });
     }
   } else if (line.taxCode !== undefined || line.taxKind !== undefined)
     return refused('openItem.supplyTaxCodeUnbound');
   return cells;
+}
+
+/**
+ * SALES-TAX-T4A: a tax code and its reason are a person's choice, so they stay
+ * when the button drafts the line again, whatever it bills now, as long as the
+ * line is of the same kind. Where they cannot stay they are returned, so that
+ * the press can name them. A code is a person's when it has a reason, when it
+ * was typed over what the button wrote, or when the button writes none.
+ */
+export function keepTaxChoices(
+  supply: Pick<SuppliedDraft, 'issue' | 'lines'>,
+  old: readonly string[],
+  cell: (lineId: string, fieldId: string) => string | null,
+  chosenOn: (lineId: string) => readonly string[],
+): {
+  readonly lines: readonly SuppliedLine[];
+  readonly dropped: readonly string[];
+} {
+  const { tax } = supply.issue;
+  if (!tax?.rules || tax.lineTaxCodeFieldId === undefined)
+    return { lines: supply.lines, dropped: [] };
+  const { lineKindFieldId, lineReasonFieldId } = tax.rules;
+  const codeFieldId = tax.lineTaxCodeFieldId;
+  const choice = (lineId: string, wrote: string | undefined) => {
+    const code = cell(lineId, codeFieldId);
+    const reason = cell(lineId, lineReasonFieldId);
+    const own =
+      reason !== null ||
+      (code !== null &&
+        (wrote === undefined || chosenOn(lineId).includes(codeFieldId)));
+    return own ? { code, reason, kind: cell(lineId, lineKindFieldId) } : null;
+  };
+  const say = ({ code, reason }: TaxChoice) =>
+    [code, reason].filter(Boolean).join(', ');
+  const dropped: string[] = [];
+  const replaced = new Set<string>();
+  const lines = supply.lines.map((line) => {
+    const lineId = line.replaces?.lineId;
+    if (lineId === undefined || !old.includes(lineId)) return line;
+    replaced.add(lineId);
+    const found = choice(lineId, line.taxCode);
+    if (!found) return line;
+    const names =
+      line.taxKind ??
+      line.cells?.find(({ fieldId }) => fieldId === lineKindFieldId)?.value ??
+      null;
+    if (
+      names !== null &&
+      names.trim().toLowerCase() !== (found.kind ?? '').toLowerCase()
+    ) {
+      dropped.push(say(found));
+      return line;
+    }
+    return { ...line, taxChoice: found };
+  });
+  for (const lineId of old) {
+    if (replaced.has(lineId)) continue;
+    // Taken off: only what has a reason or was typed is known to be a person's.
+    const found = choice(lineId, '');
+    if (found) dropped.push(say(found));
+  }
+  return { lines, dropped };
 }
 
 /**
@@ -4547,6 +4630,7 @@ async function keepTypedWords(
   const words = lineWordFields(view, lineEntity);
   const read = new Set([
     binding.lines.amountFieldId,
+    ...(supply.issue.tax?.rules ? taxLineFieldIds(supply.issue.tax) : []),
     ...words,
     ...supply.lines.flatMap((line) => [
       ...suppliedLineCells(supply.issue, line).map((cell) => cell.fieldId),
@@ -4582,6 +4666,14 @@ async function keepTypedWords(
       claimed: at.get(row.record_id)!,
       current: Number(row.revision),
     })),
+  );
+  // SALES-TAX-T4A: first the tax code a person chose, so that what is compared
+  // below is the line as it will be written.
+  const chosen = keepTaxChoices(
+    supply,
+    old,
+    (lineId, fieldId) => rows.get(lineId)?.cells[fieldId]?.trim() || null,
+    (lineId) => edits.get(lineId)?.chosen ?? [],
   );
   // The claim as it was recorded: the records it bills, and, on a line that
   // took typed words over from an earlier one, what the button said there.
@@ -4619,7 +4711,7 @@ async function keepTypedWords(
     (units(a, binding.scale) !== null &&
       units(a, binding.scale) === units(b, binding.scale));
   // What each line would keep, were nothing it says or bills another now.
-  const kept = supply.lines.flatMap((line) => {
+  const kept = chosen.lines.flatMap((line) => {
     const lineId = line.replaces?.lineId ?? '';
     const row = rows.get(lineId);
     const mine = typedOn(lineId);
@@ -4712,7 +4804,7 @@ async function keepTypedWords(
     )
       another.add(lineId);
   }
-  const typed = supply.lines.map((line) => {
+  const typed = chosen.lines.map((line) => {
     const found = kept.find((one) => one.line === line.lineId);
     return !found || another.has(found.old)
       ? []
@@ -4724,11 +4816,11 @@ async function keepTypedWords(
   // Every line of one supply writes the same fields.
   const fields = [
     ...new Set([
-      ...(supply.lines[0]?.cells ?? []).map((cell) => cell.fieldId),
+      ...(chosen.lines[0]?.cells ?? []).map((cell) => cell.fieldId),
       ...typed.flat().map((cell) => cell.fieldId),
     ]),
   ];
-  const lines = supply.lines.map((line, k) => ({
+  const lines = chosen.lines.map((line, k) => ({
     ...line,
     ...(fields.length && {
       cells: fields.map((fieldId) => {
@@ -4744,7 +4836,7 @@ async function keepTypedWords(
     }),
   }));
   const carried = new Set(
-    supply.lines.flatMap((line, k) =>
+    chosen.lines.flatMap((line, k) =>
       typed[k]!.length && line.replaces ? [line.replaces.lineId] : [],
     ),
   );
@@ -4756,7 +4848,7 @@ async function keepTypedWords(
       return text && text !== says ? [text] : [];
     });
   const drafted = new Map(
-    supply.lines.flatMap((line) =>
+    chosen.lines.flatMap((line) =>
       line.replaces ? [[line.replaces.lineId, line] as const] : [],
     ),
   );
@@ -4767,6 +4859,7 @@ async function keepTypedWords(
     gone: old
       .filter((lineId) => !drafted.has(lineId))
       .flatMap((lineId) => lost(lineId)),
+    codes: chosen.dropped,
   };
   const said = new Map(
     kept
@@ -5098,6 +5191,7 @@ export async function suppliedLineStates(
       readonly roleId: string | null;
       readonly taxCode: string | null;
       readonly taxKind: string | null;
+      readonly taxReason: string | null;
       readonly archived: boolean;
       readonly documentArchived: boolean;
       readonly documentDraft: boolean;
@@ -5124,6 +5218,7 @@ export async function suppliedLineStates(
       role: string | null;
       tax_code: string | null;
       tax_kind: string | null;
+      tax_reason: string | null;
       archived: boolean;
       document_archived: boolean;
       state: string | null;
@@ -5135,6 +5230,7 @@ export async function suppliedLineStates(
               ${lineText(item.posting?.counterRole.lineRoleFieldId)} AS role,
               ${lineText(issue.tax?.lineTaxCodeFieldId)} AS tax_code,
               ${lineText(issue.tax?.rules?.lineKindFieldId)} AS tax_kind,
+              ${lineText(issue.tax?.rules?.lineReasonFieldId)} AS tax_reason,
               h.archived_at IS NOT NULL AS document_archived,
               h.${target.column(item.stateFieldId)}::text AS state,
               h.${target.counterparty}::text AS party,
@@ -5172,6 +5268,7 @@ export async function suppliedLineStates(
         roleId: row.role === '' ? null : row.role,
         taxCode: row.tax_code === '' ? null : row.tax_code,
         taxKind: row.tax_kind === '' ? null : row.tax_kind,
+        taxReason: row.tax_reason?.trim() ? row.tax_reason : null,
         archived: row.archived,
         documentArchived: row.document_archived,
         documentDraft: row.state === item.states.draft,

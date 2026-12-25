@@ -110,8 +110,17 @@ export interface TaxReasons {
   readonly lines: readonly (Omit<TaxAnswer, 'number'> & {
     readonly number: string | null;
     readonly taxes: readonly { readonly name: string; readonly rate: string }[];
+    /** Why Issue would refuse the code itself, on a draft. */
+    readonly unusable?: 'unknown' | 'retired' | 'noRate' | null | undefined;
   })[];
 }
+
+const UNUSABLE = {
+  unknown: 'This code is not on the list of tax codes. ',
+  retired: 'This code is no longer used, so nothing is issued with it. ',
+  noRate:
+    'This code has no rate yet on the day of the invoice, so nothing is issued with it. ',
+} as const;
 
 /** One row for each line, in the order a person counts them. */
 export function taxReasonRows(
@@ -124,11 +133,13 @@ export function taxReasonRows(
   return [...reasons.lines]
     .sort((left, right) => at(left.number) - at(right.number))
     .map((line) => {
-      const taxes = line.taxes.length
-        ? `${line.taxes.map((tax) => `${tax.name} ${tax.rate} %`).join(', ')}. `
-        : line.code === null
-          ? ''
-          : 'No tax. ';
+      const taxes = line.unusable
+        ? UNUSABLE[line.unusable]
+        : line.taxes.length
+          ? `${line.taxes.map((tax) => `${tax.name} ${tax.rate} %`).join(', ')}. `
+          : line.code === null
+            ? ''
+            : 'No tax. ';
       const why =
         line.problem === undefined
           ? (taxReasonWords(line) ?? '')
