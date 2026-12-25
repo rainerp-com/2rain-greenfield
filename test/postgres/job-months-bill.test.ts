@@ -1,4 +1,4 @@
-// postgres-suite: postgres-commercial
+// postgres-suite: postgres-488 (estimate 95 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { REVERSE, RUN, withJobMonths } from '../helpers/job-months-world.js';
@@ -57,10 +57,18 @@ test(
             'the job is on the wrong lines of the issue',
           );
           const review = await w.press(RUN, owner);
-          assert.deepEqual(review.rows, [
-            ['6000 northstar.ledger:role.expense, for Repair 17', '100.00', ''],
-            ['1400 northstar.ledger:role.prepaid_expense', '', '100.00'],
-          ]);
+          assert.deepEqual(
+            review.rows,
+            [
+              [
+                '6000 northstar.ledger:role.expense, for Repair 17',
+                '100.00',
+                '',
+              ],
+              ['1400 northstar.ledger:role.prepaid_expense', '', '100.00'],
+            ],
+            'the month a person confirms does not name its job',
+          );
           await w.runAll(owner, 11);
           assert.deepEqual(
             await w.byMonth(owner, J),
@@ -83,10 +91,14 @@ test(
         ]);
         await bill.issue('1200');
         await w.runAll(owner, 2);
-        assert.deepEqual(await w.byMonth(owner, J), {
-          '2025-01': 10_000,
-          '2025-02': 10_000,
-        });
+        assert.deepEqual(
+          await w.byMonth(owner, J),
+          {
+            '2025-01': 10_000,
+            '2025-02': 10_000,
+          },
+          'two months are not on their job',
+        );
         await w.press(REVERSE, owner);
         assert.deepEqual(
           await w.books(owner, { J }),
@@ -119,6 +131,7 @@ test(
             ['600.00', ''],
             ['', '1860.00'],
           ].sort((a, b) => Number(a[0] === '') - Number(b[0] === '')),
+          'the early end does not show each job by itself',
         );
         const booked = {
           '2000 -': -186_000,
@@ -151,11 +164,15 @@ test(
           await bill.issue('200');
           await w.runAll(owner, 3);
           for (const one of [J, K])
-            assert.deepEqual(await w.byMonth(owner, one), {
-              '2025-01': 3_333,
-              '2025-02': 3_333,
-              '2025-03': 3_334,
-            });
+            assert.deepEqual(
+              await w.byMonth(owner, one),
+              {
+                '2025-01': 3_333,
+                '2025-02': 3_333,
+                '2025-03': 3_334,
+              },
+              'a job did not get its own 100.00',
+            );
         },
       );
 
@@ -177,7 +194,11 @@ test(
             'admitted',
             `an archived job stops the month for the whole company: ${run}`,
           );
-          assert.deepEqual(await w.byMonth(owner, J), { '2025-01': 10_000 });
+          assert.deepEqual(
+            await w.byMonth(owner, J),
+            { '2025-01': 10_000 },
+            'the month of an archived job is not on it',
+          );
           assert.match(
             await w.said(late.issue('1200')),
             /^A line names a record that is archived/u,

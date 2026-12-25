@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "packet": "JOB-MARK-1",
+  "entries": [
+    {
+      "name": "job-month-keeps-its-job",
+      "claim": "A month of a line that names a job is booked on that job. Without the job of the schedule the month is booked all the same, and the job never sees it.",
+      "file": "db/migrations/0304_job_mark.sql",
+      "original": "ELSE 'D' END, (r->>'amount')::bigint, s.cost_object))",
+      "replacement": "ELSE 'D' END, (r->>'amount')::bigint, NULL::jsonb))",
+      "test": {
+        "files": ["test/postgres/job-months-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/job-months-bill.test.ts",
+          "name": "1,200.00 for 12 months on job J: 100.00 a month on J, 1,200.00 after a year",
+          "expected": "the month a person confirms does not name its job"
+        },
+        {
+          "file": "test/postgres/job-months-bill.test.ts",
+          "name": "the undo of a month takes the job with it",
+          "expected": "two months are not on their job"
+        },
+        {
+          "file": "test/postgres/job-months-bill.test.ts",
+          "name": "an early end books the rest on the job, once",
+          "expected": "the early end does not show each job by itself"
+        },
+        {
+          "file": "test/postgres/job-months-bill.test.ts",
+          "name": "cents: 100.00 over 3 months for two jobs, each job whole",
+          "expected": "a job did not get its own 100\\.00"
+        },
+        {
+          "file": "test/postgres/job-months-bill.test.ts",
+          "name": "a job archived after the bill keeps its months; one archived before refuses the bill",
+          "expected": "the month of an archived job is not on it"
+        }
+      ]
+    },
+    {
+      "name": "job-asked-at-the-issue",
+      "claim": "The job of a line over months is asked once, at the issue: an archived one, or one this person may not read, is refused there, because no month asks again.",
+      "file": "db/migrations/0304_job_mark.sql",
+      "original": "  PERFORM north_star_internal.ledger_recognition_hold_records(released, d.company_id, schedule);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/job-months-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/job-months-bill.test.ts",
+          "name": "a job archived after the bill keeps its months; one archived before refuses the bill",
+          "expected": "a job archived before the bill was taken"
+        }
+      ]
+    },
+    {
+      "name": "job-chosen-is-still-asked",
+      "claim": "Only a mark the ledger itself proves to be copied is not asked again; one a person chose on an invoice line is refused when its record is archived.",
+      "file": "db/migrations/0304_job_mark.sql",
+      "original": "    ELSE false END $$;",
+      "replacement": "    ELSE true END $$;",
+      "test": {
+        "files": ["test/postgres/open-item-line-cost-object.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-line-cost-object.test.ts",
+          "name": "an archived record cannot be posted to",
+          "expected": "a line naming an archived record was posted"
+        }
+      ]
+    },
+    {
+      "name": "job-part-comes-back",
+      "claim": "Part of the goods comes back from an archived job at the cents and on the job it went out with.",
+      "file": "db/migrations/0304_job_mark.sql",
+      "original": "              (provenance->>'recordId')::uuid, 'return')",
+      "replacement": "              (provenance->>'recordId')::uuid, 'never')",
+      "test": {
+        "files": ["test/postgres/document-stock-part-return-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-part-return-books.test.ts",
+          "name": "part comes back from an archived job, at the same cents and on that job",
+          "expected": "part of the goods cannot come back from an archived job"
+        }
+      ]
+    },
+    {
+      "name": "job-credit-names-the-same",
+      "claim": "A credit note takes months off an invoice only where both name one job; otherwise one job keeps income that the credit took from another, and the total still looks right.",
+      "file": "db/migrations/0304_job_mark.sql",
+      "original": "    RAISE EXCEPTION 'recognition.creditRecord'; END IF; END $$;",
+      "replacement": "    NULL; END IF; END $$;",
+      "test": {
+        "files": ["test/postgres/job-months-invoice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/job-months-invoice.test.ts",
+          "name": "a credit note for the same job shortens its months; one for another job, or for none, is refused in words",
+          "expected": "a credit for another job was taken off the months of this one"
+        }
+      ]
+    }
+  ]
+}

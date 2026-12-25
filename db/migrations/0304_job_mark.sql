@@ -42,7 +42,7 @@ DECLARE catalog jsonb; storage jsonb; member jsonb; target_sql text; live boolea
       ORDER BY (m->>'entityId') COLLATE "C", (m->>'recordId') COLLATE "C" LOOP
     target_sql := north_star_internal.ledger_cost_target_sql(catalog, storage, company, member->>'entityId');
     IF target_sql IS NULL THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF;
-    EXECUTE 'SELECT EXISTS (' || target_sql || ' FOR SHARE NOWAIT)' INTO live
+    EXECUTE format('SELECT EXISTS (%s FOR SHARE NOWAIT)', target_sql) INTO live
       USING north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, (member->>'recordId')::uuid;
     IF NOT live THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF; END LOOP; END $$;
 
