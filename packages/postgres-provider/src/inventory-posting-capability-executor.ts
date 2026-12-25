@@ -10,6 +10,7 @@ import {
   differenceApproval,
   differenceRefusal,
   previewDifference,
+  stockOpeningAt,
   productNames,
   stockHolders,
   type DifferenceDocument,
@@ -556,8 +557,23 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       : declared;
   }
 
-  #counted(count: HydratedStockCount): DifferenceDocument {
+  async #counted(
+    request: Pick<TaskStepPreviewRequest, 'context'>,
+    count: HydratedStockCount,
+  ): Promise<DifferenceDocument> {
+    const type = count.values[this.#count!.countTypeFieldId];
+    const openingAt =
+      count.kind === 'reversal' ||
+      (count.kind === 'initial' && type === this.#count!.openingType)
+        ? await stockOpeningAt(
+            this.context,
+            request,
+            count.legalEntityId,
+            count.kind === 'reversal' ? count.supersedesStockCountId : null,
+          )
+        : null;
     return {
+      ...(openingAt && { openingAt }),
       company: count.legalEntityId,
       effect: count.kind === 'initial' ? 'count' : 'correction',
       entityId: this.#count!.count.entityId,
@@ -642,7 +658,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       );
       if (count.state !== this.#count!.states.reviewed) return null;
       revision = count.currentRevision;
-      document = this.#counted(count);
+      document = await this.#counted(request, count);
     } else if (route === 'document') {
       const draft = await this.#readDraft(
         request,
@@ -703,6 +719,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       );
     }
     const { input } = prepared;
+    const document = await this.#counted(request, count.hydrated);
     const trust =
       count.command === 'post'
         ? (
@@ -712,11 +729,9 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
                 await this.context.actorIssuer.issue(request.context),
                 stockCountPostingCommand(request, input, count.hydrated),
                 request.view.pointer,
-                await this.#approval(request, this.#counted(count.hydrated)),
+                await this.#approval(request, document),
               )
-              .catch(
-                this.#refusedDifference(request, this.#counted(count.hydrated)),
-              )
+              .catch(this.#refusedDifference(request, document))
           ).trust
         : await executeStockCountChange(
             this.context,

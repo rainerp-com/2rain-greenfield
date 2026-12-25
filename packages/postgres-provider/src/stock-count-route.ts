@@ -100,6 +100,8 @@ export interface StockCountBinding {
   /** Count types whose Start lists no product: the counter adds each. */
   readonly startsEmpty: ReadonlySet<string>;
   readonly countTypeFieldId: string;
+  /** The type of a count of what was there when the books started. */
+  readonly openingType: string;
   readonly supersedesColumn: string;
 }
 
@@ -244,6 +246,10 @@ export function stockCountBinding(
     ),
     countTypeFieldId: requiredColumn(count.columns, 'stock_count_count_type')
       .canonicalFieldId,
+    openingType: requiredOption(
+      requiredColumn(count.columns, 'stock_count_count_type'),
+      'stock_count_count_type_opening',
+    ),
     supersedesColumn: relationColumn(count.entityId, count.entityId),
   });
 }
