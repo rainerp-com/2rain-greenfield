@@ -232,3 +232,15 @@ export function earlyHandOver(
  * return to a service end held later by a declared early-return rule. */
 export const committedIntervalId = (bandId: string) =>
   JSON.stringify(['committed', bandId]);
+
+/** LOST-UNIT-1A: a loss report ended the time before the start it is charged
+ * from. Asked of what a review left: a rule that charges from an earlier
+ * hand-over has its start there by then. */
+export const endedBeforeStart = ({
+  withoutMinimum,
+  serviceEnd,
+  anchor,
+}: Pick<BillingQuoteEvidence, 'withoutMinimum' | 'serviceEnd' | 'anchor'>) =>
+  withoutMinimum === true &&
+  serviceEnd !== null &&
+  Date.parse(serviceEnd) <= Date.parse(anchor);

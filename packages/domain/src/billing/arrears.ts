@@ -8,6 +8,7 @@ import {
 } from '../../../canonical-model/src/billing.js';
 import {
   BillingReviewRefusal,
+  endedBeforeStart,
   type BillingQuoteEvidence,
 } from '../../../canonical-model/src/billing-evidence.js';
 import {
@@ -351,17 +352,6 @@ function reachedPeriod(
   }
 }
 
-/** LOST-UNIT-1A: a loss report ended the time before the start it is charged
- * from. `evidence` is what the review left: a rule that charges from an earlier
- * hand-over has its start there by then. */
-export const endedBeforeStart = ({
-  withoutMinimum,
-  serviceEnd,
-  anchor,
-}: Pick<BillingQuoteEvidence, 'withoutMinimum' | 'serviceEnd' | 'anchor'>) =>
-  withoutMinimum === true &&
-  serviceEnd !== null &&
-  instant(serviceEnd) <= instant(anchor);
 /** What costs nothing when no time is charged: a fee or a meter may. */
 const PRICES_TIME: ReadonlySet<string> = new Set(['time', 'percentage']);
 

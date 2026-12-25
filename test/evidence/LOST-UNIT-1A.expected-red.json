@@ -87,7 +87,7 @@
         {
           "file": "test/postgres/loss-report-dates.test.ts",
           "name": "lost before the agreed start: reported, with no rent",
-          "expected": "its end is not after its start"
+          "expected": "Its end is not after its start"
         }
       ]
     },
@@ -542,9 +542,9 @@
     {
       "name": "lost1a-lost-before-start",
       "claim": "A unit handed over and lost before its agreed start is reported, with no rent (harm: the loss cannot be recorded and the unit stays bookable).",
-      "file": "packages/domain/src/billing/arrears.ts",
-      "original": "  instant(serviceEnd) <= instant(anchor);\n/** What costs nothing",
-      "replacement": "  instant(serviceEnd) < 0;\n/** What costs nothing",
+      "file": "packages/canonical-model/src/billing-evidence.ts",
+      "original": "  Date.parse(serviceEnd) <= Date.parse(anchor);",
+      "replacement": "  Date.parse(serviceEnd) < 0;",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "LOST-UNIT-1A: lost before the agreed start, nothing of it is owed"

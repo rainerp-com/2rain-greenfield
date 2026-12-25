@@ -39,6 +39,7 @@ import type { BilledUse } from '../../canonical-model/src/billed-period.js';
 import { isPlainRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import { readEngineRoles } from './engine-role-reader.js';
 import {
+  endedBeforeStart,
   BillingQuoteEvidenceSchema,
   BillingReviewRefusal,
   type BillingQuoteEvidence,
@@ -85,7 +86,6 @@ import {
 import { serviceUseFence } from './service-use-fence.js';
 import {
   dueArrearsCycle,
-  endedBeforeStart,
   reviewArrearsCharges,
 } from '../../domain/src/billing/arrears.js';
 import {
