@@ -1,3 +1,4 @@
+import { compareCodeUnits } from './diagnostics.js';
 import { clockStageOwners } from './clock-stages.js';
 import { sourceTitleFieldId } from './due-again-title.js';
 import type { StepDeadline } from './step-deadline-schema.js';
@@ -290,9 +291,9 @@ export const LATE_PAGE = 200;
 /** The three parts, each in its order, from rows in any order. */
 export function lateParts(all: readonly LateRow[]) {
   const by = (a: LateRow, b: LateRow) =>
-    (a.dueOn ?? '').localeCompare(b.dueOn ?? '') ||
-    a.title.localeCompare(b.title) ||
-    a.recordId.localeCompare(b.recordId);
+    compareCodeUnits(a.dueOn ?? '', b.dueOn ?? '') ||
+    compareCodeUnits(a.title, b.title) ||
+    compareCodeUnits(a.recordId, b.recordId);
   const part = (keep: (row: LateRow) => boolean) => all.filter(keep).sort(by);
   return {
     late: part((row) => row.daysLate !== null && row.daysLate > 0),

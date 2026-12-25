@@ -1,3 +1,4 @@
+import { compareCodeUnits } from './diagnostics.js';
 import { z } from 'zod';
 
 /**
@@ -115,7 +116,7 @@ function firstViewNarrows(views: readonly Row[]): boolean {
   const [first] = [...views].sort(
     (a, b) =>
       Number(a.orderKey) - Number(b.orderKey) ||
-      String(a.viewId).localeCompare(String(b.viewId)),
+      compareCodeUnits(String(a.viewId), String(b.viewId)),
   );
   return (
     first !== undefined &&
@@ -157,7 +158,7 @@ export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
     add({ kind: 'late' }, 'Late: what is late and what is due today', null);
   const surfaces = [...rows(def, 'surfaces')]
     .filter(active)
-    .sort((a, b) => String(a.label).localeCompare(String(b.label)));
+    .sort((a, b) => compareCodeUnits(String(a.label), String(b.label)));
   for (const surface of surfaces) {
     const id = String(surface.surfaceId);
     const label = String(surface.label);
