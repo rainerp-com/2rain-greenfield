@@ -1150,6 +1150,35 @@ const TIME = ['addTimeEntries', 'setTimeClockRules'];
 part('time.job', 'People clock in on jobs', TIME, clock(JOB), {
   slot: 'clock',
 });
+part(
+  'time.jobStages',
+  'People clock in on a job only while it is under way',
+  'declareClockStages',
+  {
+    kind: 'declareClockStages',
+    entity: entity(JOB),
+    of: entity(JOB),
+    states: [`${NS}:state.${JOB}_under_way`],
+  },
+  { needs: ['clock', 'stages'] },
+);
+part(
+  'time.jobCorrect',
+  'Named people correct the time of a job',
+  'declareTimeCorrections',
+  { kind: 'declareTimeCorrections', entity: entity(JOB) },
+  { needs: ['clock'] },
+);
+part(
+  'time.day',
+  'People clock their whole day, beside the time on jobs',
+  'declareDayClock',
+  set([
+    recordType('Work days', []),
+    { kind: 'declareDayClock', entity: entity('custom_work_days') },
+  ]),
+  { needs: ['clock'] },
+);
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
 part(

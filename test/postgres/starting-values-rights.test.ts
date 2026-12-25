@@ -1,4 +1,4 @@
-// postgres-suite: postgres-487 (estimate 170 s)
+// postgres-suite: postgres-483 (estimate 170 s)
 /**
  * LOOKUP-KEEP-1 on PostgreSQL: two companies keep mark-ups of their own; and a
  * price made of what an item costs, or of a customer's agreed price, is shown

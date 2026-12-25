@@ -1,4 +1,4 @@
-// postgres-suite: postgres-466 (estimate 260 s)
+// postgres-suite: postgres-473 (estimate 260 s)
 /**
  * SALES-TAX-T3A: the ready form "Sales tax on ...", from the Customize page to
  * a printed invoice. The invoice and the credit of its lines go live in one

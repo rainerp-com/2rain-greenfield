@@ -1,3 +1,4 @@
+import { linesOfMovedTime } from './corrected-time-plan.js';
 import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
@@ -322,6 +323,9 @@ async function asDrafted(
       record,
     ))
       if (!same) moved.add(lineId);
+  // CLOCK-FIX-1: and clocked time that was corrected since.
+  for (const lineId of await linesOfMovedTime(client, view, company, drafted))
+    moved.add(lineId);
   return rows.map((row) => {
     const same =
       !moved.has(row.line_id) &&

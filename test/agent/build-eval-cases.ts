@@ -3890,6 +3890,28 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    // CLOCK-FIX-1: scored offline by a scripted model through the same member
+    // the Customize form saves (declare-clock-stages-customize.test.ts).
+    declareClockStages: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed stages); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // CLOCK-FIX-1: the same, in test/unit/time-corrections.test.ts.
+    declareTimeCorrections: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // CLOCK-FIX-1: the same, in test/unit/day-clock.test.ts.
+    declareDayClock: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     // SANDBOXED-LOGIC-1: scored offline by a scripted model through the
     // same member the Customize form saves (test/unit/logic-block.test.ts).
     saveLogicBlock: {

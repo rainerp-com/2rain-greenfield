@@ -1,4 +1,4 @@
-// postgres-suite: postgres-474 (estimate 150 s)
+// postgres-suite: postgres-483 (estimate 150 s)
 /**
  * CREDIT-LIMIT-2 on PostgreSQL: an order of a company's own type stops at its
  * customer's credit limit, to the cent. Orders and kits are a test case only

@@ -82,7 +82,7 @@
     {
       "name": "batch-263-line-clock-beside-close",
       "claim": "A clock-in on a line locks its record after the line, so a close comes before it or after it. The mutant holds the line alone: the record closes with a running clock.",
-      "file": "db/migrations/0271_line_clock_locks_record.sql",
+      "file": "db/migrations/0303_clock_fix.sql",
       "original": "record_id=$3 FOR SHARE',\n          spec->>'physicalTableName') USING t,e,owner;",
       "replacement": "record_id=$3',\n          spec->>'physicalTableName') USING t,e,owner;",
       "test": {

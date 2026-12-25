@@ -81,7 +81,7 @@
     },
     {
       "name": "role-choices-wait-in-sql",
-      "file": "db/migrations/0301_role_choices.sql",
+      "file": "db/migrations/0303_clock_fix.sql",
       "claim": "The database refuses a role with ticks until its own yes is recorded: were it not asked, the boxes would be open in the real sign-in before their review.",
       "original": "('roleChoices',jsonb_path_exists(change,'$.role.choices'))",
       "replacement": "('roleChoices',false)",

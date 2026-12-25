@@ -903,6 +903,10 @@ export function linkableAction(
         readonly timeClock?: {
           readonly operation?: string;
           readonly entityId?: string;
+          readonly stages?: readonly {
+            readonly entityId: string;
+            readonly stateIds: readonly string[];
+          }[];
         };
         readonly lineStock?: {
           readonly host?: {
@@ -930,7 +934,16 @@ export function linkableAction(
       const clock = operation.timeClock;
       return clock?.entityId === targetEntityId &&
         (clock.operation === 'clockIn' || clock.operation === 'clockOut')
-        ? { kind: clock.operation, problem: null }
+        ? {
+            kind: clock.operation,
+            problem: null,
+            // CLOCK-FIX-1: the stages of the record itself; what the record
+            // of a line is in, the press finds out.
+            ...states(
+              clock.stages?.find((one) => one.entityId === targetEntityId)
+                ?.stateIds,
+            ),
+          }
         : null;
     }
     case SLIP:

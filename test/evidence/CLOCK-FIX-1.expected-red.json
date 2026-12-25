@@ -1,0 +1,726 @@
+{
+  "version": 1,
+  "packet": "CLOCK-FIX-1",
+  "entries": [
+    {
+      "name": "clock-fix-stage-asked",
+      "claim": "A clock starts only at a stage the owner chose; the database decides, whatever the page offered.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "    IF command='clockIn' AND NOT north_star_internal.time_stage_allows(t,e,storage,binding,link,record_key,owner)",
+      "replacement": "    IF false AND NOT north_star_internal.time_stage_allows(t,e,storage,binding,link,record_key,owner)",
+      "test": {
+        "files": ["test/postgres/clock-stages.test.ts"],
+        "namePattern": "^a clock starts on a record only at a chosen stage, and stops at every stage$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-stages.test.ts",
+          "name": "a clock starts on a record only at a chosen stage, and stops at every stage",
+          "expected": "a clock started on a paused job"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-stage-of-the-record",
+      "claim": "A clock on a line also asks for the stage of the record whose line it is.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "    ELSIF rule->>'entityId'=link->>'targetEntityId' THEN at_record := owner;",
+      "replacement": "    ELSIF rule->>'entityId'=link->>'targetEntityId' THEN CONTINUE;",
+      "test": {
+        "files": ["test/postgres/clock-stages.test.ts"],
+        "namePattern": "^a line is asked for its own stage and for the stage of its record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-stages.test.ts",
+          "name": "a line is asked for its own stage and for the stage of its record",
+          "expected": "a clock started on a line of a paused job"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-stage-old-reader",
+      "claim": "A release with the rule names the reader that knows it, so an older program refuses the release instead of dropping the rule.",
+      "file": "packages/canonical-model/src/clock-stages.ts",
+      "original": "      clock?.stages !== undefined ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-clock-stages-customize.test.ts"],
+        "namePattern": "^only a design with the rule asks for the new reader$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-clock-stages-customize.test.ts",
+          "name": "only a design with the rule asks for the new reader",
+          "expected": "an older program would open this release"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-out-never-asks",
+      "claim": "Clocking out never asks for a stage: the compiler refuses the rule on any operation but Clock in.",
+      "file": "packages/canonical-model/src/clock-stages.ts",
+      "original": "    if (!parsed.success || parsed.data.operation !== 'clockIn')\n      return { subject, rule: CLOCK_STAGE_SENTENCES.shape };",
+      "replacement": "    if (!parsed.success || parsed.data.operation !== 'clockIn') continue;",
+      "test": {
+        "files": ["test/unit/declare-clock-stages-customize.test.ts"],
+        "namePattern": "^the compiler refuses the rule anywhere but on Clock in, and stages of another record$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-clock-stages-customize.test.ts",
+          "name": "the compiler refuses the rule anywhere but on Clock in, and stages of another record",
+          "expected": "clocking out can be made to ask for a stage"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-owner-seat-left-out",
+      "claim": "The owner's seat holds every permission and still corrects no time: the database leaves that role out by itself.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "op->>'permissionId',binding->>'entityId',coalesce(op->'excludedRoleKeys','[]'))\n    OR NOT north_star_internal.time_holds(t,e,principal,company,binding->>'timeReadPermission'",
+      "replacement": "op->>'permissionId',binding->>'entityId')\n    OR NOT north_star_internal.time_holds(t,e,principal,company,binding->>'timeReadPermission'",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^nobody corrects time without being named for it: not a role with everything, not the owner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "nobody corrects time without being named for it: not a role with everything, not the owner",
+          "expected": "the database wrote a correction by the owner"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-compiler-owner-seat",
+      "claim": "A design in which the owner's seat could correct time does not compile.",
+      "file": "packages/canonical-model/src/time-clock.ts",
+      "original": "    (pkg.operationRoleNarrowings ?? []).some(",
+      "replacement": "    (pkg.operationRoleNarrowings ?? []).every(",
+      "test": {
+        "files": ["test/unit/time-corrections.test.ts"],
+        "namePattern": "^the compiler refuses the right without its marks$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-corrections.test.ts",
+          "name": "the compiler refuses the right without its marks",
+          "expected": "could hold the right"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-compiler-by-name",
+      "claim": "A design in which a role with every permission could correct time does not compile.",
+      "file": "packages/canonical-model/src/time-clock.ts",
+      "original": "        (p as { byNameOnly?: unknown }).byNameOnly === true &&\n        p.permissionId === own,",
+      "replacement": "        (p as { byNameOnly?: unknown }).byNameOnly !== false &&\n        p.permissionId === own,",
+      "test": {
+        "files": ["test/unit/time-corrections.test.ts"],
+        "namePattern": "^the compiler refuses the right without its marks$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-corrections.test.ts",
+          "name": "the compiler refuses the right without its marks",
+          "expected": "a role with every permission could hold the right"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-only-this-record",
+      "claim": "A correction changes only entries of the record it was opened on: the right on one record type changes nothing on another.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "    SELECT principal_id INTO subject FROM platform.time_entry_heads WHERE (tenant_id,environment_id,entry_id)=(t,e,(input->>'entryId')::uuid)\n      AND (block_id,entity_id,record_id)=(binding->>'blockId',binding->>'entityId',record_key) AND company_id=company;",
+      "replacement": "    SELECT principal_id INTO subject FROM platform.time_entry_heads WHERE (tenant_id,environment_id,entry_id)=(t,e,(input->>'entryId')::uuid);",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^nobody corrects time without being named for it: not a role with everything, not the owner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "nobody corrects time without being named for it: not a role with everything, not the owner",
+          "expected": "an entry of another record type was corrected"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-page-asks-the-right",
+      "claim": "The page to correct an entry answers only somebody who holds the right now.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "      [operation.operationId],\n      company,\n    )) !== 'eligible'\n  )\n    return gone();",
+      "replacement": "      [operation.operationId],\n      company,\n    )) === undefined\n  )\n    return gone();",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^the page: who may correct sees the way, reads old and new before the yes, and everybody who sees the time sees what was changed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "the page: who may correct sees the way, reads old and new before the yes, and everybody who sees the time sees what was changed",
+          "expected": "whoever clocks in reads the page that corrects"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-issue-compares-time",
+      "claim": "An invoice is not issued with hours that were corrected since it was drafted.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      if (movedTime.has(row.line_id)) changed(row, { kind: 'source' });",
+      "replacement": "      if (movedTime.has('')) changed(row, { kind: 'source' });",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^2:00 at 64\\.00 becomes 1:30: the draft says it is out of date and is made again, 96\\.00 for 128\\.00$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "2:00 at 64.00 becomes 1:30: the draft says it is out of date and is made again, 96.00 for 128.00",
+          "expected": "an invoice went out with hours that were corrected"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-back-once",
+      "claim": "Time billed too much is given back once.",
+      "file": "packages/postgres-provider/src/corrected-time-plan.ts",
+      "original": "          back: backOf(own, line.lineId),",
+      "replacement": "          back: backOf(own, ''),",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^an issued invoice stays: 32\\.00 is given back once, and what comes back later is billed once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "an issued invoice stays: 32.00 is given back once, and what comes back later is billed once",
+          "expected": "the same time was given back twice"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-more-once",
+      "claim": "What a correction added to invoiced time is billed once.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          chain.lines.map((line) => ({\n            lineId: line.lineId,\n            cents: line.cents,\n            back: backOf(backs, line.lineId),",
+      "replacement": "          chain.lines.slice(0, 1).map((line) => ({\n            lineId: line.lineId,\n            cents: line.cents,\n            back: backOf(backs, line.lineId),",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^an issued invoice stays: 32\\.00 is given back once, and what comes back later is billed once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "an issued invoice stays: 32.00 is given back once, and what comes back later is billed once",
+          "expected": "the press drafted something"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-hand-credit-counts",
+      "claim": "What somebody credited by hand is not given back a second time.",
+      "file": "packages/canonical-model/src/time-corrected.ts",
+      "original": "  const less = before - sum((line) => line.other);",
+      "replacement": "  const less = before;",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^a credit somebody gave by hand lessens what is given back and is never billed again$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "a credit somebody gave by hand lessens what is given back and is never billed again",
+          "expected": "what was credited by hand is given back again"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-voided-is-due",
+      "claim": "What a voided invoice billed is due again, also when a later invoice billed a difference of the same time.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "      const chains = timeChains(supplied.filter((row) => row.issued)).filter(\n        (chain) => chain.terms !== null,",
+      "replacement": "      const chains = timeChains(supplied.filter((row) => row.issued)).filter(\n        (chain) =>\n          chain.terms !== null && chain.lines[0]!.lineId === chain.baseId,",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^a voided invoice makes due what it billed, and nothing else$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "a voided invoice makes due what it billed, and nothing else",
+          "expected": "hours of a voided invoice are lost"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-difference-beside-what-stands",
+      "claim": "A difference is issued only while the invoices it was worked out from stand.",
+      "file": "packages/postgres-provider/src/corrected-time-plan.ts",
+      "original": "    if (now?.toString() !== source.stands) gone.add(lineId);",
+      "replacement": "    if (now === -1n) gone.add(lineId);",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^a voided invoice makes due what it billed, and nothing else$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "a voided invoice makes due what it billed, and nothing else",
+          "expected": "a difference went out though its invoices changed"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-number-not-taken-twice",
+      "claim": "A voided difference can be billed again beside a later one.",
+      "file": "packages/postgres-provider/src/corrected-time-plan.ts",
+      "original": "      next: of.at(-1)!.number + 1,",
+      "replacement": "      next: of.filter((row) => row.number >= 0).length,",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^a voided invoice makes due what it billed, and nothing else$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "a voided invoice makes due what it billed, and nothing else",
+          "expected": "the voided difference cannot be billed"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-no-more-than-is-left",
+      "claim": "A credit takes from no invoice line more than is left of it.",
+      "file": "packages/canonical-model/src/time-corrected.ts",
+      "original": "    const cents = free < left ? free : left;",
+      "replacement": "    const cents = free < 0n ? free : left;",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^an issued invoice stays: 32\\.00 is given back once, and what comes back later is billed once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "an issued invoice stays: 32.00 is given back once, and what comes back later is billed once",
+          "expected": "more is taken back than is left on an invoice line"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-hand-credit-on-either",
+      "claim": "A credit by hand on the invoice of a difference counts too.",
+      "file": "packages/postgres-provider/src/corrected-time-plan.ts",
+      "original": "              one.invoiceLineId === line.lineId &&\n              !one.draft &&",
+      "replacement": "              one.invoiceLineId === chain.baseId &&\n              line.lineId === chain.baseId &&\n              !one.draft &&",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^credits by hand on either invoice count, and each line gives back what is left of it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "credits by hand on either invoice count, and each line gives back what is left of it",
+          "expected": "a credit by hand on the second invoice was not counted"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-owed-by-whom-it-was-billed-to",
+      "claim": "A difference is never billed to a customer the time was not invoiced to.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          if (chain.partyId === party && chain.currency === currency)",
+      "replacement": "          if (chain.currency === currency)",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^a difference is owed by whom the time was invoiced to, in that currency$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "a difference is owed by whom the time was invoiced to, in that currency",
+          "expected": "the difference of one customer went to another"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-owed-in-the-billed-currency",
+      "claim": "A difference is never billed in another currency than the time was invoiced in.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          if (chain.partyId === party && chain.currency === currency)",
+      "replacement": "          if (chain.partyId === party)",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^a difference is owed by whom the time was invoiced to, in that currency$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "a difference is owed by whom the time was invoiced to, in that currency",
+          "expected": "a difference in one currency was billed in another"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-hours-as-shown",
+      "claim": "The hours stored are those the person saw, also after the company moved to another zone.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "    SELECT v.time_zone INTO STRICT zone FROM platform.business_calendar_versions v",
+      "replacement": "    SELECT zone INTO STRICT zone FROM platform.business_calendar_versions v",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^a correction keeps the hours the person saw when the company has moved to another zone$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "a correction keeps the hours the person saw when the company has moved to another zone",
+          "expected": "other hours were stored than the person confirmed"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-right-taken-away",
+      "claim": "A right that was taken away writes nothing more, also past the gateway.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "  IF NOT north_star_internal.time_holds(t,e,principal,company,op->>'permissionId',binding->>'entityId',coalesce(op->'excludedRoleKeys','[]'))\n    OR NOT north_star_internal.time_holds(t,e,principal,company,binding->>'timeReadPermission'",
+      "replacement": "  IF (NOT north_star_internal.time_holds(t,e,principal,company,op->>'permissionId',binding->>'entityId',coalesce(op->'excludedRoleKeys','[]'))\n      AND EXISTS (SELECT FROM platform.current_policy_roles x JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id) WHERE (x.tenant_id,x.environment_id,m.principal_id,x.role_key)=(t,e,principal,'staff-owner') AND m.revoked_at IS NULL))\n    OR NOT north_star_internal.time_holds(t,e,principal,company,binding->>'timeReadPermission'",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^nobody corrects time without being named for it: not a role with everything, not the owner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "nobody corrects time without being named for it: not a role with everything, not the owner",
+          "expected": "the database wrote a correction for a right taken away"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-corrected-waits-for-approval",
+      "claim": "Hours corrected after the record was approved wait for a new approval.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          (entry.statedAt === undefined ||\n            Math.floor(Date.parse(entry.statedAt) / 1000) < approvedAt) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^added time is billed and costed like clocked time; a removed one costs nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "added time is billed and costed like clocked time; a removed one costs nothing",
+          "expected": "the press drafted something"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-hour-that-is-none",
+      "claim": "A time that does not exist that night is refused.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "  IF found AT TIME ZONE zone<>wall THEN RAISE EXCEPTION 'timeClock.statedTimeInvalid'; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^what cannot be recorded is refused, and writes nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "what cannot be recorded is refused, and writes nothing",
+          "expected": "a time that does not exist was recorded"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-hour-that-comes-twice",
+      "claim": "A time that comes twice that night is refused, never guessed.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "    THEN RAISE EXCEPTION 'timeClock.statedTimeTwice'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^what cannot be recorded is refused, and writes nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "what cannot be recorded is refused, and writes nothing",
+          "expected": "a time that comes twice was guessed"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-stale-credit",
+      "claim": "A credit whose time was corrected again cannot be issued.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      if (movedTime.has(row.line_id)) changed(row, { kind: 'source' });",
+      "replacement": "      if (\n        movedTime.has(row.line_id) &&\n        !row.sources.some((source) => 'corrects' in source)\n      )\n        changed(row, { kind: 'source' });",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^an issued invoice stays: 32\\.00 is given back once, and what comes back later is billed once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "an issued invoice stays: 32.00 is given back once, and what comes back later is billed once",
+          "expected": "a credit went out for time that was corrected since"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-removed-counts-nowhere",
+      "claim": "A removed entry counts in no hours, cost or bill.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "      AND h.company_id IS NOT DISTINCT FROM company AND h.state<>'void'),'[]'::jsonb); END $$;",
+      "replacement": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb); END $$;",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^an issued invoice stays: 32\\.00 is given back once, and what comes back later is billed once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "an issued invoice stays: 32.00 is given back once, and what comes back later is billed once",
+          "expected": "a removed entry still counts"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-no-overlap",
+      "claim": "Stated time never lies over other time of the same person, a running clock too.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "      THEN RAISE EXCEPTION 'timeClock.overlapsOtherEntry'; END IF;",
+      "replacement": "      THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^what cannot be recorded is refused, and writes nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "what cannot be recorded is refused, and writes nothing",
+          "expected": "time was added over a running clock"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-closed-month",
+      "claim": "No correction changes the time, and so the cost, of a month whose books are closed.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "  IF day<=closed_day OR was.work_day<=closed_day THEN RAISE EXCEPTION 'timeClock.booksClosed'; END IF;",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'timeClock.booksClosed'; END IF;",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^what cannot be recorded is refused, and writes nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "what cannot be recorded is refused, and writes nothing",
+          "expected": "time came into a closed month"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-two-people-at-once",
+      "claim": "Of two people who correct one entry at once, the second is told that it changed.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "    IF head.revision<>(input->>'entryRevision')::integer THEN RAISE EXCEPTION 'timeClock.entryChanged'; END IF;\n    SELECT * INTO STRICT was",
+      "replacement": "    SELECT * INTO STRICT was",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^the same press twice is one correction; of two people at once one wins; an assistant writes none$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "the same press twice is one correction; of two people at once one wins; an assistant writes none",
+          "expected": "two people corrected one entry at once"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-same-press-twice",
+      "claim": "The same press sent twice adds one entry.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "    RETURN prior.result; END IF;\n  IF act='add' AND archived",
+      "replacement": "    NULL; END IF;\n  IF act='add' AND archived",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^the same press twice is one correction; of two people at once one wins; an assistant writes none$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "the same press twice is one correction; of two people at once one wins; an assistant writes none",
+          "expected": "timeClock\\.overlapsOtherEntry"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-assistant-writes-nothing",
+      "claim": "An assistant writes no correction by itself.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "  IF actor->>'channel'='AGENT' THEN RAISE EXCEPTION 'timeClock.humanOnly'; END IF;",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'timeClock.humanOnly'; END IF;",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^the same press twice is one correction; of two people at once one wins; an assistant writes none$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "the same press twice is one correction; of two people at once one wins; an assistant writes none",
+          "expected": "an assistant removed time by itself"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-two-days-never",
+      "claim": "A day runs beside a job; two days of one person never do.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "        WHERE (tenant_id,environment_id,principal_id,state)=(t,e,principal,'open') AND is_day=day_clock ORDER BY started_at LIMIT 1;",
+      "replacement": "        WHERE (tenant_id,environment_id,principal_id,state)=(t,e,principal,'open') AND is_day=day_clock AND NOT day_clock ORDER BY started_at LIMIT 1;",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^a day clock beside the job clock: 8 h 30 min, 5 h 30 min on jobs, 3 h on no job$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "a day clock beside the job clock: 8 h 30 min, 5 h 30 min on jobs, 3 h on no job",
+          "expected": "one person runs two days at once"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-day-lets-no-two-jobs",
+      "claim": "The day lets nobody work on two jobs at once.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "      IF FOUND THEN RETURN jsonb_build_object('refused','timeClock.alreadyClockedIn','entryId',other.entry_id,",
+      "replacement": "      IF FOUND AND day_clock THEN RETURN jsonb_build_object('refused','timeClock.alreadyClockedIn','entryId',other.entry_id,",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^a day clock beside the job clock: 8 h 30 min, 5 h 30 min on jobs, 3 h on no job$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "a day clock beside the job clock: 8 h 30 min, 5 h 30 min on jobs, 3 h on no job",
+          "expected": "the day let a person work on two jobs at once"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-day-bill-compiles",
+      "claim": "A design with a button that bills the time of a day does not compile.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    !jobTimeEntities(def).has(source.entityId) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/day-clock.test.ts"],
+        "namePattern": "^a day is no job’s hours: nothing bills it, costs it or totals it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/day-clock.test.ts",
+          "name": "a day is no job’s hours: nothing bills it, costs it or totals it",
+          "expected": "a button that bills the time of a day compiles"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-half-a-day",
+      "claim": "A block is a day whole or not at all: a job clock can not end a day.",
+      "file": "packages/canonical-model/src/time-clock.ts",
+      "original": "      seen.day !== ('day' in b && b.day === true) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/day-clock.test.ts"],
+        "namePattern": "^the compiler refuses half a mark, pay rates on a day and a day on lines$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/day-clock.test.ts",
+          "name": "the compiler refuses half a mark, pay rates on a day and a day on lines",
+          "expected": "a day could be ended by the clock of a job"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-withheld-is-no-idle-time",
+      "claim": "Time on a record withheld from the viewer is never shown as time on no job.",
+      "file": "packages/postgres-provider/src/time-clock.ts",
+      "original": "      if (!read.has(job.entryId)) known = false;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/day-clock.test.ts"],
+        "namePattern": "^time that is not the viewer’s to read, or was not looked at, makes no number$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/day-clock.test.ts",
+          "name": "time that is not the viewer’s to read, or was not looked at, makes no number",
+          "expected": "was called time on no job"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-merge-asks-what-is-due",
+      "claim": "A merge of two customers stops while something of invoiced time is still due, though an issued line names it.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "          OR n.t IS NOT NULL AND north_star_internal.time_still_due(",
+      "replacement": "          OR false AND north_star_internal.time_still_due(",
+      "test": {
+        "files": ["test/postgres/merge-clocked-time.test.ts"],
+        "namePattern": "^CLOCK-FIX-1: time corrected or freed after its invoice stands in the way while something of it is still due$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-clocked-time.test.ts",
+          "name": "CLOCK-FIX-1: time corrected or freed after its invoice stands in the way while something of it is still due",
+          "expected": "32\\.00 still due was merged away"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-credit-waits-in-sql",
+      "claim": "A set that brings a credit for corrected time is refused by the database, whatever was opened.",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": " || @.kind == \"correctedTime\")",
+      "replacement": ")",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
+        "namePattern": "^finished goods are refused in words until the installer opens them by name, with a ruling$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "correctedTime"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-credit-waits-in-worker",
+      "claim": "A set that brings a credit for corrected time is refused by the worker, whatever was opened.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "          ['perLinked', 'share', 'kind=unusedTime', 'kind=correctedTime'].some(",
+      "replacement": "          ['perLinked', 'share', 'kind=unusedTime'].some(",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^prices that differ wait for a name of their own in a price rule set, and what no form writes for none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "a credit for corrected time is taken"
+        }
+      ]
+    }
+  ]
+}

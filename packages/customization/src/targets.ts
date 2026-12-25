@@ -28,6 +28,9 @@ import type { BookingSetTarget } from './booking-set.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
+import type { TimeCorrectionsOffer } from './change-kinds/declare-time-corrections.js';
+import type { DayClockOffer } from './change-kinds/declare-day-clock.js';
+import type { ClockStagesOffer } from './change-kinds/declare-clock-stages.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
@@ -253,6 +256,8 @@ export interface TimeEntriesOffer {
   readonly lines?: ClockedLines;
   /** Other records count its quantities, so it takes no clock. */
   readonly counted?: true;
+  /** CLOCK-FIX-1: its clock is a person's whole day, no hours of a job. */
+  readonly day?: true;
   /** The block (and the recommended rules when none exist), drafted now. */
   readonly change: CustomizationPatch | null;
 }
@@ -409,6 +414,9 @@ export interface CustomizationTargets {
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
   readonly startingValueOffers?: readonly StartingValueOffer[];
+  readonly clockStagesOffers?: readonly ClockStagesOffer[];
+  readonly dayClockOffers?: readonly DayClockOffer[];
+  readonly timeCorrectionsOffers?: readonly TimeCorrectionsOffer[];
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly roleReadsOffers?: readonly RoleReadsOffer[];

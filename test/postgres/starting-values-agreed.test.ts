@@ -1,4 +1,4 @@
-// postgres-suite: postgres-483 (estimate 200 s)
+// postgres-suite: postgres-480 (estimate 200 s)
 /**
  * LOOKUP-KEEP-1 on PostgreSQL (design read D1, review B3): what was agreed is
  * not filled in. A priced call, and a part of an agreed job, are edited only

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-479 (estimate 260 s)
+// postgres-suite: postgres-472 (estimate 260 s)
 /**
  * READ-SCOPE-1 on PostgreSQL (full review, round 1): the right that says who
  * reads a type is the one that reads its records, not its calendar; and an

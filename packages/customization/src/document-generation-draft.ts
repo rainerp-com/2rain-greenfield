@@ -12,12 +12,11 @@ import {
   builtInGenerationSource,
   generationSourceOf,
   generationTargetOf,
-  normalizeApplicationPackage,
-  VersionedNormalizedApplicationPackageSchema,
   type VersionedNormalizedApplicationPackage,
   lineStockBindings,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import { catalogDefinition } from './catalog-definition.js';
 
 import { SHARE_TEXT_LENGTH } from '../../canonical-model/src/bill-share.js';
 
@@ -54,7 +53,6 @@ import {
 } from './line-words-draft.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
-import { oncePerRelease } from './release-authored.js';
 import {
   draftTimeBilling,
   TimeBillingDraft,
@@ -213,18 +211,7 @@ export const DocumentGenerationDraft = z.strictObject({
 });
 export type DocumentGenerationChoice = z.infer<typeof DocumentGenerationDraft>;
 
-export function catalogDefinition(
-  source: unknown,
-): VersionedNormalizedApplicationPackage {
-  return oncePerRelease(source, 'catalogDefinition', () => {
-    const parsed =
-      VersionedNormalizedApplicationPackageSchema.safeParse(source);
-    if (parsed.success) return parsed.data;
-    return normalizeApplicationPackage(
-      source,
-    ) as VersionedNormalizedApplicationPackage;
-  });
-}
+export { catalogDefinition };
 
 export function documentGenerationTargets(
   source: unknown,

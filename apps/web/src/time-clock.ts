@@ -7,12 +7,16 @@
  * promise a correction by a lead (corrections are slice 2; A5).
  */
 
+import type { CorrectedEntryView } from './time-correction.js';
+
 export interface TimeClockOpenEntryView {
   readonly entryId: string;
   readonly revision: number;
   readonly entityId: string;
   readonly recordId: string;
   readonly blockId: string;
+  /** CLOCK-FIX-1: the clock of the person's whole day, not of a job. */
+  readonly day?: boolean;
   readonly startedAt: string;
   readonly zone: string | null;
   readonly stale: boolean;
@@ -47,6 +51,18 @@ export interface TimeClockPageGateway {
     view: never,
     input: { readonly entityId: string; readonly recordId: string },
   ): Promise<readonly PayRateRowView[] | null>;
+  /** CLOCK-FIX-1: what was put right on one record; null when not to be seen. */
+  corrections?(
+    view: never,
+    input: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly companyId: string | null;
+    },
+  ): Promise<{
+    readonly zone: string | null;
+    readonly corrected: readonly CorrectedEntryView[];
+  } | null>;
   ownClockOut(
     view: never,
     input: { readonly entryId: string; readonly entryRevision: number },
@@ -65,6 +81,7 @@ export function entityWords(entityId: string): string {
 
 export interface TimeEntryRowView {
   readonly entryId: string;
+  readonly revision?: number;
   readonly state: 'open' | 'closed';
   readonly personName: string;
   readonly workDay: string;
@@ -91,6 +108,16 @@ export interface MyTimeView {
   readonly archived: number;
   readonly hidden: number;
   readonly more: boolean;
+  /** CLOCK-FIX-1: the person's days, newest first; absent without any. */
+  readonly days?: readonly MyDayView[];
+}
+
+/** One day of a person: its clock, and how much of it was on jobs. */
+export interface MyDayView extends MyTimeRowView {
+  /** Up to now while the day still runs. */
+  readonly daySeconds: number;
+  /** Null: not worked out, because not every entry of it is known here. */
+  readonly jobSeconds: number | null;
 }
 
 /** "08:02" in the zone that dated the entry (UTC when none is known). */
@@ -144,6 +171,8 @@ export interface TimeClockSentenceContext {
   readonly elsewhere?: TimeClockOpenEntryView | null;
   /** The elsewhere record's words when it cannot be read ("a Repair order"). */
   readonly elsewhereFallback?: string;
+  /** CLOCK-FIX-1: why no clock starts here, when the page can say it. */
+  readonly stageStop?: string | null;
   /** LABOUR-COST-2: the refused operation is Add a pay rate. */
   readonly payRate?: boolean;
 }
@@ -162,6 +191,8 @@ export function timeClockSentence(
       const other = context.elsewhere;
       const where =
         other?.title ?? context.elsewhereFallback ?? 'another record';
+      if (other?.day)
+        return `The day of ${name} runs since ${wallTime(other.startedAt, other.zone)}, on ${where}. End it there first.`;
       return other
         ? `${name} is clocked in to ${where} since ${wallTime(other.startedAt, other.zone)}. Clock out there first.`
         : `${name} is clocked in to ${where}. Clock out there first.`;
@@ -180,6 +211,34 @@ export function timeClockSentence(
       return 'That entry is someone else’s. Only they can clock out of it.';
     case 'timeClock.recordArchived':
       return `This ${type} is archived. Time cannot be added.`;
+    // CLOCK-FIX-1: recorded time put right.
+    case 'worker.notLinkedAt':
+      return 'That person had no sign-in linked to them at that time, so no time can be added for then. The link is made on the Staff page.';
+    case 'timeClock.reasonRequired':
+      return 'Say why, in at most 200 characters.';
+    case 'timeClock.statedTimeInvalid':
+      return 'Fill in a day and a time that exist, From and To.';
+    case 'timeClock.statedTimeTwice':
+      return 'That hour comes twice that night, because the clocks change. Choose a time before or after it.';
+    case 'timeClock.statedTimeBackwards':
+      return 'To has to be later than From.';
+    case 'timeClock.statedTimeAhead':
+      return 'That time is still to come. Only time that has passed can be recorded.';
+    case 'timeClock.overlapsOtherEntry':
+      return 'That would overlap other time of the same person, clocked here or on another record. Look at their time of that day first.';
+    case 'timeClock.booksClosed':
+      return 'The books of that month are closed, so its time and its cost stay as they are. A clock still running there is stopped by its own person.';
+    case 'timeClock.nothingChanged':
+      return 'Nothing would change: the entry has these times already.';
+    case 'timeClock.entryRemoved':
+      return 'That entry was removed already.';
+    case 'timeClock.stillRunning':
+      return 'That clock is still running. Correct its times, or let its person clock out.';
+    case 'timeClock.stageNotAllowed':
+      return (
+        context.stageStop ??
+        `People cannot clock in on this ${type} at the stage it is in now.`
+      );
     case 'timeClock.humanOnly':
       return context.payRate
         ? 'Only a person can add a pay rate.'
@@ -211,6 +270,22 @@ export function timeClockSentence(
         ? 'The pay rate was not added. Try again.'
         : 'Time could not be recorded. Try again.';
   }
+}
+
+/** CLOCK-FIX-1: why Clock in is not offered on this record now. */
+export function clockStageSentence(words: {
+  readonly typeLabel: string;
+  /** The record whose line this is, when its stage decides; else null. */
+  readonly recordLabel: string | null;
+  readonly stage: string;
+  readonly allowed: readonly string[];
+}): string {
+  const { typeLabel, recordLabel, stage, allowed } = words;
+  const names =
+    allowed.length > 1
+      ? `${allowed.slice(0, -1).join(', ')} or ${allowed.at(-1)!}`
+      : allowed[0]!;
+  return `${recordLabel === null ? `This ${typeLabel}` : `The ${recordLabel} of this ${typeLabel}`} is ${stage}. People can clock in only while it is ${names}. Clocking out is always possible.`;
 }
 
 /** The result sentence of a clock operation, from the writer's result. */

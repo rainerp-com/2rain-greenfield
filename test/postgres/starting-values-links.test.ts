@@ -1,4 +1,4 @@
-// postgres-suite: postgres-486 (estimate 170 s)
+// postgres-suite: postgres-482 (estimate 170 s)
 /**
  * LOOKUP-KEEP-1 on PostgreSQL: the link of a saved job is changed. A price
  * nobody typed over follows, a typed one stays, also with two people at once.

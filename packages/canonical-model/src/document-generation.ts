@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 
 import { hasBillingUnusedTimeCredit } from './billing.js';
 
+import { givesTimeBack } from './document-generation-schema.js';
 import type {
   DocumentGenerationBillableSource,
   DocumentGenerationCalculatedPrice,
@@ -50,7 +51,7 @@ import {
   TIME_LINE_TEXT_MINIMUM,
   timeDeclarationDigest,
 } from './time-billing.js';
-import { isTimeEntriesRead, timeClockEntities } from './time-clock.js';
+import { isTimeEntriesRead, jobTimeEntities } from './time-clock.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §2.1, §3 "Record
@@ -208,6 +209,7 @@ export {
   type DocumentGenerationRelationLines,
   type DocumentGenerationTimeLines,
   type DocumentGenerationUnusedTimeTarget,
+  givesTimeBack,
 } from './document-generation-schema.js';
 
 type Def = Extract<
@@ -870,7 +872,7 @@ export function documentGenerationProblem(
     const problem = creditProblem(v6, decl, decl.target, source);
     return problem ?? operationProblem(def, decl, source);
   }
-  if (decl.target.kind === 'unusedTime') {
+  if (givesTimeBack(decl.target)) {
     const problem = unusedTimeProblem(v6, decl, decl.target, source);
     return problem ?? operationProblem(def, decl, source);
   }
@@ -1828,7 +1830,7 @@ function creditProblem(
  */
 export function unusedTimeCreditOf(
   items: Iterable<OpenItemTypeBinding>,
-  target: Pick<DocumentGenerationUnusedTimeTarget, 'documentEntityId'>,
+  target: Pick<DocumentGenerationUnusedTimeTarget, 'documentEntityId' | 'kind'>,
   /** The invoice types onto which rules of the record that give time back draft. */
   promised: ReadonlySet<string>,
 ): ReturnCreditTerms['credit'] | string {
@@ -1836,7 +1838,9 @@ export function unusedTimeCreditOf(
   if (!credit?.credits || !credit.lines || credit.scale < 2)
     return 'Choose a credit note whose lines each name the invoice line they take back.';
   if (!promised.has(credit.credits.invoice.entityId))
-    return 'No price rule of this record bills time ahead onto that invoice and gives back what was not used.';
+    return target.kind === 'correctedTime'
+      ? 'No button of this record bills its clocked time onto that invoice.'
+      : 'No price rule of this record bills time ahead onto that invoice and gives back what was not used.';
   return credit as ReturnCreditTerms['credit'];
 }
 
@@ -1869,6 +1873,22 @@ export function unusedTimeInvoices(
   );
 }
 
+/** CLOCK-FIX-1: the invoice types one record type bills its clocked time onto. */
+export function timeInvoices(
+  generations: readonly DocumentGenerationDeclaration[],
+  entityId: string,
+): ReadonlySet<string> {
+  return new Set(
+    generations.flatMap(({ sourceEntityId, target }) =>
+      sourceEntityId === entityId &&
+      target.kind === 'bill' &&
+      target.lines.kind === 'time'
+        ? [target.documentEntityId]
+        : [],
+    ),
+  );
+}
+
 function unusedTimeProblem(
   def: Def,
   decl: DocumentGenerationDeclaration,
@@ -1883,12 +1903,15 @@ function unusedTimeProblem(
         )
       : [],
     target,
-    unusedTimeInvoices(
-      def.billingPlans ?? [],
-      (queryId) =>
-        def.queries.find((q) => q.queryId === queryId)?.sourceEntity.targetId,
-      source.entityId,
-    ),
+    decl.target.kind === 'correctedTime'
+      ? timeInvoices(documentGenerationsOf(def), source.entityId)
+      : unusedTimeInvoices(
+          def.billingPlans ?? [],
+          (queryId) =>
+            def.queries.find((q) => q.queryId === queryId)?.sourceEntity
+              .targetId,
+          source.entityId,
+        ),
   );
   if (typeof credit === 'string') return credit;
   const holder = (entityId: string) => ({
@@ -1938,11 +1961,11 @@ function unusedTimeProblem(
     (g) =>
       g.operationId !== decl.operationId &&
       g.sourceEntityId === decl.sourceEntityId &&
-      g.target.kind === 'unusedTime' &&
+      g.target.kind === target.kind &&
       g.target.documentEntityId === target.documentEntityId,
   );
   return twin
-    ? `${twin.label} already drafts a ${document.label} for time not used.`
+    ? `${twin.label} already drafts a ${document.label} for ${target.kind === 'correctedTime' ? 'corrected time' : 'time not used'}.`
     : null;
 }
 
@@ -2069,7 +2092,7 @@ function timeProblem(
         isActive(r),
     );
   if (
-    !timeClockEntities(def).has(source.entityId) ||
+    !jobTimeEntities(def).has(source.entityId) ||
     !def.queries.some(
       (q) =>
         isTimeEntriesRead(q) &&

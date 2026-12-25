@@ -128,6 +128,7 @@ import {
   loadShellMenu,
   renderOpenAccounts,
   renderMyTime,
+  timeCorrectionPage,
   recordApprovalWarnings,
   renderStockNumberPage,
   renderRecordApprovals,
@@ -1770,6 +1771,30 @@ async function handleRequest(
         ),
       );
       return;
+    }
+    // CLOCK-FIX-1: correct or remove one time entry; only on the page's own
+    // form, and only for a person named for it.
+    if (gateways?.timeClock && url.searchParams.has('correctTime')) {
+      if (submission && !sameOriginRequest(request)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      if (!submission || !Object.hasOwn(submission, 'localDemoActAs')) {
+        const result = await entry.run({ headers: request.headers }, (view) =>
+          timeCorrectionPage(view, gateways, url, submission ?? null),
+        );
+        writeHtml(
+          response,
+          withLocalDemoIdentity(
+            result,
+            demoActors,
+            (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+              'buyer',
+            workflowApprovals && WORKFLOW_APPROVALS_HREF,
+          ),
+        );
+        return;
+      }
     }
     // LOT-SERIAL-2 part C: where one lot or serial number went.
     if (

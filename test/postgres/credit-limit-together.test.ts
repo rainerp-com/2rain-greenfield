@@ -1,4 +1,4 @@
-// postgres-suite: postgres-462 (estimate 150 s)
+// postgres-suite: postgres-466 (estimate 150 s)
 /**
  * CREDIT-LIMIT-2 on PostgreSQL: two at once never use the same room, the
  * built-in order keeps to the same rule, and the figures are told only to who

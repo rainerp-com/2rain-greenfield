@@ -81,6 +81,7 @@ import {
   returnCreditBindings,
   returnedQuantity,
 } from './return-credit-plan.js';
+import { linesOfMovedTime } from './corrected-time-plan.js';
 import {
   lockUnusedTimeRecord,
   unusedTimeBindings,
@@ -3264,6 +3265,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       binding.item,
       header.row,
       header.lineRows,
+      prepared.company,
     );
     // CREDIT-AHEAD-1: its dates stand; whether somebody else gave the same
     // time back since is asked under the lock of the invoice.
@@ -3371,6 +3373,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: OpenItemTypeBinding,
     header: Row,
     lines: readonly { record_id: string; revision: string }[],
+    company: string,
   ): Promise<string[]> {
     const rows = await client.query<{
       line_id: string;
@@ -3508,6 +3511,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           changed(row, { kind: 'source' });
       }
     }
+    // CLOCK-FIX-1: the clocked time a line billed is still what it was. Asked
+    // after the records, and held from here on, so a correction waits.
+    const movedTime = await linesOfMovedTime(
+      client,
+      request.view,
+      company,
+      rows.rows.filter((row) => live.has(row.line_id)),
+    );
+    for (const row of rows.rows)
+      if (movedTime.has(row.line_id)) changed(row, { kind: 'source' });
     // X5-DOCGEN slice 2 (A3, N4, N5): a row fenced on source header cells
     // issues only while each cell holds the value it was drafted with, and a
     // held row only while its source is in one of its hold states.

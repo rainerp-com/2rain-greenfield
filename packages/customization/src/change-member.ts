@@ -139,6 +139,9 @@ const KIND_EFFECTS: Readonly<
   declareBuyingOrders: NONE,
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
+  declareClockStages: LIFECYCLE,
+  declareTimeCorrections: PERMISSION,
+  declareDayClock: PERMISSION,
   declareKeptLinks: LIFECYCLE,
   // READ-SCOPE-1: what a role of the company does not see.
   declareRoleReads: PERMISSION,
@@ -230,6 +233,9 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareStartingValue: 'Says what a field starts as',
   declareKeptWhile: 'Keeps what was agreed as it is',
+  declareClockStages: 'Limits where a clock may start',
+  declareTimeCorrections: 'Lets named people correct time',
+  declareDayClock: 'Adds a clock for the whole day',
   declareKeptLinks: 'Lets a record end while old ones keep it',
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareRoleReads: 'Says what a role does not see',

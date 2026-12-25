@@ -1,4 +1,4 @@
-// postgres-suite: postgres-469 (estimate 230 s)
+// postgres-suite: postgres-477 (estimate 230 s)
 /**
  * ROLE-CHOICES-1: the boxes on the role form, from closed to opened by name,
  * through the preview, the review, the published version and its holders. What

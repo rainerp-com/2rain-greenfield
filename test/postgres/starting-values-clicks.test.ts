@@ -1,4 +1,4 @@
-// postgres-suite: postgres-485 (estimate 200 s)
+// postgres-suite: postgres-481 (estimate 200 s)
 /**
  * LOOKUP-KEEP-1 clicked in a real browser: the owner opens Customize, says
  * that a job starts at the hourly price of its customer and otherwise at

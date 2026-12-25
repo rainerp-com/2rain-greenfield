@@ -5,6 +5,7 @@ import type {
   Json,
   Outcome,
 } from '../apply/shared.js';
+import type { declareCorrectedTimeCredit } from '../apply/document-generation.js';
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
 
@@ -42,6 +43,9 @@ export interface ChangeKindApplyContext {
     patch: PatchOf<'addField'>,
     previous: readonly SingleCustomizationPatch[],
   ) => Outcome | null;
+  /** CLOCK-FIX-1: the button writer of `apply/document-generation.ts`. Handed
+   * in, because that module needs every kind loaded before it. */
+  readonly correctedTimeCredit?: typeof declareCorrectedTimeCredit;
 }
 
 /** What the drafter hands a kind when it converts a drafted member. */

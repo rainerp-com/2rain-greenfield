@@ -1,4 +1,4 @@
-// postgres-suite: postgres-482 (estimate 400 s)
+// postgres-suite: postgres-460 (estimate 400 s)
 /**
  * READ-SCOPE-1, part 3, on PostgreSQL: the company shows a price made of a
  * cost to technicians, who may not see the cost. They read and change the

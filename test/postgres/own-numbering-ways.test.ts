@@ -1,4 +1,4 @@
-// postgres-suite: postgres-475 (estimate 130 s)
+// postgres-suite: postgres-484 (estimate 130 s)
 /**
  * NUMBER-OWN-1 on PostgreSQL: every way a record is made gives it its number,
  * once: a form in the browser, the assistant, a button on another record, a

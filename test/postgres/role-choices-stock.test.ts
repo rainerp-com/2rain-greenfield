@@ -1,4 +1,4 @@
-// postgres-suite: postgres-477 (estimate 110 s)
+// postgres-suite: postgres-485 (estimate 110 s)
 /**
  * ROLE-CHOICES-1: a person whose role takes stock without seeing its cost
  * takes parts onto a record and puts some back. The books hold the exact

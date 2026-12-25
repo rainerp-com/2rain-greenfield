@@ -6,8 +6,8 @@
       "name": "htb-hours-billed-twice",
       "claim": "Time on an issued invoice is not drafted again. The mutant forgets which entries were invoiced.",
       "file": "packages/postgres-provider/src/docgen-time.ts",
-      "original": "          covered.add(entryId);\n",
-      "replacement": "          if (!entryId) covered.add(entryId);\n",
+      "original": "        for (const [entryId] of billedBy(row)) covered.add(entryId);\n        const terms = row.sources[0];",
+      "replacement": "        for (const [entryId] of billedBy(row))\n          if (!entryId) covered.add(entryId);\n        const terms = row.sources[0];",
       "test": {
         "files": ["test/postgres/time-billing.test.ts"]
       },

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-465 (estimate 170 s)
+// postgres-suite: postgres-469 (estimate 170 s)
 /**
  * CREDIT-LIMIT-2 on PostgreSQL, the design read's D1, D2 and D4, on projects
  * that are agreed in phases and billed in shares, for a customer type and a

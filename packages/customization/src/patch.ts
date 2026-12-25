@@ -40,6 +40,8 @@ import { BookingSetPatch } from './booking-set.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { NumberingPatch } from './change-kinds/declare-numbering.js';
+import { DayClockPatch, TimeCorrectionsPatch } from './clock-patches.js';
+import { ClockStagesPatch } from './change-kinds/declare-clock-stages.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
 import { StartingValuePatch } from './change-kinds/declare-starting-value.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
@@ -838,6 +840,9 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   PreparedBillsPatch,
   BuyingOrdersPatch,
   NumberingPatch,
+  ClockStagesPatch,
+  TimeCorrectionsPatch,
+  DayClockPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

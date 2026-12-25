@@ -77,9 +77,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
-      anchor: '  numberingKind,\n] as const);',
+      anchor: '  dayClockKind,\n] as const);',
       text: null,
-      replace: `  numberingKind,\n  ${n.descriptor},\n] as const);`,
+      replace: `  dayClockKind,\n  ${n.descriptor},\n] as const);`,
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
@@ -94,9 +94,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/patch.ts',
-      anchor: '  NumberingPatch,\n  TemplateBindingPatchSchema,\n',
+      anchor: '  DayClockPatch,\n  TemplateBindingPatchSchema,\n',
       text: null,
-      replace: `  NumberingPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
+      replace: `  DayClockPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
     },
     {
       file: 'packages/customization/src/apply/shared.ts',

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-464 (estimate 170 s)
+// postgres-suite: postgres-468 (estimate 170 s)
 /**
  * CREDIT-LIMIT-2 on PostgreSQL, the second reading: a 0 is emptied one time and
  * kept afterwards, a line that waits for an action is asked by the stage that

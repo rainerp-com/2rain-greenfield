@@ -7,7 +7,19 @@ import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
+import { givesTimeBack } from '../../../packages/canonical-model/src/document-generation-schema.js';
 import { billStopSentences } from './bill-stage-words.js';
+import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
+import {
+  correctionNotes,
+  correctionWords,
+  TIME_VERSION_WORDS,
+  timeSpanWords,
+  wallMinute,
+  type CorrectedEntryView,
+  type CorrectedRecordWords,
+  type TimeCorrectionForm,
+} from './time-correction.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
@@ -264,9 +276,11 @@ import {
   duration,
   entityWords,
   hours,
+  clockStageSentence,
   timeClockSentence,
   wallDay,
   wallTime,
+  type MyDayView,
   type MyTimeRowView,
   type MyTimeView,
   type TimeClockMineView,
@@ -414,6 +428,8 @@ export interface CompositionData {
   billStops?: readonly string[];
   /** COUNT-BOOKS-1: what this posted count or stock document booked. */
   stockBooked?: readonly string[];
+  /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
+  clockStop?: string;
   /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
    * bookings this unit was out on. */
   exchanges?: readonly ExchangeNote[];
@@ -460,6 +476,13 @@ export interface CompositionData {
   timeEntries?: {
     readonly label: string;
     readonly rows: readonly TimeEntryRowView[] | null;
+    /** What the same read answered of the record itself. */
+    readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
+    /** CLOCK-FIX-1: the page that corrects an entry, for who may. */
+    readonly correct?: string;
+    readonly corrected?: readonly CorrectedEntryView[];
+    /** The zone in which added time is read now. */
+    readonly zone?: string;
   };
   /**
    * LABOUR-COST-2: the pay rates of the record's company. Present only for a
@@ -1015,6 +1038,72 @@ export function firstStepGuardHolds(
 }
 
 /**
+ * CLOCK-FIX-1: the Clock in of this record type, when the stage of the record,
+ * or of the record it is a line of, lets no clock start, and the sentence that
+ * says so. A stage this person may not read, or that has no name, keeps the
+ * offer: the clock's writer decides under the record's lock either way.
+ */
+async function clockStageStop(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+  data: Pick<CompositionData, 'lineOf'>,
+): Promise<{ readonly operationId: string; readonly sentence: string } | null> {
+  const clockIn = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (candidate) =>
+      candidate.lifecycle === 'active' &&
+      'timeClock' in candidate &&
+      candidate.timeClock?.operation === 'clockIn' &&
+      candidate.timeClock.entityId === record.entityId,
+  );
+  const clock =
+    clockIn && 'timeClock' in clockIn ? clockIn.timeClock : undefined;
+  if (clock?.operation !== 'clockIn' || !clock.stages) return null;
+  for (const rule of clock.stages) {
+    const own = rule.entityId === record.entityId;
+    let values: SemanticRecordDto['values'] | undefined = record.values;
+    if (!own) {
+      const parent = data.lineOf;
+      if (parent?.entityId !== rule.entityId) continue;
+      values = await query(
+        view,
+        gateways,
+        `${rule.entityId.replace(':entity.', ':query.')}_get`,
+        scope,
+        { recordId: parent.recordId, includeArchived: false },
+      )
+        .then((read) =>
+          read.outcome === 'exact' ? read.records[0]?.values : undefined,
+        )
+        .catch(() => undefined);
+    }
+    const stage = values?.[rule.stateFieldId];
+    if (typeof stage !== 'string' || rule.stateIds.includes(stage)) continue;
+    const field = presentedField(view, rule.stateFieldId);
+    const nameOf = (id: string) =>
+      field?.kind === 'enumFieldType'
+        ? field.options.find((option) => option.optionId === id)?.label
+        : undefined;
+    const allowed = rule.stateIds.map(nameOf);
+    const here = nameOf(stage);
+    if (here === undefined || allowed.includes(undefined)) continue;
+    return {
+      operationId: clockIn!.operationId,
+      sentence: clockStageSentence({
+        typeLabel: entityWords(record.entityId),
+        recordLabel: own ? null : entityWords(rule.entityId),
+        stage: here,
+        allowed: allowed as string[],
+      }),
+    };
+  }
+  return null;
+}
+
+/**
  * TAKE-OFFER-1: withheld only when the record's stored state is known and is
  * not a declared take step. No steps declared, or a state this page cannot
  * read, keeps the offer: the draft step refuses under the record's lock.
@@ -1165,7 +1254,7 @@ const returnCreditOperations = (
         }
       ).documentGenerations ?? []
     ).flatMap((g) =>
-      g.target.kind === 'credit' || g.target.kind === 'unusedTime'
+      g.target.kind === 'credit' || givesTimeBack(g.target)
         ? [g.operationId]
         : [],
     ),
@@ -1262,14 +1351,30 @@ export async function loadSurfaceComposition(
           action.steps.some((step) => step.operation.targetId === operationId),
       ),
   );
+  const clockStop = await clockStageStop(view, record, scope, gateways, data);
+  if (clockStop) {
+    const waiting = composition.actions.filter(
+      (action) =>
+        offeredActionIds.has(action.actionId) &&
+        action.steps[0]?.operation.targetId === clockStop.operationId,
+    );
+    // Said to whom the button would be offered; nobody else learns of it.
+    if (waiting.length) data.clockStop = clockStop.sentence;
+    for (const action of waiting) offeredActionIds.delete(action.actionId);
+  }
   if (usesTimeClockValues(composition))
     data.timeClock = gateways.timeClock
       ? await gateways.timeClock
           .myOpenEntries(view as never)
+          .then((mine) => clocksOfThisSort(view, record.entityId, mine))
           .catch(() => 'failed' as const)
       : 'failed';
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
-  if (timeEntries) data.timeEntries = timeEntries;
+  if (timeEntries)
+    data.timeEntries = {
+      ...timeEntries,
+      ...(await loadCorrections(view, record, scope, gateways)),
+    };
   const payRates = await loadPayRates(
     view,
     record,
@@ -1786,6 +1891,30 @@ const usesViewerValues = (composition: SurfaceComposition) =>
       ),
   );
 /**
+ * CLOCK-FIX-1: a day and a job may run at once, so neither is in the way of
+ * the other: a page reads only the clocks of its own record type's sort.
+ */
+function clocksOfThisSort(
+  view: RequestRuntimeView,
+  entityId: string,
+  mine: TimeClockMineView,
+): TimeClockMineView {
+  const day = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).some(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      'timeClock' in operation &&
+      operation.timeClock?.operation === 'clockIn' &&
+      operation.timeClock.entityId === entityId &&
+      operation.timeClock.day === true,
+  );
+  return {
+    ...mine,
+    entries: mine.entries.filter((entry) => Boolean(entry.day) === day),
+  };
+}
+/**
  * TIME-CLOCK T7: "is the viewer clocked in here", resolved on the server
  * from the viewer's own clock. Generic: any record Task may read it.
  */
@@ -1872,11 +2001,11 @@ function timeEntriesQuery(view: RequestRuntimeView, entityId: string) {
       query.readModel?.binding === TIME_ENTRIES_READ_BINDING,
   );
 }
-async function loadTimeEntries(
+export async function loadTimeEntries(
   view: RequestRuntimeView,
-  record: SemanticRecordDto,
+  record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
   scope: string | null,
-  gateways: CompositionGateways,
+  gateways: Pick<CompositionGateways, 'queryGateway'>,
 ): Promise<CompositionData['timeEntries']> {
   const query = timeEntriesQuery(view, record.entityId);
   if (!query) return undefined;
@@ -1904,12 +2033,118 @@ async function loadTimeEntries(
       rows: Array.isArray(rows)
         ? (rows as unknown as TimeEntryRowView[])
         : null,
+      values: read.records[0]?.values ?? {},
     };
   } catch (error) {
     // A viewer without the Time read sees no list (§6.3).
     if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
     return { label, rows: null };
   }
+}
+/** CLOCK-FIX-1: the Correct time operation of a record type, or undefined. */
+export const correctTimeOperation = (
+  view: RequestRuntimeView,
+  entityId: string,
+) =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).find(
+    (op) =>
+      op.lifecycle === 'active' &&
+      'timeClock' in op &&
+      op.timeClock?.operation === 'correct' &&
+      op.timeClock.entityId === entityId,
+  );
+/** CLOCK-FIX-1: the record whose time is put right, in words: its stage, that
+ * it is over, and whether its time waits for an approval. */
+export function correctedRecordWords(
+  view: RequestRuntimeView,
+  entityId: string,
+  values: SemanticRecordDto['values'],
+): CorrectedRecordWords {
+  const payload = view.projections.operation.payload;
+  const operation = correctTimeOperation(view, entityId);
+  const field = compiledStateField(payload, entityId);
+  const presented = field ? presentedField(view, field) : undefined;
+  const label =
+    field && presented?.kind === 'enumFieldType'
+      ? presented.options.find((option) => option.optionId === values[field])
+          ?.label
+      : undefined;
+  const ended = endedAs(parsePinnedOperationCatalog(payload), entityId, values);
+  const { documentGenerations = [] } = view.projections.surface.payload as {
+    readonly documentGenerations?: readonly {
+      readonly sourceEntityId: string;
+      readonly target: {
+        readonly lines?: {
+          readonly kind?: string;
+          readonly approvedStateIds?: readonly string[];
+        };
+      };
+    }[];
+  };
+  return {
+    typeLabel: entityWords(entityId),
+    stage: label
+      ? `${label}${ended && ended !== label.toLowerCase() ? `, so it is ${ended}` : ''}`
+      : null,
+    day:
+      operation !== undefined &&
+      'timeClock' in operation &&
+      operation.timeClock?.operation === 'correct' &&
+      operation.timeClock.day === true,
+    approved: documentGenerations.some(
+      ({ sourceEntityId, target }) =>
+        sourceEntityId === entityId &&
+        target.lines?.kind === 'time' &&
+        !!target.lines.approvedStateIds?.length,
+    ),
+  };
+}
+/** Whether an action states recorded time (Add time): its times are then the
+ * company's wall clock, typed to the minute, as the writer reads them. */
+const statesTime = (view: RequestRuntimeView, action: Action): boolean => {
+  const operationId = action.steps[0]?.operation.targetId;
+  return parsePinnedOperationCatalog(view.projections.operation.payload).some(
+    (op) =>
+      op.operationId === operationId &&
+      'timeClock' in op &&
+      op.timeClock?.operation === 'correct',
+  );
+};
+/** Whether this person may correct time here, and what was put right. Nothing
+ * is asked of a release without the block. */
+async function loadCorrections(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<
+  Pick<
+    NonNullable<CompositionData['timeEntries']>,
+    'correct' | 'corrected' | 'zone'
+  >
+> {
+  const operation = correctTimeOperation(view, record.entityId);
+  if (!operation) return {};
+  const put = await gateways.timeClock
+    ?.corrections?.(view as never, {
+      entityId: record.entityId,
+      recordId: record.recordId,
+      companyId: scope,
+    })
+    .catch(() => null);
+  const eligible = await gateways.operationGateway
+    .previewTaskEligibility(view, [operation.operationId], scope)
+    .catch(() => 'denied');
+  const query = new URLSearchParams({
+    type: record.entityId,
+    record: record.recordId,
+    ...(scope && { company: scope }),
+  }).toString();
+  return {
+    ...(put?.corrected.length && { corrected: put.corrected }),
+    ...(put?.zone && { zone: put.zone }),
+    ...(eligible === 'eligible' && { correct: `/?${query}` }),
+  };
 }
 /** The active Add a pay rate operation of a record type, or undefined. */
 function payRateOperation(view: RequestRuntimeView, entityId: string) {
@@ -2054,7 +2289,11 @@ export function renderCompositionWorkLog(data: CompositionData): string {
 /** The Time list section of a record page (empty when the type records no time). */
 export function renderCompositionTimeEntries(data: CompositionData): string {
   return data.timeEntries
-    ? renderTimeEntries(data.timeEntries.label, data.timeEntries.rows)
+    ? renderTimeEntries(
+        data.timeEntries.label,
+        data.timeEntries.rows,
+        data.timeEntries,
+      )
     : '';
 }
 /** The Pay rates list of a record page (empty for everyone but a holder). */
@@ -2904,6 +3143,8 @@ export function lineRemovalWords(
 
 /** The record a line belongs to, as the reader may open it. */
 export interface LineRecord {
+  readonly entityId: string;
+  readonly recordId: string;
   readonly surface: CompiledSurfaceDefinition;
   readonly href: string;
   readonly title: string;
@@ -2954,6 +3195,8 @@ async function loadLineRecord(
     const title = recordId ? await nameOf(owner, recordId) : null;
     return recordId && title !== null
       ? {
+          entityId: owner,
+          recordId,
           surface,
           href: linePageHref(view, surface, recordId, company),
           title,
@@ -3529,6 +3772,11 @@ export function renderCompositionActions(
       (data.stockBooked ?? []).map(
         (sentence) => `<p role="status" data-stock-booked>${h(sentence)}</p>`,
       ),
+    )
+    .concat(
+      data.clockStop
+        ? [`<p role="status" data-clock-stop>${h(data.clockStop)}</p>`]
+        : [],
     )
     .concat((data.exchanges ?? []).map(exchangeNoteHtml))
     .join('');
@@ -5724,6 +5972,9 @@ async function submitTaskStage(
           `<p class="composition-task-booking" data-task-period-differs>${h(words)}</p>`,
       )
       .join('');
+  // CLOCK-FIX-1: Add time states times of the company's wall clock.
+  const stating = statesTime(view, current.action);
+  const statedZone = current.data.timeEntries?.zone;
   const previewInputs = (figures = true) =>
     current.action.presentation?.task && current.prepared?.presentation
       ? renderTaskConfirmation(
@@ -5734,7 +5985,7 @@ async function submitTaskStage(
           .filter((input) => input.inputId !== move?.inputId)
           .map(
             (input) =>
-              `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`,
+              `<div><dt>${h(input.label)}</dt><dd${current.prepared?.shown?.[input.inputId] !== undefined ? ' data-task-reviewed' : ''}>${h(current.prepared?.shown?.[input.inputId] ?? (input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : stating && input.type === 'instant' ? (displayInputs[input.inputId] ?? '').replace('T', ' ') : shownInput(input, displayInputs[input.inputId] ?? '')))}</dd></div>`,
           )
           .join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
@@ -5771,6 +6022,23 @@ async function submitTaskStage(
     return taskDocument(() =>
       compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
     );
+  if (stating && submission.taskStage === 'confirm' && !current.confirmed) {
+    // The hours are the company's wall clock: another zone since the person
+    // looked would store other hours than they confirm.
+    const { zone } = await loadCorrections(
+      view,
+      current.data.record,
+      current.data.scope,
+      gateways,
+    );
+    if (zone !== statedZone) {
+      current.prepared = null;
+      return taskDocument(
+        () =>
+          `<div role="alert" data-time-zone-changed><p>${h(`The company’s time zone is ${zone ?? 'not set'} now. Nothing was recorded. Open Add time again and look at the times.`)}</p></div>${back}`,
+      );
+    }
+  }
   let error = '';
   // Problems with the entered values, named beside each input.
   const fieldErrors = new Map<string, string>();
@@ -6079,6 +6347,10 @@ async function submitTaskStage(
           if (canonical === null)
             fieldErrors.set(input.inputId, 'Enter a date and time.');
           else value = canonical;
+        } else if (stating) {
+          value = value.slice(0, 16);
+          if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(value))
+            fieldErrors.set(input.inputId, 'Enter a date and time.');
         }
       }
       if (
@@ -6812,7 +7084,21 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${warned}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${hoursWarning ? `<div role="status" data-task-hours-warning><p>${h(hoursWarning)}</p></div>` : ''}${earlyNotice ? `<div role="status" data-task-early-charge><p>${h(earlyNotice)}</p></div>` : ''}${billStops}${reviewed?.kind === 'reviewed' && reviewed.table ? `<section data-task-step-preview><p>${h(reviewed.table.summary)}</p>${reviewPairs(reviewed.table.columns, reviewed.table.rows)}</section>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}${
+              stating
+                ? `<ul data-time-correction-notes>${correctionNotes(
+                    correctedRecordWords(
+                      view,
+                      current.data.record.entityId,
+                      current.data.timeEntries?.values ??
+                        current.data.record.values,
+                    ),
+                    'add',
+                  )
+                    .map((note) => `<li>${h(note)}</li>`)
+                    .join('')}</ul>`
+                : ''
+            }${cautions.length ? `<ul role="alert" data-task-cautions>${cautions.map((caution) => `<li>${h(caution)}</li>`).join('')}</ul>` : ''}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -7482,6 +7768,7 @@ async function submitTaskStage(
           typeLabel: entityWords(current.data.record.entityId),
           here: mine?.entries.find((e) => e.recordId === recordId) ?? null,
           elsewhere: mine?.entries.find((e) => e.recordId !== recordId) ?? null,
+          stageStop: current.data.clockStop ?? null,
           payRate:
             payRateOperation(view, current.data.record.entityId)
               ?.operationId === current.action.steps[0]?.operation.targetId,
@@ -7811,6 +8098,9 @@ async function submitTaskStage(
           displayInputs[input.inputId] ?? '',
         );
         control = `<input type="datetime-local" step="1" name="${h(input.inputId)}" value="${h(shown?.[1] ?? '')}"${required}${invalid}>`;
+      } else if (stating && input.type === 'instant') {
+        control = `<input type="datetime-local" step="60" name="${h(input.inputId)}" value="${h(displayInputs[input.inputId] ?? '')}"${required}${invalid}>`;
+        unknownFree = `<small class="form-hint">A time of the company’s business calendar${statedZone ? `, ${h(statedZone)}` : ''}.</small>`;
       } else {
         const bound =
           input.type === 'text'
@@ -8574,15 +8864,16 @@ export function renderTimeClockIndicator(
         Math.floor((now.getTime() - Date.parse(entry.startedAt)) / 1000),
       );
       const words = entry.stale
-        ? `Clocked in for ${duration(open)}. Forgot to clock out?`
-        : `Clocked in · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
-      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}<button type="submit">Clock out</button></form></li>`;
+        ? entry.day
+          ? `Your day runs for ${duration(open)}. Forgot to end it?`
+          : `Clocked in for ${duration(open)}. Forgot to clock out?`
+        : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button></form></li>`;
     })
     .join('');
+  const jobs = mine.entries.filter((entry) => !entry.day).length;
   const heading =
-    mine.entries.length > 1
-      ? `<p>Clocked in to ${String(mine.entries.length)} records</p>`
-      : '';
+    jobs > 1 ? `<p>Clocked in to ${String(jobs)} records</p>` : '';
   return `<section class="time-clock-indicator" data-time-clock-indicator role="status" aria-label="Your clock">${heading}<ul>${rows}</ul></section>`;
 }
 
@@ -8651,6 +8942,33 @@ function timeEntryCells(row: TimeEntryRowView): string {
 }
 
 /**
+ * CLOCK-FIX-1: the viewer's days: from when to when, how much of each was on
+ * jobs, and how much on none. The two parts add up to the day, to the minute.
+ */
+function renderMyDays(
+  days: readonly MyDayView[],
+  hrefOf: (row: MyTimeRowView) => string | null,
+): string {
+  const minutes = (count: number) => duration(count * 60);
+  let unknown = false;
+  const body = days
+    .map((day) => {
+      const words = h(day.title ?? entityWords(day.entityId));
+      const href = hrefOf(day);
+      const whole = Math.floor(day.daySeconds / 60);
+      const jobs =
+        day.jobSeconds === null ? null : Math.floor(day.jobSeconds / 60);
+      unknown ||= jobs === null;
+      const ended = day.endedAt
+        ? `${wallTime(day.endedAt, day.zone)}${wallDay(day.endedAt, day.zone) !== wallDay(day.startedAt, day.zone) ? ' +1 day' : ''}`
+        : 'still running';
+      return `<tr data-my-day="${h(day.entryId)}"><td>${href ? `<a href="${h(href)}">${words}</a>` : words}</td><td>${h(day.workDay)}</td><td>${h(wallTime(day.startedAt, day.zone))}</td><td>${h(ended)}</td><td>${h(minutes(whole))}</td><td>${jobs === null ? 'Not worked out' : h(minutes(jobs))}</td><td>${jobs === null ? 'Not worked out' : h(minutes(whole - jobs))}</td><td>${h(day.marks.join(' · '))}</td></tr>`;
+    })
+    .join('');
+  return `<section class="panel time-entries" data-my-days><h2>Your days</h2><table><thead><tr><th scope="col">Record</th><th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Length</th><th scope="col">On jobs</th><th scope="col">On no job</th><th scope="col">Marks</th></tr></thead><tbody>${body}</tbody></table><p>On jobs counts only what lies inside the day. A day or a job that still runs counts up to now.</p>${unknown ? '<p>Not worked out: some time of that day is on a record whose time you may not see, or is older than your latest entries.</p>' : ''}</section>`;
+}
+
+/**
  * TIME-NOTES-1: My time, the viewer's own latest entries across records.
  * What is left out is said, so missing hours never look unrecorded.
  */
@@ -8679,13 +8997,16 @@ export function renderMyTimeEntries(
   const older = mine.more
     ? '<p>Only your latest entries are looked at here. Open a record to see its older time.</p>'
     : '';
+  const days = mine.days?.length ? renderMyDays(mine.days, hrefOf) : '';
   const table =
     mine.rows.length > 0
       ? `<table><thead><tr><th scope="col">Record</th>${TIME_ENTRY_HEADS}</tr></thead><tbody>${body}</tbody></table>`
       : mine.hidden + mine.archived === 0
-        ? '<p>You have not recorded any time yet.</p>'
+        ? days
+          ? '<p>You have not recorded any time on a job yet.</p>'
+          : '<p>You have not recorded any time yet.</p>'
         : '';
-  return `${open}${table}${archived}${hidden}${older}</section>`;
+  return `${days}${open}${table}${archived}${hidden}${older}</section>`;
 }
 
 const uncheckedNote = (onHand: StockNumbersAtPlace): string => {
@@ -8808,24 +9129,85 @@ export function renderStockNumberTrace(
   return `${form}${none}${sections}${withheld}${trace.more ? '<p class="panel">Only the first 500 movements are listed.</p>' : ''}`;
 }
 
+/** What was put right on a record: every version stays readable. */
+export function renderCorrections(
+  corrected: readonly CorrectedEntryView[],
+): string {
+  if (!corrected.length) return '';
+  const rows = corrected
+    .flatMap((entry) =>
+      entry.revisions.map((one, index) => {
+        const what =
+          one.cause === 'void'
+            ? 'Removed; it counts nowhere any more'
+            : timeSpanWords(one.startedAt, one.endedAt, one.zone, one.seconds);
+        return `<tr data-time-version="${h(entry.entryId)}:${String(one.revision)}"><td>${index ? '' : h(entry.personName)}</td><td>${h(TIME_VERSION_WORDS[one.cause])}</td><td>${h(what)}</td><td>${h(one.by)}</td><td>${h(`${wallDay(one.at, one.zone)} ${wallTime(one.at, one.zone)}`)}</td><td>${h(one.reason ?? '')}</td></tr>`;
+      }),
+    )
+    .join('');
+  return `<details data-time-corrections><summary>${corrected.length === 1 ? '1 entry was corrected, added or removed' : `${String(corrected.length)} entries were corrected, added or removed`}</summary><table><thead><tr><th scope="col">Who</th><th scope="col">What happened</th><th scope="col">Time</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Reason</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+}
+
+const correctionFields = (values: Readonly<Record<string, string>>) =>
+  Object.entries(values)
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
+    )
+    .join('');
+
+export function renderCorrectionForm(
+  action: string,
+  back: string,
+  row: TimeEntryRowView,
+  form: TimeCorrectionForm | null,
+  problem: string | null,
+): string {
+  const typed = form ?? {
+    act: 'correct',
+    startedAt: wallMinute(row.startedAt, row.zone),
+    endedAt: row.endedAt ? wallMinute(row.endedAt, row.zone) : '',
+    reason: '',
+  };
+  const open = row.state === 'open';
+  return `<section class="panel" data-correct-time><p>${h(row.personName)}: ${h(timeSpanWords(row.startedAt, row.endedAt, row.zone, row.seconds))}</p>${problem ? `<div role="alert"><p>${h(problem)}</p></div>` : ''}<form method="post" action="${h(action)}">${correctionFields({ stage: 'review', revision: String(row.revision) })}<label class="field">From<input type="datetime-local" step="60" name="startedAt" value="${h(typed.startedAt)}"></label><label class="field">To<input type="datetime-local" step="60" name="endedAt" value="${h(typed.endedAt)}"></label>${row.zone ? `<small class="form-hint">Times are in ${h(row.zone)}, the business calendar.</small>` : ''}<label class="field">Reason<input name="reason" maxlength="200" value="${h(typed.reason)}" required></label><button name="act" value="correct">Review correction</button>${open ? '' : ' <button class="secondary-action" name="act" value="remove">Review removal</button>'} <a href="${h(back)}">Leave it as it is</a></form></section>`;
+}
+
+export function renderCorrectionReview(
+  action: string,
+  row: TimeEntryRowView,
+  form: TimeCorrectionForm,
+  about: Parameters<typeof correctionWords>[2],
+  key: string,
+): string {
+  const { rows, notes } = correctionWords(row, form, about);
+  const values = { ...form, revision: String(row.revision) };
+  return `<section class="panel" data-correct-time-review><dl>${rows.map(([name, value]) => `<dt>${h(name)}</dt><dd>${h(value)}</dd>`).join('')}</dl>${notes.map((note) => `<p>${h(note)}</p>`).join('')}<form method="post" action="${h(action)}">${correctionFields({ ...values, stage: 'confirm', key })}<button>${form.act === 'remove' ? 'Remove this time' : 'Correct this time'}</button></form><form method="post" action="${h(action)}">${correctionFields({ ...values, stage: 'edit' })}<button class="secondary-action">Edit</button></form></section>`;
+}
+
 /** The record page's Time list (§6.3), rendered from the read's rows. */
 export function renderTimeEntries(
   label: string,
   rows: readonly TimeEntryRowView[] | null,
+  /** CLOCK-FIX-1: the way to correct an entry, and what was put right. */
+  put: {
+    readonly correct?: string;
+    readonly corrected?: readonly CorrectedEntryView[];
+  } = {},
 ): string {
   if (rows === null)
     return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
   const body = rows
     .map(
       (row) =>
-        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}</tr>`,
+        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}${put.correct ? `<td><a href="${h(`${put.correct}&correctTime=${row.entryId}`)}" aria-label="${h(`Correct the time of ${row.personName}, ${row.workDay}`)}">Correct</a></td>` : ''}</tr>`,
     )
     .join('');
   return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
     rows.length === 0
       ? '<p>No time recorded yet.</p>'
-      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}</tr></thead><tbody>${body}</tbody></table>`
-  }</section>`;
+      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}${put.correct ? '<th scope="col">Correct</th>' : ''}</tr></thead><tbody>${body}</tbody></table>`
+  }${renderCorrections(put.corrected ?? [])}</section>`;
 }
 
 /**

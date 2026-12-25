@@ -9,6 +9,10 @@ import test from 'node:test';
 
 import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
 import { OWN_NUMBERING_OPERATION_READER } from '../../packages/canonical-model/src/field-numbering.js';
+import {
+  CLOCK_STAGE_OPERATION_READER,
+  CORRECTED_TIME_SURFACE_READER,
+} from '../../packages/canonical-model/src/clock-stages.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
@@ -232,6 +236,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     206,
     WORK_PLAN_READER,
     COMPANY_RULE_OPERATION_READER,
+    // CLOCK-FIX-1: one number in two families.
+    CLOCK_STAGE_OPERATION_READER,
+    CORRECTED_TIME_SURFACE_READER,
     OWN_NUMBERING_OPERATION_READER,
     STARTING_VALUE_OPERATION_READER,
     BOOKING_LATER_OPERATION_READER,

@@ -13,6 +13,9 @@ import { bookingSet } from './booking-set.js';
 import { changeHistoryKind } from './declare-change-history.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
 import { numberingKind } from './declare-numbering.js';
+import { clockStagesKind } from './declare-clock-stages.js';
+import { timeCorrectionsKind } from './declare-time-corrections.js';
+import { dayClockKind } from './declare-day-clock.js';
 import { preparedBillsKind } from './declare-prepared-bills.js';
 import { startingValueKind } from './declare-starting-value.js';
 import { keptWhileKind } from './declare-kept-while.js';
@@ -33,6 +36,9 @@ export { changeHistoryKind } from './declare-change-history.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
 export { numberingKind } from './declare-numbering.js';
 export { startingValueKind } from './declare-starting-value.js';
+export { clockStagesKind } from './declare-clock-stages.js';
+export { timeCorrectionsKind } from './declare-time-corrections.js';
+export { dayClockKind } from './declare-day-clock.js';
 export { preparedBillsKind } from './declare-prepared-bills.js';
 export { keptWhileKind } from './declare-kept-while.js';
 export { keptLinksKind } from './declare-kept-links.js';
@@ -71,6 +77,9 @@ export const CHANGE_KINDS = Object.freeze([
   preparedBillsKind,
   buyingOrdersKind,
   numberingKind,
+  clockStagesKind,
+  timeCorrectionsKind,
+  dayClockKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

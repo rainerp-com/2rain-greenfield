@@ -1,4 +1,4 @@
-// postgres-suite: postgres-477 (estimate 95 s)
+// postgres-suite: postgres-484 (estimate 95 s)
 /**
  * ROLE-CHOICES-1: what a tick on a one-company role opens, and what it does
  * not. The ticks are written as the grants 0301 turns them into, on the role a

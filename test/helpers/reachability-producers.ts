@@ -134,6 +134,7 @@ export const reachabilityProducers = [
     'test/unit/customer-link-days.test.ts',
     'test/unit/declare-buying-orders-customize.test.ts',
     'test/unit/role-choices.test.ts',
+    'test/unit/declare-clock-stages-customize.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -225,6 +226,7 @@ export const reachabilityProducers = [
     'test/unit/sales-tax-page.test.ts',
     'test/unit/stock-difference-live-bodies.test.ts',
     'test/unit/credit-limit.test.ts',
+    'test/unit/time-corrections.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',
@@ -497,6 +499,7 @@ export const reachabilityProducers = [
     'test/unit/prepaid-costs.test.ts',
     'test/unit/record-changes.test.ts',
     'test/unit/approve-by-amount.test.ts',
+    'test/unit/day-clock.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

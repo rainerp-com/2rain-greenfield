@@ -1,4 +1,4 @@
-// postgres-suite: postgres-488 (estimate 240 s)
+// postgres-suite: postgres-477 (estimate 240 s)
 /**
  * LOOKUP-KEEP-1 on PostgreSQL (review of round 1, B1 and B2): a clerk who may
  * not see what an item costs saves another field, and the price stays as it
