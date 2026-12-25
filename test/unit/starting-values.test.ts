@@ -415,7 +415,7 @@ test('whoever takes the rule off reads what stays hidden', () => {
   );
 });
 
-test('a count of the lines above an amount is guarded as the amount is', () => {
+test('a sum of the amounts, and a count of the lines above one, are guarded as the amount is', () => {
   const N = 'northstar.app:';
   const item = `${N}entity.item`;
   const cost = standardCostFieldIds(item)[0]!;
@@ -432,6 +432,7 @@ test('a count of the lines above an amount is guarded as the amount is', () => {
                   operator: 'count',
                   filter: { left: { kind: 'field', fieldId: 'f' } },
                 },
+                { fieldId: 'sum', operator: 'sum', aggregandFieldId: 'f' },
                 { fieldId: 'all', operator: 'count' },
               ],
             },
@@ -453,7 +454,8 @@ test('a count of the lines above an amount is guarded as the amount is', () => {
     },
   } as never;
   const guarded = guardedFieldIds(view);
-  for (const id of ['f', 'b', 'k', 'dear']) assert.ok(guarded.has(id), id);
+  for (const id of ['f', 'b', 'k', 'sum', 'dear'])
+    assert.ok(guarded.has(id), id);
   assert.ok(!guarded.has('all'));
 });
 
