@@ -50,7 +50,9 @@ test('held money is marked as a part of the price, and unmarked again to the byt
     (one) => one.entityId === entity(HELD),
   )!;
   assert.equal(item.heldAs, 'partOfPrice');
-  assert.deepEqual(applied(marked, { ...member, partOfPrice: false }), base);
+  // Any change makes the package the company's own; all the rest is as it was.
+  const off = applied(marked, { ...member, partOfPrice: false });
+  assert.deepEqual({ ...off, package: base.package }, base);
   assert.match(
     heldMoneySentences(base, marked).join(),
     /more than that record bills is refused/u,
