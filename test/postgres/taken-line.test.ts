@@ -213,7 +213,8 @@ test(
           await w.move(JOB, recordId, 'open');
           return recordId;
         };
-        const copyKit = async (job: string) => {
+        /** The copy as its page asks it: read first, then the yes. */
+        const readKit = async (job: string) => {
           const fill = `${JOB}_fill_kit`;
           const seen = await w.runtime.entry.run(w.manager, (view) =>
             w.runtime.operationGateway.previewLineFill(
@@ -222,7 +223,7 @@ test(
               job,
             ),
           );
-          return w.world.invoke(fill, seen.input);
+          return () => w.world.invoke(fill, seen.input);
         };
         try {
           await t.test(
@@ -400,7 +401,7 @@ test(
               const clip = await w.item('CLIP');
               await shelve('Shelf K', clip, '10');
               const recordId = await kitJob('Kit job', [clip]);
-              const filled = await copyKit(recordId);
+              const filled = await (await readKit(recordId))();
               const { lines } = filled.capabilityResult as { lines: string[] };
               assert.equal(
                 await w.heldFor(lines[0]!),
@@ -436,6 +437,8 @@ test(
               // then: the line waits for that. Had it not, the line would take
               // the stock and wait for the company behind the copy, and the two
               // would end up waiting for each other.
+              // The preview waits for the company too, so it comes before.
+              const copy = await readKit(copying);
               const blocker = await pool.connect();
               const writes: Promise<string>[] = [];
               try {
@@ -444,7 +447,7 @@ test(
                   `SELECT 1 FROM ${w.table(company.entityId).name} WHERE record_id = $1 FOR NO KEY UPDATE`,
                   [w.scope[2]],
                 );
-                writes.push(refusal(copyKit(copying)));
+                writes.push(refusal(copy()));
                 await waiting(1);
                 writes.push(refusal(add(adding.recordId, pin, '3')));
                 assert.ok(
