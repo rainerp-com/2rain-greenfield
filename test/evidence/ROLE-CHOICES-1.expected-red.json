@@ -376,7 +376,7 @@
       "file": "db/migrations/0294_role_choices.sql",
       "claim": "Who may press is not who may read a cost: were both one rule, the review and the slip would show the technician every amount.",
       "original": "REVOKE ALL ON FUNCTION north_star_internal.inventory_press_route(text,uuid,uuid) FROM PUBLIC;\n",
-      "replacement": "REVOKE ALL ON FUNCTION north_star_internal.inventory_press_route(text,uuid,uuid) FROM PUBLIC;\nCREATE OR REPLACE FUNCTION north_star_internal.inventory_valued_route(op text,c uuid,r uuid) RETURNS jsonb\nLANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ SELECT north_star_internal.inventory_press_route(op,c,r) $$;\n",
+      "replacement": "REVOKE ALL ON FUNCTION north_star_internal.inventory_press_route(text,uuid,uuid) FROM PUBLIC;\nCREATE OR REPLACE FUNCTION north_star_internal.inventory_valued_route(op text,c uuid,r uuid) RETURNS jsonb\nLANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $pressed$ SELECT north_star_internal.inventory_press_route(op,c,r) $pressed$;\n",
       "test": {
         "files": ["test/postgres/role-choices-stock.test.ts"],
         "namePattern": "who takes stock without seeing its cost"
