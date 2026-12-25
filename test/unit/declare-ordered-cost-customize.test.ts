@@ -12,6 +12,13 @@ import {
   bindOrderedCosts,
   orderedCostProblem,
 } from '../../packages/canonical-model/src/ordered-cost.js';
+import { recordOrderedRead } from '../../packages/postgres-provider/src/record-ordered-read.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { REQUEST_RUNTIME_PROJECTION_FAMILIES } from '../../packages/runtime/src/request-runtime-view.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { projectionPayload } from '../compiler/helpers.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { orderedCostSentences } from '../../packages/customization/src/apply/declare-ordered-cost.js';
 import { orderedCostKind } from '../../packages/customization/src/change-kinds/index.js';
@@ -242,4 +249,73 @@ test('posted and ordered are never one figure without a name, and nothing is tol
       'a hidden cost was told by what is ordered',
     );
   }
+});
+
+test('without the right to one list the figure is made of, or with only their own of it, nothing is read and nothing told', async () => {
+  const { compiled } = parseCompiledApplication(
+    nextPlatformRelease(
+      readCompiledRelease('apps/web/release/app.compiled'),
+      {
+        ...both,
+        package: {
+          ...(both.package as Json),
+          provenance: 'firstParty',
+        },
+      },
+      customization.customPermissionBindings(both),
+    ),
+  ).application;
+  const pinned = (familyId: string, family: string) => {
+    const payload = projectionPayload<Json>(compiled, family as never);
+    return {
+      familyId,
+      payload,
+      payloadSchemaVersion: String(payload.schemaVersion),
+    };
+  };
+  const view = {
+    projections: {
+      query: pinned(
+        REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
+        PROJECTION_FAMILY_IDS.queryCatalog,
+      ),
+      surface: pinned(
+        REQUEST_RUNTIME_PROJECTION_FAMILIES.surface,
+        PROJECTION_FAMILY_IDS.surfaceManifest,
+      ),
+    },
+  } as never;
+  const [bound] = bindOrderedCosts(normalized(both));
+  const list =
+    bound!.bills[0]!.lineEntityId.replace(':entity.', ':query.') + '_list';
+  const told = async (refused: string | null, own: string | null) => {
+    let reads = 0;
+    const answer = await recordOrderedRead({
+      previewEligibility: (_view: unknown, queryId: string) =>
+        Promise.resolve(queryId === refused ? 'denied' : 'eligible'),
+      previewOwnRecordsOnly: (_view: unknown, queryId: string) =>
+        Promise.resolve(queryId === own),
+      invoke: () => {
+        reads += 1;
+        return Promise.reject(new Error('read'));
+      },
+    } as never)(view, 'company', {
+      entityId: bound!.entityId,
+      recordId: 'record',
+    });
+    return { answer, read: reads > 0 };
+  };
+  const nothing = { answer: { status: 'withheld' }, read: false };
+  // With every right the lines are asked for.
+  assert.equal((await told(null, null)).read, true);
+  assert.deepEqual(
+    await told(list, null),
+    nothing,
+    'what is ordered was looked up for somebody who may not read the bills',
+  );
+  assert.deepEqual(
+    await told(null, list),
+    nothing,
+    'somebody who sees only their own bills was told a part as the whole',
+  );
 });

@@ -1,4 +1,3 @@
-import { presentedField } from './field-value-format.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import { startsAsNote } from './starting-value-words.js';
 import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
@@ -1673,9 +1672,8 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           present: (record, fieldId, value) =>
             figureBandLabel(context.surface.list!, fieldId, value) ??
             displayFieldValue(context.view, record, fieldId, value),
-          linkedWords: (link, { field, values, except }) => {
-            const read = presentedField(context.view, field);
-            return linkedFilterWords(
+          linkedWords: (link, { field, values, except }) =>
+            linkedFilterWords(
               link,
               field.includes(':derived_state_field.')
                 ? 'Status'
@@ -1683,16 +1681,17 @@ function renderDataGrid(context: SurfaceComponentContext): string {
                     .surfaces.flatMap((surface) => surface.list?.columns ?? [])
                     .find((column) => column.field === field)?.label ??
                     identifierLabel(field.split('.').at(-1)!, false)),
-              values.map(
-                (value) =>
-                  (read?.kind === 'enumFieldType'
-                    ? read.options.find((option) => option.optionId === value)
-                    : undefined
-                  )?.label ?? 'a value this application no longer has',
+              // A stage or a choice: its label needs no record.
+              values.map((value) =>
+                displayFieldValue(
+                  context.view,
+                  { values: {} } as SemanticRecordDto,
+                  field,
+                  value,
+                ),
               ),
               except === true,
-            );
-          },
+            ),
           ...(data.declaredList.labelsWithheld
             ? { labelsWithheld: data.declaredList.labelsWithheld }
             : {}),
