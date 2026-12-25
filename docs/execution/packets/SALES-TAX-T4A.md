@@ -1,6 +1,6 @@
 # SALES-TAX-T4A — the rule table: which tax code a line gets, and why
 
-Status: BUILDING (code final; gates and controls running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/SALES-TAX-T4A` from `packet/BATCH-270` `50bda0f31` (T1, T2, T3A are in it). Critical: money. Every rate, place, kind and rule in the tests is invented (tax A 10 %, tax B 4 %). No new role, permission, ledger role, account or tax rule of ours; the table starts empty.
 
@@ -49,10 +49,20 @@ Closed in the real sign-in: the change kind is never opened there, and neither t
 Migration 0304 (T7A and T8 have one too), reader number 227 (T7A has it too: two shapes, so two numbers), shards 487 to 489 and the rung list in `line-host.test.ts` are provisional. T7A's `open_item_post_preview` and `open_item_post` must go on calling `open_item_post_facts` (never `open_item_post_typed_facts`), and `open_item_keep_tax_rules` must still run at Issue: run `sales-tax-rules.test.ts` on the joined tree. 13 older controls (6 of T1, 7 of TAX-EVIDENCE-1) name 0304 now, because it holds the last text.
 
 ## Controls (`test/evidence/SALES-TAX-T4A.expected-red.json`)
-@@CONTROLS@@
+30, each run by the official runner: red for its declared reason, restored, green again.
+- **The check (10, `tax-rule-answers`):** kind-ignored, place-ignored, other-company, rule-before-its-day, oldest-rule, bill-place-first, one-of-two-places, change-unsaid, code-without-reason, rule-changed-in-place.
+- **Entering a rule (3, `tax-rules-entry`):** rules-of-all-companies, rule-over-an-unseen-one, rule-with-a-dead-code.
+- **On the application (5, `sales-tax-rules`):** rule-does-not-wait, no-rate-is-no-tax, fixed-code-wins, dropped-code-unsaid-by-charges, choice-lost-with-the-days.
+- **Design and program (12, `tax-rules-form`):** default-answers, planned-rule-unseen, fill-writes-a-reason, fill-moves-the-place, copy-writes-a-reason, step-moves-the-place, import-writes-a-reason, chosen-code-lost, chosen-code-unsaid, cleared-code-put-back, one-of-two-charges, kind-changes-after-issue.
+- The 13 older ones that name 0304 now: also red and restored (the 7 of TAX-EVIDENCE-1 with the database sorted by `C.UTF-8`, see Gates).
 
 ## Gates (sandbox PostgreSQL 16, `en_US.utf8`, Node 22.22.2)
-@@GATES@@
+- **PostgreSQL suites, each run alone on the final program (tests passed):** tax-rule-answers 11, tax-rules-entry 6, sales-tax-rules 19, sales-tax-rules-clicks 7 (Chrome: the clicked journey), document-tax 14, document-tax-issue 14, tax-settings 22, billing-supply-tax 6, open-item-taxed-posting 10, open-item-issue-confirmation 4, docgen-bill 21, sales-tax-clicks 14, -credit-parts 6, -races 4, -ahead 1, -form 5, -live 7, -returned 6, -corrected 1, -amounts 14, invoice-words 19, invoice-words-link 1, -charges 1, -rates 1. No failure.
+- `tax-catalog`: 42 of 44 with `en_US.utf8` (the starter table's sort order, known from T2); 44 of 44 with `C.UTF-8`.
+- **Units** (every tax, billing, open-item and docgen file, and those touched): 541 of 545. The 4 reds are also on the base: `merge-points-at` (`changeHistories`) and `part-pairs` (role.own then step.agree, and the two tests that count it).
+- **Architecture:** 430 of 436. The 6 reds need Docker (4) or a user other than root (2: a lease that cannot be written). Not from this packet; two of them were run on the base and are red there too.
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`, `check:schema` (304 migrations), `check:boundaries` (1635 files), `check:app-release`, `expected-red validate` (7227 entries): clean.
+- **Not verified:** the full reachability and language-coverage runs, the other PostgreSQL suites and units, the browser specs, and CI on GitHub.
 
 ## Test it yourself
 In a checkout with PostgreSQL: `node --import tsx --test test/postgres/tax-rule-answers.test.ts` (5 seconds) prints each rule of the check in plain words. By clicking, in the local demo as Manager: circle at the top right, "Sales tax", "Add a tax rule"; then Customize, "Tax rules on" your invoice; then open a draft invoice and read "Tax code of each line".
