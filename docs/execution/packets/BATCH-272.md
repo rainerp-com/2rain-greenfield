@@ -2,7 +2,7 @@
 
 Status: BUILDING (all pieces of both batches BUILT and joined, all reviews ACCEPT; the quick checks are running)
 CI tier: pending full
-Branch `packet/BATCH-272` from `packet/BATCH-270` `8622e48a0`; batch 271 merged up to `2ee70a44d` (the second join) and `origin/main` `96d3ec037` with batch 270. Join review: ACCEPT at `4524e3c7e`, second join ACCEPT at `597f286e5`. Integrator lane. Both batches land as one pull request from this branch; batch 271 keeps its own record. The three `-try` branches are not to be merged.
+Branch `packet/BATCH-272` from `packet/BATCH-270` `8622e48a0`; batch 271 merged up to `bf00f009c` (the second join) and `origin/main` `96d3ec037` with batch 270. Join review: ACCEPT at `4524e3c7e`, second join ACCEPT at `597f286e5`. Integrator lane. Both batches land as one pull request from this branch; batch 271 keeps its own record. The three `-try` branches are not to be merged.
 
 ## Pieces, each in its BUILT state
 | Piece | Joined at | Migration, reader | For the owner |
@@ -69,7 +69,7 @@ Compared kind by kind with batch 270 and again with 271 at the second join, noth
 ## Gates (sandbox: PostgreSQL 16, Node 22.22.2, Chromium; trees `f69b708cd` and, after 271's repairs, `f55ba1a51`; no product code moved since but two sentences of the assistant)
 - **PostgreSQL, 84 files, 737 tests, none red on its last run:** all of `batch-271-*` (5 files) and `batch-272-*` (9), every `sales-tax*`, `supplier-tax*`, `tax-*`, `document-tax*` and `sections-*` file named by a piece, `waiting-stock*` (5), `direct-delivery*` (4), `billed-stands` and `-free`, `opening-*`, `payment-run`, `repeating-journals`, `job-months-*`, the ledger's writers. `migrations` 10 and `tax-catalog` 44 need a cluster sorted by `C.UTF-8`; `tax-report-size` once hit the 2 s limit beside three other files and is green alone.
 - **Types** 0 errors, **ESLint** whole tree 0, **Prettier** 683 changed files, `git diff --check`, `regen-shared --check`, `expected-red validate` (7,671): clean. **Production build**, boundaries (1,725 files), app and demo release, release lineage: clean. **Database picture:** 322 migrations, no difference.
-- @@Q@@
+- **Integration** 479 passed, 0 failed. **Compiler** 244 passed; the two cold-compile budgets of `performance-budget` were over beside other runs and are run again alone. **Units, second half** 1,710 passed, 0 failed; the first half is ending.
 
 ## Not verified
 - The full run on GitHub and the controls named above.
