@@ -16,7 +16,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | PAPERS-LINKED-1 | 271 | in review, second round |
 | TAKEN-LINE-1 | 271 | being built |
 | MOVE-IN-1 | 271 | ACCEPTED at e1a0fe7d3: join the code now (its database picture lacks platform.opening_bills_taken_back; yours is made at the end anyway); take the newest commit by Claude again when its record says BUILT |
-| SMALL-GAPS-271 | 271 | being built |
+| SMALL-GAPS-271 | 271 | in review, first round; try its conflicts on the -try branch now |
 | DROP-SHIP-1 | 271 | in review, second round (two repairs); try its conflicts on the -try branch now |
 | FIRST-PAGE-1 | 271 | in review, second round (four small repairs); try its conflicts on the -try branch now |
 | SALES-TAX-T4A | 272 | CODE ACCEPTED at d93cba36c (round 3); only controls, gates and the record are still missing: merge it on the -try branch now, onto packet/BATCH-272 once its record is filled in and the table says ACCEPTED |
