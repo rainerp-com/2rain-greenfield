@@ -1,6 +1,6 @@
 # WAITING-STOCK-1 — Free stock goes to the line that waits longest
 
-Status: BUILDING (code final, round 2; the last controls and gates are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/WAITING-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, the posting kernel. No migration, permission, grant, role or account. One operation reader rung, **227** (provisional).
 
@@ -44,21 +44,23 @@ B1, B2, B3 as above, each red first by the review's own example. The Job D line 
 Release bytes, targets, prompt and approver's text are the same. New, additions only: `waitsFrom` in the schema of `extendLifecycle`, and one sentence of guidance for it.
 
 ## Proof
-@@PROOF@@
+PostgreSQL 16, Node 22.22.2, all exit 0 on the final code: `waiting-stock` (9 cases), `-races` (5, one forced deadlock), `-back` (4), `-steps` (4), `-leaves` (7), `-doors` (3), `-booked`, `-declined`, `-clicks` (2 journeys in Chromium).
+Neighbours, all exit 0: `part-for-record-*` (all 10), `line-stock-hold`, `-hold-window`, `-part-return`, `holds-*` (3), `hold-writers`, `hold-edit`, `lists-meet-holds`, `returned-unit-holds`, `unit-stock-costs`, `-books`, `-custody`, `put-back-part`, `count-books*` (5), `stock-finish-share`, `inventory-stock-counts`, `-counts-posted`, `owner-clicks-count-books`, `owner-clicks-part-for-record`.
 
-## Controls (`test/evidence/WAITING-STOCK-1.expected-red.json`, 27)
-@@CONTROLS@@
+## Controls (`test/evidence/WAITING-STOCK-1.expected-red.json`, 31)
+All 31 run by `expected-red.mjs run`: red as declared, then restored and green. So are the four older ones pointed at moved text: `hold-relief-applied`, `arrival-record-lock`, `let-go-beside-the-move`, `unit-stock-slip-lock-order`. After them one change without effect on behaviour: the operations are read once for each executor. Every file under Proof ran after it, but `part-for-record-hold`, `-races` and `-pages`, which ran just before.
 
 ## Gates
-@@GATES@@
+Typecheck 0, ESLint and Prettier clean on the changed files, `regen-shared --check` current, `expected-red validate` OK (7,228).
+Unit and architecture, 117 files: 1,843 of 1,852 pass. Three of the nine are repaired or were the unfinished tree, and pass now (`inventory-definition`, `g16-linked-reads-s2`, whose list of readers names `waiting-stock.ts`, and `record-import-task`). Six fail the same on the untouched base `50bda0f31`: four of the matrix guard (no real docker here), `learn-tour`, `merge-points-at`.
 
 ## Not verified
 Hosted CI; the choice clicked in Customize by an owner (its form, its draft and the service's go-live are tested); a real model call. The yes to a return is compared just before the posting takes its locks; a line made in that moment may still give way instead of the one named. The box "After you post" of a count's window does not count what gives way: it said Reserved 4 to 4, Available 2 to -1, where 3 and 0 follow. The sentence above it is right.
 
 ## For the join
-- PROOF-2: MAKE's design names its first step, REPAIR's (no move holds there) names Open: @@PROOF2@@
+- PROOF-2: MAKE's design names its first step, REPAIR's (no move holds there) names Open: in a scratch copy row MAKE 24 gives 4 and 2, REPAIR S32 gives 2 and 1. Its texts to change there: 24's steps; S35 expects "What arrives is free stock.", the page now says "... or held for the next line that waits." Row MAKE 27 failed once for a reason of its own: it looks for no "102" on a page that prints random IDs.
 - TAKEN-LINE-1: what its end of a line frees goes through `passOn`. MOVE-IN-1: decide whether stock moved in serves waiting lines.
-- For GitHub: the 27 and every older entry whose file changed here (`git diff --name-only 50bda0f31`).
+- For GitHub: the 31 and every older entry whose file changed here (`git diff --name-only 50bda0f31`).
 
 ## Decisions, and what the owner may change
 - A line whose goods are on open order takes no free stock. Stock that lay free before is not swept up. Left free: a count that finds more, a built-in receipt or transfer, a cancelled built-in order, a booking that ends.
