@@ -5,7 +5,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 |---|---|---|
 | HIRE-FAULTS-2 | 271 | ACCEPTED at b0bc1da5c; its six small points come after it |
 | BUDGET-CHARTS-1 | 271 | ACCEPTED, small points read too: 067f2a9db or later |
-| MONEY-ASKS-1 | 271 | in review, third round (its repairs are being read); keep it on the -try branch |
+| MONEY-ASKS-1 | 271 | in review, fourth round (one repair: a waived week after a later down day); keep it on the -try branch |
 | BILLED-STANDS-1 | 271 | in review, fourth round (one small repair: agreed lines with nothing billed); keep it on the -try branch |
 | SECTIONS-ONE-BILL-1 | 271 | ACCEPTED at 00d525434; controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | BOOKS-MONTH-1 | 271 | ACCEPT at 8b6a359a4: JOIN NOW (its migration 0304 gets the next free number); a one-word repair (repeatOpened) and the record follow, merge the BUILT head later |
