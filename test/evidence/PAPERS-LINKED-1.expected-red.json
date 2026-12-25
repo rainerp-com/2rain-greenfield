@@ -12,6 +12,11 @@
       "kills": [
         {
           "file": "test/postgres/linked-paper.test.ts",
+          "name": "lines the maker may not see are left out by name, the sections stay",
+          "expected": "201"
+        },
+        {
+          "file": "test/postgres/linked-paper.test.ts",
           "name": "what the maker may not see is named, asked about and never printed as 0",
           "expected": "201"
         }

@@ -1,32 +1,49 @@
 # PAPERS-LINKED-1 — a paper shows what stands on linked records
 
-Status: DESIGN, building
+Status: BUILDING (gates running)
 CI tier: pending full
-Branch `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Critical: a migration (0304) with the rights and freshness check of a printed file. PROOF-2 list, MAKE 10 and 17.
+Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Critical: migration `0304_papers_linked` (rights and freshness of a printed file). Reader rung `LINKED_PAPER_SURFACE_READER` 223, shards 451, 452, 456: provisional. PROOF-2 list, MAKE 10 and 17.
 
-## What exists
-- A paper is a template revision (`document-template-schema.ts`); it is read by `document-template-sources.ts`, drawn by `document-pdf-worker.ts`, and kept with the rows and revisions it was made from (`document_versions.generated_source`, 0060). No later write reaches the kept bytes.
-- A table reads only the record's own lines (`document-templates.ts:172`), a header field only a stored field (`:144`). The record's read already returns its totals and names those it withholds (`authorizeRollups`, `withheldFieldIds`); a list of records that link here exists (`referenceScope`).
-- Every door asks one SQL check, `document_generated_allowed`: make, download, e-mail, the customer's link, approve or decline, sign. A move that waits for a signature has its own copy (0232). OWNER-PRINT-1 (stopped, not merged) has own-line sums and a staff page; neither is taken.
+## Start
+- **Existed:** a paper printed the record's own fields and its own lines (`document-templates.ts`), kept the rows and revisions it was made from (0060), and every door asked one SQL check. The record's read already worked out its totals and named those it withheld.
+- **Missing:** records that link to the record, what stands under them, and those totals; people typed them again. OWNER-PRINT-1 (stopped, unmerged) has own-line sums and a staff page; neither is taken.
+- **Slice:** two layout blocks in the same template, change kind, form, drafter and approval: `linkedTable` (columns, order, sum, one table under each record; two levels) and `worked` (a total or worked-out field the record's read already gives).
 
-## Smallest version
-Two new layout blocks in the same template, same change kind, form and drafter:
-1. **`worked`**: a total or a worked-out field of the record's own read, printed at its declared decimals, as the page shows it.
-2. **`linkedTable`**: records that link here through one named link: 1 to 6 columns, order by one column, a sum of one column, and `lines`: that record's own line table, or records that link to it, grouped under each. Two levels, never three.
-Limits: 100 linked records, 300 rows under them; more refuses in words and prints nothing.
+## Claims
+1. Sections 2,400.00, 1,500.00, 700.00 print with their lines and a sum of 4,600.00; with a discount of -30.00 the total on the paper is 4,570.00, the figure of the page. Nobody types it. A hire with its deliveries prints by the same code.
+2. The paper is read with the maker's rights. A table, a column, the lines or a figure they may not see is named, nothing is made, and only a second press for exactly that list makes the paper without them. The preview says it as well. It is never printed as 0, and a part of a sum is never printed as the whole.
+3. A made paper keeps its bytes and can be opened whatever happens to the linked records later. To open it a person needs the read of every list it was made from, a printed figure's records included.
+4. A customer signs or answers only while the linked records and their lines are as printed; a move that waits for the signature refuses once one of them differs. That is what a changed line of the record itself already did.
+5. A customer link names every printed column and figure to the approver; a figure has its own disclosure right, as a field has.
+6. Amounts in more than one currency are never added up; a figure in another currency than the paper is refused at the draft.
+7. A paper without the new blocks has the same bytes, sources and reader floor as before.
+8. Both blocks stay closed in the real sign-in, in the worker and in the database (`STAFF_PARTS_CLOSED`, `staff_member_closed_part`). No new right, role, change kind or account.
 
-## Who may see and do it
-No new right. The template goes through the existing review; the approver reads link, columns, order, sum and lines. Making a paper asks the maker's own reads. A linked type, column or total they may not see (no right, own records only, a hidden cost) is **left out whole and named**: Generate answers with the list and makes nothing until pressed again for exactly that list; the preview names it too. A partial sum is never printed. To open the paper a person needs the read of everything it was made from, as today.
+## Decisions
+- Limits: 100 linked records, 300 rows under them or behind a figure, 25 lists a paper. More is refused in words with the count.
+- Rows always have an order; when none is chosen it is the line number, else the first column. The approver reads it. Rule J: nothing here reads a stage.
+- An empty value prints as "-" and a choice as its name in the new blocks only.
+- The form holds one linked table; the language allows more.
+- The page writes the total as it always did (4570 or 4,570.00 by its kind of number); the amount is the same.
+- `staff-kind-fields.json` names seven new words that decide nothing; the two block names stand in the closed list.
+- The assistant's prompt names links only, not their columns again: about 4,500 characters more for the shipped application, for every company.
+- `db/schema.snapshot.json` on the base lacked 0299 to 0303; it is regenerated here, so its diff is larger than this packet.
 
-## Kept with the paper
-Each linked table, its lines and the records behind a printed total are stored as sources: path of links, IDs, revisions. Making, answering and signing compare the live set, so a section changed before the customer answers asks for a new paper, as a changed line does today. After that nothing is compared on download: a changed or archived section leaves the signed paper readable. What was left out is stored as well.
+## Not built (listed)
+- Clocked hours on a paper: refused at the draft, because a paper could not tell later whether they changed.
+- Names of linked records (a section's supplier) as columns; a link through a third record.
+- The staff page of OWNER-PRINT-1; opening the blocks in the real sign-in.
+- A maker who sees a shared list only by a tick of the role gets "unavailable", not the question.
+- A hidden cost column is left out by the same code; only whole tables, lines and figures were run on PostgreSQL.
 
-## Worked amounts
-Sections 2,400.00, 1,500.00, 700.00: table sum 4,600.00; discount -30.00 on the job; the job's own total 4,570.00, on the page and on the paper. A section changed to 900.00 afterwards: page 4,770.00, signed paper still 4,570.00, a new paper 4,770.00.
-Another trade: a hire order with its deliveries and their items; a service contract with its visits and their parts.
+## Controls
+@@CONTROLS@@
 
-## Undo
-Retire the template or put the earlier revision back; made papers stay. A release without the blocks refuses nothing it had.
+## Gates
+@@GATES@@
 
-## Stays out
-Clocked-time totals on paper (their entries cannot be compared yet: refused at the draft); links through a third record; names of linked records as columns; sums of mixed currencies (refused in words); more than one linked table in the form (the language allows more); staff sign-in stays closed.
+## Test it yourself
+1. `node --import tsx --test test/unit/linked-paper.test.ts` (ten seconds): form, drafter, refusals, exact sums, old bytes.
+2. By clicking, in the demo: build a job, sections with a price and a link to the job, a total on the job. Customize, Document templates, Job: open "Records that link here", choose Name and Price, add up Price; under "Under the tables" choose the total. Approve, make live, open a job, Files, Generate PDF.
+3. Take the right to read sections from a role and press Generate PDF: it names what is missing and makes nothing; press again and the paper has no sections and no total.
+4. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/linked-paper-clicks.test.ts` does 2 and 3 (about three minutes).
