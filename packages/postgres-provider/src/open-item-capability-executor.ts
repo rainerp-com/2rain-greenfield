@@ -29,6 +29,7 @@ import {
   type TARGET_ISSUE_BINDING_VERSION,
 } from '../../canonical-model/src/open-item.js';
 import {
+  CreditAgainArguments,
   isCustomerInvoice,
   VoidArguments,
 } from '../../canonical-model/src/open-item-void.js';
@@ -52,6 +53,8 @@ import {
   type RegisteredCapabilityOperationExecutor,
   CashAccountChoiceNeeded,
   type CashAccountChoice,
+  type CreditAgainAnswer,
+  CreditAgainChoiceNeeded,
   ReceiptCostRefusal,
   type IssueReviewRequest,
   type OperationReview,
@@ -96,7 +99,9 @@ import {
 } from './return-credit-plan.js';
 import { stageFieldOf } from '../../runtime/src/bill-stages.js';
 import { liveStagesIn } from './first-stage.js';
+import { invoiceNamed } from './docgen-invoiced-guard.js';
 import {
+  billListsOf,
   laterSharesStand,
   recordName,
   voidReadsOf,
@@ -283,7 +288,20 @@ const INVOICE_CREDITED =
 
 /** CREDIT-PART-1: said at every line credit's review. */
 const CREDIT_KEEPS_BILLED =
-  'The credited lines stay billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.';
+  'The credited lines stay billed: the same work or goods are not billed again from their source. Only a credit of all of a line can say that it is billed again.';
+/** CREDIT-FREES-1: what the answer at the credit's Issue does, at its review. */
+export function creditAgainSentence(
+  lines: number,
+  answer: CreditAgainAnswer | undefined,
+): string {
+  const whole =
+    lines === 1
+      ? 'One billed line is credited in full'
+      : `${String(lines)} billed lines are credited in full`;
+  return answer === 'bill'
+    ? `${whole} and ${lines === 1 ? 'becomes' : 'become'} due to be billed again. Any other line stays billed.`
+    : `${whole} and ${lines === 1 ? 'stays' : 'stay'} billed: no button bills ${lines === 1 ? 'it' : 'them'} again. ${answer === undefined ? 'To have that done, a person issues this credit on its own page and chooses “Bill it again” there.' : 'To change that, void this credit and issue it again.'}`;
+}
 /** BILL-TAKEN-1: one credit line on what was billed by what was taken (0262). */
 export interface CreditedClaim {
   /** The bill line it takes something back of. */
@@ -357,7 +375,7 @@ export function creditFreesSentence(
     asked,
     `This credit takes back ${quantities.map((c) => `${c.taken} of ${c.claimed} billed`).join(', ')}: that much no longer counts as billed. Goods that came back can be billed again only when they are sent again.`,
     ...amounts,
-    'Any other line, or a line without a quantity, stays billed unless the invoice itself is voided.',
+    'Any other line, or a line without a quantity, stays billed.',
   ].join(' ');
 }
 /** How many credits one review names; the rest are counted in words. */
@@ -909,8 +927,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 ? ['postingDigest', 'cashAccount']
                 : []),
               ...(binding.dueTerms ? ['dueDate'] : []),
+              ...(binding.item.credits ? ['again', 'dueLines'] : []),
             ].includes(key),
         ) ||
+        !CreditAgainArguments.safeParse({
+          ...(args.again !== undefined && { again: args.again }),
+          ...(args.dueLines !== undefined && { dueLines: args.dueLines }),
+        }).success ||
         !dueDateGiven(binding, args.dueDate) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
@@ -1254,12 +1277,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             request.view,
             this.context.queryGateway,
             prepared.company,
-            returnCreditBindings(request.view.projections).flatMap((b) =>
-              b.credit.credits.creditors.flatMap((c) => [
-                c.entityId,
-                c.lines.entityId,
-              ]),
-            ),
+            [
+              ...returnCreditBindings(request.view.projections).flatMap((b) =>
+                b.credit.credits.creditors.flatMap((c) => [
+                  c.entityId,
+                  c.lines.entityId,
+                ]),
+              ),
+              ...billListsOf(request.view),
+            ],
           )
         : binding.bindingVersion === 'openItem.void/v1' && binding.item.lines
           ? await readableRecordTypes(
@@ -1282,11 +1308,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   this.#heldWorthPlan(request.view, binding)?.reads ?? [],
                 )
               : isOpenItemIssue(binding)
-                ? await this.#unusedTold(
-                    request.view,
-                    binding.item,
-                    prepared.company,
-                  )
+                ? new Set([
+                    ...(await this.#unusedTold(
+                      request.view,
+                      binding.item,
+                      prepared.company,
+                    )),
+                    ...(prepared.arguments.again === 'bill'
+                      ? await readableRecordTypes(
+                          request.view,
+                          this.context.queryGateway,
+                          prepared.company,
+                          voidReadsOf(request.view, this.#storage.target),
+                        )
+                      : []),
+                  ])
                 : new Set<string>();
     const mutation = new PostgresTrustService(
       this.context.pool,
@@ -2558,6 +2594,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         }
       | undefined;
     let goods: readonly PressSentence[] = [];
+    // CREDIT-FREES-1: the billed lines this credit takes back whole.
+    let whole: readonly { readonly line: string; readonly item: string }[] = [];
     const told = await this.#unusedTold(view, binding.item, company);
     // MONEY-ASKS-1: a hold is compared with what its record is worth.
     const worth = target && this.#heldWorthPlan(view, target);
@@ -2875,6 +2913,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             decimal(units(c.recoverable, scale)!, scale),
           ]);
         }
+        if (credits && !target) {
+          whole = (
+            await client.query<{ line: string; item: string }>(
+              `SELECT line_id::text AS line, item_id::text AS item
+                 FROM platform.open_item_credit_due($1,$2,$3,$4) ORDER BY 1`,
+              [view.release.releaseId, definition.operationId, recordId, owner],
+            )
+          ).rows;
+          if (whole.length && request.creditAgain === 'ask')
+            throw new CreditAgainChoiceNeeded(
+              credits.invoice.entityId,
+              whole[0]!.item,
+              whole.map(({ line }) => line),
+            );
+          if (!whole.length && request.creditAgain === 'bill')
+            return refused('openItem.creditDueChanged');
+        }
         if (held?.proofs.length)
           detail =
             `${detail} ${proofWords(held.proofs, binding.tax?.effect === 'credit')}`.trim();
@@ -2964,6 +3019,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 : {}),
               ...(postingDigest ? { postingDigest } : {}),
               ...(due ? { dueDate: due.date } : {}),
+              ...(whole.length && request.creditAgain === 'bill'
+                ? { again: 'bill', dueLines: whole.map(({ line }) => line) }
+                : whole.length && request.creditAgain === 'notBilled'
+                  ? { again: 'notBilled' }
+                  : {}),
               ...(postingDigest && request.cashAccount !== undefined
                 ? { cashAccount: request.cashAccount }
                 : {}),
@@ -3020,7 +3080,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             ),
           ).map(({ text }) => text),
           await this.#creditWarnings(request, currency, used, unused),
-          frees,
+          whole.length
+            ? creditAgainSentence(whole.length, request.creditAgain)
+            : frees,
         ]
           .filter(Boolean)
           .join(' '),
@@ -3578,6 +3640,113 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     };
   }
 
+  /**
+   * CREDIT-FREES-1: "Bill it again" at a credit. The lines it takes back whole
+   * get the mark a void sets, under the same rule: shares of one agreed price
+   * are taken back last first.
+   */
+  async #creditFrees(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: OpenItemIssueBinding,
+    grant: string,
+    told: ReadonlySet<string>,
+  ): Promise<void> {
+    const shown = prepared.arguments.dueLines as readonly string[];
+    const { rows } = await client.query<{ item: string }>(
+      `SELECT DISTINCT item_id::text AS item FROM platform.open_item_supplied_state($1::uuid[]) ORDER BY 1`,
+      [shown],
+    );
+    for (const { item } of rows) {
+      const later = await withModuleRuntimeRole(client, () =>
+        laterSharesStand(
+          {
+            client,
+            storage: this.#storage.target,
+            view: request.view,
+            company: prepared.company,
+          },
+          item,
+          // The customer's turn is held since the invoice was locked.
+          () => Promise.resolve(),
+          {
+            company: () => Promise.resolve(prepared.company),
+            mayOpen: (queryId) => Promise.resolve(told.has(queryId)),
+          },
+          'this is billed again',
+          shown,
+        ),
+      );
+      if (later) return refusedInWords('openItem.creditDueChanged', later);
+    }
+    await client
+      .query('SELECT platform.open_item_credit_free($1,$2)', [
+        grant,
+        prepared.recordId,
+      ])
+      .catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          error.message === 'openItem.creditDueChanged'
+        )
+          return refused(error.message);
+        throw error;
+      });
+  }
+
+  /** CREDIT-FREES-1: before a credit is void, what it set free is billed as it
+   * was. Refused, with the bill, when that was billed again since. */
+  async #creditTakesBack(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    grant: string,
+    told: ReadonlySet<string>,
+  ): Promise<void> {
+    const { rows } = await client.query<{ line: string; issued: boolean }>(
+      `SELECT line_id::text AS line, issued
+         FROM platform.open_item_credit_billed_since($1,$2,$3,$4)`,
+      [
+        request.view.release.releaseId,
+        request.definition.operationId,
+        prepared.recordId,
+        prepared.company,
+      ],
+    );
+    if (rows.length) {
+      const issued = rows.flatMap((row) => (row.issued ? [row.line] : []));
+      const named =
+        issued.length === 0
+          ? null
+          : await withModuleRuntimeRole(client, () =>
+              invoiceNamed(
+                client,
+                this.#storage.target,
+                {
+                  operation: request.view.projections.operation.payload,
+                  query: request.view.projections.query.payload,
+                },
+                issued,
+                {
+                  company: () => Promise.resolve(prepared.company),
+                  mayOpen: (queryId) => Promise.resolve(told.has(queryId)),
+                },
+              ),
+            );
+      return named
+        ? refusedInWords(
+            'openItem.creditVoidBilledAgain',
+            `The work this credit set free was billed again since, on ${named.join(' and ')}, so it would be billed twice. Void that bill first. After that this credit can be voided. Nothing was voided.`,
+          )
+        : refused('openItem.creditVoidBilledAgain');
+    }
+    await client.query('SELECT platform.open_item_credit_take_back($1,$2)', [
+      grant,
+      prepared.recordId,
+    ]);
+  }
+
   async #issue(
     client: PoolClient,
     request: Execution,
@@ -3760,6 +3929,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (credit) return refused(credit);
         throw error;
       });
+    if (prepared.arguments.again === 'bill')
+      await this.#creditFrees(client, request, prepared, binding, grant, told);
     // STEPS-2: the turn of its series first, which a list takes before it posts.
     await lockIssueNumbers(client, request.context, prepared.company, [
       binding.item.number.sequenceId,
@@ -3819,7 +3990,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           after,
         };
       }),
-      metadata: { number, total },
+      metadata: {
+        number,
+        total,
+        // CREDIT-FREES-1: the answer the person confirmed.
+        ...(typeof prepared.arguments.again === 'string' && {
+          again: prepared.arguments.again,
+        }),
+      },
     };
   }
 
@@ -4753,7 +4931,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         metadata: { number: String(number) },
       };
     });
-    if (credits) await release();
+    if (credits) {
+      // CREDIT-FREES-1: first, so the check of goods sees the line as billed.
+      await this.#creditTakesBack(client, request, prepared, grant, told);
+      await release();
+    }
     // TAX-2 (E9): a voided document's tax assessment, if it has one, is
     // marked withdrawn under this void's own confirmed grant. It keeps its
     // number and is never reissued, so the assessment stays as evidence.

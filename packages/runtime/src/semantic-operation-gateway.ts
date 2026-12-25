@@ -1,3 +1,4 @@
+import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 import { ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
@@ -1366,6 +1367,9 @@ export interface IssueReviewRequest {
   readonly cashAccount?: string;
   /** PREPAID-SPREAD-1: the bill whose remaining months are booked now. */
   readonly endsRecord?: string;
+  /** CREDIT-FREES-1: whether what a credit takes back whole is billed again;
+   * "ask" is a page that can put the question. */
+  readonly creditAgain?: CreditAgainAnswer;
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -2077,6 +2081,23 @@ export class CashAccountChoiceNeeded extends Error {
     readonly choices: readonly CashAccountChoice[],
   ) {
     super(reason);
+  }
+}
+
+export type CreditAgainAnswer = VoidAgain | 'ask';
+/**
+ * CREDIT-FREES-1: the credit takes back all of these billed lines, so a person
+ * says whether they are billed again. Only thrown to a page that asks.
+ */
+export class CreditAgainChoiceNeeded extends Error {
+  override readonly name = 'CreditAgainChoiceNeeded';
+  readonly code = 'P0001' as const;
+  constructor(
+    readonly invoiceEntityId: string,
+    readonly invoiceId: string,
+    readonly lineIds: readonly string[],
+  ) {
+    super('openItem.creditAgainOpen');
   }
 }
 
@@ -3051,6 +3072,7 @@ export class SemanticOperationGateway {
     /** STEPS-2: false inside a confirmed list, whose own yes covers it. */
     rendered = true,
     endsRecord?: string,
+    creditAgain?: CreditAgainAnswer,
   ) {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3115,6 +3137,7 @@ export class SemanticOperationGateway {
         : {}),
       ...(cashAccount !== undefined && { cashAccount }),
       ...(endsRecord !== undefined && { endsRecord }),
+      ...(creditAgain !== undefined && { creditAgain }),
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,

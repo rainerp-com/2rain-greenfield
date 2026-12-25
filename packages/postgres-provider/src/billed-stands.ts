@@ -1153,13 +1153,16 @@ export async function laterSharesStand(
   reader: InvoiceReader,
   /** What the words say waits, when it is not the void of this bill. */
   waits?: string,
+  /** CREDIT-FREES-1: only these lines of the bill are taken back. */
+  only: readonly string[] | null = null,
 ): Promise<string | null> {
   const { client, storage, view, company } = scope;
   const { rows: mine } = await asRuntime(client, () =>
     client.query<{ line: string; entity: string }>(
       `SELECT DISTINCT s.sources#>>'{0,recordId}' AS line, s.sources#>>'{0,entityId}' AS entity
-         FROM platform.open_item_supplied_of($1) s WHERE NOT s.released`,
-      [itemId],
+         FROM platform.open_item_supplied_of($1) s
+        WHERE NOT s.released AND ($2::uuid[] IS NULL OR s.line_id = ANY($2))`,
+      [itemId, only],
     ),
   );
   if (!mine.length) return null;

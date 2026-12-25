@@ -1,0 +1,236 @@
+// postgres-suite: postgres-595 (estimate 150 s)
+/**
+ * CREDIT-FREES-1 on PostgreSQL: a credit of all of a billed line says whether
+ * its work is billed again (PROOF-2, HIRE S38). 270.00 credited whole is billed
+ * again once; 60.00 of it frees nothing.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { CreditAgainChoiceNeeded } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { CREDIT, withCredits } from '../helpers/credit-frees-world.js';
+import { BILL, JOB } from '../helpers/money-asks-world.js';
+
+const RENT = [['Three days', '270.00']] as const;
+
+test('a whole credit gives back what it credits', { timeout: 900_000 }, (t) =>
+  withCredits('credit-frees', async (w, c) => {
+    const billed = async (
+      name: string,
+      lines: readonly (readonly [string, string])[] = RENT,
+    ) => {
+      const job = await w.priced(JOB, name, lines);
+      const bill = await w.billAndIssue(JOB, job.id);
+      return { job, bill, lines: await c.lines(bill) };
+    };
+
+    await t.test(
+      'all of 270.00: one press drafts 270.00 again, once',
+      async () => {
+        const before = await w.booked('revenue');
+        const { job, bill, lines } = await billed('Whole');
+        assert.equal(await c.pressed(job.id), null);
+        const credit = await c.draft(bill, { [lines['270.00']!]: '270.00' });
+        await assert.rejects(
+          c.review(credit, 'ask'),
+          (error: unknown) =>
+            error instanceof CreditAgainChoiceNeeded &&
+            error.invoiceId === bill &&
+            error.lineIds.join() === lines['270.00'],
+        );
+        assert.match(
+          await c.issued(credit, 'bill'),
+          /One billed line is credited in full and becomes due to be billed again\./u,
+        );
+        assert.equal(await w.booked('revenue'), before);
+        const again = await c.pressed(job.id);
+        assert.deepEqual(again?.amounts, ['270.00'], 'the days were not free');
+        await w.issue(again.bill);
+        assert.equal(await w.booked('revenue'), before - 270);
+        assert.equal(await c.pressed(job.id), null, 'billed a third time');
+      },
+    );
+
+    await t.test(
+      '60.00 of 270.00 frees nothing, and the review says so',
+      async () => {
+        const { job, bill, lines } = await billed('Too high');
+        const credit = await c.draft(bill, { [lines['270.00']!]: '60.00' });
+        // Nothing is asked, for nothing is credited in full.
+        assert.match(
+          await c.issued(credit, 'ask'),
+          /The credited lines stay billed.+Only a credit of all of a line/u,
+        );
+        assert.equal(await c.pressed(job.id), null, 'a part freed the whole');
+        // The rest credited later makes it whole.
+        const rest = await c.draft(bill, { [lines['270.00']!]: '210.00' });
+        await c.issued(rest, 'bill');
+        const again = await c.pressed(job.id);
+        assert.deepEqual(again?.amounts, ['270.00']);
+        // Without the first credit the line is billed again: it waits too.
+        await w.issue(again.bill);
+        assert.match(
+          await c.voidCredit(credit),
+          /billed again since, on issued bill B-/u,
+        );
+      },
+    );
+
+    await t.test('a credit of one line frees only that line', async () => {
+      const { job, bill, lines } = await billed('Two lines', [
+        ...RENT,
+        ['Delivery', '40.00'],
+      ]);
+      const credit = await c.draft(bill, {
+        [lines['270.00']!]: '270.00',
+        [lines['40.00']!]: '15.00',
+      });
+      await c.issued(credit, 'bill');
+      assert.deepEqual((await c.pressed(job.id))?.amounts, ['270.00']);
+    });
+
+    await t.test(
+      '“Do not bill it again”, or no answer: it stays billed',
+      async () => {
+        for (const answer of ['notBilled', undefined] as const) {
+          const { job, bill, lines } = await billed(
+            `Goodwill ${String(answer)}`,
+          );
+          const credit = await c.draft(bill, { [lines['270.00']!]: '270.00' });
+          assert.match(
+            await c.issued(credit, answer),
+            /stays billed: no button bills it again/u,
+          );
+          assert.equal(await c.pressed(job.id), null, 'billed without a yes');
+          assert.equal(await c.voidCredit(credit), 'done');
+          assert.equal(await c.pressed(job.id), null);
+        }
+      },
+    );
+
+    await t.test(
+      'the credit is voided: billed as it was; refused once it was billed again',
+      async () => {
+        const { job, bill, lines } = await billed('Undone');
+        const line = lines['270.00']!;
+        const first = await c.draft(bill, { [line]: '270.00' });
+        await c.issued(first, 'bill');
+        assert.equal(await c.voidCredit(first), 'done');
+        assert.equal(
+          await c.pressed(job.id),
+          null,
+          'billed twice after the void',
+        );
+        assert.match(
+          await w.tried(
+            `${BILL}_action_void`,
+            await w.onRecord(BILL, bill, {}),
+          ),
+          /succeeded/u,
+        );
+        // Again, and this time the work is billed before the void.
+        const two = await billed('Undone late');
+        const credit = await c.draft(two.bill, {
+          [two.lines['270.00']!]: '270.00',
+        });
+        await c.issued(credit, 'bill');
+        const again = await c.pressed(two.job.id);
+        assert.match(
+          await c.voidCredit(credit),
+          /creditVoidBilledAgain/u,
+          'a drafted bill was not seen',
+        );
+        await w.issue(again!.bill);
+        assert.match(
+          await c.voidCredit(credit),
+          /billed again since, on issued bill B-\S+, so it would be billed twice\. Void that bill first/u,
+        );
+        assert.equal(
+          await w.tried(
+            `${BILL}_action_void`,
+            await w.onRecord(BILL, again!.bill, {}),
+          ),
+          'succeeded',
+        );
+        assert.equal(await c.voidCredit(credit), 'done');
+        assert.equal(
+          await c.pressed(two.job.id),
+          null,
+          'billed twice after the void',
+        );
+      },
+    );
+
+    await t.test(
+      'a removed draft does not hold the void of the credit',
+      async () => {
+        const { job, bill, lines } = await billed('Draft removed');
+        const credit = await c.draft(bill, { [lines['270.00']!]: '270.00' });
+        await c.issued(credit, 'bill');
+        const again = await c.pressed(job.id);
+        for (const { recordId } of await w.linesOf(again!.bill))
+          await w.press(
+            `${BILL}_lines_archive`,
+            await w.onRecord(`${BILL}_lines`, recordId),
+          );
+        await w.press(`${BILL}_archive`, await w.onRecord(BILL, again!.bill));
+        assert.equal(await c.voidCredit(credit), 'done');
+        assert.equal(
+          await c.pressed(job.id),
+          null,
+          'billed twice after the void',
+        );
+      },
+    );
+
+    await t.test('two people press the button at once: one bill', async () => {
+      const { job, bill, lines } = await billed('Both');
+      const credit = await c.draft(bill, { [lines['270.00']!]: '270.00' });
+      await c.issued(credit, 'bill');
+      await Promise.allSettled([w.bill(JOB, job.id), w.bill(JOB, job.id)]);
+      const { rows } = await w.pool.query(
+        `SELECT 1 FROM platform.open_item_supplied_lines WHERE released_at IS NULL AND sources @> $1::jsonb`,
+        [JSON.stringify([{ recordId: job.lines[0] }])],
+      );
+      assert.equal(rows.length, 1, 'the work stands on two bills');
+    });
+
+    await t.test(
+      'the void of the credit and the button at once: billed once',
+      async () => {
+        for (let k = 0; k < 4; k += 1) {
+          const { job, bill, lines } = await billed(`Crossing ${String(k)}`);
+          const credit = await c.draft(bill, { [lines['270.00']!]: '270.00' });
+          await c.issued(credit, 'bill');
+          await Promise.allSettled([c.voidCredit(credit), w.bill(JOB, job.id)]);
+          const { rows } = await w.pool.query(
+            `SELECT 1 FROM platform.open_item_supplied_lines WHERE released_at IS NULL AND sources @> $1::jsonb`,
+            [JSON.stringify([{ recordId: job.lines[0] }])],
+          );
+          assert.equal(rows.length, 1, 'the work stands on two bills');
+        }
+      },
+    );
+
+    await t.test('what was shown is what is freed', async () => {
+      const { job, bill, lines } = await billed('Changed since');
+      const line = lines['270.00']!;
+      const part = await c.draft(bill, { [line]: '60.00' });
+      await c.issued(part, undefined);
+      const rest = await c.draft(bill, { [line]: '210.00' });
+      const reviewed = await c.review(rest, 'bill');
+      // The first credit goes meanwhile: the line is no longer whole.
+      assert.equal(await c.voidCredit(part), 'done');
+      await assert.rejects(c.confirm(reviewed));
+      assert.equal(await c.pressed(job.id), null, 'a part freed the whole');
+      const input = reviewed.review.input;
+      assert.match(
+        await w.tried(`${CREDIT}_action_issue`, {
+          ...input,
+          arguments: { ...(input.arguments as object), dueLines: [] },
+        }),
+        /invalidOperation/u,
+      );
+    });
+  }),
+);
