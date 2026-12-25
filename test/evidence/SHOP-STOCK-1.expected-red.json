@@ -1,0 +1,298 @@
+{
+  "version": 1,
+  "packet": "SHOP-STOCK-1",
+  "entries": [
+    {
+      "name": "ss1-expired-lot-leaves",
+      "claim": "An expired lot does not leave with a shipment or a slip before a yes. The mutant never asks the database.",
+      "file": "packages/postgres-provider/src/stock-lot-expiry.ts",
+      "original": "  if (taken.length)",
+      "replacement": "  if (taken.length < 0)",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "an expired lot is shipped on a yes for as many, and only once",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-yes-for-less",
+      "claim": "A yes counts for no more than the quantity it was given for. The mutant takes any yes.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": "AND y.quantity>=one.taken AND",
+      "replacement": "AND",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "an expired lot is shipped on a yes for as many, and only once",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-yes-of-a-colleague",
+      "claim": "Only the taker’s own yes counts. The mutant takes anybody’s.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": "one.expires_on,who)\n      AND y.quantity",
+      "replacement": "one.expires_on,y.principal_id)\n      AND y.quantity",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "an expired lot is shipped on a yes for as many, and only once",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-yes-used-twice",
+      "claim": "One yes serves one posting. The mutant does not write down that it was used.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": "    INSERT INTO platform.stock_expired_taken(",
+      "replacement": "    CONTINUE; INSERT INTO platform.stock_expired_taken(",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "an expired lot is shipped on a yes for as many, and only once",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-date-without-the-right",
+      "claim": "A lot gets its date only from a person who may bring stock in there. The mutant asks for no right.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": "IF NOT platform.stock_lot_date_allowed(c) THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "only the owner turns it on, only who may bring stock in gives a date, and no row is rewritten",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-switch-by-a-colleague",
+      "claim": "Only the owner seat turns a part on or off. The mutant lets anybody.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": "IF NOT platform.stock_tracking_owner() THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "only the owner turns it on, only who may bring stock in gives a date, and no row is rewritten",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-other-company-dates",
+      "claim": "Another company that dates the same item sees none of these dates. The mutant leaves the company out.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": "WHERE (x.tenant_id,x.environment_id,x.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)\n        AND (items",
+      "replacement": "WHERE (x.tenant_id,x.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())\n        AND (items",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "another company that dates the same item sees none of these dates",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-open-without-a-word",
+      "claim": "Both parts are closed until they are opened by name. The mutant takes no word for yes.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": "SELECT coalesce(named=ANY(",
+      "replacement": "SELECT named IS NOT NULL OR coalesce(named=ANY(",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "closed: no page, and no lot is filled in",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-expired-filled-in",
+      "claim": "An expired lot is never filled in. The mutant fills it in first.",
+      "file": "apps/web/src/stock-numbers.ts",
+      "original": "if (!row.expires || row.expired || left",
+      "replacement": "if (!row.expires || left",
+      "test": {
+        "files": ["test/postgres/shop-stock-expiry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-expiry.test.ts",
+          "name": "an expired lot is offered last and leaves only on a yes with a reason, once",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-oldest-not-first",
+      "claim": "The lot that ends first is offered first. The mutant keeps the order of the numbers.",
+      "file": "packages/postgres-provider/src/stock-lot-expiry.ts",
+      "original": "  return dates.size\n",
+      "replacement": "  return dates.size < 0\n",
+      "test": {
+        "files": ["test/postgres/shop-stock-expiry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-expiry.test.ts",
+          "name": "an expired lot is offered last and leaves only on a yes with a reason, once",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/shop-stock-expiry.test.ts",
+          "name": "off again: everything is as before, and the dates are kept",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-free-given-twice",
+      "claim": "What is free is given to one line only. The mutant gives it to each.",
+      "file": "packages/postgres-provider/src/pick-list-read.ts",
+      "original": "          free.set(shelf, left - given);",
+      "replacement": "          free.set(shelf, left);",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "of a day: 6 here, 4 and 5 wanted, 3 short on the second",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "what was taken is not listed again; the list itself wrote nothing",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "what is past its date is not counted as here",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-expired-counted-as-here",
+      "claim": "Expired stock is not counted as here. The mutant counts it.",
+      "file": "packages/postgres-provider/src/pick-list-read.ts",
+      "original": "if (free && onHand !== 'withheld' && onHand.expired)",
+      "replacement": "if (free && onHand !== 'withheld' && onHand.expired === '-')",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "what is past its date is not counted as here",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-free-told-without-the-right",
+      "claim": "What is here and short is told only to a person who may read reservations and stock. The mutant tells everybody.",
+      "file": "packages/postgres-provider/src/pick-list-read.ts",
+      "original": "wanted.length && stock && keptByBookings",
+      "replacement": "wanted.length && keptByBookings",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "a person who may not read reservations is not told what is here or short",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-list-not-added",
+      "claim": "A company that did not add the pick list has none. The mutant shows it all the same.",
+      "file": "apps/web/src/daily-stock.ts",
+      "original": "  if (!on)\n    return shown.owner",
+      "replacement": "  if (!on && company === '')\n    return shown.owner",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "nothing is there until it is opened and the owner adds it",
+          "expected": "opened, and not added"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "taken off again: the page is gone",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-unit-out-still-listed",
+      "claim": "A unit that is out is not to be taken again. The mutant lists it.",
+      "file": "packages/postgres-provider/src/pick-list-read.ts",
+      "original": "if (booking.state === 'inUse' || !unitType || !link) continue;",
+      "replacement": "if (!unitType || !link) continue;",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick-units.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick-units.test.ts",
+          "name": "a booked unit stands at the place it is kept until it is out",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-late-last-day",
+      "claim": "The refusal of stock typed in too late names the last day that works. The mutant names today.",
+      "file": "packages/runtime/src/refusal-sentences.ts",
+      "original": "new Date(today - Number(days) * 86_400_000)",
+      "replacement": "new Date(today)",
+      "test": {
+        "files": ["test/unit/shop-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/shop-stock.test.ts",
+          "name": "SHOP-STOCK-1 late: the page and the assistant say the last day possible and the way out",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    }
+  ]
+}

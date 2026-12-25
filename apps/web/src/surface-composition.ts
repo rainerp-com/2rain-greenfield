@@ -8013,16 +8013,18 @@ async function submitTaskStage(
         input.inputId,
         await loadOneNumber(input, current.inputs),
       );
-  // SHOP-STOCK-1: before anything is typed, the lots that end first.
+  // SHOP-STOCK-1: the first time a row's lots are offered, the ones that end
+  // first are filled in. What a person left empty after that stays empty.
   const startingLots = (
     rowId: string,
     mode: StockNumberMode,
     onHand: StockNumbersAtPlace | 'withheld' | null,
-  ) =>
-    mode === 'batch' &&
-    onHand !== null &&
-    onHand !== 'withheld' &&
-    !rowErrors.size
+  ) => {
+    const boxes = rowField(numbersInput!.inputId, rowId) + CHOSEN;
+    return mode === 'batch' &&
+      onHand !== null &&
+      onHand !== 'withheld' &&
+      !Object.keys(submission).some((name) => name.startsWith(boxes))
       ? numbersText(
           firstLots(
             onHand,
@@ -8032,6 +8034,7 @@ async function submitTaskStage(
           ),
         )
       : '';
+  };
   return taskDocument(() => {
     // Focus opens on the first input with a problem (autofocus without the
     // script), so the operator lands where the correction is needed.

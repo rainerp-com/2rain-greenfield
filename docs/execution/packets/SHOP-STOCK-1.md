@@ -1,6 +1,6 @@
 # SHOP-STOCK-1 — Daily stock: a pick list, stock typed in late, and an expiry date on a lot
 
-Status: BUILDING (design)
+Status: BUILDING (code final; controls and gates running)
 CI tier: pending full
 Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, one migration (0304, the join renumbers). No permission, role, ledger role, account, tax rule, change kind or reader rung.
 
