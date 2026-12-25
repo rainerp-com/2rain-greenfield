@@ -7105,8 +7105,8 @@ async function orderFromList(
       if (unknown) problems.push(unknown);
       else if (!row || row.proposed === '0')
         problems.push(
-          row
-            ? `${row.name} need not be ordered any more. It is not ticked now.`
+          row || !cutOff
+            ? `${row?.name ?? 'An item you ticked'} need not be ordered any more. It is not ticked now.`
             : goneWords(cutOff),
         );
       else if (!isRecordId(supplierId))
