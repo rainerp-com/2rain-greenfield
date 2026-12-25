@@ -1,6 +1,6 @@
 # SHOP-STOCK-1 — Daily stock: a pick list, stock typed in late, and an expiry date on a lot
 
-Status: BUILT (code accepted; the record finished by the joining lane of BATCH-271; full CI rides the orchestrator batch)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, the posting kernel, one migration (`0306_shop_stock.sql`, the join renumbers). No permission, role, ledger role, account, tax rule, change kind or reader rung. No STOP. No pin of customer B moved. Fits any trade that keeps stock: repair, food, building supplies, hire.
 
@@ -29,13 +29,18 @@ Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: s
 - **Product change after the ACCEPT:** two architecture guards were red (page markup in its own file; two action names in the migration). The repair let whoever cancels orders date a lot (B4, round 3). Repaired in `241bec645`: only the posts that can bring stock in, and the database asks again that the operation is confirmed by a person and carried out by a capability.
 
 ## Controls
-30 (`test/evidence/SHOP-STOCK-1.expected-red.json`): on the joined batch, on GitHub. This lane ended before it had written down which were red here.
+`test/evidence/SHOP-STOCK-1.expected-red.json`, 30, each run red and restored: 15 on the yes, the rights, the company boundary and shared lots by a shipment; 4 by a slip; 6 on the list's figures and rights, 1 on a unit that is out; 4 on sentences. The 15 ran again on the last commit. Two had to be made genuine on the way: `ss1-expired-filled-in` survived until the test asked for more than the good lots hold, and the test of who may date a lot leaned on an earlier one.
 
-## Gates (run by the joining lane on trees of BATCH-271, sandbox PostgreSQL 16, Node 22.22.2, Chromium)
-`shop-stock-ship` 9, `shop-stock-expiry` 9 (it ran out of time once beside other runs and was green alone), `shop-stock-pick` 13, `owner-clicks-shop-stock` 5, `standing-authority` 15 (its three tables with a person had no guard against a robot; the join added it to the migration). None red.
+## Gates (sandbox PostgreSQL 16, Node 22.22.2, Chrome)
+- PostgreSQL, this packet, 0 failed: `shop-stock-expiry` 9, `-ship` 9, `-pick` 13, `-pick-units` 2, `owner-clicks-shop-stock` 5 (both pages clicked in a browser).
+- PostgreSQL, 20 neighbouring files, 175 passed, 0 failed: `stock-tracking` and its `-take`, `-trade`, `-many`, `-documents`, `-clicks`, `-units`, `take-quantity`, `line-stock`, `-hold`, `inventory-posting`, `inventory-backdate-policy`, `fulfillment`, `booked-number`, `booked-stock-orders`, `count-books`, `staff-open-kinds`, `migrations`, `application-grants`, `engine-grants-explicit`.
+- Typecheck, production build, ESLint, Prettier, `regen-shared --check`, shard packing, schema check: clean. `expected-red validate`: 7,227 entries.
+- Unit, integration, agent, compiler: the 107 files that name the changed code, 2,456 passed, 6 failed. All 6 fail the same on the base commit, run there: `learn-tour` 1, `steps-that-stay` 1, `surface-data-binding` 1 (the recorded pages), `part-pairs` 3.
+- Architecture, all 45 files: 430 passed, 6 failed for want of a real Docker or because the sandbox runs as root: `dependency-boundaries` 3, `repository-hygiene` 1, the test-lock files 2.
+- At the join (BATCH-271): its three tables with a person had no guard against a robot; the migration has it now, `standing-authority` 15.
 
 ## Not verified
-The full run on GitHub and the controls; the real sign-in; a phone. What this lane itself ran on its own tree is not known to the joining lane.
+The full CI and hosted runners; the performance suite; the other owner-click journeys. Tests were not all written before the code: the controls show that each one can fail. A company with its stock in the books: its closed day is read by the late sentence and has no test of its own on PostgreSQL (the stock period lock has).
 
 ## Limits and follow-ups
 - A date is typed after the goods came in, not while receiving. No dates on serial numbers. No pick list for the built-in sales order.

@@ -60,6 +60,7 @@ import {
 } from '../../runtime/src/press-notes.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
+import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -470,7 +471,8 @@ export async function executeBillTime(
         refused(`${recordName} has no customer or currency to bill.`);
       // BILLED-STANDS-1: nor without the work it was started for, or beside
       // an agreed price.
-      const beside = billStop(r.view, generation, state)
+      const first = firstStageOf(source, stateFieldId);
+      const beside = billStop(r.view, generation, state, first)
         ? null
         : await withModuleRuntimeRole(client, () =>
             pressStop(
@@ -743,7 +745,7 @@ export async function executeBillTime(
       // 3. What may be billed now.
       const approved = time.approvedStateIds;
       // BILL-LINES-STAGE-1: not billed in this stage, and why.
-      const stop = billStop(r.view, generation, state);
+      const stop = billStop(r.view, generation, state, first);
       const ready = !stop && !beside;
       const approvedAt =
         approved && ready

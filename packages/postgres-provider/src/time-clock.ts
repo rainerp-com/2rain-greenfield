@@ -58,6 +58,7 @@ import type {
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
 import { overStagesOf } from '../../canonical-model/src/clock-stages.js';
+import { firstStageOf } from './first-stage.js';
 import type { ClockStageRule } from '../../canonical-model/src/time-clock.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -143,16 +144,6 @@ function labourRateDecision(
 ): Record<string, ImmutableJsonValue> {
   return { lineId: result.lineId, effectiveFrom: result.effectiveFrom };
 }
-
-/** The stage a record starts in, as its storage fills the field. */
-const firstStage =
-  (entity: StorageTargetPayloadV1['entities'][number] | undefined) =>
-  (stateFieldId: string): string | undefined => {
-    const filled = entity?.columns.find(
-      ({ canonicalFieldId }) => canonicalFieldId === stateFieldId,
-    )?.defaultValue as { readonly value?: unknown } | null | undefined;
-    return typeof filled?.value === 'string' ? filled.value : undefined;
-  };
 
 class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = TIME_CAPABILITY;
@@ -245,11 +236,11 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     };
     return [entityId, ...(parent ? [parent] : [])].flatMap(
       (type) =>
-        overStagesOf(
-          operations,
-          surfaces,
-          type,
-          firstStage(entities.find(({ entityId: id }) => id === type)),
+        overStagesOf(operations, surfaces, type, (stateFieldId) =>
+          firstStageOf(
+            entities.find(({ entityId: id }) => id === type),
+            stateFieldId,
+          ),
         ) ?? [],
     );
   }

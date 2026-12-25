@@ -380,6 +380,11 @@
           "file": "test/postgres/cost-plan.test.ts",
           "name": "what the job makes is in neither figure: 400.00 and 400.00",
           "expected": "the plan holds what the job makes"
+        },
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "what it makes, merged before any was finished, stays out",
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -397,6 +402,11 @@
           "file": "test/postgres/cost-plan.test.ts",
           "name": "an item merged into another is one row with it",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "what it makes, merged before any was finished, stays out",
+          "expected": "the merged item is planned as a part"
         }
       ]
     },

@@ -405,8 +405,8 @@
       "name": "waiting-wrong-goods-stay",
       "file": "packages/postgres-provider/src/waiting-stock.ts",
       "claim": "Goods that must leave go: were the holds of free stock as firm as others, 6 wrong parts could not go back and a count that finds 3 of 4 would be refused.",
-      "original": "    if (rest <= 0n || gone.has(hold.id)) continue;",
-      "replacement": "    if (rest !== 0n || gone.has(hold.id)) continue;",
+      "original": "    if (rest <= 0n || here <= 0n) continue;",
+      "replacement": "    if (rest !== 0n || here <= 0n) continue;",
       "test": {
         "files": ["test/postgres/waiting-stock-leaves.test.ts"],
         "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
@@ -426,6 +426,21 @@
           "file": "test/postgres/waiting-stock-leaves.test.ts",
           "name": "a count finds 3 of 4",
           "expected": "null"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the yes is to the names that were shown",
+          "expected": "the review of 1 ring does not name the youngest"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the rest of a hold goes before an older one",
+          "expected": "the review names another than the younger line"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the choice is taken back",
+          "expected": "the review of a return no longer names who gives way"
         }
       ]
     },
@@ -449,6 +464,21 @@
           "file": "test/postgres/waiting-stock-leaves.test.ts",
           "name": "a count finds 3 of 4",
           "expected": "the count does not say whose hold gives way"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the yes is to the names that were shown",
+          "expected": "the review of 1 ring does not name the youngest"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the rest of a hold goes before an older one",
+          "expected": "the review names another than the younger line"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the choice is taken back",
+          "expected": "the review of a return no longer names who gives way"
         }
       ]
     },
@@ -474,8 +504,8 @@
       "name": "waiting-return-says-nothing",
       "file": "packages/postgres-provider/src/document-stock-executor.ts",
       "claim": "Before the yes to a return to the supplier the person reads whose hold gives way.",
-      "original": "? partSummary().replace(/([^.])$/u, '$1.') + answers() + giving",
-      "replacement": "? partSummary().replace(/([^.])$/u, '$1.') + answers()",
+      "original": "                  (giving?.words ?? '')",
+      "replacement": "                  (giving ? '' : '')",
       "test": {
         "files": ["test/postgres/waiting-stock-leaves.test.ts"],
         "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
@@ -485,6 +515,21 @@
           "file": "test/postgres/waiting-stock-leaves.test.ts",
           "name": "6 wrong parts go back",
           "expected": "the review does not name whose hold gives way"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the yes is to the names that were shown",
+          "expected": "the review of 1 ring does not name the youngest"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the rest of a hold goes before an older one",
+          "expected": "the review names another than the younger line"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the choice is taken back",
+          "expected": "the review of a return no longer names who gives way"
         }
       ]
     },
@@ -493,7 +538,7 @@
       "file": "packages/postgres-provider/src/inventory-posting-capability-executor.ts",
       "claim": "Before the yes to a count the person reads whose hold gives way, also in a company without stock in its books.",
       "original": "    if (!giving) return preview;",
-      "replacement": "    if (giving !== null) return preview;",
+      "replacement": "    if (!giving || giving.words) return preview;",
       "test": {
         "files": ["test/postgres/waiting-stock-leaves.test.ts"],
         "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
@@ -502,6 +547,11 @@
         {
           "file": "test/postgres/waiting-stock-leaves.test.ts",
           "name": "a count finds 3 of 4",
+          "expected": "null"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the choice is taken back",
           "expected": "null"
         }
       ]
@@ -575,6 +625,78 @@
           "file": "test/postgres/waiting-stock-back.test.ts",
           "name": "the pages name record, line and quantity",
           "expected": "the name of a slip is told to a person who may not read slips"
+        }
+      ]
+    },
+    {
+      "name": "waiting-rest-of-a-hold-skipped",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "A hold that leaves in part with its goods gives its rest before an older line gives anything.",
+      "original": "    const here = hold.quantity - (used.get(hold.id) ?? 0n);",
+      "replacement": "    const here = used.has(hold.id) ? 0n : hold.quantity;",
+      "test": {
+        "files": ["test/postgres/waiting-stock-leaves.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the rest of a hold goes before an older one",
+          "expected": "the review names another than the younger line"
+        }
+      ]
+    },
+    {
+      "name": "waiting-choice-taken-back",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "What was held before the company took its choice back still gives way to goods that must leave.",
+      "original": "  lineStockBindings(catalog).some(({ binding }) => binding.host.orderedOn);",
+      "replacement": "  lineStockBindings(catalog).some(({ binding }) => binding.host.orderedOn?.waits);",
+      "test": {
+        "files": ["test/postgres/waiting-stock-leaves.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the choice is taken back",
+          "expected": "the review of a return no longer names who gives way"
+        }
+      ]
+    },
+    {
+      "name": "waiting-yes-to-any-record",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "claim": "The yes to a return is to the lines its review named: when others would give way since, it is asked again.",
+      "original": "        ?.digest !== v.arguments.givingDigest",
+      "replacement": "        ?.digest === ''",
+      "test": {
+        "files": ["test/postgres/waiting-stock-leaves.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "the yes is to the names that were shown",
+          "expected": "another record than the one that was named gave way"
+        }
+      ]
+    },
+    {
+      "name": "waiting-approver-not-told",
+      "file": "packages/customization/src/ordered-on-words.ts",
+      "claim": "Where a move holds and nothing more is said, the approver reads that open lines take free goods.",
+      "original": "derived.waits !== undefined || holds;",
+      "replacement": "derived.waits !== undefined;",
+      "test": {
+        "files": ["test/unit/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: where a move holds and nothing is said, the approver reads that open lines take free goods$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/waiting-stock.test.ts",
+          "name": "WAITING-STOCK-1: where a move holds and nothing is said, the approver reads that open lines take free goods",
+          "expected": "the approver is told that it is free stock"
         }
       ]
     }

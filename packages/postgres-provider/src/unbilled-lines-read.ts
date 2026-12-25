@@ -27,7 +27,6 @@ import { timeSupplyKeyPrefix } from '../../canonical-model/src/time-billing.js';
 import {
   billButtonsOf,
   collectButtonsOf,
-  liveStagesOf,
   stageFieldOf,
 } from '../../runtime/src/bill-stages.js';
 import {
@@ -45,6 +44,7 @@ import {
 } from './billed-shares-read.js';
 import type { RestAsked } from '../../canonical-model/src/billed-moves.js';
 import { agreedPriceOf, opensEach, restAsked } from './billed-stands.js';
+import { liveStagesIn } from './first-stage.js';
 import { billKeyPrefix } from './docgen-bill.js';
 import { takenCents, takenSource, type TakenUnit } from './docgen-taken.js';
 import {
@@ -844,9 +844,11 @@ export function unbilledLinesRead(
           holds: Set<string>[];
         }
       >();
-      for (const row of await reading(view, (client, storage) =>
-        billedNow(client, view, storage, company, record),
-      )) {
+      const { rows, live } = await reading(view, async (client, storage) => ({
+        rows: await billedNow(client, view, storage, company, record),
+        live: liveStagesIn(view, storage, record.entityId),
+      }));
+      for (const row of rows) {
         if (!row.on) continue;
         const of = items.get(row.item_id) ?? {
           item: row.on.item,
@@ -860,7 +862,7 @@ export function unbilledLinesRead(
           row.hold?.recordId === record.recordId
             ? row.hold.states
             : row.header_fence?.length
-              ? liveStagesOf(view, record.entityId)
+              ? live
               : null;
         if (states) of.holds.push(new Set(states));
       }
@@ -1007,7 +1009,7 @@ export function unbilledLinesRead(
               if (lines.has(line_id)) madeBy.set(line_id, operationId);
           }
           const parts = new Map<string, DraftSource['parts'][number]>();
-          const live = liveStagesOf(view, entityId);
+          const live = liveStagesIn(view, storage, entityId);
           for (const [lineId, hold] of lines) {
             const part = {
               operationId: madeBy.get(lineId) ?? null,

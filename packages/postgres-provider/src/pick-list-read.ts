@@ -30,6 +30,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { bookedStockRead } from './booked-stock-read.js';
 import { storageOf } from './charge-so-far.js';
+import { firstStageOf } from './first-stage.js';
 import {
   freeOnShelves,
   heldForLines,
@@ -220,8 +221,10 @@ function placeOf(
 const isDay = (column: Entity['columns'][number]) =>
   /^(?:date|timestamp)/u.test(column.postgresqlType);
 
-/** The states no move leaves, or a cancelling move enters. */
-function endedOf(view: RequestRuntimeView, entityId: string) {
+/** The states no move leaves, or a cancelling move enters; never the one a
+ * record starts in while a move leaves it: every new one waits there. */
+function endedOf(view: RequestRuntimeView, host: Entity) {
+  const { entityId } = host;
   const moves = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).flatMap((op) => {
@@ -234,13 +237,21 @@ function endedOf(view: RequestRuntimeView, entityId: string) {
   });
   const field = moves[0]?.stateFieldId;
   const left = new Set(moves.map((e) => e.fromStateId));
+  const first = firstStageOf(
+    host,
+    typeof field === 'string' ? field : undefined,
+  );
   return typeof field === 'string'
     ? {
         field,
         states: [
           ...new Set(
             moves
-              .filter((e) => e.cancels === true || !left.has(e.toStateId))
+              .filter(
+                (e) =>
+                  !left.has(e.toStateId) ||
+                  (e.cancels === true && e.toStateId !== first),
+              )
               .map((e) => String(e.toStateId)),
           ),
         ],
@@ -379,7 +390,7 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
       const storage = new LineStockStorage(target);
       const { entityId } = asked.type;
       const host = storage.entity(entityId);
-      const ended = endedOf(view, entityId);
+      const ended = endedOf(view, host);
       const dayColumn = host.columns.find(
         (c) => c.canonicalFieldId === asked.dayField,
       );

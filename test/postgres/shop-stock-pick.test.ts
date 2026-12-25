@@ -65,6 +65,15 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
               entity: `${ORDERS}_lines`,
               field: { label: 'Unit', type: 'text' },
             },
+            // BATCH-271: only a cancelling action leads back to Open, where
+            // every new order stands: all of them are still on the list.
+            {
+              kind: 'extendLifecycle',
+              entity: ORDERS,
+              states: [],
+              transitions: [],
+              meanings: [{ action: 'Reopen', cancels: true }],
+            },
           ],
         });
         await line.ship(lineStockMember({ noun: 'parts', unit: true }));

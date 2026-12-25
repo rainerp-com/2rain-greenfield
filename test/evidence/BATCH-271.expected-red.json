@@ -74,7 +74,7 @@
       "name": "b271-cancelled-with-a-way-back",
       "claim": "One rule for cancelled: a stage only cancelling actions lead to, also where a record may be brought back, for the button and for the total.",
       "file": "packages/runtime/src/bill-stages.ts",
-      "original": "    isCalledOff(state, moves, hasStageMeaning(surfaces, state, 'blocked')),\n  );\n",
+      "original": "    isCalledOff(\n      state,\n      moves,\n      hasStageMeaning(surfaces, state, 'blocked'),\n      first,\n    ),\n  );\n",
       "replacement": "    isCancelledEnd(state, moves, hasStageMeaning(surfaces, state, 'blocked')),\n  );\n",
       "test": {
         "files": ["test/postgres/batch-271-cancelled.test.ts"]
@@ -152,6 +152,57 @@
           "file": "test/unit/lists-meet-holds.test.ts",
           "name": "“cancel, then bill the lines” is refused in the design: a cancelled record is not billed",
           "expected": "a recorded change to a stage with a way back is refused now"
+        }
+      ]
+    },
+    {
+      "name": "b271-first-stage-called-off",
+      "claim": "The first stage of a type is never called off, though only a cancelling action leads back to it: a record made once is not made again and again.",
+      "file": "packages/canonical-model/src/bill-stages.ts",
+      "original": "    (state !== first &&\n",
+      "replacement": "    (state !== '' &&\n",
+      "test": {
+        "files": ["test/postgres/batch-271-cancelled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-cancelled.test.ts",
+          "name": "a request cancelled and made again counts once, and so does one brought back",
+          "expected": "a new call is not counted"
+        }
+      ]
+    },
+    {
+      "name": "b271-first-stage-let-go",
+      "claim": "The database asks the same: a record that stands in its first stage is not let go when another one is brought back beside it.",
+      "file": "db/migrations/0308_raised_over.sql",
+      "original": "    WHERE ((m->>'toStateId' <> first_stage\n",
+      "replacement": "    WHERE ((true\n",
+      "test": {
+        "files": ["test/postgres/batch-271-cancelled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-cancelled.test.ts",
+          "name": "a request cancelled and made again counts once, and so does one brought back",
+          "expected": "the database let go of a new call"
+        }
+      ]
+    },
+    {
+      "name": "b271-first-stage-not-picked",
+      "claim": "An order in its first stage is on the pick list, though only a cancelling action leads back there.",
+      "file": "packages/postgres-provider/src/pick-list-read.ts",
+      "original": "                  (e.cancels === true && e.toStateId !== first),\n",
+      "replacement": "                  e.cancels === true,\n",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "of a day: 6 here, 4 and 5 wanted, 3 short on the second",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }

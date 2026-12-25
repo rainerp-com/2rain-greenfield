@@ -113,17 +113,14 @@ const SHOWS_ALL = new Set(['viewId', 'label', 'orderKey', 'filters', 'layout']);
 /** Whether the view a list opens leaves records out. Such a list is what it is
  * called only through its views: Counter sales reads every sales order. */
 function firstViewNarrows(views: readonly Row[]): boolean {
-  const [first] = [...views].sort(
-    (a, b) =>
-      Number(a.orderKey) - Number(b.orderKey) ||
-      compareCodeUnits(String(a.viewId), String(b.viewId)),
-  );
-  return (
-    first !== undefined &&
-    (rows(first, 'filters').length > 0 ||
-      Object.keys(first).some(
-        (key) => first[key] !== undefined && !SHOWS_ALL.has(key),
-      ))
+  const first = Math.min(...views.map((view) => Number(view.orderKey)));
+  return views.some(
+    (view) =>
+      Number(view.orderKey) === first &&
+      (rows(view, 'filters').length > 0 ||
+        Object.keys(view).some(
+          (key) => view[key] !== undefined && !SHOWS_ALL.has(key),
+        )),
   );
 }
 

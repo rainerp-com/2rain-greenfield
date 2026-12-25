@@ -7,6 +7,7 @@ import {
   lineStockChangeSentences,
   lineStockEditTargets,
   preparePatchForRecording,
+  recordAdditionOffers,
 } from '../../packages/customization/src/index.js';
 import { renderGiven } from '../../apps/web/src/component-registry.js';
 import { lineStockEditForms } from '../../apps/web/src/customize-screen.js';
@@ -139,4 +140,25 @@ test('WAITING-STOCK-1: a record this person may not open is another record, and 
   } as never);
   assert.match(html, /<li>For another record\.<\/li>/u);
   assert.doesNotMatch(html, /\d EA|Taken/u);
+});
+
+test('WAITING-STOCK-1: where a move holds and nothing is said, the approver reads that open lines take free goods', () => {
+  // The same words the approver of the change reads (`orderedOnSentence`).
+  const read = (authored: Json) =>
+    recordAdditionOffers(authored, `${ns}entity.${JOB}`)!.orderedOn!.choices[0]!
+      .sentence;
+  const said = read(withoutOrderingFor(true));
+  assert.match(
+    said,
+    /is then free stock, or held for the next line that waits/u,
+    'the approver is told that it is free stock',
+  );
+  assert.match(
+    said,
+    /While a move holds stock for it, goods that name no line are held for it too, the line that waits longest first\./u,
+  );
+  // No move holds and nothing is said: free stock, and no more is promised.
+  const quiet = read(withoutOrderingFor());
+  assert.match(quiet, /is then free stock\./u);
+  assert.doesNotMatch(quiet, /waits/u);
 });

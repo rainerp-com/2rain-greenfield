@@ -564,27 +564,38 @@ export async function openShareDraft(
     asked,
     drafts.map(({ id }) => id),
   );
+  const together = await sharesTogether(client, asked, shares, asked.above);
+  return shares
+    .map((row) => row.item_id)
+    .find((id) =>
+      shares.every((row) => row.item_id !== id || together.has(row.record_id)),
+    );
+}
+
+/** Of the records of these shares, those that belong to `above` now. */
+export async function sharesTogether(
+  client: PoolClient,
+  asked: Parameters<typeof sharesOnDrafts>[1],
+  shares: readonly DraftShare[],
+  above: string | undefined,
+): Promise<ReadonlySet<string>> {
   const together = new Set<string>();
   for (const entityId of new Set(shares.map((row) => row.entity_id)))
-    for (const [recordId, above] of await withModuleRuntimeRole(client, () =>
+    for (const [recordId, its] of await withModuleRuntimeRole(client, () =>
       recordsAbove(
         client,
-        storage,
+        asked.storage,
         asked.view,
         asked,
         entityId,
         shares
           .filter((row) => row.entity_id === entityId)
           .map((row) => row.record_id),
-        billLinkOf(asked.view, entityId, item.entityId),
+        billLinkOf(asked.view, entityId, asked.issue.item.entityId),
       ),
     ))
-      if (above === asked.above) together.add(recordId);
-  return shares
-    .map((row) => row.item_id)
-    .find((id) =>
-      shares.every((row) => row.item_id !== id || together.has(row.record_id)),
-    );
+      if (its === above) together.add(recordId);
+  return together;
 }
 
 /** The link to the customer by which this type is billed onto that kind. */

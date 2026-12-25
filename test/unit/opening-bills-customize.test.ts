@@ -51,10 +51,12 @@ const refused = (base: Row, ...patches: Row[]): string => {
   assert.equal(result.code, 'CUSTOMIZE_OPEN_BILLS_INVALID');
   return String(result.message);
 };
-const added = (local: string) => ({
+/** As a company may have recorded it before a due date could be said. */
+const recorded = (local: string) => ({
   kind: 'declareOpenItemCarryIn',
   entity: entity(local),
 });
+const added = (local: string) => ({ ...recorded(local), dueDateField: 'new' });
 const itemOf = (def: Row, local: string) =>
   (def.openItems as Row[]).find((i) => i.entityId === entity(local))!;
 
@@ -308,6 +310,40 @@ test('its due date is the date the owner names, or a new one, never a guess', ()
     );
 });
 
+test('a recorded change that says nothing of a due date is applied as before', () => {
+  // With a field of that name, and one that must be filled in: both were
+  // accepted when it was recorded, and refuse the change of today.
+  const own = applied(
+    plain,
+    {
+      kind: 'addField',
+      entity: entity(BILL),
+      field: { label: 'Due date', type: 'date' },
+    },
+    {
+      kind: 'addField',
+      entity: entity(BILL),
+      field: { label: 'Cost centre', type: 'text' },
+    },
+  );
+  (own.fields as Row[]).find((f) => f.label === 'Cost centre')!.presence =
+    'required';
+  for (const base of [plain, own]) {
+    const result = apply(base, recorded(BILL)) as unknown as Row;
+    assert.equal(
+      result.status,
+      'applied',
+      `a recorded change is refused now: ${JSON.stringify(result).slice(0, 300)}`,
+    );
+    const after = result.authored as Row;
+    assert.deepEqual(after.fields, base.fields, 'a field was added to it');
+    const { carryIn, ...rest } = itemOf(after, BILL);
+    assert.ok(carryIn);
+    assert.deepEqual(rest, itemOf(base, BILL));
+  }
+  assert.match(refused(own, added(BILL)), /“Cost centre” must be filled in/u);
+});
+
 test('a field that must be filled in and no old bill says refuses it by name', () => {
   const base = structuredClone(plain);
   const required = {
@@ -354,7 +390,7 @@ test('the form and the drafter propose the same change', () => {
     offers[0],
     {},
   );
-  assert.deepEqual(input, added(INVOICE));
+  assert.deepEqual(input, recorded(INVOICE));
   assert.deepEqual(
     customization.changeKindMembers(openingBillsKind, input, targets),
     [added(INVOICE)],

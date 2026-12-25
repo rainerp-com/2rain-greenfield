@@ -48,6 +48,7 @@ import type { PressSentence } from '../../runtime/src/press-notes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { invoiceNamed, type InvoiceReader } from './docgen-invoiced-guard.js';
+import { firstStageOf } from './first-stage.js';
 import { minorOf } from './billed-shares-read.js';
 import { creditTypesOf, invoiceTypesOf } from './docgen-open-drafts.js';
 import {
@@ -172,16 +173,12 @@ export function stageBook(
   const actions = actionsOf(view, entityId);
   const stateFieldId = actions[0]?.stateFieldId;
   if (stateFieldId === undefined) return null;
-  const seeded = entityOf(storage, entityId).columns.find(
-    (c) => c.canonicalFieldId === stateFieldId,
-  )?.defaultValue as { readonly value?: unknown } | string | null | undefined;
-  const first = typeof seeded === 'object' ? seeded?.value : seeded;
   const { surfaces } = view.projections.surface.payload as {
     readonly surfaces?: unknown;
   };
   return {
     stateFieldId,
-    initial: typeof first === 'string' ? first : null,
+    initial: firstStageOf(entityOf(storage, entityId), stateFieldId) ?? null,
     moves: actions.map((effect) => ({
       from: effect.fromStateId,
       to: effect.toStateId,

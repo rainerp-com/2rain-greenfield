@@ -9,19 +9,21 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import {
+  JOB,
   ns,
   SENT,
+  waitsChange,
   withGoodsBack,
   withOrderingFor,
-  withWaits,
 } from '../helpers/part-for-record-designs.js';
-import { partForRecordWorld } from '../helpers/part-for-record-world.js';
+import { partForRecordService } from '../helpers/part-for-record-world.js';
 import { waitingSteps } from '../helpers/waiting-stock-steps.js';
 
 const said = async (work: Promise<unknown>) => {
@@ -40,13 +42,14 @@ test(
     await withEphemeralPostgres(
       'waiting-stock-leaves',
       async ({ connection, pool }) => {
-        const w = await partForRecordWorld(
-          withWaits(withGoodsBack(withOrderingFor())),
+        const w = await partForRecordService(
+          withGoodsBack(withOrderingFor()),
+          waitsChange('Draft'),
           'waiting-stock-leaves',
           connection,
           pool,
         );
-        const { held, order, bring } = (() => {
+        const { held, order, bring, take, counted } = (() => {
           const s = waitingSteps(w);
           return {
             ...s,
@@ -63,76 +66,37 @@ test(
             },
           };
         })();
+        const goodsBack = `${ns}operation.${SENT}_action_move_goods`;
+        const reviewed = (id: string) =>
+          w.runtime.entry.run(w.manager, (view) =>
+            w.runtime.operationGateway.prepareIssueConfirmation(
+              view,
+              goodsBack,
+              id,
+              COMPANY,
+            ),
+          );
         /** What the person reads before the yes to a return. */
-        const review = (id: string) =>
-          w.runtime.entry.run(
-            w.manager,
-            async (view) =>
-              (
-                await w.runtime.operationGateway.prepareIssueConfirmation(
-                  view,
-                  `${ns}operation.${SENT}_action_move_goods`,
-                  id,
-                  COMPANY,
-                )
-              ).review.summary,
+        const review = async (id: string) =>
+          (await reviewed(id)).review.summary;
+        /** The yes to what was read then. */
+        const yes = ({
+          review: { input },
+          grant,
+        }: Awaited<ReturnType<typeof reviewed>>) =>
+          w.runtime.entry.run(w.manager, (view) =>
+            w.runtime.operationGateway.invoke(
+              view,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId: goodsBack,
+                input,
+                confirmationGrant: grant,
+                idempotencyKey: randomUUID(),
+              },
+              w.runtime.operationMediation.issueInvocation(view, 'UI'),
+            ),
           );
-        /** A count of one item that finds `physical`, up to its Post. */
-        const counted = async (item: string, physical: string) => {
-          const id = randomUUID();
-          const option = (name: string) => `${ns}option.stock_count_${name}`;
-          await w.world.create(
-            'stock_count',
-            {
-              kind: option('kind_initial'),
-              state: option('state_draft'),
-              location_id: w.main,
-              counted_at: new Date().toISOString(),
-              reason_code: 'PHYSICAL_COUNT',
-              reason_narrative: 'Monthly count',
-              count_type: option('count_type_opening'),
-              counting_mode: option('counting_mode_open'),
-            },
-            {},
-            id,
-          );
-          await w.world.create(
-            'stock_count_line',
-            {
-              line_number: '1',
-              item_id: item,
-              unit_id: 'EA',
-              physical_quantity: physical,
-              expected_quantity: '0',
-              counted_quantity: '0',
-              variance_quantity: '0',
-            },
-            { session: id },
-          );
-          const press = async (action: string, revision: number) =>
-            w.succeeded(
-              await w.world.invoke(`stock_count_${action}`, {
-                recordId: id,
-                expectedRevision: revision,
-              }),
-            ).revision;
-          const revision = await press('review', await press('start', 1));
-          return {
-            preview: () =>
-              w.runtime.entry.run(w.manager, (view) =>
-                w.runtime.operationGateway.previewTaskStep(
-                  view,
-                  `${ns}operation.stock_count_post`,
-                  {
-                    recordId: id,
-                    expectedRevision: revision,
-                    company: COMPANY,
-                  },
-                ),
-              ),
-            post: () => press('post', revision),
-          };
-        };
         try {
           await t.test('6 wrong parts go back', async () => {
             const seal = await w.item('SEAL');
@@ -182,6 +146,76 @@ test(
             },
           );
 
+          await t.test('the yes is to the names that were shown', async () => {
+            const ring = await w.item('RING');
+            const k = await w.job('Ring K', [[ring, '2']]);
+            const l = await w.job('Ring L', [[ring, '2']]);
+            const o = await order(ring, '4');
+            assert.deepEqual(await held(k, l), [2, 2]);
+            const one = await w.sendBack(o.truck, o.lines, ['1']);
+            const read = await reviewed(one);
+            assert.match(
+              read.review.summary,
+              /first: Ring L, line 1: 1 of the 2/u,
+              'the review of 1 ring does not name the youngest',
+            );
+            // Meanwhile L is cancelled, and a job of today gets its two.
+            const m = await w.job('Ring M', [[ring, '2']]);
+            await w.move(JOB, l.recordId, 'cancel');
+            assert.deepEqual(await held(k, l, m), [2, 0, 2]);
+            assert.match(
+              await said(yes(read)),
+              /INVENTORY_DOCUMENT_REVIEW_CHANGED/u,
+              'another record than the one that was named gave way',
+            );
+            assert.deepEqual(await held(k, l, m), [2, 0, 2]);
+            const again = await reviewed(one);
+            assert.match(
+              again.review.summary,
+              /first: Ring M, line 1: 1 of the 2/u,
+              'the second review does not name who is youngest now',
+            );
+            assert.equal((await yes(again)).outcome, 'succeeded');
+            assert.deepEqual(await held(k, l, m), [2, 0, 1]);
+          });
+
+          await t.test(
+            'the rest of a hold goes before an older one',
+            async () => {
+              const cog = await w.item('COG');
+              const k = await w.job('Cog K', [[cog, '4']]);
+              const l = await w.job('Cog L', [[cog, '8']], true);
+              await bring(cog, '8');
+              // Four more for L, which then needs no more, and one for nobody.
+              const o = await w.order('More cogs', [
+                { item: cog, quantity: '4', for: l.lines[0]! },
+                { item: cog, quantity: '1' },
+              ]);
+              await w.setNeeded(l.lines[0]!, '4');
+              const truck = await w.arrival('More cogs', o.recordId, [
+                { item: cog, quantity: '4', origin: o.lines[0]!, cost: '3' },
+                { item: cog, quantity: '1', origin: o.lines[1]!, cost: '3' },
+              ]);
+              await w.receive(truck);
+              // All five are free, and sold.
+              const sold = await w.job('Sold', [[cog, '5']]);
+              await take(sold.recordId);
+              assert.deepEqual(await held(k, l), [4, 4]);
+              const back = await w.sendBack(truck, o.lines, ['3', '1']);
+              assert.match(
+                await review(back),
+                /the youngest line first: Cog L, line 1: 1 of the 4 EA held\./u,
+                'the review names another than the younger line',
+              );
+              await w.confirmSent(back);
+              assert.deepEqual(
+                await held(k, l),
+                [4, 0],
+                'an older record gave way before the rest of a younger one',
+              );
+            },
+          );
+
           await t.test('a count finds 3 of 4', async () => {
             const belt = await w.item('BELT');
             const k = await w.job('Count K', [[belt, '2']]);
@@ -218,8 +252,38 @@ test(
             );
             assert.deepEqual(await held(own), [2]);
           });
+
+          await t.test('the choice is taken back', async () => {
+            const nut = await w.item('NUT');
+            const k = await w.job('Nut K', [[nut, '2']]);
+            const l = await w.job('Nut L', [[nut, '2']]);
+            const o = await order(nut, '4');
+            assert.deepEqual(await held(k, l), [2, 2]);
+            await w.publish(waitsChange(null));
+            const one = await w.sendBack(o.truck, o.lines, ['1']);
+            assert.match(
+              await review(one),
+              /first: Nut L, line 1: 1 of the 2/u,
+              'the review of a return no longer names who gives way',
+            );
+            await w.confirmSent(one);
+            const count = await counted(nut, '2');
+            const shown = await count.preview();
+            assert.ok(shown?.kind === 'preview', JSON.stringify(shown));
+            assert.match(
+              shown.summary,
+              /first: Nut L, line 1: 1 of the 1/u,
+              'the review of a count no longer names who gives way',
+            );
+            await count.post();
+            assert.deepEqual(
+              await held(k, l),
+              [2, 0],
+              'goods could not leave beside holds of a choice taken back',
+            );
+          });
         } finally {
-          await w.runtime.close();
+          await w.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,

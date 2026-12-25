@@ -1,6 +1,6 @@
 # SMALL-GAPS-271 — Five small gaps of general blocks
 
-Status: IN PROGRESS (built; controls and last runs under way)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/SMALL-GAPS-271` from `origin/packet/BATCH-270` b07ff7aaa. PROOF-2 list: REPAIR S20, S3, S33 and MAKE 22, 41, 12. No question for the owner. No new right, role, ledger role, account or tax rule. All names and amounts are invented.
 
@@ -39,15 +39,19 @@ No stage is judged by its place. A view and an ordered cost use only the stages 
 Release bytes unchanged. Pins of the words moved; both texts compared. New, all offers: linked stages in "saved view" (2 lists), the change "Ordered cost" (no offer for them, their list is empty), the check "at least one". Nothing removed or reworded.
 
 ## Gates
-GATES
+- PostgreSQL, each file run on its own, all green: one-of-several 3, linked-views 4, linked-views-clicks 1, ordered-cost 5, ordered-cost-clicks 1, line-host 12, line-host-clicks 1; neighbours time-totals 15, viewer-filters 1, shared-list-names 6, part-for-record-cost 1, staff-open-kinds 1, record-invoiced 1, calendar-view 1.
+- Unit, architecture, compiler and agent suites whole, once, before the last repairs: 7,057 tests, 7,024 passed, 32 failed. What failed through this lane was repaired and run again, green; five files failed only for lack of time or memory and passed alone. 13 tests stay red, all red on the untouched base too: six need Docker or a user that is not root; seven are the base's own (`customization-ai-draft-slice2`, `fixed-asset-depreciation`, `learn-tour`, `merge-points-at` for changeHistories, `part-pairs` two, `steps-that-stay`). `apps/web/test` 92.
+- Typecheck, production build, boundaries, app-release, eslint, prettier, `regen-shared --check`: green. Compile budget on an idle machine 7 of 7 (1.0 s of 5 s).
+- Controls: 15 of this lane red and restored. The four on ordered cost through PostgreSQL ran before the word repairs of review round 1. Three older ones re-pointed to 0305 and `cost-hidden-saved-list` (COST-HIDDEN-1), re-pointed to its new line: red. `validate` over all manifests: OK.
+- Review: round 1 two repairs, round 2 accepted; its last point (Calendar tabs) is repaired with a test.
 
 ## Not verified, and limits
-- The full CI. Six architecture tests fail in this sandbox and on the untouched base alike (four need Docker, two a user that is not root).
+- The full CI. How "Ordered cost" goes with every other change kind is not tried in the pairs list (it says why).
 - Views go by stage or choice only, two conditions at most; Calendar, Map, Board and the assistant's own list reading do not offer such a view.
 - A bill for a part of an ordered line takes the whole line's place: 60.00 billed of 120.00 reads "60.00 less ... If the other 60.00 is still to be billed, it is not in this figure", never that nothing is ordered; the amounts do not say which case it is. No line is drafted for a difference (the 18.00 and 12.00 of S33). A bill in another currency is said, not compared.
 - A standing bill that posted no cost on the record (issued before its type posted, or brought in as an opening bill) still takes the order's place; a bill type whose lines have no cost link is not looked at. Goods kept in stock are left out and counted in a note. The table of linked records shows posted cost only.
 - Speed is not measured: up to 100 ordered lines are read one by one, each order and item once. A record with more than 100 lines of its own is told it is too many.
-- A view by a stage the linked list does not show yet adds that stage to the linked list's own query; the approver is not told. That Board, Calendar and Map open without such a view's tab has no test of its own. "Own records only" on a linked list or on bills is proved without a database.
+- A view by a stage the linked list does not show yet adds that stage to the linked list's own query; the approver is not told. That the switch from such a tab to Board or Map drops it has no test of its own (Calendar's tabs do). "Own records only" on a linked list or on bills is proved without a database.
 - "At least one" does not take yes/no fields.
 
 ## Test it yourself

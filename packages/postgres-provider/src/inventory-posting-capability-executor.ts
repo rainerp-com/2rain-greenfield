@@ -717,7 +717,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       document.company,
     ] as const;
     const giving =
-      (await givingWayWords(...at, leaving)) +
+      ((await givingWayWords(...at, leaving))?.words ?? '') +
       (document.openingAt && !document.reversal
         ? await servingWords(
             ...at,
@@ -783,17 +783,28 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     }
     const { input } = prepared;
     const document = await this.#counted(request, count.hydrated);
+    const post = async () =>
+      this.#posting.postStockCount(
+        request.context,
+        await this.context.actorIssuer.issue(request.context),
+        stockCountPostingCommand(request, input, count.hydrated),
+        request.view.pointer,
+        await this.#approval(request, document),
+      );
     const trust =
       count.command === 'post'
         ? (
-            await this.#posting
-              .postStockCount(
-                request.context,
-                await this.context.actorIssuer.issue(request.context),
-                stockCountPostingCommand(request, input, count.hydrated),
-                request.view.pointer,
-                await this.#approval(request, document),
-              )
+            await post()
+              // Opening stock has the records that wait, a cancelled one has its
+              // own and wants another: PostgreSQL ends one, whole; it goes again.
+              .catch((error: unknown) => {
+                if (
+                  !(error instanceof InventoryPostingError) ||
+                  error.details.sqlstate !== '40P01'
+                )
+                  throw error;
+                return post();
+              })
               .catch(this.#refusedDifference(request, document))
           ).trust
         : await executeStockCountChange(
