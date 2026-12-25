@@ -533,7 +533,7 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
     );
 
     await t.test(
-      'CANNOT BE SET UP S22, S23, S24, S26: no change of Customize makes a button that corrects a hand-over or a return, takes one back, or stops the rent while the pump is down',
+      'S22 to S26: a hire has a button that corrects, takes back or stops the rent only once its owner adds it (run in proof2-hire-stock)',
       () => {
         const made = (
           w.authored().operations as readonly {
@@ -640,21 +640,32 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
       assert.equal(await w.state(HIRE, one.id), 'agreed');
     });
     await t.test(
-      'TODAY WRONG S29: the hire of a pump that was lost cannot be closed without a return, expected closed',
+      'TODAY WRONG S29: a lost pump that is written off stays in stock, 2/1, expected 2/0; its hire cannot be closed without a return, expected closed',
       async () => {
-        const y = await scenario();
-        const one = await y.booked(alder, y.p1, y.d(1), y.d(3));
-        await y.go(1);
-        await one.out();
+        // By the real clock: an adjustment of stock is recorded when it is made.
+        const y = await stocked(w, { code: '-W', since: iso(day(-6)) });
+        await w.clock(day(-6, '10:00'));
+        const one = await y.booked(alder, y.p1, day(-3), day(-1));
+        await w.clock(Date.now());
+        await one.out(iso(day(-3)));
         await w.move(PUMP, y.p1, 'report_lost');
         await w.move(PUMP, y.p1, 'write_off');
-        await y.go(4);
+        assert.equal(await state(y.p1), 'written_off');
         assert.match(
           await refusal(one.move('close')),
           /MODULE_MOVE_BOOKINGS_OPEN .*Pump \(in use\)/u,
         );
         // Written off as a pump; the stock still says it is with customers.
         assert.equal(await y.pieces(), '2/1');
+        // Nor does a write-off of the stock itself take it out.
+        assert.match(
+          await refusal(y.writtenOff('1')),
+          /INVENTORY_STOCK_BOOKED.*is out with somebody on a booking, so it is not free to take\. Nothing was moved\. Return it or cancel its booking first/u,
+        );
+        assert.equal(await y.pieces(), '2/1');
+        // The same write-off of a pump nobody has goes through.
+        await y.writtenOff('1', y.depot);
+        assert.equal(await y.pieces(), '1/1');
       },
     );
 
