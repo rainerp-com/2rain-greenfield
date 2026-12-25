@@ -13,8 +13,9 @@ Migrations by order of join from 0297, a gap is not allowed. Operation readers a
 8. ROLE-CHOICES-1 at 0c126ab4b or later (0301; the record says 0302). `rolesIn(result.rows)` becomes `rolesIn(granted)`, also for the AI employee and scheduled work, with the review's test. Compare all thirteen restated functions.
 9. LINK-DAYS-1: only its record from 89ec20463.
 9a. CREDIT-LIMIT-2: JOIN NOW at 5eb7e3ea5 or later (migration after ROLE-CHOICES, reader 221). Its change to record-state-writers.test.ts (one table write of its migration) follows the new file name; staff_member_closed_part is its text.
+9b. READ-SCOPE-1 with LOOKUP-KEEP-1: JOIN NOW at 5a9a29b99 or later, one merge (the branch holds both). Its `asRead` and its workflow approvals win. Readers 223 and 211. No migration. Then the joined work below.
 ## WAIT, until these notes say JOIN NOW
-11. READ-SCOPE-1 together with LOOKUP-KEEP-1 (one branch holds both; READ-SCOPE's asRead wins). 12. CLOCK-FIX-1. 13. PROOF-2 (tests only, last; run the scenarios again that this batch cures: tax, own numbers, credit limit, clock, approval by amount, and turn their TODAY WRONG tests into passing ones).
+12. CLOCK-FIX-1. 13. PROOF-2 (tests only, last; run the scenarios again that this batch cures: tax, own numbers, credit limit, clock, approval by amount, and turn their TODAY WRONG tests into passing ones).
 While something waits: gates, shared PostgreSQL files and the joined tests below.
 ## Joined work, each with a test
 - HISTORY-1 with READ-SCOPE-1: hidden fields do not show their old or new values in "Changes": `readableOf` asks `fieldsWithheldFrom` with the company. The closed list does not catch it.
