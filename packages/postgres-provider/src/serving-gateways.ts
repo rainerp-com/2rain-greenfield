@@ -583,6 +583,12 @@ export function composeServingGateways(
           : item.readRefused === 'undeclared'
             ? 'readUndeclared'
             : 'readUnavailable';
+      // LOOKUP-KEEP-1: nor what the card says is not shown to them.
+      if (
+        decision === 'APPROVED' &&
+        (await asRead(view, [item])).some((read) => read.withheldFieldIds)
+      )
+        return 'valueHidden';
       if (item.kind === 'change' && decision === 'APPROVED') {
         const confirmed =
           parsePinnedOperationCatalog(view.projections.operation.payload).find(

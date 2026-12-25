@@ -4,6 +4,7 @@
  * test/postgres/starting-values.test.ts.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -11,7 +12,25 @@ import test from 'node:test';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
 import { standardCostFieldIds } from '../../packages/canonical-model/src/item-costs.js';
-import { guardedFieldIds } from '../../packages/runtime/src/agreed-prices.js';
+import {
+  fieldsWithheldFrom,
+  guardedFieldIds,
+} from '../../packages/runtime/src/agreed-prices.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  CURRENT_POLICY_DECISION_VERSION,
+  REQUEST_RUNTIME_PROJECTION_FAMILIES,
+  type CurrentPolicyGateway,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  pinnedViewOf,
+  readRightRelease,
+  VISIT_BOOKING_DETAIL,
+  VISIT_BOOKINGS,
+  VISIT_GET,
+  VISIT_READ,
+} from '../helpers/read-right-fixture.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   declaresStartingValues,
@@ -436,4 +455,93 @@ test('a count of the lines above an amount is guarded as the amount is', () => {
   const guarded = guardedFieldIds(view);
   for (const id of ['f', 'b', 'k', 'dear']) assert.ok(guarded.has(id), id);
   assert.ok(!guarded.has('all'));
+});
+
+test('where a value came from is asked of the right that reads that record, not its bookings', async () => {
+  // A Visit with a calendar has a second single-record read, for its bookings,
+  // that stands first and asks a right of its own.
+  const pinned = pinnedViewOf(readRightRelease()).projections;
+  const digest = 'a'.repeat(64);
+  const family = (familyId: string, payload: unknown) =>
+    ({
+      artifactRoot: digest,
+      familyId,
+      instanceId: 'one',
+      payload,
+      payloadSchemaVersion: 'v1',
+      semanticDigest: digest,
+    }) as never;
+  const identity = {
+    tenantId: randomUUID(),
+    environmentId: randomUUID(),
+    principalId: randomUUID(),
+  };
+  const told = async (rights: readonly string[]) => {
+    const policy = {
+      readCurrentVersion: async () => ({ policyVersion: '1' }),
+      authorize: async ({ permissionId }: { permissionId: string }) => ({
+        decision: rights.includes(permissionId) ? 'ALLOW' : 'DENY',
+        decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+        policyVersion: '1',
+      }),
+    } as unknown as CurrentPolicyGateway;
+    const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+      new AuthenticatedRequestEntryAdapter(async () => identity as never),
+      {
+        load: async () => ({
+          ...identity,
+          pointer: { fence: 1, pointerId: randomUUID() },
+          release: { contentHash: digest, releaseId: randomUUID() },
+          projections: {
+            agent: family(REQUEST_RUNTIME_PROJECTION_FAMILIES.agent, {}),
+            catalog: family(REQUEST_RUNTIME_PROJECTION_FAMILIES.catalog, {}),
+            operation: family(
+              REQUEST_RUNTIME_PROJECTION_FAMILIES.operation,
+              pinned.operation.payload,
+            ),
+            query: family(
+              REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
+              pinned.query.payload,
+            ),
+            surface: family(
+              REQUEST_RUNTIME_PROJECTION_FAMILIES.surface,
+              pinned.surface.payload,
+            ),
+          },
+          formerStarts: [
+            {
+              entityId: 'part',
+              fieldId: 'price',
+              basisFieldId: 'comes_from',
+              referenceValueFieldId: 'looked_up',
+              sources: ['northstar.app:entity.custom_visit'],
+              from: ['cost'],
+              prices: [],
+            },
+          ],
+        }),
+      },
+      policy,
+    );
+    return entry.run({} as never, async (view) => {
+      const hidden = await fieldsWithheldFrom(policy, view, [
+        'price',
+        'comes_from',
+        'looked_up',
+      ]);
+      return ['price', 'comes_from', 'looked_up'].filter(
+        (id) => !hidden.has(id),
+      );
+    });
+  };
+  const queries = (
+    pinned.query.payload as { queries: { queryId: string }[] }
+  ).queries.map(({ queryId }) => queryId);
+  assert.ok(queries.indexOf(VISIT_BOOKING_DETAIL) < queries.indexOf(VISIT_GET));
+  assert.deepEqual(await told([VISIT_BOOKINGS]), ['price']);
+  assert.deepEqual(await told([VISIT_READ]), [
+    'price',
+    'comes_from',
+    'looked_up',
+  ]);
 });

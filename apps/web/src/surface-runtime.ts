@@ -356,6 +356,7 @@ import {
   APPROVAL_READ_CHANGE_SENTENCE,
   APPROVAL_READ_UNDECLARED_SENTENCE,
   APPROVAL_READ_UNAVAILABLE_SENTENCE,
+  APPROVAL_VALUE_HIDDEN_SENTENCE,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
@@ -15545,8 +15546,7 @@ export function renderRecordApprovals(
     notDecidable: 'This request is no longer available to you.',
     readRequired:
       'You may not read this record, so you cannot approve this request. Someone who may read the record approves it.',
-    valueHidden:
-      'This change empties a value that is not shown to you, so you cannot approve it. Someone who may see it approves it.',
+    valueHidden: APPROVAL_VALUE_HIDDEN_SENTENCE,
     readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
     readUndeclared: APPROVAL_READ_UNDECLARED_SENTENCE,
     linkedReadRequired: APPROVAL_STEP_READ_REQUIRED_SENTENCE,

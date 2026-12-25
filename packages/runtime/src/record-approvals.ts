@@ -229,6 +229,10 @@ export function withoutHiddenValues(
   return { ...rest, input: null };
 }
 
+/** Said where Approve would stand, and to whoever asks for it all the same. */
+export const APPROVAL_VALUE_HIDDEN_SENTENCE =
+  'This request changes a value that is not shown to you, so you cannot approve it. Somebody who may see that value approves it.';
+
 /** The proposed values of a request, by field. */
 export const proposedValues = ({
   kind,
@@ -300,7 +304,7 @@ export interface RecordApprovalGateway {
     | 'readUnavailable'
     | 'readUndeclared'
     | 'linkedReadRequired'
-    /** LOOKUP-KEEP-1: the change empties a value this person may not see. */
+    /** LOOKUP-KEEP-1: it changes a value this person may not see. */
     | 'valueHidden'
   >;
 }
