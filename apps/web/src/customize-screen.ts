@@ -6659,7 +6659,7 @@ const creditOption = (value: string, label: string) =>
   `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
 
 /** CREDIT-LIMIT-2: one form for each customer link of a record type. */
-function creditLimitForms(target: GuardMoveTarget): string[] {
+export function creditLimitForms(target: GuardMoveTarget): string[] {
   const offer = target.creditLimit;
   if (!offer) return [];
   const actions = target.moves.map((move) =>

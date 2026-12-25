@@ -8,10 +8,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { normalizeApplicationPackage } from '@north-star/canonical-model';
-import {
-  creditLimitForms,
-  creditLimitSubmission,
-} from '../../apps/web/src/credit-limit-form.js';
+import { creditLimitSubmission } from '../../apps/web/src/credit-limit-form.js';
+import { creditLimitForms } from '../../apps/web/src/customize-screen.js';
 import {
   creditAmountText,
   creditLimitProblem,
