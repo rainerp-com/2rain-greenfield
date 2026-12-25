@@ -1,4 +1,4 @@
-// postgres-suite: postgres-366 (estimate 240 s)
+// postgres-suite: postgres-366 (estimate 340 s)
 /**
  * READ-SCOPE-1 on PostgreSQL, beside LOOKUP-KEEP-1: a price that starts from
  * a cost the company hides from a role is hidden with it, and so is the note

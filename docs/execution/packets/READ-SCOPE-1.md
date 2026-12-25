@@ -41,7 +41,7 @@ B1 (the calendar's right), B2 (approval cards) and B3 (approvals of others' reco
 - An action that gives a saved record to somebody else has no button in Customize yet; it is proven with that action written into the design by hand.
 
 ## For the join (BATCH-270)
-- Query reader 221 here; the review asks for one after 222: `ROLE_READS_QUERY_READER`, and the list in `line-host.test.ts`. Pack the shards again (356 to 367 here), and run the pins and the pair list again.
+- Query reader 223, as the review gave it. Pack the shards again (356 to 367 here), and run the pins and the pair list again.
 - **ROLE-CHOICES-1:** `rolesIn(result.rows)` must count only rows that grant the read, or a role with only a tick lifts a restriction. Test one person with both.
 - **HISTORY-1:** `changeHistories` names a type: beside own records it is refused until `OWN_PARTS` has it. Its rows are read beside the gateway, so before it is let in: a hidden field changed before it was hidden, a link to another's record, a job that changed hands.
 - APPROVE-BY-AMOUNT-1, CREDIT-LIMIT-2, NUMBER-OWN-1 and BUY-FROM-LIST-1: as the review lists them. A new key on an action or a stage change makes the test of claim 8 red until somebody rules on it.
