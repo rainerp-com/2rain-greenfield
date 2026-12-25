@@ -5,7 +5,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 |---|---|---|
 | HIRE-FAULTS-2 | 271 | ACCEPT and BUILT at 1d1de2bc0: take this tip (one small product change in linked-step-stock.ts, read and right; the rest is record and tests) |
 | BUDGET-CHARTS-1 | 271 | ACCEPTED, small points read too: 067f2a9db or later |
-| MONEY-ASKS-1 | 273 | in review, fourth round |
+| MONEY-ASKS-1 | 273 | ACCEPT at b811eac8e (round 4); goes into 273 |
 | BILLED-STANDS-1 | 271 | ACCEPT at d9720b508 (round 5): JOIN; notes below; run PROOF-2 MAKE 31, 37 to 39 and REPAIR S13, S14, S36 at the joined tip |
 | SECTIONS-ONE-BILL-1 | 271 | ACCEPTED at 00d525434; controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | BOOKS-MONTH-1 | 271 | ACCEPT at 8b6a359a4: JOIN NOW (its migration 0304 gets the next free number); a one-word repair (repeatOpened) and the record follow, merge the BUILT head later |
