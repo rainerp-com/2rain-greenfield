@@ -76,7 +76,8 @@ const HISTORY: Answers = {
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
     open_item_carry_ins open_item_issued_numbers
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
-    open_item_target_sources stock_clearing_entitlements
+    open_item_target_sources open_item_void_undos open_item_voids
+    stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
   'what happened to a booking, a link, a clock or a record; nobody acts on it again':

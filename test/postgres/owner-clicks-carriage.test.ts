@@ -322,7 +322,7 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
         );
         await o.sidebar('Carrier bill');
         await o.open('Carriage 1');
-        await o.press('Void');
+        await o.pressVoid('Entered by mistake');
         await o.pressRefused('Confirm Void');
         assert.match(await o.heading(), /^Void: not done$/u);
         assert.match(

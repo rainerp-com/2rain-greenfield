@@ -1,5 +1,6 @@
 import { DOCUMENT_EMAIL_REFUSALS } from '../../canonical-model/src/document-email.js';
 import { DOCUMENT_SEND_REFUSALS } from '../../canonical-model/src/document-send.js';
+import { VOID_REFUSALS } from '../../canonical-model/src/open-item-void.js';
 import {
   BOOKING_OWNER_CANCELLED,
   CANCEL_EFFECT_SENTENCES,
@@ -581,7 +582,10 @@ export function personFacingRefusal(
     );
     return found ? { code, sentence: found.sentence, details } : null;
   }
-  const send = DOCUMENT_SEND_REFUSALS[code] ?? DOCUMENT_EMAIL_REFUSALS[code];
+  const send =
+    DOCUMENT_SEND_REFUSALS[code] ??
+    DOCUMENT_EMAIL_REFUSALS[code] ??
+    VOID_REFUSALS[code];
   return send ? { code, sentence: send, details } : null;
 }
 

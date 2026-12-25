@@ -611,6 +611,20 @@ export function ownerClicks(
      * browser's console line about it) is taken off the list of problems:
      * any other status, or no refusal at all, still fails.
      */
+    /** MONEY-ASKS-1: Void, and the answer to what it asks; what stands then
+     * is the review with "Confirm Void". */
+    async pressVoid(reason: string, again?: 'bill' | 'notBilled') {
+      await api.press('Void');
+      const asked = text(await main.innerText());
+      await api.fill('Why is it voided?', reason);
+      if (again)
+        await api.tick(
+          again === 'bill' ? 'Bill it again' : 'Do not bill it again',
+        );
+      await api.press('Continue');
+      return asked;
+    },
+
     async pressRefused(name: string) {
       const before = problems.length;
       await api.press(name);

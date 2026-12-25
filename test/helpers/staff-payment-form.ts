@@ -180,12 +180,27 @@ export async function checkStaffPostingReview(
     assert.deepEqual(request.getAll('operationId'), [operation]);
     assert.ok(request.get('_csrf') && request.get('idempotencyKey'));
     assert.ok(!request.has('confirmationGrant'));
-    const offered = await visit(action, request);
+    let offered = await visit(action, request);
     assert.equal(
       offered.status,
       200,
       type + ' ' + command + ' preview refused',
     );
+    if (review === 'void') {
+      // MONEY-ASKS-1: a void asks why before it is reviewed.
+      await page.setContent(offered.html);
+      const question = page.locator('main[data-void-question] form');
+      assert.equal(await question.count(), 1);
+      assert.equal(
+        await page.locator('input[name="confirmationGrant"]').count(),
+        0,
+      );
+      await question
+        .locator('input[name="voidReason"]')
+        .fill('Entered by mistake');
+      offered = await visit(action, await controls(question));
+      assert.equal(offered.status, 200, type + ' void answer refused');
+    }
     await page.setContent(offered.html);
     const preview = page.locator('main[data-confirmation-step="preview"]');
     assert.equal(await preview.count(), 1);

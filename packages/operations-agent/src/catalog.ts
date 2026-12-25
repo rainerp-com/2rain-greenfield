@@ -171,7 +171,10 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
       discovered.has(
         'documentSend' in operation && operation.documentSend
           ? operation.documentSend.issueOperationId
-          : operation.operationId,
+          : // MONEY-ASKS-1: and "Bill it again" exactly when its Void is.
+            'billAgain' in operation && operation.billAgain
+            ? operation.billAgain.voidOperationId
+            : operation.operationId,
       ),
   );
   const queries = (

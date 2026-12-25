@@ -100,7 +100,7 @@ test(
         await o.press('Confirm release of an applied amount');
         await o.sidebar('Held money');
         await o.open('Held for the visit');
-        await o.press('Void');
+        await o.pressVoid('Entered by mistake');
         await o.press('Confirm Void');
         assert.match(
           await o.text(),

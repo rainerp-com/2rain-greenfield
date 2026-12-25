@@ -12,6 +12,7 @@ import { LEDGER_CAPABILITY_EXECUTOR_FACTORIES } from '@north-star/postgres-provi
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '@north-star/postgres-provider/open-item-capability-executor';
 import { DOCUMENT_EMAIL_FACTORY } from '@north-star/postgres-provider/document-email';
 import { DOCUMENT_SEND_FACTORY } from '@north-star/postgres-provider/document-send';
+import { BILL_AGAIN_FACTORY } from '@north-star/postgres-provider/open-item-voids';
 import { FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/fulfillment-capability-executor';
 import {
   RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
@@ -43,6 +44,8 @@ export const CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOperation
     ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
     // MARK-SENT-1: "Mark as sent" on every document that can be issued.
     DOCUMENT_SEND_FACTORY,
+    // MONEY-ASKS-1: "Bill it again" on a voided customer invoice.
+    BILL_AGAIN_FACTORY,
     // SEND-MAIL-1: "Send by email" where the app has added it.
     DOCUMENT_EMAIL_FACTORY,
   ]);

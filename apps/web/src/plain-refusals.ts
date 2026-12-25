@@ -1,3 +1,4 @@
+import { VOID_REFUSALS } from '../../../packages/canonical-model/src/open-item-void.js';
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
@@ -105,6 +106,9 @@ export function plainRefusalSentence(error: unknown): string | null {
   // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
   const supply = supplyRefusalSentence(error);
   if (supply) return supply;
+  // MONEY-ASKS-1: what a void may not say, by its fixed words.
+  if (error instanceof Error && Object.hasOwn(VOID_REFUSALS, error.message))
+    return VOID_REFUSALS[error.message]!;
   if (
     error instanceof Error &&
     (error as { code?: unknown }).code === 'FULFILLMENT_RESERVATION_SHORTAGE' &&
@@ -138,6 +142,8 @@ export function plainRefusalSentence(error: unknown): string | null {
       'openItem.notOpen',
       // SALES-TAX-T3A: the lines of this very document that have no tax code.
       'openItem.lineTaxCodeMissing',
+      // MONEY-ASKS-1: a deposit above what its record is worth.
+      'openItem.holdAboveWorth',
     ].includes(error.message) &&
     error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
     'sentence' in error &&

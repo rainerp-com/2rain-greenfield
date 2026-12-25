@@ -385,6 +385,7 @@ export async function startComposedApplication(
         chargesSoFar: runtime.chargesSoFar,
         preparedBills: runtime.preparedBills,
         documentSends: runtime.documentSends,
+        itemVoids: runtime.itemVoids,
         documentEmails: {
           read: runtime.documentEmails,
           reminders: runtime.documentReminders,

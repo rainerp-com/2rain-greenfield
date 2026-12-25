@@ -285,6 +285,7 @@ const suiteDefinitions = [
       'test/unit/merge-queue.test.ts',
       'test/unit/mirror-refusal.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
+      'test/unit/money-asks.test.ts',
       'test/unit/move-approval-form.test.ts',
       'test/unit/move-kind.test.ts',
       'test/unit/named-approver.test.ts',
