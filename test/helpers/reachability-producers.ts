@@ -602,7 +602,7 @@ export const reachabilityProducers = [
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
   // CI-SPEED-1: so does the set of general shards -- one producer per
   // `postgres-<n>` any tag names, so a new shard is that tag line alone.
-  // BATCH-258: in the CI job that lists the shard, `postgres` or `postgres-b`.
+  // BATCH-258: in the CI job that lists the shard (CI_SHARD_JOBS).
   ...postgresGeneralShardNumbers().map((number) =>
     postgresSuiteProducer(
       `postgres-${String(number)}`,

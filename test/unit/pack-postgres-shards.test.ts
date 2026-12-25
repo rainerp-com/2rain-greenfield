@@ -270,29 +270,30 @@ test('BATCH-258: no matrix is longer than GitHub runs, and two jobs hold every s
     `jobs:\n${job('postgres')}\n  # Between.\n${job('postgres-b')}`,
     shards,
   );
-  const [a, b] = lists(written);
+  const [a, b, c] = lists(written);
   assert.deepEqual(
-    [...a!, ...b!].sort((x, y) => x - y),
+    [...a!, ...b!, ...c!].sort((x, y) => x - y),
     shards.map(({ number }) => number),
-    'a shard stands in no job, or in two',
+    'a shard stands in no job, or in two of them',
   );
-  assert.deepEqual([a!.length, b!.length], [133, 132]);
+  assert.deepEqual([a!.length, b!.length, c!.length], [89, 88, 88]);
   const seconds = (n: number) => shards[n - 1]!.seconds;
-  for (const list of [a!, b!])
+  for (const list of [a!, b!, c!])
     assert.deepEqual(
       list.map(seconds),
       list.map(seconds).sort((x, y) => y - x),
       'a job does not start with its longest shard',
     );
-  // The second job is the first one with other shards.
-  assert.equal(written.match(/- run: one/gu)?.length, 2);
+  // The others are the first one with other shards; the third was not there.
+  assert.equal(written.match(/- run: one/gu)?.length, 3);
+  assert.match(written, /\n {2}postgres-c:\n/u);
   assert.match(written, /\n {2}# Between\.\n {2}postgres-b:\n/u);
   assert.equal(regenCiMatrix('.', written, shards), written);
   assert.equal(MATRIX_LIMIT < 256, true);
   assert.throws(() => checkMatrixSize('postgres', Array(251).fill(1)));
   assert.deepEqual(
     ciShardJobs(shards).map((one) => one.job),
-    ['postgres', 'postgres-b'],
+    ['postgres', 'postgres-b', 'postgres-c'],
   );
 });
 

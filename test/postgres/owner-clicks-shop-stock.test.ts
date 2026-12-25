@@ -1,4 +1,4 @@
-// postgres-suite: postgres-456 (estimate 220 s)
+// postgres-suite: postgres-523 (estimate 220 s)
 /**
  * SHOP-STOCK-1, clicked in a real browser: the owner adds the pick list and
  * the expiry dates, types a date, reads the list for a day, opens the page to

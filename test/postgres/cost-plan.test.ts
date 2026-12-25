@@ -1,4 +1,4 @@
-// postgres-suite: postgres-489 (estimate 420 s)
+// postgres-suite: postgres-507 (estimate 420 s)
 /**
  * MADE-PLAN-1, part 2, on PostgreSQL: a job keeps what its parts were planned
  * to cost when it is opened, and its page shows that beside what it cost. By
