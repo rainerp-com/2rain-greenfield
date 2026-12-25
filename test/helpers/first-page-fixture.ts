@@ -13,7 +13,6 @@ import { draftReport } from '../../packages/customization/src/index.js';
 import { reportTargets } from '../../packages/customization/src/report-revision.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { projectionPayload } from './module-storage-retire-harness.js';
 import {
   entity,
   field,
@@ -209,11 +208,20 @@ export function pageManifest(...changes: readonly unknown[]): {
   const projection = compiled.bundle.releaseManifest.projections.find(
     (one) => one.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
   )!;
+  // Read here: the shared reader stands in a file that starts PostgreSQL, and
+  // the unit lists take turns with nothing that does.
+  const read = <T>(hash: string) =>
+    JSON.parse(
+      new TextDecoder().decode(
+        compiled.bundle.artifacts.find((one) => one.contentHash === hash)!
+          .canonicalBytes,
+      ),
+    ) as T;
+  const { chunks } = read<{ chunks: { contentHash: string }[] }>(
+    projection.artifactRoot,
+  );
   return {
-    payload: projectionPayload(
-      compiled as never,
-      PROJECTION_FAMILY_IDS.surfaceManifest,
-    ) as Row,
+    payload: read<Row>(chunks[0]!.contentHash),
     floor: Number(projection.requiredRuntimeCapability.minimumVersion),
   };
 }
