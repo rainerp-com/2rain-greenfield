@@ -124,13 +124,13 @@ test(
         await bill.issue('1860');
         const review = await w.press(RUN, owner, bill.recordId);
         assert.deepEqual(
-          review.rows!.map((row) => row.slice(1)),
+          review.rows!.map((row) => row.join(' | ')).sort(),
           [
-            ['60.00', ''],
-            ['1200.00', ''],
-            ['600.00', ''],
-            ['', '1860.00'],
-          ].sort((a, b) => Number(a[0] === '') - Number(b[0] === '')),
+            '1400 northstar.ledger:role.prepaid_expense |  | 1860.00',
+            '6000 northstar.ledger:role.expense | 60.00 | ',
+            '6000 northstar.ledger:role.expense, for Repair 18 | 1200.00 | ',
+            '6000 northstar.ledger:role.expense, for Repair 19 | 600.00 | ',
+          ],
           'the early end does not show each job by itself',
         );
         const booked = {
