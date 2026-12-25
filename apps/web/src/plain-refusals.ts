@@ -3,6 +3,7 @@ import { stockCostSentence } from '../../../packages/canonical-model/src/stock-c
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
 import { supplyRefusalSentence } from '../../../packages/runtime/src/refusal-sentences.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
+import { documentTaxRefusal } from './document-tax-refusals.js';
 
 /**
  * UI-GAPS-1: the one place the page turns a provider refusal that already
@@ -55,6 +56,9 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   sentences: a field's label of the record the person is writing, and the
  *   invoice's number only to a person who may open such invoices.
  *
+ * - APPROVE-BY-AMOUNT-1: an approval asked for where the amount needs none, or
+ *   cannot be worked out. Two fixed sentences.
+ *
  * Anything else -- a refusal named only by a key, a database message, a
  * failure with no refusal identity -- returns null and keeps the page's
  * ordinary diagnostic, so no other message text reaches the page.
@@ -96,6 +100,8 @@ const MAXIMUM_SENTENCE = 600;
 export function plainRefusalSentence(error: unknown): string | null {
   const ledger = ledgerRefusalSentence(error);
   if (ledger) return ledger;
+  const tax = documentTaxRefusal(error);
+  if (tax) return tax;
   // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
   const supply = supplyRefusalSentence(error);
   if (supply) return supply;
@@ -127,9 +133,12 @@ export function plainRefusalSentence(error: unknown): string | null {
   // HIRE-RIGHT-1: `openItem.notOpen` too, where a void is refused for what is
   // applied: this record's own amount and the way out, no other record.
   if (
-    ['openItem.lineSourceChanged', 'openItem.notOpen'].includes(
-      error.message,
-    ) &&
+    [
+      'openItem.lineSourceChanged',
+      'openItem.notOpen',
+      // SALES-TAX-T3A: the lines of this very document that have no tax code.
+      'openItem.lineTaxCodeMissing',
+    ].includes(error.message) &&
     error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
     'sentence' in error &&
     typeof error.sentence === 'string'
@@ -182,6 +191,13 @@ export function plainRefusalSentence(error: unknown): string | null {
     code === 'MODULE_POSTING_RULE_REFUSED'
   )
     return message;
+  // APPROVE-BY-AMOUNT-1: no approval can be asked for at this amount.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    (code === 'MODULE_MOVE_APPROVAL_NOT_NEEDED' ||
+      code === 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN')
+  )
+    return message;
   // HIRE-RIGHT-1: a date that is also a booking's, and an archive of what is
   // booked. Fixed sentences: the record's own field and role labels only.
   if (
@@ -194,6 +210,13 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     code === 'MODULE_RECORD_KEPT'
+  )
+    return message;
+  // LOOKUP-KEEP-1: nothing, or two answers, where a field starts from another
+  // record. It names types and fields, never an amount or a record.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_STARTING_VALUE_REFUSED'
   )
     return message;
   // SERVICE-DUE-1: a lower meter reading; see the list above.

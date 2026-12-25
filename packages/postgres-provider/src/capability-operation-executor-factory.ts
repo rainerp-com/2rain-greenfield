@@ -1,7 +1,10 @@
 import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '@north-star/runtime';
-import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-view';
+import type {
+  CurrentPolicyGateway,
+  RequestRuntimeView,
+} from '@north-star/runtime/request-runtime-view';
 
 import type { RaisedCreateLines } from './module-runtime-interpreter.js';
 import {
@@ -31,6 +34,8 @@ export interface PostgresCapabilityOperationExecutorContext {
   readonly pool: Pool;
   readonly projection: (familyId: string) => PinnedCapabilityProjection;
   readonly queryGateway: SemanticQueryGateway;
+  /** What the person may read, live; release verification supplies none. */
+  readonly policy?: CurrentPolicyGateway;
   /** Only the serving ingress can affirm that no live read filters apply. */
   readonly unfilteredQueries?: boolean;
   readonly releaseContentHash: string;

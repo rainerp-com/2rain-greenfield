@@ -31,6 +31,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { canonicalize } from '@north-star/canonical-model';
+import {
+  approvalStepsNeeded,
+  type ApprovalAmountNow,
+  type CompiledApprovalStep,
+} from '../../canonical-model/src/approval-amount.js';
 import type { CompiledApprover } from '../../canonical-model/src/move-approval.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type {
@@ -267,6 +272,9 @@ export function approvalArgumentsDigest(
    * revision and outcome), checked by the step itself, so it is not bound.
    */
   steps: readonly BoundStep[] = [],
+  /** APPROVE-BY-AMOUNT-1: which step of an approval by amount this is, and the
+   * amount it is for; every other approval keeps its bytes. */
+  approvalStep?: ApprovalStepBinding,
 ): string {
   const value =
     input && typeof input === 'object' && !Array.isArray(input)
@@ -293,6 +301,15 @@ export function approvalArgumentsDigest(
       ...(postsWhatItMakes(steps)
         ? { stepFigures: approvedFigures(input, steps) }
         : {}),
+      ...(approvalStep
+        ? {
+            approvalStep: {
+              step: approvalStep.step,
+              amount: approvalStep.amount,
+              currency: approvalStep.currency,
+            },
+          }
+        : {}),
       kind,
       version: ARGUMENTS_VERSION,
     } as never),
@@ -305,9 +322,72 @@ export function approvalArgumentsDigest(
  * the caller's own pinned catalog, never from a stored request.
  */
 export function approverArguments(
-  approval: { readonly approver?: CompiledApprover } | undefined,
+  approval:
+    | {
+        readonly approver?: CompiledApprover;
+        readonly steps?: readonly CompiledApprovalStep[];
+      }
+    | undefined,
+  /** APPROVE-BY-AMOUNT-1: the step; a design with fewer now keeps its last. */
+  step = 1,
 ): readonly [string | null] {
+  if (approval?.steps?.length) {
+    const { approver } =
+      approval.steps[Math.min(step, approval.steps.length) - 1]!;
+    return [approver.kind === 'owner' ? OWNER_APPROVER : approver.roleKey];
+  }
   return [approval?.approver?.roleKey ?? null];
+}
+
+/** The owner's seat as an approver, to the database; no staff role's key. */
+export const OWNER_APPROVER = '@owner';
+
+/** APPROVE-BY-AMOUNT-1: what one step's request is bound to, and shows. */
+export interface ApprovalStepBinding {
+  readonly step: number;
+  /** How many steps this amount asks for. */
+  readonly of: number;
+  readonly amount: string;
+  readonly currency: string | null;
+}
+
+/** The binding of one step, or nothing for an approval without steps. */
+export function approvalStepBinding(
+  approval: {
+    readonly deciderPermissionId: string;
+    readonly steps?: readonly CompiledApprovalStep[];
+  },
+  now: ApprovalAmountNow | undefined,
+  step: number,
+  of: number,
+): ApprovalStepBinding | undefined {
+  return approval.steps?.length && now && now.amount !== null
+    ? { step, of, amount: now.amount, currency: now.currency }
+    : undefined;
+}
+
+const MOVES_WITHOUT_STEP = 'north_star.approval_amount_below';
+const belowKey = (recordType: string, recordId: string, transition: string) =>
+  `${recordType}|${recordId}|${transition};`;
+
+/**
+ * Whether this transaction found, under the record's lock, that this very move
+ * needs nobody's approval at the amount the record adds up to. The single state
+ * writer asks it where it asks for a consumed decision.
+ */
+export async function movesBelowLimits(
+  client: PoolClient,
+  recordType: string,
+  recordId: string,
+  transition: string,
+): Promise<boolean> {
+  const { rows } = await client.query<{ said: string | null }>(
+    'SELECT current_setting($1, true) AS said',
+    [MOVES_WITHOUT_STEP],
+  );
+  return (rows[0]?.said ?? '').includes(
+    belowKey(recordType, recordId, transition),
+  );
 }
 
 /** The decider permission's narrowing in the pinned catalog (X3). */
@@ -349,6 +429,13 @@ export async function consumeMoveApproval(
     readonly definition: RegisteredTransitionOperationDefinition;
     readonly input: unknown;
     readonly resolvedDateTimes?: Readonly<Record<string, unknown>>;
+    /**
+     * APPROVE-BY-AMOUNT-1: what the record adds up to, read under its lock.
+     * `asksEverybody`: release verification, which only sees that the move is
+     * refused without a decision.
+     */
+    readonly amountNow?: () => Promise<ApprovalAmountNow>;
+    readonly asksEverybody?: boolean;
   },
   recordId: string,
   company?: string | null,
@@ -371,31 +458,85 @@ export async function consumeMoveApproval(
     locked.company,
   );
   if (!image) return false;
+  const now = approval.steps?.length ? await request.amountNow?.() : undefined;
+  const needed = request.asksEverybody
+    ? (approval.steps?.length ?? 1)
+    : approvalStepsNeeded(approval, now);
+  // An amount nobody can work out is no small amount.
+  if (needed === null) return false;
+  const transitionId = request.definition.effect.transition.targetId;
+  if (needed === 0) {
+    await client.query(
+      "SELECT set_config($1, coalesce(current_setting($1, true), '') || $2, true)",
+      [MOVES_WITHOUT_STEP, belowKey(entity.entityId, recordId, transitionId)],
+    );
+    return true;
+  }
+  const bound = await boundSteps(
+    client,
+    storage,
+    request.view,
+    request.definition,
+    recordId,
+  );
+  // All the steps or none: a refusal gives back what an earlier one used.
+  if (needed > 1) await client.query('SAVEPOINT approval_steps');
+  for (let step = 1; step <= needed; step += 1)
+    if (
+      !(await consumeStep(
+        client,
+        entity.entityId,
+        recordId,
+        image,
+        request,
+        approval,
+        approvalArgumentsDigest(
+          'move',
+          request.input,
+          request.resolvedDateTimes,
+          bound,
+          approvalStepBinding(approval, now, step, needed),
+        ),
+        step,
+        narrowing.excluded,
+      ))
+    ) {
+      if (needed > 1)
+        await client.query('ROLLBACK TO SAVEPOINT approval_steps');
+      return false;
+    }
+  return true;
+}
+
+/** One approved request, exactly as it was asked for, used by this move. */
+export async function consumeStep(
+  client: PoolClient,
+  entityId: string,
+  recordId: string,
+  image: MoveApprovalImage,
+  request: {
+    readonly view: RequestRuntimeView;
+    readonly definition: RegisteredTransitionOperationDefinition;
+  },
+  approval: Parameters<typeof approverArguments>[0],
+  argumentsDigest: string,
+  step: number,
+  excluded: readonly string[] | null,
+): Promise<boolean> {
   const result = await client.query<{ consumed: boolean }>(
     'SELECT north_star_internal.move_approval_consume($1, $2::uuid, $3::uuid, $4, $5, $6, $7::uuid, $8::bigint, $9, $10::text[], $11) AS consumed',
     [
-      entity.entityId,
+      entityId,
       recordId,
       image.company,
       request.definition.operationId,
       request.definition.effect.transition.targetId,
-      approvalArgumentsDigest(
-        'move',
-        request.input,
-        request.resolvedDateTimes,
-        await boundSteps(
-          client,
-          storage,
-          request.view,
-          request.definition,
-          recordId,
-        ),
-      ),
+      argumentsDigest,
       request.view.release.releaseId,
       request.view.pointer.fence,
       image.digest,
-      narrowing.excluded,
-      ...approverArguments(approval),
+      excluded,
+      ...approverArguments(approval, step),
     ],
   );
   return result.rows[0]?.consumed === true;

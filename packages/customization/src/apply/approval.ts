@@ -15,8 +15,10 @@
  * lifecycle another writer moves (X5). The minted permission is retired, not
  * deleted, when the block is taken off, so turning it back on reuses it.
  */
+import { canonicalize } from '@north-star/canonical-model';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
+import { ownNumbering } from '../own-numbering.js';
 import {
   type Json,
   type Outcome,
@@ -82,6 +84,24 @@ function namedApprover(
   return { kind: 'role', roleKey: approver.roleKey };
 }
 
+/** APPROVE-BY-AMOUNT-1: every staff role the steps name exists. */
+function namedSteps(authored: Json, patch: Patch): Outcome | null {
+  for (const { approver } of patch.steps ?? [])
+    if (approver.kind === 'role') {
+      const named = namedApprover(authored, approver);
+      if (isOutcome(named)) return named;
+    }
+  return null;
+}
+
+/** Who approves from which amount, in place of whoever approved before. */
+function putSteps(approval: Json, patch: Patch): void {
+  delete approval.approver;
+  delete approval.requesterMayDecide;
+  approval.amount = { ...patch.amount };
+  approval.steps = structuredClone(patch.steps);
+}
+
 const isOutcome = (value: Json | Outcome): value is Outcome =>
   value !== null && typeof value === 'object' && 'status' in value;
 
@@ -95,7 +115,8 @@ function renameApprover(
   patch: Patch,
   same: boolean,
 ): Outcome | null | undefined {
-  if (!patch.approver || !same) return undefined;
+  // Named by amount: one name for every amount is another approval.
+  if (!patch.approver || !same || approval.steps) return undefined;
   const approver = namedApprover(authored, patch.approver);
   if (isOutcome(approver)) return approver;
   if (
@@ -159,6 +180,22 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
     }
     if (transition.approval) {
       const approval = transition.approval as Json;
+      if (patch.steps) {
+        const missing = namedSteps(authored, patch);
+        if (missing) return missing;
+        if (
+          canonicalize([
+            approval.amount ?? null,
+            approval.steps ?? null,
+          ] as never) === canonicalize([patch.amount, patch.steps] as never)
+        )
+          return refusal(
+            'CUSTOMIZE_DUPLICATE_LABEL',
+            'This action is already approved by exactly these amounts and people.',
+          );
+        putSteps(approval, patch);
+        return null;
+      }
       const renamed = renameApprover(
         authored,
         approval,
@@ -175,6 +212,8 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
     }
     const approver = patch.approver && namedApprover(authored, patch.approver);
     if (approver && isOutcome(approver)) return approver;
+    const missing = namedSteps(authored, patch);
+    if (missing) return missing;
     if (
       list(authored, 'permissions').some(
         (permission) =>
@@ -186,6 +225,17 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       return refusal(
         'CUSTOMIZE_DUPLICATE_LABEL',
         `The approval permission ${permissionId} is already used; choose another action.`,
+      );
+    // NUMBER-OWN-1: nobody fills a field the server numbers.
+    const numbered = list(authored, 'fields').find(
+      (field) =>
+        patch.argumentFields?.includes(String(field.fieldId)) &&
+        ownNumbering(field),
+    );
+    if (numbered)
+      return refusal(
+        'CUSTOMIZE_NUMBERING_INVALID',
+        `“${String(numbered.label)}” is numbered by itself, so “${String(transition.label)}” cannot ask for it.`,
       );
     if (transition.argumentFields && patch.argumentFields) {
       const declared = (transition.argumentFields as Json[])
@@ -220,6 +270,7 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       ...(patch.requesterMayDecide ? { requesterMayDecide: true } : {}),
       schemaVersion: version,
     };
+    if (patch.steps) putSteps(transition.approval as Json, patch);
     return null;
   }
   // changes: the record type's update operation.

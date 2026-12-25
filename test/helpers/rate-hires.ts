@@ -707,6 +707,8 @@ async function openHires(
       makeAgain,
       remake,
       change,
+      /** A release made by clicking, with the test's clock put away. */
+      releasing,
       rollback: rollBack,
       close,
     };

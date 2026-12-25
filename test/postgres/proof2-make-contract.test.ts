@@ -1,0 +1,196 @@
+// postgres-suite: postgres-456 (estimate 350 s)
+/**
+ * PROOF-2, SCENARIOS-MAKE.md 1, 11, 13, 15, 16, 29 to 33 and 37 to 39: work
+ * agreed in sections, each billed up to a percent with its share of a deposit,
+ * on PostgreSQL. Set up by the changes of Customize; every record and press
+ * goes through the operation or the form its page sends, and every expected
+ * figure is the scenario's own. "TODAY WRONG" states what the program does now
+ * beside what the scenario expects, and turns red when the cure is in.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { shareBillingTargets } from '../../packages/customization/src/index.js';
+import {
+  BILL,
+  CONTRACT_STEPS,
+  HELD,
+  LIMITED_STEPS,
+  PAYMENT,
+  WORKED_OUT,
+  paper,
+  workHours,
+} from '../helpers/proof2-make-contract.js';
+import { entity } from '../helpers/proof-names.js';
+import { office } from '../helpers/proof2-make-deal.js';
+import * as days from '../helpers/proof2-make-deal-days.js';
+import { withMakeWorld } from '../helpers/proof2-make-open.js';
+import {
+  composeSteps,
+  initialOf,
+  type Step,
+} from '../helpers/three-in-one-setup.js';
+
+test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
+  withMakeWorld('proof2-make-contract', LIMITED_STEPS, async (w) => {
+    await w.books();
+    const o = office(w, await w.party('Customer A'));
+    await t.test('1 a deposit used in step with each section, and back', () =>
+      days.depositInStep(o),
+    );
+    await t.test('1 odd cents of a deposit: nothing is left', () =>
+      days.depositCents(o),
+    );
+    await t.test('1 two people bill the same percent: one charge', () =>
+      days.twoAtOnce(o),
+    );
+    await t.test('30 billing by percent loses no cent', async () => {
+      await days.percentCents(o);
+    });
+    await t.test(
+      'TODAY WRONG 30: the first charge is taken back before the last, expected refused; the money still comes to 100.01',
+      () => days.firstBeforeLast(o),
+    );
+    await t.test('31 when a section can be billed', () => days.whenBilled(o));
+    await t.test(
+      'TODAY WRONG 31: a section whose only work order is cancelled is billed again, 3,200.00, expected refused',
+      async () => {
+        assert.equal(await days.billedWithoutWork(o), '3200.00');
+      },
+    );
+    await t.test(
+      'TODAY WRONG 33: three sections billed in shares stand on three drafts, expected one',
+      async () => {
+        assert.equal(await days.oneInvoice(o), 3);
+      },
+    );
+    await t.test(
+      'TODAY WRONG 32: a deposit of 10,000.01 on a job of 10,000.00 and a second deposit are held, expected refused',
+      async () => {
+        assert.deepEqual(await days.depositSize(o), {
+          tooMuch: 'done',
+          second: 'done',
+        });
+      },
+    );
+    await t.test('37 a job closes when everything is billed or dropped', () =>
+      days.closedWhenBilled(o),
+    );
+    await t.test(
+      'TODAY WRONG 37: a section billed to 40 % is called billed by hand and the job closes, expected refused',
+      async () => {
+        assert.deepEqual(await days.closedTooEarly(o), ['done', 'done']);
+      },
+    );
+    await t.test('38 and 39 a work order cancelled, a job a quote again', () =>
+      days.goingBack(o),
+    );
+    await t.test(
+      'TODAY WRONG 38, 39: with 3,200.00 billed the work order is cancelled and the job is a quote again, expected refused',
+      async () => {
+        assert.deepEqual(await days.goneBackBilled(o), [
+          'done',
+          'done',
+          'done',
+        ]);
+      },
+    );
+    await t.test(
+      '35 a job over the limit of 12,000.00 is refused at 12,200.00, let through with a reason, and a deposit makes room for 2,300.00',
+      async () => {
+        const limited = await w.party('Customer L');
+        await days.overTheLimit(office(w, limited), limited);
+      },
+    );
+    await t.test('11 each section makes its work order with its tasks', () =>
+      days.workBySection(o),
+    );
+    await t.test(
+      'TODAY WRONG 11: one press makes three work orders without tasks, expected two with 2 and 1',
+      async () => {
+        assert.deepEqual(await days.onePress(o), [
+          ['Work North', 0],
+          ['Work Notes', 0],
+          ['Work South', 0],
+        ]);
+      },
+    );
+    await t.test('13 the next section follows, after a yes, and once', () =>
+      days.whatFollows(o),
+    );
+    await t.test('15 and 16 an extra: declined, alone, joined, waiting', () =>
+      days.extras(o),
+    );
+    let ready: Awaited<ReturnType<typeof days.doneThenBilled>> | undefined;
+    await t.test('29 every task done, then the section', async () => {
+      ready = await days.doneThenBilled(o);
+    });
+    await t.test(
+      '29 CANNOT BE SET UP: a list "Ready to bill" of sections; it exists only where a price rule drafts the charges',
+      () => {
+        assert.deepEqual(ready, { offered: false, asked: 404 });
+      },
+    );
+  }),
+);
+
+/** What the compiler says to these steps and one more. */
+const refusedWith = (more: Step) => {
+  try {
+    initialOf(composeSteps([...CONTRACT_STEPS, more]));
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return 'compiles';
+};
+const taxOn = (type: string): Step => ({
+  name: `Tax on ${type}`,
+  draft: () => ({
+    kind: 'declareDocumentTax',
+    schemaVersion: 'v6',
+    entity: entity(type),
+  }),
+});
+test('CANNOT BE SET UP 22: hours of a work order whose tasks a button makes', () => {
+  assert.match(
+    refusedWith(workHours),
+    /A total cannot count records the server writes itself .*“Make work orders” makes Tasks itself\. Total records that people add themselves, or take that action off first\./u,
+  );
+});
+test('CANNOT BE SET UP 10: a paper that prints the worked-out total, or the sections of the job', () => {
+  for (const [block, words] of [
+    [
+      WORKED_OUT.total,
+      /Each header binding must name a selected and admitted result field\./u,
+    ],
+    [
+      WORKED_OUT.sections,
+      /A table needs selected result fields from a declared child list with the same record ownership\./u,
+    ],
+  ] as const)
+    assert.match(
+      refusedWith({
+        name: 'Another paper',
+        draft: () => paper('northstar.app:template.custom_full_paper', [block]),
+      }),
+      words,
+    );
+});
+test('34 sections are billed in shares onto a bill with tax', () => {
+  const offers = (steps: readonly Step[]) =>
+    shareBillingTargets(composeSteps(steps).authored).length;
+  const some = CONTRACT_STEPS.filter(({ name }) =>
+    ['Projects', 'Sections with their price and their tasks', 'Bills'].includes(
+      name,
+    ),
+  );
+  assert.ok(offers(some) > 0);
+  assert.equal(offers([...some, taxOn(BILL)]), offers(some));
+});
+test('CANNOT BE SET UP 34: a deposit has no tax', () => {
+  for (const type of [PAYMENT, HELD])
+    assert.match(
+      refusedWith(taxOn(type)),
+      /is not an issued document with lines; tax is declared on one\./u,
+    );
+});

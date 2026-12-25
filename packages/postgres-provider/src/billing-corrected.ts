@@ -194,7 +194,7 @@ export const handMark = (bookingId: string, planId: string) =>
  * the lines made by hand that carry their marks, and every credit on either. */
 export type Standing = Pick<
   ChargeBalance,
-  'issued' | 'byHand' | 'credits' | 'invoices' | 'loose' | 'drafted'
+  'issued' | 'byHand' | 'credits' | 'invoices' | 'loose' | 'drafted' | 'taxed'
 >;
 /** Every line and every credit once, whenever each was made. */
 export function addedUp(
@@ -210,7 +210,7 @@ export function addedUp(
   }[],
   /** The lines of the charges; any other was made by hand. */
   own: ReadonlySet<string>,
-): Omit<Standing, 'loose' | 'drafted'> {
+): Omit<Standing, 'loose' | 'drafted' | 'taxed'> {
   const invoiceOf = new Map(lines.map((row) => [row.line, row.number]));
   const total = (rows: readonly { readonly cents: string }[]) =>
     String(rows.reduce((sum, row) => sum + BigInt(row.cents), 0n));
@@ -263,9 +263,17 @@ export async function standingOf(
   const { open, partiallySettled, settled } = item.states;
   const own = new Set(lines.map((line) => line.lineId));
   const { rows } = await withModuleRuntimeRole(client, () =>
-    client.query<{ line: string; id: string; number: string; cents: string }>(
+    client.query<{
+      line: string;
+      id: string;
+      number: string;
+      cents: string;
+      taxed: boolean;
+    }>(
       `SELECT l.record_id::text AS line, h.record_id::text AS id, h.${target.column(item.numberFieldId)}::text AS number,
-              coalesce(round(l.${target.lines!.amount}*100),0)::text AS cents
+              coalesce(round(l.${target.lines!.amount}*100),0)::text AS cents,
+              h.${target.column(item.totalFieldId)} IS DISTINCT FROM (SELECT sum(x.${target.lines!.amount}) FROM ${target.lines!.table} x
+                WHERE (x.tenant_id,x.environment_id,x.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.record_id) AND x.archived_at IS NULL) AS taxed
          FROM ${target.table} h JOIN ${target.lines!.table} l
            ON (l.tenant_id,l.environment_id,l.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.record_id)
         WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${target.company}=$3
@@ -325,6 +333,8 @@ export async function standingOf(
   );
   return {
     ...addedUp(standing, credited, own),
+    // An issued total above its own lines is the tax it was issued with.
+    ...(standing.some((row) => row.taxed) && { taxed: true as const }),
     drafted: drafts
       .filter((one) => !button.has(one.creditLineId))
       .map(({ entityId, recordId, cents }) => ({

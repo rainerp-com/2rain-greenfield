@@ -143,8 +143,8 @@
       "name": "cost-hidden-after-a-write",
       "claim": "An operation returns the item it wrote under its own permission, which shows nobody a cost.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "    return readBackWithoutGuardedFields(this.currentPolicy, view, result);",
-      "replacement": "    return result;",
+      "original": "      await readBackWithoutGuardedFields(this.currentPolicy, view, result, () =>",
+      "replacement": "      await ((_policy: unknown, _view: unknown, whole: typeof result, _in: unknown) => whole)(this.currentPolicy, view, result, () =>",
       "test": {
         "files": ["test/postgres/item-cost-hidden.test.ts"],
         "namePattern": "an item’s standard cost is shown only to a person who may read what items cost"
@@ -161,8 +161,8 @@
       "name": "cost-hidden-form-keeps-it",
       "claim": "The edit form does not offer a figure it cannot show: an empty box would clear the stored cost when the form is saved.",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "if (selected.surfaceRole === 'form' && !stored) return selection;",
-      "replacement": "if (selected.surfaceRole === 'form') return selection;",
+      "original": "  const fresh = selected.surfaceRole === 'form' && !stored;",
+      "replacement": "  const fresh = selected.surfaceRole === 'form';",
       "test": {
         "files": ["test/postgres/item-cost-hidden.test.ts"],
         "namePattern": "an item’s standard cost is shown only to a person who may read what items cost"
@@ -197,8 +197,8 @@
       "name": "cost-hidden-in-reports",
       "claim": "A report that sums an item's cost is withheld whole without the cost reads: its own grants do not say who may read costs.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "    if ((await fieldsWithheldFrom(this.currentPolicy, view, report)).size)\n      return null;",
-      "replacement": "    if ((await fieldsWithheldFrom(this.currentPolicy, view, report)).size < 0)\n      return null;",
+      "original": "      ).size\n    )\n      return null;",
+      "replacement": "      ).size < 0\n    )\n      return null;",
       "test": {
         "files": ["test/unit/report-authorization.test.ts"],
         "namePattern": "a report that sums an item’s standard cost"

@@ -36,19 +36,23 @@ export interface ReservedFor {
   readonly unnamed: boolean;
 }
 
-export function reservedUnitSentence(
-  phase: 'out' | 'back',
-  { names, more, unnamed }: ReservedFor,
-): string {
+/** "SO-1, SO-2 and an order you may not see". */
+export function reservedForWords({ names, more, unnamed }: ReservedFor) {
   const parts = [
     ...names,
     ...(more ? [`${String(more)} more`] : []),
     ...(unnamed ? ['an order you may not see'] : []),
   ];
-  const who =
-    parts.length > 1
-      ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`
-      : (parts[0] ?? 'an order you may not see');
+  return parts.length > 1
+    ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`
+    : (parts[0] ?? 'an order you may not see');
+}
+
+export function reservedUnitSentence(
+  phase: 'out' | 'back',
+  reserved: ReservedFor,
+): string {
+  const who = reservedForWords(reserved);
   return `This unit cannot be ${phase === 'out' ? 'handed over' : 'returned'} yet: its stock there is reserved for ${who}. Nothing was moved. Release that reservation first, then try again.`;
 }
 
@@ -58,6 +62,23 @@ export async function reservedUnitRefusal(
   at: { readonly company: string; readonly phase: 'out' | 'back' },
   shortage: InventoryPostingError,
 ): Promise<InventoryPostingError> {
+  return new InventoryPostingError(
+    'INVENTORY_UNIT_RESERVED',
+    reservedUnitSentence(
+      at.phase,
+      await reservedFor(queries, view, at.company, shortage),
+    ),
+    shortage.details,
+  );
+}
+
+/** Who holds the stock a posting was refused for, in this person's reads. */
+export async function reservedFor(
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  view: RequestRuntimeView,
+  company: string,
+  shortage: InventoryPostingError,
+): Promise<ReservedFor> {
   const { itemId, locationId, trackingNumber } = shortage.details;
   const { queries: released } = view.projections.query.payload as unknown as {
     queries: readonly { queryId: string }[];
@@ -65,22 +86,17 @@ export async function reservedUnitRefusal(
   const ns = released
     .find((q) => q.queryId.endsWith(':query.reservation_list'))
     ?.queryId.split(':')[0];
-  const found = await namesOf(
+  return namesOf(
     queries,
     view,
     ns,
-    at.company,
+    company,
     String(itemId),
     String(locationId),
     typeof trackingNumber === 'string' && trackingNumber
       ? canonicalStockTrackingNumber(trackingNumber)
       : null,
   ).catch(() => ({ names: [], more: 0, unnamed: true }));
-  return new InventoryPostingError(
-    'INVENTORY_UNIT_RESERVED',
-    reservedUnitSentence(at.phase, found),
-    shortage.details,
-  );
 }
 
 async function namesOf(

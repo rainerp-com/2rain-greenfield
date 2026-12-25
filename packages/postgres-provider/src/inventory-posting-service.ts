@@ -83,7 +83,14 @@ import {
   itemMergedSentence,
 } from './inventory-posting-error.js';
 
-import { canonicalize, canonicalizeAndHash } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  canonicalizeAndHash,
+  isStockCostSource,
+  sharedRecordPermissionId,
+  STOCK_COST_UNSEEN_PERMISSION_ID,
+  STOCK_COST_UNSEEN_RESOURCE_ID,
+} from '@north-star/canonical-model';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   assertTrustedRequestContext,
@@ -94,6 +101,7 @@ import type { Pool, PoolClient } from 'pg';
 import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
 import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
 import { lockFinishedRecord } from './document-stock-finish.js';
+import { stockDifferenceSentence } from './stock-difference.js';
 import { stockFinishSentence } from '../../canonical-model/src/stock-finish.js';
 import {
   canonicalStockTrackingNumber,
@@ -587,6 +595,9 @@ interface DerivedStockCountCommand extends Omit<
 > {
   readonly lines: readonly DerivedStockCountLine[];
   readonly transactionId: string;
+  /** COUNT-BOOKS-1: set where the difference is booked. The movements are then
+   * effective on the day of the press, and this stays the count's instant. */
+  readonly countedAt?: string;
 }
 
 export type InventoryPostingCommandV1 =
@@ -2207,6 +2218,7 @@ export class PostgresInventoryPostingService {
           context,
           r.company,
           posting.binding.dependencies.reads,
+          posting.binding.block.effect,
         );
         await assumeModuleRole(client);
         documentImage = await readDocumentStock(
@@ -2267,6 +2279,7 @@ export class PostgresInventoryPostingService {
           context,
           u.subject.company,
           posting.custody.reads,
+          'transfer',
         );
         await assumeModuleRole(client);
         // The unit's row is held by booking_apply's own lock now.
@@ -2304,7 +2317,7 @@ export class PostgresInventoryPostingService {
           m.authorization.policyVersion,
         );
         await assertActiveRelease(client, context, this.registration);
-        await requireDocumentReads(client, context, m.company, m.reads);
+        await requireDocumentReads(client, context, m.company, m.reads, null);
       }
       // The accounting binding selects which effect it can attest. The signed
       // lines bind every effect of the operation, including a retry under its key.
@@ -2377,6 +2390,16 @@ export class PostgresInventoryPostingService {
           command: {
             ...posting.command,
             effectiveAt: latest(recordedAt, posting.merge.carry?.effectiveAt),
+          },
+        };
+      // COUNT-BOOKS-1: booked the day somebody says yes, not the day of the count.
+      if (isStockCountPosting(posting) && legacyApproval?.difference)
+        posting = {
+          ...posting,
+          command: {
+            ...posting.command,
+            countedAt: posting.command.effectiveAt,
+            effectiveAt: latest(recordedAt, posting.command.effectiveAt),
           },
         };
       parsed = posting.command;
@@ -2481,6 +2504,7 @@ export class PostgresInventoryPostingService {
       // same booking and phase can only be a broken pairing.
       if (naturalReplay && (isUnitTransfer(posting) || isMerge(posting)))
         return stale();
+      if (naturalReplay && legacyApproval?.difference) throw alreadyPosted();
       if (naturalReplay) {
         await resetModuleRole(client);
         const replay = await persistAdditionalReceipt(
@@ -2857,6 +2881,17 @@ export class PostgresInventoryPostingService {
             : undefined;
         const review = {
           ...(costColumns ? { costColumns } : {}),
+          // COUNT-BOOKS-1: the costs stated for what was found, and the figures read.
+          ...(legacyApproval.difference?.foundCosts && {
+            foundCosts: legacyApproval.difference.foundCosts,
+          }),
+          ...('countedAt' in parsed && { countedAt: parsed.countedAt }),
+          ...(legacyApproval.confirmationId && {
+            confirmation: legacyApproval.confirmationId,
+          }),
+          ...(legacyApproval.difference?.digest && {
+            differenceDigest: legacyApproval.difference.digest,
+          }),
           transaction: parsed.transactionId,
           sourceId: parsed.sourceId,
           sourceType: parsed.sourceType,
@@ -3299,11 +3334,12 @@ export class PostgresInventoryPostingService {
             "SELECT set_config('north_star.creation_action',$1,true)",
             [SUPPLIER_RETURN_CAPABILITY_ID],
           );
-        await client.query('SELECT platform.stock_finish_legacy($1,$2,$3)', [
-          legacyApproval.grantId,
-          ids.invocationId,
-          parsed.transactionId,
-        ]);
+        await client.query(
+          legacyApproval.difference
+            ? 'SELECT platform.stock_finish_difference($1,$2,$3)'
+            : 'SELECT platform.stock_finish_legacy($1,$2,$3)',
+          [legacyApproval.grantId, ids.invocationId, parsed.transactionId],
+        );
         if (sendsBack)
           await client.query(
             "SELECT set_config('north_star.creation_action',$1,true)",
@@ -3552,6 +3588,36 @@ const latest = (instant: string, other: string | undefined) =>
   other !== undefined && other > instant ? other : instant;
 
 /** The person's own live grants on every record type the posting reads. */
+/** The tick of a role that stands in for one read of a stock action. */
+function withTick(
+  read: {
+    readonly permissionId: string | null;
+    readonly resourceId: string | null;
+  },
+  effect: string | null,
+) {
+  const { permissionId, resourceId } = read;
+  const shared = resourceId && sharedRecordPermissionId(resourceId);
+  const unseen =
+    (effect === 'issue' || effect === 'return') &&
+    resourceId !== null &&
+    isStockCostSource(resourceId);
+  return {
+    permissionId,
+    resourceId,
+    ...(permissionId !== null &&
+      effect !== null &&
+      (shared
+        ? { tickId: shared, tickOn: resourceId }
+        : unseen
+          ? {
+              tickId: STOCK_COST_UNSEEN_PERMISSION_ID,
+              tickOn: STOCK_COST_UNSEEN_RESOURCE_ID,
+            }
+          : {})),
+  };
+}
+
 async function requireDocumentReads(
   client: PoolClient,
   context: TrustedRequestContext,
@@ -3560,22 +3626,26 @@ async function requireDocumentReads(
     readonly permissionId: string | null;
     readonly resourceId: string | null;
   }[],
+  /** The stock effect; null: no tick stands in for a read. */
+  effect: string | null,
 ) {
+  // ROLE-CHOICES-1: 0301's `stock_read_held` asks the same of the database.
   const missing = await client.query(
-    `SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text)
+    `SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text,"tickId" text,"tickOn" text)
            WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships member
              JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
              JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
              WHERE (member.tenant_id,member.environment_id,member.principal_id)=($1,$2,$3)
                AND (member.legal_entity_id IS NULL OR member.legal_entity_id=$4)
                AND member.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
-               AND (g.permission_id,g.resource_id)=(need."permissionId",need."resourceId")) LIMIT 1`,
+               AND ((g.permission_id,g.resource_id)=(need."permissionId",need."resourceId")
+                 OR (g.permission_id,g.resource_id)=(need."tickId",need."tickOn"))) LIMIT 1`,
     [
       context.tenantId,
       context.environmentId,
       context.principalId,
       company,
-      JSON.stringify(reads),
+      JSON.stringify(reads.map((read) => withTick(read, effect))),
     ],
   );
   if (missing.rowCount) return unavailable();
@@ -10240,6 +10310,12 @@ async function lockAndAssertStockCountEvidence(
   );
   const row = session.rows[0];
   const state = row?.state;
+  // COUNT-BOOKS-1: its own request would have been answered from its receipt.
+  if (
+    command.countedAt !== undefined &&
+    state === binding.stockCountPostedState
+  )
+    throw alreadyPosted();
   // PUR-2a. The companion identity is a POST-TIME OUTPUT, so a reviewed count
   // must not already name one: the kernel writes it at post time, so a reviewed
   // source carrying one was written by something else. (STOCK-COUNTS retired
@@ -10255,7 +10331,7 @@ async function lockAndAssertStockCountEvidence(
       state !== binding.stockCountPostedState) ||
     stockCountKindFromStorage(binding, String(row!.kind)) !== command.kind ||
     String(row!.locationId).toLowerCase() !== command.locationId ||
-    String(row!.countedAt) !== command.effectiveAt ||
+    String(row!.countedAt) !== (command.countedAt ?? command.effectiveAt) ||
     String(row!.reasonCode ?? '') !== command.reason.code ||
     (row!.reasonNarrative === null ? null : String(row!.reasonNarrative)) !==
       command.reason.narrative ||
@@ -10552,10 +10628,12 @@ async function assertCountExpectedIsLedger(
     : 'NULL::text';
   const posted = await client.query<{
     itemId: string;
+    movedSince: boolean;
     postedQuantity: string;
     trackingNumber: string | null;
   }>(
     `SELECT ${itemColumn}::text AS "itemId", ${numberColumn} AS "trackingNumber",
+            bool_or(${column('inventory_movement_recorded_at')} > $7::timestamptz) AS "movedSince",
             COALESCE(sum(${column('inventory_movement_quantity_delta')}), 0)::text AS "postedQuantity"
        FROM ${table(binding, binding.movement)}
       WHERE tenant_id = $1 AND environment_id = $2
@@ -10572,7 +10650,24 @@ async function assertCountExpectedIsLedger(
       command.locationId,
       command.lines.map((line) => line.itemId),
       command.effectiveAt,
+      command.countedAt ?? null,
     ],
+  );
+  // COUNT-BOOKS-1: one went and one came is a movement too: which of them the
+  // counter saw is not known. Only this place counts; a sale elsewhere does not.
+  const moved = new Set(
+    posted.rows.flatMap((row) =>
+      command.countedAt !== undefined && row.movedSince
+        ? [
+            countedStockKey({
+              itemId: String(row.itemId),
+              ...(row.trackingNumber === null
+                ? {}
+                : { trackingNumber: row.trackingNumber }),
+            }),
+          ]
+        : [],
+    ),
   );
   const ledger = new Map(
     posted.rows.map((row) => [
@@ -10588,8 +10683,9 @@ async function assertCountExpectedIsLedger(
   for (const line of command.lines) {
     const postedQuantity = ledger.get(countedStockKey(line)) ?? 0n;
     if (
+      moved.has(countedStockKey(line)) ||
       postedQuantity !==
-      decimalToScaled(line.expectedQuantity, 'line.expectedQuantity')
+        decimalToScaled(line.expectedQuantity, 'line.expectedQuantity')
     ) {
       throw postingError(
         'INVENTORY_COUNT_EXPECTED_STALE',
@@ -13318,6 +13414,16 @@ function postingError(
   );
 }
 
+/** COUNT-BOOKS-1: somebody else's yes came first; said, never answered as if
+ * this one had booked something. */
+function alreadyPosted(): InventoryPostingError {
+  const sentence =
+    'This was already posted, by you or by somebody else. Nothing was posted a second time.';
+  return postingError('INVENTORY_TRANSACTION_STATE_CONFLICT', sentence, {
+    sentence,
+  });
+}
+
 function inputError(message: string): InventoryPostingError {
   return postingError('INVENTORY_POSTING_INPUT_INVALID', message);
 }
@@ -13450,7 +13556,9 @@ export function translateInventoryPostingError(error: unknown): unknown {
         named.startsWith('stockCost.beforeCost: ')
         ? stockCostSentence(named)
         : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
-          (stockFinishSentence(named) ?? STOCK_BOOKS_REFUSALS[named])
+          (stockFinishSentence(named) ??
+          stockDifferenceSentence(named) ??
+          STOCK_BOOKS_REFUSALS[named])
       : undefined;
   if (booksRefusal)
     return postingError(
@@ -13460,11 +13568,13 @@ export function translateInventoryPostingError(error: unknown): unknown {
       // this refusal in its own plain words; the reason names no record.
       postgresErrorProperty(error, 'message') === 'ledger.costObjectUnavailable'
         ? { reason: 'costRecordUnavailable' }
-        : // BOOKING-TIMES-1: a stated time the booking page answers itself.
-          postgresErrorProperty(error, 'message') ===
-            'stockAccounting.beforeBooks'
-          ? { reason: 'beforeBooks' }
-          : {},
+        : named === 'stockAccounting.costOrder'
+          ? { reason: 'costOrder' }
+          : // BOOKING-TIMES-1: a stated time the booking page answers itself.
+            postgresErrorProperty(error, 'message') ===
+              'stockAccounting.beforeBooks'
+            ? { reason: 'beforeBooks' }
+            : {},
     );
   if (
     code === 'P0001' &&

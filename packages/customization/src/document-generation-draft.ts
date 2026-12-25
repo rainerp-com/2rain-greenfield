@@ -12,12 +12,11 @@ import {
   builtInGenerationSource,
   generationSourceOf,
   generationTargetOf,
-  normalizeApplicationPackage,
-  VersionedNormalizedApplicationPackageSchema,
   type VersionedNormalizedApplicationPackage,
   lineStockBindings,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import { catalogDefinition } from './catalog-definition.js';
 
 import { SHARE_TEXT_LENGTH } from '../../canonical-model/src/bill-share.js';
 
@@ -54,7 +53,6 @@ import {
 } from './line-words-draft.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
-import { oncePerRelease } from './release-authored.js';
 import {
   draftTimeBilling,
   TimeBillingDraft,
@@ -213,18 +211,7 @@ export const DocumentGenerationDraft = z.strictObject({
 });
 export type DocumentGenerationChoice = z.infer<typeof DocumentGenerationDraft>;
 
-export function catalogDefinition(
-  source: unknown,
-): VersionedNormalizedApplicationPackage {
-  return oncePerRelease(source, 'catalogDefinition', () => {
-    const parsed =
-      VersionedNormalizedApplicationPackageSchema.safeParse(source);
-    if (parsed.success) return parsed.data;
-    return normalizeApplicationPackage(
-      source,
-    ) as VersionedNormalizedApplicationPackage;
-  });
-}
+export { catalogDefinition };
 
 export function documentGenerationTargets(
   source: unknown,
@@ -982,8 +969,8 @@ function states(
 }
 
 // A confirmed bill button uses the source line's declared currency, never a
-// price or currency provided by the browser. Omit mappings that need tax or
-// account choices until the form can collect them.
+// price or currency provided by the browser. A taxed invoice is offered too
+// (SALES-TAX-T3A): the button names no tax code, the form "Sales tax" does.
 export interface LineBillingTarget {
   readonly source: string;
   readonly document: string;
@@ -1125,8 +1112,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
       invoice.direction !== 'receivable' ||
       invoice.side !== 'debit' ||
       !invoice.lines ||
-      invoice.scale < 2 ||
-      operation.tax?.lineTaxCodeFieldId
+      invoice.scale < 2
     )
       continue;
     const doc = entities.find((e) => e.entityId === invoice.entityId);
@@ -1147,6 +1133,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
       .filter(
         (f) =>
           targetOf(f.entity) === invoice.lines!.entityId &&
+          f.fieldId !== operation.tax?.lineTaxCodeFieldId &&
           (f.fieldType as Row | undefined)?.kind === 'textFieldType',
       )
       .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId;
@@ -1155,6 +1142,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
       .filter(
         (f) =>
           targetOf(f.entity) === invoice.lines!.entityId &&
+          f.fieldId !== operation.tax?.lineTaxCodeFieldId &&
           (f.fieldType as Row | undefined)?.kind === 'textFieldType' &&
           Number((f.fieldType as Row).maximumLength) >= SHARE_TEXT_LENGTH,
       )
@@ -1266,6 +1254,9 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
                 lineEntityId: invoice.lines.entityId,
                 taken: [
                   invoice.lines.amountFieldId,
+                  ...(operation.tax?.lineTaxCodeFieldId
+                    ? [operation.tax.lineTaxCodeFieldId]
+                    : []),
                   ...copy.map((m) => m.to),
                   ...discounts.map((d) => d.into),
                 ],
@@ -1286,7 +1277,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             ...(words && { words }),
             ...(stages.length && { stages }),
             ...(roles && { roles }),
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}`,
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}${operation.tax ? ' · without a tax code, which is asked for when the invoice is issued' : ''}`,
             ...(taken && {
               taken: {
                 ...(typeof describe === 'string' && { describe }),

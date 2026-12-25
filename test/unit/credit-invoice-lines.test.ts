@@ -19,6 +19,7 @@ import {
   creditUsedFor,
   DOCUMENT_SENDING_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
+import { DOCUMENT_TAX_CREDIT_OPERATION_READER } from '../../packages/canonical-model/src/document-tax.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
@@ -241,25 +242,60 @@ test('approval rebuilds a line credit whole', () => {
   );
 });
 
-test('an invoice with sales tax is refused in words', () => {
-  const tax = recorded({
-    kind: 'declareDocumentTax',
-    schemaVersion: 'v6',
-    entity: intent.target,
-  });
-  // Taxed first: the form's builder makes no such credit.
-  assert.equal(
-    draftSettlement(apply(base, tax), 'Bill credit', intent),
-    null,
-    'a line credit was drafted for a taxed invoice',
-  );
-  // Credited first: the application with the tax added is refused.
-  const result = bind(apply(apply(base, change()), tax));
+test('an invoice and its line credit have sales tax together or not at all', () => {
+  const tax = (entity: string) =>
+    recorded({ kind: 'declareDocumentTax', schemaVersion: 'v6', entity });
+  const credit = ns + 'entity.custom_bill_credit';
+  const both = (app: Json) => {
+    const result = bind(app);
+    assert.ok(result.status === 'bound', JSON.stringify(result));
+    const issue = (id: string) => {
+      const found = result.binding.operations.get(
+        ns + 'operation.' + id + '_action_issue',
+      );
+      assert.ok(found?.bindingVersion === 'openItem.issue/v2');
+      return found.tax;
+    };
+    assert.ok(issue('custom_customer_bill')?.lineTaxCodeFieldId);
+    const own = issue('custom_bill_credit');
+    assert.equal(own?.fromInvoice, true);
+    assert.equal(own?.lineTaxCodeFieldId, undefined);
+    return app;
+  };
+  // Taxed first: the form's builder makes the credit with the tax beside it.
+  const taxed = apply(base, tax(intent.target));
+  const drafted = draftSettlement(taxed, 'Bill credit', intent);
+  assert.ok(drafted, 'no line credit is offered for a taxed invoice');
+  both(apply(taxed, recorded(drafted)));
+  // Credited first: one of the two alone is refused, both together are bound.
+  const credited = apply(base, change());
+  for (const one of [intent.target, credit]) {
+    const result = bind(apply(credited, tax(one)));
+    assert.ok(
+      result.status === 'refused',
+      'an invoice was taxed without the credit of its lines',
+    );
+    assert.match(result.message, /have sales tax together or not at all/u);
+  }
+  const app = both(apply(apply(credited, tax(intent.target)), tax(credit)));
   assert.ok(
-    result.status === 'refused',
-    'a taxed invoice was credited line by line',
+    postingOperationReaderFloors(
+      normalizeApplicationPackage(app as never),
+    ).includes(DOCUMENT_TAX_CREDIT_OPERATION_READER),
+    'a runtime that does not know a taxed line credit would serve it',
   );
-  assert.match(result.message, /An invoice with sales tax cannot be credited/u);
+  // Its tax is the invoice's: it can declare none of its own.
+  assert.equal(
+    applyCustomizationPatches(credited, [
+      recorded({
+        kind: 'declareDocumentTax',
+        schemaVersion: 'v6',
+        entity: credit,
+        taxPoint: true,
+      }),
+    ]).status,
+    'unsupported',
+  );
 });
 
 test('what is left to credit is said in words, naming no record', () => {

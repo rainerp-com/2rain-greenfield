@@ -73,7 +73,7 @@
     {
       "name": "x22-movement-anchor",
       "claim": "A legacy movement without its facts and outcome cannot commit.",
-      "file": "db/migrations/0258_merged_stock.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m\n      JOIN platform.stock_accounting_obligations",
       "replacement": "AND EXISTS (SELECT FROM platform.inventory_movement_facts fact WHERE (fact.tenant_id,fact.environment_id,fact.company_id,fact.movement_id)=(t,e,c,NEW.record_id)) AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m\n      JOIN platform.stock_accounting_obligations",
       "test": {
@@ -90,9 +90,9 @@
     {
       "name": "x22-refuse-valued",
       "claim": "An enrolled company refuses a valued adjustment before append.",
-      "file": "db/migrations/0164_stock_books_ship.sql",
-      "original": "IF effect IS DISTINCT FROM 'transfer' AND effect IS DISTINCT FROM 'receipt' THEN RAISE",
-      "replacement": "IF false AND effect IS DISTINCT FROM 'transfer' AND effect IS DISTINCT FROM 'receipt' THEN RAISE",
+      "file": "db/migrations/0299_stock_differences.sql",
+      "original": "    IF NOT north_star_internal.stock_differences_open(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) THEN\n      RAISE EXCEPTION 'stockDifference.notOpen'; END IF;\n    PERFORM north_star_internal.stock_difference_account(c);\n    IF grant_key IS NULL THEN RAISE EXCEPTION 'stockAccounting.approvalRequired'; END IF;\n    RETURN; END IF;",
+      "replacement": "    RETURN; END IF;",
       "test": {
         "files": ["test/postgres/stock-accounting-rails.test.ts"]
       },
@@ -105,9 +105,26 @@
       ]
     },
     {
+      "name": "x22-refuse-uncosted-issue",
+      "claim": "An enrolled company refuses goods that leave without a cost of sales account, and every effect it has no booking for.",
+      "file": "db/migrations/0299_stock_differences.sql",
+      "original": "IF effect IS DISTINCT FROM 'transfer' AND effect IS DISTINCT FROM 'receipt' THEN RAISE",
+      "replacement": "IF false AND effect IS DISTINCT FROM 'transfer' AND effect IS DISTINCT FROM 'receipt' THEN RAISE",
+      "test": {
+        "files": ["test/postgres/stock-accounting-rails.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-accounting-rails.test.ts",
+          "name": "goods that leave without a cost of sales account are refused where every writer passes",
+          "expected": "\\+\\s+shipment: 'allowed',\\s+\\+\\s+supplierReturn: 'allowed'"
+        }
+      ]
+    },
+    {
       "name": "x22-movement-outcome",
       "claim": "An enrolled transfer must have a durable neutral outcome at commit.",
-      "file": "db/migrations/0258_merged_stock.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)\n      JOIN platform.inventory_legacy_posts p USING (tenant_id,environment_id,company_id,transaction_id)\n      JOIN platform.inventory_legacy_grants a USING (tenant_id,environment_id,company_id,grant_id)\n      CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(a.release_id,\n        'northstar.compiler:projection-family.storage-target')->'entities') ent\n      WHERE ent->>'physicalTableName'=p.movement_table AND ent ? 'factStorage'\n        AND (m.quantity_delta,m.item_id,m.base_unit_id,m.location_id)=(\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,quantityDelta}'))::numeric,\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,itemId}'))::uuid,\n          to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,unitId}'),\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,locationId}'))::uuid)\n        AND (m.tenant_id,m.environment_id,m.company_id,m.movement_id,m.business_day)=(t,e,c,NEW.record_id,NEW.business_period)\n        AND to_regclass(format('north_star_module.%I',p.movement_table))=coalesce(pg_partition_root(TG_RELID),TG_RELID)\n        AND p.written_xact=pg_current_xact_id()\n        AND ((m.effect IN ('transferIn','transferOut') AND m.disposition='quantityOnly' AND o.disposition='neutralTransfer')",
       "replacement": "LEFT JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)\n      JOIN platform.inventory_legacy_posts p USING (tenant_id,environment_id,company_id,transaction_id)\n      JOIN platform.inventory_legacy_grants a USING (tenant_id,environment_id,company_id,grant_id)\n      CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(a.release_id,\n        'northstar.compiler:projection-family.storage-target')->'entities') ent\n      WHERE ent->>'physicalTableName'=p.movement_table AND ent ? 'factStorage'\n        AND (m.quantity_delta,m.item_id,m.base_unit_id,m.location_id)=(\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,quantityDelta}'))::numeric,\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,itemId}'))::uuid,\n          to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,unitId}'),\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,locationId}'))::uuid)\n        AND (m.tenant_id,m.environment_id,m.company_id,m.movement_id,m.business_day)=(t,e,c,NEW.record_id,NEW.business_period)\n        AND to_regclass(format('north_star_module.%I',p.movement_table))=coalesce(pg_partition_root(TG_RELID),TG_RELID)\n        AND p.written_xact=pg_current_xact_id()\n        AND ((m.effect IN ('transferIn','transferOut') AND m.disposition='quantityOnly' AND coalesce(o.disposition,'neutralTransfer')='neutralTransfer')",
       "test": {
@@ -175,7 +192,7 @@
     {
       "name": "x22-transfer-fact-values",
       "claim": "A neutral pair has the signed quantity and stock identity of each physical movement.",
-      "file": "db/migrations/0258_merged_stock.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "AND (m.quantity_delta,m.item_id,m.base_unit_id,m.location_id)=(\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,quantityDelta}'))::numeric,\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,itemId}'))::uuid,\n          to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,unitId}'),\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,locationId}'))::uuid)",
       "replacement": "AND (true OR (m.quantity_delta,m.item_id,m.base_unit_id,m.location_id)=(\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,quantityDelta}'))::numeric,\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,itemId}'))::uuid,\n          to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,unitId}'),\n          (to_jsonb(NEW)->>(ent#>>'{factStorage,fieldColumns,locationId}'))::uuid))",
       "test": {

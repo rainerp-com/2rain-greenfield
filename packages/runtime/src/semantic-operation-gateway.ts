@@ -1,7 +1,25 @@
+import { namesField } from '../../canonical-model/src/item-costs.js';
 import { ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
-import { readBackWithoutGuardedFields } from './agreed-prices.js';
+import {
+  FIGURES_SEEN,
+  letsThroughCredit,
+} from '../../canonical-model/src/credit-limit.js';
+import {
+  emptiedUnseen,
+  readBackWithoutGuardedFields,
+} from './agreed-prices.js';
+import {
+  fieldsHiddenFromRoles,
+  hasOwnRecords,
+  ownRecordsFor,
+  ownedLinkTarget,
+  roleHiddenFieldIds,
+  roleReadsOfView,
+} from './role-reads.js';
+import { recordWithoutFields } from './item-costs.js';
+import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
   CompiledMoveConditions,
   type CompiledMoveCondition,
@@ -55,6 +73,10 @@ import {
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  postsStockDifference,
+  STOCK_DIFFERENCE_INPUT,
+} from '../../canonical-model/src/stock-difference.js';
+import {
   type OrderActionBinding,
   orderActionCatalog,
 } from '../../canonical-model/src/order-action.js';
@@ -93,6 +115,11 @@ import {
 import { ProgressOperation } from '../../canonical-model/src/progress.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
+import {
+  approvalStepsProblem,
+  type CompiledApprovalAmount,
+  type CompiledApprovalStep,
+} from '../../canonical-model/src/approval-amount.js';
 import type { CompiledApprover } from '../../canonical-model/src/move-approval.js';
 import {
   createHash,
@@ -371,6 +398,9 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       readonly deciderPermissionId: string;
       readonly deciderResourceId: string;
       readonly requesterMayDecide: boolean;
+      /** APPROVE-BY-AMOUNT-1: who approves from which amount, in order. */
+      readonly amount?: CompiledApprovalAmount;
+      readonly steps?: readonly CompiledApprovalStep[];
     };
     /** LINKED-STEP S1: the confirmed move also does this step on B. */
     readonly linkedSteps?: readonly CompiledLinkedStep[];
@@ -484,6 +514,10 @@ export interface RegisteredOperationAssignedField {
   readonly prefix: string;
   readonly sequenceId: string;
   readonly start: number;
+  /** NUMBER-OWN-1: the series of an owner's own number; absent, the tenant. */
+  readonly scope?: 'tenant' | 'legalEntity';
+  /** NUMBER-OWN-1: records without a number get one before this one does. */
+  readonly earlier?: 'inOrder';
 }
 
 export interface RegisteredOperationSystemInput {
@@ -525,6 +559,11 @@ export interface SemanticOperationExecutionRequest {
     company: string | null,
     epoch: string | null,
   ) => Promise<boolean>;
+  /**
+   * LOOKUP-KEEP-1: the fields this input empties whose values are withheld
+   * from the person. They are left as they are.
+   */
+  readonly emptiedUnseen?: ReadonlySet<string>;
   readonly channel: TrustedInvocationChannel;
   readonly context: TrustedRequestContext;
   // The generic executor receives transition definitions as well as record
@@ -728,6 +767,14 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
+  /** CREDIT-LIMIT-2: the figures of a move that lets a record through. */
+  previewCreditFigures?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly recordId: string;
+    readonly company: string | null;
+  }): Promise<{ readonly sentence: string | null; readonly seen: string }>;
   /** BOOKING-EDGES-1: read-only; what the owner wants the person warned of
    * before this move, as sentences the person may read. */
   previewMoveWarnings?(request: {
@@ -844,12 +891,33 @@ export interface SemanticOperationExecutor {
     attemptId: string,
     work: () => Promise<T>,
   ): Promise<T>;
+  /**
+   * READ-SCOPE-1: whether every one of these records meets its conditions for
+   * the signed-in person. One that does not exist does not.
+   */
+  ownsRecords?(request: OwnedRecordsRequest): Promise<boolean>;
+  /** The companies in which a record with this ID stands; none: nowhere. */
+  recordCompanies?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly entityId: string;
+    readonly recordId: string;
+  }): Promise<readonly string[]>;
   execute(
     request: SemanticOperationExecutionRequest,
   ): Promise<SemanticOperationResultEnvelope>;
   recordNonAccepted(
     request: SemanticOperationNonAcceptedRequest,
   ): Promise<void>;
+}
+
+export interface OwnedRecordsRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly records: readonly {
+    readonly recordId: string;
+    readonly plans: readonly OwnRecordsPlan[];
+  }[];
 }
 
 /** A step that opens a record; `stepId`: it is a step of the pressed action. */
@@ -1306,10 +1374,25 @@ export interface TaskStepPreviewRequest {
    * outcome is not known. When that try did commit, the answer is null.
    */
   readonly retryOf?: string;
+  /** COUNT-BOOKS-1: what was typed for `asks`, by its id. */
+  readonly answers?: Readonly<Record<string, string>>;
 }
 export type TaskStepPreview =
-  | ({ readonly kind: 'preview' } & Omit<OperationReview, 'input'>)
-  | { readonly kind: 'refused'; readonly message: string };
+  | ({
+      readonly kind: 'preview';
+      /** COUNT-BOOKS-1: keys the confirmed input carries beside the record,
+       * so the yes is bound to what this says. */
+      readonly carries?: Readonly<Record<string, ImmutableJsonValue>>;
+    } & Omit<OperationReview, 'input'>)
+  | {
+      readonly kind: 'refused';
+      readonly message: string;
+      /** COUNT-BOOKS-1: what a person has to say before it can be worked out. */
+      readonly asks?: readonly {
+        readonly id: string;
+        readonly label: string;
+      }[];
+    };
 
 /** BOOKING-EDGES-1: the stage the unit that goes out in an exchange takes over,
  * the one into which the record's own action put the first, and the action
@@ -1364,6 +1447,12 @@ export interface RegisteredCapabilityOperationExecutor {
   previewTaskStep?(
     request: TaskStepPreviewRequest,
   ): Promise<TaskStepPreview | null>;
+  /** COUNT-BOOKS-1: see the gateway's own `showsFiguresFirst`. */
+  showsFiguresFirst?(
+    request: Omit<TaskStepPreviewRequest, 'recordId' | 'expectedRevision'> & {
+      readonly recordId: string | null;
+    },
+  ): Promise<boolean>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
     view: IssuedRequestRuntimeView,
@@ -1710,6 +1799,8 @@ export class SemanticOperationMediationAuthority {
         (isRegisteredCapabilityOperation(definition) &&
           (definition.stockBinding !== undefined ||
             declaresDocumentStock(definition) ||
+            // COUNT-BOOKS-1: the stored yes names the confirmation it was.
+            postsStockDifference(definition) ||
             this.singleUseCapabilities.has(
               definition.effect.capability.targetId,
             )))
@@ -2096,6 +2187,16 @@ export function recordsPostByStep(
   );
 }
 
+/** The type of the record an operation acts on. */
+const actedOn = (
+  view: IssuedRequestRuntimeView,
+  definition: RegisteredOperationDefinition,
+): string | undefined =>
+  definition.effect.kind === 'registeredCapabilityEffect'
+    ? registeredQueryFromPinnedView(view, definition.readBackQueryId)
+        ?.sourceEntityId
+    : definition.effect.entity.targetId;
+
 /** Sole application mutation ingress for the request-pinned semantic contract. */
 export class SemanticOperationGateway {
   readonly #capabilityExecutors: ReadonlyMap<
@@ -2164,6 +2265,7 @@ export class SemanticOperationGateway {
       readonly shown: string;
     })[];
   }> {
+    await this.#requireOwn(view, operationId, recordId);
     const reviewed = await this.#reviewMove(
       view,
       invocation,
@@ -2291,6 +2393,12 @@ export class SemanticOperationGateway {
       company,
     );
     if (denied) return { review, denied };
+    const credit = await this.previewCreditFigures(
+      view,
+      operationId,
+      recordId,
+      company,
+    );
     const inputOf = (
       told: LinkedStepPreview,
     ): Record<string, ImmutableJsonValue> => ({
@@ -2298,6 +2406,7 @@ export class SemanticOperationGateway {
       expectedRevision: told.expectedRevision,
       ...(moveArguments ? { arguments: moveArguments } : {}),
       ...(asked ? { ruleInputs: asked.inputs } : {}),
+      ...(credit ? { [FIGURES_SEEN]: credit.seen } : {}),
       linkedSteps: told.linkedSteps!.map(
         (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
       ),
@@ -2370,6 +2479,7 @@ export class SemanticOperationGateway {
     /** COMPANY-RULES-1: the steps this press does not do. */
     without: readonly string[] = [],
   ): Promise<readonly string[]> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const catalog = readPinnedOperationCatalog(view);
     const listed = catalog.find((op) => op.operationId === operationId);
@@ -2417,7 +2527,8 @@ export class SemanticOperationGateway {
 
   /**
    * JOB-RIGHT-1: a move its owner lets wait for parts to be back or billed says
-   * on its review that it will be refused, naming the parts and their value.
+   * on its review that it will be refused, naming the parts and their value;
+   * CREDIT-LIMIT-2: and one that the credit limit stops, with its figures.
    * Null for every other move: those say it when they are pressed.
    */
   async previewMoveStop(
@@ -2426,6 +2537,7 @@ export class SemanticOperationGateway {
     recordId: string,
     company: string,
   ): Promise<string | null> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -2436,7 +2548,9 @@ export class SemanticOperationGateway {
       !definition.effect.conditions?.some(
         ({ kind, otherwise }) =>
           otherwise === 'refuse' &&
-          (kind === 'partsBack' || kind === 'partsBilled'),
+          (kind === 'partsBack' ||
+            kind === 'partsBilled' ||
+            kind === 'creditLimit'),
       ) ||
       !this.executor?.previewMoveRefusal ||
       (await this.previewTaskEligibility(view, [operationId], company)) !==
@@ -2444,6 +2558,44 @@ export class SemanticOperationGateway {
     )
       return null;
     return this.executor.previewMoveRefusal({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: definition as RegisteredTransitionOperationDefinition,
+      recordId,
+      company,
+    });
+  }
+
+  /**
+   * CREDIT-LIMIT-2: the figures a person reads before letting a record through
+   * although the credit limit is reached, and their one name. Null for every
+   * other action. The confirmed input carries the name back, and the writer
+   * compares it with the figures as they are then.
+   */
+  async previewCreditFigures(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string | null,
+  ): Promise<{
+    readonly sentence: string | null;
+    readonly seen: string;
+  } | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      definition?.lifecycle !== 'active' ||
+      definition.effect.kind !== 'transitionStateEffect' ||
+      !letsThroughCredit(definition.effect) ||
+      !this.executor?.previewCreditFigures ||
+      ((await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible' &&
+        !(await this.#mayDecideMove(view, definition, company)))
+    )
+      return null;
+    return this.executor.previewCreditFigures({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition: definition as RegisteredTransitionOperationDefinition,
@@ -2723,6 +2875,7 @@ export class SemanticOperationGateway {
   ): Promise<readonly StepPosting[]> {
     if (!recordsPostByStep(view, entityId) || !this.executor?.readStepPostings)
       return [];
+    if (!(await this.#mayTouch(view, [{ entityId, recordId }]))) return [];
     return this.executor.readStepPostings({
       view,
       context: trustedContextForRequestRuntimeView(view),
@@ -2743,6 +2896,7 @@ export class SemanticOperationGateway {
     recordId: string,
     through?: string,
   ): Promise<readonly LinkedStepRunLine[]> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     if (!this.executor?.readLinkedStepRuns) return [];
     return this.executor.readLinkedStepRuns({
@@ -2813,6 +2967,7 @@ export class SemanticOperationGateway {
     rendered = true,
     endsRecord?: string,
   ) {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -2918,9 +3073,10 @@ export class SemanticOperationGateway {
     operationId: string,
     at: Pick<
       TaskStepPreviewRequest,
-      'recordId' | 'expectedRevision' | 'company' | 'retryOf'
+      'recordId' | 'expectedRevision' | 'company' | 'retryOf' | 'answers'
     >,
   ): Promise<TaskStepPreview | null> {
+    await this.#requireOwn(view, operationId, at.recordId);
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -2941,6 +3097,40 @@ export class SemanticOperationGateway {
     )
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     return executor.previewTaskStep({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      readBackDefinition,
+      ...at,
+    });
+  }
+
+  /**
+   * COUNT-BOOKS-1: whether the operation books money whose figures a person
+   * has to read on the document's own page before they say yes. A caller that
+   * cannot show them (the assistant) sends the person there. `recordId` is
+   * null for a document that does not exist yet.
+   */
+  async showsFiguresFirst(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    at: { readonly recordId: string | null; readonly company: string },
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (!definition || !isRegisteredCapabilityOperation(definition))
+      return false;
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    const readBackDefinition = registeredQueryFromPinnedView(
+      view,
+      definition.readBackQueryId,
+    );
+    if (!executor?.showsFiguresFirst || !readBackDefinition) return false;
+    return executor.showsFiguresFirst({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,
@@ -3130,6 +3320,7 @@ export class SemanticOperationGateway {
     replacementResourceId?: string,
     correction?: UseCorrection,
   ): Promise<UnitStockPreview | null> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -3182,6 +3373,7 @@ export class SemanticOperationGateway {
     company: string,
     replacementResourceId: string,
   ): Promise<ExchangeStage | null> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -3394,6 +3586,7 @@ export class SemanticOperationGateway {
     operationId: string,
     recordId: string,
   ): Promise<LineFillPreview> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const op = readPinnedOperationCatalog(view).find(
       (o) => o.operationId === operationId,
@@ -3927,7 +4120,138 @@ export class SemanticOperationGateway {
       this.#invoke(view, requestInput, invocation, decisionRead, part),
     );
     // COST-HIDDEN-1: a stored answer of a retry passes here as well.
-    return readBackWithoutGuardedFields(this.currentPolicy, view, result);
+    return this.#readBackOfOwn(
+      view,
+      await readBackWithoutGuardedFields(this.currentPolicy, view, result, () =>
+        this.#companiesOf(
+          view,
+          result.readBack?.entityId,
+          result.readBack?.recordId,
+        ),
+      ),
+    );
+  }
+
+  /**
+   * READ-SCOPE-1: a record the person gave to somebody else with this very
+   * save, or made for somebody else, is not shown to them any more. The write
+   * stands, so a question that fails shows nothing instead of refusing.
+   */
+  async #readBackOfOwn(
+    view: IssuedRequestRuntimeView,
+    result: SemanticOperationResultEnvelope,
+  ): Promise<SemanticOperationResultEnvelope> {
+    const { readBack } = result;
+    if (!readBack || !hasOwnRecords(view)) return result;
+    const shown = await this.#mayTouch(view, [
+      { entityId: readBack.entityId, recordId: readBack.recordId },
+    ]).catch(() => false);
+    return shown
+      ? result
+      : Object.freeze({
+          ...result,
+          readBack: recordWithoutFields(
+            readBack,
+            new Set(Object.keys(readBack.values)),
+          ),
+        });
+  }
+
+  /**
+   * READ-SCOPE-1: whether every record named is one the person may see where
+   * their role sees only its own. `lines` of such a record are asked by the
+   * record they belong to, as in every read.
+   */
+  async #mayTouch(
+    view: IssuedRequestRuntimeView,
+    records: readonly {
+      readonly entityId: string | null | undefined;
+      readonly recordId: unknown;
+    }[],
+  ): Promise<boolean> {
+    if (!hasOwnRecords(view)) return true;
+    const asked = [];
+    for (const { entityId, recordId } of records) {
+      if (!entityId || typeof recordId !== 'string') continue;
+      const own = await ownRecordsFor(
+        this.currentPolicy,
+        view,
+        await this.#companiesOf(view, entityId, recordId),
+      );
+      const plans = own.get(entityId);
+      if (plans) asked.push({ recordId, plans });
+    }
+    if (asked.length === 0) return true;
+    // Without a way to ask, nothing of a restricted type is touched.
+    if (!this.executor?.ownsRecords) return false;
+    return this.executor.ownsRecords({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      records: asked,
+    });
+  }
+
+  /**
+   * READ-SCOPE-1: whether the person may do anything about this record, where
+   * something is asked about it outside an action (an approval). An ID that
+   * no record has is answered as somebody else's is.
+   */
+  async mayTouchRecord(
+    view: IssuedRequestRuntimeView,
+    entityId: string,
+    recordId: string,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    return this.#mayTouch(view, [{ entityId, recordId }]);
+  }
+
+  /** READ-SCOPE-1: a restriction is judged in the record's own company; one
+   * that cannot be told gets the stricter answer of all of them. */
+  async #companiesOf(
+    view: IssuedRequestRuntimeView,
+    entityId: string | null | undefined,
+    recordId: unknown,
+  ): Promise<readonly string[]> {
+    return entityId &&
+      typeof recordId === 'string' &&
+      roleReadsOfView(view).length &&
+      this.executor?.recordCompanies
+      ? this.executor.recordCompanies({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          entityId,
+          recordId,
+        })
+      : [];
+  }
+
+  /** The same for one action on one record: refused as if it were not there. */
+  async #requireOwn(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: unknown,
+    links: unknown = undefined,
+  ): Promise<void> {
+    if (!hasOwnRecords(view)) return;
+    const definition = readPinnedOperationCatalog(view).find(
+      (one) => one.operationId === operationId,
+    );
+    if (!definition) return;
+    const entityId = actedOn(view, definition);
+    const linked = isRecord(links)
+      ? Object.entries(links).map(([relationId, id]) => ({
+          entityId: ownedLinkTarget(view, relationId),
+          recordId: id,
+        }))
+      : [];
+    const creating = definition.effect.kind === 'createRecordEffect';
+    if (
+      !(await this.#mayTouch(view, [
+        ...(creating ? [] : [{ entityId, recordId }]),
+        ...linked,
+      ]))
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
   }
 
   /** The pinned operation this request presses, read once for its opened
@@ -4678,6 +5002,43 @@ export class SemanticOperationGateway {
       if (!definition) {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
+      // READ-SCOPE-1: a person writes no field that is hidden from them. It is
+      // refused before anything is compared with what is stored, so a value
+      // tried by saving is answered the same whether it was right or wrong.
+      if (namesField(request.input, roleHiddenFieldIds(view))) {
+        const named = isRecord(request.input) ? request.input : {};
+        const unseen = await fieldsHiddenFromRoles(
+          this.currentPolicy,
+          view,
+          request.input,
+          typeof named.legalEntityId === 'string' &&
+            definition.effect.kind === 'createRecordEffect'
+            ? [named.legalEntityId]
+            : await this.#companiesOf(
+                view,
+                actedOn(view, definition),
+                named.recordId,
+              ),
+        );
+        if (namesField(request.input, new Set(unseen))) {
+          policyDecision = 'DENY';
+          throw new SemanticOperationPolicyDeniedError(
+            request.operationId,
+            view,
+          );
+        }
+      }
+      if (hasOwnRecords(view)) {
+        policyDecision = 'DENY';
+        const named = isRecord(request.input) ? request.input : {};
+        await this.#requireOwn(
+          view,
+          request.operationId,
+          named.recordId,
+          isRecord(named.relations) ? named.relations : undefined,
+        );
+        policyDecision = boundaryDecision.decision;
+      }
       const targetAccess = isRegisteredCapabilityOperation(definition)
         ? this.#targetIssueAccess(view, definition)
         : undefined;
@@ -4938,7 +5299,20 @@ export class SemanticOperationGateway {
         request.input,
         authorizeOperation,
       );
+      // A create has nothing to lose: what is left empty there is filled in.
+      const unseen = await emptiedUnseen(
+        this.currentPolicy,
+        view,
+        request.input,
+        () =>
+          this.#companiesOf(
+            view,
+            actedOn(view, definition),
+            isRecord(request.input) ? request.input.recordId : null,
+          ),
+      );
       const commonExecution = {
+        ...(unseen.size ? { emptiedUnseen: unseen } : {}),
         authorizeResolvedOverride: async (
           permissionId: string,
           company: string | null,
@@ -5389,6 +5763,9 @@ function assertClosedOperationArguments(
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)
     admitted.add(LINE_STOCK_QUANTITIES);
+  // COUNT-BOOKS-1: the figures read before a count or adjustment is posted,
+  // and the costs stated for goods found. Its executor checks every entry.
+  if (postsStockDifference(definition)) admitted.add(STOCK_DIFFERENCE_INPUT);
   // EVERY-LINKED-1: a Bill button may be told up to which percent each line is
   // billed. Its executor refuses the key where lines are not billed in shares.
   if (
@@ -5416,6 +5793,8 @@ function assertClosedOperationArguments(
     ruledSteps(definition.effect.linkedSteps).length
   )
     admitted.add('ruleInputs');
+  // CREDIT-LIMIT-2: the figures the yes to let a record through was given to.
+  if (letsThroughCredit(definition.effect)) admitted.add(FIGURES_SEEN);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',
@@ -6368,6 +6747,10 @@ export function assertPinnedOperationDefinition(
           ...(Object.hasOwn(approval, 'argumentFieldIds')
             ? ['argumentFieldIds']
             : []),
+          ...(Object.hasOwn(approval, 'amount') ||
+          Object.hasOwn(approval, 'steps')
+            ? ['amount', 'steps']
+            : []),
           'deciderPermissionId',
           'deciderResourceId',
           'requesterMayDecide',
@@ -6388,6 +6771,8 @@ export function assertPinnedOperationDefinition(
       );
       if (typeof approval.requesterMayDecide !== 'boolean')
         throw invalid('a move approval states whether the requester decides');
+      if (Object.hasOwn(approval, 'steps'))
+        assertCompiledSteps(approval, invalid);
     }
     // Every nested reference is checked to the same depth the record arm
     // below checks its entity. Leaving `schemaVersion` untyped and the two
@@ -6837,16 +7222,25 @@ function assertOperationInputContract(
         entry,
         [
           'classification',
+          ...(Object.hasOwn(entry, 'earlier') ? ['earlier'] : []),
           'fieldId',
           'kind',
           'minimumDigits',
           'prefix',
+          ...(Object.hasOwn(entry, 'scope') ? ['scope'] : []),
           'sequenceId',
           'start',
         ],
         invalid,
       );
       if (
+        (Object.hasOwn(entry, 'scope') &&
+          entry.scope !== 'tenant' &&
+          entry.scope !== 'legalEntity') ||
+        // Without a system input the runtime would not know the company.
+        (entry.scope === 'legalEntity' && !hasSystemInput) ||
+        (Object.hasOwn(entry, 'earlier') &&
+          (entry.earlier !== 'inOrder' || !Object.hasOwn(entry, 'scope'))) ||
         typeof entry.fieldId !== 'string' ||
         (entry.classification !== 'INTERNAL' &&
           entry.classification !== 'PUBLIC') ||
@@ -7097,6 +7491,56 @@ function assertCompiledApprover(
     !/^[a-z][a-z0-9-]{0,63}$/u.test(approver.roleKey)
   )
     throw invalid('an approver role names a staff role key');
+}
+
+/** APPROVE-BY-AMOUNT-1: closed and fully typed, or the catalog is refused. */
+function assertCompiledSteps(
+  approval: Record<string, unknown>,
+  invalid: (message: string) => Error,
+): void {
+  const { amount, steps } = approval;
+  if (
+    approval.approver !== undefined ||
+    approval.requesterMayDecide !== false ||
+    !isRecord(amount) ||
+    !Array.isArray(steps) ||
+    steps.length < 1 ||
+    steps.length > 3
+  )
+    throw invalid('an approval by amount names its amount and its steps');
+  assertExactKeys(
+    amount,
+    [
+      'kind',
+      'fieldId',
+      'queryId',
+      ...['currencyCode', 'currencyFieldId', 'totalIds'].filter((key) =>
+        Object.hasOwn(amount, key),
+      ),
+    ],
+    invalid,
+  );
+  assertCanonicalId(amount.fieldId, 'approval amount fieldId', invalid);
+  assertCanonicalId(amount.queryId, 'approval amount queryId', invalid);
+  if (
+    !['field', 'total', 'orderTotal'].includes(String(amount.kind)) ||
+    (amount.kind === 'total') !== Array.isArray(amount.totalIds) ||
+    (amount.currencyCode !== undefined &&
+      !/^[A-Z]{3}$/u.test(String(amount.currencyCode))) ||
+    (amount.currencyFieldId !== undefined && amount.currencyCode === undefined)
+  )
+    throw invalid('the amount of an approval is malformed');
+  for (const step of steps) {
+    if (!isRecord(step)) throw invalid('an approval step is malformed');
+    assertExactKeys(step, ['above', 'approver'], invalid);
+    if (!/^(?:0|[1-9]\d{0,14})\.\d{2}$/u.test(String(step.above)))
+      throw invalid('an approval step states the amount it starts above');
+    if (isRecord(step.approver) && step.approver.kind === 'owner')
+      assertExactKeys(step.approver, ['kind'], invalid);
+    else assertCompiledApprover(step.approver, invalid);
+  }
+  if (approvalStepsProblem(steps as CompiledApprovalStep[]))
+    throw invalid('the steps of an approval are out of order');
 }
 
 function assertExactKeys(

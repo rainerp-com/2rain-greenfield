@@ -181,7 +181,7 @@ export interface RatePlanBindingTargets {
     readonly counterpartyEntityId: string;
     /** The posting roles a drafted line must name; empty when it names none. */
     readonly roleIds: readonly string[];
-    /** A taxed invoice: every drafted line names a tax code. */
+    /** A taxed invoice: a charge may name the tax code of its lines. */
     readonly taxed: boolean;
     /** Plain text fields of its lines, one of which may take the reason for
      * each amount; absent when they have none. */
@@ -680,17 +680,13 @@ export function draftRatePlanBinding(
         );
     }
     // What the guidance promises, as apply checks it (draftLinesProblem):
-    // every component names a posting role when the invoice lists roles, and
-    // a tax code when the invoice is taxed.
+    // every component names a posting role when the invoice lists roles. A tax
+    // code may be left out (SALES-TAX-T3A): Issue asks for it, by the line.
     for (const componentId of plan.components) {
       const line = lines.find((l) => l.componentId === componentId);
       if (invoice.roleIds.length && line?.roleId === undefined)
         throw new Error(
           `${invoice.label} posts each charge to a role: choose one for ${componentId} (${invoice.roleIds.map(postingRoleLabel).join(', ')}).`,
-        );
-      if (invoice.taxed && line?.taxCode === undefined)
-        throw new Error(
-          `${invoice.label} is taxed: choose a tax code for ${componentId}.`,
         );
     }
   }

@@ -406,6 +406,25 @@ function normalizeParsed(
           .sort((a, b) => compareCodeUnits(a.roleKey, b.roleKey)),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.roleReads && {
+        roleReads: authored.roleReads
+          .map((entry) => ({
+            ...entry,
+            ...(entry.hiddenFieldIds && {
+              hiddenFieldIds: sortedStrings(entry.hiddenFieldIds),
+            }),
+            ...(entry.shownFieldIds && {
+              shownFieldIds: sortedStrings(entry.shownFieldIds),
+            }),
+          }))
+          .sort((a, b) =>
+            compareCodeUnits(
+              `${a.roleKey} ${a.entityId}`,
+              `${b.roleKey} ${b.entityId}`,
+            ),
+          ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.lineFills && {
         lineFills: authored.lineFills
           .map((fill) => ({
@@ -687,6 +706,13 @@ function normalizeParsed(
             },
           }))
           .sort((left, right) => compareCodeUnits(left.id, right.id)),
+      }),
+    // HISTORY-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.changeHistories && {
+        changeHistories: [...authored.changeHistories].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
       }),
     // SEND-MAIL-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&

@@ -52,8 +52,8 @@
       "name": "rb3a-live-epoch",
       "claim": "Each page is authorized live at the epoch its view was issued at; a decision from another epoch withholds the page.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "        decision.decision !== 'ALLOW' ||\n        decision.policyVersion !== view.entryPolicyVersion\n      )\n        return null;\n    }\n    for (const link of linkLists) {",
-      "replacement": "        decision.decision !== 'ALLOW'\n      )\n        return null;\n    }\n    for (const link of linkLists) {",
+      "original": "        (decision.decision !== 'ALLOW' && !linkShown(decision, permissionId)) ||\n        decision.policyVersion !== view.entryPolicyVersion\n      )\n        return null;\n    }\n    for (const link of linkLists) {",
+      "replacement": "        decision.decision !== 'ALLOW' &&\n        !linkShown(decision, permissionId)\n      )\n        return null;\n    }\n    for (const link of linkLists) {",
       "test": {
         "files": ["test/unit/report-authorization.test.ts"],
         "namePattern": "^RB-3a"

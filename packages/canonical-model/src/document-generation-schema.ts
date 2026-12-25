@@ -62,6 +62,13 @@ export interface DocumentGenerationCreditTarget {
   readonly describeFieldId?: string | undefined;
 }
 
+/** Whether a button gives back money for time: billed ahead and not used, or
+ * clocked and corrected since. Both draft one credit note per invoice. */
+export const givesTimeBack = <T extends { readonly kind: string }>(
+  target: T,
+): target is Extract<T, { readonly kind: 'unusedTime' | 'correctedTime' }> =>
+  target.kind === 'unusedTime' || target.kind === 'correctedTime';
+
 /**
  * CREDIT-AHEAD-1: pressed on a record whose time was billed in advance under a
  * price rule that gives back what was not used (`earlyEnd: prorateAndRefund`).
@@ -69,13 +76,17 @@ export interface DocumentGenerationCreditTarget {
  * line per invoice line, for what is billed above what the rule's own
  * calculation says the time costs. It issues nothing.
  */
-export interface DocumentGenerationUnusedTimeTarget {
-  readonly kind: 'unusedTime';
+interface TimeGivenBack {
   /** A credit note type whose lines each name the invoice line they take back. */
   readonly documentEntityId: string;
   /** A text of the credit's line that says what it is for. */
   readonly describeFieldId?: string | undefined;
 }
+/** CLOCK-FIX-1, `correctedTime`: the same button for clocked time that was
+ * corrected after it was invoiced. */
+export type DocumentGenerationUnusedTimeTarget =
+  | (TimeGivenBack & { readonly kind: 'unusedTime' })
+  | (TimeGivenBack & { readonly kind: 'correctedTime' });
 
 /**
  * BILLABLE-SOURCES-1: one record type whose records are billable, each record
@@ -642,7 +653,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         describeFieldId: canonicalId.optional(),
       }),
       z.strictObject({
-        kind: z.literal('unusedTime'),
+        kind: z.enum(['unusedTime', 'correctedTime']),
         documentEntityId: canonicalId,
         describeFieldId: canonicalId.optional(),
       }),

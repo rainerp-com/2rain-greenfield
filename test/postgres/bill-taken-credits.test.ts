@@ -59,7 +59,7 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
           try {
             await db.query('SET session_replication_role = replica');
             const { rowCount } = await db.query(
-              `INSERT INTO platform.trust_business_change_documents
+              `INSERT INTO platform.trust_business_change_documents OVERRIDING USER VALUE
                SELECT (jsonb_populate_record(d, jsonb_build_object(
                  'change_document_id',gen_random_uuid(),'invocation_id',gen_random_uuid(),'revision',d.revision+1,
                  'changes',(SELECT jsonb_agg(c || jsonb_build_object('oldState',c->'newState')) FROM jsonb_array_elements(d.changes) c)))).*

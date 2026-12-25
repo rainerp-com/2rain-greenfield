@@ -125,15 +125,28 @@ const KIND_EFFECTS: Readonly<
   // SERVICE-DUE-1: a check on readings, and what is shown as due.
   addMeterReading: NONE,
   declareDue: NONE,
+  // HISTORY-1: what a record's page shows of its own changes.
+  declareChangeHistory: NONE,
+  // NUMBER-OWN-1: who fills one text field, and what records are called by.
+  declareNumbering: NONE,
   // SEND-MAIL-1: a document may leave the company, as with a customer link.
   declareDocumentEmail: PRICE,
   // FREIGHT-COST-1: two permissions given by name only, and a new posting.
   declareStockCosts: POSTING,
   // REPEAT-BILL-1: when an invoice is drafted, never an amount.
   declarePreparedBills: PRICE,
+  // BUY-FROM-LIST-1: drafts a person confirms, with the rights they have.
+  declareBuyingOrders: NONE,
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
+  declareClockStages: LIFECYCLE,
+  declareTimeCorrections: PERMISSION,
+  declareDayClock: PERMISSION,
   declareKeptLinks: LIFECYCLE,
+  // READ-SCOPE-1: what a role of the company does not see.
+  declareRoleReads: PERMISSION,
+  // LOOKUP-KEEP-1: what an amount is when nobody typed one.
+  declareStartingValue: PRICE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -213,11 +226,19 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareLabourCost: 'Adds pay rates and labour cost',
   addMeterReading: 'Reads a meter',
   declareDue: 'Says when it is due again',
+  declareNumbering: 'Numbers records by themselves',
   declarePreparedBills: 'Says when invoices are prepared',
+  declareBuyingOrders: 'Makes orders from the buying list',
   declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
+  declareStartingValue: 'Says what a field starts as',
   declareKeptWhile: 'Keeps what was agreed as it is',
+  declareClockStages: 'Limits where a clock may start',
+  declareTimeCorrections: 'Lets named people correct time',
+  declareDayClock: 'Adds a clock for the whole day',
   declareKeptLinks: 'Lets a record end while old ones keep it',
+  declareChangeHistory: 'Lists the changes on a record’s page',
+  declareRoleReads: 'Says what a role does not see',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

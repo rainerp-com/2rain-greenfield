@@ -1507,7 +1507,8 @@ export async function runBuildCase(
     if (
       (expect.outcome === 'meterReading' ||
         expect.outcome === 'dueAgain' ||
-        expect.outcome === 'documentEmail') &&
+        expect.outcome === 'documentEmail' ||
+        expect.outcome === 'numbering') &&
       result.activated
     ) {
       const problem = dueDraftProblem(expect, accepted);

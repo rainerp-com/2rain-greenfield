@@ -178,8 +178,14 @@ export async function timeBillingWorld(
   const issue = async (invoice: string, total: string, document = BILL) => {
     const { rows } = await admin.query<{ day: string }>(
       // The company's day: in its evening the UTC day is already tomorrow.
-      'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
-      [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
+      // Its own calendar says which, where the test gave it one.
+      `SELECT (current_timestamp AT TIME ZONE coalesce((
+          SELECT v.time_zone FROM platform.business_calendar_versions v
+            JOIN platform.business_calendars c USING (tenant_id, calendar_id)
+           WHERE (c.tenant_id, c.company_id) = ($2, $3)
+             AND v.effective_from <= current_timestamp
+           ORDER BY v.effective_from DESC, v.version DESC LIMIT 1), $1))::date::text AS day`,
+      [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone, w.tenant, COMPANY],
     );
     const dated = await invoke(`${document}_update`, {
       recordId: invoice,

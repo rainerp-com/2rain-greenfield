@@ -1,0 +1,16 @@
+{
+  "packet": "BUY-FROM-LIST-1",
+  "rationale": {
+    "unobserved": "BUY-FROM-LIST-1: the kind of order the Buying worklist makes (`list.ordersInto`) is written only by declareBuyingOrders for an owner-built record type; no coverage sample binds one. test/unit/declare-buying-orders-customize.test.ts declares it with and without its optional fields and takes it off, and test/postgres/buying-orders*.test.ts make orders by it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.ordersInto.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.amount.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.currency.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.description.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.expected.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.place.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.price.$presence",
+    "authoredLanguage:$.surfaces[].list.ordersInto.unit.$presence"
+  ]
+}

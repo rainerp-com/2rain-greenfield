@@ -232,7 +232,8 @@ test('governed terms and scoped source facts produce a quote through the install
           ],
         ] as const) {
           const cloned: QueryResult = await db.query(
-            `INSERT INTO platform.${table}
+            // The database gives each change document its own place (0298).
+            `INSERT INTO platform.${table}${table === 'trust_business_change_documents' ? ' OVERRIDING USER VALUE' : ''}
             SELECT (jsonb_populate_record(NULL::platform.${table}, to_jsonb(s) || $2::jsonb)).*
             FROM platform.${table} s WHERE s.invocation_id=$1`,
             [

@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "packet": "BATCH-270",
+  "entries": [
+    {
+      "name": "b270-tick-shows-link-in-changes",
+      "claim": "Who reads a shared record by a tick alone is told nothing in its changes of a link the company added.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "        target && (links?.has(id) ?? true) ? [id] : [],",
+      "replacement": "        target ? [id] : [],",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "\"Changes\" of a customer read by a tick alone tells nothing of a link the company added",
+          "expected": "Do not supply"
+        }
+      ]
+    },
+    {
+      "name": "b270-hidden-value-in-changes",
+      "claim": "The list of changes shows neither value of a field that is hidden from the person's role.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "      ...Object.keys(row.values).filter((field) => !withheld.has(field)),",
+      "replacement": "      ...type.fields.flatMap(({ id, target }) => (target ? [] : [id])),",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "\"Changes\" shows neither the old nor the new value of a hidden field",
+          "expected": "Purchase price"
+        }
+      ]
+    },
+    {
+      "name": "b270-tick-lifts-hidden-field",
+      "claim": "A role that only ticks a list does not lift what another role of the person is kept from.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "        ...(allowed ? {} : heldIn(memberships)),\n        ...rolesIn(granted),",
+      "replacement": "        ...(allowed ? {} : heldIn(memberships)),\n        ...rolesIn(result.rows),",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "a role that only ticks a list lifts nothing another role is kept from",
+          "expected": "the tick of a second role shows the field"
+        }
+      ]
+    },
+    {
+      "name": "b270-limit-tells-colleagues-money",
+      "claim": "Who sees only their own records of a type that counts is told no figure and no name of a credit limit.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": " &&\n        !(await countsOthersRecords(policy, view, rules, company))",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "a credit limit counts everybody’s deals and tells who sees only their own no amount and no name",
+          "expected": "review"
+        }
+      ]
+    },
+    {
+      "name": "b270-numbers-count-others-records",
+      "claim": "Who sees only their own records of a type gives no numbers and is told of nobody else's.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "    !(await ownRecordsFor(policy, view, company ? [company] : [])).has(\n      entityId,\n    );",
+      "replacement": "    entityId !== '';",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "who sees only their own jobs gives no numbers and is told of nobody else’s",
+          "expected": "notAllowed"
+        }
+      ]
+    },
+    {
+      "name": "b270-denied-record-ends-the-press",
+      "claim": "A record the person may not write is left out of a press that gives numbers; the press goes on.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "    if (e instanceof SemanticOperationPolicyDeniedError) return 'refused';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "who sees only their own jobs gives no numbers and is told of nobody else’s",
+          "expected": "refused: 1"
+        }
+      ]
+    },
+    {
+      "name": "b270-offer-tells-hidden-number",
+      "claim": "The offer of numbers names no first and last number to who may not see the number.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "        unseen.has(field.fieldId) ? null : numberText(field, number);",
+      "replacement": "        numberText(field, number);",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "a number hidden from the role: two old records get two numbers, and neither is told",
+          "expected": "the offer tells a hidden number"
+        }
+      ]
+    },
+    {
+      "name": "b270-emptied-limit-untold",
+      "claim": "A limit of 0 that the going live emptied stands among the customer's changes as an automatic one, not as a value somebody changed past the platform.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "    if (before < 0 && record.older) continue;",
+      "replacement": "    if (before < all.length) continue;",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "a limit that the going live emptied is told as a change of that field, or left out with it",
+          "expected": "automatic"
+        }
+      ]
+    },
+    {
+      "name": "b270-built-in-order-tells-how-much",
+      "claim": "Confirm of the built-in sales order tells who sees only their own records of a type that counts that the limit is passed, never by how much.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "              tellsOver ? formatCents(exposure + total - limit) : null,",
+      "replacement": "              formatCents(exposure + total - limit),",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "a credit limit counts everybody’s deals and tells who sees only their own no amount and no name",
+          "expected": "the built-in order"
+        }
+      ]
+    },
+    {
+      "name": "b270-post-refusal-lost",
+      "claim": "A company without stock in its books gets no review of Post, so Post itself names what is wrong with a stock document.",
+      "file": "packages/postgres-provider/src/inventory-posting-capability-executor.ts",
+      "original": "          draft.legalEntityId,\n        ))\n      )\n        return null;",
+      "replacement": "          draft.legalEntityId,\n        )) &&\n        draft.lines.length === 0\n      )\n        return null;",
+      "test": {
+        "files": ["test/postgres/inventory-documents.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-documents.test.ts",
+          "name": "INVENTORY-PARITY: a stock document is numbered by the server and posts as itself: an adjustment, a transfer and opening stock, each refused by name when wrong",
+          "expected": "kind: 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "b270-taken-title-unseen",
+      "claim": "A part that chooses the name it shows by itself counts as one that shows it, so that name cannot be hidden beside it.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "        .filter((one) => one.fieldId === id)",
+      "replacement": "        .filter((one) => one.fieldId === id && one.row === undefined)",
+      "test": {
+        "files": ["test/unit/taken-titles.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-titles.test.ts",
+          "name": "a name that what is due again takes by itself cannot be hidden, whichever came last",
+          "expected": "nothing was refused"
+        },
+        {
+          "file": "test/unit/taken-titles.test.ts",
+          "name": "a line that a stage waits for is told by its text, so that text is not hidden beside it",
+          "expected": "nothing was refused"
+        }
+      ]
+    },
+    {
+      "name": "b270-download-without-a-limit",
+      "claim": "A download of the code that crawls is given up after 60 seconds and fetched again, instead of using up its job's time.",
+      "file": ".github/workflows/ci.yml",
+      "original": "  GIT_HTTP_LOW_SPEED_TIME: '60'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/main-push.test.ts"],
+        "namePattern": "a download that crawls is given up and fetched again, in every workflow that downloads the code"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/main-push.test.ts",
+          "name": "a download that crawls is given up and fetched again, in every workflow that downloads the code",
+          "expected": "ci: no longest crawl"
+        }
+      ]
+    }
+  ]
+}

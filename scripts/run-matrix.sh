@@ -658,6 +658,47 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:postgres:454 &&
   corepack pnpm test:postgres:455 &&
   corepack pnpm test:postgres:456 &&
+  corepack pnpm test:postgres:457 &&
+  corepack pnpm test:postgres:458 &&
+  corepack pnpm test:postgres:459 &&
+  corepack pnpm test:postgres:460 &&
+  corepack pnpm test:postgres:461 &&
+  corepack pnpm test:postgres:462 &&
+  corepack pnpm test:postgres:463 &&
+  corepack pnpm test:postgres:464 &&
+  corepack pnpm test:postgres:465 &&
+  corepack pnpm test:postgres:466 &&
+  corepack pnpm test:postgres:467 &&
+  corepack pnpm test:postgres:468 &&
+  corepack pnpm test:postgres:469 &&
+  corepack pnpm test:postgres:470 &&
+  corepack pnpm test:postgres:471 &&
+  corepack pnpm test:postgres:472 &&
+  corepack pnpm test:postgres:473 &&
+  corepack pnpm test:postgres:474 &&
+  corepack pnpm test:postgres:475 &&
+  corepack pnpm test:postgres:476 &&
+  corepack pnpm test:postgres:477 &&
+  corepack pnpm test:postgres:478 &&
+  corepack pnpm test:postgres:479 &&
+  corepack pnpm test:postgres:480 &&
+  corepack pnpm test:postgres:481 &&
+  corepack pnpm test:postgres:482 &&
+  corepack pnpm test:postgres:483 &&
+  corepack pnpm test:postgres:484 &&
+  corepack pnpm test:postgres:485 &&
+  corepack pnpm test:postgres:486 &&
+  corepack pnpm test:postgres:487 &&
+  corepack pnpm test:postgres:488 &&
+  corepack pnpm test:postgres:489 &&
+  corepack pnpm test:postgres:490 &&
+  corepack pnpm test:postgres:491 &&
+  corepack pnpm test:postgres:492 &&
+  corepack pnpm test:postgres:493 &&
+  corepack pnpm test:postgres:494 &&
+  corepack pnpm test:postgres:495 &&
+  corepack pnpm test:postgres:496 &&
+  corepack pnpm test:postgres:497 &&
   corepack pnpm test:postgres:composed &&
   corepack pnpm test:postgres:composed-relation-install &&
   corepack pnpm test:postgres:composed-advancement &&

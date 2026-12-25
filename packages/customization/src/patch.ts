@@ -24,6 +24,7 @@ import {
 } from './open-item-posting.js';
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
+import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
@@ -36,7 +37,13 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
+import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
+import { NumberingPatch } from './change-kinds/declare-numbering.js';
+import { DayClockPatch, TimeCorrectionsPatch } from './clock-patches.js';
+import { ClockStagesPatch } from './change-kinds/declare-clock-stages.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
+import { StartingValuePatch } from './change-kinds/declare-starting-value.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
 import { KeptLinksPatch } from './change-kinds/declare-kept-links.js';
 import { DocumentEmailPatch } from './change-kinds/declare-document-email.js';
@@ -45,6 +52,7 @@ import { MeterReadingPatch } from './change-kinds/add-meter-reading.js';
 import { DuePatch } from './change-kinds/declare-due.js';
 import { StockCostsPatch } from './change-kinds/declare-stock-costs.js';
 import { LabourCostPatch } from './change-kinds/declare-labour-cost.js';
+import { RoleReadsPatch } from './change-kinds/declare-role-reads.js';
 import { PermissionByNamePatch } from './change-kinds/declare-permission-by-name.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
@@ -56,7 +64,9 @@ import {
   FormulaValidationRuleDefinitionSchema,
   canonicalize,
   OperationRoleKeySchema,
+  ApprovalAmountSchema,
   ApprovalApproverSchema,
+  ApprovalStepSchema,
   type CalculatedDisplayField,
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
@@ -107,6 +117,7 @@ import {
   ConsentRevisionSchema,
   ConsentTextSchema,
   ConsentTitleSchema,
+  RoleChoicesSchema,
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
 import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
@@ -398,8 +409,32 @@ const requireApproval = z
     // application). Given on an approval that already exists, it changes who
     // approves and nothing else.
     approver: ApprovalApproverSchema.optional(),
+    // APPROVE-BY-AMOUNT-1: what the record adds up to, and who approves from
+    // which amount, in this order. On an approval that exists, it replaces who
+    // approves.
+    amount: ApprovalAmountSchema.optional(),
+    steps: z.array(ApprovalStepSchema).min(1).max(3).optional(),
     required: z.boolean().optional(),
   })
+  .refine(
+    (patch) => (patch.amount === undefined) === (patch.steps === undefined),
+    {
+      message: 'an approval by amount names the amount and who approves',
+    },
+  )
+  .refine(
+    (patch) =>
+      !patch.steps ||
+      (patch.action !== undefined &&
+        patch.required !== false &&
+        !patch.approver &&
+        !patch.argumentFields &&
+        patch.requesterMayDecide !== true),
+    {
+      message:
+        'an approval by amount is put on one action, names who approves in its steps only, and the person who asks does not decide',
+    },
+  )
   .refine((patch) => !patch.approver || patch.required !== false, {
     message: 'an approver belongs to an approval that is put on',
   })
@@ -626,7 +661,30 @@ export const DeclareDocumentTaxSchema = z.strictObject({
     .describe(
       'Add optional "Exemption reason" and "Exempt components" text fields on each line.',
     ),
+  lineCodes: z
+    .array(
+      z.strictObject({
+        maker: z
+          .string()
+          .min(1)
+          .max(600)
+          .describe('A listed charge or button that drafts lines, by its key.'),
+        code: z
+          .string()
+          .regex(TAX_CODE_PATTERN)
+          .describe('The tax catalog code the person named for its lines.'),
+      }),
+    )
+    .min(1)
+    .max(64)
+    .optional()
+    .describe(
+      'The tax code of each listed charge or button that already drafts lines of this type. Leave out every one whose code the person did not name; its lines are then stopped at Issue until somebody types one.',
+    ),
 });
+export type DocumentTaxLineCode = NonNullable<
+  z.infer<typeof DeclareDocumentTaxSchema>['lineCodes']
+>[number];
 
 // P2P-1: declare how an issued document's lines match the order line each
 // names and, for goods, the delivery line it consumes. The member names
@@ -767,6 +825,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   CalendarResourceRowsRevisionSchema,
   TimelineViewRevisionSchema,
   PermissionByNamePatch,
+  RoleReadsPatch,
   LabourCostPatch,
   MeterReadingPatch,
   DuePatch,
@@ -776,7 +835,14 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   DocumentEmailPatch,
   WorkPlanPatch,
   StockCostsPatch,
+  ChangeHistoryPatch,
+  StartingValuePatch,
   PreparedBillsPatch,
+  BuyingOrdersPatch,
+  NumberingPatch,
+  ClockStagesPatch,
+  TimeCorrectionsPatch,
+  DayClockPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -945,6 +1011,8 @@ const singlePatchKinds = [
       // SHARED-NAMES-1: sees the names every company shares. Absent, never
       // false: the same role is one change on every channel.
       sharedNames: z.literal(true).optional(),
+      // ROLE-CHOICES-1: what the company ticks for the role. Absent, never [].
+      choices: RoleChoicesSchema.optional(),
     }),
   }),
   z.strictObject({

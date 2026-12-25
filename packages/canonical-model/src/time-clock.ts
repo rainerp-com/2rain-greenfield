@@ -4,6 +4,7 @@ import {
   registerEngineFactProvider,
   type EngineFactDeclaration,
 } from './engine-facts.js';
+import { lineParent } from './block-host.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 /**
@@ -51,6 +52,22 @@ const id = z
     /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
   );
 
+/** CLOCK-FIX-1: the stages of one record type at which a clock may start. */
+const clockStageRule = z.strictObject({
+  /** The type people clock on, or the type whose line it is. */
+  entityId: id,
+  stateFieldId: id,
+  stateIds: z.array(id).min(1).max(40),
+});
+export type ClockStageRule = z.infer<typeof clockStageRule>;
+
+/**
+ * CLOCK-FIX-1: the block clocks a person's whole day, beside the clock on a
+ * job. A day and a job may run at the same time, two of one sort never; a day
+ * is never a job's hours, so nothing bills, costs or totals it. Every
+ * operation of the block carries the mark, or none does.
+ */
+const dayMark = z.literal(true).optional();
 const clockBinding = z.strictObject({
   bindingVersion: z.literal(TIME_ENTRY_BINDING_VERSION),
   operation: z.enum(['clockIn', 'clockOut']),
@@ -60,6 +77,9 @@ const clockBinding = z.strictObject({
   entityId: id,
   /** The record type's read permission; clock in checks it in SQL (A2). */
   recordReadPermission: id,
+  /** CLOCK-FIX-1: only on Clock in; absent, a clock starts at every stage. */
+  stages: z.array(clockStageRule).min(1).max(2).optional(),
+  day: dayMark,
 });
 /**
  * LABOUR-COST-2: "Add a pay rate" of one time block. It appends one dated
@@ -78,14 +98,34 @@ const setRateBinding = z.strictObject({
   /** The record type a rate's person is (the worker their sign-in links to). */
   workerEntityId: id,
 });
+/**
+ * CLOCK-FIX-1: "Correct time" of one time block: corrects, adds or removes an
+ * entry of its records, each as a new revision with a reason. Its permission
+ * is given by name only, and the owner's seat is no name: the operation leaves
+ * that role out, so the owner names themselves like anybody else.
+ */
+const correctBinding = z.strictObject({
+  bindingVersion: z.literal(TIME_ENTRY_BINDING_VERSION),
+  operation: z.literal('correct'),
+  blockId: id,
+  entityId: id,
+  recordReadPermission: id,
+  /** Who puts time right must see it. */
+  timeReadPermission: id,
+  /** The record type sign-ins are linked to: whose time is added. */
+  workerEntityId: id,
+  day: dayMark,
+});
 export const TimeClockOperationBinding = z.discriminatedUnion('operation', [
   clockBinding,
   setRateBinding,
+  correctBinding,
 ]);
 export type TimeClockOperationBinding = z.infer<
   typeof TimeClockOperationBinding
 >;
 export type TimeClockClockBinding = z.infer<typeof clockBinding>;
+export type TimeClockCorrectBinding = z.infer<typeof correctBinding>;
 export type TimeClockSetRateBinding = z.infer<typeof setRateBinding>;
 
 /**
@@ -134,6 +174,9 @@ export const TIME_CLOCK_COMPILER_SENTENCES = {
   rates:
     'Pay rates need one Add a pay rate on a record type with time entries, under add and read permissions given by name only.',
   entries: 'The Time list of a record type must be the one Customize wrote.',
+  day: 'A clock for the whole day stands on a record type of its own, not on lines, and has no pay rates: the day is never the hours of a job.',
+  correct:
+    'Correct time needs one operation on a record type with time entries, under a permission of its own that is given by name only, and never through the owner’s seat.',
 } as const;
 
 type Row = Record<string, unknown>;
@@ -171,6 +214,20 @@ export function timeClockBindings(
       : [],
   );
 }
+
+/** The record types whose clock is a person's whole day. */
+export const dayClockEntities = (value: unknown): ReadonlySet<string> =>
+  new Set(
+    timeClockBindings(value).flatMap(({ binding }) =>
+      'day' in binding && binding.day ? [binding.entityId] : [],
+    ),
+  );
+
+/** The record types whose clocked time is work on that record. */
+export const jobTimeEntities = (value: unknown): ReadonlySet<string> => {
+  const days = dayClockEntities(value);
+  return new Set([...timeClockEntities(value)].filter((id) => !days.has(id)));
+};
 
 /** The record types that carry an active time block. */
 export function timeClockEntities(value: unknown): ReadonlySet<string> {
@@ -210,7 +267,7 @@ export function timeClockEngineFacts(
 ): readonly EngineFactDeclaration[] {
   const owners = new Set(
     timeClockBindings(value).flatMap(({ binding }) =>
-      binding.operation === 'setRate' ? [] : [binding.entityId],
+      binding.operation === 'clockIn' ? [binding.entityId] : [],
     ),
   );
   const { notStarted, clockedIn, clockedOut } = TIME_CLOCK_VALUES;
@@ -296,7 +353,10 @@ export function timeClockDeclarationProblem(
     return fail(TIME_CAPABILITY, TIME_CLOCK_COMPILER_SENTENCES.block);
   const blocks = new Map<
     string,
-    { entityId: string; clockIn: number; clockOut: number; setRate: number }
+    Record<TimeClockOperationBinding['operation'], number> & {
+      entityId: string;
+      day: boolean;
+    }
   >();
   for (const op of operations) {
     const block = TIME_CLOCK_COMPILER_SENTENCES.block;
@@ -337,15 +397,25 @@ export function timeClockDeclarationProblem(
       return fail(op.operationId, block);
     const seen = blocks.get(b.blockId) ?? {
       entityId: b.entityId,
+      day: 'day' in b && b.day === true,
       clockIn: 0,
       clockOut: 0,
       setRate: 0,
+      correct: 0,
     };
     if (seen.entityId !== b.entityId) return fail(b.blockId, block);
+    // One sort for the whole block; a day has no pay rates and is no line.
+    if (
+      seen.day !== ('day' in b && b.day === true) ||
+      (seen.day && lineParent(pkg as never, b.entityId))
+    )
+      return fail(op.operationId, TIME_CLOCK_COMPILER_SENTENCES.day);
     if (b.operation === 'setRate') {
       const rateProblem = setRateProblem(pkg, op, b);
       if (rateProblem) return fail(op.operationId, rateProblem);
     }
+    if (b.operation === 'correct' && !correctionHolds(pkg, op, b))
+      return fail(op.operationId, TIME_CLOCK_COMPILER_SENTENCES.correct);
     seen[b.operation] += 1;
     blocks.set(b.blockId, seen);
   }
@@ -359,6 +429,8 @@ export function timeClockDeclarationProblem(
       return fail(blockId, TIME_CLOCK_COMPILER_SENTENCES.block);
     if (seen.setRate > 1)
       return fail(blockId, TIME_CLOCK_COMPILER_SENTENCES.rates);
+    if (seen.correct > 1)
+      return fail(blockId, TIME_CLOCK_COMPILER_SENTENCES.correct);
     perEntity.add(seen.entityId);
   }
   return null;
@@ -399,6 +471,52 @@ function setRateProblem(
   )
     return TIME_CLOCK_COMPILER_SENTENCES.rates;
   return null;
+}
+
+/** The role key of the owner's seat, which holds every permission. */
+export const OWNER_SEAT_ROLE = 'staff-owner';
+/**
+ * CLOCK-FIX-1: nobody holds Correct time without being named for it. Its
+ * permission is its own and given by name only, so no role with every
+ * permission holds it, and the operation leaves the owner's seat out.
+ */
+function correctionHolds(
+  pkg: Extract<
+    VersionedNormalizedApplicationPackage,
+    { languageVersion: 'v6' }
+  >,
+  op: {
+    readonly operationId: string;
+    readonly permission: { readonly targetId: string };
+  },
+  b: TimeClockCorrectBinding,
+): boolean {
+  const own = op.permission.targetId;
+  return (
+    pkg.permissions.some(
+      (p) =>
+        (p as { byNameOnly?: unknown }).byNameOnly === true &&
+        p.permissionId === own,
+    ) &&
+    !pkg.operations.some(
+      (other) =>
+        other.operationId !== op.operationId &&
+        other.permission.targetId === own,
+    ) &&
+    pkg.queries.some(
+      (q) =>
+        isTimeEntriesRead(q) &&
+        q.sourceEntity.targetId === b.entityId &&
+        q.permission.targetId === b.timeReadPermission,
+    ) &&
+    (pkg.operationRoleNarrowings ?? []).some(
+      (one) =>
+        one.operationId === op.operationId && one.roleKey === OWNER_SEAT_ROLE,
+    ) &&
+    pkg.entities.some(
+      (e) => e.entityId === b.workerEntityId && e.lifecycle === 'active',
+    )
+  );
 }
 
 /**

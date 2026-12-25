@@ -1,10 +1,20 @@
+import {
+  documentTaxTies,
+  salesTaxTargets,
+  type SalesTaxLineMaker,
+  type SalesTaxTarget,
+} from './document-tax-draft.js';
+import type { StartingValueOffer } from './starting-value-offers.js';
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
 import {
   timeBillingTargets,
   type TimeBillingTarget,
 } from './time-billing-draft.js';
-import { POSTING_RULE_ROLES } from '@north-star/canonical-model';
+import {
+  POSTING_RULE_ROLES,
+  type RoleChoice,
+} from '@north-star/canonical-model';
 import {
   bookingStatesTargets,
   type BookingStatesTarget,
@@ -15,8 +25,15 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
+import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
+import type { NumberingOffer } from './change-kinds/declare-numbering.js';
+import type { TimeCorrectionsOffer } from './change-kinds/declare-time-corrections.js';
+import type { DayClockOffer } from './change-kinds/declare-day-clock.js';
+import type { ClockStagesOffer } from './change-kinds/declare-clock-stages.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
+import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
 import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
 import type { DocumentEmailOffer } from './document-email-offers.js';
 import type { WorkPlanOffer } from './work-plan-revision.js';
@@ -239,6 +256,8 @@ export interface TimeEntriesOffer {
   readonly lines?: ClockedLines;
   /** Other records count its quantities, so it takes no clock. */
   readonly counted?: true;
+  /** CLOCK-FIX-1: its clock is a person's whole day, no hours of a job. */
+  readonly day?: true;
   /** The block (and the recommended rules when none exist), drafted now. */
   readonly change: CustomizationPatch | null;
 }
@@ -269,6 +288,8 @@ export interface CustomizationTargets {
   readonly wordedButtons?: readonly WordedButton[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
   readonly timeBilling?: readonly TimeBillingTarget[];
+  /** SALES-TAX-T3A: invoices the sales tax form can turn on, with their credits. */
+  readonly salesTax?: readonly SalesTaxTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
@@ -389,8 +410,16 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
+  readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
+  readonly numberingOffers?: readonly NumberingOffer[];
+  readonly startingValueOffers?: readonly StartingValueOffer[];
+  readonly clockStagesOffers?: readonly ClockStagesOffer[];
+  readonly dayClockOffers?: readonly DayClockOffer[];
+  readonly timeCorrectionsOffers?: readonly TimeCorrectionsOffer[];
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
+  readonly roleReadsOffers?: readonly RoleReadsOffer[];
   readonly keptLinksOffers?: readonly KeptLinksOffer[];
   readonly documentEmailOffers?: readonly DocumentEmailOffer[];
   readonly workPlans?: readonly WorkPlanOffer[];
@@ -525,6 +554,8 @@ export interface CustomizationTargets {
     readonly permissions: 'all' | readonly string[];
     /** SHARED-NAMES-1: the role sees the names every company shares. */
     readonly sharedNames?: true;
+    /** ROLE-CHOICES-1: what the company ticked for the role. */
+    readonly choices?: readonly RoleChoice[];
   }[];
   /**
    * APPROVAL-FORM-1: the moves that need an approval now, with the settings
@@ -535,6 +566,7 @@ export interface CustomizationTargets {
     readonly label: string;
     readonly action: string;
     readonly roleKey?: string;
+    readonly byAmount?: true;
     readonly requesterMayDecide: boolean;
   }[];
   readonly metricLists?: readonly MetricListTarget[];
@@ -646,6 +678,10 @@ export interface DocumentTaxTarget {
   readonly label: string;
   readonly side: 'debit' | 'credit';
   readonly direction: 'receivable' | 'payable';
+  /** SALES-TAX-T3A: a credit that takes back lines of this invoice type. */
+  readonly takesLinesOf?: string;
+  /** Charges and buttons that draft its lines and name no tax code. */
+  readonly makers?: readonly SalesTaxLineMaker[];
 }
 
 export interface MetricListTarget {
@@ -1777,6 +1813,7 @@ export function customizationTargets(definition: {
           label: entityLabel.get(entityId) ?? entityId,
           action: String(transition.label),
           ...(roleKey !== undefined && { roleKey: String(roleKey) }),
+          ...(approval.steps !== undefined && { byAmount: true as const }),
           requesterMayDecide: approval.requesterMayDecide === true,
         },
       ];
@@ -1854,6 +1891,7 @@ export function customizationTargets(definition: {
         item.direction === 'payable'
           ? ('payable' as const)
           : ('receivable' as const),
+      ...documentTaxTies(definition, item),
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   const matchTargets = documentMatchTargets(definition);
@@ -1938,6 +1976,9 @@ export function customizationTargets(definition: {
                   ? ('all' as const)
                   : (role.applicationPermissions as readonly string[]),
               ...(role.sharedNames === true && { sharedNames: true as const }),
+              ...(Array.isArray(role.choices) && {
+                choices: role.choices as RoleChoice[],
+              }),
             }),
           ),
         }
@@ -2108,6 +2149,7 @@ function formOffers(definition: unknown): {
   wordedButtons?: readonly WordedButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
+  salesTax?: readonly SalesTaxTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
@@ -2197,6 +2239,7 @@ function formOffers(definition: unknown): {
     [],
   );
   const collect = safe('collect', () => collectTargets(definition), []);
+  const salesTax = safe('sales tax', () => salesTaxTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
     () => documentGenerationTargets(definition),
@@ -2248,6 +2291,7 @@ function formOffers(definition: unknown): {
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(collect.length ? { collect } : {}),
+    ...(salesTax.length ? { salesTax } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),

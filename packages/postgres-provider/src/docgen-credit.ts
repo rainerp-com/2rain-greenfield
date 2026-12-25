@@ -8,6 +8,7 @@
  * again inside the create's transaction under the locks of the record and its
  * invoices. When the two differ nothing is made.
  */
+import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -160,10 +161,14 @@ function stateProblem(
 
 const NOTHING_UNUSED =
   'Nothing was billed ahead for time that this record did not use, so there is nothing to credit.';
+const NOTHING_CORRECTED =
+  'No invoiced time of this record was corrected to less, so there is nothing to credit.';
 const isUnused = (
   binding: ReturnCreditBinding | UnusedTimeBinding,
-): binding is UnusedTimeBinding =>
-  binding.generation.target.kind === 'unusedTime';
+): binding is UnusedTimeBinding => givesTimeBack(binding.generation.target);
+const isCorrected = (
+  binding: Pick<ReturnCreditBinding | UnusedTimeBinding, 'generation'>,
+) => binding.generation.target.kind === 'correctedTime';
 
 /** What the button would draft now: goods that came back, or time not used. */
 function planCredit(
@@ -236,7 +241,13 @@ async function prepared(
   const problem = stateProblem(binding, plan);
   if (problem) refused(problem);
   if (!plan.anythingBack)
-    refused(isUnused(binding) ? NOTHING_UNUSED : NOTHING_BACK);
+    refused(
+      isCorrected(binding)
+        ? NOTHING_CORRECTED
+        : isUnused(binding)
+          ? NOTHING_UNUSED
+          : NOTHING_BACK,
+    );
   if (
     !(await readsInvoices(
       ctx.queryGateway,
@@ -426,7 +437,7 @@ export async function executeCredit(
     legalEntityId: company,
     values: {
       [field('name')]:
-        `${isUnused(binding) ? 'Time not used on' : 'Goods back on'} ${plan.recordName}`.slice(
+        `${isCorrected(binding) ? 'Corrected time of' : isUnused(binding) ? 'Time not used on' : 'Goods back on'} ${plan.recordName}`.slice(
           0,
           80,
         ),

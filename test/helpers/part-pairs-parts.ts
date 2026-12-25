@@ -11,7 +11,10 @@
  */
 import assert from 'node:assert/strict';
 
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  normalizeApplicationPackage,
+  ROLE_CHOICES,
+} from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
   bookableResourceTargets,
@@ -32,6 +35,7 @@ import {
   draftCalendarRevision,
   draftEditStages,
   draftLineBilling,
+  draftLinkedDocument,
   draftLinkedStep,
   draftMapRevision,
   draftOpenedRecord,
@@ -547,6 +551,22 @@ part(
   { needs: ['stages', 'raise.billTaken'] },
 );
 part(
+  'rule.creditLimit',
+  "An order is agreed only within its customer's credit limit",
+  'guardMove',
+  waits(ORDER, 'Agree', {
+    kind: 'creditLimit',
+    customer: relation(`${ORDER}_customer`),
+    limit: field('party_credit_limit'),
+    amount: {
+      field: field(`${LINES}_amount`),
+      lines: relation(`${LINES}_parent`),
+    },
+    agreed: ['Agreed'],
+  }),
+  { needs: ['stages'] },
+);
+part(
   'kept.while',
   'A started job stays as it is while its order is agreed',
   'declareKeptWhile',
@@ -1033,6 +1053,45 @@ part(
   flow('demand', { settled: { kind: 'lineStock' } }),
   { needs: ['stages', 'stock'], slot: 'flow' },
 );
+// BUY-FROM-LIST-1: orders to a supplier as the Builder's form makes them, whose
+// lines count as on order, and the buying list that orders into them.
+part(
+  'stock.bought',
+  'Purchases, drafted from the buying list',
+  ['declareBuyingOrders', 'addRecordType', 'declareItemFlow'],
+  (authored: Row) => {
+    const own = 'custom_purchases';
+    const made = draftLinkedDocument(
+      authored,
+      entity('location'),
+      'Purchases',
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Requested',
+        columns: [
+          { label: 'Unit', format: 'shortCode' },
+          { label: 'Unit rate', format: 'exactDecimal' },
+          { label: 'Amount', format: 'money' },
+        ],
+        headerReference: { label: 'Supplier', target: PARTY },
+        reference: { label: 'Product', target: ITEM },
+        stock: 'supply',
+      },
+    ) as { readonly patches: readonly Row[] };
+    return set([
+      ...made.patches,
+      {
+        kind: 'declareBuyingOrders',
+        entity: entity(own),
+        ordering: 'fromList',
+        supplier: relation(`${own}_supplier`),
+        price: field(`${own}_lines_unit_rate`),
+        lineAmount: field(`${own}_lines_amount`),
+      },
+    ]);
+  },
+);
 
 // ---- Counting ----------------------------------------------------------------
 part(
@@ -1091,6 +1150,35 @@ const TIME = ['addTimeEntries', 'setTimeClockRules'];
 part('time.job', 'People clock in on jobs', TIME, clock(JOB), {
   slot: 'clock',
 });
+part(
+  'time.jobStages',
+  'People clock in on a job only while it is under way',
+  'declareClockStages',
+  {
+    kind: 'declareClockStages',
+    entity: entity(JOB),
+    of: entity(JOB),
+    states: [`${NS}:state.${JOB}_under_way`],
+  },
+  { needs: ['clock', 'stages'] },
+);
+part(
+  'time.jobCorrect',
+  'Named people correct the time of a job',
+  'declareTimeCorrections',
+  { kind: 'declareTimeCorrections', entity: entity(JOB) },
+  { needs: ['clock'] },
+);
+part(
+  'time.day',
+  'People clock their whole day, beside the time on jobs',
+  'declareDayClock',
+  set([
+    recordType('Work days', []),
+    { kind: 'declareDayClock', entity: entity('custom_work_days') },
+  ]),
+  { needs: ['clock'] },
+);
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
 part(
@@ -1952,6 +2040,35 @@ part(
   { needs: ['reading'] },
 );
 
+// ---- Numbers ------------------------------------------------------------------------------
+part(
+  'number.new',
+  'Units number themselves, old ones too',
+  'declareNumbering',
+  {
+    kind: 'declareNumbering',
+    entity: entity(UNIT),
+    label: 'Unit number',
+    prefix: 'U',
+    start: '0101',
+    earlier: 'inOrder',
+  },
+);
+part(
+  'number.name',
+  'Jobs are called by a number of their own',
+  'declareNumbering',
+  {
+    kind: 'declareNumbering',
+    entity: entity(JOB),
+    label: 'Job number',
+    prefix: 'J',
+    start: '0101',
+    earlier: 'inOrder',
+    name: 'yes',
+  },
+);
+
 // ---- Roles --------------------------------------------------------------------------------
 part(
   'role.new',
@@ -1977,10 +2094,53 @@ part(
   },
   { slot: 'role', needs: ['approval'] },
 );
+// ROLE-CHOICES-1: with every box ticked, over a type the owner built.
+part(
+  'role.ticks',
+  'A staff role with every box of what it may see and do',
+  'saveStaffRole',
+  (authored: Row) => {
+    const definition = normal(authored);
+    const composed = composeStaffRole(
+      definition as never,
+      new Set(definition.permissions.map((p) => String(p.permissionId))),
+      {
+        label: 'Counter',
+        permissionIds: [
+          `${NS}:permission.${JOB}_read`,
+          `${NS}:permission.legal_entity_read`,
+        ],
+        ticks: ROLE_CHOICES,
+      },
+    );
+    assert.equal(composed.status, 'proposed', JSON.stringify(composed));
+    return (composed as { change: unknown }).change;
+  },
+  { slot: 'role' },
+);
 part('role.byName', 'Orders are seen by name only', 'declarePermissionByName', {
   kind: 'declarePermissionByName',
   permission: `${NS}:permission.${ORDER}_read`,
   mark: 'byName',
+});
+// READ-SCOPE-1: of a role the shipped application has.
+part(
+  'role.hides',
+  'A role does not see when a unit was built',
+  'declareRoleReads',
+  {
+    kind: 'declareRoleReads',
+    roleKey: 'mechanic-driver',
+    entity: entity(UNIT),
+    hiddenFields: [field(`${UNIT}_built_on`)],
+  },
+);
+part('role.own', 'A role sees only its own jobs', 'declareRoleReads', {
+  kind: 'declareRoleReads',
+  roleKey: 'mechanic-driver',
+  entity: entity(JOB),
+  hiddenFields: [],
+  ownBy: relation(`${JOB}_worker`),
 });
 part('role.narrow', 'One role loses an action', 'narrowPermission', {
   kind: 'narrowPermission',
@@ -2165,6 +2325,12 @@ part('view.metric', 'A figure above the list', 'addMetricCard', {
   surface: listOf(ORDER),
   label: 'Orders',
 });
+part(
+  'view.changes',
+  'An order’s page lists its changes',
+  'declareChangeHistory',
+  { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
+);
 part('view.arrange', 'The order list is arranged', 'arrangeLayout', {
   kind: 'arrangeLayout',
   surface: listOf(ORDER),
@@ -2362,6 +2528,26 @@ part(
     });
   },
   { needs: ['stages'] },
+);
+
+// LOOKUP-KEEP-1: a job's rate is a plain number, as is an item's lead time.
+part(
+  'record.starts',
+  'A rate of a job starts at the rate of its unit',
+  ['addField', 'declareStartingValue'],
+  set([
+    {
+      kind: 'addField',
+      entity: entity(UNIT),
+      field: { label: 'Usual rate', type: 'decimal', scale: 2 },
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(JOB),
+      fieldId: field(`${JOB}_rate`),
+      from: `${relation(`${JOB}_unit`)} ${field(`${UNIT}_usual_rate`)}`,
+    },
+  ]),
 );
 
 export const PARTS: readonly Part[] = parts;

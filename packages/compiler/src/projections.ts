@@ -1,3 +1,11 @@
+import {
+  bindChangeHistories,
+  declaresChangeHistory,
+} from '../../canonical-model/src/change-history.js';
+import {
+  pricedValues,
+  startingValues,
+} from '../../canonical-model/src/starting-value-schema.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
   bindDocumentEmails,
@@ -48,6 +56,7 @@ import {
   DOCGEN_TAKEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import { CORRECTED_TIME_SURFACE_READER } from '../../canonical-model/src/clock-stages.js';
 import { BILLING_UNUSED_TIME_SURFACE_READER } from '../../canonical-model/src/billing.js';
 import { declaresLineWords } from '../../canonical-model/src/line-words.js';
 import {
@@ -62,6 +71,10 @@ import {
   readsViewer,
   WORK_LOG_SURFACE_READER,
 } from '../../canonical-model/src/work-log.js';
+import {
+  BUYING_ORDER_SURFACE_READER,
+  buyingOrdersDeclared,
+} from '../../canonical-model/src/buying-orders.js';
 import {
   ITEM_FLOW_SURFACE_READER,
   RECEIVED_STOCK_SURFACE_READER,
@@ -1209,6 +1222,17 @@ export function lowerBaseProjectionPayloads(
       dueAgain: bindDueAgain(verificationPackageRevision),
     };
   }
+  // HISTORY-1: the types whose page lists its changes, with every name the
+  // list can need; the operation catalog's floor asks for a runtime that reads it.
+  if (declaresChangeHistory(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      changeHistories: bindChangeHistories(verificationPackageRevision),
+    };
+  }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by
   // the generate capability; the surface reader rises to rung 101.
   const generations = documentGenerationsOf(verificationPackageRevision);
@@ -1310,6 +1334,10 @@ export function lowerBaseProjectionPayloads(
         // CREDIT-AHEAD-1: a credit for time not used needs its reader.
         generations.some((g) => g.target.kind === 'unusedTime')
           ? BILLING_UNUSED_TIME_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // CLOCK-FIX-1: a credit for corrected time needs its reader.
+        generations.some((g) => g.target.kind === 'correctedTime')
+          ? CORRECTED_TIME_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
         // amount before its discount.
@@ -2420,6 +2448,8 @@ function surfaceManifestPayload(
     )
       ? ITEM_FLOW_SURFACE_READER
       : 0,
+    // BUY-FROM-LIST-1: an older reader refuses the List's new key.
+    buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
@@ -3929,6 +3959,17 @@ function operationInputContract(
   const derivedIds = new Set(
     (lineTotals.derived ?? []).map(({ fieldId }) => fieldId),
   );
+  // LOOKUP-KEEP-1: where a starting value came from is nobody's input.
+  const startEvidence = new Set(
+    startingValues(lineTotals.resolved).flatMap((rule) => [
+      rule.basisFieldId,
+      rule.referenceValueFieldId,
+    ]),
+  );
+  // A move that asks for such a field looks nothing up.
+  const looked = moveArgumentFields
+    ? pricedValues(lineTotals.resolved)
+    : (lineTotals.resolved ?? []);
   const createOnlyIds = new Set(
     effectKind === 'updateRecordEffect' || moveArgumentFields
       ? (lineTotals.createOnly ?? [])
@@ -3945,23 +3986,26 @@ function operationInputContract(
       !numberingOf(field) &&
       !derivedIds.has(field.fieldId) &&
       !createOnlyIds.has(field.fieldId) &&
+      !startEvidence.has(field.fieldId) &&
       !lineTotals.protectedIds?.has(field.fieldId),
   );
   // A number assigned at issue (OPEN-ITEM-1) is the core's, never a create's.
   const assignedFields = allFields.flatMap((field) => {
-    const numbering = numberingOf(field);
-    return numbering && !numbering.assignOn
-      ? [
-          {
-            classification:
-              field.classification === 'public'
-                ? ('PUBLIC' as const)
-                : ('INTERNAL' as const),
-            fieldId: field.fieldId,
-            ...numbering,
-          },
-        ]
-      : [];
+    const declared = numberingOf(field);
+    if (!declared || declared.assignOn) return [];
+    // NUMBER-OWN-1: a count for the approver, nothing the server works by.
+    const { notCounted: _notCounted, ...numbering } = declared;
+    void _notCounted;
+    return [
+      {
+        classification:
+          field.classification === 'public'
+            ? ('PUBLIC' as const)
+            : ('INTERNAL' as const),
+        fieldId: field.fieldId,
+        ...numbering,
+      },
+    ];
   });
   const writesFields =
     effectKind === 'createRecordEffect' ||
@@ -4095,9 +4139,7 @@ function operationInputContract(
     ...(effectKind === 'createRecordEffect' && assignedFields.length > 0
       ? { assignedFields }
       : {}),
-    ...(writesFields && lineTotals.resolved?.length
-      ? { resolvedValues: lineTotals.resolved }
-      : {}),
+    ...(writesFields && looked.length ? { resolvedValues: looked } : {}),
     ...(writesFields && lineTotals.derived?.length
       ? { derivedFields: lineTotals.derived }
       : {}),

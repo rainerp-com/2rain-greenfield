@@ -362,7 +362,8 @@ function unbilledLines(
 /**
  * The buttons that bill the time clocked on this type, each with the records
  * whose time it still accepts: at their present stage, and at a rate that is
- * not zero. Which of that time is on no issued invoice is the database's to
+ * not zero. Which of that time is on no issued invoice, and what of invoiced
+ * time is still due from the customer the record names, is the database's to
  * say (`require_record_archivable`), for all of them at once.
  */
 export function billableTime(
@@ -390,6 +391,10 @@ export function billableTime(
     const values: unknown[] = [ids];
     const bind = (value: unknown) => '$' + String(values.push(value));
     const { approvedStateIds: approved, rate } = target.lines;
+    const held = (id: string) => {
+      const column = columnOf(storage, entity, id);
+      return column ? 'o.' + quoted(column) + '::text' : 'NULL::text';
+    };
     const machine = machineOf(release, entity);
     const at = [generation.gateStateIds, approved].flatMap((states) =>
       states?.length && machine
@@ -431,7 +436,11 @@ export function billableTime(
     return [
       {
         text: [
-          'SELECT ' + idOf(entity, 'o') + '::text AS id FROM',
+          'SELECT ' + idOf(entity, 'o') + '::text AS id,',
+          held(target.counterpartyRelationId) + ' AS party,',
+          ('code' in target.currency
+            ? bind(target.currency.code) + '::text'
+            : held(target.currency.fieldId)) + ' AS currency FROM',
           tableOf(entity),
           'o WHERE ' + idOf(entity, 'o') + '=ANY($1::uuid[])',
           ...at.map((term) => 'AND ' + term),

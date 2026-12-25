@@ -1,0 +1,9 @@
+{
+  "packet": "CREDIT-LIMIT-2",
+  "rationale": {
+    "unobserved": "CREDIT-LIMIT-2 lets an action of a record type stop at the credit limit of the linked customer (a creditLimit condition of a transition). No corpus package declares one. test/unit/credit-limit.test.ts covers the Customize member, its refusals, the compiled reader and the words; test/postgres/credit-limit.test.ts, credit-limit-together.test.ts, credit-limit-agreed.test.ts and credit-limit-clicks.test.ts run it on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].amount.relationId.$presence"
+  ]
+}

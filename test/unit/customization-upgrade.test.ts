@@ -1,3 +1,4 @@
+import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
 import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
   DUE,
@@ -6,6 +7,10 @@ import {
   plainReading,
   serviceDue,
 } from '../helpers/due-changes.js';
+import {
+  hourlyRule,
+  startingPatches,
+} from '../helpers/starting-values-fixture.js';
 import { KEPT, keptPatches } from '../helpers/kept-records-fixture.js';
 import { deliveryId, linkedStepChain } from '../helpers/linked-step-fixture.js';
 import {
@@ -578,6 +583,10 @@ const billedAgreements = applied(agreements, [
     invoice: { newLabel: 'Agreement invoice', prefix: 'AI' },
   }),
 ]);
+const buyableOrders = withoutBuying() as Base;
+const retiredOrders = structuredClone(buyableOrders);
+declaration(retiredOrders, 'entities', 'entityId', BUYING.entity).lifecycle =
+  'retired';
 const retiredRepeatBilled = structuredClone(billedAgreements);
 declaration(
   retiredRepeatBilled,
@@ -666,6 +675,13 @@ const [retiredDueJob, retiredDuePlan] = (
   declaration(copy, 'entities', 'entityId', entityId).lifecycle = 'retired';
   return copy;
 }) as [Base, Base];
+// LOOKUP-KEEP-1: jobs that start at their customer's hourly price.
+const startTypes = applied(base, [
+  { kind: 'changeSet', patches: startingPatches() },
+]) as Base;
+const retiredStart = structuredClone(startTypes);
+declaration(retiredStart, 'entities', 'entityId', hourlyRule.entity).lifecycle =
+  'retired';
 // JOB-RIGHT-1: jobs, their sections and the kinds of work a section names.
 const keptTypes = applied(base, [
   { kind: 'changeSet', patches: keptPatches() },
@@ -730,6 +746,22 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_repair_order'),
+).lifecycle = 'retired';
+// CLOCK-FIX-1: a day clock stands on a type of its own, beside the job's.
+const withWorkDays = applied(clockedRepairOrders, [
+  {
+    kind: 'addRecordType',
+    label: 'Work day',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+]) as Base;
+const retiredWorkDays = structuredClone(withWorkDays);
+declaration(
+  retiredWorkDays,
+  'entities',
+  'entityId',
+  id('entity.custom_work_day'),
 ).lifecycle = 'retired';
 // WORK-LOG slice 1: the block replays over the same retired-type destination.
 const workLogBlock = customization.draftWorkLog(repairOrders as never, {
@@ -1707,6 +1739,14 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_agreements'),
   },
+  // LOOKUP-KEEP-1: a retired record type identifies it.
+  declareStartingValue: {
+    source: startTypes,
+    conflict: retiredStart,
+    change: hourlyRule,
+    code: 'RETIRED_TARGET',
+    subject: hourlyRule.entity,
+  },
   // JOB-RIGHT-1: a retired record type identifies each.
   declareKeptWhile: {
     source: keptTypes,
@@ -1721,6 +1761,19 @@ const cases = {
     change: KEPT.links,
     code: 'RETIRED_TARGET',
     subject: KEPT.links.entity,
+  },
+  // READ-SCOPE-1: a retired record type identifies it.
+  declareRoleReads: {
+    source: keptTypes,
+    conflict: retiredKept,
+    change: {
+      kind: 'declareRoleReads',
+      roleKey: 'mechanic-driver',
+      entity: KEPT.while.entity,
+      hiddenFields: [id('field.custom_sections_amount')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: KEPT.while.entity,
   },
   // SEND-MAIL-1: a retired record type identifies it.
   declareDocumentEmail: {
@@ -1746,6 +1799,73 @@ const cases = {
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),
+  // HISTORY-1: a retired record type identifies it.
+  declareChangeHistory: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareChangeHistory',
+      entity: id('entity.custom_repair_order'),
+      show: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // BUY-FROM-LIST-1: a retired kind of order identifies it.
+  declareBuyingOrders: {
+    source: buyableOrders,
+    conflict: retiredOrders,
+    change: { ...BUYING },
+    code: 'RETIRED_TARGET',
+    subject: BUYING.entity,
+  },
+  // NUMBER-OWN-1: a retired record type identifies it.
+  declareNumbering: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareNumbering',
+      entity: id('entity.custom_repair_order'),
+      label: 'Order number',
+      prefix: 'R',
+      start: '0101',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // CLOCK-FIX-1: a destination that retired the record type names it.
+  declareClockStages: {
+    source: clockedRepairOrders,
+    conflict: retiredClockedRepairOrders,
+    change: {
+      kind: 'declareClockStages',
+      entity: id('entity.custom_repair_order'),
+      of: id('entity.custom_repair_order'),
+      states: [id('state.custom_repair_order_open')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  declareDayClock: {
+    source: withWorkDays,
+    conflict: retiredWorkDays,
+    change: {
+      kind: 'declareDayClock',
+      entity: id('entity.custom_work_day'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_work_day'),
+  },
+  declareTimeCorrections: {
+    source: clockedRepairOrders,
+    conflict: retiredClockedRepairOrders,
+    change: {
+      kind: 'declareTimeCorrections',
+      entity: id('entity.custom_repair_order'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

@@ -7,7 +7,8 @@
  *
  * - while its old draft is live it stays there, and the press names the draft;
  * - once the draft or its line was removed it is billed on the new type;
- * - on an issued invoice it is billed until that invoice is voided.
+ * - on an issued invoice it is billed until that invoice is voided;
+ * - CLOCK-FIX-1: what a correction added to invoiced time keeps to the same.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -28,6 +29,8 @@ import {
   VISIT,
 } from '../helpers/time-billing-fixture.js';
 import { timeBillingWorld } from '../helpers/time-billing-world.js';
+import { nameFor } from '../helpers/time-correctors.js';
+import { wallMinute } from '../../apps/web/src/time-correction.js';
 
 const LINE = '2 h at CAD 90.00 an hour, 3 Feb 2025';
 
@@ -37,7 +40,9 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
     t.diagnostic(
       `${phase}: ${String(Math.round((performance.now() - began) / 1000))} s`,
     );
-  const { release, button } = twoInvoiceTypes();
+  const { release, button } = twoInvoiceTypes([
+    () => ({ kind: 'declareTimeCorrections', entity: `${NS}:entity.${VISIT}` }),
+  ]);
   await withEphemeralPostgres(
     'time-billing-invoice-type',
     async ({ connection }) => {
@@ -97,31 +102,68 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
 
         mark('installed');
         await publish(BILL);
-        const visits: Record<string, { visit: string; draft: string }> = {};
+        const visits: Record<
+          string,
+          { visit: string; draft: string; entryId: string; start: Date }
+        > = {};
         let minute = 0;
         for (const name of [
           'Live',
           'Line removed',
           'Draft removed',
           'Issued',
+          'Corrected',
         ]) {
           const visit = await s.visit(name, '90');
           // One sign-in clocks one visit at a time: two hours, then the next.
-          await s.clocked(
+          const start = new Date(Date.UTC(2025, 1, 3, 8, minute));
+          const entryId = await s.clocked(
             w.ben,
             VISIT,
             visit,
-            new Date(Date.UTC(2025, 1, 3, 8, minute)).toISOString(),
+            start.toISOString(),
             120,
           );
           minute += 121;
           const { documentId } = await press(visit, BILL);
           assert.deepEqual(await s.lines(documentId!), [[LINE, '180.00']]);
-          visits[name] = { visit, draft: documentId! };
+          visits[name] = { visit, draft: documentId!, entryId, start };
         }
-        const [live, line, draft, issued] = Object.values(visits);
+        const [live, line, draft, issued, corrected] = Object.values(visits);
         const sent = await s.issue(issued!.draft, '180');
         assert.equal(sent.outcome, 'succeeded', JSON.stringify(sent));
+
+        // Invoiced, then corrected to 2:30: 45.00 waits on a draft.
+        const { visit: put, entryId, start } = corrected!;
+        const out = await s.issue(corrected!.draft, '180');
+        assert.equal(out.outcome, 'succeeded', JSON.stringify(out));
+        const drop = await nameFor(w, w.ana, [VISIT]);
+        await w.clock('2025-02-04T18:00:00Z');
+        const [row] = await w.entries('manager', VISIT, put);
+        const wall = (minutes: number) =>
+          wallMinute(
+            new Date(start.getTime() + minutes * 60_000).toISOString(),
+            row!.zone as string | null,
+          );
+        const fixed = await w.invoke(w.ana.actor, `${VISIT}_correct_time`, {
+          recordId: put,
+          arguments: {
+            act: 'correct',
+            entryId,
+            entryRevision: 2,
+            // The last visit of the day, so nothing is clocked after it.
+            startedAt: wall(0),
+            endedAt: wall(150),
+            reason: 'Stayed longer',
+          },
+        });
+        assert.equal(fixed.outcome, 'succeeded', JSON.stringify(fixed));
+        await drop();
+        const difference = (await press(put, BILL)).documentId!;
+        assert.deepEqual(
+          (await s.lines(difference)).map(([, amount]) => amount),
+          ['45.00'],
+        );
 
         mark('drafted on the first type');
         await rollBack();
@@ -163,6 +205,26 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
           );
         }
         assert.deepEqual(await totals(live!.visit), drafted('180.00'));
+
+        // A difference that waits on the old draft is named there too, and is
+        // billed here once that draft's line was removed.
+        assert.match(
+          await refused(put, SERVICE_INVOICE),
+          /No new time to bill on Corrected\. What a correction added to the time of 3 Feb 2025 on Corrected is already on the draft customer bill of CAD 45\.00 \(it has no number yet\) and is not billed here\. Issue that draft, or remove the line there and press again\./u,
+          'the draft that holds the difference is not named',
+        );
+        const [waits] = await s.lineRecords(difference);
+        await archive(`${BILL}_lines`, waits!.recordId);
+        const moved = await press(put, SERVICE_INVOICE);
+        assert.deepEqual(
+          (await s.lines(moved.documentId!, SERVICE_INVOICE)).map(
+            ([, amount]) => amount,
+          ),
+          ['45.00'],
+        );
+        assert.deepEqual(moved.notes, [
+          'What a correction added to the time of 3 Feb 2025 on Corrected was on another draft invoice that was removed, so it is free to bill again.',
+        ]);
 
         // Its line, or then the whole draft, was removed: the hours are free.
         for (const { draft: removed } of [line!, draft!]) {

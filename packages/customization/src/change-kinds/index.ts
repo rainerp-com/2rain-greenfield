@@ -10,7 +10,14 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { changeHistoryKind } from './declare-change-history.js';
+import { buyingOrdersKind } from './declare-buying-orders.js';
+import { numberingKind } from './declare-numbering.js';
+import { clockStagesKind } from './declare-clock-stages.js';
+import { timeCorrectionsKind } from './declare-time-corrections.js';
+import { dayClockKind } from './declare-day-clock.js';
 import { preparedBillsKind } from './declare-prepared-bills.js';
+import { startingValueKind } from './declare-starting-value.js';
 import { keptWhileKind } from './declare-kept-while.js';
 import { keptLinksKind } from './declare-kept-links.js';
 import { documentEmailKind } from './declare-document-email.js';
@@ -20,10 +27,18 @@ import { dueKind } from './declare-due.js';
 import { stockCostsKind } from './declare-stock-costs.js';
 import { labourCostKind } from './declare-labour-cost.js';
 import { permissionByNameKind } from './declare-permission-by-name.js';
+import { roleReadsKind } from './declare-role-reads.js';
 
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { changeHistoryKind } from './declare-change-history.js';
+export { buyingOrdersKind } from './declare-buying-orders.js';
+export { numberingKind } from './declare-numbering.js';
+export { startingValueKind } from './declare-starting-value.js';
+export { clockStagesKind } from './declare-clock-stages.js';
+export { timeCorrectionsKind } from './declare-time-corrections.js';
+export { dayClockKind } from './declare-day-clock.js';
 export { preparedBillsKind } from './declare-prepared-bills.js';
 export { keptWhileKind } from './declare-kept-while.js';
 export { keptLinksKind } from './declare-kept-links.js';
@@ -34,6 +49,7 @@ export { dueKind } from './declare-due.js';
 export { stockCostsKind } from './declare-stock-costs.js';
 export { labourCostKind } from './declare-labour-cost.js';
 export { permissionByNameKind } from './declare-permission-by-name.js';
+export { roleReadsKind } from './declare-role-reads.js';
 
 /**
  * CHANGE-KIND-SCAFFOLD-1: every change kind declared by a descriptor, in
@@ -55,7 +71,15 @@ export const CHANGE_KINDS = Object.freeze([
   documentEmailKind,
   workPlanKind,
   stockCostsKind,
+  changeHistoryKind,
+  roleReadsKind,
+  startingValueKind,
   preparedBillsKind,
+  buyingOrdersKind,
+  numberingKind,
+  clockStagesKind,
+  timeCorrectionsKind,
+  dayClockKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

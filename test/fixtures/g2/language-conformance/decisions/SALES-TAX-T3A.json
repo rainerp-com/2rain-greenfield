@@ -1,0 +1,9 @@
+{
+  "packet": "SALES-TAX-T3A",
+  "rationale": {
+    "unobserved": "SALES-TAX-T3A lets a company's own document type name the line field that holds its tax code (`documentTaxes[].lineTaxCodeFieldId`), so a blank code can be refused at Issue naming the line. An owner turns it on in Customize; no first-party sample declares one, and its absence is every shipped tax declaration. Its form and refusals are exercised in test/unit/sales-tax-form.test.ts and test/unit/document-tax-customize.test.ts, its amounts, void, credit and live turn-on on PostgreSQL in test/postgres/sales-tax-amounts.test.ts, sales-tax-credit-parts.test.ts and sales-tax-live.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTaxes[].lineTaxCodeFieldId.$presence"
+  ]
+}

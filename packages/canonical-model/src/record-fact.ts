@@ -3,6 +3,7 @@ import type {
   MoveConditionDefinition,
 } from './move-condition.js';
 
+import { compileCreditLimit, creditLimitProblem } from './credit-limit.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
@@ -772,6 +773,23 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     },
     // That it is empty is said to whoever may make the move, and no text.
     reads: () => [],
+  },
+  /** The customer stays within the credit limit. */
+  creditLimit: {
+    problem: creditLimitProblem,
+    compile: compileCreditLimit,
+    // The customer's name comes from the get of the customer type itself.
+    reads: (c) => [
+      { of: c.customerEntityId, queryId: c.customerReadQueryId },
+      ...c.works.flatMap(({ entityId, readQueryIds: [own, lines] }) => [
+        { of: entityId, queryId: own! },
+        ...(lines ? [{ of: lines, queryId: lines }] : []),
+      ]),
+      ...[
+        ...c.charges.flatMap((one) => one.readQueryId ?? []),
+        ...(c.builtIn?.readQueryIds ?? []),
+      ].map((queryId) => ({ of: queryId, queryId })),
+    ],
   },
 };
 

@@ -104,6 +104,8 @@ export function timeTotalRead(
       (binding): binding is Row =>
         isRow(binding) &&
         binding.entityId === entityId &&
+        // CLOCK-FIX-1: a person's whole day is nobody's hours to total.
+        binding.day !== true &&
         typeof binding.blockId === 'string',
     );
   if (!block) return null;

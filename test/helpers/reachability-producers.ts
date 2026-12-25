@@ -132,6 +132,9 @@ export const reachabilityProducers = [
     'test/unit/work-log-web.test.ts',
     'test/unit/x3-guarded-moves.test.ts',
     'test/unit/customer-link-days.test.ts',
+    'test/unit/declare-buying-orders-customize.test.ts',
+    'test/unit/role-choices.test.ts',
+    'test/unit/declare-clock-stages-customize.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -220,6 +223,10 @@ export const reachabilityProducers = [
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/work-plan-read.test.ts',
     'test/unit/xlsx-writer.test.ts',
+    'test/unit/sales-tax-page.test.ts',
+    'test/unit/stock-difference-live-bodies.test.ts',
+    'test/unit/credit-limit.test.ts',
+    'test/unit/time-corrections.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',
@@ -308,6 +315,10 @@ export const reachabilityProducers = [
     'test/unit/visible-text.test.ts',
     'test/unit/work-plan.test.ts',
     'test/unit/zone-data-guard.test.ts',
+    'test/unit/sales-tax-form.test.ts',
+    'test/unit/stock-difference.test.ts',
+    'test/unit/role-reads.test.ts',
+    'test/unit/proof2-refusals.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',
@@ -396,6 +407,10 @@ export const reachabilityProducers = [
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/ci-times.test.ts',
+    'test/unit/declare-change-history-customize.test.ts',
+    'test/unit/declare-numbering-customize.test.ts',
+    'test/unit/starting-values.test.ts',
+    'test/unit/taken-titles.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',
@@ -484,6 +499,9 @@ export const reachabilityProducers = [
     'test/unit/withheld-list-names.test.ts',
     'test/unit/workflow-happened.test.ts',
     'test/unit/prepaid-costs.test.ts',
+    'test/unit/record-changes.test.ts',
+    'test/unit/approve-by-amount.test.ts',
+    'test/unit/day-clock.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

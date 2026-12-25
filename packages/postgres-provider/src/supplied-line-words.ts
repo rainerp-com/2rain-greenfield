@@ -6,6 +6,7 @@ import type {
   DocumentGenerationDeclaration,
   DocumentGenerationLineWords,
 } from '../../canonical-model/src/document-generation.js';
+import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
   copiedLineFieldIds,
   cutAtWord,
@@ -85,6 +86,33 @@ export function lineWordFields(
   return found;
 }
 
+/** Where the lines of this type hold their tax code, when they do. */
+function lineTaxCodeFields(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  line: Entity,
+): readonly string[] {
+  return [
+    ...new Set(
+      parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
+        (operation) => {
+          const openItem =
+            'openItem' in operation ? operation.openItem : undefined;
+          const issue =
+            openItem?.bindingVersion === 'openItem.issueApply/v1' ||
+            openItem?.bindingVersion === 'openItem.issueApply/v2'
+              ? openItem.issue
+              : openItem;
+          return isOpenItemIssue(issue) &&
+            issue.item.lines?.entityId === line.entityId &&
+            issue.tax?.lineTaxCodeFieldId
+            ? [issue.tax.lineTaxCodeFieldId]
+            : [];
+        },
+      ),
+    ),
+  ];
+}
+
 /** A text is compared as it is written: "1.0" is another code than "1". */
 const textFields = (entity: Entity): string[] =>
   entity.columns
@@ -112,6 +140,7 @@ export async function editsSinceClaim(
   const moved = lines.filter((line) => line.current !== line.claimed);
   if (!moved.length) return new Map();
   const words = lineWordFields(asked.view, asked.line);
+  const codes = lineTaxCodeFields(asked.view, asked.line).map(auditFieldId);
   const byAudit = new Map(
     asked.line.columns.map((c) => [
       auditFieldId(c.canonicalFieldId),
@@ -124,6 +153,7 @@ export async function editsSinceClaim(
     record_id: string;
     revision: string;
     fields: readonly string[];
+    blank: readonly string[];
   }>(
     `SELECT d.record_id, d.revision::text,
             array(SELECT c->>'fieldId' FROM jsonb_array_elements(d.changes) c
@@ -134,7 +164,10 @@ export async function editsSinceClaim(
                                AND c#>>'{oldState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
                                AND c#>>'{newState,value}' ~ '^-?[0-9]+([.][0-9]+)?$'
                               THEN (c#>>'{oldState,value}')::numeric <> (c#>>'{newState,value}')::numeric
-                              ELSE true END) AS fields
+                              ELSE true END) AS fields,
+            array(SELECT c->>'fieldId' FROM jsonb_array_elements(d.changes) c
+                   WHERE c#>>'{oldState,state}' IN ('CLEARED','ABSENT')
+                      OR c#>>'{oldState,state}' = 'VALUE' AND c#>>'{oldState,value}' = '') AS blank
        FROM platform.trust_business_change_documents d
       WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3
         AND d.record_id = ANY($4::text[]) AND d.invocation_outcome='SUCCEEDED'`,
@@ -155,6 +188,14 @@ export async function editsSinceClaim(
           Number(row.revision) <= line.current,
       );
       const told = new Set(since.map((row) => Number(row.revision)));
+      // SALES-TAX-T3A: a tax code the button left blank is a person's to type,
+      // and typing it changes nothing the button claimed. One it wrote is not.
+      const answered = codes.filter((code) => {
+        const first = since
+          .filter((row) => row.fields.includes(code))
+          .sort((a, b) => Number(a.revision) - Number(b.revision))[0];
+        return first?.blank.includes(code);
+      });
       const typed = new Set<string>();
       const claimed = new Set<string>();
       let unnamed = false;
@@ -162,6 +203,7 @@ export async function editsSinceClaim(
         const fieldId = byAudit.get(name);
         if (fieldId === undefined) unnamed = true;
         else if (words.has(fieldId)) typed.add(fieldId);
+        else if (answered.includes(name)) continue;
         else claimed.add(fieldId);
       }
       return [
@@ -637,6 +679,25 @@ const NAME_CHARACTERS = 60;
 const QUOTED = 10;
 const QUOTED_CHARACTERS = 120;
 
+/** What a line of this type is called by, as SQL over its own columns. */
+export function lineNameExpression(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  line: Entity,
+): string {
+  const words = lineWordFields(view, line);
+  // A line whose button only copies text is called by that text.
+  const copied = copiedLineFieldIds(view.projections.surface.payload);
+  const columns = [
+    ...line.columns.filter((c) => words.has(c.canonicalFieldId)),
+    ...line.columns.filter(
+      (c) =>
+        c.fieldContract.fieldKind === 'textFieldType' &&
+        copied.has(c.canonicalFieldId),
+    ),
+  ].map((c) => `nullif(btrim(${identifier(c.physicalName)}::text), '')`);
+  return columns.length ? `coalesce(${columns.join(', ')})` : 'NULL::text';
+}
+
 /** The first words on each line, to name it in a sentence. */
 export async function namesOfLines(
   client: PoolClient,
@@ -650,21 +711,11 @@ export async function namesOfLines(
   line: Entity,
   lineIds: readonly string[],
 ): Promise<ReadonlyMap<string, string>> {
-  const words = lineWordFields(request.view, line);
-  // A line whose button only copies text is called by that text.
-  const copied = copiedLineFieldIds(request.view.projections.surface.payload);
-  const columns = [
-    ...line.columns.filter((c) => words.has(c.canonicalFieldId)),
-    ...line.columns.filter(
-      (c) =>
-        c.fieldContract.fieldKind === 'textFieldType' &&
-        copied.has(c.canonicalFieldId),
-    ),
-  ].map((c) => `nullif(btrim(${identifier(c.physicalName)}::text), '')`);
-  if (!columns.length || !lineIds.length) return new Map();
+  const name = lineNameExpression(request.view, line);
+  if (name === 'NULL::text' || !lineIds.length) return new Map();
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{ record_id: string; name: string | null }>(
-      `SELECT record_id::text, coalesce(${columns.join(', ')}) AS name
+      `SELECT record_id::text, ${name} AS name
          FROM ${fulfillmentTable(line)}
         WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])`,
       [request.context.tenantId, request.context.environmentId, [...lineIds]],

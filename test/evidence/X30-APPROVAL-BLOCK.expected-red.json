@@ -118,7 +118,7 @@
     {
       "name": "x30-self-approval",
       "claim": "Where the declaration does not say requesterMayDecide, the requester never decides their own request (X8 default).",
-      "file": "db/migrations/0236_sole_owner_while_role_stands.sql",
+      "file": "db/migrations/0300_approve_by_amount.sql",
       "original": "  IF p_role IS NULL THEN RETURN CASE WHEN own THEN 'selfRefused' ELSE 'holder' END; END IF;",
       "replacement": "  IF p_role IS NULL THEN RETURN 'holder'; END IF;",
       "test": {
@@ -141,8 +141,8 @@
       "name": "x30-state-writer-approved-edge",
       "claim": "The single state writer moves an approved edge only when the same transaction consumed a matching decision, whoever calls it; a capability on an approved edge is refused (X15).",
       "file": "packages/postgres-provider/src/record-state-move.ts",
-      "original": "    if (consumed.rows[0]?.consumed !== true)\n",
-      "replacement": "    if (consumed.rows[0]?.consumed !== true && false)\n",
+      "original": "      consumed.rows[0]?.consumed !== true &&\n",
+      "replacement": "      consumed.rows[0]?.consumed !== true &&\n      false &&\n",
       "test": {
         "files": ["test/postgres/x30-approval-block.test.ts"]
       },
@@ -432,7 +432,7 @@
     {
       "name": "x30-company-history",
       "claim": "The approval history of a company-owned record contains only that company’s decisions.",
-      "file": "db/migrations/0236_sole_owner_while_role_stands.sql",
+      "file": "db/migrations/0300_approve_by_amount.sql",
       "original": "ELSE a.record_id = p_record AND a.legal_entity_id IS NOT DISTINCT FROM p_company END)",
       "replacement": "ELSE a.record_id = p_record AND (a.legal_entity_id IS NOT DISTINCT FROM p_company OR true) END)",
       "test": {

@@ -1129,8 +1129,10 @@ export async function reviewChargeBinding(
             now.revision !== line.lineRevision ||
             (roleDeclared &&
               now.roleId !== (classify(line.componentId).roleId ?? null)) ||
+            // SALES-TAX-T3A: a charge that names no code leaves it to a person.
             (issued.tax !== undefined &&
-              now.taxCode !== (classify(line.componentId).taxCode ?? null))),
+              classify(line.componentId).taxCode !== undefined &&
+              now.taxCode !== classify(line.componentId).taxCode)),
         fence: line.fence,
       };
     }),

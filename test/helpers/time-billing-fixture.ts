@@ -224,8 +224,13 @@ export const timeBillingRelease = () =>
   (fixture ??= releaseOf(timeBillingAuthored().authored));
 
 /** Two invoice types and no button that bills time: a test publishes them. */
-export function twoInvoiceTypes() {
-  const { authored } = timeBillingAuthored(BEFORE_BUTTONS, [SECOND_INVOICE]);
+export function twoInvoiceTypes(
+  more: readonly ((authored: Row) => unknown)[] = [],
+) {
+  const { authored } = timeBillingAuthored(BEFORE_BUTTONS, [
+    SECOND_INVOICE,
+    ...more,
+  ]);
   return {
     release: rentalApplication(
       authored as never,

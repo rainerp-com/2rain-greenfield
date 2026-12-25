@@ -1641,7 +1641,7 @@ test(
             );
             const copy = async (table: string, change: object) => {
               const inserted = await client.query(
-                `INSERT INTO platform.${table}
+                `INSERT INTO platform.${table} OVERRIDING USER VALUE
                  SELECT (jsonb_populate_record(NULL::platform.${table}, to_jsonb(t) || $4::jsonb)).*
                    FROM platform.${table} t
                   WHERE (t.tenant_id, t.environment_id, t.invocation_id) = ($1,$2,$3)`,

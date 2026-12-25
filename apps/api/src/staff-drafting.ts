@@ -36,6 +36,8 @@ export interface StaffDrafting {
   /** BOOKED-STAGES-1: the next consent revision of a contract to sign. */
   readonly nextConsentRevision: PostgresCustomizationService['nextConsentRevision'];
   readonly staffRoleHolderLosses: PostgresCustomizationService['staffRoleHolderLosses'];
+  /** ROLE-CHOICES-1: who was not given a role's newer version yet. */
+  readonly staffRoleWaiting: PostgresCustomizationService['staffRoleWaiting'];
   /** CUSTOMIZE-OPEN-1: an author opened Customize; see `draftHeadStart`. */
   readonly readyToDraft: (
     actor: Parameters<PostgresCustomizationService['readyToDraft']>[0],
@@ -168,6 +170,7 @@ export async function openStaffDraftingService(
       nextConsentRevision: (...args) => service.nextConsentRevision(...args),
       staffRoleHolderLosses: (...args) =>
         service.staffRoleHolderLosses(...args),
+      staffRoleWaiting: (...args) => service.staffRoleWaiting(...args),
       readyToDraft: (actor, releaseId) =>
         headStart.start(releaseId, () =>
           service.readyToDraft(actor, releaseId),

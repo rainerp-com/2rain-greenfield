@@ -179,9 +179,9 @@
     {
       "name": "merge-cost-shown-too-widely",
       "claim": "What a merge moved may have cost something a person may not read: it is valued only for one who may read every action behind it. The mutant shows it to anyone who may read one.",
-      "file": "db/migrations/0258_merged_stock.sql",
-      "original": "      CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN every_action\n",
-      "replacement": "      CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN true\n",
+      "file": "db/migrations/0299_stock_differences.sql",
+      "original": "      CASE WHEN m.effect IN ('mergeOut','mergeIn','count','correction','adjustment') THEN every_action",
+      "replacement": "      CASE WHEN m.effect IN ('mergeOut','mergeIn','count','correction','adjustment') THEN true",
       "test": {
         "files": ["test/postgres/merge-stock.test.ts"]
       },
@@ -413,7 +413,7 @@
     {
       "name": "merge-unit-still-out",
       "claim": "A finished record that names the duplicate and still has a unit out, or a booking, blocks, with a price rule or without one. The mutant never asks the booking engine.",
-      "file": "db/migrations/0290_priced_by.sql",
+      "file": "db/migrations/0303_clock_fix.sql",
       "original": "      SELECT n.e,n.r,CASE WHEN live.state='inUse' THEN 1 ELSE 2 END AS rank FROM n JOIN live USING (e,r)\n",
       "replacement": "      SELECT n.e,n.r,CASE WHEN live.state='inUse' THEN 1 ELSE 2 END AS rank FROM n JOIN live USING (e,r) WHERE false\n",
       "test": {
@@ -455,7 +455,7 @@
     {
       "name": "merge-customer-link-open",
       "claim": "A customer link that still opens a finished record keeps that record's customer. The mutant does not look for links.",
-      "file": "db/migrations/0290_priced_by.sql",
+      "file": "db/migrations/0303_clock_fix.sql",
       "original": "          AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()\n",
       "replacement": "          AND g.revoked_at IS NULL AND g.expires_at<g.issued_at\n",
       "test": {
@@ -638,7 +638,7 @@
     {
       "name": "merge-credit-still-expected",
       "claim": "A supplier and a part stay while the supplier still has to credit goods that went back. The mutant takes every such return for credited.",
-      "file": "db/migrations/0290_priced_by.sql",
+      "file": "db/migrations/0303_clock_fix.sql",
       "original": "          AND d.quantity>coalesce((SELECT sum(u.quantity)",
       "replacement": "          AND 0>coalesce((SELECT sum(u.quantity)",
       "test": {
@@ -677,7 +677,7 @@
     {
       "name": "merge-clocked-time-lost",
       "claim": "Clocked time that a button can still bill keeps the customer. The mutant asks for none.",
-      "file": "db/migrations/0290_priced_by.sql",
+      "file": "db/migrations/0303_clock_fix.sql",
       "original": "        WHERE n.t IS NOT NULL AND EXISTS (SELECT FROM platform.time_entry_heads h",
       "replacement": "        WHERE false AND EXISTS (SELECT FROM platform.time_entry_heads h",
       "test": {
@@ -745,7 +745,7 @@
     {
       "name": "merge-asset-in-the-books",
       "claim": "A record that is a fixed asset still in the books is not merged away. The mutant asks for disposed ones.",
-      "file": "db/migrations/0290_priced_by.sql",
+      "file": "db/migrations/0303_clock_fix.sql",
       "original": "AND f.disposed_on IS NULL)\n",
       "replacement": "AND f.disposed_on IS NOT NULL)\n",
       "test": {
@@ -762,16 +762,16 @@
     {
       "name": "merge-live-clause-lost",
       "claim": "A function the merge states again keeps every clause of its last live body. The mutant loses what goods sent back to a supplier added to the check of stock against the books.",
-      "file": "db/migrations/0258_merged_stock.sql",
-      "original": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn') OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)\n",
-      "replacement": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn')\n",
+      "file": "db/migrations/0299_stock_differences.sql",
+      "original": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn','count','correction','adjustment') OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)",
+      "replacement": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn','count','correction','adjustment')",
       "test": {
-        "files": ["test/unit/merge-live-bodies.test.ts"]
+        "files": ["test/unit/stock-difference-live-bodies.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/merge-live-bodies.test.ts",
-          "name": "what the merge states again keeps every clause of the last live body",
+          "file": "test/unit/stock-difference-live-bodies.test.ts",
+          "name": "what the stock differences state again keeps every clause of the last live body",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]

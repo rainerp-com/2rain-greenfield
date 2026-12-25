@@ -1,5 +1,5 @@
 import type { SurfaceDocumentEditor } from '@north-star/canonical-model';
-import type { CompiledResolvedValue } from '../../canonical-model/src/line-totals.js';
+import type { CompiledPricedValue } from '../../canonical-model/src/line-totals.js';
 
 /** Only the owner-generated price capability. A missing editor or role
  * must stop the write rather than falling back to an unrestricted picker. */
@@ -7,7 +7,7 @@ export const customCatalogOverride = (permissionId: string) =>
   /:permission\.custom_[a-z0-9_]+_lines_catalog_override$/u.test(permissionId);
 
 export function pricedCustomer(
-  rule: CompiledResolvedValue,
+  rule: CompiledPricedValue,
   pinnedSurface: unknown,
 ) {
   if (!customCatalogOverride(rule.selectionPolicy?.overridePermissionId ?? ''))

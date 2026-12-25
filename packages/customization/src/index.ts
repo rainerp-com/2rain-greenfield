@@ -39,6 +39,15 @@ export {
   SHARED_NAMES_LABEL,
 } from './shared-name-words.js';
 export {
+  ROLE_CHOICES_BESIDE,
+  ROLE_CHOICES_CLOSED,
+  ROLE_CHOICE_LABELS,
+  ROLE_CHOICE_ORDER,
+  ownFieldsNotShown,
+  roleChoiceOpens,
+  roleChoicesOpen,
+} from './role-choice-words.js';
+export {
   composeMoveApproval,
   draftMoveApproval,
   matchesMoveApproval,
@@ -221,6 +230,7 @@ export * from './work-log.js';
 export * from './contract-draft.js';
 export * from './guard-move.js';
 export * from './record-fact-draft.js';
+export * from './credit-limit-draft.js';
 export * from './document-generation.js';
 export * from './learn-guide.js';
 export * from './linked-step.js';
@@ -244,6 +254,7 @@ export {
 export * from './billing-binding-draft.js';
 export * from './unused-time-draft.js';
 export * from './document-generation-draft.js';
+export * from './document-tax-draft.js';
 export * from './line-words-draft.js';
 export * from './time-billing-draft.js';
 export * from './booking-slot-tasks-draft.js';

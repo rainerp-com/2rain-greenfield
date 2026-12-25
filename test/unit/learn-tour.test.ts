@@ -210,7 +210,13 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MAKE-STOCK-1: + Preview finished goods, on Add to a record type.
     // SEND-MAIL-1 adds five: Send by email, Change it and Read and approve
     // here; Review the email and Yes, send it below. No declared Task has them.
-    '<button type="submit">': 38,
+    // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
+    '<button type="submit">': 39,
+    // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
+    // Task, so no tour names them.
+    '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
+    '<button class="primary-action" type="submit" name="taxStep" value="confi': 1,
+    '<button class="secondary-action" type="submit" name="taxStep" value="mor': 1,
     '<button class="primary-action" type="submit">': 2,
     // SIGNIN-CARE-1: Review the reversal, on a posted journal; it opens the
     // review and saves nothing.
@@ -219,7 +225,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // data-changing command owed an anchor (listed by BATCH-248).
     // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.
     '<button type="submit" class="secondary-action">': 2,
-    '<button type="submit" class="primary-action">': 1,
+    // NUMBER-OWN-1: + Give numbers, on its own page from a type's list; no
+    // step of a declared Task.
+    '<button type="submit" class="primary-action">': 2,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
     '<button>': 5,
@@ -235,15 +243,17 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // an unfinished Task's Finish on its record page.
     // UNIT-EXCHANGE-1 adds one: Edit inputs beside a refused exchange, which
     // saves nothing. HIRE-CORRECT-1 adds two: the same beside refused dates
-    // and beside a refused correction.
-    '<button class="secondary-action" name="taskStage" value="edit">': 6,
+    // and beside a refused correction. COUNT-BOOKS-1 adds one: beside a review
+    // that asks what found stock cost.
+    '<button class="secondary-action" name="taskStage" value="edit">': 7,
     '<button name="taskStage" value="confirm">': 2,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
     // and its confirmation (BATCH-249B pins them; neither is anchored).
     '<button class="secondary-action" name="taskStage" value="dismiss">': 1,
     '<button name="taskStage" value="dismissConfirm">': 1,
-    '<button name="taskStage" value="retry">': 2,
+    // COUNT-BOOKS-1: + Retry, where a later step was refused.
+    '<button name="taskStage" value="retry">': 3,
     // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
     '<button type="button" class="secondary-action" data-fill-pick>': 1,
     '<button type="button" class="link-action" data-fill-undo hidden>': 1,
@@ -253,6 +263,12 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="decision" value="APPROVED">': 1,
     '<button name="decision" value="DECLINED">': 1,
     '<button name="taskStage" value="${stage}">': 1,
+    // CLOCK-FIX-1: the page that corrects one time entry: review a correction
+    // or a removal, then confirm it or go back and edit.
+    '<button name="act" value="correct">': 1,
+    '<button class="secondary-action" name="act" value="remove">': 1,
+    '<button>': 1,
+    '<button class="secondary-action">': 1,
     // LOT-SERIAL-2: and Find on "Where did this number go".
     '<button type="submit">': 2,
   },
@@ -265,7 +281,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // BILL-AT-CAP-1: the press of Ready to bill and, on a held record, Bill
     // this again; neither is a step of a declared Task, so no tour names it.
     '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
-    '<button type="submit">': 6,
+    // BUY-FROM-LIST-1: + Read the orders, on "Order from this list".
+    '<button type="submit">': 7,
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
     '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,
@@ -289,6 +306,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="secondary-action" name="checkPress" value="': 1,
     '<button type="submit" name="checkPress" value="prepare">': 1,
     '<button type="submit" name="checkPress" value="review">': 1,
+    // BUY-FROM-LIST-1: the two presses under the orders; no step of a declared
+    // Task either.
+    '<button type="submit" name="${BUY_STEP}" value="make">': 1,
+    '<button type="submit" class="secondary-action" name="${BUY_STEP}" value=': 1,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="action" value="approve">': 1,

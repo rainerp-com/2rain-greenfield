@@ -41,7 +41,7 @@
     {
       "name": "review-request-grant-lost",
       "claim": "A review is never prepared for an author who no longer holds Customize author when the worker prepares it (review R3, checked in the inserting transaction).",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0301_role_choices.sql",
       "original": "  ELSIF NOT north_star_internal.staff_holds_customize_author(t,e,author) THEN refusal := 'GRANT_LOST'; END IF;\n",
       "replacement": "  ELSIF false THEN refusal := 'GRANT_LOST'; END IF;\n",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "review-request-session-revoked",
       "claim": "Signing out (revoking the requesting session family) cancels a pending review request; idle expiry alone does not (ruling 3).",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0301_role_choices.sql",
       "original": "  ELSIF EXISTS (SELECT FROM platform.staff_sessions s WHERE s.family_id=q.session_family_id AND s.revoked_at IS NOT NULL)\n    THEN refusal := 'SESSION_ENDED';\n",
       "replacement": "",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "withdrawn-review-offered",
       "claim": "A review its author withdrew is no longer offered for a decision.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0301_role_choices.sql",
       "original": "    -- STAFF-DRAFTS-1: a review its author withdrew is never offered again.\n    AND NOT EXISTS (SELECT FROM platform.staff_customize_review_requests w\n      WHERE (w.tenant_id,w.environment_id,w.preparation_id)=(t,e,target) AND w.status='WITHDRAWN')\n",
       "replacement": "",
       "test": {
