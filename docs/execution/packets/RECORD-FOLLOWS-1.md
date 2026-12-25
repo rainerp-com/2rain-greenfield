@@ -1,8 +1,8 @@
 # RECORD-FOLLOWS-1 — A linked record that follows: made, moved and called off with the first one, in the same press
 
-Status: BUILDING (code final; waits for the short reread)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/RECORD-FOLLOWS-1` from f55ba1a51 (batches 271 and 272 joined). Critical by content: records, rights. No migration, permission, grant, role, account or tax rule. Operation reader 234, shards 540 to 546 (provisional). Slice 1; slice 2 (one list of jobs for delivery AND collection) follows once slice 1 is accepted.
+Branch `packet/RECORD-FOLLOWS-1` from f55ba1a51 (batches 271 and 272 joined). Critical by content: records, rights. No migration, permission, grant, role, account or tax rule. Operation reader 238 (234 in the lane). Review: ACCEPT at 012fcc3d0; joined in BATCH-274. Slice 1; slice 2 (one list of jobs for delivery AND collection) follows once slice 1 is accepted.
 
 ## Looked first: what the parts of today already did
 - **A stage makes the record:** an action also presses a button that makes one (STEPS-1, `makeRecord`), with the person's own right, a review and one commit. "Reaches Painting and Assembly is there" could be set up, once.
@@ -48,7 +48,7 @@ A date with a time, and so the dates of a booking: a hire types its stop day in 
 1. Doors: as above. Found while testing it: the stage of a type that only engines move (an invoice) was not read at all, so a rule on it did nothing; it is read now. 2. Shared record above: refused, not offered. 3. Limit: as above. 4. Rights: one neutral sentence.
 Also put right: the assistant's word `button` meant two things (now `madeBy`); an action to which a company rule adds a step no longer counts as a plain one; the lists of merge, readers, tour, language coverage and the upgrade replay name the part.
 To mind: 3 (a lost lock) is done; 2: "Save and place" now says the refusal in words; 1 and 4 stay as the review left them.
-For the join: a credit button for unused time on a line must pass beside SEVERAL-UNITS-1 (`document-generation.ts`, `header()`).
+At the join (BATCH-274): a line carries this button and the one that gives unused time back; without any right on the type, the neutral sentence also where none is there yet; what is left to do is read after “Save and place” and where the record is withheld; a LINE that is removed calls off what follows it in the same yes, or stays; the press no longer locks the first record before its keys.
 
 ## Gates
 On the last code (Node 22.22.2, PostgreSQL 16 in the sandbox): types, lint, format, `regen-shared --check` green.
@@ -65,7 +65,7 @@ On the last code (Node 22.22.2, PostgreSQL 16 in the sandbox): types, lint, form
 
 ## Filed
 - An invoice without a name of its own is called by its first text, here the currency (`sourceTitleFieldId`).
-- A repeated request answers "done" without its sentences. An archive is refused while its follower is there and names the type, not the record.
+- A repeated request answers "done" without its sentences. An archive of a record of its own is refused while its follower is there and names the type, not the record.
 - The words use the owner's own names ("Collection for 12 June"): a type named in the plural reads as one.
 - An automation that makes a first record stops, with the words in its run.
 

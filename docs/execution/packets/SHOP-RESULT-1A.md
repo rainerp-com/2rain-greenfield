@@ -1,8 +1,8 @@
 # SHOP-RESULT-1A — The marks: which shop, department or place an income or a cost belongs to
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/SHOP-RESULT-1A` from `packet/BATCH-273` c0bfd889f. Critical: money, one migration (0325, provisional). Design: SHOP-RESULT-1, slice 1a, whole: nothing was cut off. "Shop" is only an example; the company names its own kind. No question is open here, and no role, permission, account kind, grant, table or tax rule is new.
+Branch `packet/SHOP-RESULT-1A` from `packet/BATCH-273` c0bfd889f. Critical: money, one migration (0326; 0325 in the lane). Review: ACCEPT at 4305e5548; joined in BATCH-274. Design: SHOP-RESULT-1, slice 1a, whole: nothing was cut off. "Shop" is only an example; the company names its own kind. No question is open here, and no role, permission, account kind, grant, table or tax rule is new.
 
 ## What a person gets
 1. **Customize, "Result by..."** (`declareResultMark`): what one is called ("Shop"), the company's own list that holds it, and ticks for what says which one: a link of a paper, a link of its lines, a journal. A journal gets a choice on each line and one for all its lines. More papers can be added later. At most three kinds in a release, so for all companies of the app together; the fourth is refused in words. The approver reads the kind and everything that gives it.
@@ -23,7 +23,7 @@ Branch `packet/SHOP-RESULT-1A` from `packet/BATCH-273` c0bfd889f. Critical: mone
 - **Derived** is worked out by the database (`ledger_mark_derived`): the saved paper being issued names it by a link its type declares. The company and the record are checked, not the poster's right, not an archive, and nothing is locked. A chosen mark takes `FOR KEY SHARE NOWAIT`; a job keeps its lock. The kernel note has the sentence of R6.
 - **One column, one proof.** JOB-MARK-1's `ledger_recognition_schedule.cost_object` became `marks`: the whole set, the job in it. Stored rows are converted.
 - **Without a kind the bytes are the same.** `result-marks-same` asks each plan (bill with jobs and months, invoice, credit of a line, month, journal) and the writer twice in one database, with today's text and with the earlier one, and compares everything, digests included.
-- Closed in the real sign-in: the kind is on the list that is never opened (TypeScript and SQL). Operation reader 235 (provisional).
+- Closed in the real sign-in: the kind is on the list that is never opened (TypeScript and SQL). Operation reader 239 (235 in the lane).
 - **Company B** reads three offers more in Customize and the new kind in the assistant's schemas; both texts compared, only additions. Its release, prompt and approver's text are the same (`company-rule-pins.json`).
 
 ## Where the code differs from the design
@@ -33,6 +33,8 @@ Branch `packet/SHOP-RESULT-1A` from `packet/BATCH-273` c0bfd889f. Critical: mone
 - The posting rule form does not offer the new kinds (slice 3, H12). ME-3a's own kinds, which have no name, are offered as before.
 
 ## Limits, listed
+- **Open point of the review, repaired in SHOP-RESULT-2, not here:** a later cost added to goods, and a job finished into stock, copy the marks of the line they take from, but the proof of a copy does not know these two writers. They are asked like a chosen mark, so somebody who may not see shops is refused (`ledger.dimensionUnavailable`), and so is everybody once the shop is archived. No figure is wrong.
+- An invoice drafted for several units leaves its shop link empty, so that income is "Not marked" until a person fills it: no guess.
 - A shop merged into another keeps what was booked; a credit of an invoice with several shops, one of them merged since, is refused in words.
 - **An ordinary page cannot archive a shop that a bill names**: the link itself holds it, and "Kept links" refuses a link that a posting reads. So the archive in the tests is a storage step. The books are ready for it; letting a company close a shop is a follow-up.
 - What gives an issued paper its mark is frozen with it (POSTED-FREEZE-1).
@@ -41,19 +43,19 @@ Branch `packet/SHOP-RESULT-1A` from `packet/BATCH-273` c0bfd889f. Critical: mone
 - "Not marked" is said in the review of a paper; a journal's review says "Unassigned", as before.
 
 ## Changed tests
-`staff-review-kinds` reads the closed list from 0325; `line-host` has reader 235; `job-months-world` takes other designs, links and account kinds; `link-set-dependents`, `posted-freeze` and the part pairs know the new links and kind. No assertion was weakened.
+`staff-review-kinds` reads the closed list from 0326; `line-host` has reader 239; `job-months-world` takes other designs, links and account kinds; `link-set-dependents`, `posted-freeze` and the part pairs know the new links and kind. No assertion was weakened.
 
 ## Controls
 `test/evidence/SHOP-RESULT-1A.expected-red.json`, eight: `mark-paper-gives-it`, `mark-month-keeps-its-shop`, `mark-credit-follows-the-books`, `mark-credit-takes-its-line`, `mark-books-do-not-depend-on-who-presses`, `mark-of-this-company-only`, `mark-journal-for-all-its-lines`, `mark-closed-in-the-real-sign-in`. All eight red for their declared reason and restored.
-66 older controls follow their function to 0325, three of them with new text (`x21-target-lock`, `job-month-keeps-its-job`, `jp2-document-leg-keeps-link`); and `cost-many-journal-moved` has new text in its own file; none was deleted. These four ran red and restored. The other 63 were NOT run red here, for the orchestrator: ACCOUNTING-1 s1a-i (15) and s1a-ii (3), OO-1 (7), REVERSE-1 (7), ME-3a (6), X22-S1A-GATES (4), JOB-MARK-1 (4), DEFERRED-REVENUE-1 (3), POSTING-RULES-1 (3), JOB-PROFITABILITY-1 (2), PREPAID-SPREAD-1 (2), and one each of CLOSE-1, DOCUMENT-POSTING-s1, G12-DOCUMENT-POST-s1, INV-BOOKS-RECEIVE, JOB-PROFITABILITY-2, LEDGER-ENTRIES-1, X21-S1-COST-OBJECT.
+66 older controls follow their function to 0326, three of them with new text (`x21-target-lock`, `job-month-keeps-its-job`, `jp2-document-leg-keeps-link`); and `cost-many-journal-moved` has new text in its own file; none was deleted. These four ran red and restored. The other 63 were NOT run red here, for the orchestrator: ACCOUNTING-1 s1a-i (15) and s1a-ii (3), OO-1 (7), REVERSE-1 (7), ME-3a (6), X22-S1A-GATES (4), JOB-MARK-1 (4), DEFERRED-REVENUE-1 (3), POSTING-RULES-1 (3), JOB-PROFITABILITY-1 (2), PREPAID-SPREAD-1 (2), and one each of CLOSE-1, DOCUMENT-POSTING-s1, G12-DOCUMENT-POST-s1, INV-BOOKS-RECEIVE, JOB-PROFITABILITY-2, LEDGER-ENTRIES-1, X21-S1-COST-OBJECT.
 
 ## Join
-- SEVERAL-UNITS-1 takes a migration too: renumber. Whoever restates a function of the table above starts from 0325. Make `db/schema.snapshot.json` and the fresh-tenant picture again after the join.
+- Renumbered in BATCH-274. Whoever restates a function of the table above starts from 0326. Make `db/schema.snapshot.json` and the fresh-tenant picture again after the join.
 - PostgreSQL shards 554 and 555 (five new files) and reader 235 are provisional.
 
 ## Gates
 Sandbox, Node 22.22.2, PostgreSQL 16, en_US.UTF-8.
-- New: `result-marks-bill` 12, `-credit` 5, `-journal` 5, `-same` 9 (with the tests that hold them), and `-goods` 1: a bill that clears received goods, its void and the credit for goods sent back are booked as before and take no mark; before migration 0325 every one of them that books a mark was red, the shops empty.
+- New: `result-marks-bill` 12, `-credit` 5, `-journal` 5, `-same` 9 (with the tests that hold them), and `-goods` 1: a bill that clears received goods, its void and the credit for goods sent back are booked as before and take no mark; before the migration every one of them that books a mark was red, the shops empty.
 - Around it 59 PostgreSQL files, no failure left: all of `ledger-*`, `open-item-*` that post, `job-months-*`, `prepaid-costs`, `credit-invoice-*`, `supplier-credit`, `supplier-tax-*`, `posting-rule-*`, `stock-*` that write to the books, `fixed-assets`, `bank-reconciliation`, `count-books`, `migrations`, the closed list of the sign-in, and one in a real browser. `mirror-undo-locks` stopped once at the database's four seconds while this machine ran out of memory; alone it is 30 of 30. They ran before the last two small commits (frozen links, registered links); the six files of marks and months ran again after them.
 - 298 unit and compiler files, 60 architecture files. Red, and red on the base too: `link-set-later` (grant doors), `declare-held-money` 1, `part-pairs` 1 (it misses `declareHeldMoney`), `dependency-boundaries` 17 to 19 (Docker), `repository-hygiene` 9 (lock deadline), and "stage 1 is under 16,384 B" of `customization-two-stage-draft`: 16,708 B before, 16,877 B with this kind. `performance-budget` is green on the quiet machine.
 - A bill of 100 lines: review and issue about 50 ms slower with two shops than with none (four bills, one machine).

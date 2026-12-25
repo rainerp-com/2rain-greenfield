@@ -1,8 +1,8 @@
 # CUSTOMER-TERMS-1 — Days to pay that follow the order, the customer, then the company
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/CUSTOMER-TERMS-1` from `packet/BATCH-272` f55ba1a51. Critical by content: money (when a bill is late). No migration, permission, role, ledger role, account or tax rule. Operation reader 235 (the join renumbers).
+Branch `packet/CUSTOMER-TERMS-1` from `packet/BATCH-272` f55ba1a51. Critical by content: money (when a bill is late). No migration, permission, role, ledger role, account or tax rule. Operation reader 237 (235 in the lane). Review: ACCEPT at 0013535c8; joined in BATCH-274.
 
 ## Look first: what could be set up before
 - **There:** a date an invoice or bill is due from (`dueDateFieldId`), which "Who owes us", the ageing, statements, the payment run, reminders and the Late page read from the bill itself (the cash flow statement is made from the books and uses none). A number that starts from the customer ("It starts as"), and a date worked out from another one.
@@ -55,7 +55,7 @@ Each red for the declared reason and restored here: `ct-day-that-was-read`, `ct-
 - NOT run: GitHub CI, the other unit files, browser specs, `check:language-coverage` (it asks for the token of a full run; the five new obligations are decided in `decisions/CUSTOMER-TERMS-1.json`).
 
 ## For the join
-Renumber reader 235 (`line-host.test.ts` lists it; PLAN-DATES-1 takes it too). SEVERAL-UNITS-1: every line's claim must name the unit and its order, so two units of a 45-day order stand on one draft, 720.00, due 18 July; the review lists the text conflicts.
+Done in BATCH-274: reader 237; two units of a 45-day order stand on one draft, 720.00, due 18 July (`batch-274-units-due`). Where all lines are of one order, the refusal at Issue asks for one typed date and offers no “draft for each”.
 
 ## Left out, one line each
 - Interest, a discount for early payment, how often is billed, the credit limit, sending.
