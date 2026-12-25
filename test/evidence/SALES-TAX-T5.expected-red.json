@@ -117,6 +117,16 @@
           "file": "test/postgres/sales-tax-proofs.test.ts",
           "name": "the books ask the stored evidence again",
           "expected": "the books take a tax that is not charged without its proof"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "another reason at the same total between the review and the yes is asked again",
+          "expected": "a bill was issued with a reason nobody looked at"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "evidence that changes between the assessment and the books is refused",
+          "expected": "strictly equal"
         }
       ]
     },
@@ -201,6 +211,16 @@
           "file": "test/postgres/sales-tax-proofs.test.ts",
           "name": "the books ask the stored evidence again",
           "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "another reason at the same total between the review and the yes is asked again",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "evidence that changes between the assessment and the books is refused",
+          "expected": "the review and the bill differ"
         }
       ]
     },
@@ -263,6 +283,16 @@
           "file": "test/postgres/sales-tax-proofs.test.ts",
           "name": "the books ask the stored evidence again",
           "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "another reason at the same total between the review and the yes is asked again",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "evidence that changes between the assessment and the books is refused",
+          "expected": "the review and the bill differ"
         }
       ]
     },
@@ -280,6 +310,11 @@
           "file": "test/postgres/sales-tax-proofs.test.ts",
           "name": "the books ask the stored evidence again",
           "expected": "the books take a tax that is not charged without its proof"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "evidence that changes between the assessment and the books is refused",
+          "expected": "the books took a reason that no proof gives"
         }
       ]
     },
