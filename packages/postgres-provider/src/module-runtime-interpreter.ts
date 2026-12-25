@@ -2572,7 +2572,7 @@ export class PostgresModuleRuntimeInterpreter
                 },
               ),
             );
-            if (said && !told) warnings.push(said);
+            if (said) warnings.push(said);
           }
           const credit = creditLimitsOf(definition);
           const conditions = conditionsOf(definition, 'warn').filter(
