@@ -374,7 +374,7 @@ test(
           await t.test(
             'MONEY-ASKS-1: voided and not billed again, 150.00 stays off the next invoice and cannot be corrected; billed again and corrected, 200.00 is billed once',
             async () => {
-              const on = day(-14);
+              const on = day(-40);
               const { id, invoiceId } = await issuedCharge('Waived', on);
               await letGo(world, 'custom_invoice', invoiceId);
               const next = await invoice(on, 'After the void');

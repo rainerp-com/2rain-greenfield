@@ -77,8 +77,9 @@ export function owedOf(
   >,
 ): { readonly stands: bigint; readonly owed: bigint; readonly byHand: bigint } {
   const stands = BigInt(b.issued) + BigInt(b.byHand) - sum(b.credits);
-  const owed = BigInt(b.cost) - stands - BigInt(b.letGo?.cents ?? '0');
-  return { stands, owed, byHand: owed - BigInt(b.next) };
+  const owed = BigInt(b.cost) - stands;
+  const left = owed - BigInt(b.letGo?.cents ?? '0');
+  return { stands, owed: left, byHand: left - BigInt(b.next) };
 }
 
 /** Whether the record drafts the whole credit for what is too much itself. */

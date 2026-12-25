@@ -1378,9 +1378,10 @@ export async function reviewChargeBinding(
     for (const line of over) {
       const same = ({ componentId, occurrence }: BillingCoverageLine) =>
         componentId === line.componentId && occurrence === line.occurrence;
-      const cents = -BigInt(line.differenceCents);
       settled &&=
-        cents <= (await credited(same)) + (await free(String(cents), same));
+        -BigInt(line.differenceCents) <=
+        (await credited(same)) +
+          (await free(String(-BigInt(line.differenceCents)), same));
     }
     // HIRE-CORRECT-1: what a correction made too much is said with its amount
     // (`tooMuch`), and stops nothing that is still to bill.

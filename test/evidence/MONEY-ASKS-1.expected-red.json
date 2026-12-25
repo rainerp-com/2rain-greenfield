@@ -265,8 +265,8 @@
       "name": "waived-rent-by-hand",
       "claim": "Rent that was let go is never asked for by hand after a correction.",
       "file": "packages/canonical-model/src/charge-balance.ts",
-      "original": "BigInt(b.cost) - stands - BigInt(b.letGo?.cents ?? '0');",
-      "replacement": "BigInt(b.cost) - stands;",
+      "original": "  const left = owed - BigInt(b.letGo?.cents ?? '0');\n",
+      "replacement": "  const left = owed;\n",
       "test": {
         "files": ["test/unit/money-asks.test.ts"]
       },
