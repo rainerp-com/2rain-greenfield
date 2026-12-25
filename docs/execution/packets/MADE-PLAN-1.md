@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/MADE-PLAN-1` from `packet/BATCH-270` 50bda0f31. Critical by content: orders, cost, invoiced amounts. Migrations 0304 (how many a record finished), 0305 (kept plans), 0306 (what a record was billed, read by the record; `staff_member_closed_part` from its last text, 0302, with one row). Readers 227, 228, 229. No new role, permission, ledger role, account or tax rule; no STOP. Two trades each: a metal shop (frames from tube and plate) and a rental or repair yard (kits it assembles for its own fleet).
+Branch `packet/MADE-PLAN-1` from `packet/BATCH-270` 50bda0f31. Critical by content: orders, cost, invoiced amounts. Migrations 0304 (how many a record finished), 0305 (kept plans), 0306 (what a record was billed, read by the record; `staff_member_closed_part` from its last text, 0302, with one row). Readers 227, 228, 229. In the batch: migrations 0314 to 0316, readers 231, 232 and 228. No new role, permission, ledger role, account or tax rule; no STOP. Two trades each: a metal shop (frames from tube and plate) and a rental or repair yard (kits it assembles for its own fleet).
 
 ## What a person sees
 1. **Buying worklist, "Plan for made parts"** (change `declareMadePlan`): one row per item with needed for made parts, on hand, promised, on the way, on drafts, missing, and the latest day to order or start. Ticks, then "Read the drafts" (everything but the item can be changed), then **Confirm: make the drafts**: one work order per made item, one purchase order per supplier, all or none. Reading only until then; nothing is started, sent or posted.
