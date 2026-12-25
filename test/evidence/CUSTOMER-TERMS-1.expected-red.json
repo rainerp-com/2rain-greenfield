@@ -104,6 +104,11 @@
           "file": "test/postgres/customer-terms.test.ts",
           "name": "several orders: one draft for each answer",
           "expected": "period_to"
+        },
+        {
+          "file": "test/postgres/customer-terms.test.ts",
+          "name": "a line of a record nobody asks says what the client says",
+          "expected": "strictly deep-equal"
         }
       ]
     }
