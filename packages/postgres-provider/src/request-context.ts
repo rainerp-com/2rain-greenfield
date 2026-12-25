@@ -573,6 +573,8 @@ export async function withReadSnapshot<T>(
    */
   options: {
     readonly retry?: boolean;
+    /** Read by the statement that opens each snapshot; `openingRead` answers. */
+    readonly opening?: SnapshotOpeningRead;
     /** Compose a bounded read inside the caller’s current transaction, when available. */
     readonly joinExisting?: boolean;
     readonly deadline?: {
@@ -585,7 +587,7 @@ export async function withReadSnapshot<T>(
   if (existing && existing.acceptsReads) return work(() => existing.finish());
   const attempts = options.retry === false ? 1 : 2;
   for (let attempt = 1; ; attempt += 1) {
-    const snapshot = new ReadSnapshot(pool, options.deadline);
+    const snapshot = new ReadSnapshot(pool, options.deadline, options.opening);
     try {
       const result = await requestEvidence.run(snapshot, () =>
         heldSnapshots.run(snapshot, () => work(() => snapshot.finish())),
@@ -615,12 +617,28 @@ export interface SnapshotRoleSwitch {
 }
 
 /**
+ * BATCH-272: a question every page asks, carried by the statement that opens
+ * the page's snapshot, so it costs none of its own. `sql` is one scalar JSON
+ * expression without parameters: it runs after the identity is set, as the
+ * runtime login role, and so sees exactly what the same read would see alone.
+ */
+export interface SnapshotOpeningRead {
+  readonly sql: string;
+}
+
+/**
  * What a joined read sees of the open snapshot: the live-policy epoch it was
  * taken at, and a memo that lives exactly as long as it. A memoised read is
  * reused only within this one snapshot of this one request.
  */
 export interface ReadSnapshotHandle {
   readonly policyVersion: string;
+  /**
+   * What the open snapshot read of `read` when it opened, or undefined when it
+   * was opened without it. It belongs to this snapshot alone: another person,
+   * or a read after a write, opens a new one and asks again.
+   */
+  openingRead(read: SnapshotOpeningRead): unknown;
   memo<T>(key: string, load: () => Promise<T>): Promise<T>;
   /**
    * BATCH-249D: a read whose answer is fixed by the live-policy epoch (the
@@ -637,6 +655,10 @@ function snapshotHandle(
   policyVersion: string,
   atEpoch: Map<string, Promise<unknown>>,
   identity: TrustedRequestContext,
+  opening: {
+    readonly read: SnapshotOpeningRead;
+    readonly answer: unknown;
+  } | null,
 ): ReadSnapshotHandle {
   const scope = `${policyVersion}\u0000${identity.tenantId}\u0000${identity.environmentId}\u0000${identity.principalId}\u0000`;
   const memo = new Map<string, Promise<unknown>>();
@@ -654,6 +676,8 @@ function snapshotHandle(
   };
   return Object.freeze({
     policyVersion,
+    openingRead: (read: SnapshotOpeningRead): unknown =>
+      opening?.read === read ? opening.answer : undefined,
     memo<T>(key: string, load: () => Promise<T>): Promise<T> {
       return remember(memo, key, load);
     },
@@ -679,12 +703,12 @@ export function readSnapshotAcceptsReads(pool: Pool): boolean {
   return currentReadSnapshot(pool)?.acceptsReads === true;
 }
 
-const SNAPSHOT_POLICY_VERSION_SQL = `SELECT COALESCE(
+const snapshotOpeningSql = (opening?: SnapshotOpeningRead) => `SELECT COALESCE(
            (SELECT policy_version::text
               FROM platform.current_policy_epochs
              WHERE tenant_id = $1 AND environment_id = $2),
            '0'
-         ) AS policy_version, pg_backend_pid() AS backend_pid`;
+         ) AS policy_version, pg_backend_pid() AS backend_pid${opening ? `, (${opening.sql}) AS opening` : ''}`;
 
 const LIVE_POLICY_VERSION_SQL = `SELECT COALESCE(
            (SELECT policy_version::text
@@ -720,6 +744,7 @@ class ReadSnapshot {
       readonly signal: AbortSignal;
       readonly remainingMilliseconds: () => number;
     },
+    private readonly opening?: SnapshotOpeningRead,
   ) {}
 
   get acceptsReads(): boolean {
@@ -994,13 +1019,21 @@ class ReadSnapshot {
       const result = await client.query<{
         policy_version: string;
         backend_pid: number;
-      }>(SNAPSHOT_POLICY_VERSION_SQL, [
+        opening?: unknown;
+      }>(snapshotOpeningSql(this.opening), [
         context.tenantId,
         context.environmentId,
       ]);
       this.#watchAbort(result.rows[0]!.backend_pid);
       const version = result.rows[0]?.policy_version ?? '0';
-      this.#held = snapshotHandle(version, this.#atEpoch, context);
+      this.#held = snapshotHandle(
+        version,
+        this.#atEpoch,
+        context,
+        this.opening
+          ? { read: this.opening, answer: result.rows[0]?.opening }
+          : null,
+      );
       if (this.#policyVersion === null) this.#policyVersion = version;
       else if (this.#policyVersion !== version)
         throw new ReadSnapshotPolicyChangedError(

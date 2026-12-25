@@ -108,6 +108,38 @@
           "expected": "2 writers never waited"
         }
       ]
+    },
+    {
+      "name": "b272-menu-answer-of-an-earlier-page",
+      "claim": "What the menu may name is asked again for every page and person. The mutant keeps the first answer for everybody.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "opening?.read === read ? opening.answer : undefined",
+      "replacement": "((globalThis as { kept?: unknown }).kept ??= opening?.answer ?? undefined) && read && (globalThis as { kept?: unknown }).kept",
+      "test": {
+        "files": ["test/postgres/batch-272-menu.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-menu.test.ts",
+          "name": "open: the owner’s menu leads to both at once",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-272-menu.test.ts",
+          "name": "the links come and go with the owner’s switch, on the next page",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-272-menu.test.ts",
+          "name": "a person of another company, and one with no role, get no link",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-272-menu.test.ts",
+          "name": "one held snapshot: two people keep their own answers, and a write is seen",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }
