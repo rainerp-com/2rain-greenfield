@@ -236,6 +236,7 @@ test('changes told later, of many lines, and across companies', async (t) => {
         const ask = (hidden?: string, whole = false) => {
           const queryGateway = {
             previewEligibility: gateway.previewEligibility.bind(gateway),
+            previewSharedRecord: gateway.previewSharedRecord.bind(gateway),
             invoke: async (
               ...[view, request, ...rest]: Parameters<typeof gateway.invoke>
             ) => {

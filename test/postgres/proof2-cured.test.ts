@@ -1,4 +1,4 @@
-// postgres-suite: postgres-496 (estimate 200 s)
+// postgres-suite: postgres-496 (estimate 300 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S2 c, d, e and g, S21, S22 and S24, and
  * SCENARIOS-HIRE.md S34: what batch 270 cures, on PostgreSQL, with the
