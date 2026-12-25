@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "BATCH-270",
+  "entries": [
+    {
+      "name": "b270-tick-shows-link-in-changes",
+      "claim": "Who reads a shared record by a tick alone is told nothing in its changes of a link the company added.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "        target && (links?.has(id) ?? true) ? [id] : [],",
+      "replacement": "        target ? [id] : [],",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "\"Changes\" of a customer read by a tick alone tells nothing of a link the company added",
+          "expected": "Do not supply"
+        }
+      ]
+    },
+    {
+      "name": "b270-hidden-value-in-changes",
+      "claim": "The list of changes shows neither value of a field that is hidden from the person's role.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "      ...Object.keys(row.values).filter((field) => !withheld.has(field)),",
+      "replacement": "      ...type.fields.flatMap(({ id, target }) => (target ? [] : [id])),",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "\"Changes\" shows neither the old nor the new value of a hidden field",
+          "expected": "Purchase price"
+        }
+      ]
+    },
+    {
+      "name": "b270-tick-lifts-hidden-field",
+      "claim": "A role that only ticks a list does not lift what another role of the person is kept from.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "        ...(allowed ? {} : heldIn(memberships)),\n        ...rolesIn(granted),",
+      "replacement": "        ...(allowed ? {} : heldIn(memberships)),\n        ...rolesIn(result.rows),",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "a role that only ticks a list lifts nothing another role is kept from",
+          "expected": "the tick of a second role shows the field"
+        }
+      ]
+    }
+  ]
+}

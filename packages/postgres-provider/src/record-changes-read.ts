@@ -39,6 +39,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { sharedRecordRelationIds } from '../../canonical-model/src/role-choices.js';
 import { FULFILLMENT_CAPABILITY_ID } from './fulfillment.js';
 import {
   RECEIVING_CAPABILITY_ID,
@@ -768,12 +769,24 @@ export function recordChangesRead(options: {
     } while (cursor !== null && rows.length < LINES_AT_MOST);
     return rows;
   };
-  const readableOf = (type: HistoryType, row: SemanticRecordDto) => {
+  /** ROLE-CHOICES-1: the links that are shown to who reads the type by a tick
+   * alone; null for everybody else, to whom every link is shown. */
+  const linksShown = async (view: RequestRuntimeView, type: HistoryType) =>
+    (await queryGateway.previewSharedRecord(view, type.readQueryId))
+      ? sharedRecordRelationIds(type.entityId)
+      : null;
+  const readableOf = (
+    type: HistoryType,
+    row: SemanticRecordDto,
+    links: ReadonlySet<string> | null,
+  ) => {
     const withheld = new Set(row.withheldFieldIds ?? []);
     return new Set([
       ...Object.keys(row.values).filter((field) => !withheld.has(field)),
       // A link's name is read, or withheld, as the record it names is.
-      ...type.fields.flatMap(({ id, target }) => (target ? [id] : [])),
+      ...type.fields.flatMap(({ id, target }) =>
+        target && (links?.has(id) ?? true) ? [id] : [],
+      ),
     ]);
   };
 
@@ -970,9 +983,10 @@ export function recordChangesRead(options: {
         (a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) || 0,
       );
       const { title, code } = recordLabelFields(view, type.entityId);
+      const links = await linksShown(view, type);
       for (const id of sorted.filter((one) => touched.has(one))) {
         const row = rows.get(id)!;
-        const readable = readableOf(type, row);
+        const readable = readableOf(type, row, links);
         const now = row.values;
         const name = [title, code]
           .map((field) => (field && readable.has(field) ? now[field] : null))
@@ -1006,12 +1020,13 @@ export function recordChangesRead(options: {
       }
     }
 
+    const readable = readableOf(bound, page, await linksShown(view, bound));
     const tell = (linkName: (target: string, id: string) => string) =>
       changesFrom({
         record: {
           type: bound,
           recordId,
-          readable: readableOf(bound, page),
+          readable,
           now: page.values,
         },
         lines,
