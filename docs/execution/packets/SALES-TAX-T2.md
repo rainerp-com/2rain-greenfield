@@ -1,7 +1,7 @@
 # SALES-TAX-T2 — the page "Sales tax": places, numbers, rates and accounts, by clicking
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/SALES-TAX-T2` from `packet/SALES-TAX-T1` `d4d7ef6a0`, with its round 2 `fecad92b8` merged. Critical: money and rights; read twice and accepted (last at `43dfab6f8`); what came after that is listed below and was read by nobody else. Only piece T2: no invoice carries a tax yet (T3A). Every rate, name and number in the tests is invented (tax A 10 %, tax B 4 %). No migration, no new role, permission, ledger role or account kind. The files of T1 are not changed.
 
 ## What there is now

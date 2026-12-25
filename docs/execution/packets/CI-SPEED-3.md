@@ -1,7 +1,7 @@
 # CI-SPEED-3 — a PR whose newest commits change only packet records reuses the green full run of its previous head
 
-Status: BUILT (gates green in lane; full CI rides its own pull request)
-CI tier: pending full
+Status: BUILT (gates green in lane; full CI rides BATCH-270)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/CI-SPEED-3`: `f57106536` (accepted 20 December on batch 247), then `origin/main` `e0a729090` merged in (no rebase, no conflict). Critical: `.github/` decides when tests are NOT run. No migration, no permission or grant change (the select job keeps `contents: read` + `actions: read`). **The owner said yes on 24 December 2026 to this and nothing wider.**
 
 ## Start (what exists, what is missing, the slice)

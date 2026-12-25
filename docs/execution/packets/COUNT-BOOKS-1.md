@@ -1,7 +1,7 @@
 # COUNT-BOOKS-1 — a count, scrap or damage posts its difference in a company that keeps stock in its books
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 From `origin/main` 28e63b0b0. Critical: money and stock. Reviews in `claude/review-COUNT-BOOKS-1`: design accepted (its rulings D1-D7 are built), full review REVISE, then ACCEPT in round 2 with one condition, met here. It stays closed at the join. Migration `0294_stock_differences.sql`: the runner refuses a gap, so the join renumbers it to the reserved 0304. No new permission, no Customize change kind, no reader rung, no change to the built-in release.
 
 ## What it does

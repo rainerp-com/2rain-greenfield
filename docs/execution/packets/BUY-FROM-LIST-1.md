@@ -1,7 +1,7 @@
 # BUY-FROM-LIST-1 — From the list of what must be bought to one draft purchase order for each supplier
 
 Status: BUILT, round 3 (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/BUY-FROM-LIST-1` from `origin/main` 28e63b0b0. Critical by content: money and orders. No migration, permission, grant, role, ledger role or account kind. Reader rung **220** here, **222 at the join**. No STOP.
 
 ## The review: what it found, and what changed

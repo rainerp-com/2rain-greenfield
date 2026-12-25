@@ -1,7 +1,7 @@
 # CREDIT-LIMIT-2 — An action stops when the customer's credit limit is reached
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/CREDIT-LIMIT-2` from `origin/main` 28e63b0b0. Critical: money and rights. Released from the hold by the owner on 24 December. Used by hire, fabrication, repair, wholesale; no trade word in the code.
 
 ## Claims

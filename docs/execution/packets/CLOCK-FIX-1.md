@@ -1,7 +1,7 @@
 # CLOCK-FIX-1 — correct clocked time, where a clock may start, and a clock for the whole day
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/CLOCK-FIX-1` from `origin/main` `28e63b0b0`. Critical: hours are billed and costed.
 Trades that use it: repair shops, fabrication, service calls, deliveries. No trade word is in the code.
 

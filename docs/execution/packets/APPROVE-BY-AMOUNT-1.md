@@ -1,7 +1,7 @@
 # APPROVE-BY-AMOUNT-1 — who must approve from which amount, and in which order
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Lane 2026-12-24, `packet/APPROVE-BY-AMOUNT-1` from `28e63b0b0`. Part 4 of the everyday map. Critical: rights, money, migration. No new role, right, grant for a person or table.
 
 ## Round 2 (review of 137f82475: REVISE, two blocking points; red first, but the third step's decline, which has a unit test only)
