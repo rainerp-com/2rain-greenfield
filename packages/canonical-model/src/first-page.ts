@@ -112,17 +112,14 @@ const SHOWS_ALL = new Set(['viewId', 'label', 'orderKey', 'filters', 'layout']);
 /** Whether the view a list opens leaves records out. Such a list is what it is
  * called only through its views: Counter sales reads every sales order. */
 function firstViewNarrows(views: readonly Row[]): boolean {
-  const [first] = [...views].sort(
-    (a, b) =>
-      Number(a.orderKey) - Number(b.orderKey) ||
-      String(a.viewId).localeCompare(String(b.viewId)),
-  );
-  return (
-    first !== undefined &&
-    (rows(first, 'filters').length > 0 ||
-      Object.keys(first).some(
-        (key) => first[key] !== undefined && !SHOWS_ALL.has(key),
-      ))
+  const first = Math.min(...views.map((view) => Number(view.orderKey)));
+  return views.some(
+    (view) =>
+      Number(view.orderKey) === first &&
+      (rows(view, 'filters').length > 0 ||
+        Object.keys(view).some(
+          (key) => view[key] !== undefined && !SHOWS_ALL.has(key),
+        )),
   );
 }
 
@@ -157,7 +154,13 @@ export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
     add({ kind: 'late' }, 'Late: what is late and what is due today', null);
   const surfaces = [...rows(def, 'surfaces')]
     .filter(active)
-    .sort((a, b) => String(a.label).localeCompare(String(b.label)));
+    .sort((a, b) =>
+      String(a.label) < String(b.label)
+        ? -1
+        : String(a.label) > String(b.label)
+          ? 1
+          : 0,
+    );
   for (const surface of surfaces) {
     const id = String(surface.surfaceId);
     const label = String(surface.label);
