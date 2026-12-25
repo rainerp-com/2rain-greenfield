@@ -322,7 +322,10 @@ export function draftLineStockEdit(
   let waitsFrom: string | null | undefined;
   if (
     choice.waitsFrom !== undefined &&
-    choice.waitsFrom !== (choice.shownWaitsFrom ?? target.waits?.from ?? null)
+    choice.waitsFrom !==
+      (choice.shownWaitsFrom === undefined
+        ? (target.waits?.from ?? null)
+        : choice.shownWaitsFrom)
   ) {
     const now = target.waits?.from ?? null;
     if (choice.shownWaitsFrom !== undefined && choice.shownWaitsFrom !== now)

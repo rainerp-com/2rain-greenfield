@@ -2857,6 +2857,20 @@ async function renderSurfaceRuntimeWithDataInContext(
         );
         if (lineOf) data = { ...data, lineOf };
       }
+      // WAITING-STOCK-1: a hold that was let go says who has the goods now,
+      // also right after its Release.
+      if (
+        data.status === 'READY' &&
+        data.records[0]?.entityId.endsWith(':entity.reservation') &&
+        selection.selected.surfaceRole === 'record' &&
+        compositionScope &&
+        !url.searchParams.has('print')
+      ) {
+        const given = await gateways.orderedFor
+          ?.forArrival?.(view, compositionScope, data.records[0])
+          .catch(() => null);
+        if (given) data = { ...data, given };
+      }
       if (
         data.status === 'READY' &&
         selection.selected.composition &&
@@ -11039,8 +11053,10 @@ async function submitSurfaceRuntimeIntentInContext(
       surface: selection.selected,
       surfaces: selection.surfaces,
     }) === true ||
+    // WAITING-STOCK-1: and a hold's, which says who has the goods now.
     (intent === 'command' &&
-      selection.selected.composition &&
+      (selection.selected.composition ||
+        result.readBack.entityId.endsWith(':entity.reservation')) &&
       pageRecordId === result.readBack.recordId)
   )
     // A composed record page refreshes its bound reads. Commands sent without

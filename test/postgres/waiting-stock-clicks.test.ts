@@ -18,8 +18,8 @@ import {
   ARRIVAL,
   JOB,
   ns,
-  orderingChange,
-  withoutOrderingFor,
+  waitsChange,
+  withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import { waitingSteps } from '../helpers/waiting-stock-steps.js';
@@ -28,13 +28,13 @@ test(
   'WAITING-STOCK-1: an arrival says for whom it is held, and the next in line gets what is let go',
   { timeout: 900_000 },
   async () => {
-    const base = withoutOrderingFor();
+    const base = withOrderingFor();
     await withEphemeralPostgres(
       'waiting-stock-clicks',
       async ({ connection, pool }) => {
         const w = await partForRecordService(
           base,
-          orderingChange(base),
+          waitsChange('Draft'),
           'waiting-stock-clicks',
           connection,
           pool,
@@ -90,6 +90,11 @@ test(
           await o.press('Release');
           await o.press('Confirm Release');
           assert.match(await o.text(), /Release complete\./u);
+          assert.match(
+            await o.text(),
+            /Held for the next in line What was let go is held for the lines that waited longest\. 2 EA Sample PUMP for Job L, line 1\./u,
+            'after letting go nobody is told who has it now',
+          );
           assert.deepEqual(
             await held(k, l),
             [0, 4],

@@ -131,8 +131,18 @@ test(
             await take(k.recordId);
             const after = await from(arrived);
             assert.ok(after?.status === 'ready');
-            assert.match(String(after.holds[0]!.ended), /^Taken on /u);
-            assert.equal(after.holds[0]!.quantity, '4');
+            assert.match(String(after.holds[0]?.ended), /^Taken on /u);
+            assert.equal(after.holds[0]?.quantity, '4');
+            const blind = await from(
+              arrived,
+              `${ns}query.${JOB}_lines_stock_slip_list`,
+            );
+            assert.ok(blind?.status === 'ready');
+            assert.equal(
+              blind.holds[0]?.ended,
+              'Taken from stock',
+              'the name of a slip is told to a person who may not read slips',
+            );
           });
 
           await t.test('put back: its own record holds it again', async () => {
