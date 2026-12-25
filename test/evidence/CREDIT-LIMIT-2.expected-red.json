@@ -741,7 +741,7 @@
         {
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
+          "expected": "'done'"
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
@@ -784,6 +784,11 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "an edit and the action that agrees the work wait for each other, and the second is asked",
           "expected": "'done'"
+        },
+        {
+          "file": "test/postgres/credit-limit-again.test.ts",
+          "name": "both at once, over and over: never both, and nothing hangs",
+          "expected": "10,000\\.00 is agreed: done \\| done"
         }
       ]
     },
@@ -834,7 +839,7 @@
         {
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
+          "expected": "'done'"
         }
       ]
     },
@@ -911,7 +916,7 @@
         {
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "a going live that fails empties nothing, and one that succeeds empties what stands at 0 then",
-          "expected": "Customers whose credit limit of 0 became empty, which means no limit: 0"
+          "expected": "CUSTOMIZE_ACTIVATION_WAITING"
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
@@ -927,11 +932,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
@@ -987,11 +987,6 @@
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
           "name": "an action that is added later into an agreed stage asks too",
           "expected": "'done'"
         },
@@ -1026,11 +1021,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
@@ -1076,11 +1066,6 @@
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
           "name": "an action that is added later into an agreed stage asks too",
           "expected": "'done'"
         },
@@ -1120,11 +1105,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
         }
       ]
     },
@@ -1160,11 +1140,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
@@ -1245,11 +1220,6 @@
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
           "name": "an action that is added later into an agreed stage asks too",
           "expected": "'done'"
         },
@@ -1290,7 +1260,32 @@
         {
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "a going live that fails empties nothing, and one that succeeds empties what stands at 0 then",
-          "expected": "x"
+          "expected": "a save waited \\d+ ms"
+        },
+        {
+          "file": "test/postgres/credit-limit-again.test.ts",
+          "name": "a 0.00 that a person entered is kept when the rule goes live again",
+          "expected": "Agree on Project is refused when it would take"
+        },
+        {
+          "file": "test/postgres/credit-limit-again.test.ts",
+          "name": "an edit and the action that agrees the work wait for each other, and the second is asked",
+          "expected": "'done'"
+        },
+        {
+          "file": "test/postgres/credit-limit-again.test.ts",
+          "name": "both at once, over and over: never both, and nothing hangs",
+          "expected": "10,000\\.00 is agreed: done \\| done"
+        },
+        {
+          "file": "test/postgres/credit-limit-again.test.ts",
+          "name": "an action that is added later into an agreed stage asks too",
+          "expected": "'done'"
+        },
+        {
+          "file": "test/postgres/credit-limit-again.test.ts",
+          "name": "nothing is let through as a step of another action",
+          "expected": "\\+\\s+'done'"
         }
       ]
     }
