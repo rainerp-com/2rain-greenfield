@@ -42,6 +42,7 @@ import {
   sharesOf,
   type LineShares,
 } from './billed-shares-read.js';
+import { agreedPriceOf } from './billed-stands.js';
 import { billKeyPrefix } from './docgen-bill.js';
 import { takenCents, takenSource, type TakenUnit } from './docgen-taken.js';
 import {
@@ -620,8 +621,22 @@ export function unbilledLinesRead(
     ): Promise<UnbilledLines> {
       try {
         const { target, sourceEntityId } = button;
-        if (target.kind !== 'bill' || target.lines.kind === 'time')
-          return { status: 'withheld' };
+        if (target.kind !== 'bill') return { status: 'withheld' };
+        // BILLED-STANDS-1: an agreed price covers it, so nothing is left.
+        if (
+          !(target.lines.kind === 'relation' && target.lines.share) &&
+          (await reading(view, (client, storage) =>
+            withModuleRuntimeRole(client, () =>
+              agreedPriceOf(
+                { client, storage, view, company },
+                { entityId: sourceEntityId, recordId },
+                target.lines.kind === 'time' ? null : target.lines.relationId,
+              ),
+            ),
+          ))
+        )
+          return { status: 'none' };
+        if (target.lines.kind === 'time') return { status: 'withheld' };
         const { relationId } = target.lines;
         const taken = target.lines.kind === 'taken' ? target.lines : undefined;
         const lineEntityId = relationId

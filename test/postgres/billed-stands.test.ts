@@ -190,8 +190,8 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
           { name: 'New one' },
           { section: one.section.id, project: one.deal },
         );
-        const bill = await billed(one.section, '40');
-        assert.equal(await o.total(bill), '3200.00');
+        await o.issue(draft);
+        assert.equal(await o.total(draft), '3200.00');
       },
     );
 
@@ -208,8 +208,8 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
         '33.01',
         '34.00',
       ]);
-      const said = await o.voided(BILL, bills[0]!);
-      assert.notEqual(said, 'succeeded', '33.00 was taken back before 34.00');
+      const said = await o.voidSaid(bills[0]!);
+      assert.notEqual(said, 'done', '33.00 was taken back before 34.00');
       for (const later of [bills[1]!, bills[2]!])
         assert.ok(said.includes(await o.number(later)), said);
       for (const bill of [bills[2]!, bills[1]!, bills[0]!])

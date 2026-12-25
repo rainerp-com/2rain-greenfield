@@ -1,0 +1,766 @@
+/**
+ * BILLED-STANDS-1: the one question every move of billed work asks. What is
+ * issued and not credited from these records?
+ *
+ * Issued, not voided lines of an invoice whose source is the record itself,
+ * one of its lines or its clocked time, whoever billed them, as the record's
+ * page finds them (`record-invoiced-read.ts`). A line stands while issued
+ * credit notes that name it take back less than its amount. What a credit is
+ * worth beyond that is not decided here: one that names no line lets nothing
+ * go.
+ *
+ * Asked by a move and an archive (`refuseBilledMove`), by the bill buttons and
+ * Issue (`workGone`) and by Void (`laterShares`). All of it runs in the
+ * transaction of the write, under the module role unless it says otherwise.
+ */
+import type { PoolClient } from 'pg';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+
+import {
+  BILLED_STANDS,
+  billedMove,
+  isCancelled,
+  restsOn,
+  type StageBook,
+  type WaitsFor,
+} from '../../canonical-model/src/billed-moves.js';
+import {
+  chosenBillStages,
+  hasStageMeaning,
+} from '../../canonical-model/src/bill-stages.js';
+import {
+  percentText,
+  percentUnits,
+} from '../../canonical-model/src/bill-share.js';
+import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
+import type { DocumentGenerationDeclaration } from '../../canonical-model/src/document-generation-schema.js';
+import type { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
+import { decimalUnits } from '../../canonical-model/src/line-stock.js';
+import type { CompiledMoveCondition } from '../../canonical-model/src/move-condition.js';
+import { billButtonsOf } from '../../runtime/src/bill-stages.js';
+import type { PressSentence } from '../../runtime/src/press-notes.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { invoiceNamed, type InvoiceReader } from './docgen-invoiced-guard.js';
+import { creditTypesOf, invoiceTypesOf } from './docgen-open-drafts.js';
+import {
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as identifier,
+} from './fulfillment.js';
+import { keyPrefix } from './record-invoiced-read.js';
+import { asRuntime } from './record-facts.js';
+
+type View = Pick<RequestRuntimeView, 'projections'>;
+type Entity = StorageTargetPayloadV1['entities'][number];
+export interface StandsScope {
+  readonly client: PoolClient;
+  readonly storage: StorageTargetPayloadV1;
+  readonly view: View;
+  readonly company: string;
+}
+interface Records {
+  readonly entityId: string;
+  readonly ids: readonly string[];
+}
+/** One issued line, and what of it stands. */
+export interface BilledLine {
+  readonly lineId: string;
+  readonly itemId: string;
+  /** The line it bills a share of, and how much; null for a whole one. */
+  readonly share: { readonly of: string; readonly percent: bigint } | null;
+  readonly stands: boolean;
+}
+
+const HERE = `tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()`;
+
+const entityOf = (storage: StorageTargetPayloadV1, id: string): Entity => {
+  const entity = storage.entities.find((e) => e.entityId === id);
+  if (!entity) throw new Error(`billed: storage is missing ${id}`);
+  return entity;
+};
+/** A field, a stage or a link of a type, as a column. */
+function columnOf(
+  storage: StorageTargetPayloadV1,
+  entity: Entity,
+  id: string,
+): string {
+  const name =
+    entity.columns.find((c) => c.canonicalFieldId === id)?.physicalName ??
+    entity.derivedStateFields.find((d) => d.fieldId === id)?.physicalName ??
+    storage.relations.find(
+      (r) => r.relationId === id && r.sourceEntityId === entity.entityId,
+    )?.relationColumn.physicalName;
+  if (name === undefined) throw new Error(`billed: storage is missing ${id}`);
+  return identifier(name);
+}
+
+const operationsOf = (view: View) =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).filter(
+    (one) => one.lifecycle !== 'retired',
+  );
+const actionsOf = (view: View, entityId: string) =>
+  operationsOf(view).flatMap(({ effect }) =>
+    effect.kind === 'transitionStateEffect' &&
+    effect.entity.targetId === entityId
+      ? [effect]
+      : [],
+  );
+/** What an action waits for of the records that link to its own. */
+const waitsOf = (effect: { readonly conditions?: unknown }) =>
+  ((effect.conditions ?? []) as readonly CompiledMoveCondition[]).flatMap(
+    (one) =>
+      one.kind === 'linkedHereIn' && one.otherwise === 'refuse' ? [one] : [],
+  );
+
+const collectStages = (view: View, entityId: string) =>
+  (
+    (
+      view.projections.surface.payload as {
+        readonly documentGenerations?: readonly DocumentGenerationDeclaration[];
+      }
+    ).documentGenerations ?? []
+  ).flatMap(({ target }) =>
+    target.kind === 'collect'
+      ? target.sources
+          .filter((source) => source.entityId === entityId)
+          .map((source) => source.billableStateIds)
+      : [],
+  );
+
+/** The stages of a record type as the released design has them; null for a
+ * type without any. */
+export function stageBook(
+  view: View,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+): (StageBook & { readonly stateFieldId: string }) | null {
+  const actions = actionsOf(view, entityId);
+  const stateFieldId = actions[0]?.stateFieldId;
+  if (stateFieldId === undefined) return null;
+  const seeded = entityOf(storage, entityId).columns.find(
+    (c) => c.canonicalFieldId === stateFieldId,
+  )?.defaultValue as { readonly value?: unknown } | string | null | undefined;
+  const first = typeof seeded === 'object' ? seeded?.value : seeded;
+  const { surfaces } = view.projections.surface.payload as {
+    readonly surfaces?: unknown;
+  };
+  return {
+    stateFieldId,
+    initial: typeof first === 'string' ? first : null,
+    moves: actions.map((effect) => ({
+      from: effect.fromStateId,
+      to: effect.toStateId,
+      cancels: effect.cancels === true,
+      waitsFor: waitsOf(effect)
+        .filter((one) => one.whenNone !== 'allow')
+        .map((one) => ({
+          relationId: one.relationId,
+          entityId: one.sourceEntityId,
+          stateFieldId: one.sourceStateFieldId,
+          stateIds: one.stateIds,
+        })),
+    })),
+    means: (state, meaning) => hasStageMeaning(surfaces, state, meaning),
+    buttons: [
+      ...billButtonsOf(view, entityId).map(chosenBillStages),
+      ...collectStages(view, entityId),
+    ],
+  };
+}
+
+/**
+ * The links by which records of other types belong to this one: those its own
+ * actions wait for, and those kept as agreed with it. A customer, a machine or
+ * a place that jobs merely name is held by none of them.
+ */
+function belonging(view: View, entityId: string) {
+  if (invoiceTypesOf(view.projections.operation.payload, '').length === 0)
+    return [];
+  const links = new Map<string, string>();
+  for (const effect of actionsOf(view, entityId))
+    for (const one of waitsOf(effect))
+      links.set(one.relationId, one.sourceEntityId);
+  for (const { effect } of operationsOf(view)) {
+    const { keeps } = effect as { readonly keeps?: CompiledKeptRecords };
+    if (effect.kind !== 'archiveRecordEffect') continue;
+    for (const rule of keeps?.whileLinked ?? [])
+      if (rule.linkedEntityId === entityId)
+        links.set(rule.relationId, effect.entity.targetId);
+  }
+  return [...links].map(([relationId, source]) => ({
+    relationId,
+    entityId: source,
+  }));
+}
+
+/** More steps down than this are not walked. */
+const DEEPEST = 3;
+/**
+ * The record and what belongs to it, the latter held still. It never waits: a
+ * step of one of those records' own action holds that one and waits for this.
+ * Issue holds the records it bills until it commits, so a bill that is issued
+ * at this moment is either seen or this says "Try again".
+ */
+async function withWhatBelongs(
+  { client, storage, view }: StandsScope,
+  record: { readonly entityId: string; readonly recordId: string },
+): Promise<readonly Records[]> {
+  const found: Records[] = [
+    { entityId: record.entityId, ids: [record.recordId] },
+  ];
+  const seen = new Set([record.entityId]);
+  let level: readonly Records[] = found;
+  for (let depth = 0; depth < DEEPEST && level.length; depth += 1) {
+    const next: Records[] = [];
+    for (const parent of level)
+      for (const link of belonging(view, parent.entityId)) {
+        if (seen.has(link.entityId)) continue;
+        const child = entityOf(storage, link.entityId);
+        const { rows } = await client.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM ${fulfillmentTable(child)}
+            WHERE ${HERE} AND ${columnOf(storage, child, link.relationId)} = ANY($1::uuid[])
+            ORDER BY record_id FOR NO KEY UPDATE NOWAIT`,
+          [[...parent.ids]],
+        );
+        if (rows.length)
+          next.push({
+            entityId: link.entityId,
+            ids: rows.map(({ id }) => id),
+          });
+      }
+    for (const { entityId } of next) seen.add(entityId);
+    found.push(...next);
+    level = next;
+  }
+  return found;
+}
+
+/** Every issued, not voided invoice line made from these records. */
+export async function billedLines(
+  { client, storage, view, company }: StandsScope,
+  records: readonly Records[],
+): Promise<readonly BilledLine[]> {
+  const catalog = view.projections.operation.payload;
+  const types = invoiceTypesOf(catalog, '');
+  if (!types.length) return [];
+  const rows = new Map<
+    string,
+    { item_id: string; of: string | null; percent: string | null }
+  >();
+  for (const { entityId, ids } of records) {
+    if (!ids.length) continue;
+    const found = await asRuntime(client, () =>
+      client.query<{
+        line_id: string;
+        item_id: string;
+        of: string | null;
+        percent: string | null;
+      }>(
+        `SELECT s.line_id::text, s.item_id::text, NULL::text AS of, NULL::text AS percent
+           FROM unnest($4::uuid[]) a(id)
+          CROSS JOIN LATERAL platform.open_item_supplied_by_source($3, a.id) s
+          WHERE s.issued
+         UNION ALL
+         SELECT s.line_id::text, s.item_id::text, s.sources#>>'{0,recordId}', s.share_percent::text
+           FROM unnest($5::text[]) k(prefix)
+          CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1, $2, k.prefix) s
+          WHERE s.issued AND NOT s.released
+            AND s.supply_key::jsonb->>3 = ANY($6::text[])`,
+        [
+          DOCGEN_CAPABILITY,
+          company,
+          entityId,
+          ids,
+          [
+            keyPrefix(entityId),
+            keyPrefix('$time', entityId),
+            keyPrefix('$taken', entityId),
+          ],
+          ids,
+        ],
+      ),
+    );
+    for (const row of found.rows)
+      if (!rows.has(row.line_id) || row.percent !== null)
+        rows.set(row.line_id, row);
+  }
+  if (!rows.size) return [];
+  const lineIds = [...rows.keys()];
+  const left = new Map<string, bigint>();
+  /** Lines of a credit note or of what is paid out bill nobody. */
+  const others = new Set<string>();
+  for (const { item } of types) {
+    const lines = entityOf(storage, item.lines!.entityId);
+    const { rows: found } = await client.query<{
+      id: string;
+      amount: string | null;
+    }>(
+      `SELECT record_id::text AS id, ${columnOf(storage, lines, item.lines!.amountFieldId)}::text AS amount
+         FROM ${fulfillmentTable(lines)} WHERE ${HERE} AND record_id = ANY($1::uuid[])`,
+      [lineIds],
+    );
+    for (const { id, amount } of found)
+      if (item.side === 'debit' && !item.credits)
+        left.set(id, decimalUnits(amount ?? '0'));
+      else others.add(id);
+  }
+  for (const { item } of creditTypesOf(catalog)) {
+    const header = entityOf(storage, item.entityId);
+    const lines = entityOf(storage, item.lines!.entityId);
+    const names = columnOf(storage, lines, item.credits!.lineRelationId);
+    const { rows: found } = await client.query<{ id: string; amount: string }>(
+      `SELECT l.${names}::text AS id, sum(coalesce(l.${columnOf(storage, lines, item.lines!.amountFieldId)}, 0))::text AS amount
+         FROM ${fulfillmentTable(lines)} l
+         JOIN ${fulfillmentTable(header)} h
+           ON (h.tenant_id, h.environment_id, h.record_id)
+            = (l.tenant_id, l.environment_id, l.${columnOf(storage, lines, item.lines!.relationId)})
+        WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+          AND l.environment_id = north_star_internal.trusted_environment_id()
+          AND l.archived_at IS NULL AND h.archived_at IS NULL
+          AND l.${names} = ANY($1::uuid[])
+          AND h.${columnOf(storage, header, item.stateFieldId)}::text <> ALL($2::text[])
+        GROUP BY 1`,
+      [lineIds, [item.states.draft, item.states.void]],
+    );
+    for (const { id, amount } of found)
+      if (left.has(id)) left.set(id, left.get(id)! - decimalUnits(amount));
+  }
+  return lineIds.flatMap((lineId) => {
+    if (others.has(lineId)) return [];
+    const { item_id, of, percent } = rows.get(lineId)!;
+    const share = percentUnits(percent);
+    return [
+      {
+        lineId,
+        itemId: item_id,
+        share: share === null || of === null ? null : { of, percent: share },
+        // One of a kind the application no longer has stands: not known is
+        // never "taken back".
+        stands: (left.get(lineId) ?? 1n) > 0n,
+      },
+    ];
+  });
+}
+
+/** The smallest percent an agreed price that stands is billed to, when that
+ * is less than all of it. */
+function partlyBilled(lines: readonly BilledLine[]) {
+  const billed = new Map<string, { percent: bigint; lines: BilledLine[] }>();
+  for (const line of lines) {
+    if (!line.share) continue;
+    const of = billed.get(line.share.of) ?? { percent: 0n, lines: [] };
+    of.percent += line.share.percent;
+    if (line.stands) of.lines.push(line);
+    billed.set(line.share.of, of);
+  }
+  return [...billed.values()]
+    .filter((one) => one.lines.length && percentText(one.percent) !== '100')
+    .sort((a, b) => (a.percent < b.percent ? -1 : 1))[0];
+}
+
+/** The record types that an action of theirs let on because of this link. */
+function boundBy(
+  view: View,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+) {
+  const targets = new Set(
+    operationsOf(view).flatMap(({ effect }) =>
+      effect.kind === 'transitionStateEffect' &&
+      waitsOf(effect).some(
+        (one) => one.sourceEntityId === entityId && one.whenNone !== 'allow',
+      )
+        ? [effect.entity.targetId]
+        : [],
+    ),
+  );
+  return [...targets].flatMap((target) => {
+    const book = stageBook(view, storage, target);
+    return book ? [{ entityId: target, book }] : [];
+  });
+}
+
+const typeWords = (entityId: string) =>
+  entityId
+    .slice(entityId.indexOf(':entity.') + 8)
+    .replace(/^custom_/u, '')
+    .replace(/_/gu, ' ');
+
+/** A record that still stands behind another one: in a wanted stage, and, once
+ * it was put away, only if it was finished. */
+async function standing(
+  { client, storage, view }: StandsScope,
+  waits: WaitsFor,
+  parentId: string,
+  but: string | null,
+): Promise<{ readonly any: boolean; readonly cancelled: boolean }> {
+  const linked = entityOf(storage, waits.entityId);
+  const book = stageBook(view, storage, waits.entityId);
+  const { rows } = await client.query<{
+    state: string | null;
+    archived: boolean;
+  }>(
+    `SELECT DISTINCT ${columnOf(storage, linked, waits.stateFieldId)}::text AS state,
+            archived_at IS NOT NULL AS archived
+       FROM ${fulfillmentTable(linked)}
+      WHERE ${HERE} AND ${columnOf(storage, linked, waits.relationId)} = $1
+        AND ($2::uuid IS NULL OR record_id <> $2)`,
+    [parentId, but],
+  );
+  return {
+    any: rows.some(
+      ({ state, archived }) =>
+        waits.stateIds.includes(state ?? '') &&
+        (!archived || book?.means(state!, 'success') === true),
+    ),
+    cancelled: rows.some(({ state }) =>
+      state !== null && book ? isCancelled(book, state) : false,
+    ),
+  };
+}
+
+export interface BilledWrite {
+  readonly effectKind: string;
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly label: string;
+  /** The move it makes, if it is one. */
+  readonly move:
+    | { readonly from: string; readonly to: string; readonly cancels: boolean }
+    | undefined;
+  /** Links it writes: another record, or none. */
+  readonly links: Readonly<Record<string, unknown>>;
+}
+
+/** The refusal of a move, an archive or a change of a link that would leave
+ * something issued and not credited without its work, in words; else null. */
+export async function refuseBilledMove(
+  scope: StandsScope,
+  write: BilledWrite,
+  reader: InvoiceReader,
+): Promise<string | null> {
+  const { client, storage, view } = scope;
+  const { move, label } = write;
+  const archives = write.effectKind === 'archiveRecordEffect';
+  const own = stageBook(view, storage, write.entityId);
+  if (!own) return null;
+  const kind = move ? billedMove(own, move) : null;
+  /** What a record of another type rested on, and no longer would. */
+  const bound =
+    kind === 'cancels' || kind === 'turnsBack' || archives || !move
+      ? boundBy(view, storage, write.entityId)
+      : [];
+  if (!kind && !bound.length) return null;
+  const say = async (
+    why: Parameters<typeof BILLED_STANDS.refused>[1],
+    lines: readonly BilledLine[],
+  ) =>
+    BILLED_STANDS.refused(
+      label,
+      why,
+      await invoiceNamed(
+        client,
+        storage,
+        {
+          operation: view.projections.operation.payload,
+          query: view.projections.query.payload,
+        },
+        lines.map((line) => line.lineId),
+        reader,
+      ),
+    );
+  try {
+    if (kind) {
+      const lines = await billedLines(
+        scope,
+        await withWhatBelongs(scope, write),
+      );
+      if (kind === 'closes') {
+        const part = partlyBilled(lines);
+        if (part)
+          return await say({ percent: percentText(part.percent) }, part.lines);
+      } else {
+        const stands = lines.filter((line) => line.stands);
+        if (stands.length) return await say('stands', stands);
+      }
+    }
+    if (!bound.length) return null;
+    const type = entityOf(storage, write.entityId);
+    for (const { entityId, book } of bound) {
+      const target = entityOf(storage, entityId);
+      for (const one of new Map(
+        book.moves
+          .flatMap(({ waitsFor }) => waitsFor)
+          .filter((waits) => waits.entityId === write.entityId)
+          .map((waits) => [waits.relationId, waits]),
+      ).values()) {
+        const relinked = Object.hasOwn(write.links, one.relationId);
+        if (!move && !archives && !relinked) continue;
+        const link = columnOf(storage, type, one.relationId);
+        const { rows } = await client.query<{
+          state: string | null;
+          parent: string | null;
+        }>(
+          `SELECT ${columnOf(storage, type, one.stateFieldId)}::text AS state, ${link}::text AS parent
+             FROM ${fulfillmentTable(type)} WHERE ${HERE} AND record_id = $1
+              FOR NO KEY UPDATE`,
+          [write.recordId],
+        );
+        const { state, parent } = rows[0] ?? {};
+        if (!state || !parent) continue;
+        // A finished one that is put away stands as before.
+        if (archives && own.means(state, 'success')) continue;
+        if (!move && !archives && write.links[one.relationId] === parent)
+          continue;
+        const held = await client.query<{ state: string | null }>(
+          `SELECT ${columnOf(storage, target, book.stateFieldId)}::text AS state
+             FROM ${fulfillmentTable(target)} WHERE ${HERE} AND record_id = $1
+              FOR NO KEY UPDATE NOWAIT`,
+          [parent],
+        );
+        const at = held.rows[0]?.state;
+        const waits = at
+          ? restsOn(book, at).find((x) => x.relationId === one.relationId)
+          : undefined;
+        if (
+          !waits?.stateIds.includes(state) ||
+          (move && waits.stateIds.includes(move.to)) ||
+          (await standing(scope, waits, parent, write.recordId)).any
+        )
+          continue;
+        const lines = (
+          await billedLines(scope, [{ entityId, ids: [parent] }])
+        ).filter((line) => line.stands);
+        if (lines.length)
+          return await say({ behind: typeWords(entityId) }, lines);
+      }
+    }
+    return null;
+  } catch (error) {
+    if ((error as { code?: unknown }).code === '55P03')
+      return BILLED_STANDS.busy(label);
+    throw error;
+  }
+}
+
+/**
+ * What a record was started for and no longer has: every record its stage
+ * waited for was cancelled. The words for its type, or null. One that never
+ * had any, from before its owner made the rule, is billed as before.
+ */
+export async function workGone(
+  scope: StandsScope,
+  record: { readonly entityId: string; readonly recordId: string },
+  state: string | null,
+): Promise<{ readonly entityId: string; readonly words: string } | null> {
+  const book = stageBook(scope.view, scope.storage, record.entityId);
+  if (!book || state === null) return null;
+  for (const waits of restsOn(book, state)) {
+    const left = await standing(scope, waits, record.recordId, null);
+    if (!left.any && left.cancelled)
+      return { entityId: waits.entityId, words: typeWords(waits.entityId) };
+  }
+  return null;
+}
+
+/** The line tables whose amount is an agreed price: billed in shares. */
+const agreedLines = (
+  view: View,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+) =>
+  billButtonsOf(view, entityId).flatMap(({ target }) => {
+    if (
+      target.kind !== 'bill' ||
+      target.lines.kind !== 'relation' ||
+      !target.lines.share
+    )
+      return [];
+    const { relationId, amountFieldId } = target.lines;
+    const from = storage.relations.find((r) => r.relationId === relationId);
+    return [
+      {
+        relationId,
+        amountFieldId,
+        lines: entityOf(storage, from?.sourceEntityId ?? ''),
+      },
+    ];
+  });
+
+/** The line that holds an agreed price of this record, billed in shares by
+ * another button than one that bills `except`; null when there is none. */
+export async function agreedPriceOf(
+  { client, storage, view }: StandsScope,
+  record: { readonly entityId: string; readonly recordId: string },
+  except: string | null,
+): Promise<{ readonly entityId: string; readonly name: string } | null> {
+  for (const agreed of agreedLines(view, storage, record.entityId)) {
+    const { relationId, amountFieldId, lines } = agreed;
+    if (relationId === except) continue;
+    const text = lines.columns.find(
+      (c) =>
+        c.fieldContract.fieldKind === 'textFieldType' &&
+        !c.canonicalFieldId.endsWith('_line_number'),
+    )?.physicalName;
+    const { rows } = await client.query<{ name: string | null }>(
+      `SELECT ${text ? `${identifier(text)}::text` : 'NULL::text'} AS name
+         FROM ${fulfillmentTable(lines)}
+        WHERE ${HERE} AND ${columnOf(storage, lines, relationId)} = $1
+          AND archived_at IS NULL AND ${columnOf(storage, lines, amountFieldId)} > 0
+        ORDER BY record_id LIMIT 1`,
+      [record.recordId],
+    );
+    if (rows[0])
+      return {
+        entityId: lines.entityId,
+        name: rows[0].name?.trim() || 'a line of it',
+      };
+  }
+  return null;
+}
+
+/** The record types `pressStop` tells of. */
+export const pressStopReads = (
+  view: View,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+): readonly string[] => [
+  ...actionsOf(view, entityId).flatMap((effect) =>
+    waitsOf(effect).map((one) => one.sourceEntityId),
+  ),
+  ...agreedLines(view, storage, entityId).map(({ lines }) => lines.entityId),
+];
+
+/** Why a bill button bills nothing of a record that is in a stage it bills
+ * in: the work it was started for is gone, or an agreed price covers it. */
+export async function pressStop(
+  scope: StandsScope,
+  record: { readonly entityId: string; readonly recordId: string },
+  { state, name }: { readonly state: string | null; readonly name: string },
+  /** The table this button bills, none for clocked time; `agreed` for the
+   * button of the agreed price itself. */
+  bills: string | null,
+): Promise<PressSentence | null> {
+  const gone = await workGone(scope, record, state);
+  if (gone)
+    return {
+      text: BILLED_STANDS.noWork(name, gone.words),
+      plain:
+        'This record is not billed: the work it was started for was cancelled.',
+      about: [record.entityId, gone.entityId],
+    };
+  const agreed =
+    bills === 'agreed' ? null : await agreedPriceOf(scope, record, bills);
+  return (
+    agreed && {
+      text: BILLED_STANDS.agreed(name, agreed.name),
+      plain: 'This record has an agreed price, so nothing is billed beside it.',
+      about: [record.entityId, agreed.entityId],
+    }
+  );
+}
+
+/** The plain lists of every type of bill, by which one is named. */
+export const billListsOf = (view: View): readonly string[] => {
+  const types = new Set(
+    invoiceTypesOf(view.projections.operation.payload, '').map(
+      ({ item }) => item.entityId,
+    ),
+  );
+  const { queries } = view.projections.query.payload as unknown as {
+    readonly queries?: readonly {
+      readonly queryId: string;
+      readonly queryType?: string;
+      readonly lifecycle?: string;
+      readonly sourceEntityId?: string;
+      readonly readModel?: unknown;
+    }[];
+  };
+  return (queries ?? []).flatMap((q) =>
+    q.queryType === 'list' &&
+    q.lifecycle === 'active' &&
+    !q.readModel &&
+    types.has(q.sourceEntityId ?? '')
+      ? [q.queryId]
+      : [],
+  );
+};
+
+/**
+ * Why a bill with a share of an agreed price is not voided yet, in words: a
+ * later share of the same line is issued on another bill and stands. Shares
+ * start where the ones before them end, so they are taken back last first.
+ * Null for every other bill. `inTurn` waits for the customer's turn, as an
+ * Issue does, and is asked only where there are shares.
+ */
+export async function laterSharesStand(
+  scope: StandsScope,
+  itemId: string,
+  inTurn: () => Promise<unknown>,
+  reader: InvoiceReader,
+): Promise<string | null> {
+  const { client, storage, view, company } = scope;
+  const { rows: mine } = await asRuntime(client, () =>
+    client.query<{ line: string; entity: string }>(
+      `SELECT DISTINCT s.sources#>>'{0,recordId}' AS line, s.sources#>>'{0,entityId}' AS entity
+         FROM platform.open_item_supplied_of($1) s WHERE NOT s.released`,
+      [itemId],
+    ),
+  );
+  if (!mine.length) return null;
+  const shares = async () =>
+    (
+      await asRuntime(client, () =>
+        // In the order they were supplied.
+        client.query<{
+          line_id: string;
+          item_id: string;
+          of: string;
+          issued: boolean;
+        }>(
+          `SELECT line_id::text, item_id::text, share_line_id::text AS of, issued
+             FROM platform.open_item_shares_of($1, $2::uuid[])`,
+          [company, mine.map(({ line }) => line)],
+        ),
+      )
+    ).rows;
+  if (!(await shares()).length) return null;
+  await inTurn();
+  const all = await shares();
+  const later = new Map(
+    all
+      .filter(
+        (row, at) =>
+          row.issued &&
+          row.item_id !== itemId &&
+          all
+            .slice(0, at)
+            .some((one) => one.item_id === itemId && one.of === row.of),
+      )
+      .map((row) => [row.line_id, row]),
+  );
+  if (!later.size) return null;
+  const lines = await billedLines(
+    scope,
+    [...new Set(mine.map(({ entity }) => entity))].map((entityId) => ({
+      entityId,
+      ids: mine.flatMap((one) => (one.entity === entityId ? [one.line] : [])),
+    })),
+  );
+  const stand = lines.filter((line) => line.stands && later.has(line.lineId));
+  return stand.length
+    ? BILLED_STANDS.laterShares(
+        await invoiceNamed(
+          client,
+          storage,
+          {
+            operation: view.projections.operation.payload,
+            query: view.projections.query.payload,
+          },
+          stand.map((line) => line.lineId),
+          reader,
+        ),
+      )
+    : null;
+}

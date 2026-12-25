@@ -58,6 +58,7 @@ import {
   requireNotInvoiced,
   standsOnInvoice,
 } from './docgen-invoiced-guard.js';
+import { refuseBilledMove } from './billed-stands.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import {
   LINE_STOCK_HOLD_MOVE_FEEDS_LINES,
@@ -9425,6 +9426,7 @@ async function prepareMutationOnClient(
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   let kept: KeptAfter | null = null;
+  let billed: KeptAfter | null = null;
   const prepared = await prepareMutationBody(
     grant,
     client,
@@ -9499,6 +9501,56 @@ async function prepareMutationOnClient(
       },
       (code, message) => failure(code, message, request.definition.operationId),
     );
+    // BILLED-STANDS-1: nor is work that is billed cancelled, turned back or
+    // closed half billed, or what its bill rests on taken away.
+    if (
+      effect.kind !== 'createRecordEffect' &&
+      effect.kind !== 'restoreRecordEffect'
+    ) {
+      const company =
+        prepared.input.editCompany ??
+        (await readRecordCompany(client, entity, prepared.input.recordId));
+      const stands = await refuseBilledMove(
+        { client, storage, view: request.view, company },
+        {
+          effectKind: effect.kind,
+          entityId: entity.entityId,
+          recordId: prepared.input.recordId,
+          label: request.definition.label ?? 'This change',
+          move:
+            effect.kind === 'transitionStateEffect'
+              ? {
+                  from: effect.fromStateId,
+                  to: effect.toStateId,
+                  cancels: effect.cancels === true,
+                }
+              : undefined,
+          links: {
+            ...prepared.input.relations,
+            ...(prepared.input.linkSet && {
+              [prepared.input.linkSet.relationId]:
+                prepared.input.linkSet.target,
+            }),
+          },
+        },
+        {
+          company: () => Promise.resolve(company),
+          mayOpen: (queryId, of) => grant(client, queryId, of),
+        },
+      );
+      if (stands)
+        billed = () =>
+          Promise.reject(
+            failure(
+              'DOCGEN_LINE_INVOICED',
+              stands,
+              request.definition.operationId,
+            ),
+          );
+      // The owner's own rules on an action answer first: they name each record
+      // that is open. They are asked with the write, so this waits for it.
+      if (billed && effect.kind !== 'transitionStateEffect') await billed();
+    }
     // SERVICE-DUE-1: a meter reading never goes backwards without a word.
     await requireMeterReading(
       client,
@@ -9691,7 +9743,14 @@ async function prepareMutationOnClient(
         : error;
     });
   }
-  return kept ? { ...prepared, kept } : prepared;
+  if (!kept && !billed) return prepared;
+  return {
+    ...prepared,
+    kept: async () => {
+      await billed?.();
+      await kept?.();
+    },
+  };
 }
 
 async function prepareMutationBody(

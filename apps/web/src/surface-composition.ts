@@ -8,7 +8,7 @@ import { labelOrName } from '../../../packages/canonical-model/src/called-by-num
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { givesTimeBack } from '../../../packages/canonical-model/src/document-generation-schema.js';
-import { billStopSentences } from './bill-stage-words.js';
+import { agreedPriceStop, billStopSentences } from './bill-stage-words.js';
 import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
   correctionNotes,
@@ -1340,17 +1340,27 @@ export async function loadSurfaceComposition(
       }),
   );
   data.offeredActionIds = offeredActionIds;
-  data.billStops = billStopSentences(
+  const offers = (operationId: string) =>
+    composition.actions.some(
+      (action) =>
+        offeredActionIds.has(action.actionId) &&
+        action.steps.some((step) => step.operation.targetId === operationId),
+    );
+  data.billStops = billStopSentences(view, record, ownerLabel(surface), offers);
+  const agreed = await agreedPriceStop(
     view,
+    gateways.unbilledLines,
     record,
+    scope,
     ownerLabel(surface),
-    (operationId) =>
-      composition.actions.some(
-        (action) =>
-          offeredActionIds.has(action.actionId) &&
-          action.steps.some((step) => step.operation.targetId === operationId),
-      ),
+    offers,
   );
+  if (agreed) {
+    data.billStops = [...data.billStops, agreed.sentence];
+    for (const action of composition.actions)
+      if (agreed.operationIds.has(action.steps[0]?.operation.targetId ?? ''))
+        offeredActionIds.delete(action.actionId);
+  }
   const clockStop = await clockStageStop(view, record, scope, gateways, data);
   if (clockStop) {
     const waiting = composition.actions.filter(

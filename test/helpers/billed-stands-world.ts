@@ -82,6 +82,12 @@ export async function standsWorld(w: MakeWorld) {
   };
   const number = async (bill: string) =>
     String(await w.value(BILL, bill, 'number'));
+  /** Void, and the sentence of its refusal, as the page shows it. */
+  const voidSaid = async (bill: string) =>
+    w.press(`${BILL}_action_void`, await w.onRecord(BILL, bill, {})).then(
+      () => 'done',
+      (error: Error & { sentence?: string }) => error.sentence ?? error.message,
+    );
   /** A credit note for one line of a bill, issued. */
   const credit = async (bill: string, amount: string) => {
     const [line] = await w.linesOf(`${BILL}_lines`, bill);
@@ -109,6 +115,7 @@ export async function standsWorld(w: MakeWorld) {
     clocked,
     number,
     credit,
+    voidSaid,
   };
 }
 export type StandsWorld = Awaited<ReturnType<typeof standsWorld>>;

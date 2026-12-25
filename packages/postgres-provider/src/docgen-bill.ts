@@ -34,6 +34,7 @@ import {
 } from '../../runtime/src/press-notes.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
+import { pressStop, pressStopReads } from './billed-stands.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -659,7 +660,11 @@ export async function executeBill(
     r.view,
     ctx.queryGateway,
     company,
-    [...toldBillLines, ...[...otherTypes, ...creditTypes].flatMap(draftReads)],
+    [
+      ...toldBillLines,
+      ...[...otherTypes, ...creditTypes].flatMap(draftReads),
+      ...pressStopReads(r.view, storage, source.entityId),
+    ],
   );
   const partyTypeOf = storage.entities.find(
     (e) =>
@@ -1085,6 +1090,19 @@ export async function executeBill(
           stop!.sentence(recordName),
           'This record is not in a state in which it is billed.',
         );
+      // BILLED-STANDS-1: nor without the work it was started for, or beside
+      // an agreed price. What stands on a draft stays there.
+      const beside = stop
+        ? null
+        : await withModuleRuntimeRole(client, () =>
+            pressStop(
+              { client, storage, view: r.view, company },
+              { entityId: source.entityId, recordId: sourceId },
+              { state, name: recordName },
+              share ? 'agreed' : bill.lines.relationId,
+            ),
+          );
+      if (beside) refuseWith(beside);
       const fenceNow: SuppliedHeaderCell[] = fenceKeys.map((key) => ({
         entityId: source.entityId,
         recordId: sourceId,

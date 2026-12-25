@@ -56,6 +56,7 @@ import {
   type PressSentence,
 } from '../../runtime/src/press-notes.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
+import { pressStop, pressStopReads } from './billed-stands.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -400,6 +401,7 @@ export async function executeBillTime(
       ...told,
       ...(partyEntityId ? [partyEntityId] : []),
       ...invoiceTypes.flatMap(draftReads),
+      ...pressStopReads(r.view, storage, source.entityId),
     ],
   );
   const mutation = new PostgresTrustService(
@@ -463,6 +465,19 @@ export async function executeBillTime(
           : blank(head.cells[`fence:${bill.currency.fieldId}`]);
       if (party === null || currency === null)
         refused(`${recordName} has no customer or currency to bill.`);
+      // BILLED-STANDS-1: nor without the work it was started for, or beside
+      // an agreed price.
+      const beside = billStop(r.view, generation, state)
+        ? null
+        : await withModuleRuntimeRole(client, () =>
+            pressStop(
+              { client, storage, view: r.view, company },
+              { entityId: source.entityId, recordId: sourceId },
+              { state, name: recordName },
+              null,
+            ),
+          );
+      if (beside) refused(sayFor([beside], readable)[0]!.text);
 
       // 2. The time, under the presser's own permission to see it.
       const entries = await client

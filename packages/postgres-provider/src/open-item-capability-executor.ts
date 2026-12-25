@@ -81,6 +81,8 @@ import {
   returnCreditBindings,
   returnedQuantity,
 } from './return-credit-plan.js';
+import { BILLED_STANDS } from '../../canonical-model/src/billed-moves.js';
+import { billListsOf, laterSharesStand, workGone } from './billed-stands.js';
 import { linesOfMovedTime } from './corrected-time-plan.js';
 import {
   lockUnusedTimeRecord,
@@ -1161,19 +1163,26 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               ]),
             ),
           )
-        : isOpenItemIssueApply(binding)
-          ? await this.#unusedTold(
+        : binding.bindingVersion === 'openItem.void/v1' && binding.item.lines
+          ? await readableRecordTypes(
               request.view,
-              binding.issue.item,
+              this.context.queryGateway,
               prepared.company,
+              billListsOf(request.view),
             )
-          : !isOpenItemTargetIssue(binding) && isOpenItemIssue(binding)
+          : isOpenItemIssueApply(binding)
             ? await this.#unusedTold(
                 request.view,
-                binding.item,
+                binding.issue.item,
                 prepared.company,
               )
-            : new Set<string>();
+            : !isOpenItemTargetIssue(binding) && isOpenItemIssue(binding)
+              ? await this.#unusedTold(
+                  request.view,
+                  binding.item,
+                  prepared.company,
+                )
+              : new Set<string>();
     const mutation = new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
@@ -3524,6 +3533,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // X5-DOCGEN slice 2 (A3, N4, N5): a row fenced on source header cells
     // issues only while each cell holds the value it was drafted with, and a
     // held row only while its source is in one of its hold states.
+    let noWork = false;
     const fenced = await client.query<{
       line_id: string;
       header_fence: SuppliedHeaderCell[];
@@ -3542,8 +3552,24 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           recordId: row.hold.recordId,
           key: row.hold.fieldId,
         });
+        const hold = row.hold;
         if (state === undefined) changed(row, { kind: 'source' });
-        else if (state === null || !row.hold.states.includes(state))
+        // BILLED-STANDS-1: nor once the work it was drafted for was cancelled.
+        else if (state !== null && hold.states.includes(state)) {
+          const gone = await withModuleRuntimeRole(client, () =>
+            workGone(
+              {
+                client,
+                storage: this.#storage.target,
+                view: request.view,
+                company,
+              },
+              hold,
+              state,
+            ),
+          );
+          noWork ||= gone !== null;
+        } else
           changed(row, {
             kind: 'stage',
             entityId: row.hold.entityId,
@@ -3560,6 +3586,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     ))
       changed(row, { kind: 'twice', ...bill });
     refuseChanged();
+    if (noWork)
+      return refusedInWords(
+        'openItem.lineSourceChanged',
+        BILLED_STANDS.noWorkIssue,
+      );
     // Last, after every record: a refused fence may leave the transaction
     // unable to read anything more.
     for (const row of rows.rows.filter((row) => live.has(row.line_id)))
@@ -3907,7 +3938,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: Bound<'openItem.void/v1'>,
     grant: string,
     moves: ItemMove[],
-    /** The credit types this person may read, for a refusal that names one. */
+    /** The credit types, or the lists of bills, this person may read, for a
+     * refusal that names one. */
     told: ReadonlySet<string>,
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
@@ -3932,6 +3964,24 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       ))
         if (problem !== null) return refused(sayFor([problem], told)[0]!.text);
     }
+    // BILLED-STANDS-1: shares of one agreed price are taken back last first.
+    const later = await withModuleRuntimeRole(client, () =>
+      laterSharesStand(
+        {
+          client,
+          storage: this.#storage.target,
+          view: request.view,
+          company: prepared.company,
+        },
+        prepared.recordId,
+        () => this.#counterparty(client, request, item, prepared),
+        {
+          company: () => Promise.resolve(prepared.company),
+          mayOpen: (queryId) => Promise.resolve(told.has(queryId)),
+        },
+      ),
+    );
+    if (later) return refusedInWords('openItem.notOpen', later);
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving
     // role: a refusal below rolls this back with the void.

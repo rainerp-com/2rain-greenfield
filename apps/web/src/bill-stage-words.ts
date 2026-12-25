@@ -1,3 +1,4 @@
+import { BILLED_STANDS } from '../../../packages/canonical-model/src/billed-moves.js';
 import type { LineShares } from '../../../packages/postgres-provider/src/billed-shares-read.js';
 import {
   BY_HAND,
@@ -121,7 +122,7 @@ export async function moveBillStopWarning(
     };
     const time = target.lines?.kind === 'time';
     const open: UnbilledLines =
-      !time && unbilled && recordId && company
+      unbilled && recordId && company
         ? await unbilled.lines(view, company, button, recordId)
         : { status: 'withheld' };
     if (open.status === 'none') continue;
@@ -410,6 +411,41 @@ export function stoppedSources(
         : []),
     ].join(' ') || undefined
   );
+}
+
+/**
+ * BILLED-STANDS-1: the bill buttons an agreed price of this record leaves
+ * nothing to do, of those this person is offered, and why. Null where there is
+ * no such price or it may not be told: the press then says it.
+ */
+export async function agreedPriceStop(
+  view: RequestRuntimeView,
+  gateway: UnbilledLinesGateway | undefined,
+  record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
+  company: string | null,
+  label: string,
+  offered: (operationId: string) => boolean,
+): Promise<{
+  readonly operationIds: ReadonlySet<string>;
+  readonly sentence: string;
+} | null> {
+  const buttons = billButtonsOf(view, record.entityId);
+  const others = buttons.filter(
+    ({ target, operationId }) =>
+      target.kind === 'bill' &&
+      !(target.lines.kind === 'relation' && target.lines.share) &&
+      offered(operationId),
+  );
+  if (!others.length || !company) return null;
+  const agreed = (
+    await billedSharesTold(view, gateway, record, company)
+  ).flatMap((lines) => (lines ?? []).filter((one) => one.agreedMinor > 0n))[0];
+  return agreed
+    ? {
+        operationIds: new Set(others.map(({ operationId }) => operationId)),
+        sentence: BILLED_STANDS.agreed(`This ${label}`, agreed.name),
+      }
+    : null;
 }
 
 /**
