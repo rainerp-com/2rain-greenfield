@@ -368,7 +368,19 @@
     ["stock.bought","stock.costPlan","stock.madePlan","stage.plain","paper.template","paper.decide","paper.email","paper.decideDays"],
     ["stage.plain","stage.late","books.bill","time.job","raise.billTime","calc.totalTime","step.clock"],
     ["time.job","cost.job","cost.labour","stage.plain","stage.late","books.lineJob"],
-    ["stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","stock.bought","stock.costPlan","stock.madePlan","rule.partsBilled","step.ownField","step.takes"]
+    ["stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","stock.bought","stock.costPlan","stock.madePlan","rule.partsBilled","step.ownField","step.takes"],
+    ["books.bill","owed.days","calc.jobCount","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","rule.linkedHere","approval.unit","booking.tracked"],
+    ["books.bill","owed.days","calc.jobCount","calc.totalLinked","stage.locked","approval.order","approval.job","booking.scheduled","rule.notBooked","booking.line","booking.job","booking.stages","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.costPlan","stock.madePlan","count.delivered","rule.counted","time.job","rule.clocksStopped","time.jobStages","time.jobCorrect","time.day","time.order"],
+    ["books.bill","price.day","price.prepared","owed.days","stock.lines","time.task","time.log","raise.once","raise.bill","raise.collect","price.once","books.tax","books.handTax","owed.carryIn","owed.payment","owed.credit","owed.held","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","auto.created","calc.totalPlain","calc.amount","calc.total","calc.display","calc.block"],
+    ["books.bill","owed.days","stage.lines","approval.lines","stock.partBack","raise.lines","raise.billTaken","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","view.calendar","view.timeline","view.report","view.measure","view.list","view.metric","view.changes","view.budget","view.books","view.arrange","step.unit","step.field"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.partsBilled","owed.days","rule.partsTaken","approval.edits","stock.plannedLeft","raise.perLine","books.order","books.orderEnds","auto.moved","stage.late","view.board","step.unitIfItCan","step.ownField","step.makes","step.takes","step.opens","record.starts"],
+    ["books.lineAccount","owed.days","role.own"],
+    ["time.job","calc.totalTime","books.bill","owed.days","raise.billTime","step.clock"],
+    ["stage.plain","approval.values","books.bill","owed.days","role.new","approval.role","step.order","step.agree"],
+    ["books.bill","owed.days","booking.tracked","booking.hours","view.plan","booking.stock","booking.exchange","price.booked","view.rows","view.charge","step.handOver","step.return"],
+    ["stage.plain","paper.template","paper.decide","books.bill","owed.days","paper.email","paper.decideDays"],
+    ["books.bill","owed.days","stage.plain","raise.bill","step.bills","stock.hold"],
+    ["paper.template","paper.signature","paper.sign","books.bill","owed.days","paper.consent"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1272,7 +1284,17 @@
     ["price.day","stage.late"],
     ["rule.signed","stock.madePlan"],
     ["view.charge","stage.late"],
-    ["view.plan","stage.late"]
+    ["view.plan","stage.late"],
+    ["owed.days","paper.retired"],
+    ["books.lineJob","owed.days"],
+    ["owed.days","stock.cost"],
+    ["owed.days","due.use"],
+    ["books.overTime","owed.days"],
+    ["owed.days","rule.signed"],
+    ["booking.set","owed.days"],
+    ["owed.days","view.map"],
+    ["cost.labour","owed.days"],
+    ["raise.credit","owed.days"]
   ],
   "differs": [
     ["stage.plain","record.field"],
