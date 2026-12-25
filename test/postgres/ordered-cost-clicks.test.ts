@@ -1,4 +1,4 @@
-// postgres-suite: postgres-422 (estimate 300 s)
+// postgres-suite: postgres-488 (estimate 471 s)
 /**
  * SMALL-GAPS-271, REPAIR S33 by clicking, in a real browser: an owner says in
  * Customize that what is ordered counts for a job while the order is open,
@@ -70,11 +70,9 @@ test(
           const offered = page
             .getByRole('group', { name: 'Ordered cost', exact: true })
             .last();
-          await offered
-            .getByLabel('On')
-            .selectOption({
-              label: 'Jobs: what is ordered on Orders (For Jobs)',
-            });
+          await offered.getByLabel('On').selectOption({
+            label: 'Jobs: what is ordered on Orders (For Jobs)',
+          });
           await offered.getByRole('button', { name: 'Continue' }).click();
           const choose = page.locator('main');
           await choose
