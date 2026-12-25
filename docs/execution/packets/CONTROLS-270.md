@@ -1,7 +1,7 @@
 # CONTROLS-270 — the wrong expected-red controls of batch 270, and one real fault behind one of them
 
-Status: BUILDING (all cures pushed; neighbouring credit controls still running)
-CI tier: pending full
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 
 **A real fault, repaired (point 2).** The credit limit added up built-in orders by order id alone, and an id is unique only inside a legal company. Where another company has an order with the same id, its invoice took 300.00 off the agreed work here (0.00: too much room) and its lines were added here (9,400.00 for 400.00). `settlementOrderTotals` and `settlementExposure` (settlement-capability-executor.ts) now go by company and id; the test was red before the repair. **How likely:** very unlikely. Ids are random (UUID), so two companies would need the same one; the test writes the rows by hand. While two such rows stand, a press on that id is refused ("not found"), so the order left out while it is confirmed (by id alone) can do no harm. The customer's page is not affected: `credit-read-model.ts` asks company by company, and `module-runtime-interpreter.ts:23131` (`appendLegalEntityReadScopePredicate`) puts the company in the statement and refuses a read without one.
 

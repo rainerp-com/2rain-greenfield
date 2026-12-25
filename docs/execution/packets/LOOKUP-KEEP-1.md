@@ -1,7 +1,7 @@
 # LOOKUP-KEEP-1 — a field that starts from a linked record, may be typed over, and stays
 
 Status: BUILT (gates green in the lane; full CI rides BATCH-270)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/LOOKUP-KEEP-1` from `origin/main` 28e63b0b0 (batches 251 to 268, EXT-FIELDS-1 in it). Critical: money. Design b40544ac1, read and ACCEPTED with rulings D1 to D7; all are built in. Code final, round 4, is 8e7d13aa1, ACCEPTED; after it only tests, controls, one line pair of `scripts/new-change-kind.mjs` and this record changed.
 
 Owner's answer to the earlier open question: a company may show such a price by a tick, never the cost, the mark-up or the evidence. Lane READ-SCOPE-1 builds that tick; here the price stays hidden with its sources.

@@ -1,7 +1,7 @@
 # SALES-TAX-T3A — sales tax on an owner's own invoices and on their credits
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/SALES-TAX-T3A` from `packet/SALES-TAX-T1`, with `packet/PREPAID-SPREAD-1` efab57ea4 merged for the race test. Critical: money. Accepted at e7852ad3b (`claude/review-SALES-TAX-T3A`); what came after it (a7186aba8 to 05256431e) is the review's own points, tests and controls. Every rate, name and number is invented (tax A 10 %, tax B 4 %). Closed in the real sign-in.
 
 ## What an owner gets
