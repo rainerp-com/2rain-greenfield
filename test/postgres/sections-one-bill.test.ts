@@ -13,7 +13,6 @@ import {
   BILL,
   CONTRACT_STEPS,
   DEAL,
-  SECTION,
   WORK,
 } from '../helpers/proof2-make-contract.js';
 import {

@@ -197,7 +197,7 @@
       "replacement": "      combined([billed, zero], [spent]),\n",
       "test": {
         "files": ["test/unit/record-invoiced-words.test.ts"],
-        "namePattern": "."
+        "namePattern": "is one margin of 387"
       },
       "kills": [
         {
@@ -215,7 +215,7 @@
       "replacement": "  return combined([sent, revenue]);\n",
       "test": {
         "files": ["test/unit/record-invoiced-words.test.ts"],
-        "namePattern": "."
+        "namePattern": "posted to the record counts once"
       },
       "kills": [
         {
@@ -229,11 +229,11 @@
       "name": "sob-hidden-labour-in-margin",
       "claim": "Labour that is kept from the person leaves no margin. The mutant shows one without it.",
       "file": "apps/web/src/record-invoiced.ts",
-      "original": "  if (labour?.status === 'withheld')\n",
-      "replacement": "  if (false && labour?.status === 'withheld')\n",
+      "original": "    return none('the cost of the recorded time is not shown to you');\n",
+      "replacement": "    return marginWords({ posted, invoiced, labour: undefined });\n",
       "test": {
         "files": ["test/unit/record-invoiced-words.test.ts"],
-        "namePattern": "."
+        "namePattern": "a part nobody may see"
       },
       "kills": [
         {
