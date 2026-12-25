@@ -87,6 +87,11 @@
         },
         {
           "file": "test/postgres/own-numbering-guards.test.ts",
+          "name": "the number of an archived record is not given again",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/own-numbering-guards.test.ts",
           "name": "old records get theirs oldest first, over two presses, a fault included, and the last press says there are none left",
           "expected": "a new company did not start at J-0101"
         }

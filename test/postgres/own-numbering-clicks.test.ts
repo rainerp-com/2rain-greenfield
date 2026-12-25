@@ -22,6 +22,7 @@ import {
   NUMBER_SETUP,
   VISITS,
 } from '../helpers/own-numbering-fixture.js';
+import { manyRows, tableOf } from '../helpers/many-rows.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -33,7 +34,7 @@ const N = 'northstar.app:';
 test('jobs number themselves, by clicking', { timeout: 900_000 }, async (t) => {
   await withEphemeralPostgres(
     'own-numbering-clicks',
-    async ({ connection: c }) => {
+    async ({ connection: c, pool }) => {
       const app = await startComposedApplication({
         compiledApplication: installableRelease(
           composeSteps(NUMBER_SETUP).changes.map(({ patch }) => patch),
@@ -162,6 +163,50 @@ test('jobs number themselves, by clicking', { timeout: 900_000 }, async (t) => {
           assert.match(words, /J-0101/u);
           assert.doesNotMatch(words, /Gate/u);
         });
+
+        await t.test(
+          'after one press the page goes on by itself, until every record has its number',
+          async () => {
+            // Two hundred more from before: several parts of a few seconds.
+            const jobs = await tableOf(pool, gate);
+            const number = jobs.columns.find(
+              (name) => jobs.row[name] === 'J-0101',
+            )!;
+            const title = jobs.columns.find(
+              (name) => jobs.row[name] === 'Gate',
+            )!;
+            await manyRows(pool, jobs, 200, {
+              [number]: 'NULL',
+              [title]: `'Earlier ' || n`,
+            });
+            let sent = 0;
+            page.on('request', (request) => {
+              if (request.method() === 'POST') sent += 1;
+            });
+            await page.goto(
+              `${app.baseUrl}/?numbers=${N}entity.${JOBS}&company=${COMPANY}`,
+            );
+            assert.match(
+              await said(),
+              /They get J-0103 to J-0302.*After your press the page goes on by itself/u,
+            );
+            await page.getByRole('button', { name: 'Give numbers' }).click();
+            await page
+              .locator('[data-numbers-none]')
+              .waitFor({ timeout: 120_000 });
+            assert.match(
+              await said(),
+              /to J-0302\. Every record has its number/u,
+            );
+            const { rows } = await pool.query<{ given: number }>(
+              `SELECT count(DISTINCT "${number}")::int AS given
+                 FROM north_star_module."${jobs.name}"
+                WHERE "${number}" LIKE 'J-%' AND archived_at IS NULL`,
+            );
+            assert.equal(rows[0]!.given, 202);
+            t.diagnostic(`one press, ${String(sent)} parts`);
+          },
+        );
 
         await t.test('the page of a job is called by its number', async () => {
           await open(JOBS, gate);
