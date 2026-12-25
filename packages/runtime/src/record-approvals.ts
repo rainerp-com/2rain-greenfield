@@ -234,6 +234,10 @@ export function withoutHiddenValues(
   return { ...rest, input: null };
 }
 
+/** Said where Approve would stand, and to whoever asks for it all the same. */
+export const APPROVAL_VALUE_HIDDEN_SENTENCE =
+  'This request changes a value that is not shown to you, so you cannot approve it. Somebody who may see that value approves it.';
+
 /** The proposed values of a request, by field. */
 export const proposedValues = ({
   kind,
@@ -305,18 +309,10 @@ export interface RecordApprovalGateway {
     | 'readUnavailable'
     | 'readUndeclared'
     | 'linkedReadRequired'
-    /** LOOKUP-KEEP-1: the change empties a value this person may not see. */
+    /** LOOKUP-KEEP-1: it changes a value this person may not see. */
     | 'valueHidden'
   >;
 }
-
-/**
- * Approving what you may not read defeats the approval (BATCH-250A), so whoever
- * does not see one of the values cannot give the yes. Said where Approve would
- * stand, and when it is sent anyway.
- */
-export const APPROVAL_VALUE_HIDDEN_SENTENCE =
-  'This request changes a value that is not shown to you, so you cannot approve it. Somebody who may decide it and sees that value can.';
 
 /**
  * BATCH-250A (LABOUR-COST-1 review M2, ruling): whoever may not read a record

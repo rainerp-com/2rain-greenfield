@@ -9032,12 +9032,13 @@ export function recordApprovalForm(
     (request.valuesHidden
       ? request.readRefused === 'policy'
       : request.linkedSteps?.some(({ access }) => access === 'policy'));
+  const unseen = request.withheldFieldIds?.length
+    ? APPROVAL_VALUE_HIDDEN_SENTENCE
+    : null;
   const buttons = `${
-    !request.valuesHidden && request.withheldFieldIds
-      ? `<p data-approval-value-hidden>${h(APPROVAL_VALUE_HIDDEN_SENTENCE)}</p>`
-      : request.valuesHidden || stepRefusal
-        ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
-        : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
+    request.valuesHidden || stepRefusal || unseen
+      ? `<p data-approval-read-required>${h(stepRefusal ?? unseen ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
+      : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;
 }

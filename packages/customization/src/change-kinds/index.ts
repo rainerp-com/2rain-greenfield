@@ -60,8 +60,8 @@ export const CHANGE_KINDS = Object.freeze([
   workPlanKind,
   stockCostsKind,
   roleReadsKind,
-  preparedBillsKind,
   startingValueKind,
+  preparedBillsKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

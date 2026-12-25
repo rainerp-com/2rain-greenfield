@@ -6258,16 +6258,12 @@ function withoutUnseen(
   request: SemanticOperationExecutionRequest,
   input: MutationInput,
 ): MutationInput {
-  // What was approved is written whole or not at all: whoever may not see the
-  // value cannot decide that it goes. The request stays open.
-  if (request.emptiedUnseen?.size && stagedChangeApplication.getStore())
-    throw failure(
-      'MODULE_CHANGE_APPROVAL_VALUE_HIDDEN',
-      'This change empties a value that is not shown to you, so you cannot approve it. Someone who may see it approves it.',
-      request.definition.operationId,
-    );
   const left = new Set([
-    ...(input.expectedRevision === null ? [] : (request.emptiedUnseen ?? [])),
+    // A decided change is written whole: its author was asked when it was
+    // proposed, and whoever may not see the value cannot decide it.
+    ...(input.expectedRevision === null || stagedChangeApplication.getStore()
+      ? []
+      : (request.emptiedUnseen ?? [])),
     ...(request.view.formerStarts ?? [])
       .filter(
         ({ entityId }) =>

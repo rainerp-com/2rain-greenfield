@@ -175,7 +175,29 @@
     ["record.starts","paper.template","paper.signature","paper.consent","paper.sign"],
     ["books.bill","booking.tracked","price.booked","record.starts","view.charge"],
     ["booking.tracked","booking.hours","record.starts","view.plan"],
-    ["booking.scheduled","record.starts","booking.set"]
+    ["booking.scheduled","record.starts","booking.set"],
+    ["role.hides","stage.plain","view.board","role.own","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","kept.while","kept.links","approval.unit","booking.tracked","rule.notBooked","booking.stages","booking.stock"],
+    ["role.hides","paper.template","stage.locked","role.own","approval.order","approval.job","booking.scheduled","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.set","booking.class","stock.stage","rule.partsBack","stock.planned","count.delivered","rule.counted","time.job","rule.clocksStopped","time.order","time.task","time.log","books.bill","raise.bill","price.day","price.once","price.prepared","books.order","books.orderEnds","owed.carryIn"],
+    ["books.bill","booking.tracked","price.booked","role.own","booking.exchange","role.hides","stock.lines","raise.billTaken","owed.payment","owed.credit","owed.held","cost.order","cost.unit","cost.freight","paper.files","calc.totalPlain","calc.amount","calc.total","calc.jobCount","calc.totalLinked","calc.display","calc.block","role.byName","role.narrow","view.calendar","view.rows","view.timeline","view.report","view.measure","view.list","view.charge","view.metric"],
+    ["books.bill","books.tax","role.hides","line.fill","booking.line","booking.job","stock.partBack","raise.once","cost.job","auto.created","due.reading","due.time","view.arrange","step.unit","step.field","record.starts"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.partsBilled","role.hides","rule.partsTaken","role.own","approval.edits","stock.plannedLeft","step.ownField","step.takes","view.arrange","record.starts"],
+    ["books.lineAccount","role.own","stock.partBack","books.tax","role.hides"],
+    ["role.hides","stage.plain","approval.values","rule.linkedHere","raise.lines","books.overTime","raise.collect","auto.moved","role.new","approval.role","step.unitIfItCan","step.agree","step.opens"],
+    ["role.own","paper.template","paper.retired","books.overTime","role.hides"],
+    ["stage.lines","approval.lines","role.hides","raise.perLine"],
+    ["role.hides","stage.plain","step.order","stock.hold"],
+    ["paper.template","paper.signature","role.own","paper.signatureEnds","role.hides","paper.view"],
+    ["role.own","stage.plain","approval.order","role.new","approval.role"],
+    ["role.own","cost.order","stock.cost","role.hides"],
+    ["role.hides","books.bill","time.job","raise.billTime","calc.totalTime","step.clock"],
+    ["role.hides","stage.plain","books.bill","raise.bill","step.bills","role.own","approval.values"],
+    ["role.own","record.address","view.map","role.hides"],
+    ["paper.template","paper.signature","paper.sign","role.hides","paper.consent","role.own"],
+    ["role.hides","stage.plain","paper.template","paper.email","paper.decide","role.own"],
+    ["role.own","stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","role.hides"],
+    ["role.hides","stage.plain","paper.template","paper.signature","rule.signed","role.own","stock.hold"],
+    ["role.hides","time.job","cost.job","cost.labour","books.lineJob"],
+    ["role.hides","booking.tracked","booking.hours","view.plan","step.handOver","step.return"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -745,7 +767,11 @@
     ["view.map","record.starts"],
     ["calc.totalTime","record.starts"],
     ["rule.notBooked","record.starts"],
-    ["step.handOver","record.starts"]
+    ["step.handOver","record.starts"],
+    ["due.use","role.hides"],
+    ["approval.lines","role.own"],
+    ["role.own","calc.totalTime"],
+    ["role.hides","step.makes"]
   ],
   "differs": [
     ["stage.plain","record.field"],

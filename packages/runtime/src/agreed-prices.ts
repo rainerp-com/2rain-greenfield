@@ -1,3 +1,4 @@
+import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { opensOf } from '../../canonical-model/src/opened-record.js';
 import { isCustomizableRecordType } from '../../canonical-model/src/layout.js';
 import {
@@ -367,16 +368,14 @@ async function mayReadSources(
   { sources }: FormerStart,
   companies: readonly string[],
 ): Promise<boolean> {
-  const queries = rowsAt(view.projections.query.payload, 'queries');
+  const design = {
+    operations: rowsAt(view.projections.operation.payload, 'operations'),
+    queries: rowsAt(view.projections.query.payload, 'queries'),
+  };
   const reads = new Map<string, string>();
   for (const source of sources) {
-    const read = queries.find(
-      (q) =>
-        q.queryType === 'get' &&
-        q.lifecycle === 'active' &&
-        !q.readModel &&
-        q.sourceEntityId === source,
-    );
+    // Not just any read of the type: its bookings have a right of their own.
+    const read = recordReadQuery(design, source);
     if (
       typeof read?.permissionId !== 'string' ||
       typeof read.queryId !== 'string'

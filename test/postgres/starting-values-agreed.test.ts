@@ -107,8 +107,22 @@ const VISIT_STEPS = [
       kind: 'declareLifecycle',
       entity: entity(VISITS),
       initial: 'Open',
-      states: [{ label: 'Open' }, { label: 'Fixed', role: 'inProgress' }],
-      transitions: [{ label: 'Fix', from: 'Open', to: 'Fixed' }],
+      states: [
+        { label: 'Open' },
+        { label: 'Fixed', role: 'inProgress' },
+        { label: 'Repriced', role: 'success' },
+      ],
+      transitions: [
+        { label: 'Fix', from: 'Open', to: 'Fixed' },
+        { label: 'Reprice', from: 'Fixed', to: 'Repriced' },
+      ],
+    },
+    {
+      kind: 'requireApproval',
+      entity: entity(VISITS),
+      action: 'Reprice',
+      argumentFields: [field(`${VISITS}_price`)],
+      requesterMayDecide: true,
     },
   ),
   step('A fixed visit stays as it is', {
@@ -212,10 +226,16 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
           ),
         );
       };
-      const approve = (approvalId: string, actor = 'manager') =>
+      const decide = (
+        approvalId: string,
+        actor: string,
+        decision: 'APPROVED' | 'DECLINED',
+      ) =>
         as(actor, (view) =>
-          approvals.decide(view, approvalId, 'APPROVED', 'As we said'),
+          approvals.decide(view, approvalId, decision, 'As we said'),
         );
+      const approve = (approvalId: string, actor = 'manager') =>
+        decide(approvalId, actor, 'APPROVED');
       const approved = async (...change: Parameters<typeof propose>) =>
         assert.equal(await approve(await propose(...change)), 'decided');
 
@@ -279,9 +299,9 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
           });
           const give = await rolesOf(w.pool, at, at.principalId);
           await give({ company: null, without: ['price_list_read'] });
-          const price = async () =>
+          const price = async (id = call) =>
             number(
-              (await w.world.read(CALLS, call)).values[
+              (await w.world.read(CALLS, id)).values[
                 field(`${CALLS}_hourly_price`)
               ],
             );
@@ -320,6 +340,48 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
           const card = history.find((one) => one.approvalId === shown)!;
           assert.deepEqual(card.withheldFieldIds, [PRICE]);
           assert.doesNotMatch(JSON.stringify(card), /"63/u);
+
+          // Approving what is not shown defeats the approval: 80.00 stays,
+          // the request waits, and the clerk is offered Decline alone.
+          const formOf = async (actor: string, approvalId: string) => {
+            const html = await (
+              await fetch(`${w.app.baseUrl}/?recordApprovals`, {
+                headers: { cookie: `northstar-demo-actor=${actor}` },
+              })
+            ).text();
+            const form = html
+              .split('<form')
+              .find((one) => one.includes(approvalId))!;
+            return form.split('</form>')[0]!;
+          };
+          const clerksForm = await formOf('buyer', shown);
+          assert.doesNotMatch(clerksForm, /value="APPROVED"/u);
+          assert.match(clerksForm, /value="DECLINED"/u);
+          assert.match(clerksForm, /Somebody who may see that value approves/u);
+          assert.match(await formOf('manager', shown), /value="APPROVED"/u);
+          assert.equal(await approve(shown, 'buyer'), 'valueHidden');
+          assert.equal(await price(other), 61);
+          assert.equal(await decide(shown, 'buyer', 'DECLINED'), 'decided');
+          assert.equal(await price(other), 61);
+          const dearer = await propose(CALLS, other, { [PRICE]: '8' });
+          assert.equal(await approve(dearer, 'buyer'), 'valueHidden');
+          assert.equal(await approve(dearer), 'decided');
+          assert.equal(await price(other), 8);
+          // An action that asks for the price is a request like it.
+          const VISIT = field(`${VISITS}_price`);
+          const reprice = await manager(async (view) =>
+            approvals.submit(
+              view,
+              `${N}operation.${VISITS}_action_reprice`,
+              {
+                ...(await w.onRecord(VISITS, visits.free)),
+                arguments: { [VISIT]: '8' },
+              } as never,
+              COMPANY,
+            ),
+          );
+          assert.equal(await approve(reprice, 'buyer'), 'valueHidden');
+          assert.equal(await approve(reprice), 'decided');
 
           assert.equal(await approve(asked, 'buyer'), 'valueHidden');
           assert.equal(await price(), 80);

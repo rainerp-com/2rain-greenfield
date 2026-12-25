@@ -16,6 +16,11 @@
           "file": "test/postgres/starting-values.test.ts",
           "name": "a later price changes no saved job",
           "expected": "90.00"
+        },
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "the mark-up of the owner’s own table",
+          "expected": "33.00"
         }
       ]
     },
@@ -23,31 +28,16 @@
       "name": "start-replaces-what-was-typed",
       "claim": "What a person typed over the looked-up value stays.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    const follows =\n      current === null ||",
-      "replacement": "    const follows =\n      !old ||\n      current === null ||",
+      "original": "      (old && kept !== null && sameStartingValue(current, kept));",
+      "replacement": "      (old && kept !== null);",
       "test": {
-        "files": ["test/postgres/starting-values.test.ts"]
+        "files": ["test/postgres/starting-values-links.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/starting-values.test.ts",
-          "name": "80.00 typed over it stays 80.00",
-          "expected": "85.00"
-        },
-        {
-          "file": "test/postgres/starting-values.test.ts",
-          "name": "a later price changes no saved job",
-          "expected": "80.00"
-        },
-        {
-          "file": "test/postgres/starting-values.test.ts",
-          "name": "the mark-up of the owner’s own table",
-          "expected": "Two records of"
-        },
-        {
-          "file": "test/postgres/starting-values.test.ts",
-          "name": "back to the release before, and it is as it was",
-          "expected": "80"
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "another customer: a value nobody typed over follows, a typed one stays",
+          "expected": "60"
         }
       ]
     },
@@ -286,8 +276,8 @@
       "name": "start-empties-what-is-hidden",
       "claim": "Emptied by a person who may not see it, a value stays as it is.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    ...(input.expectedRevision === null ? [] : (request.emptiedUnseen ?? [])),\n",
-      "replacement": "",
+      "original": "      : (request.emptiedUnseen ?? [])),",
+      "replacement": "      : []),",
       "test": {
         "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
@@ -435,10 +425,10 @@
     },
     {
       "name": "start-approves-what-is-hidden",
-      "claim": "Nobody approves that a price goes which they may not see.",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (request.emptiedUnseen?.size && stagedChangeApplication.getStore())",
-      "replacement": "  if (request.emptiedUnseen?.size === 0 && stagedChangeApplication.getStore())",
+      "claim": "Nobody approves a price that is not shown to them.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "        (await asRead(view, [item])).some((read) => read.withheldFieldIds)",
+      "replacement": "        (await asRead(view, [item])).some((read) => !read)",
       "test": {
         "files": ["test/postgres/starting-values-agreed.test.ts"]
       },
@@ -447,6 +437,23 @@
           "file": "test/postgres/starting-values-agreed.test.ts",
           "name": "nobody approves that a price goes which they may not see",
           "expected": "valueHidden"
+        }
+      ]
+    },
+    {
+      "name": "start-asks-the-bookings-right",
+      "claim": "The evidence asks for the right to read the record it came from, not its bookings.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "    const read = recordReadQuery(design, source);",
+      "replacement": "    const read = design.queries.find(\n      (q) => q.queryType === 'get' && q.sourceEntityId === source,\n    );",
+      "test": {
+        "files": ["test/unit/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "where a value came from is asked of the right that reads that record, not its bookings",
+          "expected": "comes_from"
         }
       ]
     },
@@ -548,6 +555,16 @@
         {
           "file": "test/postgres/starting-values.test.ts",
           "name": "80.00 typed over it stays 80.00",
+          "expected": "Typed over"
+        },
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "a later price changes no saved job",
+          "expected": "Typed over"
+        },
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "nobody writes the evidence",
           "expected": "Typed over"
         },
         {

@@ -290,8 +290,8 @@
       "name": "read-scope-no-yes-to-the-unseen",
       "claim": "Who does not see a value of a request cannot approve it.",
       "file": "packages/postgres-provider/src/serving-gateways.ts",
-      "original": "        (await asRead(view, [item]))[0]?.withheldFieldIds",
-      "replacement": "        (await asRead(view, []))[0]?.withheldFieldIds",
+      "original": "        (await asRead(view, [item])).some((read) => read.withheldFieldIds)",
+      "replacement": "        (await asRead(view, [])).some((read) => read.withheldFieldIds)",
       "test": {
         "files": ["test/postgres/role-reads-approvals.test.ts"]
       },

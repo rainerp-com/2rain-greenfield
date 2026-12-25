@@ -234,7 +234,7 @@ test('a request tells no hidden value, and who does not see it cannot say yes', 
     const form = recordApprovalForm([], card);
     assert.doesNotMatch(form, /value="APPROVED"/u);
     assert.match(form, /value="DECLINED"/u);
-    assert.match(form, /Somebody who may decide it and sees that value can/u);
+    assert.match(form, /Somebody who may see that value approves it/u);
   }
   const decide = (decision: 'APPROVED' | 'DECLINED') =>
     w.approvals(w.ben, (gateway, view) =>
