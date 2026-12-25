@@ -55,7 +55,9 @@ import {
   pressedOnList,
   receivableIssue,
 } from './billing-generate.js';
-import { billingPageFacts } from './billing-page-facts.js';
+import { billedWithin } from '../../canonical-model/src/billing-family.js';
+import { lineTableOf } from './billing-members.js';
+import { billingPageFacts, type PageFact } from './billing-page-facts.js';
 import { billingPlansIn } from './billing-quote.js';
 import { chargesSoFar, storageOf } from './charge-so-far.js';
 import {
@@ -103,11 +105,16 @@ export function preparedRules(view: RequestRuntimeView, generate: string) {
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).find((op) => op.operationId === generate);
+  // SEVERAL-UNITS-1: a record billed with its lines is asked as a whole, by its
+  // Generate itself, and is the one record the run lists.
+  const lines = rules.filter(billedWithin);
   const quote =
     rules[0] &&
     registeredSemanticQueryFromPinnedView(
       view,
-      rules[0].bindings!.quoteQueryId,
+      lines.length && operation
+        ? operation.readBackQueryId
+        : rules[0].bindings!.quoteQueryId,
     );
   if (
     !operation ||
@@ -121,8 +128,9 @@ export function preparedRules(view: RequestRuntimeView, generate: string) {
   return {
     rules,
     operation,
-    quoteQueryId: quote.queryId,
+    quoteQueryId: lines.length ? generate : quote.queryId,
     entityId: quote.sourceEntityId,
+    lines,
     invoice: receivableIssue(
       view,
       rules[0]!.bindings!.drafts!.documentEntityId,
@@ -328,7 +336,20 @@ export function preparedBillsRights(
   view: RequestRuntimeView,
   generate: string,
 ): readonly StandingAuthorityEntry[] {
-  const { rules, operation, invoice } = preparedRules(view, generate);
+  const { rules, operation, invoice, lines } = preparedRules(view, generate);
+  // What a line of an invoice names: the things its lines book.
+  const booked = new Set(
+    lines.flatMap(({ bindings }) => {
+      const slot = billingEvidenceQuery(bindings!.arrearsSource)?.subjectId;
+      return parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).flatMap((op) =>
+        'booking' in op && op.booking?.slotId === slot && slot !== undefined
+          ? [op.booking.resourceEntity]
+          : [],
+      );
+    }),
+  );
   const query = (queryId: string | undefined) => {
     const read =
       queryId === undefined
@@ -352,9 +373,11 @@ export function preparedBillsRights(
         ...(use ? [query(use.queryId)] : []),
       ];
     }),
-    ...[invoice.item.entityId, invoice.item.lines!.entityId].map((entityId) =>
-      query(pinnedRecordReadQuery(view, entityId)?.queryId),
-    ),
+    ...[
+      invoice.item.entityId,
+      invoice.item.lines!.entityId,
+      ...(lines.length ? booked : []),
+    ].map((entityId) => query(pinnedRecordReadQuery(view, entityId)?.queryId)),
   ];
   const entries: StandingAuthorityEntry[] = [
     ...CURRENT_POLICY_RUNTIME_BINDINGS.map(({ permissionId, resourceId }) => ({
@@ -610,7 +633,7 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
           !(await mayRead(view, permission, resource, company))
         )
           return null;
-      const { rules, invoice, entityId, quoteQueryId } = preparedRules(
+      const { rules, invoice, entityId, quoteQueryId, lines } = preparedRules(
         view,
         generate,
       );
@@ -643,19 +666,50 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
             [...new Set(rows.map((row) => row.document))],
             false,
           );
-          const facts = await billingPageFacts(
-            client,
-            view,
-            storage,
-            invoice,
-            { tenantId: view.tenantId, environmentId: view.environmentId },
-            {
-              company,
-              entityId,
-              records: [...new Set(rows.map((row) => row.service_record))],
-              zone: rules[0]!.bindings!.agreedInterval!.zone,
-            },
-          );
+          const facts = new Map<string, PageFact>();
+          for (const type of new Set(rows.map((row) => row.service_entity))) {
+            const ids = [
+              ...new Set(
+                rows
+                  .filter((row) => row.service_entity === type)
+                  .map((row) => row.service_record),
+              ),
+            ];
+            for (let k = 0; k < ids.length; k += 50)
+              for (const [id, fact] of await billingPageFacts(
+                client,
+                view,
+                storage,
+                invoice,
+                { tenantId: view.tenantId, environmentId: view.environmentId },
+                {
+                  company,
+                  entityId: type,
+                  records: ids.slice(k, k + 50),
+                  zone: rules[0]!.bindings!.agreedInterval!.zone,
+                },
+              ))
+                facts.set(id, fact);
+          }
+          // SEVERAL-UNITS-1: a charge of a line is its record's.
+          const holderOf = new Map<string, string>();
+          for (const plan of lines) {
+            const table = lineTableOf(storage, plan)!;
+            const { rows: held } = await withModuleRuntimeRole(client, () =>
+              client.query<{ line: string; record: string }>(
+                `SELECT record_id::text AS line, ${identifier(table.parent)}::text AS record FROM ${fulfillmentTable(table.entity)}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])`,
+                [
+                  view.tenantId,
+                  view.environmentId,
+                  rows
+                    .filter((r) => r.service_entity === table.entity.entityId)
+                    .map((r) => r.service_record),
+                ],
+              ),
+            );
+            for (const { line, record } of held) holderOf.set(line, record);
+          }
           const drafts = new Map<string, LineRow[]>();
           for (const row of rows) {
             const document = documents.get(row.document);
@@ -685,8 +739,11 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
                 ),
               stale: false,
               charges: lines.map((line) => ({
-                entityId: line.service_entity,
-                recordId: line.service_record,
+                entityId: holderOf.has(line.service_record)
+                  ? entityId
+                  : line.service_entity,
+                recordId:
+                  holderOf.get(line.service_record) ?? line.service_record,
                 rule: line.plan,
                 from: line.period_start.toISOString(),
                 to: line.period_end.toISOString(),
@@ -877,8 +934,12 @@ function changedByHand(
 function preparedQueries(view: RequestRuntimeView) {
   return preparedGenerates(view.projections.surface.payload).flatMap(
     (generate) => {
-      const { rules, invoice } = preparedRules(view, generate);
+      const { rules, invoice, operation, lines } = preparedRules(
+        view,
+        generate,
+      );
       return [
+        ...(lines.length ? [operation.readBackQueryId] : []),
         ...rules.flatMap(({ bindings }) => [
           bindings!.quoteQueryId,
           bindings!.evidenceQueryId,

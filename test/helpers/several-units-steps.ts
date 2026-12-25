@@ -26,6 +26,10 @@ import {
   slotExchangeTargets,
 } from '../../packages/customization/src/booking-slot-exchange.js';
 import {
+  draftSlotCorrections,
+  slotCorrectionsTargets,
+} from '../../packages/customization/src/booking-slot-corrections.js';
+import {
   draftSlotPeriod,
   slotPeriodTargets,
 } from '../../packages/customization/src/booking-slot-period.js';
@@ -249,6 +253,66 @@ export const UNIT_STEPS: readonly Step[] = [
   exchange,
   onlyAgreed,
 ];
+const corrections: Step = {
+  name: 'A hand-over or a return can be put right',
+  draft: (authored) =>
+    draftSlotCorrections(slotCorrectionsTargets(authored), {
+      action: 'allowCorrections',
+      slotId: SLOT,
+    }),
+};
+const orderDates: Step = {
+  name: 'The order has dates of its own',
+  draft: () =>
+    set(
+      (['From', 'Until'] as const).map((label) => ({
+        kind: 'addDateTimeField',
+        schemaVersion: 'northstar.date-time-field/v1',
+        target: { kind: 'tenantRecordType', recordTypeId: entity(ORDER) },
+        fieldId: field(`${ORDER}_${label.toLowerCase()}`),
+        label,
+        required: false,
+        zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+      })),
+    ),
+};
+/** The same order without stages, so that it can still be changed: billed as
+ * soon as 28 days cost what they cost, prepared by the daily run. */
+export const OPEN_STEPS: readonly Step[] = [
+  pumps,
+  orders,
+  orderDates,
+  dates,
+  booking,
+  itsDates,
+  stock,
+  exchange,
+  corrections,
+  {
+    name: 'The price rule of a unit, every 28 days',
+    draft: (authored) =>
+      draftPriceRule(authored, priceOf({ schedule: 'days28', prepared: true })),
+  },
+];
+/** A deposit of the order itself, charged once, at its start. */
+export const DEPOSIT = 'Deposit';
+export const deposit: Step = {
+  name: 'A deposit of the order',
+  draft: (authored) =>
+    draftPriceRule(authored, {
+      record: entity(ORDER),
+      name: DEPOSIT,
+      unit: 'atStart',
+      schedule: 'days28',
+      currency: 'CAD',
+      customer: relation(`${ORDER}_customer`),
+      currencyField: field(`${ORDER}_currency`),
+      start: field(`${ORDER}_from`),
+      end: field(`${ORDER}_until`),
+      zone: ZONE,
+      invoice: { target: entity(INVOICE) },
+    }),
+};
 /** A kind of pump, reserved by number on a unit's line; pumps are its members. */
 export const KIND = 'custom_kinds';
 export const kinds: readonly Step[] = [

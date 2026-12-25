@@ -54,6 +54,12 @@ import {
 } from './posting-rule-step.js';
 import { mergeFieldChanges, recordMoveAfter } from './record-move-after.js';
 import {
+  billsLines,
+  holdBilledLine,
+  isBilledLine,
+  takeOffDrafts,
+} from './billed-line-removal.js';
+import {
   requireCollectedUnchanged,
   requireNotInvoiced,
   standsOnInvoice,
@@ -4091,6 +4097,30 @@ export class PostgresModuleRuntimeInterpreter
               ? { linkedCommands, linkedRequests }
               : {}),
             ...(raised?.afterReceipt && { afterReceipt: raised.afterReceipt }),
+            // SEVERAL-UNITS-1: a line that was removed leaves its draft.
+            ...(request.definition.effect.kind === 'archiveRecordEffect' &&
+              isBilledLine(
+                request.view.projections.surface.payload,
+                currentStorage,
+                currentEntity.entityId,
+              ) && {
+                afterReceipt: (connection: PoolClient) =>
+                  takeOffDrafts(
+                    connection,
+                    {
+                      surface: request.view.projections.surface.payload,
+                      operation: request.view.projections.operation.payload,
+                    },
+                    currentStorage,
+                    request.context,
+                    currentEntity.entityId,
+                    parsedInput.recordId,
+                    {
+                      operationId: request.definition.operationId,
+                      requestKey: request.idempotencyKey,
+                    },
+                  ),
+              }),
             ...accepted.after.counting(
               async (connection: PoolClient, guardAgain) => {
                 if (!progress) return;
@@ -4153,6 +4183,16 @@ export class PostgresModuleRuntimeInterpreter
         raised?.serialize ??
           (request.definition.effect.kind === 'archiveRecordEffect'
             ? async (client) => {
+                const surface = request.view.projections.surface.payload;
+                if (billsLines(surface))
+                  await holdBilledLine(
+                    client,
+                    surface,
+                    await this.#loadPinnedStorageTarget(client, request),
+                    request.context,
+                    request.definition.effect.entity.targetId,
+                    parsedInput.recordId,
+                  );
                 await client.query(
                   'SELECT platform.lock_record_allocations($1,$2)',
                   [

@@ -185,13 +185,16 @@ import {
 import { pricedNames } from './priced-names.js';
 import {
   billedLines,
+  billsUse,
   leftOutWhy,
   lineNames,
   lineTableOf,
   MOST_LINES,
+  NOT_HANDED_OVER,
   periodInWords,
   tooManyLines,
   unitWords,
+  usedUnits,
   type LineTable,
 } from './billing-members.js';
 import { billedWithin } from '../../canonical-model/src/billing-family.js';
@@ -2672,18 +2675,19 @@ function generateExecutor(
               ),
             ),
           ]);
+          const billed = members.flatMap(({ recordId: id, line }) =>
+            line === undefined ? [] : [{ recordId: id, name: line }],
+          );
+          const units = await usedUnits(
+            client,
+            r.view,
+            company,
+            r.definition.operationId,
+            billed,
+          );
           const names = together
             ? await readsOnHeldConnection(ctx.pool, r.context, client, () =>
-                lineNames(
-                  client,
-                  r.view,
-                  ctx.queryGateway,
-                  company,
-                  r.definition.operationId,
-                  members.flatMap(({ recordId: id, line }) =>
-                    line === undefined ? [] : [{ recordId: id, name: line }],
-                  ),
-                ),
+                lineNames(r.view, ctx.queryGateway, company, billed, units),
               )
             : new Map<string, string>();
           // BILL-AT-CAP-1: a press on a list drafts every period due, together.
@@ -2915,7 +2919,20 @@ function generateExecutor(
           for (const m of members) {
             const stored = all.slice(at, (at += m.bindings.length));
             try {
-              reviews.push(await reviewMember(m, stored));
+              const review = await reviewMember(m, stored);
+              reviews.push(review);
+              // Not due yet, and why: it is not out, and is named like the rest.
+              if (
+                m.line !== undefined &&
+                !review.drafting.length &&
+                m.bindings.some(({ plan }) => billsUse(plan)) &&
+                !units.some((unit) => unit.record === m.recordId)
+              )
+                leftOut.push({
+                  name: names.get(m.recordId)!,
+                  why: NOT_HANDED_OVER,
+                  entityId: m.entity.entityId,
+                });
             } catch (error) {
               if (m.line === undefined) throw error;
               const name = names.get(m.recordId)!;

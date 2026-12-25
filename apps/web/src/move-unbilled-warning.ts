@@ -1,4 +1,7 @@
 import type { ChargesSoFar } from '../../../packages/canonical-model/src/billing-running-charge.js';
+import { BillingPlansSchema } from '../../../packages/canonical-model/src/billing.js';
+import { billedWithin } from '../../../packages/canonical-model/src/billing-family.js';
+import { chargeStagesPrecondition } from '../../../packages/customization/src/charge-stages.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { chargeStageRefusal } from '../../../packages/runtime/src/charge-stages.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
@@ -22,6 +25,28 @@ const BILLING_ENDS = 'After this nothing more can be billed for this record.';
  * draft nobody issued, and both are lost. The figure is the record page's own
  * "Not yet billed", under this person's access. It warns and never refuses.
  */
+/** SEVERAL-UNITS-1: the stages a line is billed in, when it is billed with its
+ * record: its own rule names them, as the condition of a Generate does. */
+function lineStages(view: RequestRuntimeView, entityId: string): unknown {
+  const { billingPlans } = view.projections.surface.payload as {
+    readonly billingPlans?: unknown;
+  };
+  if (billingPlans === undefined) return undefined;
+  for (const plan of BillingPlansSchema.parse(billingPlans)) {
+    const stages = billedWithin(plan)?.stages;
+    if (
+      stages &&
+      registeredSemanticQueryFromPinnedView(view, plan.bindings!.quoteQueryId)
+        ?.sourceEntityId === entityId
+    )
+      return chargeStagesPrecondition({
+        stateField: stages.fieldId,
+        states: stages.states,
+      });
+  }
+  return undefined;
+}
+
 export async function moveUnbilledWarning(
   view: RequestRuntimeView,
   chargesSoFar:
@@ -68,10 +93,11 @@ export async function moveUnbilledWarning(
       registeredSemanticQueryFromPinnedView(view, o.readBackQueryId)
         ?.sourceEntityId === entityId,
   );
+  const limit = generate ? generate.precondition : lineStages(view, entityId);
   const stopped = (state: string) =>
-    generate
-      ? chargeStageRefusal(view, entityId, generate.precondition, state)
-      : null;
+    limit === undefined
+      ? null
+      : chargeStageRefusal(view, entityId, limit, state);
   const [here, after] = [
     stopped(effect.fromStateId),
     stopped(effect.toStateId),

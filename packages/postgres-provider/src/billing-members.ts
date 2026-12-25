@@ -2,8 +2,9 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { PoolClient } from 'pg';
 
 import {
+  billingEvidenceQuery,
   BILLING_LINE_WORDS_LIMIT,
-  type BillingPlan,
+  type AuthoredBillingPlan,
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import { billedWithin } from '../../canonical-model/src/billing-family.js';
@@ -43,7 +44,7 @@ export interface LineTable {
 /** The line table a plan drafted with its record bills. */
 export function lineTableOf(
   storage: StorageTargetPayloadV1,
-  plan: Pick<BillingPlan, 'bindings'>,
+  plan: Pick<AuthoredBillingPlan, 'bindings'>,
 ): (LineTable & { readonly recordEntityId: string }) | undefined {
   const within = billedWithin(plan);
   const relation = storage.relations.find(
@@ -119,54 +120,60 @@ export async function billedLines(
   }));
 }
 
+interface UsedUnit {
+  readonly record: string;
+  readonly unit_type: string;
+  readonly unit: string;
+}
+/** The things handed over for some lines, each line's in the order they went
+ * out; a line without one was not handed over. */
+export const usedUnits = async (
+  client: PoolClient,
+  view: RequestRuntimeView,
+  company: string,
+  generate: string,
+  lines: readonly Pick<BilledLine, 'recordId'>[],
+): Promise<readonly UsedUnit[]> =>
+  lines.length
+    ? (
+        await client.query<UsedUnit>(
+          'SELECT record::text, unit_type, unit::text FROM platform.billing_used_units($1,$2,$3,$4)',
+          [
+            view.release.releaseId,
+            company,
+            generate,
+            lines.map(({ recordId }) => recordId),
+          ],
+        )
+      ).rows
+    : [];
+
 /** What the lines are called on a page and on an invoice: a line's own name
  * and the things that were handed over for it, in that order ("Unit 1, P-1",
  * and after an exchange "Unit 1, P-1, then P-3"). A thing the person may not
- * read is not named. */
+ * read is not named. Never asked while a read of its own is open. */
 export async function lineNames(
-  client: PoolClient,
   view: RequestRuntimeView,
   gateway: SemanticQueryGateway,
   company: string,
-  generate: string,
   lines: readonly Pick<BilledLine, 'recordId' | 'name'>[],
+  units: readonly UsedUnit[],
 ): Promise<ReadonlyMap<string, string>> {
   const used = new Map<string, string[]>();
-  if (lines.length) {
-    const { rows } = await client.query<{
-      record: string;
-      unit_type: string;
-      unit: string;
-    }>(
-      'SELECT record::text, unit_type, unit::text FROM platform.billing_used_units($1,$2,$3,$4)',
-      [
-        view.release.releaseId,
-        company,
-        generate,
-        lines.map(({ recordId }) => recordId),
-      ],
-    );
-    const known = new Map<string, string | null>();
-    for (const { record, unit_type, unit } of rows) {
-      if (!known.has(unit)) {
-        const queryId = pinnedRecordReadQuery(view, unit_type)?.queryId;
-        const nameFieldId = nameFieldOf(view, unit_type);
-        known.set(
-          unit,
-          queryId && nameFieldId
-            ? await nameOf(
-                view,
-                gateway,
-                { queryId, nameFieldId },
-                unit,
-                company,
-              )
-            : null,
-        );
-      }
-      const name = known.get(unit);
-      if (name) used.set(record, [...(used.get(record) ?? []), name]);
+  const known = new Map<string, string | null>();
+  for (const { record, unit_type, unit } of units) {
+    if (!known.has(unit)) {
+      const queryId = pinnedRecordReadQuery(view, unit_type)?.queryId;
+      const nameFieldId = nameFieldOf(view, unit_type);
+      known.set(
+        unit,
+        queryId && nameFieldId
+          ? await nameOf(view, gateway, { queryId, nameFieldId }, unit, company)
+          : null,
+      );
     }
+    const name = known.get(unit);
+    if (name) used.set(record, [...(used.get(record) ?? []), name]);
   }
   return new Map(
     lines.map(({ recordId, name }) => {
@@ -232,6 +239,11 @@ export function unitWords(
   return words;
 }
 
+/** Why a line whose rule bills a hand-over has nothing due. */
+export const NOT_HANDED_OVER = 'It is not handed over yet.';
+export const billsUse = (plan: Pick<AuthoredBillingPlan, 'bindings'>) =>
+  billingEvidenceQuery(plan.bindings?.arrearsSource) !== undefined;
+
 const NOT_BEGUN_ERROR =
   'Billing requires one identifiable actual engagement in its subject: none has use';
 
@@ -257,6 +269,6 @@ export function leftOutWhy(
   return error instanceof Error &&
     error.message === NOT_BEGUN_ERROR &&
     !stillIssued
-    ? 'It is not handed over yet.'
+    ? NOT_HANDED_OVER
     : null;
 }

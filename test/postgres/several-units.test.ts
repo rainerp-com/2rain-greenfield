@@ -1,17 +1,24 @@
-// postgres-suite: postgres-497 (estimate 191 s)
+// postgres-suite: postgres-497 (estimate 470 s)
 /**
- * SEVERAL-UNITS-1 on PostgreSQL: what one order with a line for each unit can
- * do today. The money is in `test/unit/several-units.test.ts`: refused.
+ * SEVERAL-UNITS-1 on PostgreSQL: one order with a line for each unit, in one
+ * world: the units, their money, and the locks two writers of it take.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { refusal } from '../helpers/proof-hire-stock.js';
 import { withProofWorld } from '../helpers/proof-world.js';
-import { ORDER, UNIT_STEPS, severalUnits } from '../helpers/several-units.js';
+import {
+  ORDER,
+  UNIT_STEPS,
+  price,
+  severalUnits,
+} from '../helpers/several-units.js';
+import { unitLocks } from '../helpers/several-units-locks.js';
+import { unitMoney } from '../helpers/several-units-money.js';
 
 test('one order, a unit on each line', { timeout: 900_000 }, async (t) => {
-  await withProofWorld('several-units', UNIT_STEPS, async (w) => {
+  await withProofWorld('several-units', [...UNIT_STEPS, price], async (w) => {
     const s = await severalUnits(w);
     const [p1, p2, p3] = s.pumps as [string, string, string];
     const alder = await w.party('Alder');
@@ -60,5 +67,7 @@ test('one order, a unit on each line', { timeout: 900_000 }, async (t) => {
       await one.move('close');
       assert.equal(await w.state(ORDER, one.id), 'closed');
     });
+    await t.test('the money of two units', (own) => unitMoney(own, w));
+    await t.test('two writers of one order', (own) => unitLocks(own, w));
   });
 });

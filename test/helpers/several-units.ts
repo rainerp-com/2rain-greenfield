@@ -1,4 +1,5 @@
 /** SEVERAL-UNITS-1: one order and its units, on a database, each step reviewed as its page does it. */
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { COMPANY } from '../agent/agent-world.js';
@@ -12,23 +13,30 @@ import {
   type Json,
   type ProofWorld,
 } from './proof-world.js';
-import { ORDER, PUMP, UNIT } from './several-units-steps.js';
+import { INVOICE, ORDER, PUMP, RULE, UNIT } from './several-units-steps.js';
 
 export * from './several-units-steps.js';
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
-export async function severalUnits(w: ProofWorld) {
-  await w.books();
+export async function severalUnits(
+  w: ProofWorld,
+  stocked = '3',
+  /** Since when they are in stock. */
+  since?: string,
+  /** Another set of pumps beside the first, in the same books. */
+  code = '',
+) {
+  if (!code) await w.books();
   const item = await w.create('item', {
-    sku: 'PUMP',
-    name: 'Pump',
+    sku: `PUMP${code}`,
+    name: `Pump${code}`,
     base_unit: 'EA',
   });
   const place = (code: string, name: string) =>
     w.create('location', { code, name, type: `${N}option.warehouse` });
-  const depot = await place('DEPOT', 'Depot');
-  const out = await place('OUT', 'With customers');
-  await openingStock(w.world, item, depot, '3');
+  const depot = await place(`DEPOT${code}`, `Depot${code}`);
+  const out = await place(`OUT${code}`, `With customers${code}`);
+  await openingStock(w.world, item, depot, stocked, since);
   const pump = (name: string) =>
     w.create(PUMP, { name }, { stock_item: item, kept_at: depot, out_at: out });
   const pumps = [await pump('P-1'), await pump('P-2'), await pump('P-3')];
@@ -113,9 +121,105 @@ export async function severalUnits(w: ProofWorld) {
             other,
           ),
         page: () => w.page(UNIT, line),
+        /** Taken off the order; the refusal in words when it may not. */
+        remove: async () =>
+          w.tried(`${UNIT}_archive`, await w.onRecord(UNIT, line)),
       };
     };
     return { id, unit, move: (a: string) => w.move(ORDER, id, a) };
   };
-  return { item, depot, out, pumps, pieces, order };
+  /** Held, confirmed and handed over at the clock, one after the other. */
+  const goesOut = async (
+    unit: Awaited<ReturnType<Awaited<ReturnType<typeof order>>['unit']>>,
+    name: string,
+  ) => {
+    const thing = await pump(name);
+    await unit.hold(thing);
+    await unit.confirm();
+    return { out: unit.out, thing };
+  };
+  /** What Generate charges on the order says before the yes. */
+  const preview = (id: string) =>
+    w.world.runtime.entry.run(manager, async (view) => {
+      const shown = await w.world.runtime.operationGateway.previewTaskStep(
+        view,
+        GENERATE,
+        {
+          recordId: id,
+          expectedRevision: await w.revision(ORDER, id),
+          company: COMPANY,
+        },
+      );
+      return shown?.kind === 'preview'
+        ? [shown.summary, ...shown.rows.map((row) => row.join(' | '))].join(
+            '\n',
+          )
+        : JSON.stringify(shown);
+    });
+  /** The charge so far of a record, as its page and the lists read it. */
+  const soFar = (type: string, id: string, due = false) =>
+    w.world.runtime.entry.run(manager, async (view) => {
+      const { chargesSoFar } = w.app.runtime;
+      const read = await chargesSoFar.read(view, {
+        quoteQueryId: chargesSoFar.quoteFor(view, `${N}entity.${type}`)!,
+        records: [{ recordId: id, revision: await w.revision(type, id) }],
+        company: COMPANY,
+        due,
+      });
+      assert.equal(read.status, 'read');
+      return (read as Extract<typeof read, { status: 'read' }>).cells[id]!;
+    });
+  /** What the lines of an invoice say, with their amounts. */
+  const said = async (invoice: string) =>
+    (await w.linesOf(INVOICE, invoice))
+      .map(
+        ({ values }) =>
+          `${String(values[field(`${INVOICE}_lines_item`)])} = ${String(values[field(`${INVOICE}_lines_amount`)])}`,
+      )
+      .sort();
+  return {
+    item,
+    depot,
+    out,
+    pump,
+    pumps,
+    pieces,
+    order,
+    goesOut,
+    preview,
+    soFar,
+    said,
+  };
 }
+/** Orders without stages (`OPEN_STEPS`), whose units are held and confirmed. */
+export async function openOrders(w: ProofWorld) {
+  const sixDaysAgo = new Date(Date.now() - 6 * 86_400_000).toISOString();
+  const s = await severalUnits(w, '70', sixDaysAgo);
+  const alder = await w.party('Alder');
+  let made = 0;
+  const ordered = async (...ends: readonly (readonly [string, string])[]) => {
+    const one = await s.order(alder, `Order ${String((made += 1))}`);
+    const units = [];
+    for (const [k, [from, to]] of ends.entries()) {
+      const unit = await one.unit(from, to);
+      await s.goesOut(unit, `M-${String(made)}${String(k + 1)}`);
+      units.push(unit);
+    }
+    return { ...one, units };
+  };
+  const cents = async (line: string) =>
+    (await w.charges(line, INVOICE)).map((c) => c.cents);
+  const invoicesOf = async (...lines: readonly string[]) => [
+    ...new Set(
+      (
+        await Promise.all(lines.map((line) => w.charges(line, INVOICE)))
+      ).flatMap((some) => some.map((c) => c.invoice)),
+    ),
+  ];
+  const generate = (id: string) => w.generate(ORDER, id);
+  /** 90.00 a day, on the unit whose page has the price form. */
+  const prices = (line: string) =>
+    w.publish(UNIT, line, RULE, { day: '90', week: '630', fourWeek: '2520' });
+  return { ...s, alder, ordered, cents, invoicesOf, generate, prices };
+}
+export const GENERATE = `${N}operation.${ORDER}_billing_generate`;
