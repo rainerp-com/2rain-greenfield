@@ -1,3 +1,31 @@
+Verdict: ACCEPT
+012fcc3d093430653aa0e68ca323da4f56381027
+
+Short reread: only the difference from a5c448624, by reading. Nothing was run, no test and no database; the gates named in the packet are the lane's own word. The two earlier reviews stand below.
+
+## The four points, each closed
+1. **Doors.** A press now asks after the lines and the orders it makes as well, and after every record it opens, not only the first (`record-follows-press.ts`, `sourcesAfter`; gateway, `OPENED`). "Fill lines from" shows what follows above its Confirm, takes the same yes, and says a refusal in its own words (`surface-runtime.ts`, the line fill). Receive stock, Finish, Issue, Void, and goods that leave with their arrival: the posting is not stopped and nothing is done beside it; with the result the person reads "An Inspection is needed now ... Press “Plan inspection”" (`tellAfterPosting`). That is one of the two ways the ruling allows, and a sound one: the yes was given to the figures of the posting. The customer's answer by a link is refused in Customize in both orders, also for the record above the first one (`unreadMove`, `applyCustomerLink`).
+2. **A record all companies share** is refused in words by the one binder that Customize and the compiler both call, and is no longer offered (`record-follower.ts`, `ownedByCompany`).
+3. **The limit** counts only records in a stage of the rule and with a date, and is asked only when the press can change their answer. Example: an order with 140 lines, 12 of them with a stop day, is confirmed: 12 count. A new phone number on that order looks at none. The plan for the locks refuses nothing.
+4. **A hidden follower:** one neutral sentence, last, once for a press, the same for planned, started and billed; no type, name, count or day. The digest of the yes does not differ either. The control covers it.
+
+**Locks, the yes, the repeated press:** the locks are taken in the order they had, with the filled order's lines before the order. The digest no longer hangs on the order of lines that get another ID at each try. A press that loses a lock is tried once more only when all of it was undone; a lost answer to a commit is not tried again. The yes and the press key are the same at the second try, so nothing can be done twice. A design without the choice takes the old path with no read more.
+
+## To mind while building
+None of these stops the packet.
+- After a posting the sentence is said once. Two pages have no place for it: the one for a person who may press but not read the record afterwards (`surface-runtime.ts:13055`, "committed, reading withheld"), and "Save and place" when it succeeds (`document-editor.ts`, it goes straight to the record). Example: goods of 12 June are received by a person without the right to read arrivals; nobody reads that an inspection is needed. A neutral line there is enough, as the task page has one.
+- Where a person has no right at all on the second type, "You may not make a Test" (none is there) and the neutral sentence (one is there) still differ. It tells no name, day or stage.
+- For the join: the credit button for unused time on a line beside SEVERAL-UNITS-1, as ruled.
+
+## Filed
+- "Somebody else is changing one of these records" is also said when the connection was lost twice.
+- An invoice rule for "Settled" alone cannot be made: refused in words, as money is recorded on another page. A later slice may let that page tell it.
+- The page after a fill says "Lines added" only when something was said; otherwise it goes back to the record as before.
+
+---
+
+# Earlier: the review of the code at a5c448624
+
 Verdict: REVISE
 a5c44862425c0c2923e22ac8a4106a58148634e5
 
