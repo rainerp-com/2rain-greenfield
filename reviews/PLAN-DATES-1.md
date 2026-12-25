@@ -1,5 +1,23 @@
-Verdict: REVISE
-2754e679bf9dcac41ee05edc84350febfaa1b054
+Verdict: ACCEPT
+b487a96a4d60655975e277f318b7d7e4e6fa3d5d
+
+Reread of the difference from 2754e679b only (product code 90bef4baa), by reading; nothing was run. Both points are closed.
+
+1. **The day hidden work ends:** not told any more. Alone, in a pair, and where only the work before the partner is hidden, the page says "Decided by other work", without a day and without "then no free hours" (`packages/postgres-provider/src/work-plan-read.ts:402-440`). By hand: hidden Cutting ends 9 June, the station is booked on 10 and 11 June: Welding on 12 June, "Decided by other work", "4 calendar days later than asked" (its own day). A hidden partner on the same machine is only "could not be planned"; so is "never free at one moment". The control is there.
+2. **One rule for quotes:** right (`packages/canonical-model/src/work-plan.ts`, `compareWork` and `needed`). By hand:
+   - A agreed on the saw, due 8 June; Q1 a quote fixed on 8 June; Q2 a quote on the saw together with Q1: A Monday 8 June, Q1 and Q2 Tuesday 9 June, Q1 "1 calendar day later than asked".
+   - Chain agreed A, then quote Q, then agreed C, 8 hours each on their own machines, from Monday 8 June: A 8 June, Q 9 June, C 10 June; C says "Not agreed yet". Other agreed work that can go is placed before Q, and Q before every quote nobody agreed waits for. That also holds through several quotes in a row and through a pair of quotes.
+   - A quote's own booking stands; the agreed partner does not go to it, and the page now gives the booking as the reason.
+3. **It still always ends:** only the order changed, not who may go when; the search for the quotes that agreed work needs visits each record once.
+4. The measure (444 of 3,000 made-up shops plan otherwise, none without a quote) fits the rule: a quote with a fixed date went first before.
+
+## Filed
+- "agreed work goes before a quote" is added to every quote that waited for free hours, also where no agreed work is in the way: a quote fixed on Saturday 6 June starts Monday 8 June because Saturday is closed. The dates are right; the reason should stand only where it is one, or read as a general remark.
+- For the join: as in the list below; the new order of quotes also touches every test that plans a quote with a fixed date.
+
+---
+
+# Code review at 2754e679b (REVISE), for the record
 
 Code review, by reading only; nothing was run. Base f55ba1a51, product code ea067de92. The work is good and nearly there: the dates, the groups, the bookings and the words come out right. Two defects are left, each a few lines.
 
