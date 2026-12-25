@@ -207,7 +207,52 @@
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
           "name": "of a day: 6 here, 4 and 5 wanted, 3 short on the second",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "of ticked records: only those, and all that is free is theirs",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "a page to print has the same rows and no form",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "what was taken is not listed again; the list itself wrote nothing",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "lots with a date: the one that ends first, once",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "what is past its date is not counted as here",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "a person who may not read reservations is not told what is here or short",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "who may not see movements is told that expired stock is not taken off, and no figure",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "lines that may not be read are named with their records, never as nothing",
+          "expected": "You may not read the lines of"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "2 boxes of an item counted in pieces: not known, and no lot is given to them",
+          "expected": "Expected values to be strictly"
         }
       ]
     }
