@@ -1107,6 +1107,111 @@ test(
         );
 
         await t.test(
+          'ROLE-CHOICES-1 a signed paper and its signer are shown only to who may read all it was made from',
+          async () => {
+            const a = await agreement('Signed with its rates');
+            const i = await requested(a.record, await publish(a.record));
+            const [signed] = await signNow(i);
+            await startSealer(sealer, { once: true });
+            const headers = { cookie: 'northstar-demo-actor=manager' };
+            const them = await f.app.runtime.entry.run({ headers }, (v) =>
+              Promise.resolve(v.principalId),
+            );
+            // One role in this company: the record, its files, not its lines.
+            const read = (type: string) =>
+              [id(`permission.${type}_read`), id(`entity.${type}`)] as const;
+            const pairs = [
+              [
+                'northstar.runtime:permission.semantic-query-boundary',
+                'northstar.runtime:gateway.semantic-query',
+              ],
+              [
+                'northstar.runtime:permission.legal-entity-read-scope',
+                'northstar.runtime:scope.legal-entity',
+              ],
+              read(local),
+              ...['view', 'download'].map(
+                (what) =>
+                  [
+                    `northstar.documents:permission.${what}`,
+                    'northstar.documents:resource.attachments',
+                  ] as const,
+              ),
+            ] as const;
+            const role = randomUUID();
+            await f.pool.query(
+              `UPDATE platform.current_policy_memberships SET revoked_at=now()
+                WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL`,
+              [tenantId, environmentId, them],
+            );
+            await f.pool.query(
+              'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
+              [tenantId, environmentId, role, 'opens-files'],
+            );
+            const give = (permission: string, resource: string) =>
+              f.pool.query(
+                'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES($1,$2,$3,$4,$5)',
+                [tenantId, environmentId, role, permission, resource],
+              );
+            for (const [permission, resource] of pairs)
+              await give(permission, resource);
+            await f.pool.query(
+              `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+               VALUES($1,$2,gen_random_uuid(),$3,$4,$5)`,
+              [tenantId, environmentId, them, role, company],
+            );
+            const theirs = () =>
+              f.app.runtime.entry.run({ headers }, (v) =>
+                documents.signatures!(v, target(a.record), [root]),
+              );
+            const bundle = () =>
+              f.app.runtime.entry.run({ headers }, (v) =>
+                documents.signatureBundle!(
+                  v,
+                  target(a.record),
+                  signed!.outcome,
+                  [root],
+                ),
+              );
+            // They do read the record and its files.
+            assert.deepEqual(
+              await f.app.runtime.entry.run({ headers }, (v) =>
+                documents.list(v, target(a.record)),
+              ),
+              [],
+              'the paper stands among the files',
+            );
+            assert.deepEqual(
+              (await theirs()).lines,
+              [],
+              'the signer of a paper is shown to who may not read it',
+            );
+            await assert.rejects(bundle(), { status: 404 });
+            // Its lines too, but not the name of the company, which no role of
+            // one company reads yet: still neither.
+            await give(...read(lines));
+            assert.deepEqual((await theirs()).lines, []);
+            await assert.rejects(bundle(), { status: 404 });
+            // The owner has both, also after the design of the lines changed.
+            const kept = async () => {
+              const line = (await office(a.record)).lines[0]!;
+              assert.equal(line.outcomes[0]!.canDownload, true);
+              assert.ok(
+                (await officeBundle(a.record, signed!.outcome)).bytes.length >
+                  1000,
+              );
+            };
+            await kept();
+            await f.live({
+              kind: 'addField',
+              entity: id('entity.' + lines),
+              field: { label: 'Serial', type: 'text', required: false },
+            });
+            await kept();
+          },
+        );
+
+        await t.test(
           'R15 a junk seal reads cannot be verified and offers no download',
           async () => {
             const a = await agreement('Junk seal');

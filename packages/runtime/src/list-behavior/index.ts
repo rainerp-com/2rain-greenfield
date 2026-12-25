@@ -5,6 +5,7 @@ import {
   type ViewerOperandId,
 } from '@north-star/canonical-model';
 
+import type { OwnRecordsPlan } from '../../../canonical-model/src/role-reads.js';
 import type { ImmutableJsonValue } from '../request-runtime-view.js';
 import {
   assertExactKeys,
@@ -244,6 +245,8 @@ export interface SharedListQueryRequest {
 
 export interface AuthorizedSharedListRelationLabel extends SharedListRelationLabelRequest {
   readonly targetEntityId: string;
+  /** READ-SCOPE-1: only a record that is the person's own gives its name. */
+  readonly own?: readonly OwnRecordsPlan[];
 }
 
 export interface AuthorizedSharedListRelatedFilter extends SharedListRelatedFilter {
@@ -252,6 +255,8 @@ export interface AuthorizedSharedListRelatedFilter extends SharedListRelatedFilt
 
 export interface AuthorizedSharedListReferenceLabel extends SharedListReferenceLabelRequest {
   readonly targetEntityId: string;
+  /** READ-SCOPE-1: only a record that is the person's own gives its name. */
+  readonly own?: readonly OwnRecordsPlan[];
 }
 
 /** A searched child whose query passed current policy, with its entity. */

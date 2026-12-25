@@ -28,8 +28,10 @@ export const BLOCKS = {
     kinds: [
       'addRecordType',
       'addField',
+      'declareNumbering',
       'addChoice',
       'addDateTimeField',
+      'declareStartingValue',
       'addAddressField',
     ],
     engines: [],
@@ -73,7 +75,7 @@ export const BLOCKS = {
   },
   stock: {
     label: 'Stock by lines',
-    kinds: ['declareLineStock', 'declareItemFlow'],
+    kinds: ['declareLineStock', 'declareItemFlow', 'declareBuyingOrders'],
     engines: ['stock-posting'],
   },
   count: {
@@ -122,7 +124,14 @@ export const BLOCKS = {
   },
   time: {
     label: 'Clocked time and work log',
-    kinds: ['addTimeEntries', 'setTimeClockRules', 'addWorkLog'],
+    kinds: [
+      'addTimeEntries',
+      'setTimeClockRules',
+      'declareClockStages',
+      'declareTimeCorrections',
+      'declareDayClock',
+      'addWorkLog',
+    ],
     engines: [],
   },
   paper: {
@@ -174,6 +183,7 @@ export const BLOCKS = {
       'addMeasureRevision',
       'saveListView',
       'addMetricCard',
+      'declareChangeHistory',
     ],
     engines: [],
   },
@@ -184,6 +194,7 @@ export const BLOCKS = {
       'narrowPermission',
       'unNarrowPermission',
       'saveStaffRole',
+      'declareRoleReads',
     ],
     engines: [],
   },
@@ -2168,6 +2179,7 @@ export const CHOICES = {
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What the owner can say about one action of a lifecycle. */
   'action carries': {
@@ -2188,6 +2200,7 @@ export const CHOICES = {
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What a linked step does to the linked record or its booking. */
   'linked step does': {

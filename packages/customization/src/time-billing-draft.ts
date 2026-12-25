@@ -6,7 +6,7 @@ import {
   normalizeApplicationPackage,
   TAX_CODE_PATTERN,
   TIME_LINE_TEXT_MINIMUM,
-  timeClockEntities,
+  jobTimeEntities,
   VersionedNormalizedApplicationPackageSchema,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
@@ -118,7 +118,7 @@ function member(
 }
 
 export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
-  const timed = timeClockEntities(source);
+  const timed = jobTimeEntities(source);
   if (!timed.size) return [];
   const def = definition(source);
   const bound = def && bindOpenItems(def);
@@ -458,8 +458,6 @@ export function draftTimeBilling(
     );
   if (target.roles && !listed(target.roles, choice.roleId ?? ''))
     throw new Error('Choose a listed posting role for the time.');
-  if (target.taxed && !choice.taxCode)
-    throw new Error('The invoice is taxed; type a tax code.');
   const [source, document, customer, currency] = JSON.parse(target.mapping) as [
     string,
     string,

@@ -1,3 +1,4 @@
+import type { HeldRole } from '../../canonical-model/src/role-reads.js';
 import { recordWriterHost } from './record-writer-host.js';
 import {
   AGENT_READER_MAXIMUM,
@@ -269,7 +270,35 @@ export function unsupportedRuntimeCapability(
   return null;
 }
 
+/**
+ * LOOKUP-KEEP-1: a field that started from a linked record in a release that
+ * was live before this one, and that this release does not start so (the rule
+ * was taken off or changed, or an older release is live again). What it was
+ * filled with is still stored, so it is guarded by what it was made from.
+ */
+export interface FormerStart {
+  readonly entityId: string;
+  readonly fieldId: string;
+  readonly basisFieldId: string;
+  readonly referenceValueFieldId: string;
+  /** The record types whose fields it looked at. */
+  readonly sources: readonly string[];
+  /** Every field the value was made from, however many steps away. */
+  readonly from: readonly string[];
+  /** Those among them it may be a plain copy of, with no mark-up between. */
+  readonly copies: readonly string[];
+  /** The fields of its mark-up table; none when it had no mark-up. */
+  readonly markUp: readonly string[];
+  /** The amounts of money among them, with their record type. */
+  readonly prices: readonly {
+    readonly entityId: string;
+    readonly fieldId: string;
+  }[];
+}
+
 export interface LoadedRequestRuntimeDefinition {
+  /** Absent when there is none. */
+  readonly formerStarts?: readonly FormerStart[];
   readonly environmentId: string;
   readonly pointer: {
     readonly fence: number;
@@ -379,11 +408,25 @@ export interface CurrentPolicyDecision {
    */
   readonly namesOnly?: true;
   /**
+   * ROLE-CHOICES-1: carried by a DENY only, as `namesOnly` is. One live role
+   * of the person sees records of this shared type whole, but for the fields
+   * `sharedRecordFieldIds` does not list. Only a reader that leaves those out
+   * may act on it.
+   */
+  readonly sharedRecord?: true;
+  /**
    * COST-HIDDEN-1: carried by a DENY only, and only for a question about what
    * items cost (`ITEM_COST_POLICY_INPUT_KIND`), which names no company: the
    * companies in which the person holds this one read.
    */
   readonly heldLegalEntityIds?: readonly string[];
+  /**
+   * READ-SCOPE-1: the live roles that hold this permission, by their stored
+   * keys and companies; an AI employee, scheduled work and a workflow come as
+   * one group for each of whose rights it has. Only an answer to
+   * `ROLE_READS_POLICY_INPUT_KIND` carries it; it allows nothing.
+   */
+  readonly heldRoleGroups?: readonly (readonly HeldRole[])[];
 }
 
 /**
@@ -400,6 +443,8 @@ export interface CurrentPolicyGateway {
 }
 
 export interface RequestRuntimeView {
+  /** See `LoadedRequestRuntimeDefinition`. */
+  readonly formerStarts?: readonly FormerStart[];
   readonly entryPolicyVersion: string;
   readonly environmentId: string;
   readonly pointer: {
@@ -757,6 +802,10 @@ export async function authorizeCurrentPolicy(
     throw new RequestRuntimeViewIntegrityError(
       'only a refusal can say that a name may be seen',
     );
+  if (decision.sharedRecord !== undefined && decision.decision !== 'DENY')
+    throw new RequestRuntimeViewIntegrityError(
+      'only a refusal can say that a shared record may be seen',
+    );
   if (decision.heldLegalEntityIds !== undefined && decision.decision !== 'DENY')
     throw new RequestRuntimeViewIntegrityError(
       'only a refusal can say in which companies a read is held',
@@ -1113,6 +1162,9 @@ function constructRequestRuntimeView(
     ),
   });
   const view: RequestRuntimeView = Object.freeze({
+    ...(definition.formerStarts?.length
+      ? { formerStarts: definition.formerStarts }
+      : {}),
     entryPolicyVersion: policyEvidence.policyVersion,
     environmentId: context.environmentId,
     pointer: Object.freeze({ ...definition.pointer }),

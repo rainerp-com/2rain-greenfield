@@ -5,7 +5,7 @@
     {
       "name": "note-needs-the-time-permission",
       "claim": "A person who may open the record but does not hold its time permission is refused by SQL itself, so no note reaches them.",
-      "file": "db/migrations/0228_time_entry_notes.sql",
+      "file": "db/migrations/0303_clock_fix.sql",
       "original": "  IF p IS NULL OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity) THEN RAISE EXCEPTION 'timeClock.readRefused'; END IF;",
       "replacement": "  IF p IS NULL THEN RAISE EXCEPTION 'timeClock.readRefused'; END IF;",
       "test": {
@@ -23,9 +23,9 @@
     {
       "name": "note-stays-in-its-company",
       "claim": "A note is read only in its entry's own company.",
-      "file": "db/migrations/0228_time_entry_notes.sql",
-      "original": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb);",
-      "replacement": "      ),'[]'::jsonb);",
+      "file": "db/migrations/0303_clock_fix.sql",
+      "original": "      AND h.company_id IS NOT DISTINCT FROM company AND h.state<>'void'),'[]'::jsonb);",
+      "replacement": "      AND h.state<>'void'),'[]'::jsonb);",
       "test": {
         "files": ["test/postgres/time-clock.test.ts"],
         "namePattern": "^TIME\\-NOTES\\-1: a reader in company A never reads a note of company B$"
@@ -41,7 +41,7 @@
     {
       "name": "note-on-its-own-entry",
       "claim": "Each entry is read with its own note, never another entry's on the same record.",
-      "file": "db/migrations/0228_time_entry_notes.sql",
+      "file": "db/migrations/0303_clock_fix.sql",
       "original": "'note',v.note,",
       "replacement": "'note',(SELECT n.note FROM platform.time_entry_revisions n WHERE (n.tenant_id,n.environment_id,n.entity_id,n.record_id)=(t,e,entity,record) AND n.note IS NOT NULL ORDER BY n.recorded_at DESC LIMIT 1),",
       "test": {

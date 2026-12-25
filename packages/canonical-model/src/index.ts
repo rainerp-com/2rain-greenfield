@@ -278,7 +278,9 @@ export {
 } from './surface-list.js';
 export * from './surface-presentation.js';
 export {
+  ApprovalAmountSchema,
   ApprovalApproverSchema,
+  ApprovalStepSchema,
   type ApprovalApprover,
   SurfacePresentationRevisionSchema,
   CompiledPresentationSchema,
@@ -315,13 +317,19 @@ export * from './reversal-words.js';
 export * from './taken-billing-words.js';
 export * from './permission-by-name.js';
 export * from './shared-names.js';
+export * from './role-choices.js';
+export { RoleChoicesSchema } from './schemas.js';
 export * from './item-costs.js';
 export * from './structure.js';
 export * from './item-flow.js';
+export * from './buying-orders.js';
 export * from './posted-delivery.js';
 export * from './posted-charge.js';
 export * from './posted-charge-values.js';
 export * from './time-clock.js';
+export * from './change-history.js';
+export * from './clock-stages.js';
+export * from './time-corrected.js';
 export * from './due-again.js';
 export * from './document-email.js';
 export * from './work-log.js';

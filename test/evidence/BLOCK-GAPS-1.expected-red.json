@@ -6,8 +6,8 @@
       "name": "block-pairs-new-kind-unanswered",
       "file": "test/helpers/block-pairs.ts",
       "claim": "A change kind that no block of the matrix names fails, so a block cannot be finished without its connections: were the work log left out, nobody would have to say how it goes with the other blocks.",
-      "original": "'addTimeEntries', 'setTimeClockRules', 'addWorkLog'",
-      "replacement": "'addTimeEntries', 'setTimeClockRules'",
+      "original": "      'declareDayClock',\n      'addWorkLog',\n",
+      "replacement": "      'declareDayClock',\n",
       "test": {
         "files": ["test/architecture/block-pairs.test.ts"],
         "namePattern": "every change kind and engine belongs to one block, and every pair of blocks has an answer"

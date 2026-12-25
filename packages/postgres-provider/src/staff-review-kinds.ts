@@ -124,6 +124,9 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingClass',
   'declareBookingSet',
   'declareBookingSlot',
+  'declareChangeHistory',
+  'declareClockStages',
+  'declareDayClock',
   'declareDocumentEmail',
   'declareDocumentGeneration',
   'declareDocumentMatch',
@@ -134,13 +137,18 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareLabourCost',
   'declareLineFill',
   'declareLineStock',
+  'declareNumbering',
   'declareOpenItem',
   'declareOpenItemApplication',
   'declareOpenItemCarryIn',
   'declarePreparedBills',
+  'declareBuyingOrders',
+  'declareStartingValue',
   'declareResourceBlock',
   'declareResourceEligibility',
+  'declareRoleReads',
   'declareStockCosts',
+  'declareTimeCorrections',
   'declareStructure',
   'limitBookingStates',
 ]);
@@ -194,6 +202,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // PRICE-KIND-1: prices that differ by what is billed.
     addRatePlanVersion: ['prepared', 'pricedBy', 'gaps'],
     bindRatePlan: ['pricedBy', 'gaps'],
+    // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
+    guardMove: ['kind=creditLimit'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     addBookingSlotTasks: ['corrections', 'dates'],
@@ -209,9 +219,16 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
  *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
  *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
- * and BATCH-268, money, asked by the same function (last text: migration 0295):
+ * and BATCH-268, money, asked by the same function (last text: migration 0303):
  *   pricedBy       prices that differ by the record, its type or the customer
  *   fillGaps       a price that was left out comes from the price for everyone
+ * and COUNT-BOOKS-1, no part of a design at all: whether a count, scrap or
+ * damage may post into the books, asked by the posting itself (migration 0299):
+ *   stockDifferences
+ * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
+ *   approvalAmount who approves depends on the amount
+ * and ROLE-CHOICES-1, rights (migration 0301):
+ *   roleChoices    what a company ticks for a role of its own
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -219,6 +236,9 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'approvalStock',
   'pricedBy',
   'fillGaps',
+  'stockDifferences',
+  'approvalAmount',
+  'roleChoices',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -240,16 +260,25 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
       : []),
     ...(carries(change, 'pricedBy') ? ['pricedBy' as const] : []),
     ...(carries(change, 'gaps') ? ['fillGaps' as const] : []),
+    ...((Array.isArray(members) ? members : [change]).some(
+      (one: { kind?: unknown; steps?: unknown }) =>
+        one.kind === 'requireApproval' && one.steps !== undefined,
+    )
+      ? ['approvalAmount' as const]
+      : []),
+    ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
+      ? ['roleChoices' as const]
+      : []),
   ];
 };
 
 /**
  * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
- * BATCH-268): one press for each linked record, a line billed in shares, a
- * credit for unused time, time that is not charged, booked hours that change, a
- * hand-over put right, a rule that prepares its own drafts, a bill's cost spread
- * over months, a customer link that stays open for days. No name opens them
- * inside a set.
+ * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
+ * shares, a credit for unused or corrected time, time that is not charged,
+ * booked hours that change, a hand-over put right, a rule that prepares its own
+ * drafts, a bill's cost spread over months, a customer link that stays open for
+ * days. No name opens them inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -258,8 +287,8 @@ const onNoForm = (change: unknown): boolean => {
     patches.some(
       (one: { kind?: unknown }) =>
         (one.kind === 'declareDocumentGeneration' &&
-          ['perLinked', 'share', 'kind=unusedTime'].some((part) =>
-            carries(one, part),
+          ['perLinked', 'share', 'kind=unusedTime', 'kind=correctedTime'].some(
+            (part) => carries(one, part),
           )) ||
         (one.kind === 'addBookingSlotTasks' &&
           ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
@@ -438,9 +467,11 @@ export function mayLoosenApproval(
                   ),
                 )),
           )
-        : change.kind === 'changeSet' &&
-          member.kind === 'requireApproval' &&
-          (member.required === false || member.approver !== undefined) &&
+        : member.kind === 'requireApproval' &&
+          // APPROVE-BY-AMOUNT-1: limits name who approves, alone or in a set.
+          (member.steps !== undefined ||
+            (change.kind === 'changeSet' &&
+              (member.required === false || member.approver !== undefined))) &&
           live.entities.some(({ entityId }) => entityId === member.entity),
   );
 }

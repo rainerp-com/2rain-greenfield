@@ -191,6 +191,8 @@ function madeRefusal(
     case 'openItem.supplyOverTaken':
       return `${nothing} Some of what the draft ${type} charges for has come back to stock. Press “${maker}” on this ${record}, which brings the draft up to date, ${again}.`;
     case 'openItem.lineTaxCodeMissing':
+      // SALES-TAX-T3A: the refusal itself names the line.
+      if (plain) break;
       return `${nothing} A line of the ${type} has no tax code. Give the line it comes from its tax code; ${again}.`;
     default:
   }

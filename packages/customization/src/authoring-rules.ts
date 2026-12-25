@@ -159,7 +159,7 @@ export const COMPILER_AUTHORING_RULES: readonly string[] = Object.freeze([
   'A link to the same record type must be optional. A record type holds any number of links; a list shows its first 16 columns, a record page its first 48 entries and four related records by default; the rest stay stored and are reached through Arrange and the form.',
   'An Address field goes on a record type with a record page; a map placement names an Address field and an existing section of that record page.',
   'arrangeLayout with upFront names added fields of one listed form; order, hide and relabel arrange list columns only. Today has at most eight metric cards.',
-  'declareDocumentTax names a listed taxable document type; a credit-side one sets taxPoint true, since a credit reverses at the rate of the original document.',
+  'declareDocumentTax names a listed taxable document type; a credit-side one sets taxPoint true, since a credit reverses at the rate of the original document; one that takes back lines of an invoice is declared in one changeSet with that invoice and sets no taxPoint.',
 ]);
 
 /** `unsupported` capabilities from patch application that are draft mistakes. */

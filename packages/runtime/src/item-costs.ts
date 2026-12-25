@@ -119,6 +119,8 @@ export async function holdsReads(
   policy: CurrentPolicyGateway,
   view: RequestRuntimeView,
   reads: ReadonlyMap<string, string>,
+  /** READ-SCOPE-1: and in each of these, where any are named. */
+  within: readonly string[] = [],
 ): Promise<boolean> {
   let companies: readonly string[] | undefined;
   for (const [permissionId, queryId] of reads) {
@@ -139,7 +141,7 @@ export async function holdsReads(
     companies = companies?.filter((id) => here.includes(id)) ?? here;
     if (companies.length === 0) return false;
   }
-  return true;
+  return within.every((id) => companies?.includes(id) ?? true);
 }
 
 /**
@@ -214,7 +216,12 @@ export function queryWithoutFields(
     namesField([definition.filter, definition.filterPlan ?? null], hidden)
   )
     return null;
-  const { listSumFields, resolveMatchKeys, ...rest } = definition;
+  const { listSumFields, resolveMatchKeys, rollups, derivedTotals, ...rest } =
+    definition;
+  // LOOKUP-KEEP-1: a total of withheld values, and what is made of it, is not
+  // added up at all.
+  const counted = rollups?.filter(({ fieldId }) => !hidden.has(fieldId));
+  const worked = derivedTotals?.filter(({ fieldId }) => !hidden.has(fieldId));
   const sums = listSumFields?.filter((fieldId) => !hidden.has(fieldId));
   return Object.freeze({
     ...rest,
@@ -226,6 +233,8 @@ export function queryWithoutFields(
           ),
         }
       : {}),
+    ...(counted?.length ? { rollups: Object.freeze(counted) } : {}),
+    ...(worked?.length ? { derivedTotals: Object.freeze(worked) } : {}),
     selections: Object.freeze(
       definition.selections.filter(({ fieldId }) => !hidden.has(fieldId)),
     ),

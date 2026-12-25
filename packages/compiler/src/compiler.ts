@@ -1,3 +1,9 @@
+import {
+  compiledRoleReads,
+  declaresRoleReads,
+  roleReadsProblem,
+} from '../../canonical-model/src/role-reads.js';
+import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import { keptRecordsProblem } from '../../canonical-model/src/kept-records.js';
 import { companyRuleProblem } from '../../canonical-model/src/company-rule.js';
 import {
@@ -143,6 +149,7 @@ import {
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
+import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -215,6 +222,7 @@ import {
   POSTING_RULE_QUERY_READER,
 } from '../../canonical-model/src/posting-rule.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
+import { clockStagesProblem } from '../../canonical-model/src/clock-stages.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
@@ -676,7 +684,9 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // TIME-CLOCK (§5.2): the rules a release carries and its time blocks.
-  const timeClockProblem = timeClockDeclarationProblem(packageRevision);
+  const timeClockProblem =
+    timeClockDeclarationProblem(packageRevision) ??
+    clockStagesProblem(packageRevision);
   if (timeClockProblem)
     return failure(
       [
@@ -777,6 +787,23 @@ function compileApplicationInternal(
             generationProblem.operationId,
           ),
           rule: generationProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // HISTORY-1: the same check Customize apply calls.
+  const historyProblem = changeHistoryProblem(packageRevision);
+  if (historyProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.changeHistories',
+            historyProblem.entityId,
+          ),
+          rule: historyProblem.message,
         },
       ],
       maximumDiagnostics,
@@ -1163,6 +1190,23 @@ function compileApplicationInternal(
             keptProblem.subject,
           ),
           rule: keptProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // READ-SCOPE-1: nothing in the application shows what a role is kept from.
+  const roleReadProblem = roleReadsProblem(packageRevision);
+  if (roleReadProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.roleReads',
+            roleReadProblem.subject,
+          ),
+          rule: roleReadProblem.rule,
         },
       ],
       maximumDiagnostics,
@@ -2313,6 +2357,8 @@ function decorateV3ProjectionPlans(
       const dimensions = ledgerDimensionCatalogOf(packageRevision);
       // POSTING-RULES-1: the rules the posting kernel reads (migration 0210).
       const postingRules = postingRuleCatalog(packageRevision);
+      // READ-SCOPE-1: which role is kept from what (read by the gateway).
+      const roleReads = compiledRoleReads(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -2357,6 +2403,7 @@ function decorateV3ProjectionPlans(
         ...(costObjects ||
         dimensions ||
         postingRules ||
+        roleReads ||
         hasReadModels ||
         hasListSums ||
         rollups.size > 0
@@ -2375,6 +2422,7 @@ function decorateV3ProjectionPlans(
                   costObjects ? COST_OBJECT_QUERY_READER : 0,
                   dimensions ? LEDGER_DIMENSION_QUERY_READER : 0,
                   postingRules ? POSTING_RULE_QUERY_READER : 0,
+                  roleReads ? ROLE_READS_QUERY_READER : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -2402,6 +2450,7 @@ function decorateV3ProjectionPlans(
           ...(costObjects && { ledgerCostObjects: costObjects }),
           ...(dimensions && { ledgerDimensions: dimensions }),
           ...(postingRules && { postingRules }),
+          ...(roleReads && { roleReads }),
           queries: packageRevision.queries
             .map((query) =>
               query.queryType === 'aggregate'
@@ -3101,6 +3150,7 @@ function verifyCompleteness(
     ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
     hasLedgerDimensions(packageRevision) ? LEDGER_DIMENSION_QUERY_READER : 0,
     hasPostingRules(packageRevision) ? POSTING_RULE_QUERY_READER : 0,
+    declaresRoleReads(packageRevision) ? ROLE_READS_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
       : 0,

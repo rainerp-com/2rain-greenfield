@@ -933,6 +933,11 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .open-accounts,.open-accounts-form{display:grid;gap:16px}
 .open-accounts-form{grid-template-columns:repeat(auto-fit,minmax(12rem,max-content));align-items:end}
 .open-accounts-form label{display:grid;gap:4px}
+.tax-tick{display:flex;align-items:center;gap:8px;min-height:44px}
+.tax-field{display:grid;gap:4px;max-width:28rem}
+[data-tax-page],[data-tax-places],[data-tax-rates],[data-tax-numbers],[data-tax-accounts],[data-tax-missing],[data-tax-history],[data-tax-review]{margin-bottom:16px}
+[data-tax-rates] section,[data-tax-rates] :is(section,ul)+p,[data-tax-review]>p{margin-block:12px}
+[data-tax-page] .open-accounts-form{margin-block:12px}
 .open-accounts-form .form-hint{grid-column:1/-1}
 .print-block h2{margin:0 0 4px;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase}
 .print-totals{display:grid;gap:4px;justify-self:end;min-width:16rem;margin:0}

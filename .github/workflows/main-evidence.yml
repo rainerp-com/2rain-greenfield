@@ -24,6 +24,12 @@ env:
   # TIME-ZONE-DATA-1: the pinned Node reads current IANA zone data from the
   # vendored, hash-checked ICU files (zone-data/README.md), not its built-in 2025c.
   ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/zone-data/icu
+  # BATCH-270: a download from GitHub that crawls (under 500,000 bytes a second
+  # for 60 seconds; a normal one runs at millions and is done within 57 seconds)
+  # is given up by Git, and actions/checkout then fetches again, three attempts
+  # in all. Without a limit some took 11 to 24 minutes, their job's own time.
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+  GIT_HTTP_LOW_SPEED_TIME: '60'
 
 defaults:
   run:

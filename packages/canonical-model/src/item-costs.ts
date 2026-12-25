@@ -38,6 +38,22 @@ export function standardCostFieldIds(entityId: string): readonly string[] {
   return ITEM_COST_FIELDS.map((field) => `${namespace}:field.${field}`);
 }
 
+/**
+ * LOOKUP-KEEP-1: the currency of an item's own price or standard cost. The
+ * platform keeps one plain number in each currency, and only the field says
+ * which. Null: not one of them.
+ */
+export function itemAmountCurrency(
+  entityId: string,
+  fieldId: string,
+): 'CAD' | 'USD' | 'EUR' | null {
+  if (!isItemEntity(entityId)) return null;
+  const code = /:field\.item_(?:price|standard_cost)_(cad|usd|eur)$/u.exec(
+    fieldId,
+  )?.[1];
+  return code ? (code.toUpperCase() as 'CAD' | 'USD' | 'EUR') : null;
+}
+
 /** Whether a declaration or a request names one of `fieldIds` anywhere. */
 export function namesField(
   value: unknown,

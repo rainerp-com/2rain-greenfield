@@ -1,3 +1,4 @@
+import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import {
@@ -46,6 +47,7 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { postsStockDifference } from '../../canonical-model/src/stock-difference.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -120,7 +122,7 @@ function pinnedReferences(view: RequestRuntimeView) {
   const catalog = pinnedCatalog(view);
   for (const op of catalog.operations) {
     if (!('inputContract' in op)) continue;
-    for (const rule of op.inputContract?.resolvedValues ?? []) {
+    for (const rule of pricedValues(op.inputContract?.resolvedValues)) {
       const customer = pricedCustomer(rule, view.projections.surface.payload);
       if (!customer) continue;
       const get = catalog.query(customer.getQueryId);
@@ -1984,6 +1986,24 @@ export class OperationsAgentSession {
           step.operation.documentSend?.action === 'notSent'
         )
           steps[index] = await this.#takeBackStep(view, step);
+      // COUNT-BOOKS-1: a yes to money nobody was shown is no yes, and the card
+      // has no place for these figures: the document's own page has.
+      for (const step of steps)
+        if (
+          postsStockDifference(step.operation) &&
+          (await this.#options.runtime.operationGateway.showsFiguresFirst(
+            view,
+            step.operation.operationId,
+            {
+              recordId:
+                typeof step.recordId === 'string' ? step.recordId : null,
+              company: this.#options.companyId,
+            },
+          ))
+        )
+          throw new ToolInputError(
+            'This company keeps its stock in the books, so posting this books money. A person reads what it books and says yes on the document itself: open the document and press Post there. Everything before that can still be planned here.',
+          );
       for (const [index, step] of steps.entries()) {
         if (!requiresIssueReview(view, step.operation.operationId)) continue;
         // LINKED-STEP S1 (Q10, A6): the assistant cannot confirm a move that

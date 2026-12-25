@@ -14,7 +14,11 @@ import {
   STOCK_NUMBER_PARAMETER,
 } from './stock-number-page.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
-import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
+import {
+  CanonicalIdSchema,
+  mapCentre,
+  RoleChoicesSchema,
+} from '@north-star/canonical-model';
 import {
   previewApproval,
   STAFF_APPROVAL_CONTROLS,
@@ -48,6 +52,7 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
+  renderGiveNumbers,
   renderRecordMerge,
   returnShown,
   withLandingNotice,
@@ -57,7 +62,9 @@ import {
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
+import { TAX_PARAMETER } from './tax-settings.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
+import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -117,8 +124,11 @@ import {
   loadStaffNames,
   renderSurfaceRuntime,
   renderDue,
+  renderTaxSettings,
+  loadShellMenu,
   renderOpenAccounts,
   renderMyTime,
+  timeCorrectionPage,
   recordApprovalWarnings,
   renderStockNumberPage,
   renderRecordApprovals,
@@ -1127,7 +1137,7 @@ async function handleRequest(
             : 0) +
           (refund ? 3 : 0) +
           (form.previewRefundHeldFor === undefined ? 0 : 1) +
-          (role ? (role.sharedNames ? 2 : 1) : 0) +
+          (role ? (role.sharedNames ? 2 : 1) + (role.ticks ? 1 : 0) : 0) +
           STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
             .length +
           // An unticked box sends nothing.
@@ -1571,6 +1581,64 @@ async function handleRequest(
       );
       return;
     }
+    // SALES-TAX-T2: one page for reading, the review and the yes.
+    if (
+      gateways?.taxSettings &&
+      url.searchParams.has(TAX_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      if (submission && !sameOriginRequest(request)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderTaxSettings(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    // NUMBER-OWN-1: what a press gives, and the press itself.
+    if (
+      gateways?.recordNumbers &&
+      url.searchParams.has(GIVE_NUMBERS_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      if (
+        submission &&
+        (!sameOriginRequest(request) || !submission.numbersKey)
+      ) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(400, {
+            code: 'UNTRUSTED_CONTEXT_REJECTED',
+          }),
+        );
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderGiveNumbers(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
     if (
       gateways?.dueAgain &&
       request.method === 'GET' &&
@@ -1634,6 +1702,7 @@ async function handleRequest(
                   })
               : 'invalid';
           const waiting = await approvalGateway.worklist(view);
+          await loadShellMenu(view, gateways);
           return renderRecordApprovals(
             view,
             await nameRecordApprovals(view, gateways, waiting),
@@ -1677,11 +1746,13 @@ async function handleRequest(
       const clock = gateways.timeClock;
       const result = await entry.run(
         { headers: request.headers },
-        async (view) =>
-          renderMyTime(
+        async (view) => {
+          await loadShellMenu(view, gateways);
+          return renderMyTime(
             view,
             await clock.myTime!(view as never).catch(() => null),
-          ),
+          );
+        },
       );
       writeHtml(
         response,
@@ -1700,6 +1771,30 @@ async function handleRequest(
         ),
       );
       return;
+    }
+    // CLOCK-FIX-1: correct or remove one time entry; only on the page's own
+    // form, and only for a person named for it.
+    if (gateways?.timeClock && url.searchParams.has('correctTime')) {
+      if (submission && !sameOriginRequest(request)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      if (!submission || !Object.hasOwn(submission, 'localDemoActAs')) {
+        const result = await entry.run({ headers: request.headers }, (view) =>
+          timeCorrectionPage(view, gateways, url, submission ?? null),
+        );
+        writeHtml(
+          response,
+          withLocalDemoIdentity(
+            result,
+            demoActors,
+            (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+              'buyer',
+            workflowApprovals && WORKFLOW_APPROVALS_HREF,
+          ),
+        );
+        return;
+      }
     }
     // LOT-SERIAL-2 part C: where one lot or serial number went.
     if (
@@ -1745,8 +1840,9 @@ async function handleRequest(
       }
       const result = await entry.run(
         { headers: request.headers },
-        async (view) =>
-          renderWorkflowApprovals(
+        async (view) => {
+          if (gateways) await loadShellMenu(view, gateways);
+          return renderWorkflowApprovals(
             view,
             await loadWorkflowApprovals(
               trustedContextForRequestRuntimeView(view),
@@ -1755,8 +1851,23 @@ async function handleRequest(
               gateways?.queryGateway &&
                 ((plan) =>
                   workflowStepReadState(view, gateways.queryGateway, plan)),
+              async (plan) => {
+                const read = await gateways?.recordApprovals?.readStep?.(
+                  view,
+                  plan,
+                );
+                return read === undefined
+                  ? plan
+                  : read && {
+                      ...plan,
+                      ...(read.withheldFieldIds
+                        ? { ...read, summary: '' }
+                        : {}),
+                    };
+              },
             ),
-          ),
+          );
+        },
       );
       const page = withLocalDemoIdentity(
         result,
@@ -2307,6 +2418,7 @@ const lineControlNames = [
   'previewRolePermission',
   'previewRoleReview',
   'previewRoleSharedNames',
+  'previewRoleChoice',
   'previewApprovalReview',
   ...STAFF_APPROVAL_CONTROLS,
 ];
@@ -2700,13 +2812,17 @@ function previewRole(form: Readonly<Record<string, string>>) {
   const selected = form.previewRolePermission;
   if (selected === undefined) {
     return form.previewRoleReview === undefined &&
-      form.previewRoleSharedNames === undefined
+      form.previewRoleSharedNames === undefined &&
+      form.previewRoleChoice === undefined
       ? undefined
       : null;
   }
   // SHARED-NAMES-1: one box, sent only when ticked.
   const names = form.previewRoleSharedNames;
   if (names !== undefined && names !== 'yes') return null;
+  // ROLE-CHOICES-1: the boxes ticked, each once.
+  const ticks = form.previewRoleChoice?.split('\n').sort();
+  if (ticks && !RoleChoicesSchema.safeParse(ticks).success) return null;
   const label = form.previewLabel?.trim();
   const permissionIds = selected.split('\n');
   if (
@@ -2721,7 +2837,12 @@ function previewRole(form: Readonly<Record<string, string>>) {
     )
   )
     return null;
-  return { label, permissionIds, ...(names && { sharedNames: true }) };
+  return {
+    label,
+    permissionIds,
+    ...(names && { sharedNames: true }),
+    ...(ticks && { ticks: RoleChoicesSchema.parse(ticks) }),
+  };
 }
 
 function previewColumns(
@@ -2943,21 +3064,20 @@ async function readFormSubmission(
           'previewSave',
           'previewReview',
         ].includes(key) ||
-        (key === 'previewRolePermission'
+        (key === 'previewRolePermission' || key === 'previewRoleChoice'
           ? values.getAll(key).length > 64
           : values.getAll(key).length !== 1),
     )
   )
     throw new Error('Invalid preview form.');
-  // ROLE-PUBLISH-SIGNED-1: the role selection is the one repeated control.
+  // ROLE-PUBLISH-SIGNED-1: the role's permissions and (ROLE-CHOICES-1) its
+  // boxes are the only repeated controls.
+  const repeated = ['previewRolePermission', 'previewRoleChoice'];
   const entries = [...values.entries()].filter(
-    ([key]) => !Object.hasOwn({}, key) && key !== 'previewRolePermission',
+    ([key]) => !Object.hasOwn({}, key) && !repeated.includes(key),
   );
-  if (values.has('previewRolePermission'))
-    entries.push([
-      'previewRolePermission',
-      values.getAll('previewRolePermission').join('\n'),
-    ]);
+  for (const key of repeated)
+    if (values.has(key)) entries.push([key, values.getAll(key).join('\n')]);
   return Object.freeze(Object.fromEntries(entries));
 }
 

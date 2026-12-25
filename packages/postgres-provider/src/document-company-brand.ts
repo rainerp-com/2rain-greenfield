@@ -1,7 +1,9 @@
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   documentQueryDigest,
@@ -16,6 +18,9 @@ export const DOCUMENT_BRAND_COMPANY_ENTITY =
   'northstar.app:entity.legal_entity';
 const companyQueryId = 'northstar.app:query.legal_entity_get';
 export const companyNameFieldId = 'northstar.app:field.legal_entity_name';
+
+export const COMPANY_NAME_NOT_READ =
+  'A PDF made here carries the name of your company, which your role may not read yet, so nothing was made. Ask the owner to make it.';
 
 // Ledger's light ink and accent tokens on white paper.
 const ledgerPrintPalette = { ink: '#17191C', accent: '#0E6670' };
@@ -68,11 +73,18 @@ export class LedgerDocumentBrandResolver implements CompanyDocumentBrandResolver
       entity,
       companyNameFieldId,
     );
-    const result = await this.queries.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: companyQueryId,
-      arguments: { recordId: companyId },
-    });
+    const result = await this.queries
+      .invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: companyQueryId,
+        arguments: { recordId: companyId },
+      })
+      .catch((error: unknown) => {
+        // ROLE-CHOICES-1: a role held in one company reads no company yet.
+        throw error instanceof SemanticQueryPolicyDeniedError
+          ? new DocumentRequestError(403, COMPANY_NAME_NOT_READ)
+          : error;
+      });
     const [record] = result.records;
     const displayName = record?.values[companyNameFieldId];
     if (

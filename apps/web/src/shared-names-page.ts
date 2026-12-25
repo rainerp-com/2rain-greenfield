@@ -25,6 +25,8 @@ export const SHARED_NAMES_PAGE_SIZE = 50;
 const LAST_PAGE = 20;
 
 export interface SharedNamesPage {
+  /** The record whole, not only its name. */
+  readonly whole?: true;
   readonly kind: 'list' | 'record';
   /** Every field of the type, the shown ones first. */
   readonly fields: readonly {
@@ -83,9 +85,18 @@ function plainQuery(
 /** Null when this page is not the one to show: the ordinary page answers. */
 export async function sharedNamesPage(
   view: RequestRuntimeView,
-  gateway: Pick<SemanticQueryGateway, 'invoke' | 'previewNamesOnly'>,
+  gateway: Pick<
+    SemanticQueryGateway,
+    'invoke' | 'previewNamesOnly' | 'previewSharedRecord'
+  >,
   surfaceQuery: RegisteredSemanticQueryDefinition,
   url: URL,
+  /**
+   * ROLE-CHOICES-1: the record whole, for a person whom a tick shows it and to
+   * whom the ordinary page is closed, because its own sections (stock of an
+   * item in a company) need a right the person does not have.
+   */
+  whole = false,
 ): Promise<SharedNamesPage | null> {
   if (surfaceQuery.legalEntityScope !== undefined) return null;
   const query = plainQuery(view, surfaceQuery);
@@ -98,7 +109,9 @@ export async function sharedNamesPage(
     url.searchParams.has('print')
   )
     return null;
-  const names = await gateway.previewNamesOnly(view, query.queryId);
+  const names = whole
+    ? await gateway.previewSharedRecord(view, query.queryId)
+    : await gateway.previewNamesOnly(view, query.queryId);
   if (!names) return null;
   const read = (args: Record<string, ImmutableJsonValue>) =>
     gateway.invoke(
@@ -133,6 +146,7 @@ export async function sharedNamesPage(
     return record
       ? {
           kind: 'record',
+          ...(whole && { whole: true as const }),
           fields,
           rows: [row(record)],
           search: '',
@@ -172,6 +186,7 @@ export async function sharedNamesPage(
     if (page < wanted && cursor) continue;
     return {
       kind: 'list',
+      ...(whole && { whole: true as const }),
       fields,
       rows: result.records.map(row),
       search,

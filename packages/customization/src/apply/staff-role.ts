@@ -196,11 +196,14 @@ export function saveStaffRole(
     ),
     manageStaff: false,
     ...(role.sharedNames ? { sharedNames: true } : {}),
+    ...(role.choices ? { choices: [...role.choices] } : {}),
   };
   if (
     existing &&
     existing.label === next.label &&
     (existing.sharedNames === true) === (role.sharedNames === true) &&
+    JSON.stringify(existing.choices ?? []) ===
+      JSON.stringify(role.choices ?? []) &&
     JSON.stringify(existing.applicationPermissions) ===
       JSON.stringify(next.applicationPermissions)
   )

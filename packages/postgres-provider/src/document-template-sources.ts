@@ -415,6 +415,19 @@ function formatField(
   }
 }
 
+/** An exact amount as this paper writes its numbers. */
+export function formatDecimal(
+  exact: string,
+  format: DocumentTemplateRevision['format'],
+): string {
+  const fraction = exact.split('.')[1]?.length ?? 0;
+  return new Intl.NumberFormat(format.locale, {
+    useGrouping: format.numberGrouping,
+    maximumFractionDigits: fraction,
+    minimumFractionDigits: fraction,
+  }).format(exact as `${number}`);
+}
+
 function issueIdentity(value: unknown) {
   if (
     (typeof value !== 'string' && !Number.isSafeInteger(value)) ||

@@ -26,6 +26,7 @@ import {
   customerDecisionBookingRefusal,
 } from '../../../canonical-model/src/cancel-effects.js';
 import { bookingStateLimit } from '../../../canonical-model/src/booking.js';
+import { clockAtOverStage } from './declare-clock-stages.js';
 import { cancelledOnlyStates } from '../booking-states.js';
 import { type Json, list } from './shared.js';
 
@@ -177,6 +178,8 @@ export function rederiveHoldsForMeanings(
     (m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired',
   );
   if (!machine) return null;
+  const clock = clockAtOverStage(authored, entityId);
+  if (clock) return clock;
   const operations = list(authored, 'operations');
   const cancelling = lineStockCancellingMoves(machine, operations);
   const label = (operationId: string) =>

@@ -438,7 +438,7 @@
       "name": "g15-line-fill-resolved-price",
       "claim": "A line fill that would write a template price into a line with a price resolver cannot compile.",
       "file": "packages/canonical-model/src/line-fill.ts",
-      "original": "  if (pkg.resolvedValues?.some((rule) => rule.entityId === targetLineEntity))\n    refuse('resolvedPriceTarget');",
+      "original": "  if (\n    pricedValues(pkg.resolvedValues).some(\n      (rule) => rule.entityId === targetLineEntity,\n    )\n  )\n    refuse('resolvedPriceTarget');",
       "replacement": "  // Admit the direct line-fill writer for price-resolved lines.",
       "test": {
         "files": ["test/unit/line-fill.test.ts"],

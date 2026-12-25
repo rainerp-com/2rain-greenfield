@@ -8,6 +8,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
+import { OWN_NUMBERING_OPERATION_READER } from '../../packages/canonical-model/src/field-numbering.js';
+import {
+  CLOCK_STAGE_OPERATION_READER,
+  CORRECTED_TIME_SURFACE_READER,
+} from '../../packages/canonical-model/src/clock-stages.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
@@ -17,7 +22,11 @@ import {
   BOOKING_LATER_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
-import { GIVEN_TEXT_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
+import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
+import {
+  CREDIT_LIMIT_OPERATION_READER,
+  GIVEN_TEXT_OPERATION_READER,
+} from '../../packages/canonical-model/src/move-condition.js';
 import {
   blockHost,
   lineParent,
@@ -37,6 +46,8 @@ import {
   documentGenerationProblem,
 } from '../../packages/canonical-model/src/document-generation.js';
 import { LINKED_STEP_STOCK_OPERATION_READER } from '../../packages/canonical-model/src/linked-step.js';
+import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
+import { STARTING_VALUE_OPERATION_READER } from '../../packages/canonical-model/src/starting-value-schema.js';
 import { STAYS_FINISHED_OPERATION_READER } from '../../packages/canonical-model/src/record-stays.js';
 import {
   OPERATION_READER_RUNGS,
@@ -197,10 +208,11 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // joined later (STEPS-2, PAUSE-RENT-1, FEE-28-1, DELIVER-UNIT-1,
   // EVERY-LINKED-1, MANY-MAKERS-1, CREDIT-AHEAD-1, FORM-GAPS-1, MAKE-STOCK-1,
   // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
-  // HIRE-RIGHT-1, JOB-RIGHT-1, HIRE-CORRECT-1 with one number for the page and
-  // the operation it presses) stands above it, and no two of a
+  // HIRE-RIGHT-1, JOB-RIGHT-1, LOOKUP-KEEP-1, NUMBER-OWN-1, HIRE-CORRECT-1 with
+  // one number for the page and the operation it presses, CREDIT-LIMIT-2,
+  // READ-SCOPE-1) stands above it, and no two of a
   // family share one.
-  assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
+  assert.equal(QUERY_READER_MAXIMUM, ROLE_READS_QUERY_READER);
   const joined = [
     191,
     LINE_TIME_TOTAL_QUERY_READER,
@@ -224,11 +236,25 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     206,
     WORK_PLAN_READER,
     COMPANY_RULE_OPERATION_READER,
+    // CLOCK-FIX-1: one number in two families.
+    CLOCK_STAGE_OPERATION_READER,
+    CORRECTED_TIME_SURFACE_READER,
+    OWN_NUMBERING_OPERATION_READER,
+    STARTING_VALUE_OPERATION_READER,
     BOOKING_LATER_OPERATION_READER,
     217,
     218,
     219,
     CUSTOMER_LINK_DAYS_SURFACE_READER,
+    CREDIT_LIMIT_OPERATION_READER,
+    // BUY-FROM-LIST-1.
+    222,
+    ROLE_READS_QUERY_READER,
+    // SALES-TAX-T3A.
+    224,
+    CHANGE_HISTORY_OPERATION_READER,
+    // ROLE-CHOICES-1.
+    226,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

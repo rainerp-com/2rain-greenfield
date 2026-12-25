@@ -84,7 +84,7 @@ const HISTORY: Answers = {
     booking_class_membership_changes booking_history booking_use_revisions
     connection_attempts connection_item_actions connection_items
     connection_reconciliations contact_access_events contact_decisions
-    line_fill_claims linked_step_runs record_creation_occurrences
+    credit_limit_starts line_fill_claims linked_step_runs record_creation_occurrences
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
@@ -346,6 +346,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   mapPlacements: 'an address stays with the record it is of',
   meterReadings:
     'asked: readings newer than those of the one that stays, `dueLeftBehind`',
+  changeHistories:
+    'history: names a record type; the changes stay with the record they were made on',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   workflows: 'gap: a workflow that waits for the record is not asked',
@@ -376,6 +378,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'quantityEntries',
       'queries',
       'resolvedValues',
+      'roleReads',
       'schemaVersion',
       'staffRoles',
       'surfaces',
@@ -410,6 +413,8 @@ const BLOCKS: Record<
   'button bill': 'what the button would still bill',
   'button create': 'makes a record that is asked like any other',
   'button credit': 'drafts a credit note, which is asked while it is open',
+  'button correctedTime':
+    'only drafts a credit note through its own create, as unusedTime does',
   'button unusedTime':
     'asked: the charge so far says what is billed ahead and not used, and its draft like any credit note',
   'bills relation': 'each line until an issued invoice holds it',

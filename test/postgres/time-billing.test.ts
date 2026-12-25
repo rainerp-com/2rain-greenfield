@@ -186,23 +186,34 @@ test('time is billed once until its invoice is voided; a correction afterwards i
     'issued hours were billed again',
   );
 
-  // Nothing in the product changes an ended entry yet, so a draft cannot go
-  // out with hours that moved. When a correction arrives, issuing must compare
-  // the entries a line billed (its `sources`) first: then change this line.
+  // CLOCK-FIX-1: an ended entry can be corrected, added or removed now, so
+  // issuing compares the entries a line billed (clock-corrections.test.ts).
   const { rows: causes } = await w.admin.query<{ rule: string }>(
-    "SELECT pg_get_constraintdef(oid) AS rule FROM pg_constraint WHERE conrelid='platform.time_entry_revisions'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%cause%'",
+    "SELECT pg_get_constraintdef(oid) AS rule FROM pg_constraint WHERE conrelid='platform.time_entry_revisions'::regclass AND contype='c' AND conname LIKE '%cause%'",
   );
   assert.deepEqual(
-    causes.flatMap(({ rule }) => rule.match(/clock\w+|correct|void|add/gu)),
-    ['clockIn', 'clockOut'],
-    'time can be corrected now: make issuing an invoice compare its entries',
+    [
+      ...new Set(
+        causes.flatMap(
+          ({ rule }) => rule.match(/clockIn|clockOut|correct|void|add/gu) ?? [],
+        ),
+      ),
+    ].sort(),
+    ['add', 'clockIn', 'clockOut', 'correct', 'void'],
+    'an entry changes in another way: make issuing an invoice compare it',
   );
   await correct(w, first, 95);
-  const named = await s.refusedPress(VISIT, visit);
-  assert.match(
-    named,
-    /Time of 3 Mar 2025 changed after it was invoiced: 1 h 5 min was billed, it is now 1 h 35 min\. Void that invoice, or correct it by hand\./u,
-    'a correction after billing is not named',
+  const more = await s.press(VISIT, visit);
+  assert.notEqual(more.documentId, documentId);
+  assert.deepEqual(
+    await s.lines(more.documentId!),
+    [
+      [
+        'Corrected time of 3 Mar 2025 to 5 Mar 2025: 1 h 55 min at CAD 90.00 an hour, less what was invoiced',
+        '45.00',
+      ],
+    ],
+    'the half hour a correction added after billing is not billed once',
   );
 
   await s.invoke(`${BILL}_action_void`, {

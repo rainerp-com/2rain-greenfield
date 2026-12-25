@@ -18,6 +18,7 @@
  *   same approval, shares the approved transition's edge (from-state ->
  *   to-state). This is the early error; the state writer is the binding check.
  */
+import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import {
   type ApprovalBindingProblem,
   compiledApprovalBindings,
@@ -167,9 +168,19 @@ function namedApproverProblems(
 ): readonly NamedApproverProblem[] {
   const byName = byNameOnlyPermissions(revision);
   const found: NamedApproverProblem[] = [];
-  for (const [subject, approval] of [...bound.moves, ...bound.changes]) {
-    if (!approval.approver) continue;
-    const { roleKey } = approval.approver;
+  // APPROVE-BY-AMOUNT-1: each step's role is held to the same.
+  const namings = [...bound.moves, ...bound.changes].flatMap(
+    ([subject, approval]) =>
+      [
+        approval.approver,
+        ...(approval.steps ?? []).map(({ approver }) => approver),
+      ].flatMap((approver) =>
+        approver?.kind === 'role'
+          ? [[subject, approval, approver.roleKey] as const]
+          : [],
+      ),
+  );
+  for (const [subject, approval, roleKey] of namings) {
     const role = revision.staffRoles?.find((one) => one.roleKey === roleKey) as
       | {
           readonly label: string;
@@ -431,8 +442,9 @@ export function moveApprovalProblem(
       const protectedFields = new Set([
         // Only header pricing can capture the civil day. Transition
         // arguments survive removal of an approval and bypass that writer.
-        ...(revision.resolvedValues ?? []).flatMap(({ selectionPolicy }) =>
-          selectionPolicy ? [selectionPolicy.frozenDateFieldId] : [],
+        ...pricedValues(revision.resolvedValues).flatMap(
+          ({ selectionPolicy }) =>
+            selectionPolicy ? [selectionPolicy.frozenDateFieldId] : [],
         ),
         // Only the measured-entry writer validates the unit and records conversion evidence.
         ...quantityEntriesFor(revision, entity)

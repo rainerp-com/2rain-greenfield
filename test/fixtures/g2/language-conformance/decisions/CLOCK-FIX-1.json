@@ -1,0 +1,11 @@
+{
+  "packet": "CLOCK-FIX-1",
+  "rationale": {
+    "unobserved": "The timeClock binding gained the stages at which a clock may start and the mark of a day clock. declare-clock-stages-customize, day-clock and time-corrections (unit) compile and refuse them; clock-stages and clock-corrections (PostgreSQL) run them: a clock refused at every other stage, clocking out at every stage, a day beside a job, two days never. The shipped application declares neither."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].timeClock.day",
+    "authoredLanguage:$.operations[].timeClock.day.$presence",
+    "authoredLanguage:$.operations[].timeClock.stages.$presence"
+  ]
+}

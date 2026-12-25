@@ -87,7 +87,9 @@ function timeBlock(authored: Readonly<Json>, entityId: string) {
     .map((op) => op.timeClock as Json | undefined)
     .find(
       (binding) =>
-        binding?.operation === 'clockIn' && binding.entityId === entityId,
+        binding?.operation === 'clockIn' &&
+        binding.day !== true &&
+        binding.entityId === entityId,
     );
 }
 

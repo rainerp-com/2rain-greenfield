@@ -5,6 +5,7 @@ import {
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import { createHash } from 'node:crypto';
 
+import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import type { PoolClient } from 'pg';
 import {
   PROJECTION_FAMILY_IDS,
@@ -264,7 +265,7 @@ function docgenExecutor(
         return previewLinked(ctx, storage, generation, request, unbound);
       if (
         generation.target.kind !== 'credit' &&
-        generation.target.kind !== 'unusedTime'
+        !givesTimeBack(generation.target)
       )
         return null;
       return previewCredit(
@@ -388,7 +389,7 @@ function docgenExecutor(
       // RETURN-CREDIT-1: what came back, on draft credit notes.
       if (
         generation.target.kind === 'credit' ||
-        generation.target.kind === 'unusedTime'
+        givesTimeBack(generation.target)
       )
         return executeCredit(
           {

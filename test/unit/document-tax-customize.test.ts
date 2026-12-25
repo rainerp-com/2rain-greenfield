@@ -105,7 +105,8 @@ test('declareDocumentTax on the fee note compiles and its issue carries the tax 
   assert.deepEqual(patched.documentTaxes, [expected]);
   const field = (fieldId: string) =>
     patched.fields.find((f: Authored) => f.fieldId === fieldId);
-  assert.equal(field(line('tax_code')).presence, 'required');
+  // SALES-TAX-T3A: a live type takes it, and Issue stops at a line without one.
+  assert.equal(field(line('tax_code')).presence, 'optional');
   assert.equal(field(note('tax')).presence, 'optional');
   assert.deepEqual(
     field(note('tax')).fieldType,

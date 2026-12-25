@@ -106,6 +106,16 @@ test('BILLING-SUPPLY-SEAM: a plan declaring every classification compiles, and c
   );
 });
 
+test('SALES-TAX-T3A: a charge without a tax code compiles; Issue asks for it', () => {
+  for (const options of [
+    { tax: 'receivable' } as const,
+    { ...taxed, lines: [taxed.lines[0]] },
+  ]) {
+    const { authored, bindings } = billingDraftsAuthored(options);
+    assert.equal(compileOpenItems(authored, bindings).status, 'compiled');
+  }
+});
+
 test('BILLING-SUPPLY-SEAM: the compiler refuses a drafted line that would leave a classification blank, foreign or unstorable', () => {
   const cases: readonly [
     string,
@@ -114,20 +124,6 @@ test('BILLING-SUPPLY-SEAM: the compiler refuses a drafted line that would leave 
     string,
     string,
   ][] = [
-    [
-      'a taxed type with no declared codes',
-      { tax: 'receivable' },
-      undefined,
-      'every component on a taxed document names a tax code',
-      'a taxed billing draft would supply a blank code and never issue',
-    ],
-    [
-      'one component left without a code',
-      { ...taxed, lines: [taxed.lines[0]] },
-      undefined,
-      'every component on a taxed document names a tax code',
-      'the waiver would be drafted with a blank code',
-    ],
     [
       'a literal outside the catalog grammar',
       {
@@ -378,13 +374,16 @@ test('BILLING-SUPPLY-SEAM: the supply API refuses a role or code the type cannot
     [{ fieldId: line('tax_code'), value: 'TEST-GST' }],
     'the code must be written exactly to the line tax code field',
   );
-  for (const code of [undefined, '', 'GST ', 'gst'])
+  // SALES-TAX-T3A: a charge that names none leaves the cell blank, and Issue
+  // stops at that line by name (test/postgres/sales-tax-live.test.ts).
+  assert.deepEqual(suppliedLineCells(tax, {}), [
+    { fieldId: line('tax_code'), value: null },
+  ]);
+  for (const code of ['', 'GST ', 'gst'])
     assert.equal(
-      reason(() =>
-        suppliedLineCells(tax, code === undefined ? {} : { taxCode: code }),
-      ),
+      reason(() => suppliedLineCells(tax, { taxCode: code })),
       'openItem.supplyTaxCodeMissing',
-      `a taxed line with code ${JSON.stringify(code)} must refuse (untaxed or mangled code)`,
+      `a taxed line with code ${JSON.stringify(code)} must refuse (a mangled code)`,
     );
   assert.equal(
     reason(() => suppliedLineCells(plain, { taxCode: 'TEST-GST' })),

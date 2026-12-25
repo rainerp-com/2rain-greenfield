@@ -1,3 +1,4 @@
+import { creditLimitSubmission } from './credit-limit-form.js';
 import {
   recordFactForms,
   recordFactSubmission,
@@ -359,6 +360,7 @@ interface CustomizationTargets {
   readonly shareBilling?: ServiceTargets['shareBilling'];
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
+  readonly salesTax?: ServiceTargets['salesTax'];
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
@@ -531,6 +533,7 @@ interface ApprovalOutcome {
   readonly renderedDiff: string;
 }
 interface ActivationOutcome {
+  readonly notes?: readonly string[];
   readonly releaseRoot: string;
 }
 
@@ -569,6 +572,14 @@ import {
 } from '../../../packages/customization/src/bill-stage-words.js';
 import type { BillStage } from '../../../packages/canonical-model/src/bill-stages.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
+import {
+  draftSalesTax,
+  salesTaxSentences,
+} from '../../../packages/customization/src/document-tax-draft.js';
+import {
+  salesTaxForms,
+  salesTaxSubmission,
+} from './customize-sales-tax-form.js';
 import {
   draftButtonWords,
   wordedButtonKey,
@@ -1349,6 +1360,21 @@ export async function renderCustomizeScreen(
             `<section class="panel" aria-label="What the moves mean preview">${moveKindSentences(
               targets.find((t) => t.entity === entity)!,
               member.meanings,
+            )
+              .map((line) => `<p>${escapeHtml(line)}</p>`)
+              .join('')}</section>`,
+          );
+        }
+        // SALES-TAX-T3A: an invoice and its credits, in one change.
+        if (submission.kind === 'declareDocumentTax') {
+          const targets = (await loadTargets()).salesTax ?? [];
+          const choice = salesTaxSubmission(submission);
+          const patch = draftSalesTax(targets, choice);
+          return drafted(
+            await service.draft(patch, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Sales tax preview">${salesTaxSentences(
+              targets.find((t) => t.invoice === choice.invoice)!,
+              choice,
             )
               .map((line) => `<p>${escapeHtml(line)}</p>`)
               .join('')}</section>`,
@@ -2230,7 +2256,7 @@ export async function renderCustomizeScreen(
         // TIME-TOTALS-1: "Add a total" of the time clocked on a record type.
         if (submission.kind === 'addTimeTotal') {
           const offer = ((await loadTargets()).timeEntries ?? []).find(
-            (t) => t.entityId === submission.entityId && t.declared,
+            (t) => t.entityId === submission.entityId && t.declared && !t.day,
           );
           const count = submission.measure === 'entries';
           const places = Number(submission.scale ?? DEFAULT_TIME_TOTAL_SCALE);
@@ -2594,8 +2620,9 @@ export async function renderCustomizeScreen(
       case 'activate': {
         if (!service.activate) return failure(NOT_AN_ACTION);
         activating.set(service, (activating.get(service) ?? 0) + 1);
+        let live: ActivationOutcome;
         try {
-          await service.activate(String(submission.patchId));
+          live = await service.activate(String(submission.patchId));
         } finally {
           const remaining = activating.get(service)! - 1;
           if (remaining) activating.set(service, remaining);
@@ -2603,7 +2630,7 @@ export async function renderCustomizeScreen(
         }
         return page(
           'Live',
-          `${pageHeading('The change is live', 'Live')}<p>Every page shows it from now on. No restart was needed.</p>${await liveLinks(loadTargets)}${backLink()}`,
+          `${pageHeading('The change is live', 'Live')}<p>Every page shows it from now on. No restart was needed.</p>${(live.notes ?? []).map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${await liveLinks(loadTargets)}${backLink()}`,
           'data-customize-result="activated"',
         );
       }
@@ -2908,6 +2935,7 @@ function overviewGroups(
       title: 'Documents and reports',
       content: [
         ratePlanForms(targets.ratePlanBindings),
+        salesTaxForms(targets.salesTax ?? []),
         documentFieldForm(targets),
         signatureSlotForms(targets),
         consentChangeForms(targets),
@@ -4760,6 +4788,8 @@ function describe(patch: PatchSummary): string {
       return 'Posting rule: a named step posts to the books (its debit and credit lines are listed in the change)';
     case 'endPostingRule':
       return 'Ends a posting rule (its reverse step still reverses what it posted)';
+    case 'declareDocumentTax':
+      return 'Sales tax on a document';
     case 'bindRatePlan':
       return 'Rate plan binding (prices and Generate charges)';
     case 'declareLineStock':
@@ -6542,7 +6572,9 @@ const hostName = (type: {
  * the record and addable by a parent's total.
  */
 function timeTotalForm(targets: CustomizationTargets): string {
-  const offers = (targets.timeEntries ?? []).filter((t) => t.declared);
+  const offers = (targets.timeEntries ?? []).filter(
+    (t) => t.declared && !t.day,
+  );
   if (!offers.length) return '';
   return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(hostName(t))}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
 }
@@ -6597,6 +6629,8 @@ export function ownWorkSubmission(
 ): GuardMovePatch['requires'] | null {
   const fact = recordFactSubmission(target, form);
   if (fact) return fact;
+  const credit = creditLimitSubmission(target, form);
+  if (credit) return credit;
   if (form.requires === 'partsTaken' && target.parts)
     return { kind: 'partsTaken' };
   if (form.requires === 'partsBack' && target.parts)
@@ -6691,6 +6725,23 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
   ];
 }
 
+const creditOption = (value: string, label: string) =>
+  `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+
+/** CREDIT-LIMIT-2: one form for each customer link of a record type. */
+export function creditLimitForms(target: GuardMoveTarget): string[] {
+  const offer = target.creditLimit;
+  if (!offer) return [];
+  const actions = target.moves.map((move) =>
+    creditOption(move.operationId, `${move.label} (to ${move.to})`),
+  );
+  const type = escapeHtml(target.label);
+  return offer.customers.map(
+    (customer) =>
+      `<form method="post" data-customize-form="creditLimit"><fieldset class="panel"><legend>Rule on an action: ${type} stops at the credit limit of ${escapeHtml(customer.label)}</legend><p>Before the action, three figures are added up: what the customer has open on invoices less payments and credits, what is agreed and not billed, and this ${type}. If that is more than the limit, the action is refused and the person reads the figures. No limit filled in is no limit; 0.00 is nothing on credit.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="creditLimit"><input type="hidden" name="customer" value="${escapeHtml(customer.relationId)}"><label>Action <select name="operationId">${actions.join('')}</select></label><label>The limit on the customer <select name="limit">${customer.limits.map((limit) => creditOption(limit.fieldId, limit.label)).join('')}</select></label><label>What a ${type} is worth <select name="amount">${offer.amounts.map((amount, index) => creditOption(String(index), amount.linesLabel ? `${amount.label}, added up over its ${amount.linesLabel}` : amount.label)).join('')}</select></label><fieldset><legend>A ${type} counts as agreed work while it is</legend><p class="hint">Tick the stage the action leads to and those after it, until the work is finished or cancelled. The first stage cannot be one. Every other action that leads into one of them is stopped too.</p>${offer.stages.map((stage, index) => `<label><input type="checkbox" name="agreed${String(index)}"> ${escapeHtml(stage)}</label>`).join(' ')}</fieldset><label>Somebody may let one ${type} through with <select name="letThrough"><option value="">Nobody</option>${actions.join('')}</select></label><p class="hint">Add an action of its own for this first, for example “Confirm over the limit”. Only the roles you give that action to can press it, and it moves only that one ${type}.</p>${target.texts?.length ? `<label>The reason stands in <select name="reason">${target.texts.map((text) => creditOption(text.fieldId, text.label)).join('')}</select></label>` : `<p class="hint">Letting one through needs a text for the reason. Add an optional text to ${type} first.</p>`}<button>Add rule on an action</button></fieldset></form>`,
+  );
+}
+
 function guardMoveForms(targets: CustomizationTargets): string {
   return (targets.guardMoves ?? [])
     .flatMap((target) => [
@@ -6700,6 +6751,7 @@ function guardMoveForms(targets: CustomizationTargets): string {
           ]
         : []),
       ...ownWorkForms(target),
+      ...creditLimitForms(target),
       ...target.linkedLifecycles.map(
         (link) =>
           `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for the linked ${escapeHtml(link.targetLabel)}</legend><p>An action on ${escapeHtml(target.label)} is refused until the linked ${escapeHtml(link.targetLabel)} is in a stage you choose. Every action into the same stage waits too. If no ${escapeHtml(link.targetLabel)} is linked, the action is refused. You can leave such records out below.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="link" value="${escapeHtml(link.link)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><p>The linked ${escapeHtml(link.targetLabel)} must be:</p>${link.states.map((state) => `<label><input type="checkbox" name="stage:${escapeHtml(state.stateId)}"> ${escapeHtml(state.label)}</label>`).join(' ')}${OTHERWISE}<label><input type="checkbox" name="whenEmpty" value="allow"> Not for a record with no ${escapeHtml(link.targetLabel)} linked (a warning never is)</label><label>Your own sentence (optional, only when it refuses with nothing linked too) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,

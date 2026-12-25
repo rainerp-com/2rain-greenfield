@@ -12,6 +12,7 @@ import {
   storedInvoiceLinks,
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
 import { orderedForRead } from '../../../packages/postgres-provider/src/ordered-for-read.js';
+import { buyingOrders } from '../../../packages/postgres-provider/src/buying-orders.js';
 import { whoHasRead } from '../../../packages/postgres-provider/src/who-has-read.js';
 import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
@@ -26,6 +27,7 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { stockDifferenceRead } from '../../../packages/postgres-provider/src/stock-difference.js';
 import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
 import { preparedBills } from '../../../packages/postgres-provider/src/prepared-bills.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
@@ -244,7 +246,9 @@ export async function createPilotApplication(options: {
       timeClock,
       openAccounts,
       dueAgain,
+      recordChanges,
       recordMerges,
+      recordNumbers,
     } = composeServingGateways(
       pool,
       evidence,
@@ -312,6 +316,7 @@ export async function createPilotApplication(options: {
           accountLinkStates(pool, view, entityId, ids),
         lineStockPosition: lineStockPositionRead(queryGateway, pool),
         slipStockPosition: slipStockPositionRead(queryGateway),
+        stockDifferences: stockDifferenceRead(pool, queryGateway),
         // RETURN-CREDIT-1: billed goods that came back, to a person who may
         // press the button and read the invoices.
         returnCredit: returnCreditRead(
@@ -336,6 +341,13 @@ export async function createPilotApplication(options: {
         unbilledLines: unbilledLinesRead(pool, queryGateway),
         // PART-FOR-JOB-1: ordered for a record, and what an order is for.
         orderedFor: orderedForRead(queryGateway, pool),
+        // BUY-FROM-LIST-1: draft orders from the Buying worklist.
+        buyingOrders: buyingOrders(
+          pool,
+          queryGateway,
+          operationGateway,
+          operationMediation,
+        ),
         // HAS-NOW-1: who has this record now, and what it still has.
         whoHas: whoHasRead(pool, queryGateway),
         // COST-MANY-1: linked records' own figures beside this record's.
@@ -432,6 +444,8 @@ export async function createPilotApplication(options: {
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
             losses: options.drafting.staffRoleHolderLosses,
+            waiting: options.drafting.staffRoleWaiting,
+            openedKinds: options.drafting.staffOpenedKinds,
           }),
         }),
         // APPROVAL-FORM-1: the approval of a move, same draft writer.
@@ -477,7 +491,9 @@ export async function createPilotApplication(options: {
         timeClock: timeClock as never,
         openAccounts: openAccounts as never,
         dueAgain: dueAgain as never,
+        recordChanges: recordChanges as never,
         recordMerges: recordMerges as never,
+        recordNumbers: recordNumbers as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

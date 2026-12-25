@@ -870,6 +870,46 @@ async function takenOffInvoice(r: Reading, invoiceId: string): Promise<bigint> {
   return taken;
 }
 
+/** How much of these lines a credit can take back with its tax, or null for an
+ * invoice issued without tax. `room` counts line credits by their lines. */
+async function fitWithTax(
+  r: Reading,
+  invoiceId: string,
+  room: bigint,
+  lines: readonly { readonly invoiceLineId: string; readonly cents: bigint }[],
+) {
+  const { rows } = await r.client.query<{
+    fit: {
+      readonly room: string;
+      readonly whole: string;
+      readonly tax: string;
+      readonly total: string;
+      readonly amounts: readonly string[];
+    } | null;
+  }>('SELECT north_star_internal.tax_credit_fit($1,$2,$3,$4,$5) AS fit', [
+    r.company,
+    r.binding.credit.credits.invoice.entityId,
+    invoiceId,
+    centsText(above0(room)),
+    JSON.stringify(
+      lines.map((l) => ({
+        line: l.invoiceLineId,
+        amount: centsText(l.cents),
+      })),
+    ),
+  ]);
+  const fit = rows[0]?.fit;
+  return fit
+    ? {
+        room: cents(fit.room),
+        whole: cents(fit.whole),
+        tax: cents(fit.tax),
+        total: cents(fit.total),
+        amounts: fit.amounts.map((amount) => cents(amount)),
+      }
+    : null;
+}
+
 /**
  * CREDIT-USED-ELSEWHERE-1: the customer's credit notes with typed lines, which
  * name no invoice line, wherever they were used. Any of them may be for these
@@ -1501,15 +1541,30 @@ export async function planReturnCredit(
       // Every credit of the invoice counts, of any kind (CREDIT-PART-1).
       let room = one.total - (await takenOffInvoice(r, one.id));
       const total = wanted.reduce((sum, l) => sum + l.cents, 0n);
-      if (total > room)
+      // SALES-TAX-T3A: what is left holds tax and the lines do not, so the
+      // database says how much of them fits with their own tax.
+      const taxed = await fitWithTax(r, one.id, room, wanted);
+      if (taxed && taxed.whole > taxed.room)
+        notes.push(
+          ofInvoice(
+            `Only ${one.currency} ${centsText(taxed.room)} of ${one.number} is left to credit, sales tax included; the goods were billed at ${one.currency} ${centsText(taxed.whole)} with tax.${
+              taxed.total > 0n
+                ? ` The draft takes back ${one.currency} ${centsText(taxed.total - taxed.tax)} before tax, ${one.currency} ${centsText(taxed.total)} with it${taxed.total < taxed.room ? ': one cent more would not fit' : ''}.`
+                : ''
+            }`,
+            'An invoice has less left to credit than the goods were billed at.',
+          ),
+        );
+      else if (!taxed && total > room)
         notes.push(
           ofInvoice(
             `Only ${one.currency} ${centsText(room > 0n ? room : 0n)} of ${one.number} is left to credit; the goods were billed at ${one.currency} ${centsText(total)}.`,
             'An invoice has less left to credit than the goods were billed at.',
           ),
         );
-      const fitted = wanted.flatMap((l) => {
-        const taken = l.cents < room ? l.cents : room;
+      const fitted = wanted.flatMap((l, at) => {
+        const most = taxed ? taxed.amounts[at]! : room;
+        const taken = l.cents < most ? l.cents : most;
         if (taken <= 0n) return [];
         room -= taken;
         return [{ ...l, cents: taken }];
@@ -1517,7 +1572,7 @@ export async function planReturnCredit(
       owe(
         one.party,
         one.currency,
-        fitted.reduce((sum, l) => sum + l.cents, 0n),
+        taxed?.total ?? fitted.reduce((sum, l) => sum + l.cents, 0n),
       );
       if (fitted.length)
         drafts.push({

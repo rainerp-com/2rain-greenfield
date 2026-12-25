@@ -219,6 +219,7 @@ const OTHER_CHOICES = [
   'clocksStopped',
   'partsBack',
   'partsBilled',
+  'creditLimit',
   'signature',
   'message',
 ];
@@ -286,6 +287,7 @@ const FACT_KINDS = new Set([
   'linkedHereIn',
   'countedInFull',
   'textGiven',
+  'creditLimit',
 ]);
 /** Whether a change other than a rule on an action names one of the facts. */
 export function asksFactElsewhere(change: unknown): boolean {

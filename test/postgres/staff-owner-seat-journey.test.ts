@@ -9,6 +9,7 @@ import { bootstrapStaff } from '../../apps/api/src/staff-identity.js';
 import { csrf, type StaffRealm } from '../../apps/api/src/staff-protocol.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { engineGrantsForDefinition } from '../../packages/canonical-model/src/capability-engine-grants.js';
+import { reportColumnPermission } from '../../packages/canonical-model/src/declared-report.js';
 import { documentPermissionBindings } from '../../packages/postgres-provider/src/document-attachments.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -106,6 +107,7 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
             operations?: unknown[];
             queries?: unknown[];
             entities: { entityId: string; lifecycle: string }[];
+            fields: { fieldId: string; lifecycle?: string }[];
             customerLinks?: unknown[];
           };
         }>(
@@ -145,6 +147,10 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
           ...documentPermissionBindings(
             definition.entities.filter((e) => e.lifecycle === 'active'),
           ).map((b) => [b.permissionId, b.resourceId]),
+          // ROLE-CHOICES-1: the owner reads the figures of every report.
+          ...definition.fields
+            .filter((field) => field.lifecycle !== 'retired')
+            .map(({ fieldId }) => [reportColumnPermission(fieldId), fieldId]),
         ] as [string, string][])
           pairs.set(pair[0], pair);
         return sorted([...pairs.values()].map((pair) => ({ pair })));

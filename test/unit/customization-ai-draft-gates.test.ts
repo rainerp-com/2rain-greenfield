@@ -90,8 +90,17 @@ const EXPECTED_REPAIRABLE: Readonly<
   // SHOP-PLAN-1: every refusal names a listed choice to correct.
   CUSTOMIZE_WORK_PLAN_INVALID: true,
   CUSTOMIZE_POSTING_CONFLICT: true,
+  CUSTOMIZE_ROLE_READS_INVALID: true,
+  // LOOKUP-KEEP-1: every refusal names a listed choice to correct.
+  CUSTOMIZE_STARTING_VALUE_INVALID: true,
   CUSTOMIZE_KEPT_WHILE_INVALID: true,
+  CUSTOMIZE_CLOCK_STAGES_INVALID: true,
+  CUSTOMIZE_TIME_CORRECTIONS_INVALID: true,
+  CUSTOMIZE_DAY_CLOCK_INVALID: true,
   CUSTOMIZE_KEPT_LINKS_INVALID: true,
+  CUSTOMIZE_CHANGE_HISTORY_INVALID: true,
+  // NUMBER-OWN-1: every refusal names what to correct.
+  CUSTOMIZE_NUMBERING_INVALID: true,
   CUSTOMIZE_DUPLICATE_LABEL: true,
   CUSTOMIZE_RECORD_TYPE_EXISTS: true,
   // SHARED-RECORD-TYPE-1: the owner's choice; a refusal is final (the
@@ -155,6 +164,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   // FREIGHT-COST-1: only a listed supplier bill can be named.
   CUSTOMIZE_STOCK_COSTS_INVALID: false,
   CUSTOMIZE_PREPARED_BILLS_INVALID: false,
+  // BUY-FROM-LIST-1: only a listed record type and its listed fields.
+  CUSTOMIZE_BUYING_ORDERS_INVALID: false,
   CUSTOMIZE_OPENED_STAGES_CONFLICT: false,
 };
 

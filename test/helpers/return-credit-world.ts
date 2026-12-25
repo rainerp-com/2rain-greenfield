@@ -47,6 +47,8 @@ export const returnCreditInitial = (
   first: readonly Parameters<typeof composeSteps>[0][number][] = [],
   /** With customer payments as well. */
   paid = false,
+  /** Made last, once the button is there. */
+  last: readonly Parameters<typeof composeSteps>[0][number][] = [],
 ) =>
   billInitialWith(
     {
@@ -76,6 +78,7 @@ export const returnCreditInitial = (
               returnCredit: true,
             }),
         },
+        ...last,
       ],
     },
     ...(paid ? (['payment'] as const) : []),

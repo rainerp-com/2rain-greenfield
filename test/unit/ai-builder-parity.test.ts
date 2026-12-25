@@ -1216,6 +1216,12 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   },
   // MOVE-KIND-1: "What a move means" drafts an extendLifecycle meaning;
   // the drafter proposes the same member with the same labels.
+  // SALES-TAX-T3A: the form makes one member for the invoice and one for each
+  // credit; the drafter emits the same members in one change set.
+  'screen declareDocumentTax': {
+    kind: 'declareDocumentTax',
+    status: { member: true },
+  },
   'screen declareMoveKinds': {
     kind: 'extendLifecycle',
     status: measured(async () => {
@@ -1569,7 +1575,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareItemFlow',
   'addUploadCategory',
   'extendLifecycle',
-  'declareDocumentTax',
   'addPresentationRevision',
   'addCalendarResourceRowsRevision',
   'declareBookingSet',
@@ -1589,6 +1594,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // REPEAT-BILL-1: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-prepared-bills-customize.test.ts.
   'declarePreparedBills',
+  // BUY-FROM-LIST-1: the same form; parity is asserted in
+  // declare-buying-orders-customize.test.ts and case BL01.
+  'declareBuyingOrders',
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-labour-cost-customize.test.ts.
   'declareLabourCost',
@@ -1596,10 +1604,29 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // Customize page; parity is asserted in due-again-customize.test.ts.
   'addMeterReading',
   'declareDue',
+  // LOOKUP-KEEP-1: the same form, linked from the Customize page; parity is
+  // asserted in starting-values.test.ts.
+  'declareStartingValue',
   // JOB-RIGHT-1: the same form, linked from the Customize page; parity is
   // asserted in kept-records.test.ts.
   'declareKeptWhile',
   'declareKeptLinks',
+  // HISTORY-1: the same form, linked from the Customize page; parity is
+  // asserted in declare-change-history-customize.test.ts.
+  'declareChangeHistory',
+  // NUMBER-OWN-1: the same form, linked from the Customize page; parity is
+  // asserted in declare-numbering-customize.test.ts and case NB01.
+  'declareNumbering',
+  // READ-SCOPE-1: the same form, linked from the Customize page; parity is
+  // asserted in role-reads.test.ts.
+  'declareRoleReads',
+  // CLOCK-FIX-1: the same form, linked from the Customize page; parity is
+  // asserted in declare-clock-stages-customize.test.ts.
+  'declareClockStages',
+  // And in time-corrections.test.ts.
+  'declareTimeCorrections',
+  // And in day-clock.test.ts.
+  'declareDayClock',
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',

@@ -12,6 +12,7 @@
  * matches a generated id when their slugs are equal or one contains the other.
  */
 // Kept free of the database world so unit tests can read the cases.
+import { BUYING, orderTypeChange } from '../helpers/buying-orders.js';
 import { EMAIL, quoteTypes } from '../helpers/document-email-changes.js';
 import { DUE, dueTypes } from '../helpers/due-changes.js';
 import type { RatePlanPrices } from './rate-plan-pricing.js';
@@ -134,7 +135,12 @@ export type Expectation =
     }
   | {
       /** SERVICE-DUE-1: the meter a record type reads, or what is due again. */
-      readonly outcome: 'meterReading' | 'dueAgain' | 'documentEmail';
+      readonly outcome:
+        | 'meterReading'
+        | 'dueAgain'
+        | 'documentEmail'
+        | 'buyingOrders'
+        | 'numbering';
       readonly entity: string;
       /** Drafted member keys and the value each must have. */
       readonly parts: Readonly<Record<string, string | readonly string[]>>;
@@ -930,6 +936,25 @@ export const BUILD_CASES: readonly BuildCase[] = [
       },
     },
   },
+  // NUMBER-OWN-1: a type's records number themselves.
+  {
+    id: 'NB01',
+    split: 'test',
+    category: 'follow-up',
+    base: [{ kind: 'changeSet', patches: dueTypes() }],
+    request:
+      'Every Job should get its own number by itself, J-0101, then J-0102 and so on, in a new field called Job number. The jobs we have already should get one too, oldest first. Keep calling the jobs what we call them now.',
+    expect: {
+      outcome: 'numbering',
+      entity: DUE.job,
+      parts: {
+        label: 'Job number',
+        prefix: 'J',
+        start: '0101',
+        earlier: 'inOrder',
+      },
+    },
+  },
   // SEND-MAIL-1: a quote goes to its client by email, after a person's yes.
   {
     id: 'EM01',
@@ -948,6 +973,25 @@ export const BUILD_CASES: readonly BuildCase[] = [
         finalAction: EMAIL.quoteFinal,
         stages: [EMAIL.quoteState('offered')],
         subject: 'Quote {number}',
+      },
+    },
+  },
+  // BUY-FROM-LIST-1: draft orders from the list of what must be bought.
+  {
+    id: 'BL01',
+    split: 'test',
+    category: 'follow-up',
+    base: [orderTypeChange()],
+    request:
+      'From the Buying worklist I want to tick what we need and get one draft of our Orders for each supplier, with the unit rate and the amount filled in.',
+    expect: {
+      outcome: 'buyingOrders',
+      entity: BUYING.entity,
+      parts: {
+        ordering: BUYING.ordering,
+        supplier: BUYING.supplier,
+        price: BUYING.price,
+        lineAmount: BUYING.lineAmount,
       },
     },
   },
@@ -3710,6 +3754,8 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'meterReading') return ['addMeterReading'];
   if (e.outcome === 'dueAgain') return ['declareDue'];
   if (e.outcome === 'documentEmail') return ['declareDocumentEmail'];
+  if (e.outcome === 'buyingOrders') return ['declareBuyingOrders'];
+  if (e.outcome === 'numbering') return ['declareNumbering'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'postingRule') return ['addPostingRule'];
   if (e.outcome === 'postingRuleEnded') return ['endPostingRule'];
@@ -3808,6 +3854,22 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed supplier bill); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    // READ-SCOPE-1: scored offline by a scripted model through the same member
+    // the Customize form saves (test/unit/role-reads.test.ts).
+    declareRoleReads: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed role and record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // LOOKUP-KEEP-1: scored offline by a scripted model through the same
+    // member the Customize form saves (test/unit/starting-values.test.ts).
+    declareStartingValue: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed field and its listed sources); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     // JOB-RIGHT-1: both scored offline by a scripted model through the same
     // member the Customize form saves (test/unit/kept-records.test.ts).
     declareKeptWhile: {
@@ -3821,6 +3883,34 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'orchestrator: live-scored eval wave',
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed links); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    declareChangeHistory: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // CLOCK-FIX-1: scored offline by a scripted model through the same member
+    // the Customize form saves (declare-clock-stages-customize.test.ts).
+    declareClockStages: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed stages); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // CLOCK-FIX-1: the same, in test/unit/time-corrections.test.ts.
+    declareTimeCorrections: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // CLOCK-FIX-1: the same, in test/unit/day-clock.test.ts.
+    declareDayClock: {
+      since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     // SANDBOXED-LOGIC-1: scored offline by a scripted model through the
     // same member the Customize form saves (test/unit/logic-block.test.ts).
@@ -4148,7 +4238,14 @@ export const WORKFLOW_CONDITION_CASES: readonly BuildCase[] = [
 export function dueDraftProblem(
   expect: Extract<
     Expectation,
-    { outcome: 'meterReading' | 'dueAgain' | 'documentEmail' }
+    {
+      outcome:
+        | 'meterReading'
+        | 'dueAgain'
+        | 'documentEmail'
+        | 'buyingOrders'
+        | 'numbering';
+    }
   >,
   accepted: unknown,
 ): string | null {
@@ -4158,7 +4255,11 @@ export function dueDraftProblem(
       ? 'addMeterReading'
       : expect.outcome === 'documentEmail'
         ? 'declareDocumentEmail'
-        : 'declareDue';
+        : expect.outcome === 'buyingOrders'
+          ? 'declareBuyingOrders'
+          : expect.outcome === 'numbering'
+            ? 'declareNumbering'
+            : 'declareDue';
   if (member?.kind !== kind || member.entity !== expect.entity)
     return `The accepted change is not one ${kind} on the requested record type.`;
   const wrong = Object.entries(expect.parts).filter(

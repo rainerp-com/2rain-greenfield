@@ -177,6 +177,8 @@ test('the assistant always asks before a link change, whatever the catalog says 
  * MERGE-RECORDS-1: the merge preview mints for the duplicate's own archive and,
  * when stock moves, for the existing "post stock" operation, bound to the exact
  * lines; both are spent by the person's one press of Merge.
+ * NUMBER-OWN-1: "Give numbers" mints for the type's own Edit with nothing in it
+ * but the record and its revision, at the person's press, spent at once.
  */
 test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   const callers = (name: string) =>
@@ -207,6 +209,7 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
+    'packages/postgres-provider/src/give-numbers.ts',
     'packages/postgres-provider/src/record-merge.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/serving-gateways.ts',

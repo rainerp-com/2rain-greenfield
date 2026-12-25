@@ -40,6 +40,7 @@ import {
   reportColumnPermission,
 } from '../../packages/canonical-model/src/declared-report.js';
 import { ITEM_COST_RESULT } from '../../packages/canonical-model/src/item-costs.js';
+import { ROLE_READS_POLICY_INPUT_KIND } from '../../packages/canonical-model/src/role-reads.js';
 import { ReportBodyV4Schema } from '../../packages/canonical-model/src/schemas.js';
 import {
   ReportGrantMissingError,
@@ -233,6 +234,8 @@ function report(
 
 class ScriptedPolicy implements CurrentPolicyGateway {
   readonly denied = new Set<string>();
+  /** ROLE-CHOICES-1: denied, but a tick shows records of the type whole. */
+  readonly ticked = new Set<string>();
   /** The live epoch a view is issued at, and the epoch decisions report. */
   entryVersion = 'epoch-1';
   decisionVersion = 'epoch-1';
@@ -251,6 +254,10 @@ class ScriptedPolicy implements CurrentPolicyGateway {
       decisionVersion: CURRENT_POLICY_DECISION_VERSION,
       policyVersion:
         this.epochOf.get(request.permissionId) ?? this.decisionVersion,
+      ...(this.denied.has(request.permissionId) &&
+        this.ticked.has(request.permissionId) && {
+          sharedRecord: true as const,
+        }),
     });
   }
 }
@@ -663,6 +670,44 @@ test('RB-3a measure via: a hidden link that a measure reads through withholds th
   assert.equal(w.executed.length, 1);
 });
 
+test('ROLE-CHOICES-1: a tick on a linked list shows its names in a report, and withholds a report that reads a field it does not show', async () => {
+  // The linked type as a location, with its name as a location's own.
+  const located = <T>(value: T): T =>
+    JSON.parse(
+      JSON.stringify(value)
+        .replaceAll(`${ns}entity.t_site`, `${ns}entity.location`)
+        .replaceAll(SITE_NAME, `${ns}field.location_name`),
+    ) as T;
+  const names = world(located(report({ siteGroup: true })), located);
+  names.policy.denied.add(SITE_READ);
+  assert.equal((await names.run()).kind, 'page', EVERY_GRANT);
+  assert.deepEqual(names.executed[0]!.linkFilterPlans, [null]);
+  names.policy.ticked.add(SITE_READ);
+  assert.equal((await names.run()).kind, 'page');
+  assert.notDeepEqual(
+    names.executed[1]!.linkFilterPlans,
+    [null],
+    'a ticked list is still one Restricted group',
+  );
+  // The area is no field of a location that a tick shows.
+  const area = world(
+    located(report({ siteGroup: true, siteMeasure: true })),
+    located,
+  );
+  area.policy.denied.add(SITE_READ);
+  area.policy.ticked.add(SITE_READ);
+  assert.equal(
+    served(await area.run()),
+    false,
+    'a report added up a field that the tick does not show',
+  );
+  // Nor does a tick on a linked list open the list a report is about.
+  const own = world(report());
+  own.policy.denied.add(LIST_READ);
+  own.policy.ticked.add(LIST_READ);
+  assert.equal(served(await own.run()), false);
+});
+
 test('TRAIN-9 pivot field: an omitted operand still needs its column permission', async () => {
   const registered = report({
     version: 'grouped-report/v4',
@@ -767,6 +812,62 @@ test('a report that sums an item’s standard cost needs every read of what item
   const unsaid = world(report(), (payload) => asItems(payload));
   assert.equal(served(await unsaid.run()), false);
 });
+
+// READ-SCOPE-1: hidden from a role, or of a type it sees only its own of.
+for (const [what, kept] of [
+  ['a hidden field', { hiddenFieldIds: [MARGIN], own: null }],
+  [
+    'records of which the role sees only its own',
+    {
+      hiddenFieldIds: [],
+      own: {
+        kind: 'ownRecordsPlan',
+        entityId: ns + 'entity.t_bill',
+        relationId: ns + 'relation.t_bill_worker',
+      },
+    },
+  ],
+] as const)
+  test(`a report over ${what} is withheld whole from that role, and from nobody else`, async () => {
+    const w = world(report(), (payload) => {
+      const catalog = payload as { readonly queries: readonly unknown[] };
+      return {
+        ...catalog,
+        queries: [
+          ...catalog.queries,
+          {
+            ...listQuery(
+              ns + 'query.t_bill_get',
+              LIST_READ,
+              ns + 'entity.t_bill',
+              [MARGIN],
+            ),
+            queryType: 'get',
+          },
+        ],
+        roleReads: [
+          { roleKey: 'technician', entityId: ns + 'entity.t_bill', ...kept },
+        ],
+      } as unknown as ImmutableJsonValue;
+    });
+    let roleKey = 'foreman';
+    const decide = w.policy.authorize.bind(w.policy);
+    w.policy.authorize = async (request) => ({
+      ...(await decide(request)),
+      ...((request.decisionInput as { kind?: string }).kind ===
+        ROLE_READS_POLICY_INPUT_KIND && {
+        heldRoleGroups: [[{ roleKey, legalEntityId: company }]],
+      }),
+    });
+    assert.equal((await w.run()).kind, 'page');
+    roleKey = 'technician';
+    assert.equal(served(await w.run()), false, 'the report was shown');
+    assert.equal(await w.listed(), false);
+    assert.equal(
+      served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
+      false,
+    );
+  });
 
 // A map's groups are titled by the linked record, read beside the list.
 test('a map group titled by an item’s standard cost is not titled for who may not read it', async () => {

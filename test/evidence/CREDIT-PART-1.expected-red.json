@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "credit-above-what-is-left",
-      "file": "db/migrations/0241_open_item_credit_lines.sql",
+      "file": "db/migrations/0297_document_tax_credits.sql",
       "claim": "A credit never takes back more of an invoice line than was billed less what was credited, however its lines are split.",
       "original": "WHERE s.taken + s.prior > s.billed ORDER BY",
       "replacement": "WHERE false ORDER BY",
@@ -22,7 +22,7 @@
     },
     {
       "name": "credit-forgets-an-earlier-credit",
-      "file": "db/migrations/0241_open_item_credit_lines.sql",
+      "file": "db/migrations/0297_document_tax_credits.sql",
       "claim": "What an issued credit took is not credited a second time.",
       "original": "WHERE s.taken + s.prior > s.billed ORDER BY",
       "replacement": "WHERE s.taken > s.billed ORDER BY",
@@ -58,7 +58,7 @@
     },
     {
       "name": "credit-on-todays-account",
-      "file": "db/migrations/0241_open_item_credit_lines.sql",
+      "file": "db/migrations/0297_document_tax_credits.sql",
       "claim": "A credit reverses the accounts the invoice was booked on, whatever the account map says since.",
       "original": "leg || jsonb_build_object('accountId', booked[1])",
       "replacement": "leg",
@@ -113,24 +113,24 @@
     {
       "name": "taxed-invoice-credited",
       "file": "packages/canonical-model/src/open-item.ts",
-      "claim": "An invoice with sales tax is not credited line by line until the owner decides how its tax is taken back.",
-      "original": "          tax.entityId === invoice.entityId || tax.entityId === own.entityId,",
-      "replacement": "          false,",
+      "claim": "An invoice with sales tax never has a credit of its lines without tax, nor the other way round.",
+      "original": "      ).length === 1\n    )\n      return reject(",
+      "replacement": "      ).length === 9\n    )\n      return reject(",
       "test": {
         "files": ["test/unit/credit-invoice-lines.test.ts"],
-        "namePattern": "an invoice with sales tax is refused in words"
+        "namePattern": "an invoice and its line credit have sales tax together or not at all"
       },
       "kills": [
         {
           "file": "test/unit/credit-invoice-lines.test.ts",
-          "name": "an invoice with sales tax is refused in words",
-          "expected": "a taxed invoice was credited line by line"
+          "name": "an invoice and its line credit have sales tax together or not at all",
+          "expected": "an invoice was taxed without the credit of its lines"
         }
       ]
     },
     {
       "name": "typed-credit-not-counted",
-      "file": "db/migrations/0241_open_item_credit_lines.sql",
+      "file": "db/migrations/0297_document_tax_credits.sql",
       "claim": "A credit of any kind that is used on an invoice counts before its lines are credited, so the same invoice is not credited twice.",
       "original": "IF own + others > (invoice",
       "replacement": "IF own > (invoice",
@@ -166,10 +166,10 @@
     },
     {
       "name": "credit-on-one-of-two-accounts",
-      "file": "db/migrations/0241_open_item_credit_lines.sql",
+      "file": "db/migrations/0297_document_tax_credits.sql",
       "claim": "An invoice booked on several accounts is not credited to one of them by guess.",
-      "original": "(t,e,entry)) <> 2 THEN",
-      "replacement": "(t,e,entry)) < 2 THEN",
+      "original": "AND l.role_id <> 'northstar.ledger:role.tax_payable') <> 2 THEN",
+      "replacement": "AND l.role_id <> 'northstar.ledger:role.tax_payable') < 2 THEN",
       "test": {
         "files": ["test/postgres/credit-invoice-after.test.ts"],
         "namePattern": "a credit follows what became of its invoice: paid, part paid, voided, closed or booked elsewhere"

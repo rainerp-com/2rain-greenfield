@@ -15,12 +15,26 @@ export interface StaffApprovalChoice {
   /** Absent: anyone who may approve. */
   readonly roleKey?: string;
   readonly requesterMayDecide: boolean;
+  /** APPROVE-BY-AMOUNT-1: who approves from which amount, in this order. */
+  readonly byAmount?: StaffApprovalByAmount;
   /** PAIRS-FIX-1: where Take works, asked when the record takes stock. */
   readonly stock?: {
     readonly takeIn: readonly string[];
     /** Those of them that may take before the approval. */
     readonly early: readonly string[];
   };
+}
+
+export interface StaffApprovalByAmount {
+  readonly of: string;
+  readonly fieldId?: string;
+  readonly currencyCode?: string;
+  readonly steps: readonly {
+    readonly above: string;
+    readonly approver:
+      | { readonly kind: 'role'; readonly roleKey: string }
+      | { readonly kind: 'owner' };
+  }[];
 }
 
 export interface StaffApprovalOffer {
@@ -32,7 +46,15 @@ export interface StaffApprovalOffer {
       readonly approval?: {
         readonly roleKey?: string;
         readonly requesterMayDecide: boolean;
+        readonly byAmount?: true;
       };
+    }[];
+    /** APPROVE-BY-AMOUNT-1: offered only where it was opened. */
+    readonly amounts?: readonly {
+      readonly fieldId?: string;
+      readonly label: string;
+      readonly currencyCode?: string;
+      readonly asksCurrency?: true;
     }[];
   }[];
   readonly roles: readonly {
@@ -125,12 +147,25 @@ export const STAFF_APPROVAL_STAGES = [
   'previewApprovalTake12',
 ] as const;
 
+/** APPROVE-BY-AMOUNT-1: the amount, its currency and three limits. */
+export const STAFF_APPROVAL_LIMITS = [
+  ['previewApprovalAbove1', 'previewApprovalBy1'],
+  ['previewApprovalAbove2', 'previewApprovalBy2'],
+  ['previewApprovalAbove3', 'previewApprovalBy3'],
+] as const;
+/** The owner's seat in "who approves"; no staff role has this key. */
+export const STAFF_APPROVAL_OWNER = '@owner';
+export const STAFF_APPROVAL_CURRENCIES = ['CAD', 'USD'] as const;
+
 /** The form's own controls, beside previewBase and previewLabel. */
 export const STAFF_APPROVAL_CONTROLS = [
   'previewApprovalMove',
   'previewApprovalNeed',
   'previewApprovalRole',
   'previewApprovalAsker',
+  'previewApprovalAmount',
+  'previewApprovalCurrency',
+  ...STAFF_APPROVAL_LIMITS.flat(),
   ...STAFF_APPROVAL_STAGES,
 ] as const;
 
@@ -156,6 +191,60 @@ function stageAnswers(
   const of = (...hows: readonly string[]) =>
     answers.flatMap(({ how, stage }) => (hows.includes(how) ? [stage] : []));
   return { takeIn: of('yes', 'early'), early: of('early') };
+}
+
+/** `1,000`, `1000.5` and `1,000.00` are one spelling; anything else stays as
+ * it was typed and is refused in words. */
+export function typedLimit(typed: string): string {
+  const match = /^(\d{1,15}|\d{1,3}(?:,\d{3}){1,4})(?:\.(\d{1,2}))?$/u.exec(
+    typed.trim(),
+  );
+  if (!match) return typed.trim();
+  const whole = match[1]!.replaceAll(',', '').replace(/^0+(?=\d)/u, '');
+  return `${whole}.${(match[2] ?? '').padEnd(2, '0')}`;
+}
+
+/** Undefined: one approver for every amount. Null: not this page's form. */
+function amountAnswers(
+  form: Readonly<Record<string, string>>,
+): StaffApprovalByAmount | null | undefined {
+  const amount = form.previewApprovalAmount ?? '';
+  const currency = form.previewApprovalCurrency ?? '';
+  const rows = STAFF_APPROVAL_LIMITS.map(([above, by]) => ({
+    above: form[above] ?? '',
+    by: form[by] ?? '',
+  }));
+  if (
+    amount.length > 400 ||
+    (currency !== '' &&
+      !(STAFF_APPROVAL_CURRENCIES as readonly string[]).includes(currency)) ||
+    rows.some(({ above, by }) => above.length > 30 || by.length > 64)
+  )
+    return null;
+  if (amount === '') return undefined;
+  const at = amount.indexOf('|');
+  const of = amount.slice(0, at);
+  const fieldId = amount.slice(at + 1);
+  if (
+    at < 1 ||
+    !CanonicalIdSchema.safeParse(of).success ||
+    (fieldId !== '' && !CanonicalIdSchema.safeParse(fieldId).success)
+  )
+    return null;
+  return {
+    of,
+    ...(fieldId && { fieldId }),
+    ...(currency && { currencyCode: currency }),
+    steps: rows
+      .filter(({ above, by }) => above.trim() !== '' || by !== '')
+      .map(({ above, by }) => ({
+        above: typedLimit(above),
+        approver:
+          by === STAFF_APPROVAL_OWNER
+            ? { kind: 'owner' as const }
+            : { kind: 'role' as const, roleKey: by },
+      })),
+  };
 }
 
 /** Undefined: another form. Null: not a form this page renders. */
@@ -186,16 +275,31 @@ export function previewApproval(
   // Who approves says nothing about a move that needs no approval.
   const required = need === 'yes';
   const stock = stageAnswers(form);
-  if (stock === null) return null;
+  const byAmount = amountAnswers(form);
+  if (stock === null || byAmount === null) return null;
   return {
     entity,
     action,
     required,
     ...(required && roleKey && { roleKey }),
     requesterMayDecide: required && asker === 'yes',
+    ...(required && byAmount && { byAmount }),
     ...(required && stock && { stock }),
   };
 }
+
+const amountKey = ({ byAmount }: StaffApprovalChoice) =>
+  JSON.stringify(
+    byAmount && [
+      byAmount.of,
+      byAmount.fieldId ?? '',
+      byAmount.currencyCode ?? '',
+      byAmount.steps.map(({ above, approver }) => [
+        above,
+        approver.kind === 'owner' ? STAFF_APPROVAL_OWNER : approver.roleKey,
+      ]),
+    ],
+  );
 
 export function sameApproval(
   a: StaffApprovalChoice,
@@ -207,6 +311,7 @@ export function sameApproval(
     a.required === b.required &&
     a.roleKey === b.roleKey &&
     a.requesterMayDecide === b.requesterMayDecide &&
+    amountKey(a) === amountKey(b) &&
     JSON.stringify([a.stock?.takeIn, a.stock?.early]) ===
       JSON.stringify([b.stock?.takeIn, b.stock?.early])
   );

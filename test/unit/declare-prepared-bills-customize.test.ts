@@ -277,3 +277,23 @@ test('ticked on the price rule form, it is the same member, and the saved change
   assert.ok(fee.kind === 'changeSet');
   assert.ok(!fee.patches.some((m) => m.kind === 'declarePreparedBills'));
 });
+
+test('NUMBER-OWN-1: the drafts it prepares are invoices, numbered when they are issued', () => {
+  const invoice = (prepared.entities as Json[]).find(
+    ({ label }) => label === 'Agreement invoice',
+  )!;
+  const refused = customization.applyCustomizationPatches(prepared, [
+    {
+      kind: 'declareNumbering',
+      entity: String(invoice.entityId),
+      label: 'My number',
+      prefix: 'A',
+      start: '1',
+    } as customization.CustomizationPatch,
+  ]);
+  assert.equal(refused.status, 'refused');
+  assert.match(
+    (refused as { message: string }).message,
+    /Agreement invoice already gets its number when it is issued/u,
+  );
+});

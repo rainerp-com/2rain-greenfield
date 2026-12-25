@@ -1,4 +1,5 @@
 import { orderedForRead } from './ordered-for-read.js';
+import { buyingOrders } from './buying-orders.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
@@ -8,8 +9,10 @@ import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
+import type { RecordChangesGateway } from './record-changes-read.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
+import type { RecordNumberingGateway } from './give-numbers.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -167,6 +170,7 @@ import {
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { preparedBills } from './prepared-bills.js';
+import { stockDifferenceRead } from './stock-difference.js';
 import { returnCreditRead } from './docgen-credit.js';
 import { whoHasRead } from './who-has-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
@@ -195,6 +199,10 @@ import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
+import {
+  taxSettingsScreens,
+  type TaxSettingsScreens,
+} from './tax-settings-page.js';
 
 const compiledApplicationVersion =
   'northstar.web:compiled-application-release/v1' as const;
@@ -319,8 +327,11 @@ export interface ComposedApplicationRuntime {
   readonly openAccounts: OpenAccountsGateway;
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain: DueAgainGateway;
+  /** HISTORY-1: who changed what on a record, when, from what to what. */
+  readonly recordChanges: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
+  readonly recordNumbers: RecordNumberingGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
@@ -331,6 +342,8 @@ export interface ComposedApplicationRuntime {
   readonly preparedBills: ReturnType<typeof preparedBills>;
   /** RETURN-CREDIT-1: billed goods that came back, on the pages. */
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
+  /** COUNT-BOOKS-1: what a posted count or stock document booked. */
+  readonly stockDifferences: ReturnType<typeof stockDifferenceRead>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
   /** SEND-MAIL-1: the emails of a document and what became of each. */
@@ -346,11 +359,14 @@ export interface ComposedApplicationRuntime {
   readonly journalReversals: JournalReversals;
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
   readonly orderedFor: ReturnType<typeof orderedForRead>;
+  readonly buyingOrders: ReturnType<typeof buyingOrders>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
   /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
   readonly stockTracking: StockTrackingScreens;
+  /** SALES-TAX-T2: the Sales tax page's reads and confirmed changes. */
+  readonly taxSettings: TaxSettingsScreens;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
   };
@@ -615,7 +631,9 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
+      recordChanges,
       recordMerges,
+      recordNumbers,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -675,7 +693,9 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
+      recordChanges,
       recordMerges,
+      recordNumbers,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
@@ -689,6 +709,7 @@ export async function createComposedApplicationRuntime(
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
       preparedBills: preparedBills(runtimePool, queryGateway),
+      stockDifferences: stockDifferenceRead(runtimePool, queryGateway),
       returnCredit: returnCreditRead(
         runtimePool,
         queryGateway,
@@ -710,12 +731,19 @@ export async function createComposedApplicationRuntime(
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
+      buyingOrders: buyingOrders(
+        runtimePool,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
       whoHas: whoHasRead(runtimePool, queryGateway),
       linkedFigures: recordLinkedFiguresRead(
         queryGateway,
         recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),
       ),
       stockTracking: stockTrackingScreens(runtimePool),
+      taxSettings: taxSettingsScreens(runtimePool, policy),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
         trace: stockNumberTraceRead(runtimePool, queryGateway),
@@ -1383,6 +1411,15 @@ export async function provisionLocalDemoReleaseAuthorization(
     { operations, permissions },
     capabilityFactories,
   );
+  // CLOCK-FIX-1: "Correct time" is not the owner's by their seat either, so
+  // the demo's stand-in starts without it and is named for it like anybody.
+  const namedOnly = new Set<string>(
+    operations.flatMap((op) =>
+      'timeClock' in op && op.timeClock?.operation === 'correct'
+        ? [op.permission.targetId]
+        : [],
+    ),
+  );
   const ownerWithheld = withheldBy(
     (factory) =>
       factory.explicitRoleOnly === true &&
@@ -1407,7 +1444,9 @@ export async function provisionLocalDemoReleaseAuthorization(
     identities.manager,
     withEngineGrants(
       roles['local-demo-manager'].filter(
-        (binding) => !ownerWithheld.has(binding.permissionId),
+        (binding) =>
+          !ownerWithheld.has(binding.permissionId) &&
+          !namedOnly.has(binding.permissionId),
       ),
     ),
     'local-demo-manager',

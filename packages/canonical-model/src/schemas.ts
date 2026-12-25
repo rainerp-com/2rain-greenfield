@@ -79,11 +79,14 @@ import {
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
+import { changeHistorySchemas } from './change-history.js';
 import { dueAgainSchemas } from './due-again-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
+import { roleReadsSchema } from './role-reads-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
+import { ROLE_CHOICES } from './role-choices.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -776,15 +779,40 @@ export const ApprovalApproverSchema = z.strictObject({
   roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
 });
 export type ApprovalApprover = z.infer<typeof ApprovalApproverSchema>;
+/**
+ * APPROVE-BY-AMOUNT-1: who must approve from which amount, in this order. A
+ * step is asked when the record's amount is above `above` (exactly that amount
+ * is not). The approver is a staff role of the design, or the owner's seat.
+ */
+export const APPROVAL_LIMIT = /^(?:0|[1-9]\d{0,14})\.\d{2}$/u;
+export const MAX_APPROVAL_STEPS = 3;
+export const ApprovalStepSchema = z.strictObject({
+  above: z.string().regex(APPROVAL_LIMIT),
+  approver: z.discriminatedUnion('kind', [
+    ApprovalApproverSchema,
+    z.strictObject({ kind: z.literal('owner') }),
+  ]),
+});
+/**
+ * What the record adds up to: one of its own amounts or totals (`fieldId`), or,
+ * without one, the total its order page shows. `currencyCode` is the currency
+ * the limits are in, stated where a record names its own.
+ */
+export const ApprovalAmountSchema = z.strictObject({
+  currencyCode: CurrencyCodeSchema.optional(),
+  fieldId: CanonicalIdSchema.optional(),
+});
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
+  amount: ApprovalAmountSchema.optional(),
   approver: ApprovalApproverSchema.optional(),
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('moveApproval'),
   requesterMayDecide: z.boolean().optional(),
   schemaVersion: nodeVersion,
+  steps: z.array(ApprovalStepSchema).min(1).max(MAX_APPROVAL_STEPS).optional(),
 });
 const transitionDefinition = z.strictObject({
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
@@ -2211,6 +2239,25 @@ const listSort = z
     }),
   )
   .max(3);
+/**
+ * BUY-FROM-LIST-1: draft orders made from the Buying worklist's rows
+ * (`buying-orders.ts`). `figure` names the supply flow whose lines the orders
+ * get; the rest are fields and links of that record type and its lines.
+ * Optional v6 key; absence preserves bytes.
+ */
+const listOrdersInto = z.strictObject({
+  figure: CanonicalIdSchema,
+  supplier: CanonicalIdSchema,
+  place: CanonicalIdSchema.optional(),
+  name: CanonicalIdSchema,
+  currency: CanonicalIdSchema.optional(),
+  expected: CanonicalIdSchema.optional(),
+  lineNumber: CanonicalIdSchema,
+  description: CanonicalIdSchema.optional(),
+  unit: CanonicalIdSchema.optional(),
+  price: CanonicalIdSchema.optional(),
+  amount: CanonicalIdSchema.optional(),
+});
 export const SurfaceListSchema = z.strictObject({
   kind: z.literal('surfaceList'),
   schemaVersion: v6NodeVersion,
@@ -2288,6 +2335,7 @@ export const SurfaceListSchema = z.strictObject({
   progress: listProgress.optional(),
   rowActions: z.array(listRowAction).min(1).max(3).optional(),
   figures: listFigures.optional(),
+  ordersInto: listOrdersInto.optional(),
   /**
    * At compact width the List stays a table that scrolls sideways in its
    * panel, its first columns first, rather than one card per row -- for a
@@ -3307,11 +3355,23 @@ export const FieldNumberingSchema = z.strictObject({
    */
   assignOn: z.strictObject({ transitionId: CanonicalIdSchema }).optional(),
   /**
-   * The series one number counts in: every record of the tenant (absent, the
-   * create-time sequence), or each company apart. Only an issue-assigned
-   * number is counted per company.
+   * The series one number counts in: every record of the tenant, or each
+   * company apart. Absent, the first-party create-time sequence, counted over
+   * the tenant. An issue-assigned number is counted per company. NUMBER-OWN-1:
+   * a create-time number that names its scope is an owner's own.
    */
   scope: z.enum(['tenant', 'legalEntity']).optional(),
+  /**
+   * NUMBER-OWN-1: records without a number may get one by a press on their
+   * list, in the order they were made. Absent, they stay without. Only a
+   * create-time number that names its scope declares it.
+   */
+  earlier: z.literal('inOrder').optional(),
+  /**
+   * NUMBER-OWN-1: how many values stood in the field in another form when the
+   * change was drafted, for whoever approves it. Nothing else reads it.
+   */
+  notCounted: z.int().min(1).optional(),
 });
 export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
 /**
@@ -3623,6 +3683,8 @@ const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 const dueAgain = dueAgainSchemas(CanonicalIdSchema);
+// HISTORY-1: the record types whose page lists its changes.
+const changeHistory = changeHistorySchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
 const documentEmails = documentEmailSchemas(CanonicalIdSchema);
 // POSTING-RULES-1: universal posting rules for owner-built documents.
@@ -4035,6 +4097,19 @@ export const WorkflowProjectionSchema = z.strictObject({
     .max(32),
 });
 
+/** ROLE-CHOICES-1: sorted, each once, so one selection has one spelling. */
+export const RoleChoicesSchema = z
+  .array(z.enum(ROLE_CHOICES))
+  .min(1)
+  .max(ROLE_CHOICES.length)
+  .refine((ticks) => ticks.every((tick, i) => !i || ticks[i - 1]! < tick), {
+    message: 'Ticks are sorted, each once',
+  })
+  .refine(
+    (ticks) => !ticks.includes('addFiles') || ticks.includes('openFiles'),
+    { message: 'Who may add files may open them' },
+  );
+
 const staffRoles = z
   .array(
     z.strictObject({
@@ -4051,6 +4126,8 @@ const staffRoles = z
       // SHARED-NAMES-1: absent means unchanged, so existing roles keep their
       // bytes and their version (shared-names.ts).
       sharedNames: z.literal(true).optional(),
+      // ROLE-CHOICES-1: the same, for what the company ticks (role-choices.ts).
+      choices: RoleChoicesSchema.optional(),
     }),
   )
   .min(1)
@@ -4070,7 +4147,17 @@ const staffRoles = z
       ),
     { message: 'Only a role made of selected permissions sees shared names' },
   )
+  .refine(
+    (roles) =>
+      roles.every(
+        (role) =>
+          role.choices === undefined || role.applicationPermissions !== 'all',
+      ),
+    { message: 'Only a role made of selected permissions has ticks' },
+  )
   .optional();
+
+const roleReads = roleReadsSchema(CanonicalIdSchema);
 
 const v6NormalizedShape = {
   ...v5NormalizedShape,
@@ -4126,10 +4213,12 @@ const v6NormalizedShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...changeHistory,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
   staffRoles,
+  roleReads,
   queries: z.array(normalizedV6QueryDefinition),
   languageVersion: v6NodeVersion,
   surfaces: z.array(normalizedV6SurfaceDefinition),
@@ -4316,10 +4405,12 @@ const v6AuthoredShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...changeHistory,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
   staffRoles,
+  roleReads,
   queries: z.array(authoredV6QueryDefinition),
   languageVersion: v6NodeVersion,
   surfaces: z.array(authoredV6SurfaceDefinition),

@@ -249,9 +249,43 @@ test(
           ).receive([{ quantity: '100', unitCost: '1' }], COMPANY);
           assert.equal(stocked.result.outcome, 'succeeded');
           const { command, addLine } = stockDrafts(world, ns, item, location);
+          const principal = await runtime.entry.run(manager, (view) =>
+            Promise.resolve(view.principalId),
+          );
+          const asManager = (fn: () => Promise<void>) =>
+            inTransaction(async () => {
+              await db.query(
+                "SELECT set_config('north_star.principal_id',$1,true)",
+                [principal],
+              );
+              await fn();
+            });
+          /** What the check before every fresh posting says to it. */
+          const asked = async (effect: string) => {
+            await db.query('SAVEPOINT asked');
+            try {
+              await db.query(
+                'SELECT north_star_internal.stock_check_fresh($1,$2,$3)',
+                [COMPANY, effect, randomUUID()],
+              );
+              return 'allowed';
+            } catch (error) {
+              await db.query('ROLLBACK TO asked');
+              return (error as Error).message;
+            }
+          };
           await t.test(
             'an enrolled company refuses a valued adjustment before append',
             async () => {
+              // The booking behind it would refuse as well, once the movement is
+              // written: that this comes first is asked of the check itself.
+              await asManager(async () => {
+                assert.match(
+                  await asked('adjustment'),
+                  /^stockDifference\./u,
+                  'a valued adjustment reached the write path',
+                );
+              });
               const reviewed = await confirm(
                 await command('adjustment', location),
               );
@@ -269,6 +303,35 @@ test(
                 'a valued adjustment reached the write path',
               );
               assert.equal(await movementCount(), before);
+            },
+          );
+          await t.test(
+            'goods that leave without a cost of sales account are refused where every writer passes',
+            async () => {
+              await asManager(async () => {
+                const refused = 'stockAccounting.valuedRefused';
+                assert.deepEqual(
+                  {
+                    receipt: await asked('receipt'),
+                    transfer: await asked('transfer'),
+                    shipment: await asked('shipment'),
+                    supplierReturn: await asked('supplierReturn'),
+                  },
+                  {
+                    receipt: 'allowed',
+                    transfer: 'allowed',
+                    shipment: refused,
+                    supplierReturn: refused,
+                  },
+                );
+                // With the account a shipment has where its cost goes.
+                await db.query(
+                  'INSERT INTO platform.stock_cost_of_sales_accounts VALUES ($1,$2,$3,$4)',
+                  [...keys, clearing],
+                );
+                assert.equal(await asked('shipment'), 'allowed');
+                assert.equal(await asked('supplierReturn'), refused);
+              });
             },
           );
           const second = composedApplicationSeed('distributor').find(

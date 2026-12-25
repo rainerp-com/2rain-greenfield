@@ -1,3 +1,4 @@
+import { pricedValues } from '../../../canonical-model/src/starting-value-schema.js';
 import type {
   SurfaceDocumentEditor,
   V6AuthoredApplicationPackage,
@@ -44,9 +45,9 @@ export function pricedRecordBinding(authored: Json, label: string) {
   const ns = namespaceOf(authored);
   const entity = recordTypeEntityId(ns, label);
   const line = lineTableEntityId(entity);
-  const rule = (
-    authored as unknown as V6AuthoredApplicationPackage
-  ).resolvedValues?.find((r) => r.entityId === line);
+  const rule = pricedValues(
+    (authored as unknown as V6AuthoredApplicationPackage).resolvedValues,
+  ).find((r) => r.entityId === line);
   const editor = list(authored, 'surfaces').find(
     (s) => s.surfaceId === ns + ':surface.' + localOf(entity) + '_form',
   )?.documentEditor as SurfaceDocumentEditor | undefined;
@@ -87,11 +88,11 @@ export function addPricedRecord(
       'This release needs one supplied catalog with dated prices and customer and item pickers.',
     );
   const definition = authored as unknown as V6AuthoredApplicationPackage;
-  const sources = definition.resolvedValues?.filter(
+  const sources = pricedValues(definition.resolvedValues).filter(
     (r) => !isTenantId(r.entityId) && r.selectionPolicy?.sourceRevisionFieldId,
   );
-  const source = sources?.[0];
-  if (!source?.selectionPolicy || sources?.length !== 1) return unavailable();
+  const source = sources[0];
+  if (!source?.selectionPolicy || sources.length !== 1) return unavailable();
   const editors = list(authored, 'surfaces')
     .filter((s) => s.surfaceRole === 'form')
     .map((s) => s.documentEditor as SurfaceDocumentEditor | undefined)

@@ -1,4 +1,7 @@
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
+import { documentTaxLineMakers } from './apply/document-tax.js';
+import { compiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
+import { startingValueChangeSentences } from './starting-value-offers.js';
 import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import {
   mergedSteps,
@@ -19,6 +22,7 @@ import {
 } from './resource-rows-revision.js';
 import { openedRecordLines } from './opened-record.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
+import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
 import {
@@ -96,6 +100,7 @@ import type {
 } from '../../canonical-model/src/line-totals-schema.js';
 import {
   pricingBehind,
+  type RoleChoice,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import type {
@@ -158,11 +163,20 @@ import {
 } from './existing-record-cautions.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
+import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
+import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
+import { numberingChangeSentences } from './own-numbering.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
+import {
+  CORRECTED_TIME_SENTENCE,
+  correctingOperations,
+  timeCorrectionSentences,
+} from './time-correction-words.js';
+import { clockStageChangeSentences } from './clock-stage-words.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
 import { bookingStatesChangeSentences } from './booking-states.js';
@@ -200,6 +214,8 @@ import {
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
 import { sharedNamesOpens } from './shared-name-words.js';
+import { ROLE_CHOICE_LABELS, roleChoicesOpen } from './role-choice-words.js';
+import { roleReadLines } from './role-read-words.js';
 import { workflowStartWords } from './workflow-start-words.js';
 
 /**
@@ -326,7 +342,7 @@ export interface DiffDefinition extends LayoutDefinition {
   }[];
   readonly documentTaxes?: readonly {
     readonly entityId: string;
-    readonly lineTaxCodeFieldId: string;
+    readonly lineTaxCodeFieldId?: string | undefined;
     readonly lineExemptionReasonFieldId?: string | undefined;
     readonly lineExemptComponentsFieldId?: string | undefined;
     readonly taxPointFieldId?: string | undefined;
@@ -365,6 +381,7 @@ export interface DiffDefinition extends LayoutDefinition {
         readonly label: string;
         readonly manageStaff?: boolean;
         readonly sharedNames?: true | undefined;
+        readonly choices?: readonly RoleChoice[] | undefined;
         readonly applicationPermissions: 'all' | readonly string[];
       }[]
     | undefined;
@@ -419,6 +436,22 @@ function readsYesNo(
               Json | undefined
           )?.kind === 'booleanFieldType';
     })
+  );
+}
+
+const takesTax = (to: DiffDefinition, documentEntityId: string): boolean =>
+  to.documentTaxes?.some((tax) => tax.entityId === documentEntityId) === true;
+/** A button that names no tax code, on a document that has tax. */
+const NO_TAX_CODE =
+  ', without a tax code: whoever issues it is stopped until one is typed on the line';
+
+/** The charges and buttons of one definition that draft lines of a taxed type of `to`. */
+function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
+  return (to.documentTaxes ?? []).flatMap(({ entityId }) =>
+    documentTaxLineMakers(
+      within as unknown as Record<string, unknown>,
+      entityId,
+    ).map((one) => ({ ...one, type: entityId })),
   );
 }
 
@@ -788,12 +821,23 @@ export function renderReleaseDiff(input: {
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
   for (const sentence of itemFlowSentences(from, to)) lines.push(sentence);
+  // BUY-FROM-LIST-1: draft orders made from the Buying worklist.
+  for (const sentence of buyingOrdersSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
   // FREIGHT-COST-1: a bill whose costs a person may add to stock.
   for (const sentence of stockCostChangeSentences(from, to))
     lines.push(sentence);
   // TIME-CLOCK slice 1: a time block (addTimeEntries) and the business's
   // time rules (setTimeClockRules), each on its own line.
   for (const sentence of timeClockChangeSentences(from, to))
+    lines.push(sentence);
+  // CLOCK-FIX-1: who may put recorded time right, and what follows.
+  lines.push(...timeCorrectionSentences(from, to));
+  // CLOCK-FIX-1: at which stages a clock may start.
+  for (const sentence of clockStageChangeSentences(from, to))
     lines.push(sentence);
   // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
@@ -806,8 +850,24 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // NUMBER-OWN-1: which records number themselves, and what old ones get.
+  lines.push(
+    ...numberingChangeSentences(from as unknown as Json, to as unknown as Json),
+  );
+  // LOOKUP-KEEP-1: what a field starts as, and that it then stays.
+  for (const sentence of startingValueChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
   // SERVICE-DUE-1: meter readings and what is due again.
   for (const sentence of dueAgainChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // HISTORY-1: which pages list the changes of their record.
+  for (const sentence of changeHistorySentences(
     from as unknown as Json,
     to as unknown as Json,
   ))
@@ -1189,10 +1249,26 @@ export function renderReleaseDiff(input: {
   for (const tax of to.documentTaxes ?? []) {
     if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
+    // SALES-TAX-T3A: a credit of invoice lines gives back what they bore.
+    if (tax.lineTaxCodeFieldId === undefined) {
+      lines.push(
+        `Adds tax to “${entityLabel(to, tax.entityId)}”: a credit gives back the tax the invoice it names was issued with, at the rates stored with that invoice, and all credits together never more than the invoice's tax. The platform writes ${name(tax.taxTotalFieldId)} at issue; nobody enters it. An invoice issued before this change has no tax, so its credit gives none back.`,
+      );
+      continue;
+    }
     lines.push(
-      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
+      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters. A line without a tax code stops the issue, by name. What is issued already stays as it is; open drafts ask for a code.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
     );
   }
+  // SALES-TAX-T3A: the tax code of a charge or button that was there before.
+  const codesBefore = new Map(
+    taxLineCodes(from, to).map(({ maker, code }) => [maker, code]),
+  );
+  for (const { maker, label, code, type } of taxLineCodes(to, to))
+    if (codesBefore.has(maker) && code && codesBefore.get(maker) !== code)
+      lines.push(
+        `${label} drafts its lines on “${entityLabel(to, type)}” with tax code ${code}. What it drafted before takes the code when it is pressed again; an issued line keeps what it has.`,
+      );
   for (const match of to.documentMatches ?? []) {
     if (from.documentMatches?.some((m) => m.entityId === match.entityId))
       continue;
@@ -2077,7 +2153,13 @@ export function renderReleaseDiff(input: {
   }
   // SIGNED-MOVE-1 (review B1): where records stop or start being editable.
   lines.push(...editLimitChanges(from as never, to as never));
+  // Correct time says for itself that the owner's seat does not give it.
+  const correcting = new Set(
+    [from, to].flatMap(correctingOperations).map((one) => one.operationId),
+  );
   for (const entry of to.operationRoleNarrowings ?? []) {
+    if (correcting.has(entry.operationId) && entry.roleKey === 'staff-owner')
+      continue;
     if (
       from.operationRoleNarrowings?.some(
         (before) =>
@@ -3346,6 +3428,13 @@ function engineActionsFrom(
 export const NAMED_APPROVER_WAITS =
   "Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place.";
 
+/** One person, one step (0300): the form and the reviewer read the same words. */
+export const ONE_PERSON_ONE_STEP_WORDS =
+  'One person gives one step. The owner may give a second one only when no other active person could give that step, or the one the owner already gave, at that moment; the history then says that one person gave both.';
+
+/** APPROVE-BY-AMOUNT-1: what the author and the reviewer read about amounts. */
+export const APPROVAL_BY_AMOUNT_WORDS = `The amount is what the record adds up to when the action is pressed; an amount below zero counts by its size, and a record whose amount cannot be worked out waits. A change of the record after a yes asks again; a change made after the action itself does not, so say separately where the record may still be edited. Whoever may not see the amount cannot approve it. The person who asks does not approve, except that an only owner may give the owner’s own approval. ${ONE_PERSON_ONE_STEP_WORDS}`;
+
 /**
  * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
  * put on, taken off, or given another approver, decider right, set of states
@@ -3422,6 +3511,48 @@ export function approvalSentences(
           String(key)
         }"`;
   };
+  /** The amount as the design compiles it, with its one currency. */
+  const amountOf = (definition: DiffDefinition, approval: Json) => {
+    const type = definition.permissions?.find(
+      (one) => one.permissionId === (approval.decider as Json).targetId,
+    ) as Json | undefined;
+    if (!approval.amount || !type) return undefined;
+    const compiled = compiledApprovalAmount(
+      definition as never,
+      String((type.resource as Json).targetId),
+      approval.amount as Json,
+    );
+    return 'rule' in compiled ? undefined : compiled;
+  };
+  // APPROVE-BY-AMOUNT-1: every limit, in order, with the amount it goes by.
+  const byAmount = (definition: DiffDefinition, approval: Json) => {
+    const steps = approval.steps as
+      | readonly {
+          above: string;
+          approver: { kind: string; roleKey?: string };
+        }[]
+      | undefined;
+    if (!steps) return undefined;
+    const { fieldId } = approval.amount as { fieldId?: string };
+    const currencyCode = amountOf(definition, approval)?.currencyCode;
+    const from = definition as unknown as Record<string, Json[] | undefined>;
+    const label =
+      fieldId === undefined
+        ? 'the total with taxes and charges'
+        : `"${String([from.fields, from.rollups, from.derivedTotals].flatMap((all) => all ?? []).find((one) => one.fieldId === fieldId)?.label ?? fieldId)}"`;
+    const money = (limit: string) =>
+      `${limit.replace(/\B(?=(?:\d{3})+\.)/gu, ',')}${currencyCode ? ` ${currencyCode}` : ''}`;
+    return `amount (${label}): up to ${money(steps[0]!.above)} nobody approves${steps
+      .map(
+        ({ above, approver }, at) =>
+          `; above ${money(above)} ${
+            approver.kind === 'owner'
+              ? 'the owner'
+              : role(definition, { approver } as Json)!
+          }${at ? ', after the one before' : ''}`,
+      )
+      .join('')}`;
+  };
   const right = (definition: DiffDefinition, approval: Json) => {
     const id = (approval.decider as Json).targetId;
     return `anyone who may "${String(
@@ -3430,9 +3561,15 @@ export function approvalSentences(
     )}"`;
   };
   const who = (definition: DiffDefinition, approval: Json) =>
-    role(definition, approval) ?? right(definition, approval);
+    byAmount(definition, approval) ??
+    role(definition, approval) ??
+    right(definition, approval);
   const waits = (approval: Json) =>
-    approval.approver ? ` ${NAMED_APPROVER_WAITS}` : '';
+    approval.steps
+      ? ` ${APPROVAL_BY_AMOUNT_WORDS}${amountOf(to, approval)?.currencyFieldId ? ' A record in another currency is not compared with the limits: it needs every one of these approvals.' : ''} ${NAMED_APPROVER_WAITS}`
+      : approval.approver
+        ? ` ${NAMED_APPROVER_WAITS}`
+        : '';
   // APPROVAL-FORM-2 (S1): going live takes a retired right out of every
   // holder's role (0217); only the owner seat keeps it, and putting the
   // approval back returns it to nobody.
@@ -3468,7 +3605,7 @@ export function approvalSentences(
       );
     if (who(from, was.approval) !== who(to, approval))
       lines.push(
-        approval.approver || !was.approval.approver
+        approval.approver || approval.steps || !was.approval.approver
           ? `${name}: decided by ${who(to, approval)} (was ${who(from, was.approval)}).${waits(approval)}`
           : `${name}: no longer decided by ${who(from, was.approval)} only; ${who(to, approval)} decides.`,
       );
@@ -4289,6 +4426,7 @@ function pricedBillWords(
   lines: DocumentGenerationRelationLines | DocumentGenerationTakenLines,
   document: string,
   named: (id: string) => string,
+  taxed: boolean,
 ): string {
   const def = to as unknown as VersionedNormalizedApplicationPackage;
   // BILL-TAKEN-1: what was taken never goes onto a document that prices it.
@@ -4324,7 +4462,7 @@ function pricedBillWords(
           )
           .join('')
       : '') +
-    (lines.taxCode && (priced || discounted)
+    (taxed && (priced || discounted)
       ? `${document} is taxed, and how tax applies to a discount is not decided yet, so a line with a discount is refused. `
       : '') +
     (others && `${others} `)
@@ -4547,9 +4685,9 @@ function documentGenerationSentence(
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
     );
   // CREDIT-AHEAD-1: the same, for time billed ahead.
-  if (target.kind === 'unusedTime')
+  if (givesTimeBack(target))
     return (
-      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate} makes a draft ${entity(target.documentEntityId)}. ${UNUSED_TIME_SENTENCE} ` +
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate} makes a draft ${entity(target.documentEntityId)}. ${target.kind === 'correctedTime' ? CORRECTED_TIME_SENTENCE : UNUSED_TIME_SENTENCE} ` +
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
     );
   // BILLABLE-SOURCES-1: the collect button, one sentence per record type.
@@ -4627,7 +4765,9 @@ function documentGenerationSentence(
         ? `, posting to ${postingRoleLabel(src.role.roleId)}`
         : '';
       const tax = !src.taxCode
-        ? ''
+        ? takesTax(to, generation.sourceEntityId)
+          ? NO_TAX_CODE
+          : ''
         : 'code' in src.taxCode
           ? `, tax ${src.taxCode.code}`
           : `, tax code from ${named(src.taxCode.fieldId)}`;
@@ -4725,7 +4865,9 @@ function documentGenerationSentence(
             })
             .join(', ')})`;
     const tax = !lines.taxCode
-      ? ''
+      ? takesTax(to, target.documentEntityId)
+        ? NO_TAX_CODE
+        : ''
       : 'code' in lines.taxCode
         ? `, tax ${lines.taxCode.code}`
         : `, tax code from ${named(lines.taxCode.fieldId)}`;
@@ -4803,7 +4945,13 @@ function documentGenerationSentence(
       wordsRule(lines.words) +
       (lines.words ? `${draftNameWords(to, generation)} ` : '') +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
-      pricedBillWords(to, lines, document, named) +
+      pricedBillWords(
+        to,
+        lines,
+        document,
+        named,
+        takesTax(to, target.documentEntityId),
+      ) +
       'A zero amount is skipped and named; a negative amount is refused. ' +
       (lines.share
         ? shareWords(lines.share, document, lines.amountFieldId, named)
@@ -4990,6 +5138,10 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
           role.sharedNames && nextList
             ? ` Access change: ${sharedNamesOpens(to, nextList)}`
             : ''
+        }${
+          role.choices
+            ? ` Access change: ${roleChoicesOpen(to, role.choices, nextList ?? [])}`
+            : ''
         }`,
       );
       continue;
@@ -5000,6 +5152,8 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
       old.label === role.label &&
       Boolean(old.manageStaff) === Boolean(role.manageStaff) &&
       Boolean(old.sharedNames) === Boolean(role.sharedNames) &&
+      JSON.stringify(old.choices ?? []) ===
+        JSON.stringify(role.choices ?? []) &&
       JSON.stringify(prior) === JSON.stringify(next);
     if (same) continue;
     const parts: string[] = [];
@@ -5029,10 +5183,21 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
           ? 'adds the names every company shares'
           : 'removes the names every company shares',
       );
+    for (const [verb, one, other] of [
+      ['adds', role.choices, old.choices],
+      ['removes', old.choices, role.choices],
+    ] as const)
+      for (const choice of one ?? [])
+        if (!other?.includes(choice))
+          parts.push(`${verb} “${ROLE_CHOICE_LABELS[choice]}”`);
     lines.push(
       `Changes the staff role “${role.label}”: ${parts.join('; ')}. People who hold it lose what it removes when this goes live; nobody gains what it adds until an owner assigns this version.${
         role.sharedNames && nextList
           ? ` Access change: ${sharedNamesOpens(to, nextList)}`
+          : ''
+      }${
+        role.choices
+          ? ` Access change: ${roleChoicesOpen(to, role.choices, nextList ?? [])}`
           : ''
       }`,
     );
@@ -5042,7 +5207,7 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
       lines.push(
         `Stops offering the staff role “${role.label}” for new assignments.`,
       );
-  lines.push(...byNameLines(from, to));
+  lines.push(...byNameLines(from, to), ...roleReadLines(from, to));
   return lines;
 }
 
@@ -5091,10 +5256,13 @@ function byNameLines(from: DiffDefinition, to: DiffDefinition): string[] {
   const marked: string[] = [];
   const added: string[] = [];
   const opened: string[] = [];
+  const correcting = new Set(
+    correctingOperations(to).map((one) => one.permissionId),
+  );
   for (const [id, now] of after) {
     const was = before.get(id);
     if (!was) {
-      if (now.byName) added.push(id);
+      if (now.byName && !correcting.has(id)) added.push(id);
     } else if (now.byName && !was.byName) marked.push(id);
     else if (!now.byName && was.byName) opened.push(id);
   }

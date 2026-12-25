@@ -104,7 +104,18 @@ export function withoutOrderingFor(
 
 /** Orders whose lines count as On order, and arrivals matched to them. */
 export function withOrders(authored: unknown): Json {
-  const orders = drafted(authored, 'Orders', {
+  const orders = changed(authored, orderDraft(authored));
+  return drafted(orders, 'Arrivals', {
+    linesLabel: 'Entries',
+    valueLabel: 'Arrived',
+    headerReference: { label: 'Source', target: entity(ORDER) },
+    reference: product,
+    stock: 'receiveAgainstSupplyWithCost',
+  });
+}
+/** The orders by themselves, as the Builder's form drafts them. */
+export const orderDraft = (authored: unknown) =>
+  draftLinkedDocument(authored, entity('location'), 'Orders', 'exactDecimal', {
     linesLabel: 'Entries',
     valueLabel: 'Requested',
     columns: [
@@ -116,14 +127,6 @@ export function withOrders(authored: unknown): Json {
     reference: product,
     stock: 'supply',
   });
-  return drafted(orders, 'Arrivals', {
-    linesLabel: 'Entries',
-    valueLabel: 'Arrived',
-    headerReference: { label: 'Source', target: entity(ORDER) },
-    reference: product,
-    stock: 'receiveAgainstSupplyWithCost',
-  });
-}
 
 export const SENT = 'custom_sent_back';
 export const AGAIN = 'custom_taken_in_again';

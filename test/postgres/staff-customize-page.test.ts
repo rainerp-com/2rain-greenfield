@@ -324,7 +324,8 @@ test('the signed-in Customize page drafts and sends as the person, and has no ap
 test('with the setting absent the page is not served and nothing posted to it does anything', async () => {
   await withStaffBrowser(
     async (f) => {
-      const owner = person(f, await ownerSession(f));
+      const handle = await ownerSession(f);
+      const owner = person(f, handle);
       const before = await staffPreviewSnapshot(f);
       const page = await owner.open();
       assert.doesNotMatch(
@@ -343,9 +344,63 @@ test('with the setting absent the page is not served and nothing posted to it do
           /data-customize-screen/u,
           form.action,
         );
+      // SALES-TAX-T2: the sample's ten built-in tax codes are taken out,
+      // so the list is empty and only the server's rule can keep it.
+      const release = (
+        await f.pool.query<{ id: string }>(
+          'SELECT release_id AS id FROM platform.active_release_pointers WHERE tenant_id = $1',
+          [f.realm.tenantId],
+        )
+      ).rows[0]!.id;
+      const client = await f.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('session_replication_role','replica',true)",
+          [f.realm.tenantId, f.realm.environmentId],
+        );
+        const table = (
+          await client.query<{ name: string }>(
+            `SELECT v->>'physicalTableName' AS name FROM jsonb_array_elements(
+               north_star_internal.ledger_release_projection($1,'northstar.compiler:projection-family.storage-target')->'entities') v
+              WHERE v->>'entityId' = $2`,
+            [release, ns + 'entity.tax_code'],
+          )
+        ).rows[0]!.name;
+        const gone = await client.query(
+          `DELETE FROM north_star_module.${client.escapeIdentifier(table)}`,
+        );
+        assert.equal(gone.rowCount, 10);
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
       const builder = await owner.open(previewPaths(f).builder);
       assert.equal(builder.status, 200);
       assert.doesNotMatch(builder.html, /All your changes/u);
+      // SALES-TAX-T2: the Sales tax page is not on this server, for the owner
+      // either; the built-in list stays in the menu, although it is empty.
+      const tax = '/?salesTax';
+      const start = await owner.open('/');
+      const home = start.location ? await owner.open(start.location) : start;
+      const asked = await owner.open(tax);
+      for (const { html } of [home, builder, asked])
+        assert.doesNotMatch(html, /Sales tax|data-tax-/u);
+      assert.match(builder.html, /surface\.tax_code_list/u);
+      const posted = await owner.visit(
+        tax,
+        new URLSearchParams({
+          _csrf: csrf(handle),
+          taxForm: 'place',
+          taxStep: 'review',
+          label: 'Place 9',
+        }),
+      );
+      assert.doesNotMatch(posted.html, /data-tax-/u);
+      const reviews = await f.pool.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM platform.tax_catalog_reviews',
+      );
+      assert.equal(reviews.rows[0]!.n, 0);
       assert.deepEqual(await staffPreviewSnapshot(f), before);
     },
     { drafts: true },

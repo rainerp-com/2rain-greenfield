@@ -1,4 +1,5 @@
 import type { CREDIT_READ_MODEL_OUTPUTS } from '../../domain/src/sales/workspace.js';
+import { companyCreditLimit, ownLimitCents } from './credit-exposure.js';
 import {
   creditLimitCents,
   creditPosition,
@@ -59,14 +60,19 @@ export async function readCreditPosition(input: {
   const field = (name: string) => `${ns}:field.${name}`;
   const values = input.party.values;
   const hold = values[field('party_credit_hold')] === true;
-  const limitCents = creditLimitCents(values[field('party_credit_limit')]);
+  // CREDIT-LIMIT-2: where the company's own records keep to this limit, zero
+  // is nothing on credit and their figures count too. This page cannot read
+  // those, so it states the limit and no figure rather than too much room.
+  const own = companyCreditLimit(view, `${ns}:entity.party`) !== null;
+  const stored = values[field('party_credit_limit')];
+  const limitCents = own ? ownLimitCents(stored) : creditLimitCents(stored);
   // The customer's currency is an enumeration whose options are its codes:
   // `party_default_currency_cad` is CAD.
-  const stored = values[field('party_default_currency')];
+  const chosen = values[field('party_default_currency')];
   const marker = ':option.party_default_currency_';
   const limitCurrency =
-    typeof stored === 'string' && stored.includes(marker)
-      ? stored.slice(stored.indexOf(marker) + marker.length).toUpperCase()
+    typeof chosen === 'string' && chosen.includes(marker)
+      ? chosen.slice(chosen.indexOf(marker) + marker.length).toUpperCase()
       : null;
   const currency = input.currency ?? limitCurrency;
   const position = (
@@ -80,7 +86,7 @@ export async function readCreditPosition(input: {
       openBalanceCents,
       onOrderCents,
     });
-  if (currency === null) return position(null, null);
+  if (currency === null || own) return position(null, null);
   const dependency = (key: string): RegisteredSemanticQueryDefinition => {
     const queryId = input.queries[key]?.targetId;
     const query = queryId

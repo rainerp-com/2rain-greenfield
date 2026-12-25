@@ -118,8 +118,8 @@
       "name": "numbering-scan-reads-every-digit-count",
       "claim": "The allocator's maximum scan reads a stored number of any digit count, leading zeros included, and its own output past eighteen digits, so the next number always follows the highest.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      [`^${unicodeCaseFold(field.prefix)}-([0-9]+)$`],\n",
-      "replacement": "      [`^$${unicodeCaseFold(field.prefix)}-([0-9]{1,18})$$`],\n",
+      "original": "        `^${unicodeCaseFold(field.prefix)}-([0-9]+)$`,\n",
+      "replacement": "        `^$${unicodeCaseFold(field.prefix)}-([0-9]{1,18})$$`,\n",
       "test": {
         "files": ["test/postgres/document-numbering.test.ts"],
         "namePattern": "document numbers are assigned by the server"
@@ -136,7 +136,7 @@
       "name": "numbering-exhaustion-refuses-by-name",
       "claim": "A next document number that no longer fits its field is refused as MODULE_DOCUMENT_SEQUENCE_EXHAUSTED before any write, not left to fail at insert.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    const maximumLength = column.fieldContract.bounds.maximumLength;\n    if (maximumLength !== null && number.length > maximumLength)\n      throw failure(\n        'MODULE_DOCUMENT_SEQUENCE_EXHAUSTED',\n        'the next document number no longer fits its field',\n        field.fieldId,\n      );\n",
+      "original": "  const maximumLength = column.fieldContract.bounds.maximumLength;\n  if (maximumLength !== null && number.length > maximumLength)\n    throw failure(\n      'MODULE_DOCUMENT_SEQUENCE_EXHAUSTED',\n      'the next document number no longer fits its field',\n      field.fieldId,\n    );\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/document-numbering.test.ts"],
@@ -172,8 +172,8 @@
       "name": "numbering-scan-folds-like-the-business-key",
       "claim": "The allocator reads stored numbers through the business key's own fold (its stored folded companion), so a stored value the key equates with the next number (ſO-000016 and SO-000016) is counted instead of colliding.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "regexp_match(${foldedColumnSql(entity, column)}, $1)",
-      "replacement": "regexp_match($${quoted(column.physicalName)}, $$1, 'i')",
+      "original": "        foldedColumnSql(entity, column),\n        `^${",
+      "replacement": "        quoted(column.physicalName),\n        `(?i)^$${",
       "test": {
         "files": ["test/postgres/document-numbering.test.ts"],
         "namePattern": "document numbers are assigned by the server"
@@ -182,7 +182,7 @@
         {
           "file": "test/postgres/document-numbering.test.ts",
           "name": "document numbers are assigned by the server: sequential, concurrent-safe, retry-stable, never typed, never reused",
-          "expected": "module uniqueness contract rejected the value"
+          "expected": "already has this value on another record"
         }
       ]
     },

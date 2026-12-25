@@ -76,6 +76,11 @@ import {
 } from './document-company-brand.js';
 import { renderDocumentPdf } from './document-pdf.js';
 import {
+  printsTax,
+  readPrintedTax,
+  withPrintedTax,
+} from './document-tax-print.js';
+import {
   documentQueryDigest,
   documentSourceField,
   documentSourceQuery,
@@ -445,7 +450,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
         const found = checked.lines
           .flatMap((l) => l.checked)
           .find((x) => x.o.outcomeId === outcomeId);
-        if (!found || found.verified.length === 0 || !checked.keys)
+        // Not on this record, or on a paper this person may not read.
+        if (!found) return { failed: checked.failed, bundle: undefined };
+        if (found.verified.length === 0 || !checked.keys)
           return { failed: checked.failed, bundle: null };
         const row = (
           await c.query<{
@@ -479,6 +486,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       },
     );
     await this.flagSeals(view, failed);
+    if (bundle === undefined) throw notFound();
     if (
       !bundle ||
       !verifyReceiptBundle(bundle, { keySet: bundle.keys, rootKids }).ok
@@ -784,8 +792,23 @@ export class PostgresDocumentGateway implements DocumentGateway {
     ).catch((error) => documentDatabaseError(error, deadline));
     if (inputs.record.revision !== initial.revision) throw unavailableBinding();
 
+    // SALES-TAX-T3A: what is printed of the tax was stored at Issue and never
+    // changes, so the revision checked again below covers it too.
+    const taxes = printsTax(view, template)
+      ? await this.withRecord(
+          view,
+          target,
+          permissions,
+          deadline,
+          async (client, record) => {
+            checkSameRecord(initial, record);
+            return readPrintedTax(client, view, template, target.recordId);
+          },
+        )
+      : [];
     const input = {
       ...inputs.input,
+      blocks: withPrintedTax(inputs.input.blocks, taxes, template.format),
       name: safeDocumentPdfText(brand.displayName),
       ink: brand.ink,
       accent: brand.accent,

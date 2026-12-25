@@ -10,6 +10,7 @@
  * and ONE customer payment type for all three businesses.
  */
 import assert from 'node:assert/strict';
+import type { RoleChoice } from '../../packages/canonical-model/src/index.js';
 import { readFileSync } from 'node:fs';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -592,6 +593,8 @@ const ruleSteps: Step[] = [
 export const role = (given: {
   readonly name: string;
   readonly permissions: readonly string[];
+  /** ROLE-CHOICES-1: the boxes ticked for it. */
+  readonly ticks?: readonly RoleChoice[];
 }): Step => ({
   name: `Staff role ${given.name}`,
   draft: (authored) => {
@@ -617,6 +620,7 @@ export const role = (given: {
     const composed = composeStaffRole(definition as never, all, {
       label: given.name,
       permissionIds,
+      ...(given.ticks && { ticks: given.ticks }),
     });
     assert.equal(composed.status, 'proposed', JSON.stringify(composed));
     return (composed as { change: unknown }).change;

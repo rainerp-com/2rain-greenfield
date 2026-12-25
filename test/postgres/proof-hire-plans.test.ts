@@ -224,7 +224,7 @@ test('hires, other prices', { timeout: 900_000 }, async (t) => {
     );
 
     await t.test(
-      "TODAY WRONG S9: a discount is the customer's, so both hires of Alder cost 510.00, expected 510.00 and 600.00",
+      "S9 a discount written in the price rule is the customer's: both hires of Alder 510.00; one hire's own is in proof2-hire-money (PRICE-KIND-1)",
       async () => {
         await discount({ off: '15' }, { customer: alder });
         const amounts = async (customer: string) =>

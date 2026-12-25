@@ -1,3 +1,4 @@
+import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import {
   orderReceiptOrigins,
   orderStockFieldId,
@@ -665,7 +666,7 @@ export async function readCommercialFigures(
       : undefined;
   const resolution =
     create && 'inputContract' in create
-      ? create.inputContract?.resolvedValues?.find(
+      ? pricedValues(create.inputContract?.resolvedValues).find(
           (rule) => rule.fieldId === unitPrice,
         )
       : undefined;

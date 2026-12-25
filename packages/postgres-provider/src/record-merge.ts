@@ -341,16 +341,24 @@ async function liveOn(
       .map((r) => r.recordId);
     if (!ids.length) continue;
     for (const { text, values, approved } of billableTime(release, entity, ids))
-      for (const row of (await client.query<{ id: string }>(text, values)).rows)
+      for (const row of (
+        await client.query<{
+          id: string;
+          party: string | null;
+          currency: string | null;
+        }>(text, values)
+      ).rows)
         names.push({
           e: entity.entityId,
           r: row.id,
-          t: approved
-            ? {
-                approved: approved.states,
-                field: auditFieldId(approved.stateFieldId),
-              }
-            : {},
+          t: {
+            party: row.party,
+            currency: row.currency,
+            ...(approved && {
+              approved: approved.states,
+              field: auditFieldId(approved.stateFieldId),
+            }),
+          },
         });
   }
   await client.query('SAVEPOINT merge_names');

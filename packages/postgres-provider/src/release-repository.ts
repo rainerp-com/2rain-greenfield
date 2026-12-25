@@ -1,3 +1,5 @@
+import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
+import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import {
   quantityCatalogProblem,
@@ -1982,6 +1984,7 @@ function verifyFormulaProjectionReference(
     hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,
     hasLedgerDimensions(normalized) ? LEDGER_DIMENSION_QUERY_READER : 0,
     hasPostingRules(normalized) ? POSTING_RULE_QUERY_READER : 0,
+    declaresRoleReads(normalized) ? ROLE_READS_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
