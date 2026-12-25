@@ -1112,7 +1112,7 @@ const changeSet = z
       !set.reuse &&
       !(
         only?.kind === 'declareLineStock' &&
-        (only.partReturns || only.orderedOn)
+        (only.partReturns || only.orderedOn || only.direct)
       )
     )
       context.addIssue({

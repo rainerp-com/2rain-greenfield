@@ -8,7 +8,8 @@ import {
   stepsOfMove,
   type RuleOfStep,
 } from '../../canonical-model/src/merged-steps.js';
-import { orderedOnSentence } from './ordered-on-words.js';
+import { directSentence, orderedOnSentence } from './ordered-on-words.js';
+import { directNames } from './record-additions.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
 import { chargeStagesSentence } from './charge-stages.js';
@@ -4237,6 +4238,25 @@ function orderedOnDiff(
     : undefined;
 }
 
+/** DROP-SHIP-1: what a delivery straight to the customer means, or nothing. */
+function directDiff(
+  definition: DiffDefinition,
+  take: Json | undefined,
+): string | undefined {
+  const host = (take?.lineStock as Json | undefined)?.host as Json | undefined;
+  const on = host?.orderedOn as Json | undefined;
+  const direct = on?.direct as Json | undefined;
+  const names =
+    direct &&
+    directNames(
+      definition,
+      String(host!.entity),
+      on as { relation: string },
+      String((direct.address as Json).from),
+    );
+  return names ? directSentence(names) : undefined;
+}
+
 function lineStockSentences(
   from: DiffDefinition,
   to: DiffDefinition,
@@ -4355,6 +4375,9 @@ function lineStockSentences(
         ordered !== orderedOnDiff(from, lineStockDraftOf(from, slip))
       )
         out.push(ordered);
+      const direct = directDiff(to, take);
+      if (direct && direct !== directDiff(from, lineStockDraftOf(from, slip)))
+        out.push(direct);
       continue;
     }
     const takeLabel = String(take.label);
@@ -4377,6 +4400,8 @@ function lineStockSentences(
     if (partReturns(to, take)) out.push(PART_RETURNS_SENTENCE);
     const ordered = orderedOnDiff(to, take);
     if (ordered) out.push(ordered);
+    const direct = directDiff(to, take);
+    if (direct) out.push(direct);
     // COST-OBJECT-SOURCES-1
     if (block.costObjectLink !== undefined)
       out.push(

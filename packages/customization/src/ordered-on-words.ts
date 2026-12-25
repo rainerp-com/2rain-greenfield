@@ -60,3 +60,23 @@ export function orderedOnSentence(
     'An item followed by lot or serial number is not held. While something is held, this cannot be undone. Nothing is ordered, received or billed by itself, and nobody gets a new right.',
   ].join(' ');
 }
+
+/**
+ * DROP-SHIP-1: what "the supplier delivers it to the customer" means, the same
+ * text for the author and the approver. Every clause is what the runtime does.
+ */
+export function directSentence(names: {
+  readonly record: string;
+  readonly address: string;
+  readonly order: string;
+  readonly arrival: string;
+}): string {
+  const { record, address, order, arrival } = names;
+  return [
+    `A line of ${record} can say “Supplier delivers it”. Such a line is never held or taken from the shelf; what it needs is ordered for it on ${order}, whose new field “Deliver to” is filled from “${address}” of the ${record} record.`,
+    `An order that delivers to the customer carries lines of one ${record} record only, and nothing for the shelf.`,
+    `When a person confirms a ${arrival} record of such an order, one yes does both: the goods come in at the cost on that ${arrival} record and leave at the same cost for the ${record} line, so nothing is in stock before or after. The line then counts as taken and can be billed like any other; the supplier’s bill is entered as for received goods. The person needs the rights to receive and to take, as today.`,
+    `Sending the goods of that ${arrival} record back to the supplier takes the whole delivery back, while neither side is billed. What a customer brings back is put back on your shelf at its cost.`,
+    'An item followed by lot or serial number is not delivered this way yet. Nothing is ordered, received or billed by itself, and nobody gets a new right.',
+  ].join(' ');
+}

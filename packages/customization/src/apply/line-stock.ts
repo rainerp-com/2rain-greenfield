@@ -148,6 +148,17 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
     `Choose another record type you built whose lines count as On order, to order what a ${record} is short of.`,
   orderedOnLifecycle: (record: string) =>
     `${record} needs a lifecycle first: what arrives for it is held until a move ends or cancels it.`,
+  // DROP-SHIP-1
+  directAlready: (record: string) =>
+    `The supplier can already deliver what is ordered for a ${record} to the customer.`,
+  directFirst: (record: string) =>
+    `First let what a ${record} is short of be ordered for it, and take its lines from stock with cost.`,
+  directArrival: (order: string) =>
+    `What comes on ${order} has to be received at its own cost against its lines first.`,
+  directBack: (arrival: string) =>
+    `First let goods of ${arrival} go back to the supplier: that is how a delivery to the customer is taken back.`,
+  directAddress: (record: string) =>
+    `Choose a text field of ${record} that holds the address to deliver to.`,
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -202,13 +213,16 @@ export function declareLineStock(
   // cost link to an issue taken with cost; anything else stays refused below.
   const recorded = recordedLineStock(authored, patch.lines);
   if (recorded) {
-    const edit = patch.orderedOn
-      ? upgradeToOrderedOn(authored, patch, recorded, recordLabel)
-      : patch.partReturns
+    const edit = patch.direct
+      ? upgradeToDirect(authored, patch, recorded, recordLabel)
+      : patch.orderedOn
+        ? upgradeToOrderedOn(authored, patch, recorded, recordLabel)
+        : patch.partReturns
         ? upgradeToPartReturns(authored, patch, recorded, recordLabel)
         : addCostObjectLink(authored, patch, recorded, recordLabel);
     if (edit !== undefined) return edit;
   }
+  if (patch.direct) return invalid(LINE_STOCK_SENTENCES.directFirst(recordLabel));
   // ---- L3
   const link = (relationId: string, source: string, family: string) => {
     const relation = relations.find((r) => r.relationId === relationId);
@@ -867,6 +881,193 @@ function addOrderedOn(
     ...(expected && { expected: expectedId }),
     ...derived,
   };
+  return null;
+}
+
+/** DROP-SHIP-1: the arrival that counts goods in at their own cost against the
+ * lines a record's lines are ordered on, or null. */
+export function directArrival(
+  authored: Readonly<Json>,
+  orderedRelation: string,
+): {
+  readonly receive: string;
+  readonly entityId: string;
+  readonly line: string;
+  /** Its goods can go back to the supplier: that undoes a delivery. */
+  readonly goesBack: boolean;
+} | null {
+  const relations = list(authored as Json, 'relations').filter(active);
+  const orderLine = targetOf(
+    relations.find((r) => r.relationId === orderedRelation)?.sourceEntity,
+  );
+  const operations = list(authored as Json, 'operations').filter(
+    (o) => o.lifecycle !== 'retired',
+  );
+  const blockOf = (o: Json) => o.documentPosting as Json | undefined;
+  const found = operations.flatMap((o) => {
+    const block = blockOf(o);
+    if (
+      block?.effect !== 'receive' ||
+      block.costing !== 'actual' ||
+      block.gathers !== undefined
+    )
+      return [];
+    const line = targetOf(
+      relations.find(
+        (r) => r.relationId === (block.lines as Json | undefined)?.relation,
+      )?.sourceEntity,
+    );
+    return line !== undefined &&
+      relations.some(
+        (r) =>
+          r.ownership === 'reference' &&
+          targetOf(r.sourceEntity) === line &&
+          targetOf(r.targetEntity) === orderLine,
+      )
+      ? [
+          {
+            receive: String(o.operationId),
+            entityId: String((block.header as Json).entity),
+            line: String(line),
+            goesBack: operations.some(
+              (b) =>
+                blockOf(b)?.effect === 'sendBack' &&
+                blockOf(b)?.receiveOperation === o.operationId,
+            ),
+          },
+        ]
+      : [];
+  });
+  return found.length === 1 ? found[0]! : null;
+}
+
+/** The text fields of a record type that can hold an address. */
+export const directAddresses = (authored: Readonly<Json>, entityId: string) =>
+  list(authored as Json, 'fields').filter(
+    (f) =>
+      active(f) &&
+      targetOf(f.entity) === entityId &&
+      (f.fieldType as Json | undefined)?.kind === 'textFieldType' &&
+      f.fieldId !== `${entityId.replace(':entity.', ':field.')}_name` &&
+      !((authored.logicalFields ?? []) as Json[]).some(
+        (d) => d.fieldId === f.fieldId && d.logicalType !== 'longText',
+      ),
+  );
+
+/**
+ * DROP-SHIP-1: lines that can be ordered for gain "Supplier delivers it", the
+ * order gains "Deliver to" and a slip's line can name the arrival it left with.
+ * Only by this member and with every recorded choice repeated.
+ */
+function upgradeToDirect(
+  authored: Json,
+  patch: DeclareLineStock,
+  recorded: { take: Json; issue: Json },
+  recordLabel: string,
+): Outcome | null | undefined {
+  const issue = recorded.issue.documentPosting as Json;
+  if (
+    !repeatsRecorded(patch, recorded) ||
+    patch.partReturns !== undefined ||
+    patch.orderedOn !== undefined ||
+    patch.costing !==
+      (issue.costing === 'movingAverage' ? 'withCost' : 'quantityOnly') ||
+    (patch.costObjectLink !== undefined) !==
+      (issue.costObjectLink !== undefined)
+  )
+    return undefined;
+  const on = ((recorded.take.lineStock as Json).host as Json).orderedOn as
+    Json | undefined;
+  if (!on || issue.costing !== 'movingAverage')
+    return invalid(LINE_STOCK_SENTENCES.directFirst(recordLabel));
+  if (on.direct !== undefined)
+    return invalid(LINE_STOCK_SENTENCES.directAlready(recordLabel));
+  const work = structuredClone(authored);
+  const labelOf = (entityId: string) =>
+    String(
+      list(work, 'entities').find((e) => e.entityId === entityId)?.label ??
+        entityId,
+    );
+  const orderLine = String(
+    targetOf(
+      list(work, 'relations').find((r) => r.relationId === on.relation)
+        ?.sourceEntity,
+    ),
+  );
+  const order = String(
+    targetOf(
+      list(work, 'relations').find(
+        (r) =>
+          active(r) &&
+          r.ownership === 'parentScopedChild' &&
+          targetOf(r.sourceEntity) === orderLine,
+      )?.targetEntity,
+    ),
+  );
+  const arrival = directArrival(work, String(on.relation));
+  if (!arrival)
+    return invalid(LINE_STOCK_SENTENCES.directArrival(labelOf(order)));
+  if (!arrival.goesBack)
+    return invalid(LINE_STOCK_SENTENCES.directBack(labelOf(arrival.entityId)));
+  if (
+    !directAddresses(work, patch.recordType).some(
+      (f) => f.fieldId === patch.direct!.address,
+    )
+  )
+    return invalid(LINE_STOCK_SENTENCES.directAddress(recordLabel));
+  const lineEntityId = lineEntityOfRelation(patch.lines);
+  const minted = (entityId: string, local: string) =>
+    `${entityId.replace(':entity.', ':field.')}_${local}`;
+  const before = new Set(list(work, 'relations').map((r) => r.relationId));
+  const slipLine = String(
+    targetOf(
+      list(work, 'relations').find(
+        (r) => r.relationId === (issue.lines as Json).relation,
+      )?.sourceEntity,
+    ),
+  );
+  const problem =
+    addField(
+      work,
+      {
+        kind: 'addField',
+        entity: lineEntityId,
+        field: { label: 'Supplier delivers it', type: 'yesNo' },
+      },
+      [],
+    ) ??
+    addField(
+      work,
+      {
+        kind: 'addField',
+        entity: order,
+        field: { label: 'Deliver to', type: 'longText' },
+      },
+      [],
+    ) ??
+    addLink(work, {
+      kind: 'addLink',
+      entity: slipLine,
+      label: 'Delivered with',
+      target: arrival.line,
+    });
+  if (problem) return problem;
+  const link = list(work, 'relations').find((r) => !before.has(r.relationId))!;
+  // A slip keeps the arrival it left with, whatever becomes of that record.
+  link.archiveBehavior = 'retainReference';
+  const take = list(work, 'operations').find(
+    (o) => o.operationId === recorded.take.operationId,
+  )!;
+  (((take.lineStock as Json).host as Json).orderedOn as Json).direct = {
+    field: minted(lineEntityId, 'supplier_delivers_it'),
+    address: {
+      from: patch.direct!.address,
+      to: minted(order, 'deliver_to'),
+    },
+    arrivalLine: link.relationId,
+    receive: arrival.receive,
+  };
+  for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
 

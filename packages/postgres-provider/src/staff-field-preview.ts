@@ -914,6 +914,10 @@ export function staffFieldPreview(
             !!offer.orderedOn?.choices.some(
               (c) => c.recordType === boxes.orderedOn?.recordType,
             )) &&
+          (boxes.direct === undefined ||
+            !!offer.direct?.choices.some(
+              (c) => c.address === boxes.direct?.address,
+            )) &&
           STOCK_BOXES.every(
             (box) =>
               boxes[box] === undefined || offer[box]?.state === 'offered',

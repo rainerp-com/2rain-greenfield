@@ -56,6 +56,11 @@ export const LINE_STOCK_RETURN_CHOICE_OPERATION_READER = 156;
  * record's line free for anybody, and would never let such a hold go.
  */
 export const LINE_STOCK_ORDERED_ON_OPERATION_READER = 174;
+/**
+ * DROP-SHIP-1: a runtime below this rung would put on the shelf what the
+ * supplier delivered to the customer, and take it from there at the average.
+ */
+export const LINE_STOCK_DIRECT_OPERATION_READER = 227;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -194,6 +199,21 @@ export const LineStockBinding = z.strictObject({
         arrivalStates: z.array(id).min(1).max(64),
         releaseMoves: z.array(id).max(64),
         keptReleases: z.array(id).min(1).max(64).optional(),
+        /**
+         * DROP-SHIP-1: `field` is the line's own yes/no "the supplier delivers
+         * it to the customer". What a confirmed receipt (`receive`) brings in
+         * for such a line leaves again in the same transaction, on a slip
+         * whose line names the arrival's line by `arrivalLine`. `address` is
+         * where the order reads, and keeps, the place it is delivered to.
+         */
+        direct: z
+          .strictObject({
+            field: id,
+            address: z.strictObject({ from: id, to: id }),
+            arrivalLine: id,
+            receive: id,
+          })
+          .optional(),
       })
       .optional(),
   }),
@@ -913,6 +933,17 @@ export function hasLineStockOrderedOn(value: unknown): boolean {
       record(lineStock) &&
       record(lineStock.host) &&
       Object.hasOwn(lineStock.host, 'orderedOn'),
+  );
+}
+
+/** DROP-SHIP-1: lines whose goods the supplier can deliver to the customer. */
+export function hasLineStockDirect(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      record(lineStock.host.orderedOn) &&
+      Object.hasOwn(lineStock.host.orderedOn, 'direct'),
   );
 }
 
@@ -1682,6 +1713,58 @@ export function lineStockDeclarationProblem(
         JSON.stringify(on.releaseMoves) !== JSON.stringify(derived.releaseMoves)
       )
         return fail('lineStock.orderedOn');
+      // DROP-SHIP-1: the mark is an optional yes/no of these lines, both ends
+      // of the address are the same kind of text, and the receipt counts the
+      // arrival's lines in at their own cost against this very order's lines.
+      if (on.direct !== undefined) {
+        const { field: mark, address, arrivalLine, receive } = on.direct;
+        const fieldOn = (fieldId: string, owner: unknown) => {
+          const found = fields.find((f) => f.fieldId === fieldId);
+          return active(found) &&
+            target(found.entity) === owner &&
+            record(found.fieldType)
+            ? found
+            : undefined;
+        };
+        const says = fieldOn(mark, b.host.lineEntity);
+        const [from, to] = [
+          fieldOn(address.from, b.host.entity),
+          fieldOn(address.to, order),
+        ];
+        const received = operations.find((o) => o.operationId === receive);
+        const posting =
+          active(received) && record(received.documentPosting)
+            ? received.documentPosting
+            : undefined;
+        const arrived = target(
+          relation(
+            String(
+              record(posting?.lines) ? posting.lines.relation : undefined,
+            ),
+          )?.sourceEntity,
+        );
+        const slipLineEntity = String(target(slipLines.sourceEntity));
+        if (
+          (says?.fieldType as Row | undefined)?.kind !== 'booleanFieldType' ||
+          says?.presence === 'required' ||
+          (from?.fieldType as Row | undefined)?.kind !== 'textFieldType' ||
+          (to?.fieldType as Row | undefined)?.kind !== 'textFieldType' ||
+          to?.presence === 'required' ||
+          posting?.effect !== 'receive' ||
+          posting.costing !== 'actual' ||
+          issueBlock.costing !== 'movingAverage' ||
+          arrived === undefined ||
+          !relations.some(
+            (r) =>
+              active(r) &&
+              r.ownership === 'reference' &&
+              target(r.sourceEntity) === arrived &&
+              target(r.targetEntity) === orderLine,
+          ) ||
+          !link(arrivalLine, slipLineEntity, arrived)
+        )
+          return fail('lineStock.direct');
+      }
     }
     // APPROVAL-COMPOSES-1: the take states are states of this record's own
     // lifecycle, and the leave moves are exactly every move out of them.
@@ -1891,6 +1974,9 @@ export interface LineStockHostLine {
   /** The item's stocking policy is Stocked. */
   readonly stocked: boolean;
   readonly quantity: string | null;
+  /** DROP-SHIP-1: the supplier delivers it to the customer: nothing of it is
+   * taken from a shelf or held on one. */
+  readonly direct?: boolean;
 }
 export interface LineStockSlipLine {
   readonly slipId: string;
@@ -1913,6 +1999,12 @@ export type LineStockStatus =
   | { readonly kind: 'taken'; readonly quantity: string }
   | {
       readonly kind: 'toTake';
+      readonly quantity: string;
+      readonly taken: string;
+    }
+  /** DROP-SHIP-1: still to come from the supplier, straight to the customer. */
+  | {
+      readonly kind: 'toDeliver';
       readonly quantity: string;
       readonly taken: string;
     }
@@ -2004,7 +2096,7 @@ export function lineStockPosition(
         ? { kind: 'waiting', slipName: waitingName }
         : outstanding > 0n
           ? {
-              kind: 'toTake',
+              kind: line.direct ? 'toDeliver' : 'toTake',
               quantity: unitsDecimal(outstanding),
               taken: unitsDecimal(taken),
             }

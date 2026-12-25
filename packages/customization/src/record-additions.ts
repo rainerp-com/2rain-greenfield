@@ -9,12 +9,15 @@ import type { StaffInvoiceReceipt } from '../../canonical-model/src/record-membe
 import { applyCustomizationPatches } from './apply.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
+  directAddresses,
+  directArrival,
   hasPartReturns,
+  LINE_STOCK_SENTENCES,
   orderLineEntity,
   recordedLineStock,
 } from './apply/line-stock.js';
 import { orderedOnDerived } from './apply/ordered-on.js';
-import { orderedOnSentence } from './ordered-on-words.js';
+import { directSentence, orderedOnSentence } from './ordered-on-words.js';
 import {
   billingCautions,
   stockAccountsCaution,
@@ -75,6 +78,9 @@ export interface RecordAdditions {
     readonly recordType: string;
     readonly expected?: true;
   };
+  /** DROP-SHIP-1: the supplier can deliver what is ordered for its lines to
+   * the customer, at the address this text field holds; alone in its change. */
+  readonly direct?: { readonly address: string };
   /** SUPPLIER-CREDIT-1: goods of an arrival can go back; alone in its change. */
   readonly goodsBack?: GoodsBackChoice;
   /** MAKE-STOCK-1: what it makes goes into stock; alone in its change. */
@@ -119,6 +125,15 @@ export interface RecordAdditionOffers {
   readonly orderedOn?: RecordAdditionOffer & {
     readonly choices: readonly {
       readonly recordType: string;
+      readonly label: string;
+      /** What the author and the approver read for this choice. */
+      readonly sentence: string;
+    }[];
+  };
+  /** DROP-SHIP-1: only on a type whose lines can be ordered for. */
+  readonly direct?: RecordAdditionOffer & {
+    readonly choices: readonly {
+      readonly address: string;
       readonly label: string;
       /** What the author and the approver read for this choice. */
       readonly sentence: string;
@@ -262,6 +277,107 @@ function orderedOnMembers(
       },
     }),
   ];
+}
+
+/** DROP-SHIP-1: the member that lets the supplier deliver what these lines
+ * need to the customer; `null` when nothing can be ordered for them, none when
+ * it is there already. */
+function directMembers(authored: unknown, entityId: string, address: string) {
+  const found = takesOf(authored, entityId).find(
+    (t) => ((t.take.lineStock as Row).host as Row).orderedOn !== undefined,
+  );
+  if (!found) return null;
+  const on = ((found.take.lineStock as Row).host as Row).orderedOn as Row;
+  if (on.direct !== undefined) return [];
+  return [
+    repeated(entityId, found, {
+      ...((found.issue.documentPosting as Row).costObjectLink !== undefined && {
+        costObjectLink: 'record',
+      }),
+      direct: { address },
+    }),
+  ];
+}
+
+/** The names its sentence uses, or nothing where its order has no arrival. */
+export function directNames(
+  authored: unknown,
+  entityId: string,
+  on: { readonly relation: string },
+  addressFieldId: string,
+) {
+  const label = (id: unknown) =>
+    String(
+      rows(authored, 'entities').find((e) => e.entityId === id)?.label ?? id,
+    );
+  const line = targetOf(
+    rows(authored, 'relations').find((r) => r.relationId === on.relation)
+      ?.sourceEntity,
+  );
+  const order = targetOf(
+    rows(authored, 'relations').find(
+      (r) =>
+        active(r) &&
+        r.ownership === 'parentScopedChild' &&
+        targetOf(r.sourceEntity) === line,
+    )?.targetEntity,
+  );
+  const arrival = directArrival(authored as Row, on.relation);
+  return arrival
+    ? {
+        record: label(entityId),
+        address: String(
+          rows(authored, 'fields').find((f) => f.fieldId === addressFieldId)
+            ?.label ?? addressFieldId,
+        ),
+        order: label(order),
+        arrival: label(arrival.entityId),
+      }
+    : null;
+}
+
+function directOffer(
+  authored: unknown,
+  entityId: string,
+  judged: (patches: readonly unknown[]) => RecordAdditionOffer,
+): RecordAdditionOffers['direct'] {
+  const first = directMembers(authored, entityId, '');
+  if (!first) return undefined;
+  if (!first.length) return { state: 'present', choices: [] };
+  const on = (
+    (
+      recordedLineStock(authored as Row, String(first[0]!.lines))!.take
+        .lineStock as Row
+    ).host as Row
+  ).orderedOn as { relation: string };
+  const tried = directAddresses(authored as Row, entityId).map((f) => {
+    const address = String(f.fieldId);
+    return {
+      address,
+      label: String(f.label),
+      offer: judged(directMembers(authored, entityId, address)!),
+    };
+  });
+  const names = (address: string) =>
+    directNames(authored, entityId, on, address);
+  const choices = tried.flatMap(({ address, label, offer }) => {
+    const said = offer.state === 'offered' ? names(address) : null;
+    return said ? [{ address, label, sentence: directSentence(said) }] : [];
+  });
+  return choices.length
+    ? { ...OFFERED, choices }
+    : {
+        ...(tried[0]?.offer ??
+          no(
+            LINE_STOCK_SENTENCES.directAddress(
+              String(
+                rows(authored, 'entities').find((e) => e.entityId === entityId)
+                  ?.label ?? entityId,
+              ),
+            ),
+          )),
+        choices,
+      };
 }
 
 /** The take members that add the record's cost link, every choice repeated. */
@@ -471,6 +587,7 @@ function additionOffersOf(
         ? judged(parts)
         : { state: 'present' };
   const orderedOn = orderedOnOffer(base, entityId, judged);
+  const direct = directOffer(base, entityId, judged);
   // Either brings a storage change, so a box without one can go with it.
   const partsOffered =
     partReturns?.state === 'offered' || orderedOn?.state === 'offered';
@@ -544,6 +661,7 @@ function additionOffersOf(
     ...(partReturns && { partReturns }),
     ...(returnCredit && { returnCredit }),
     ...(orderedOn && { orderedOn }),
+    ...(direct && { direct }),
     ...(goodsBack && { goodsBack }),
     ...(finishedGoods && { finishedGoods }),
     invoice: billed(base, entityId)
@@ -681,17 +799,30 @@ export function draftRecordAdditions(
     !keysOf(choice, [
       ...ADDITION_BOXES,
       'orderedOn',
+      'direct',
       'goodsBack',
       'finishedGoods',
       'invoice',
     ]) ||
     (ADDITION_BOXES.every((box) => choice[box] === undefined) &&
       choice.orderedOn === undefined &&
+      choice.direct === undefined &&
       choice.goodsBack === undefined &&
       choice.finishedGoods === undefined &&
       choice.invoice === undefined)
   )
     return null;
+  const { direct } = choice;
+  if (direct !== undefined)
+    return Object.keys(choice).length === 1 &&
+      keysOf(direct, ['address']) &&
+      offers.direct?.state === 'offered' &&
+      offers.direct.choices.some((c) => c.address === direct.address)
+      ? {
+          kind: 'changeSet',
+          patches: directMembers(authored, entityId, direct.address)!,
+        }
+      : null;
   if (choice.goodsBack !== undefined)
     return Object.keys(choice).length === 1 &&
       offers.goodsBack?.state === 'offered'
@@ -822,10 +953,14 @@ export function savedRecordAdditions(
   const ordered = members.find(
     (m) => m.kind === 'declareLineStock' && m.orderedOn !== undefined,
   );
+  const delivered = members.find(
+    (m) => m.kind === 'declareLineStock' && m.direct !== undefined,
+  );
   const cost = members.find(
     (m) =>
       m.kind === 'declareLineStock' &&
       m.partReturns !== true &&
+      m.direct === undefined &&
       m.orderedOn === undefined,
   );
   const back = members.find(
@@ -870,7 +1005,9 @@ export function savedRecordAdditions(
           ? parts.recordType
           : ordered?.kind === 'declareLineStock'
             ? ordered.recordType
-            : bill?.kind === 'declareDocumentGeneration'
+            : delivered?.kind === 'declareLineStock'
+              ? delivered.recordType
+              : bill?.kind === 'declareDocumentGeneration'
               ? bill.source
               : back?.kind === 'declareDocumentGeneration'
                 ? back.source
@@ -886,6 +1023,9 @@ export function savedRecordAdditions(
         recordType: ordered.orderedOn!.recordType,
         ...(ordered.orderedOn!.expected && { expected: true as const }),
       },
+    }),
+    ...(delivered?.kind === 'declareLineStock' && {
+      direct: { address: delivered.direct!.address },
     }),
     ...(invoice && { invoice }),
   };
