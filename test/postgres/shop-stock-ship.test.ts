@@ -420,6 +420,8 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
     await t.test(
       'who may cancel orders but not receive changes no date, and a plain edit is no right to',
       async () => {
+        const before = await day(-2);
+        await pressed({ act: 'date', lot: 'X', expires: before });
         const BUYER = { headers: { cookie: 'northstar-demo-actor=buyer' } };
         const buyer = await f.app.runtime.entry.run(BUYER, (view) =>
           Promise.resolve(view.principalId),
@@ -471,10 +473,10 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
         );
         assert.ok(shown !== 'withheld', 'this person sees movements');
         assert.equal(shown.mayDate, false);
-        assert.equal(
-          shown.lots.find(({ lot }) => lot === 'X')?.expires,
-          await day(-2),
+        const stands = await f.pool.query<{ expires: string }>(
+          "SELECT expires_on::text AS expires FROM platform.stock_lot_dates WHERE lot='X' ORDER BY change_no DESC LIMIT 1",
         );
+        assert.equal(stands.rows[0]!.expires, before);
         // The owner may, by the same road; not by the right to edit an item.
         const client = await f.pool.connect();
         try {
