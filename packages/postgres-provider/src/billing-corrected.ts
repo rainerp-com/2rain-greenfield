@@ -16,6 +16,10 @@ import {
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import type { ChargeBalance } from '../../canonical-model/src/charge-balance.js';
+import {
+  overOnLetGo,
+  type LetGoLine,
+} from '../../canonical-model/src/let-go.js';
 import type { SurfaceComposition } from '../../canonical-model/src/schemas.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -30,6 +34,7 @@ import {
   type CreditReads,
   type LineCredits,
 } from './billing-credited.js';
+import type { LetGoLines } from './let-go.js';
 import {
   auditFieldId,
   withModuleRuntimeRole,
@@ -353,20 +358,40 @@ interface NetLine {
   /** Without what the charges bill again (`own`). */
   readonly cents: string;
   readonly other: bigint;
+  /** MONEY-ASKS-1: kept as billed on a voided invoice. */
+  readonly letGo?: LetGoLine | undefined;
 }
-/** The issued lines as the charges count them. */
+/** The issued lines as the charges count them, the oldest first. */
 export const notBilledAgain = (
   lines: readonly {
     readonly lineId: string;
     readonly componentId: string;
     readonly cents: string;
+    readonly periodStart: string;
   }[],
   credits: LineCredits,
+  letGo: LetGoLines,
 ): readonly NetLine[] =>
-  lines.map(({ lineId, componentId, cents }) => {
+  oldestFirst(lines).map(({ lineId, componentId, cents }) => {
     const { own, other } = credits.get(lineId) ?? { own: 0n, other: 0n };
-    return { componentId, cents: String(BigInt(cents) - own), other };
+    return {
+      componentId,
+      cents: String(BigInt(cents) - own),
+      other,
+      letGo: letGo.get(lineId),
+    };
   });
+/** As the credits for unused time lay them, the other way round. */
+export const oldestFirst = <
+  Line extends { readonly lineId: string; readonly periodStart: string },
+>(
+  lines: readonly Line[],
+): readonly Line[] =>
+  lines.toSorted(
+    (a, b) =>
+      Date.parse(a.periodStart) - Date.parse(b.periodStart) ||
+      (a.lineId < b.lineId ? -1 : 1),
+  );
 
 /** What one rule is owed for the booking that stands, from what stands of it
  * and what its use costs. */
@@ -408,15 +433,35 @@ export async function chargeBalance(
     let next = 0n;
     // Its own draft gives back what is above, less what other credits gave.
     let above = -lines.reduce((sum, { other }) => sum + other, 0n);
+    // MONEY-ASKS-1: what was let go is settled, but for what of it is above
+    // the cost now: that is nobody's to give back.
+    const free = lines.flatMap(({ letGo }) => letGo ?? []);
+    let letGo = lines.reduce(
+      (sum, line) => (line.letGo ? sum + BigInt(line.cents) : sum),
+      0n,
+    );
     for (const part of new Set([...Object.keys(parts), ...issued.keys()])) {
       const more = BigInt(parts[part] ?? '0') - (issued.get(part) ?? 0n);
       if (more > 0n) next += more;
-      else above -= more;
+      else {
+        const settled = overOnLetGo(
+          -more,
+          lines
+            .filter((line) => line.componentId === part)
+            .map((line) => ({
+              cents: BigInt(line.cents),
+              letGo: !!line.letGo,
+            })),
+        );
+        letGo -= settled;
+        above -= more + settled;
+      }
     }
     return {
       ...known,
       cost: cents,
       next: String(next),
+      ...(free.length && { letGo: { cents: String(letGo), lines: free } }),
       ...(givesBack && { drafts: String(above > 0n ? above : 0n) }),
     };
   } catch (error) {

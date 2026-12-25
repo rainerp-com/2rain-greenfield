@@ -7,6 +7,7 @@
  * exactly the agreed amount. Each claim keeps the STEP it billed (40, then
  * 60), so a void in any order gives back exactly its own.
  */
+import { nothingToCredit, type LetGoLine } from './let-go.js';
 
 /** The press's one input beside the record: `[{ lineId, upTo }]`. */
 export const BILL_SHARES = 'shares';
@@ -217,6 +218,8 @@ export interface ShareBill {
   readonly appliedMinor: bigint | null | undefined;
   /** What credits, of any kind, take off the whole bill. */
   readonly creditsUsedMinor: bigint;
+  /** MONEY-ASKS-1: the bill is void and its lines are not billed again. */
+  readonly letGo?: Pick<LetGoLine, 'on' | 'by'> | undefined;
 }
 /** What the page says of one line; every figure is one that is stored. */
 export function billedSoFar(line: {
@@ -267,7 +270,14 @@ export function billedSoFar(line: {
         ]
       : []),
     ...line.bills.flatMap((b) =>
-      b.depositMinor && b.number !== null
+      b.letGo
+        ? [
+            `${b.number ?? 'A bill'} was voided, and its ${money(b.minor)} is not to be billed: ${nothingToCredit([b.letGo])}.${b.depositMinor ? ` There is no deposit to take off it: ${money(b.depositMinor)} of the deposit is free, to be used on another bill or given back.` : ''}`,
+          ]
+        : [],
+    ),
+    ...line.bills.flatMap((b) =>
+      b.depositMinor && b.number !== null && !b.letGo
         ? [
             `${b.number}: deposit to take off this bill ${money(b.depositMinor)}; ${b.appliedMinor === undefined ? 'the money applied to it is not shown to you' : `money really applied to it so far ${money(b.appliedMinor ?? 0n)}`}${b.creditsUsedMinor ? `, and credits of ${money(b.creditsUsedMinor)}, which are no deposit` : ''}. Taking it off is a step of its own: on the customer's payment press “Show open balances”, choose ${b.number} and type ${shareMoney(b.depositMinor).replaceAll(',', '')}.`,
           ]

@@ -167,7 +167,9 @@ import {
 } from './request-runtime-view.js';
 import type { DocumentEmailBinding } from '../../canonical-model/src/document-email.js';
 import type { DocumentSendOperationBinding } from '../../canonical-model/src/document-send.js';
+import type { BillAgainBinding } from '../../canonical-model/src/open-item-void.js';
 import { documentEmailOperations } from './document-email-operations.js';
+import { billAgainOperations } from './bill-again-operations.js';
 import { documentSendOperations } from './document-send-operations.js';
 import { carryFault } from './operation-fault.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
@@ -343,6 +345,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
    * from the type's own Issue when the catalog is read.
    */
   readonly documentSend?: DocumentSendOperationBinding;
+  /** MONEY-ASKS-1: "Bill it again", derived from the type's own Void. */
+  readonly billAgain?: BillAgainBinding;
   /** SEND-MAIL-1: "Send by email". Worked out in the same way. */
   readonly documentEmail?: DocumentEmailBinding;
   readonly effect: {
@@ -5976,6 +5980,7 @@ function parseOperationCatalogPayload(
   }
   for (const operation of [
     ...documentSendOperations(operations),
+    ...billAgainOperations(operations),
     ...(payload.documentEmails === undefined
       ? []
       : documentEmailOperations(payload.documentEmails, operations)),

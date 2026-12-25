@@ -240,7 +240,7 @@ test("an owner alone holds a customer's money for a record, gives it back and us
         assert.deepEqual(await trialBalance(o), HELD);
         await o.sidebar('Held money');
         await o.open('Held for order 1');
-        await o.press('Void');
+        await o.pressVoid('Entered by mistake');
         await o.press('Confirm Void');
         assert.match(await o.text(), /Void complete\./u);
         assert.deepEqual(
