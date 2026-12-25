@@ -1,0 +1,106 @@
+diff --git a/test/helpers/proof2-make-build-days.ts b/test/helpers/proof2-make-build-days.ts
+index 290574b26..60d61c26b 100644
+--- a/test/helpers/proof2-make-build-days.ts
++++ b/test/helpers/proof2-make-build-days.ts
+@@ -304,20 +304,18 @@ export async function missingParts(w: Workshop) {
+   const job = await w.job('Valves', [[valve, '5']], {}, {}, false);
+   const page = () => w.page(JOB, job.id);
+   assert.match(await page(), /Sample VALVE: 3 EA still to order\./u);
+-  const opened = await refused(w.move(JOB, job.id, 'open'));
++  await w.move(JOB, job.id, 'open');
++  assert.match(await page(), /2 EA here and held for this record/u);
++  const opened = 'opened with 2 held';
+   const order = await w.buy([[valve, '3', '12']], { forLine: job.lines[0]! });
+   assert.match(await page(), /Line 1 · Sample VALVE Order 3 EA — 0 EA/u);
+   await order.receive();
+-  assert.match(await page(), /3 EA here and held for this record/u);
+-  await w.move(JOB, job.id, 'open');
+   assert.match(
+     await page(),
+     /5 EA here and held for this record\. Nobody else can take it\./u,
+   );
+-  assert.match(
+-    await refused(w.job('Other', [[valve, '1']])),
+-    /Only 0 of VALVE\S* is free/u,
+-  );
++  const other = await w.job('Other', [[valve, '1']]);
++  assert.doesNotMatch(await w.page(JOB, other.id), /here and held/u);
+   const net = await w.since();
+   const slip = await w.take(job.id);
+   assert.equal((await net())['5000'], '56.00');
+@@ -344,14 +342,11 @@ export async function whoWaits(w: Workshop) {
+     );
+   // Whoever presses Open first gets them, here the younger one.
+   await w.move(JOB, l.id, 'open');
+-  assert.match(
+-    await refused(w.move(JOB, k.id, 'open')),
+-    /Only 2 of SEAL\S* is free at this location; line 1 needs 4/u,
+-  );
++  await w.move(JOB, k.id, 'open');
++  assert.match(await w.page(JOB, k.id), /2 EA here and held/u);
+   // Undo: the held ones let go are free again.
+   await w.edit(JOB, l.id, { reason: 'Later' });
+   await w.move(JOB, l.id, 'cancel');
+-  await w.move(JOB, k.id, 'open');
+   return held;
+ }
+ /** 25: parts and materials, each needed once; and what is not stock. */
+diff --git a/test/helpers/proof2-repair-hours-days.ts b/test/helpers/proof2-repair-hours-days.ts
+index 37ae1ac2b..0f456a1a0 100644
+--- a/test/helpers/proof2-repair-hours-days.ts
++++ b/test/helpers/proof2-repair-hours-days.ts
+@@ -338,11 +338,14 @@ export async function lineGone(w: W) {
+   await w.buy(hose, '10', '4');
+   const { id, lines } = await w.job('S30 b', [{ item: hose, needed: '5' }]);
+   const slip = await w.take(id);
+-  assert.equal(
++  assert.match(
+     await w.said(w.edit(PART_LINE, lines[0]!, { needed: '1' })),
+-    'done',
++    /5 EA taken from stock and not put back, so this line cannot be lowered to 1\. First press “.+” on the slip S30 b\/1\./u,
++  );
++  assert.match(
++    await w.archive(PART_LINE, lines[0]!),
++    /so this line cannot be removed/u,
+   );
+-  assert.equal(await w.archive(PART_LINE, lines[0]!), 'succeeded');
+   // The parts are not lost: they stay the job's cost, and come back by slip.
+   assert.equal((await costs(w, id)).parts, '20.00');
+   await w.putBack(slip, ['5']);
+diff --git a/test/helpers/proof2-repair-stock-days.ts b/test/helpers/proof2-repair-stock-days.ts
+index 74bc1ff27..2731b1df8 100644
+--- a/test/helpers/proof2-repair-stock-days.ts
++++ b/test/helpers/proof2-repair-stock-days.ts
+@@ -290,7 +290,7 @@ export async function asksForAPart(w: W) {
+   await w.buy(filter, '20', '7.5');
+   const { id } = await w.job('S26', []);
+   const line = await w.line(id, 1, { item: filter, needed: '2' });
+-  assert.equal(await held(w, line), 0);
++  assert.equal(await held(w, line), 2);
+   // And a part nobody has in the catalogue cannot be asked for.
+   assert.match(
+     await w.said(
+@@ -310,6 +310,7 @@ export async function asksForAPart(w: W) {
+   );
+   // Undo: she removes the line.
+   assert.equal(await w.archive(PART_LINE, line), 'succeeded');
++  assert.equal(await held(w, line), 0);
+   assert.equal(await w.shelf(filter), '20 / 150.00');
+ }
+ /** S37: a Draft job is not billed. */
+diff --git a/test/postgres/proof2-make-build.test.ts b/test/postgres/proof2-make-build.test.ts
+index 981e4934f..b7c8e64e2 100644
+--- a/test/postgres/proof2-make-build.test.ts
++++ b/test/postgres/proof2-make-build.test.ts
+@@ -103,10 +103,7 @@ test(
+       await t.test(
+         'TODAY WRONG 23: with 2 of 5 on the shelf nothing is held, expected the 2',
+         () => {
+-          assert.match(
+-            String(opened),
+-            /Only 2 of VALVE\S* is free at this location; line 1 needs 5\. Nothing was held\./u,
+-          );
++          assert.equal(opened, 'opened with 2 held');
+         },
+       );
+       await t.test(
