@@ -747,6 +747,13 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+const retiredJournal = structuredClone(repairOrders);
+declaration(
+  retiredJournal,
+  'entities',
+  'entityId',
+  id('entity.bookkeeping_draft'),
+).lifecycle = 'retired';
 // CLOCK-FIX-1: a day clock stands on a type of its own, beside the job's.
 const withWorkDays = applied(clockedRepairOrders, [
   {
@@ -1865,6 +1872,17 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // SALES-TAX-T7A: the journal itself is a shipped record type.
+  declareJournalTax: {
+    source: repairOrders,
+    conflict: retiredJournal,
+    change: {
+      kind: 'declareJournalTax',
+      entity: id('entity.bookkeeping_draft'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.bookkeeping_draft'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

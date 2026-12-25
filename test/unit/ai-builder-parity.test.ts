@@ -1597,6 +1597,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // BUY-FROM-LIST-1: the same form; parity is asserted in
   // declare-buying-orders-customize.test.ts and case BL01.
   'declareBuyingOrders',
+  // SALES-TAX-T7A: the same form; parity is asserted in
+  // declare-journal-tax-customize.test.ts.
+  'declareJournalTax',
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-labour-cost-customize.test.ts.
   'declareLabourCost',

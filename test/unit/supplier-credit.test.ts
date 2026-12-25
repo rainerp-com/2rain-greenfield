@@ -81,7 +81,7 @@ const bound = (change: (app: Row, item: Row) => void = () => undefined) => {
   return result.status === 'bound' ? 'bound' : JSON.stringify(result);
 };
 
-test('a credit for goods sent back is exactly that, untaxed, on Price difference', () => {
+test('a credit for goods sent back is exactly that, on Price difference, with tax only beside its bill', () => {
   assert.equal(bound(), 'bound');
   const refusedBy = (words: RegExp, change: (app: Row, item: Row) => void) =>
     assert.match(bound(change), words);
@@ -97,12 +97,9 @@ test('a credit for goods sent back is exactly that, untaxed, on Price difference
       'northstar.app:field.custom_supplier_credit_lines_amount';
   });
   for (const taxed of [credit, design.bills])
-    refusedBy(
-      /with sales tax cannot be credited for goods sent back/u,
-      (app) => {
-        app.documentTaxes = [{ entityId: taxed }];
-      },
-    );
+    refusedBy(/have sales tax together or not at all/u, (app) => {
+      app.documentTaxes = [{ entityId: taxed }];
+    });
   // Another account beside, or instead of, Price difference.
   refusedBy(/no other account|may not|Price difference/u, (app) => {
     const role = mapping(app).counterRole as Row;

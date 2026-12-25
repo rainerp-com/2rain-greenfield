@@ -410,6 +410,7 @@ export const reachabilityProducers = [
     'test/unit/declare-change-history-customize.test.ts',
     'test/unit/declare-numbering-customize.test.ts',
     'test/unit/starting-values.test.ts',
+    'test/unit/declare-journal-tax-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',
@@ -501,6 +502,7 @@ export const reachabilityProducers = [
     'test/unit/record-changes.test.ts',
     'test/unit/approve-by-amount.test.ts',
     'test/unit/day-clock.test.ts',
+    'test/unit/supplier-tax-design.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

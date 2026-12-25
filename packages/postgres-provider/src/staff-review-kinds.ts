@@ -54,6 +54,7 @@ export const STAFF_KINDS_NEVER_OPENED: readonly string[] = Object.freeze([
   'endPostingRule',
   'declareOpenItemPosting',
   'declareDocumentTax',
+  'declareJournalTax',
   // Customer links and their signatures.
   'declareCustomerLink',
   'amendSignatureConsent',

@@ -224,7 +224,7 @@
     {
       "name": "me3a-preview-digest",
       "claim": "The manual journal's posting digest covers every dimension member (claim 7).",
-      "file": "db/migrations/0154_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "jsonb_build_array(company,draft_id,revision,civil,currency,lines) ||",
       "replacement": "jsonb_build_array(company,draft_id,revision,civil,currency,(SELECT jsonb_agg(x - 'dimensions') FROM jsonb_array_elements(lines) x)) ||",
       "test": {
