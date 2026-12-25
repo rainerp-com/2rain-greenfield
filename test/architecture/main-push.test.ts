@@ -192,3 +192,25 @@ test('reuse reads the matching queue attempt and propagates a failed jobs lookup
     /jobs lookup unavailable/u,
   );
 });
+
+test('a download that stands still is given up and fetched again, in every workflow that downloads the code', () => {
+  for (const name of ['ci', 'evidence', 'main-evidence']) {
+    const text = readFileSync(`.github/workflows/${name}.yml`, 'utf8');
+    const shared = /^env:\n((?: {2}.*\n)+)/mu.exec(text)?.[1] ?? '';
+    assert.match(
+      shared,
+      /^ {2}GIT_HTTP_LOW_SPEED_LIMIT: '1000'$/mu,
+      `${name}: no lowest speed`,
+    );
+    assert.match(
+      shared,
+      /^ {2}GIT_HTTP_LOW_SPEED_TIME: '60'$/mu,
+      `${name}: no longest standstill`,
+    );
+    assert.equal(
+      text.match(/GIT_HTTP_LOW_SPEED/gu)?.length,
+      2,
+      `${name}: a job overrides the limit`,
+    );
+  }
+});
