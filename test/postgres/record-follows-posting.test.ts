@@ -1,4 +1,4 @@
-// postgres-suite: postgres-546 (estimate 120 s)
+// postgres-suite: postgres-546 (estimate 170 s)
 /**
  * RECORD-FOLLOWS-1, code review: goods that are received move their document
  * to Received by a posting of its own. What follows is not made with it: the
@@ -14,10 +14,15 @@ import {
   field,
   ns,
   relation,
-  withOrderingFor,
   type Json,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordBooks } from '../helpers/part-for-record-books.js';
+import { withDirect } from '../helpers/direct-delivery-designs.js';
+import {
+  directSteps,
+  RECEIVE,
+  STOCK,
+} from '../helpers/direct-delivery-world.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -25,6 +30,9 @@ import {
 } from '../helpers/postgres.js';
 
 const CHECK = 'custom_inspection';
+const NOTE = 'custom_delivery_note';
+const slip = (kind: string) =>
+  STOCK.slipEntityId.replace(':entity.', `:${kind}.`);
 const design = (): Json =>
   [
     {
@@ -61,10 +69,40 @@ const design = (): Json =>
       button: `${ns}operation.custom_arrivals_inspection_generate`,
       stages: [`${ns}state.${ARRIVAL}_received`],
     },
-  ].reduce<Json>(
-    (release, patch) => changed(release, patch),
-    withOrderingFor(),
-  );
+    // Goods taken for a job have a note, also those that never touch our shelf.
+    {
+      kind: 'addRecordType',
+      label: 'Delivery note',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLink',
+      entity: entity(NOTE),
+      label: 'Slip',
+      target: STOCK.slipEntityId,
+      required: false,
+    },
+    {
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Write note',
+      source: STOCK.slipEntityId,
+      target: {
+        kind: 'create',
+        entity: entity(NOTE),
+        backLink: relation(`${NOTE}_slip`),
+        header: [{ from: `${slip('field')}_name`, to: field(`${NOTE}_name`) }],
+        repeat: 'once',
+      },
+    },
+    {
+      kind: 'declareFollower',
+      entity: STOCK.slipEntityId,
+      button: `${slip('operation')}_delivery_note_generate`,
+      stages: [`${slip('state')}_taken`],
+    },
+  ].reduce<Json>((release, patch) => changed(release, patch), withDirect());
 
 test('goods received: the person reads what follows, and presses it', () =>
   withEphemeralPostgres(
@@ -100,6 +138,34 @@ test('goods received: the person reads what follows, and presses it', () =>
           { recordId: truck, expectedRevision: revision },
         );
         assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+
+        // One press posts two documents: what follows each of them is said.
+        const d = directSteps(w, pool);
+        const bench = await w.item('BENCH');
+        const job = await d.job('Job 1', [[bench, '1', true]]);
+        const straight = await w.order('Order 2', [
+          { item: bench, quantity: '1', for: job.lines[0]! },
+        ]);
+        const van = await w.arrival('Van 1', straight.recordId, [
+          {
+            item: bench,
+            quantity: '1',
+            cost: '80',
+            origin: straight.lines[0]!,
+          },
+        ]);
+        const both = await d.confirm(RECEIVE, await d.review(RECEIVE, van));
+        assert.equal(both.outcome, 'succeeded', JSON.stringify(both));
+        const { notes } = both.capabilityResult as { notes: string[] };
+        assert.equal(notes.length, 2, notes.join(' | '));
+        assert.match(
+          notes.join(' '),
+          /An Inspection is needed now \(Arrivals “Van 1”\)/u,
+        );
+        assert.match(
+          notes.join(' '),
+          /A Delivery note is needed now .*Press “Write note”/u,
+        );
       } finally {
         await w.runtime.close();
       }

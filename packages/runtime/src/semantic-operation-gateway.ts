@@ -3945,16 +3945,33 @@ export class SemanticOperationGateway {
     view: IssuedRequestRuntimeView,
     definition: RegisteredOperationDefinition,
   ): readonly BoundFollower[] {
-    const type = postedType(definition);
-    return type &&
-      definition.lifecycle === 'active' &&
-      this.executor?.follows &&
-      !this.executor.follows.verifying()
-      ? boundFollowersOf(view.projections.surface.payload).filter(
-          (entry) =>
-            entry.sourceEntityId === type || entry.aboveEntityId === type,
-        )
-      : [];
+    const entries = boundFollowersOf(view.projections.surface.payload);
+    const own = postedType(definition);
+    if (
+      !entries.length ||
+      !own ||
+      definition.lifecycle !== 'active' ||
+      !this.executor?.follows ||
+      this.executor.follows.verifying()
+    )
+      return [];
+    // DROP-SHIP-1: goods that leave with the arrival are a second document.
+    const others = otherHalves(
+      view.projections.operation.payload,
+      definition.operationId,
+    );
+    const types = [
+      own,
+      ...readPinnedOperationCatalog(view).flatMap((op) =>
+        others.includes(op.operationId) ? [postedType(op)] : [],
+      ),
+    ];
+    return entries.filter(
+      (entry) =>
+        types.includes(entry.sourceEntityId) ||
+        (entry.aboveEntityId !== undefined &&
+          types.includes(entry.aboveEntityId)),
+    );
   }
 
   /** Which records this request changes, and under which keys it makes any. */
@@ -5288,6 +5305,7 @@ export class SemanticOperationGateway {
     if (press === null || press === 'done')
       throw new SemanticOperationConfirmationStaleError(operationId);
     const halves: { operationId: string; review: OperationReview }[] = [];
+    const others: FollowRecord[] = [];
     let result: SemanticOperationResultEnvelope | undefined;
     let made: string | undefined;
     const succeeded = (one: SemanticOperationResultEnvelope) => {
@@ -5337,6 +5355,14 @@ export class SemanticOperationGateway {
             await invoke(asker, id, review.input, key, true),
           );
           if (step.do === 'pressed') result = done;
+          // RECORD-FOLLOWS-1: what follows the other half is told as well.
+          const type = postedType(
+            readPinnedOperationCatalog(asker).find(
+              (op) => op.operationId === id,
+            )!,
+          );
+          if (step.do !== 'pressed' && type)
+            others.push({ entityId: type, recordId: from });
         },
       );
     }
@@ -5346,6 +5372,7 @@ export class SemanticOperationGateway {
       )
       .join('.');
     if (!result) throw new SemanticOperationExecutionFailedError();
+    if (others.length) OPENED.set(result, others);
     if (told !== null && now !== told)
       throw new SemanticOperationConfirmationStaleError(operationId);
     return { result, halves, press, told: now };

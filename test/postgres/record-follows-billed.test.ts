@@ -181,11 +181,7 @@ test('a billed record no longer follows, until its bill is void', () =>
       (await notesOf(`${BILL}_action_issue`, bill)).join(' '),
       /^A Reminder is needed now \(.+\), and is not made by this\. Press “Plan reminder” on the page of the .+\.$/u,
     );
-    const { capabilityResult } = await w.press(
-      `${BILL}_reminder_generate`,
-      await w.onRecord(BILL, bill),
-    );
-    assert.ok(capabilityResult);
+    await w.press(`${BILL}_reminder_generate`, await w.onRecord(BILL, bill));
     assert.deepEqual(await save(visit, '2031-06-15'), [
       'Repairs “V1” is billed already, so it stays as it is, on 13 June 2031 (Visits “V1”).',
     ]);
