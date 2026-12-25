@@ -5,7 +5,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 |---|---|---|
 | HIRE-FAULTS-2 | 271 | ACCEPTED at b0bc1da5c; its six small points come after it |
 | BUDGET-CHARTS-1 | 271 | ACCEPTED, small points read too: 067f2a9db or later |
-| MONEY-ASKS-1 | 271 | in review, second round |
+| MONEY-ASKS-1 | 271 | in review, third round (two small repairs); try its conflicts on the -try branch now |
 | BILLED-STANDS-1 | 271 | in review, second round |
 | SECTIONS-ONE-BILL-1 | 271 | in review, second round |
 | BOOKS-MONTH-1 | 271 | in review, second round |
