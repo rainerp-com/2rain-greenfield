@@ -318,6 +318,8 @@ test('a page of which nothing could be read gives way to one that has parts', as
 
 test('10,000 open records at a stage: worked out in time, 200 shown, the rest counted; one bound for all stages together', async (t) => {
   await w.clear(ROUND);
+  // Jobs of the tests before this one may be late as well.
+  const others = (await w.lateList(w.ana)).counts.late;
   const round = await w.round('Pattern', '2026-12-01');
   await w.copies(ROUND, round, 9_999);
   const times: number[] = [];
@@ -330,8 +332,7 @@ test('10,000 open records at a stage: worked out in time, 200 shown, the rest co
   t.diagnostic(
     `10,000 open records: ${times.map((ms) => ms.toFixed(0)).join(', ')} ms`,
   );
-  // With the two jobs, Fence and Gate, that are late as well.
-  assert.equal(answer.counts.late, 10_000 + 2);
+  assert.equal(answer.counts.late, 10_000 + others);
   assert.equal(answer.late.length, 200);
   assert.ok(Math.min(...times) < 2_000, times.join());
   // Twelve stages of 10,000 each: no stage passes the bound, together they do.

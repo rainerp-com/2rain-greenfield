@@ -1,6 +1,6 @@
 # FIRST-PAGE-1 — a first page for each role, and what is late
 
-Status: BUILDING (code final, round 3; the last gates and controls are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/FIRST-PAGE-1` from `packet/BATCH-270` b07ff7aaa. Critical by content: rights. No migration, permission, grant, role, account, tax rule, dependency or AI exception. Surface readers 227 and 228 and shards 488, 489 and 490 are provisional: the join of batch 271 gives 232, 233 and 500 to 502 (review, round 2).
 
@@ -33,7 +33,7 @@ Branch `packet/FIRST-PAGE-1` from `packet/BATCH-270` b07ff7aaa. Critical by cont
 | Sat 5 | none | Tue 8 | Sat 12: 4 days late |
 
 How long is counted in calendar days. A date a person typed is that date, also on a closed day.
-**The bound:** one read looks at 20,000 records over all stages together and takes at most 5 seconds, the questions about rights as well; past either it says that there is too much, never a part as the whole. 200 rows of each part are shown and the rest is counted. Measured: 10,000 open records 372 to 397 ms (up to 967 ms beside other work); twelve stages of 10,000 each are refused in words after 297 ms.
+**The bound:** one read looks at 20,000 records over all stages together and takes at most 5 seconds, the questions about rights as well; past either it says that there is too much, never a part as the whole. 200 rows of each part are shown and the rest is counted. Measured: 10,000 open records 372 to 397 ms (up to 967 ms beside other work); twelve stages of 10,000 each are refused in words after about 300 ms.
 
 ## Undo
 Take the page or the rule off, or roll the release back: no record is touched. Correcting a date, a closed day or a stage corrects the answer at once.
@@ -42,10 +42,17 @@ Take the page or the rule off, or roll the release back: no record is touched. C
 Release, prompt and approver's text: the same bytes. Moved are three digests of what Customize can offer. Without the two new kinds the offers and the schemas give the old digests exactly; in the third text only the two names stand in the list of kinds. New for B in Customize: the choice of both kinds and the parts a page can be made of; round 2 took six of those parts away (number and list of the three narrowed lists) and added none.
 
 ## Controls (`test/evidence/FIRST-PAGE-1.expected-red.json`, 22)
-Running on this code; five are red and restored so far, the rest were on round 2.
+All 22 went red for their declared reason and green again, each in a tree of its own. They cover: own records only, closed days, hidden date, hidden name, no guess of a beginning, role of its company, weekend, closed day, today apart, the right behind a button, older reader, closed in the real sign-in, one connection, "Not all is shown", one bound, the clock, hidden view, a list with a hidden field, a narrowed list, a role not held, a failed part, two pages.
+The four on files changed after round 3 ran again on the last code; the other 18 ran before those corrections.
 
 ## Gates (cloud sandbox, Node 22.22.2, PostgreSQL 16, the machine's Chromium)
-Typecheck, eslint, prettier, `regen-shared --check`, `expected-red validate` clean; `first-page` 9 of 10 (the tenth named a role wrongly, corrected); the full unit lists, `first-page-clicks` and `step-late` run again on this code.
+- Clean on the last code: typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (7,227). PostgreSQL on the last code: `first-page` 10, `first-page-clicks` 5, `step-late` 9, `due-again-pages` 9, `customization-governed-reads-today-card` 1; `role-reads` 12 just before it. None red.
+- Unit, all lists: 6,430 pass, 9 fail. One was ours and is corrected (`line-host`, the list of readers). Eight are as red on the base (run there): `part-pairs` 3, `merge-points-at` (`changeHistories`), the tool schema (`amount`), the journal mirror's reason codes, the refusal sentences (`steps-that-stay`), the tour's buttons (`taxStep`).
+- Compiler 239 pass. Integration 477 pass, 1 fail: the goldens of SECTION-BLOCKS-s1, red on the base too.
+- Architecture 426 pass, 10 fail. Four were ours, corrected and run again green: a sort by the machine's language in the canonical model, the coverage decision of the new parts, and a unit fixture that reached a file which starts PostgreSQL (2). Six need a real Docker and are as red on the base.
+- `preflight`: 16 of 18 steps ok; the two others are the tour's buttons and the lock tests above.
+- **Changed after round 3 was accepted (78b9c0958), because gates were red:** the order of names in the offers and in Late no longer asks the machine's language; "the first view narrows" looks at every view with the lowest order number. Company B's digests did not move by it. No other product code changed.
+- **Not verified:** the full CI, a real Docker, and Counter sales with real sales orders on PostgreSQL.
 
 ## Decisions, one line each
 - Closed days count only for whoever may open their list: with a part of them the day would be wrong.
@@ -54,7 +61,7 @@ Typecheck, eslint, prettier, `regen-shared --check`, `expected-red validate` cle
 
 ## Limits and findings
 - **Found in READ-SCOPE-1, not changed here:** a role kept to its own records loses a field as soon as any other role that sees all records hides it, also for somebody who does not hold that other role (`fieldsHiddenFromRoles`, runtime/role-reads.ts). It shows too little, never too much; here it would leave such a technician without Late.
-- A stage entered by a writer that names no stage in its change (the draft step of a slip) reads "not known when it began". Sums exist only where a list declares them: a type the company built has none yet. Lines of a record have no day of their own. The choice between two pages is not kept over a restart.
+- A stage entered by a writer that names no stage in its change (the draft step of a slip) reads "not known when it began". Sums exist only where a list declares them: a type the company built has none yet. Lines of a record have no day of their own. The choice between two pages is not kept over a restart. "No company is open to you" also shows when the companies could not be read; a chosen page that failed gives way to the other one without saying why.
 - A sum of a field hidden from a role is refused in code, but no design can make one today (only a company's own field can be hidden, and none has a sum), so it has no control. That Counter sales counts only its own is shown by what is offered, and on PostgreSQL by the view "Urgent" of Jobs (1 of 2), not with sales orders.
 - Where a type got its stages later, a record no action moved counts from the day it was made; the approver reads that. Older than this lane: saved views "before today" turn at midnight UTC; "Due again" picks its title without asking whether it is hidden from the role (a later piece).
 - Not built: hours, reminders, one calendar for bookings and Late, free text and charts on the page, a page for one person.
