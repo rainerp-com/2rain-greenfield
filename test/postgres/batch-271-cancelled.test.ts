@@ -119,7 +119,7 @@ test(
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);
         try {
-          for (const change of [design, requestsMade, callsMade]) {
+          for (const change of [design, set([requestsMade, callsMade])]) {
             const drafted = await opened.service.draft(change, 'visualBuilder');
             assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
             await opened.service.approve(drafted.patchId);

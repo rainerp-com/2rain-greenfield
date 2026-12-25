@@ -25,8 +25,18 @@ import { BILL, DEAL, SECTION, WORK } from '../helpers/proof2-make-contract.js';
 import { refused } from '../helpers/proof2-make-deal.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import { recordTables } from '../helpers/sections-tables.js';
-import { entity, type Step } from '../helpers/three-in-one-setup.js';
+import { entity, field, type Step } from '../helpers/three-in-one-setup.js';
 
+/** The currency of a section is set once: its total is read in it. */
+const settled: Step = {
+  name: 'The currency of a section stays',
+  draft: () => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity(SECTION),
+    value: { kind: 'createOnly', fieldId: field(`${SECTION}_currency`) },
+  }),
+};
 const totals: Step = {
   name: 'Sections show what was billed so far',
   draft: (authored) => {
@@ -45,94 +55,100 @@ const totals: Step = {
 };
 
 test('a section moved to another job', { timeout: 1_200_000 }, (t) =>
-  withMakeWorld('batch-271-sections', [...STANDS_STEPS, totals], async (w) => {
-    const o = await standsWorld(w);
-    /** Agreed, each section in work by a work order of the section alone. */
-    const working = async (
-      name: string,
-      sections: readonly { name: string; agreed: string }[],
-    ) => {
-      const deal = await o.deal(name, sections);
-      await o.move(DEAL, deal.id, 'agree');
-      for (const { id } of deal.sections) {
-        await o.create(WORK, { name: 'Alone' }, { section: id });
-        await o.move(SECTION, id, 'start_work');
-      }
-      return deal;
-    };
-    await t.test(
-      'its bill holds the job it is a part of now, and its next share stands on that job’s draft',
-      async () => {
-        const a = await working('Job A', [
-          { name: 'North', agreed: '8000' },
-          { name: 'South', agreed: '2000' },
-        ]);
-        const b = await working('Job B', [{ name: 'East', agreed: '500' }]);
-        const [north, south] = a.sections;
-        const bill = await o.issue((await o.billUpTo(south!, '40')).documentId);
-        /** The total on the section's page, and what the panel there says. */
-        const billed = async (id: string) => {
-          const page = await w.page(SECTION, id);
-          return [
-            /Invoiced up to now (?:CAD )?([\d,]+\.\d\d)/u.exec(page)?.[1],
-            /Billed so far (?:(?!Agreed).)*?([\d,]+\.\d\d)/u.exec(page)?.[1],
-            page,
-          ];
-        };
-        console.log(await billed(south!.id), await billed(north!.id));
-        const sections = (await recordTables(w.pool))(SECTION);
-        await w.pool.query(
-          `UPDATE ${sections.name} SET ${sections.link('project')}=$1 WHERE record_id=$2`,
-          [b.id, south!.id],
-        );
-        const said = await refused(o.move(DEAL, b.id, 'back_to_quote'));
-        assert.notEqual(said, 'done', 'a job with 800.00 billed is a quote');
-        assert.ok(said.includes(await o.number(bill)), said);
-        const mine = (await o.billUpTo(north!, '10')).documentId;
-        const next = (await o.billUpTo(south!, '100')).documentId;
-        const east = (await o.billUpTo(b.sections[0]!, '100')).documentId;
-        assert.equal(next, east, 'the parts of one job stand on two drafts');
-        assert.notEqual(mine, next, 'two jobs stand on one draft');
-        assert.deepEqual(
-          [await o.draftTotal(mine), await o.draftTotal(next)],
-          ['800.00', '1700.00'],
-        );
-        await o.issue(next);
-        console.log(await billed(south!.id), await billed(b.sections[0]!.id));
-        assert.equal(
-          await refused(o.move(DEAL, a.id, 'back_to_quote')),
-          'done',
-          'the job it left is held by its bill',
-        );
-        // Moved while its share stands on a draft: it keeps that draft, and
-        // the note no longer says that the two belong together.
-        const c = await working('Job C', [
-          { name: 'Left', agreed: '1000' },
-          { name: 'Right', agreed: '1000' },
-        ]);
-        const [left, right] = c.sections;
-        const first = (await o.billUpTo(left!, '40')).documentId;
-        const beside = await o.billUpTo(right!, '40');
-        assert.equal(beside.documentId, first);
-        assert.match(
-          JSON.stringify(beside.notes),
-          /CAD 400\.00 of that bills other records that belong together with/u,
-        );
-        await w.pool.query(
-          `UPDATE ${sections.name} SET ${sections.link('project')}=$1 WHERE record_id=$2`,
-          [a.id, right!.id],
-        );
-        const moved = await o.billUpTo(right!, '100');
-        assert.equal(moved.documentId, first);
-        assert.equal(await o.draftTotal(first), '1400.00');
-        assert.match(
-          JSON.stringify(moved.notes),
-          /CAD 400\.00 of that bills other records that do not all belong together with/u,
-          'a moved section is said to belong together with the job it left',
-        );
-      },
-    );
-  }),
+  withMakeWorld(
+    'batch-271-sections',
+    [...STANDS_STEPS, settled, totals],
+    async (w) => {
+      const o = await standsWorld(w);
+      /** Agreed, each section in work by a work order of the section alone. */
+      const working = async (
+        name: string,
+        sections: readonly { name: string; agreed: string }[],
+      ) => {
+        const deal = await o.deal(name, sections);
+        await o.move(DEAL, deal.id, 'agree');
+        for (const { id } of deal.sections) {
+          await o.create(WORK, { name: 'Alone' }, { section: id });
+          await o.move(SECTION, id, 'start_work');
+        }
+        return deal;
+      };
+      await t.test(
+        'its bill holds the job it is a part of now, and its next share stands on that job’s draft',
+        async () => {
+          const a = await working('Job A', [
+            { name: 'North', agreed: '8000' },
+            { name: 'South', agreed: '2000' },
+          ]);
+          const b = await working('Job B', [{ name: 'East', agreed: '500' }]);
+          const [north, south] = a.sections;
+          const bill = await o.issue(
+            (await o.billUpTo(south!, '40')).documentId,
+          );
+          /** The total on the section's page, and what the panel there says. */
+          const billed = async (id: string) => {
+            const page = await w.page(SECTION, id);
+            return [
+              /Invoiced up to now (?:CAD )?([\d,]+\.\d\d)/u.exec(page)?.[1],
+              /Billed so far (?:(?!Agreed).)*?([\d,]+\.\d\d)/u.exec(page)?.[1],
+              page,
+            ];
+          };
+          console.log(await billed(south!.id), await billed(north!.id));
+          const sections = (await recordTables(w.pool))(SECTION);
+          await w.pool.query(
+            `UPDATE ${sections.name} SET ${sections.link('project')}=$1 WHERE record_id=$2`,
+            [b.id, south!.id],
+          );
+          const said = await refused(o.move(DEAL, b.id, 'back_to_quote'));
+          assert.notEqual(said, 'done', 'a job with 800.00 billed is a quote');
+          assert.ok(said.includes(await o.number(bill)), said);
+          const mine = (await o.billUpTo(north!, '10')).documentId;
+          const next = (await o.billUpTo(south!, '100')).documentId;
+          const east = (await o.billUpTo(b.sections[0]!, '100')).documentId;
+          assert.equal(next, east, 'the parts of one job stand on two drafts');
+          assert.notEqual(mine, next, 'two jobs stand on one draft');
+          assert.deepEqual(
+            [await o.draftTotal(mine), await o.draftTotal(next)],
+            ['800.00', '1700.00'],
+          );
+          await o.issue(next);
+          console.log(await billed(south!.id), await billed(b.sections[0]!.id));
+          assert.equal(
+            await refused(o.move(DEAL, a.id, 'back_to_quote')),
+            'done',
+            'the job it left is held by its bill',
+          );
+          // Moved while its share stands on a draft: it keeps that draft, and
+          // the note no longer says that the two belong together.
+          const c = await working('Job C', [
+            { name: 'Left', agreed: '1000' },
+            { name: 'Right', agreed: '1000' },
+          ]);
+          const [left, right] = c.sections;
+          const first = (await o.billUpTo(left!, '40')).documentId;
+          const beside = await o.billUpTo(right!, '40');
+          assert.equal(beside.documentId, first);
+          assert.match(
+            JSON.stringify(beside.notes),
+            /CAD 400\.00 of that bills other records that belong together with/u,
+          );
+          await w.pool.query(
+            `UPDATE ${sections.name} SET ${sections.link('project')}=$1 WHERE record_id=$2`,
+            [a.id, right!.id],
+          );
+          const moved = await o.billUpTo(right!, '100');
+          assert.equal(moved.documentId, first);
+          assert.equal(await o.draftTotal(first), '1400.00');
+          assert.match(
+            JSON.stringify(moved.notes),
+            /CAD 400\.00 of that bills other records that do not all belong together with/u,
+            'a moved section is said to belong together with the job it left',
+          );
+        },
+      );
+    },
+  ),
 );
 
 test('two jobs for one machine', { timeout: 1_200_000 }, (t) =>
