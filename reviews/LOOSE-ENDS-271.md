@@ -1,7 +1,39 @@
-Verdict: REVISE
-719bce40fc5deccd2591f7fca21d728762dc0e4e
+Verdict: ACCEPT
+2f7b333ac81c5e8d86ca2b9100045e127a0375f1
 
-# Round 2, at 719bce40f
+# Round 3, at 2f7b333ac
+By reading only; nothing was run. The whole difference since 719bce40f was read. The tip 6db4dba73 was read too: it changes the record alone, so it is accepted as well. **B1 is gone. No blocking point is left.**
+
+## B1, against the list of round 2
+- **0:30 at a neutral Ready for pick-up is 32.00 again.** `stageIsOver` says over only for a stage that only cancelling actions reach, a last stage marked Blocked, or a last stage marked Success. Neutral, "Needs attention" and unmarked ends take time.
+- **Engine moves are counted,** both as a way on and as a way in (`stageMovesOf`). A slip's Ready, left only by Post, is not over; Taken is.
+- **One meaning.** What Customize offers (`stagesOf`) and what the database is told (`overStagesOf`) call the same function with the same first stage. The database gets the first stage from the default of the stage column, which the compiler fills from the lifecycle's first stage. No choice an owner made before is refused now: the new meaning is only narrower there.
+- **Tests:** a type marked in part (neutral and "Needs attention"), the engine's move, the first stage, and on PostgreSQL 1,800 seconds at a neutral Ready.
+- **Control `le271-over-is-guessed`** puts the old guess back; its text stands once and it turns the test of the partly marked type red with the right words.
+
+## Did it open a clock that must stay shut? No
+| Stage | Database |
+|---|---|
+| Closed, marked Success, no way on | shut |
+| Cancelled, marked Blocked, or reached only by cancelling | shut, also where it can be brought back |
+| a line of either | shut |
+| Received, marked Success, reached only by the engine | shut (round 1 missed it) |
+| Closed or Cancelled with no mark and no cancelling action | open, as on the base: the design does not say it |
+
+## Smaller points of round 1
+1 done (a stage not known is no longer called a last one). 2 done ("make a new Job"). 3 done: the merge still stops, now as `timeUnapproved` with a way out (press the button once, bill by hand what it leaves, archive the record), and the test walks it to the end. 4 done. 5: rule, advice, limits and the count of twelve are right at the tip.
+The restated SQL gained only that one reason. All 157 controls on files this lane changed still find their text exactly once.
+
+## Left, not blocking
+1. The page does not know the first stage (`clockStageStop` gives none). So it offers Clock in at an unmarked cancelled stage that can be brought back, and the database refuses the press in words (the record says so). The other way round, not in the record: a FIRST stage marked Blocked that a cancelling action returns to shows no button, though the database would take the clock. Rare; pass the first stage to the page when that code is next touched.
+2. No test shows that the database really gets the first stage. If it did not, a clock would open at an unmarked cancelled stage that leads on, and every test would stay green. One case: such a stage without the mark, refused on PostgreSQL.
+3. The record still has `@@CONTROLS@@` and `@@GATES@@`. Before the join: nine controls of this lane, five `ws1-`, twelve that follow, with their results.
+
+## For the join, new
+`record-merge.ts` (web), `record-merge-references.ts` and the list of reasons in `require_record_archivable` have an eighth reason. A lane that adds one of its own needs the next place in that list.
+
+# Round 2, at 719bce40fc5deccd2591f7fca21d728762dc0e4e: REVISE
+
 By reading only. **There is no repair to judge yet.** Since 0acd4b73e one commit was added and it changes the record alone (`git diff 0acd4b73e 719bce40f`: 1 file, docs/execution/packets/LOOSE-ENDS-271.md). Its "code final" is the end of the lane's FIRST round: it was written before the lane had the note of round 1. The tip 40e3190c3 only merges that note in; it changes no file either.
 - **B1 is open, unchanged.** `overStagesOf` is the same text: a neutral or "Needs attention" last stage counts as over as soon as another stage is marked, and the engine's moves are not counted. 0:30 at Ready for pick-up (32.00) is still refused. No test of a type marked in part, no control against the guess.
 - The new record writes the guess down as the rule ("any other last stage not marked in progress, if the type's stages carry marks at all") and tells the owner twice to "mark the stage as in progress". Customize cannot do that to an existing stage.
@@ -12,7 +44,7 @@ By reading only. **There is no repair to judge yet.** Since 0acd4b73e one commit
 
 **For round 3,** what must be seen: Ready (neutral, and "Needs attention") takes a clock and is offered; Closed (Success) and Cancelled (Blocked, or reached only by cancelling) refuse, also for a line; a Ready stage left only by "Receive stock" takes a clock; the first stage is never closed by a cancelling action; a control that turns red when the guess returns.
 
-# Round 1, at 0acd4b73e
+# Round 1, at 0acd4b73e391bde0d85c21ac4c6b0d15b40596eb: REVISE
 By reading only: no test, control or compile was run. Base 50bda0f31, the lane's seven commits. One blocking point (RULE J). The other repairs are sound.
 
 # Blocking
