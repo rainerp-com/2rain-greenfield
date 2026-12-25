@@ -1,17 +1,17 @@
 # BUDGET-CHARTS-1 — A budget beside the income statement, and a chart on a company's own report
 
-Status: BUILDING (design pushed; no question open)
+Status: BUILDING (code final, round 2, after the REVISE of review round 1; gates are running)
 CI tier: pending full
-Branch `packet/BUDGET-CHARTS-1` from `origin/packet/BATCH-270` 50bda0f31. Reads only, but for budget rows a person adds.
+Branch `packet/BUDGET-CHARTS-1` from `origin/packet/BATCH-270` 50bda0f31. Critical by content: rights, and one migration that closes a part. No question open. Nothing posts or sends.
 
-## Design
-**Exists.** Income statement: `db/migrations/0187_ledger_statements.sql`, laid out by `ledger-statement-read.ts:94` `statementTables`, read in `ledger-report-read-model.ts:399`. Reports: `declared-report.ts:239`, their outputs `schemas.ts:2514` (table, csv), page `runtime/declared-report.ts:336`, drawn by `component-registry.ts:10462` `groupedReportHtml`. Change kinds: `customization/src/change-kinds/`.
-**Stopped branch BUDGET-1.** It put budget records into every company's release and stopped on the Books screen count. Company B would read something new, so its code is not taken. Its rules kept: exact cents, never posted, one company.
+## Start (exists / missing / slice)
+- **Exists.** The income statement (`0187_ledger_statements.sql`, `ledger-statement-read.ts`), and a company's own reports with table and CSV (`declared-report.ts`, `component-registry.ts` `groupedReportHtml`).
+- **The stopped branch BUDGET-1** put budgets into every company's release and stopped on the Books screen count. Company B would read something new, so its code is not taken; its rules are: exact cents, never posted, one company.
+- **Slice.** Two parts one company adds in Customize; an application without them compiles to the same bytes.
 
-### 1. Budget
-- A company builds its own record type (account code, month, amount) and says in Customize "this is our budget" (new kind `declareBudget`: entity, account, month, amount; or taken off again). Own type, company-owned, not a line, without stages (whether a draft counts would be a guess); no other field may be required.
-- **Entered** with the type's ordinary form. **Pasted** on its list page: rows copied from a spreadsheet, either account, month, amount, or one column for each month. A check page shows every row first; "Add" uses the type's ordinary create right. A row that cannot be read for certain, or whose account and month already has a budget, is named and nothing is added.
-- **Shown** on the income statement, after the actual figure: Budget and Difference, for each account and for Revenue, Expenses and Net result.
+## Claims: budget
+1. **A company names its own record type as its budget** (kind `declareBudget`): a row is an account code, a month and an amount in one fixed currency. Own type, of one company, no lines, no stages, nothing else required; one budget at a time.
+2. **The income statement shows Budget and Difference** for whole months:
 
 | | Actual | Budget | Difference |
 | --- | --- | --- | --- |
@@ -19,17 +19,38 @@ Branch `packet/BUDGET-CHARTS-1` from `origin/packet/BATCH-270` 50bda0f31. Reads 
 | Cost | 900.00 | 800.00 | 100.00 over budget |
 | Net result | 9,100.00 | 11,200.00 | -2,100.00, worse than budgeted |
 
-- An account with a budget and no posting gets its row (0.00). A code that is no income or cost account is named with its amount and is not in the totals.
-- **No column, and a sentence why:** the period is not whole months; only one record's postings are asked for; two rows for one account and month; more rows than can be read. **No column and no sentence:** no budget declared, no budget in the period, or the reader may not read the type or one of its three fields. Only the statement's own currency is compared.
-- **Who.** The statement: as today. The budget: the type's own read, create, change and archive rights, which the company gives to its own roles. No new right.
-- **Undo.** Archive a row; take the declaration off: the statement is as before, the rows stay.
+3. **Nothing incomplete is compared.** A budget for 3 of 6 months reads "3000.00 for 3 of 6 months" and "Not compared: no budget for …", and so do the sums it is part of. What nobody budgeted reads "No budget", never 0.00; a sum names how many posted accounts have none.
+4. **It says why where it shows no figure:** two rows for one account and month, a period that is not whole months, one record's postings, a code that is no income or cost account, rows without a month or amount, too many rows (5,000), a budget that could not be read.
+5. **The statement never depends on it.** The budget is read afterwards, in 2 seconds of its own; whatever fails, the posted figures stand.
+6. **Rights are the type's own:** who may not read all rows and all three fields sees no column, no sentence, and leaves no "denied" behind. No new right.
+7. **Pasting** (link on the budget's list): three columns, or one column for each month. A check page shows every row before anything is stored. What can be read two ways (1,200; Jan-27) is asked or refused; nothing is rounded or converted; a stored month is named with its amount. "In the budget now" is counted from what is stored after the press.
+8. **Undo.** Archive a row; take the budget off: the statement is as before and the rows stay.
 
-### 2. Charts
-- A company's own report gets one more choice in Customize: no chart, bars or a line, of one of its measures. It is a third output beside table and CSV.
-- Drawn on the server as plain HTML and SVG from the groups the report has already read for this person, after the same checks. No second read, no script, no library.
-- **Bars:** the 11 largest and "Other (n groups)" for the rest, so Bars add up to the report's total. A measure that cannot be added (average, minimum, maximum, distinct) has no Other: the text says how many groups are only in the table.
-- **Line:** only for a report with one group that is a day, week or month; the latest 24, the rest said in words. A missing period breaks the line; nothing is made up.
-- One chart for each currency. Every bar and point has its name and value as text, so colour carries nothing. The table stays; on a phone the chart stands above it.
-- **Undo.** Choose "No chart". A report without one keeps its bytes.
+## Claims: chart
+9. **A report can have bars or a line** of one of its measures, chosen in Customize, beside its table. It is drawn from the groups the report has read for this person, after the same checks: no second read, script or library. No table, no chart.
+10. **Bars:** the 11 largest (over time the 11 latest) by name and the rest as "Other", to the cent of the report's total. An average has no Other; the page says so. **Line:** one group by day, week or month, the latest 24; it stops where there is nothing.
+11. One colour; every bar has name and figure as text, and a line names its first, last, highest and lowest point. Currencies stay apart. On a phone the chart stands above the table.
+12. **Closed in the real sign-in** until opened by name, in the worker's list and in SQL, also where reports are open. `declareBudget` is closed too.
 
-**Out.** Budgets by record, department or quarter; copying last year; an approval step on a budget; a budget on the balance sheet; charts on built-in statements, stacked bars, export of a chart. No migration, permission, role, ledger role or account. Both kinds stay closed in the real sign-in.
+## Review round 1 (REVISE), answered
+All four blocking points were true. 1: claims 3 and 4. 2: claim 3; the unit test that expected the wrong words is corrected. 3: claim 7. 4: claim 12 (migration 0304). Of the smaller ones all are done but 10, which is a limit below. The clicked line found one more: beside a lone point the page did not say why the line stops. The width check found another: the statement was wider than a phone, so a compared one reads as names and values there.
+
+## Customer B (`company-rule-pins.json`), both texts compared with 50bda0f31
+Release, assistant's prompt and approver's text: the same bytes. New are only an empty list `budgetOffers`, the schema and sentence of `declareBudget` and its name in the list of kinds, and the output `chart` in the schema and sentence of a report. Nothing is gone.
+
+## For the join
+- **Migration 0304** restates `staff_member_closed_part` from its last text (0302) with two rows; three controls (BATCH-266, BATCH-268) point at it now. In `schema.snapshot.json` only that function changed: the base's picture lacks 0294 to 0303, which is the batch's to make again.
+- **Readers** 227 (budget) and 228 (chart), provisional. **Shards** 487 and 488. `part-pairs.json`: the budget goes with every other part; pairs of other lanes that were open on this base were answered too, so take the batch's file and run the generator again.
+- `role-reads.ts`: hiding one of the three fields hides the budget; "own records only" on the type is refused, in either order.
+
+## Limits
+- One budget in one currency for the application: with a CAD and a USD company only one can compare.
+- Not by quarter, department or record; no copy of last year; no approval step on a budget. The check page cannot say that an account code is unknown; the statement does.
+- At most 300 amounts in one paste. English month names. No chart on built-in statements, no stacked bars, no export of a chart.
+- Two people who paste the same month at the same moment can both store it; the statement then shows no budget and names it.
+
+## Test it yourself
+1. In the demo, Customize: add a type "Budget row" with Account (text), Month (date), Amount (money, CAD), all required; then "Budget: use it as the budget".
+2. Open its list, "Paste rows", paste `4000`, `2026-04`, `12,000.00` from a spreadsheet, check, add. Run the income statement for April.
+3. On a type of yours, Customize, "Add report": group, tick a sum, choose Bars. Approve, publish, open it, also on a phone.
+4. `node --import tsx --test test/unit/company-budget.test.ts test/unit/budget-paste.test.ts test/unit/report-chart.test.ts`
