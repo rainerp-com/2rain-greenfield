@@ -7809,9 +7809,15 @@ async function repeatingJournalsPage(
     if (!found)
       return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
     const stop = cannotRepeat(found);
-    const form = (typed: Submitted, problems: readonly string[]) => {
+    const form = (
+      typed: Submitted,
+      problems: readonly string[],
+      now = all,
+      /** The database found one that this page does not list. */
+      twice = false,
+    ) => {
       const after = monthsOn(monthOf(found.date || all.today), 1).slice(0, 7);
-      const already = repeatsAlready(all, journalId, typed.repeatKey);
+      const already = repeatsAlready(now, journalId, typed.repeatKey);
       const notes = [
         ...(found.reverses
           ? [
@@ -7828,10 +7834,10 @@ async function repeatingJournalsPage(
         `${buyingHeading('Repeat this journal')}${buyingNotes(problems, 'Not yet')}${
           stop
             ? `<p>${escapeHtml(stop)}</p>`
-            : `${already.map((one) => booksPanel('This journal repeats already', `${booksList(setUpWords(one.versions))}<p><a class="secondary-action" href="${escapeHtml(here({ change: one.repeatId }))}">Change or stop</a></p>`)).join('')}${notes.length ? booksList(notes) : ''}${renderRepeatForm(
+            : `${already.map((one) => booksPanel('This journal is set up to repeat already', `${booksList(setUpWords(one.versions))}<p><a class="secondary-action" href="${escapeHtml(here({ change: one.repeatId }))}">Change or stop</a></p>`)).join('')}${notes.length ? booksList(notes) : ''}${renderRepeatForm(
                 {
                   step: 'setUp',
-                  twice: already.length > 0,
+                  twice: already.length > 0 || twice,
                   hidden: { repeatKey: typed.repeatKey ?? randomUUID() },
                   from: typed.repeatFrom ?? after,
                   until: typed.repeatUntil ?? '',
@@ -7854,20 +7860,26 @@ async function repeatingJournalsPage(
       repeatsAlready(all, journalId, key).length &&
       submission.repeatTwice !== 'yes'
     )
-      return form(submission, [
-        'This journal repeats already. Another one makes a second draft for each month. Say yes to that below, or change the one that stands.',
-      ]);
+      return form(submission, [repeatRefusal(new Error('ledger.repeatTwice'))]);
     try {
       const put = await gateway.put(view, company, {
         repeatId: key,
         expected: 0,
         source: journalId,
+        second: submission.repeatTwice === 'yes',
         ...typed,
       });
       if (put === 'withheld') return denied();
     } catch (error) {
       if (uncertainFailure(error)) throw error;
-      return form(submission, [repeatRefusal(error)]);
+      // Somebody else may have set it up since the page was read.
+      const now = await gateway.read(view, company);
+      return form(
+        submission,
+        [repeatRefusal(error)],
+        now === 'withheld' ? all : now,
+        String((error as Error).message).endsWith('ledger.repeatTwice'),
+      );
     }
     return { statusCode: 303, html: '', location: here({ done: 'set' }) };
   }
@@ -7890,7 +7902,10 @@ async function repeatingJournalsPage(
           'Change it from a month on',
           renderRepeatForm({
             step: 'change',
-            hidden: { repeatVersion: String(latest.version) },
+            hidden: {
+              repeatVersion: String(latest.version),
+              repeatOpened: typed.repeatOpened ?? String(opens.version),
+            },
             from: typed.repeatFrom ?? open,
             until: typed.repeatUntil ?? lastMonthOf(repeat.versions, first),
             day: typed.repeatDay ?? String(opens.day),
@@ -7922,10 +7937,13 @@ async function repeatingJournalsPage(
       expected === latest.version &&
       submission.repeatYes !== 'yes'
     ) {
-      const undone = undoneWords(repeat.versions, {
-        ...typed,
-        version: expected + 1,
-      });
+      // The figures typed over are those of the version the form showed.
+      const opened = Number(submission.repeatOpened);
+      const undone = undoneWords(
+        repeat.versions,
+        { ...typed, version: expected + 1 },
+        Number.isSafeInteger(opened) ? opened : 0,
+      );
       if (undone.length)
         return shell(
           `${buyingHeading(repeatName(repeat))}<section class="panel" role="alert" aria-label="This change undoes something"><h2>This change undoes something that is set up</h2>${booksList(undone)}</section><form method="post">${Object.entries(

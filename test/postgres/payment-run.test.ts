@@ -1,4 +1,4 @@
-// postgres-suite: postgres-484 (estimate 100 s)
+// postgres-suite: postgres-484 (estimate 135 s)
 /**
  * BOOKS-MONTH-1, part 2 on PostgreSQL: three bills of two suppliers, 100.00 and
  * 50.00 of one and 25.00 of the other, paid with one yes: 150.00 and 25.00, one
@@ -279,6 +279,7 @@ test(
             assert.match(
               old.text,
               /changed since you read it: CAD 50\.00 is still to pay/u,
+              'a bill that changed meanwhile was not named',
             );
             const rest = await confirm(await review(e));
             assert.match(rest.text, /Paid 1 payment, CAD 50\.00/u);
@@ -429,6 +430,51 @@ test(
                 false,
                 `the plan took ${name}`,
               );
+          },
+        );
+
+        await t.test(
+          'a full run, 10 payments of 50 bills, is read and paid within its 15 seconds; an 11th supplier is one too many',
+          async (full) => {
+            const ids: string[] = [];
+            for (let s = 0; s < 10; s += 1) {
+              const supplier = await w.supplier(`Full ${String(s)}`);
+              for (let n = 0; n < 5; n += 1)
+                ids.push(
+                  await w.bill(
+                    supplier,
+                    `Full ${String(s)} ${String(n)}`,
+                    '10',
+                  ),
+                );
+            }
+            const eleventh = await w.bill(
+              await w.supplier('Full eleventh'),
+              'Eleventh',
+              '10',
+            );
+            const more = await review(...ids.slice(1), eleventh);
+            assert.match(more.text, /are of 11 suppliers and currencies/u);
+            const open = await w.visit(page);
+            const timed = async (press: () => Promise<Page>) => {
+              const began = performance.now();
+              return [await press(), performance.now() - began] as const;
+            };
+            const [read, reading] = await timed(() =>
+              w.visit(page, {
+                ...tick(open, ...ids),
+                payDate: today(),
+                payAccount: bank,
+                booksStep: 'review',
+              }),
+            );
+            assert.match(read.text, /10 payments, CAD 500\.00/u);
+            const [paid, paying] = await timed(() => confirm(read));
+            assert.match(paid.text, /Paid 10 payments, CAD 500\.00/u);
+            full.diagnostic(
+              `read in ${reading.toFixed(0)} ms, paid in ${paying.toFixed(0)} ms`,
+            );
+            assert.ok(Math.max(reading, paying) < 15_000);
           },
         );
 

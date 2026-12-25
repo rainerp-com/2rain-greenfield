@@ -101,10 +101,10 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 -- Sets one up (`expected` 0), or changes or stops it from a month on. Answers with the version. The
 -- same words sent twice are one version.
 CREATE FUNCTION platform.ledger_repeat_put(released uuid, company uuid, repeated uuid, expected integer, source uuid,
-  first_month date, last_month date, on_day integer, words jsonb) RETURNS integer
+  first_month date, last_month date, on_day integer, words jsonb, second boolean) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  person uuid; latest platform.ledger_journal_repeats; l jsonb; minor smallint; made date; debit numeric := 0; credit numeric := 0; BEGIN
+  person uuid; root uuid; latest platform.ledger_journal_repeats; l jsonb; minor smallint; made date; debit numeric := 0; credit numeric := 0; BEGIN
   person := north_star_internal.ledger_repeat_access(released, company, true);
   IF repeated IS NULL OR source IS NULL OR first_month IS NULL OR expected IS NULL OR expected < 0 OR on_day IS NULL
     THEN RAISE EXCEPTION 'ledger.repeatInvalid'; END IF;
@@ -115,6 +115,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       (company, person, first_month, on_day) AND latest.until_month IS NOT DISTINCT FROM last_month
       AND latest.journal IS NOT DISTINCT FROM words THEN RETURN latest.version; END IF;
   IF coalesce(latest.version, 0) <> expected OR latest.company_id <> company THEN RAISE EXCEPTION 'ledger.repeatChanged'; END IF;
+  -- One journal is one journal, whether it is the first draft or one that a repeat made of it. A second
+  -- set-up of it needs a yes to that (`second`); two people at one moment stand behind one key.
+  IF latest.version IS NULL THEN
+    root := coalesce((SELECT r.source_record_id FROM platform.ledger_journal_repeat_drafts d JOIN platform.ledger_journal_repeats r
+        USING (tenant_id, environment_id, repeat_id, version) WHERE (d.tenant_id, d.environment_id, d.record_id) = (t, e, source)), source);
+    PERFORM pg_advisory_xact_lock(hashtextextended('northstar.ledger-repeat-journal:' || t || ':' || e || ':' || root, 0));
+    IF second IS NOT TRUE AND EXISTS (SELECT FROM platform.ledger_journal_repeats r
+        WHERE (r.tenant_id, r.environment_id, r.company_id, r.source_record_id) = (t, e, company, root))
+      THEN RAISE EXCEPTION 'ledger.repeatTwice'; END IF; END IF;
   IF latest.version IS NOT NULL AND first_month < (SELECT min(r.from_month) FROM platform.ledger_journal_repeats r
       WHERE (r.tenant_id, r.environment_id, r.repeat_id) = (t, e, repeated)) THEN RAISE EXCEPTION 'ledger.repeatBeforeFirst'; END IF;
   -- What was made stays: a change speaks only for months that have no draft yet.
@@ -137,7 +146,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     IF debit <> credit THEN RAISE EXCEPTION 'ledger.repeatUnbalanced'; END IF; END IF;
   INSERT INTO platform.ledger_journal_repeats (tenant_id, environment_id, company_id, repeat_id, version, from_month, until_month,
       day_of_month, journal, source_record_id, principal_id)
-    VALUES (t, e, company, repeated, expected + 1, first_month, last_month, on_day, words, coalesce(latest.source_record_id, source), person);
+    VALUES (t, e, company, repeated, expected + 1, first_month, last_month, on_day, words, coalesce(latest.source_record_id, root), person);
   RETURN expected + 1; END $$;
 
 -- Every journal that repeats in one company, with its versions and the months made.
@@ -190,10 +199,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 REVOKE ALL ON FUNCTION north_star_internal.ledger_repeat_immutable(), north_star_internal.ledger_repeat_access(uuid, uuid, boolean),
   north_star_internal.ledger_repeat_day(date, integer), platform.ledger_repeats(uuid, uuid),
-  platform.ledger_repeat_put(uuid, uuid, uuid, integer, uuid, date, date, integer, jsonb),
+  platform.ledger_repeat_put(uuid, uuid, uuid, integer, uuid, date, date, integer, jsonb, boolean),
   platform.ledger_repeat_take(uuid, uuid, uuid, date, integer, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_repeats(uuid, uuid),
-  platform.ledger_repeat_put(uuid, uuid, uuid, integer, uuid, date, date, integer, jsonb),
+  platform.ledger_repeat_put(uuid, uuid, uuid, integer, uuid, date, date, integer, jsonb, boolean),
   platform.ledger_repeat_take(uuid, uuid, uuid, date, integer, uuid) TO north_star_runtime;
 
 -- 2. A payment run: several supplier payments in one transaction (LEDGER-ENTRIES-1). 0273's text whole,

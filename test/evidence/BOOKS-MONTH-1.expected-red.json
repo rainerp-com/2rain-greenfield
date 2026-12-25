@@ -171,6 +171,40 @@
       ]
     },
     {
+      "name": "bm1-increase-lost-in-silence",
+      "claim": "A change asks about every month in which another version stands than the one whose figures the form showed, also when it starts in that very month or after it.",
+      "file": "packages/canonical-model/src/monthly-books.ts",
+      "original": "      ? was.version !== opened\n",
+      "replacement": "      ? was.from > next.from\n",
+      "test": {
+        "files": ["test/unit/monthly-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/monthly-books.test.ts",
+          "name": "only the day is moved from September on: the increase agreed for September is not lost in silence",
+          "expected": "an agreed increase was lost without a word"
+        }
+      ]
+    },
+    {
+      "name": "bm1-set-up-twice-at-once",
+      "claim": "The database refuses a second set-up of one journal without a yes to it, whatever the page had read.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "    IF second IS NOT TRUE AND EXISTS",
+      "replacement": "    IF false AND EXISTS",
+      "test": {
+        "files": ["test/postgres/repeating-journals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "two people set the same journal up at one moment: the second is told",
+          "expected": "one journal was set up twice at one moment"
+        }
+      ]
+    },
+    {
       "name": "bm1-bill-of-another-company",
       "claim": "A bill of another company that is sent with a payment run is not known here and is never paid.",
       "file": "packages/postgres-provider/src/payment-run.ts",
@@ -228,6 +262,11 @@
           "file": "test/postgres/payment-run.test.ts",
           "name": "a bill of another company sent with a run is refused, and stays open",
           "expected": "a bill of another company was read into a run"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a bill partly paid is paid for the rest; one that changed is not paid at the old figure",
+          "expected": "a bill that changed meanwhile was not named"
         }
       ]
     },

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-451 (estimate 90 s)
+// postgres-suite: postgres-451 (estimate 110 s)
 /**
  * BOOKS-MONTH-1, part 1 on PostgreSQL: rent of 2,000.00 on the first of each
  * month. A draft for each month whose day has come, once; a change and a stop
@@ -361,10 +361,89 @@ test(
       );
 
       await t.test(
+        'a change that starts in the month of an agreed increase asks too',
+        async () => {
+          const shop = await w.journal(firstOf(-1), 'Shop', RENT);
+          const at = w.listUrl('bookkeeping_draft', {
+            books: 'repeat',
+            journal: shop,
+          });
+          const form = await w.visit(at);
+          await w.visit(at, {
+            ...form.fields,
+            repeatFrom: month(1),
+            repeatUntil: month(12),
+            booksStep: 'setUp',
+          });
+          const change = w.listUrl('bookkeeping_draft', {
+            books: 'repeat',
+            change: form.fields.repeatKey!,
+          });
+          const agreed = await w.visit(change, {
+            ...(await w.visit(change)).fields,
+            repeatFrom: month(9),
+            repeatAmount_0: '2200',
+            repeatAmount_1: '2200',
+            booksStep: 'change',
+          });
+          assert.equal(agreed.status, 200, agreed.text.slice(0, 400));
+          const opened = await w.visit(change);
+          assert.equal(opened.fields.repeatAmount_0, '2000');
+          const asked = await w.visit(change, {
+            ...opened.fields,
+            repeatFrom: month(9),
+            repeatDay: '5',
+            booksStep: 'change',
+          });
+          assert.equal(asked.status, 422, 'an increase was lost in silence');
+          assert.equal(
+            [
+              ...asked.text.matchAll(
+                /CAD 2,200\.00 on 1 \w+ \d{4} as it is set up, CAD 2,000\.00 on 5 /gu,
+              ),
+            ].length,
+            4,
+          );
+          assert.match((await w.visit(change)).text, /CAD 2,200\.00/u);
+        },
+      );
+
+      await t.test(
+        'two people set the same journal up at one moment: the second is told',
+        async () => {
+          const both = await w.journal(firstOf(-1), 'Both', RENT);
+          const at = w.listUrl('bookkeeping_draft', {
+            books: 'repeat',
+            journal: both,
+          });
+          const forms = [await w.visit(at), await w.visit(at)];
+          const pages = await Promise.all(
+            forms.map((form) =>
+              w.visit(at, {
+                ...form.fields,
+                repeatFrom: month(1),
+                repeatUntil: month(2),
+                booksStep: 'setUp',
+              }),
+            ),
+          );
+          assert.deepEqual(
+            pages.map((p) => p.status).sort(),
+            [200, 422],
+            'one journal was set up twice at one moment',
+          );
+          const told = pages.find((p) => p.status === 422)!;
+          assert.match(told.text, /This journal is set up to repeat already/u);
+          assert.match(told.text, /Yes, set up another one/u);
+          assert.match(told.text, /Change or stop/u);
+        },
+      );
+
+      await t.test(
         'one journal set up twice is named, and asks for its own yes',
         async () => {
           const form = await w.visit(leaseAt);
-          assert.match(form.text, /This journal repeats already/u);
+          assert.match(form.text, /This journal is set up to repeat already/u);
           const second = {
             ...form.fields,
             repeatFrom: month(1),
@@ -396,7 +475,7 @@ test(
               journal: made!.id,
             }),
           );
-          assert.match(from.text, /This journal repeats already/u);
+          assert.match(from.text, /This journal is set up to repeat already/u);
         },
       );
 

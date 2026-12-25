@@ -162,7 +162,7 @@ test('a change of April does not undo a stop of June in silence', () => {
   assert.equal(lastMonthOf([year, stop], '2027-04-01'), '2027-05');
   assert.equal(lastMonthOf([year, stop], '2027-06-01'), '');
   const short = { ...april, until: '2027-05-01' };
-  assert.deepEqual(undoneMonths([year, stop], short), []);
+  assert.deepEqual(undoneMonths([year, stop], short, 1), []);
   // The stop still stands after it, and is still asked about.
   assert.deepEqual(
     setUpWords([year, stop, short]),
@@ -174,13 +174,13 @@ test('a change of April does not undo a stop of June in silence', () => {
     'the page claims months that a later version took',
   );
   assert.equal(
-    undoneMonths([year, stop, short], { ...april, version: 4 }).length,
+    undoneMonths([year, stop, short], { ...april, version: 4 }, 3).length,
     7,
   );
   // With December typed, seven months of 2,100.00 come back: 14,700.00.
-  const undone = undoneMonths([year, stop], april);
+  const undone = undoneMonths([year, stop], april, 1);
   assert.equal(undone.length, 7);
-  const words = undoneWords([year, stop], april);
+  const words = undoneWords([year, stop], april, 1);
   assert.deepEqual(words.slice(0, 2), [
     'It is stopped from June 2027 on. This change starts it again.',
     'June 2027: stopped as it is set up, CAD 2,100.00 on 1 June 2027 with this change.',
@@ -207,7 +207,7 @@ test('a change of April does not lower an increase agreed from September in sile
     journal: rent('2200'),
   };
   assert.equal(lastMonthOf([year, agreed], '2027-04-01'), '2027-12');
-  const words = undoneWords([year, agreed], april);
+  const words = undoneWords([year, agreed], april, 1);
   assert.equal(words.length, 4);
   assert.equal(
     words[0],
@@ -215,7 +215,7 @@ test('a change of April does not lower an increase agreed from September in sile
   );
   // Ended in August, the later months would be lost: that is said too.
   assert.equal(
-    undoneWords([year, agreed], { ...april, until: '2027-08-01' }).at(-1),
+    undoneWords([year, agreed], { ...april, until: '2027-08-01' }, 1).at(-1),
     'December 2027: CAD 2,200.00 on 1 December 2027 as it is set up, nothing with this change.',
   );
   assert.deepEqual(
@@ -229,21 +229,61 @@ test('a change of April does not lower an increase agreed from September in sile
   // The same words in another order of their keys change nothing.
   const { currency, memo, lines } = agreed.journal!;
   assert.deepEqual(
-    undoneMonths([year, agreed], {
-      ...agreed,
-      version: 3,
-      from: '2027-08-01',
-      journal: {
-        lines: lines.map(({ account, side, amount }) => ({
-          amount,
-          side,
-          account,
-        })),
-        memo,
-        currency,
+    undoneMonths(
+      [year, agreed],
+      {
+        ...agreed,
+        version: 3,
+        from: '2027-08-01',
+        journal: {
+          lines: lines.map(({ account, side, amount }) => ({
+            amount,
+            side,
+            account,
+          })),
+          memo,
+          currency,
+        },
       },
-    }),
+      1,
+    ),
     [],
+  );
+});
+
+test('only the day is moved from September on: the increase agreed for September is not lost in silence', () => {
+  const agreed: RepeatVersion = {
+    ...year,
+    version: 2,
+    from: '2027-09-01',
+    journal: rent('2200'),
+  };
+  // The form of April shows 2,000.00, the figures of the first version.
+  const moved = { ...april, day: 5, journal: rent('2000') };
+  for (const [from, months] of [
+    ['2027-09-01', 4],
+    ['2027-10-01', 3],
+  ] as const) {
+    const words = undoneWords([year, agreed], { ...moved, from }, 1);
+    assert.equal(
+      words.length,
+      months,
+      'an agreed increase was lost without a word',
+    );
+    assert.equal(
+      words.at(-1),
+      'December 2027: CAD 2,200.00 on 1 December 2027 as it is set up, CAD 2,000.00 on 5 December 2027 with this change.',
+    );
+  }
+  // A change of the very figures the form showed asks nothing more.
+  assert.deepEqual(
+    undoneWords([year], { ...moved, version: 2, from: '2027-09-01' }, 1),
+    [],
+  );
+  // A form that does not say what it showed asks about every month it changes.
+  assert.equal(
+    undoneWords([year], { ...moved, version: 2, from: '2027-09-01' }, 0).length,
+    4,
   );
 });
 
@@ -430,6 +470,10 @@ test('the cash flow statement ties to the accounts, or says that it does not', (
   assert.match(
     mixedWords({ ...flow, mixedTotal: 60 }).at(-1)!,
     /the first 1 of 60: 59 more are counted above and not listed/u,
+  );
+  assert.match(
+    mixedWords({ ...flow, mixedTotal: 2 }).at(-1)!,
+    /1 more is counted above/u,
   );
   const [wrong] = cashFlowTables({
     ...flow,

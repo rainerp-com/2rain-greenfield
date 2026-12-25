@@ -329,13 +329,14 @@ export interface UndoneMonth {
 }
 /**
  * The months in which `next` undoes something a person set up: a stop or a
- * change of a later month, and every month after its last one that had a
- * journal. The latest version speaks for every month from its first one on, so
+ * change that is not the version `opened` (the one whose figures the form
+ * showed), and every month after its last one that had a journal. The latest version speaks for every month from its first one on, so
  * without this list a change of April silently undoes a stop of June.
  */
 export function undoneMonths(
   versions: readonly RepeatVersion[],
   next: RepeatVersion,
+  opened: number,
 ): readonly UndoneMonth[] {
   const said = [next, ...versions];
   const last = said
@@ -344,7 +345,6 @@ export function undoneMonths(
     .at(-1)!;
   const found: UndoneMonth[] = [];
   for (let month = next.from; month <= last; month = monthsOn(month, 1)) {
-    const holds = versionFor(versions, month);
     const was = spokenIn(versions, month);
     const is = spokenIn(said, month);
     const same =
@@ -356,7 +356,7 @@ export function undoneMonths(
     // A stop counts from its own month on: starting again there undoes it too.
     const stop = was === null ? stopOf(versions, month) : null;
     const later = was
-      ? holds!.from > next.from
+      ? was.version !== opened
       : stop !== null && stop.from >= next.from;
     if (!same && (later || (was !== null && is === null)))
       found.push({ month, was, is });

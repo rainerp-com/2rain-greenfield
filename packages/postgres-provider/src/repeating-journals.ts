@@ -168,6 +168,8 @@ export interface RepeatWords {
   /** The version the person read; 0 to set a new one up. */
   readonly expected: number;
   readonly source: string;
+  /** A person said yes to one more set-up of the same journal. */
+  readonly second?: boolean;
   readonly from: string;
   /** Null stops it from `from` on. */
   readonly until: string | null;
@@ -415,7 +417,7 @@ export function repeatingJournals(
         async (client) =>
           (
             await client.query<{ version: number }>(
-              'SELECT platform.ledger_repeat_put($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::jsonb) AS version',
+              'SELECT platform.ledger_repeat_put($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::jsonb,$10) AS version',
               [
                 view.release.releaseId,
                 company,
@@ -426,6 +428,7 @@ export function repeatingJournals(
                 words.until,
                 words.day,
                 words.journal === null ? null : JSON.stringify(words.journal),
+                words.second === true,
               ],
             )
           ).rows[0]!.version,

@@ -185,8 +185,10 @@ export function setUpWords(versions: readonly RepeatVersion[]): string[] {
 export function undoneWords(
   versions: readonly RepeatVersion[],
   next: RepeatVersion,
+  /** The version whose figures the form showed; 0 when that is not known. */
+  opened: number,
 ): string[] {
-  const undone = undoneMonths(versions, next);
+  const undone = undoneMonths(versions, next, opened);
   if (!undone.length) return [];
   const words = (one: (typeof undone)[number]['is'], month: string) =>
     one
@@ -225,8 +227,8 @@ export function lastMonthOf(
   return last && last >= open ? last.slice(0, 7) : '';
 }
 
-/** The journal repeats already: it was set up from this draft, or made it. One
- * that has ended is not named. */
+/** The journal was set up to repeat already: from this draft, or it made it. One
+ * that has ended is named too: a change takes it up again. */
 export const repeatsAlready = (
   all: RepeatingJournals,
   draftId: string,
@@ -236,7 +238,6 @@ export const repeatsAlready = (
   all.repeats.filter(
     (repeat) =>
       repeat.repeatId !== own &&
-      (repeat.next !== null || repeat.months.some((m) => m.state === 'due')) &&
       (repeat.source === draftId ||
         repeat.months.some((m) => m.draftId === draftId)),
   );
@@ -364,6 +365,8 @@ export function repeatRefusal(
   switch (name) {
     case 'repeatChanged':
       return 'Somebody changed it since you looked. Look at it again.';
+    case 'repeatTwice':
+      return 'This journal is set up to repeat already. Another one makes a second draft for each month. Say yes to that below, or change the one that stands.';
     case 'repeatMonthMade':
       return `The draft of ${monthWords(detail)} is made already, and what was made stays. Change that draft itself, and start from the month after it.`;
     case 'repeatBeforeFirst':
@@ -574,7 +577,7 @@ export const mixedWords = (flow: CashFlow) => [
   ),
   ...(flow.mixedTotal > flow.mixed.length
     ? [
-        `These are the first ${String(flow.mixed.length)} of ${String(flow.mixedTotal)}: ${String(flow.mixedTotal - flow.mixed.length)} more are counted above and not listed. Choose a shorter period to read them.`,
+        `These are the first ${String(flow.mixed.length)} of ${String(flow.mixedTotal)}: ${String(flow.mixedTotal - flow.mixed.length)} more ${flow.mixedTotal - flow.mixed.length === 1 ? 'is' : 'are'} counted above and not listed. Choose a shorter period to read them.`,
       ]
     : []),
 ];
