@@ -1,6 +1,6 @@
 # PLAN-DATES-1 — A plan that keeps a fixed day, says what decided it, and lets two pieces of work begin together
 
-Status: BUILDING (code final, gates green in lane; waits for the code review)
+Status: BUILDING (code final, gates green in lane; waits for the reread of review round 1)
 CI tier: pending full
 Branch `packet/PLAN-DATES-1` from `packet/BATCH-272` f55ba1a51. No migration, role, permission, ledger role, account or tax rule; no STOP. Reader 235, only for a plan with the new link. Two trades: a workshop (Job on a Station) and a repair desk (Repair on a Technician).
 
@@ -18,9 +18,9 @@ Branch `packet/PLAN-DATES-1` from `packet/BATCH-272` f55ba1a51. No migration, ro
 - **The later day stands,** also when the later one is "not before" and the other a fixed date; the page says the fixed date is not kept. Started work and a booking stand where they are; a booking before its "not before" day says so.
 - **Together:** all work joined by the link, over several links too, gets one moment (day and time), the first at which each has a free place; then each goes on by its own hours. All are placed or none. The group takes the turn of whichever member comes first.
 - **A partner that has started or is done** holds nobody, whoever named whom; two that were joined only through it no longer wait for each other. One whose hours are all used holds nobody.
-- **A quote never holds or lifts agreed work** (orchestrator's ruling): agreed work stands as if the quote were not there; the quote takes that moment if there is room, else the first after it, and both say so. Left-out quotes hold nobody.
+- **A quote never moves agreed work** (orchestrator's ruling, one rule): agreed work is placed first, in its own order; quotes after it, also a quote with a fixed date and a group of quotes. A quote takes the moment of its agreed partner if there is room, else the first after it, and both say so; one that misses its fixed day says "agreed work goes before a quote". The only exception: agreed work whose own link waits for a quote starts after that quote, and the page says "Not agreed yet". A quote's booking stands. Left-out quotes hold nobody.
 - **A circle** is looked for between groups, over both links mixed. Two that name each other as "together" say one thing twice. A record that names itself is a circle.
-- **Rights:** a cause or partner the reader may not see is only "other work": no kind, day or hour.
+- **Rights:** a cause or partner the reader may not see, and hidden work before it, is only "other work": no kind, day, hour or machine.
 - **Time of day** is known only for work that starts together. Work behind it on the same one-at-a-time machine starts after its end that day; the free morning before it goes to other work.
 
 ## The dates of the brief (unit tests with June 2026; PostgreSQL with the same weekdays ahead)
@@ -28,24 +28,29 @@ Welding Monday 8 June, by the day. Cutting ends Tuesday 9 June: Wednesday 10 Jun
 
 ## Company B
 - Compiled releases of the workshop and the repair desk without the new link: equal to the base byte for byte (603ecd21…, a4686330…; 153 MB each).
-- 3,000 made-up shops without the new things: the same plan as the base (fd5d9df7…). Exceptions, all asked for: a circle names its records; "not before" later than a fixed date now stands; a booking before a typed day no longer reads "before the work it waits for"; the approver's sentence on "not before" says these two cases.
+- Exceptions, all asked for: (1) a circle names its records; (2) "not before" later than a fixed date now stands; (3) a booking before a typed day no longer reads "before the work it waits for"; (4) new words where a typed day stands beside "waits for"; (5) agreed work goes before every quote, also one with a fixed date. The approver's sentences on the order and on "not before" say so.
+- **Measured for (5):** of 3,000 made-up shops 444 plan otherwise than on the base (413 of them move agreed work). None of the 444 is without a quote, and none of the 3,000 differs from the base's planner with only this order put in. (Before this rule all 3,000 were equal.)
 
 ## Design review (claude/review-PLAN-DATES-1, REVISE at 5d240eb10): what changed
-All four points as in Rules (point 1 by the orchestrator's note: the later day stands), each with the reviewer's own example as a test; the list "To mind" too. Scenario MAKE 21 expected the fixed Wednesday to win over the link: this brief decides otherwise, so "TODAY WRONG 21" became an ordinary test. **The code has not been reviewed yet.**
+All four points as in Rules (point 1 by the orchestrator's note: the later day stands), each with the reviewer's own example as a test; the list "To mind" too. Scenario MAKE 21 expected the fixed Wednesday to win over the link: this brief decides otherwise, so "TODAY WRONG 21" became an ordinary test. 
+## Code review round 1 (REVISE at 2754e679b): what changed
+1. **The day hidden work ends was told:** now "Decided by other work", no day and no "then no free hours", for work alone and in a pair (test for each, control `pd-hidden-end-unsaid`). That a hidden partner stands on the same machine is not told either.
+2. **A quote pushed agreed work aside through another quote:** the one rule above. The made-up shops now have fixed dates; in each, agreed work stands exactly as without any quote.
+3. Filed items taken along: a partner given up is named to who may read it; a booked quote gives the booking as the reason.
 
-## Controls (`test/evidence/PLAN-DATES-1.expected-red.json`, 4; all red for the declared reason and restored)
-`pd-hidden-partner-nameless`, `pd-hidden-cause-unsaid` (permissions); `pd-pair-in-booked-time`, `pd-booking-stays` (bookings). Another company's record cannot be a partner: the database refuses the link (test).
+## Controls (`test/evidence/PLAN-DATES-1.expected-red.json`, 5; all red for the declared reason and restored)
+`pd-hidden-partner-nameless`, `pd-hidden-cause-unsaid`, `pd-hidden-end-unsaid` (permissions); `pd-pair-in-booked-time`, `pd-booking-stays` (bookings). Another company's record cannot be a partner: the database refuses the link (test).
 **Deleted, outside the five areas, their tests stay and pass:** `shop-plan-day-given-once`, `shop-plan-one-place-each`, `shop-plan-waits`.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
-- On the last code, ea067de92: typecheck, production build, ESLint and Prettier on the touched files, boundaries, `check:app-release` (the shipped release did not move), release lineage, `regen-shared --check`, expected-red validate (7,672 entries): green. My 4 controls and the 7 of SHOP-PLAN-1 that run on unit tests: red and restored.
-- PostgreSQL: `plan-dates` 6/0 and `work-plan` 17/0 (together 23/0), `proof2-make-plan` 10/0.
-- Unit and integration: the 7 files of the plan, the assistant's pins and the gateway's words 132/0; `part-pairs` and language conformance green. On 9d5bea9ee, one small fix earlier: the 183 unit, compiler, integration and agent files that touch what changed, 2,749 passed, 4 red: three are red on the untouched base too (Filed), the fourth was the pin below, now green.
+- On the last code, 90bef4baa: typecheck, ESLint and Prettier on the touched files, `regen-shared --check`, expected-red validate (7,673 entries): green. PostgreSQL: `plan-dates` 6, `work-plan` 17, `proof2-make-plan` 10, together 33/0. The 11 unit and integration files nearest to it (the plan, pins, pair matrix, assistant, gateway's words): 443/0. My 5 controls and the 7 of SHOP-PLAN-1 on unit tests: red and restored.
+- On ea067de92 (before review round 1): production build, boundaries, `check:app-release` (the shipped release did not move), release lineage; on 2754e679b the 9 controls of SHOP-PLAN-1 on PostgreSQL, red and restored.
+- On 9d5bea9ee: the 183 unit, compiler, integration and agent files that touch what changed, 2,749 passed, 4 red: three are red on the untouched base too (Filed), the fourth was the pin below, green since.
 - `company-rule-pins.json`, `schema` and `words`: both texts printed and compared; the only difference is the new choice in the assistant's text for a work plan. Customer B's own form, prompt and approver's text did not move.
 - Architecture, all 46 files: 6 cases red, all the sandbox: four need `docker ps` (`matrix lock and legacy-process waits...`, `matrix pre-lock guard sweeps...`, `... does not touch a concurrent lane...`, `matrix refuses to start when a recent planted container...`), two a folder root cannot write (`the matrix refuses to run when it cannot record its lease`, `the wrapper refuses...`).
 
 ## Not verified
-Hosted CI; `check:language-coverage` and `check:reachability` (they need a full run's evidence); the 9 older SHOP-PLAN-1 controls that run on PostgreSQL; a real browser (the page is plain HTML, read as text in the tests); the real sign-in (closed there with the whole of `addWorkPlan`); a real model call.
+Hosted CI; `check:language-coverage` and `check:reachability` (they need a full run's evidence); a real browser (the page is plain HTML, read as text in the tests); the real sign-in (closed there with the whole of `addWorkPlan`); a real model call.
 
 ## Test it yourself (Customize, a company with a work plan)
 1. Add a link "Starts with" from Job to Job. **Customize → Work plan**: choose it under "What it starts together with". Approve, go live.
@@ -58,4 +63,4 @@ One "together" link on a record (chain them for more); one machine or person per
 
 ## Filed
 - **Red on the untouched base too, for batch 272:** `staff-review-kinds` (`declareOpenItemCarryIn` has a field nobody ruled on, `dueDateField=new`); `g16-linked-reads-s2` (`waiting-stock.ts` is not on its list of readers of change documents); `customization-two-stage-draft` (stage 1 is 16,504 B, over its limit).
-- Reader 235 and shard 540 are provisional: the integrator renumbers.
+- Reader 235 and shard 540 are taken by other packets too: given at the join. The two pins are worked out again on the joined text; the assistant's text for a work plan grew, so its limit is measured again there.
