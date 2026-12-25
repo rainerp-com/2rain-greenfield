@@ -1,5 +1,6 @@
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
+import { draftProofsRead } from './tax-proofs.js';
 import { buyingOrders } from './buying-orders.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
@@ -372,6 +373,7 @@ export interface ComposedApplicationRuntime {
   readonly taxReasons: ReturnType<typeof taxReasonsRead>;
   /** SALES-TAX-T8: the tax report and its tie to the books. Reads only. */
   readonly taxReport: TaxReportGateway;
+  readonly draftProofs: ReturnType<typeof draftProofsRead>;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
   };
@@ -751,6 +753,7 @@ export async function createComposedApplicationRuntime(
       taxSettings: taxSettingsScreens(runtimePool, policy),
       taxReasons: taxReasonsRead(runtimePool),
       taxReport: createTaxReportGateway({ pool: runtimePool, queryGateway }),
+      draftProofs: draftProofsRead(runtimePool),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
         trace: stockNumberTraceRead(runtimePool, queryGateway),

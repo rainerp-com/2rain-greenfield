@@ -403,6 +403,7 @@ export async function startComposedApplication(
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           taxSettings: runtime.taxSettings,
           taxReasons: runtime.taxReasons,
+          draftProofs: runtime.draftProofs,
           taxReport: runtime.taxReport,
         }),
         stockNumbers: runtime.stockNumbers,

@@ -63,8 +63,11 @@ import {
   accountOf,
   answerWords,
   claimsBack,
+  customerName,
   daysWords,
   placeName,
+  proofDays,
+  PROOF_WORDS,
   stillMissing,
   taxHref,
   taxName,
@@ -75,6 +78,7 @@ import {
   versionWords,
   whenWords,
   whoWords,
+  type DraftProof,
   type TaxForm,
   type TaxPage,
   type TaxUse,
@@ -676,6 +680,8 @@ export type SurfaceDataRenderState =
       readonly hasNow?: HasNowPanel;
       /** SALES-TAX-T4A: why each line of this bill has its tax code. */
       readonly taxReasons?: TaxReasons;
+      /** SALES-TAX-T5: taxes the customer of this draft is not charged. */
+      readonly draftProofs?: readonly DraftProof[];
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
       /** SERVICE-DUE-1: what is due on, or about, this record. */
@@ -6188,6 +6194,40 @@ function taxRules(page: TaxMain): string {
   }</p></section>`;
 }
 
+/** SALES-TAX-T5: which customers are not charged a tax, and why. */
+function taxProofs(page: TaxMain): string {
+  const { settings, proofs } = page;
+  const rows = proofs.proofs.map((one) => [
+    escapeHtml(customerName(proofs, one.customerId)),
+    escapeHtml(taxName(settings, one.componentId)),
+    escapeHtml(one.proof),
+    escapeHtml(proofDays(one.effectiveFrom, one.effectiveTo)),
+    one.effectiveTo === one.effectiveFrom
+      ? ''
+      : taxLink(
+          page,
+          'proofEnd',
+          one.effectiveTo === null ? 'Enter its last day' : 'End it earlier',
+          { held: one.proofId, customer: one.customerId },
+          one.proof,
+        ),
+  ]);
+  const search =
+    proofs.count > 0 || proofs.search
+      ? `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${TAX_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(page.company.recordId)}"><label>Proofs of customer<input name="proofsOf" maxlength="64" autocomplete="off" value="${escapeHtml(proofs.search)}"></label><button type="submit">Find</button></form>`
+      : '';
+  const none = proofs.search
+    ? proofs.more
+      ? 'No proof of the first customers with this name.'
+      : 'No proof of a customer with this name.'
+    : 'No proof yet: every customer is charged every tax.';
+  return `<section class="panel" data-tax-proofs><h2>Customers without a tax, for ${escapeHtml(page.company.label)}</h2><p>While a proof counts, a bill of this company to that customer is issued without that tax and prints the number or paper as the reason. Another company needs its own proof.</p>${search}${rows.length ? taxTable(['Customer', 'Not charged', 'Number or paper', 'Counts', 'Change'], rows) : `<p>${none}</p>`}${proofs.more ? '<p>There are more customers with this in their name than were looked at. Type more of the name.</p>' : ''}${proofs.count > rows.length ? `<p>${String(rows.length)} of ${String(proofs.count)} are shown. Find a customer by name to see the others.</p>` : ''}<p>${
+    settings.taxes.length
+      ? taxLink(page, 'proof', 'Add a proof')
+      : 'There is no tax yet. Once a tax is in a tax code, you can add a proof.'
+  }</p></section>`;
+}
+
 const TAX_CHANGES: Readonly<Record<string, string>> = {
   putCode: 'Tax code',
   putPlace: 'Place',
@@ -6195,6 +6235,8 @@ const TAX_CHANGES: Readonly<Record<string, string>> = {
   putRegistration: 'Tax number',
   correctNumber: 'Tax number corrected',
   putRule: 'Tax rule',
+  putProof: 'Customer without a tax',
+  endProof: 'Proof ended',
   starter: 'Starter',
 };
 function taxHistory(page: TaxMain): string {
@@ -6205,7 +6247,9 @@ function taxHistory(page: TaxMain): string {
         page.allCompanies ||
         one.action === 'putRegistration' ||
         one.action === 'correctNumber' ||
-        one.action === 'putRule',
+        one.action === 'putRule' ||
+        one.action === 'putProof' ||
+        one.action === 'endProof',
     )
     .map((one) => {
       const details = one.details as {
@@ -6217,10 +6261,14 @@ function taxHistory(page: TaxMain): string {
         readonly registrationId?: string;
         readonly registrationNumber?: string;
         readonly effectiveTo?: string;
+        readonly customerId?: string;
+        readonly proof?: string;
         readonly version?: { readonly effectiveFrom?: string };
         readonly prior?: {
           readonly label?: string;
           readonly registrationNumber?: string;
+          readonly proof?: string;
+          readonly effectiveFrom?: string;
         };
       };
       const number = page.settings.numbers.find(
@@ -6237,7 +6285,13 @@ function taxHistory(page: TaxMain): string {
         details.registrationNumber ?? number,
         details.version?.effectiveFrom &&
           `rates from ${details.version.effectiveFrom}`,
-        details.effectiveTo && 'last day entered',
+        details.customerId && page.proofs.names.get(details.customerId),
+        details.proof ?? details.prior?.proof,
+        details.effectiveTo &&
+          (one.action === 'endProof' &&
+          details.effectiveTo === details.prior?.effectiveFrom
+            ? 'taken back from its first day'
+            : 'last day entered'),
         before && `before: ${before}`,
       ]
         .filter(Boolean)
@@ -6382,6 +6436,42 @@ function taxFormBody(page: TaxFormPage): string {
             'Choose a tax code',
           )}</select></label>${date('from', 'First day this rule counts')}`,
         };
+      case 'proof': {
+        const { search = '', found = [], more = false } = page.customers ?? {};
+        return {
+          title: 'Add a proof that a customer is not charged a tax',
+          html: `<label class="tax-field">Part of the customer’s name<input name="find" maxlength="64" value="${escapeHtml(search)}" autocomplete="off"></label><p><button class="secondary-action" type="submit" name="taxStep" value="find">Find</button></p><label class="tax-field">Customer<select name="customer">${taxOptions(
+            found.map((one) => ({
+              id: `${one.entityId}|${one.recordId}`,
+              label: one.detail ? `${one.name} · ${one.detail}` : one.name,
+            })),
+            values.customer ?? '',
+            found.length ? 'Choose a customer' : 'No customer found',
+          )}</select></label>${more ? '<p>There are more customers. Type part of the name and press Find.</p>' : ''}<label class="tax-field">Tax that is not charged<select name="tax">${taxOptions(
+            settings.taxes.map((one) => ({
+              id: one.componentId,
+              label: taxName(settings, one.componentId),
+            })),
+            values.tax ?? '',
+            'Choose a tax',
+          )}</select></label>${input('proof', 'Number or paper', 200)}<p>${escapeHtml(PROOF_WORDS.printed)} ${escapeHtml(PROOF_WORDS.everything)}</p>${date('from', 'First day it counts')}${date('last', 'Last day it counts, empty if there is none')}`,
+        };
+      }
+      case 'proofEnd': {
+        const { ending } = page;
+        return {
+          title: 'End a proof',
+          html: ending
+            ? `<input type="hidden" name="held" value="${escapeHtml(ending.proof.proofId)}"><input type="hidden" name="customer" value="${escapeHtml(ending.proof.customerId)}"><p>${escapeHtml(`“${ending.proof.proof}”, ${ending.name}, ${taxName(settings, ending.proof.componentId)}, ${proofDays(ending.proof.effectiveFrom, ending.proof.effectiveTo)}`)}</p><fieldset><legend>This proof</legend>${radio(
+                'how',
+                [
+                  ['last', 'has a last day'],
+                  ['never', 'never counted: take it back from its first day'],
+                ],
+              )}</fieldset>${date('last', 'Last day it counts')}`
+            : '',
+        };
+      }
       case 'account': {
         const tax = values.tax ?? '';
         const use = values.use === 'paid' ? 'paid' : 'collected';
@@ -6444,7 +6534,7 @@ export function taxSettingsBody(
         '',
       )}<p><button class="primary-action" type="submit" name="taxStep" value="confirm">${escapeHtml(shown.yes)}</button> <a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId }))}">No, go back</a></p></form></section>`;
   }
-  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxHistory(page)}`;
+  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxProofs(page)}${taxHistory(page)}`;
 }
 
 /** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
@@ -6579,6 +6669,14 @@ export function renderTaxReasons(context: SurfaceComponentContext): string {
     ['Line', 'Tax code', 'Why'],
     taxReasonRows(reasons).map((row) => [...row]),
   )}</section>`;
+}
+
+/** SALES-TAX-T5: said on the draft, before anybody types a code without tax. */
+export function renderDraftProofs(context: SurfaceComponentContext): string {
+  const proofs =
+    context.data?.status === 'READY' ? context.data.draftProofs : undefined;
+  if (!proofs?.length) return '';
+  return `<section class="panel" data-draft-proofs><h2>Tax this customer is not charged</h2><ul>${proofs.map((one) => `<li>${escapeHtml(`${one.taxName}: “${one.proof}”`)}</li>`).join('')}</ul><p>${escapeHtml(PROOF_WORDS.codes)}</p></section>`;
 }
 
 /** PART-FOR-JOB-1: which record each line of this order is bought for. */
@@ -7211,6 +7309,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderHasNow(context) +
         renderPurposes(context) +
         renderTaxReasons(context) +
+        renderDraftProofs(context) +
         renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
