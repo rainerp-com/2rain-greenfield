@@ -3429,10 +3429,24 @@ export function documentTemplatePromptLines(
         (query) =>
           `  Header fields (${query.queryId}): ${fields(query.fields)}`,
       ),
+      ...target.queries.flatMap((query) =>
+        query.worked
+          ? [
+              `  Worked-out figures (${query.queryId}), for "under" only: ${fields(query.worked)}`,
+            ]
+          : [],
+      ),
       ...target.tables.map(
         (table) =>
           `  Line table ${table.relationId} (query ${table.queryId}) ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
       ),
+      ...(target.linked ?? []).flatMap((table) => [
+        `  Linked records ${table.relationId} (query ${table.queryId}) ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
+        ...table.lines.map(
+          (line) =>
+            `    Under each: ${line.relationId} (query ${line.queryId}) ${JSON.stringify(line.label)}: ${fields(line.fields)}`,
+        ),
+      ]),
       ...target.templates.map((revision) => {
         const linked = (target.linkedPublications ?? []).some(
           (link) => link.revisionId === revision.revisionId,
@@ -3443,7 +3457,11 @@ export function documentTemplatePromptLines(
               ? `field ${block.fieldId}`
               : block.kind === 'table'
                 ? `table ${block.parentRelationId} [${block.columns.map((c) => c.fieldId).join(', ')}]`
-                : `${block.kind} ${JSON.stringify(block.text)}`,
+                : block.kind === 'worked'
+                  ? `worked-out figure ${block.fieldId}`
+                  : block.kind === 'linkedTable'
+                    ? `linked records ${block.relationId} [${block.columns.map((c) => c.fieldId).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map((c) => c.fieldId).join(', ')}] under each` : ''}`
+                    : `${block.kind} ${JSON.stringify(block.text)}`,
           )
           .join('; ');
         return `  Template ${revision.templateId} ${JSON.stringify(revision.label)} (${revision.documentKind}${linked ? ', published by customer links: change in Customize' : ''}): ${layout}`;

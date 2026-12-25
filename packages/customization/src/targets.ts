@@ -46,6 +46,10 @@ import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
+import {
+  workedFiguresOf,
+  workedRefusal,
+} from '../../canonical-model/src/linked-paper.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
 import {
@@ -64,6 +68,7 @@ import {
 import { guardMoveTargets, type GuardMoveTarget } from './guard-move.js';
 import {
   activeSignatureSlots,
+  relationLinkLabel,
   signatureTargets,
   type ActiveSignatureSlot,
   type SignatureTarget,
@@ -224,19 +229,30 @@ export interface DocumentTemplateChoice {
   readonly kind: string;
 }
 
+export interface DocumentTemplateTable {
+  readonly queryId: string;
+  readonly relationId: string;
+  readonly label: string;
+  readonly fields: readonly DocumentTemplateChoice[];
+}
+
 export interface DocumentTemplateTarget {
   readonly entityId: string;
   readonly label: string;
   readonly queries: ReadonlyArray<{
     readonly queryId: string;
     readonly fields: readonly DocumentTemplateChoice[];
+    /** PAPERS-LINKED-1: the figures this read works out, when it has any. */
+    readonly worked?: readonly DocumentTemplateChoice[];
   }>;
-  readonly tables: ReadonlyArray<{
-    readonly queryId: string;
-    readonly relationId: string;
-    readonly label: string;
-    readonly fields: readonly DocumentTemplateChoice[];
-  }>;
+  readonly tables: readonly DocumentTemplateTable[];
+  /**
+   * PAPERS-LINKED-1: the records that link here, one entry a link and list,
+   * with what can stand under each of them.
+   */
+  readonly linked?: ReadonlyArray<
+    DocumentTemplateTable & { readonly lines: readonly DocumentTemplateTable[] }
+  >;
   readonly templates: readonly DocumentTemplateRevision[];
   readonly linkedPublications?: readonly {
     revisionId: string;
@@ -849,6 +865,90 @@ export function documentOffers(
       ((query.parameters ?? []) as Json[]).length ===
         (query.legalEntityScope ? 1 : 0),
   );
+  // PAPERS-LINKED-1: what a get works out, offered as the compiler admits it.
+  const workedChoices = (query: Json): DocumentTemplateChoice[] => {
+    const v6 = definition as unknown as Parameters<typeof workedFiguresOf>[0];
+    const read = query as unknown as Parameters<typeof workedFiguresOf>[1] & {
+      readonly queryId: string;
+    };
+    const declared = [
+      v6.rollups,
+      v6.derivedTotals,
+      v6.calculatedDisplayFields,
+    ].flatMap((all) =>
+      (all ?? []).filter(
+        ({ entityId }) => entityId === read.sourceEntity.targetId,
+      ),
+    );
+    if (!declared.length) return [];
+    const figures = workedFiguresOf(v6, read);
+    return typeof figures === 'string'
+      ? []
+      : declared
+          .filter(
+            ({ fieldId }) =>
+              workedRefusal(v6, read, figures, fieldId, null) === null,
+          )
+          .map(({ fieldId, label }) => ({ fieldId, label, kind: 'worked' }));
+  };
+  const listsOf = (
+    relation: Json,
+    company: boolean | null,
+    name: (childId: string) => string,
+  ): DocumentTemplateTable[] => {
+    const childId = String((relation.sourceEntity as Json).targetId);
+    return recordQueries
+      .filter(
+        (query) =>
+          query.queryType === 'list' &&
+          (query.sourceEntity as Json).targetId === childId &&
+          (company === null || Boolean(query.legalEntityScope) === company),
+      )
+      .map((query) => ({
+        ...queryChoices(query),
+        relationId: String(relation.relationId),
+        label: name(childId),
+      }))
+      .filter(({ fields }) => fields.length);
+  };
+  const linkedTables = (
+    entityId: string,
+  ): NonNullable<DocumentTemplateTarget['linked']> => {
+    const company = recordQueries.some(
+      (query) =>
+        query.queryType === 'get' &&
+        (query.sourceEntity as Json).targetId === entityId &&
+        query.legalEntityScope,
+    );
+    const to = (target: string, owned: boolean) =>
+      (definition.relations ?? []).filter(
+        (relation) =>
+          relation.lifecycle === 'active' &&
+          (relation.targetEntity as Json).targetId === target &&
+          (relation.ownership === 'reference' ||
+            (owned && relation.ownership === 'parentScopedChild')),
+      );
+    return to(entityId, false).flatMap((relation) =>
+      listsOf(
+        relation,
+        company,
+        (childId) =>
+          `${entityLabel.get(childId) ?? childId} (${relationLinkLabel(definition, String(relation.relationId))})`,
+      ).map((table) => ({
+        ...table,
+        lines: to(
+          String((relation.sourceEntity as Json).targetId),
+          true,
+        ).flatMap((under) =>
+          listsOf(
+            under,
+            company,
+            (childId) => entityLabel.get(childId) ?? childId,
+          ),
+        ),
+      })),
+    );
+  };
   const documentTemplateTargets: DocumentTemplateTarget[] =
     definition.languageVersion === 'v6'
       ? definition.entities.flatMap((entity) => {
@@ -872,7 +972,13 @@ export function documentOffers(
                 query.queryType === 'get' &&
                 (query.sourceEntity as Json).targetId === entityId,
             )
-            .map(queryChoices)
+            .map((query) => {
+              const worked = workedChoices(query);
+              return {
+                ...queryChoices(query),
+                ...(worked.length && { worked }),
+              };
+            })
             .filter(({ fields }) =>
               fields.some(
                 ({ kind }) =>
@@ -880,6 +986,7 @@ export function documentOffers(
               ),
             );
           if (!queries.length) return [];
+          const linked = linkedTables(entityId);
           const tables = (definition.relations ?? []).flatMap((relation) => {
             if (
               relation.ownership !== 'parentScopedChild' ||
@@ -926,6 +1033,7 @@ export function documentOffers(
               label,
               queries,
               tables,
+              ...(linked.length && { linked }),
               templates,
               ...(linkedPublications.length ? { linkedPublications } : {}),
             },
@@ -972,7 +1080,11 @@ export function documentOffers(
           fields: templateFieldIds(t).map((id) => ({
             id,
             label: String(
-              definition.fields.find((f) => f.fieldId === id)?.label ?? id,
+              definition.fields.find((f) => f.fieldId === id)?.label ??
+                target.queries
+                  .flatMap(({ worked }) => worked ?? [])
+                  .find(({ fieldId }) => fieldId === id)?.label ??
+                id,
             ),
           })),
         }));

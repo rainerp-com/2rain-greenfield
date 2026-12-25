@@ -18,6 +18,13 @@ export interface DocumentPdfInput {
         readonly title: string;
         readonly columns: readonly string[];
         readonly rows: ReadonlyArray<readonly string[]>;
+        /** PAPERS-LINKED-1: one more row, under the last, in bold. */
+        readonly total?: readonly string[];
+        /** PAPERS-LINKED-1: the rows under each row, set in from the left. */
+        readonly under?: {
+          readonly columns: readonly string[];
+          readonly rows: ReadonlyArray<ReadonlyArray<readonly string[]>>;
+        };
       }
   >;
 }

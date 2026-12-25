@@ -5727,8 +5727,16 @@ function documentTemplateForm(
         ] as const,
     ),
   );
+  const firstTable =
+    current?.layout.findIndex(
+      ({ kind }) =>
+        kind === 'table' || kind === 'linkedTable' || kind === 'worked',
+    ) ?? -1;
   const fields =
-    current?.layout.filter((block) => block.kind === 'field') ?? [];
+    (firstTable < 0
+      ? current?.layout
+      : current?.layout.slice(0, firstTable)
+    )?.filter((block) => block.kind === 'field') ?? [];
   const fieldSlots = Array.from(
     { length: Math.max(6, fields.length) },
     (_, index) =>
@@ -5755,6 +5763,7 @@ function documentTemplateForm(
     </select></label>`,
       ).join('')
     : '';
+  const linkedPart = linkedTemplateFields(target, current, headerOptions);
   const heading = current?.layout.find((block) => block.kind === 'heading');
   const text = current?.layout.find((block) => block.kind === 'text');
   const value = (value: string | undefined) => escapeHtml(value ?? '');
@@ -5781,6 +5790,7 @@ function documentTemplateForm(
       ${options(tableOptions, table?.currencyFieldId ? [table.queryId, table.parentRelationId, table.currencyFieldId].join('/') : undefined)}</select></label></details>`
         : ''
     }
+    ${linkedPart}
     <label>Locale <select name="locale">${options(locale, current?.format.locale)}</select></label>
     <label>Time zone <input name="timeZone" required maxlength="64" value="${escapeHtml(current?.format.timeZone ?? 'UTC')}"></label>
     <label>Currency <select name="currency">${plainOptions(['CAD', 'USD', 'EUR', 'GBP'], current?.format.currency)}</select></label>
@@ -5789,6 +5799,115 @@ function documentTemplateForm(
     <label><input type="checkbox" name="numberGrouping"${current?.format.numberGrouping !== false ? ' checked' : ''}> Group digits</label>
     <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
     <button class="primary-action">Draft template revision</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
+}
+
+/** PAPERS-LINKED-1: records that link here, and what stands under the tables. */
+function linkedTemplateFields(
+  target: DocumentTemplateTarget,
+  current: DocumentTemplateTarget['templates'][number] | undefined,
+  headerOptions: readonly (readonly [string, string])[],
+): string {
+  const table = current?.layout.find((block) => block.kind === 'linkedTable');
+  const at = (...parts: (string | undefined)[]) =>
+    parts.every((part) => part !== undefined) ? parts.join('/') : undefined;
+  const linkedOptions = (target.linked ?? []).flatMap((entry) =>
+    entry.fields.map(
+      ({ fieldId, label }) =>
+        [
+          `${entry.queryId}/${entry.relationId}/${fieldId}`,
+          `${entry.label} · ${label}`,
+        ] as const,
+    ),
+  );
+  const lineOptions = (target.linked ?? []).flatMap((entry) =>
+    entry.lines.flatMap((line) =>
+      line.fields.map(
+        ({ fieldId, label }) =>
+          [
+            `${entry.queryId}/${entry.relationId}/${line.queryId}/${line.relationId}/${fieldId}`,
+            `${entry.label} · ${line.label} · ${label}`,
+          ] as const,
+      ),
+    ),
+  );
+  const own = (fieldId: string | undefined) =>
+    at(table?.queryId, table?.relationId, fieldId);
+  const line = (fieldId: string | undefined) =>
+    at(
+      table?.queryId,
+      table?.relationId,
+      table?.lines?.queryId,
+      table?.lines?.relationId,
+      fieldId,
+    );
+  const select = (
+    label: string,
+    name: string,
+    empty: string,
+    choices: readonly (readonly [string, string])[],
+    selected: string | undefined,
+  ) =>
+    `<label>${label} <select name="${name}"><option value="">${empty}</option>${options(choices, selected)}</select></label>`;
+  const direction = (label: string, name: string, chosen: string | undefined) =>
+    `<label>${label} <select name="${name}">${options(
+      [
+        ['ascending', 'Lowest or earliest first'],
+        ['descending', 'Highest or latest first'],
+      ],
+      chosen,
+    )}</select></label>`;
+  const slots = (label: string, name: string, each: (i: number) => string) =>
+    Array.from({ length: 6 }, (_, index) =>
+      each(index)
+        .replace('@@', `${label} ${index + 1}`)
+        .replace('##', name + index),
+    ).join('');
+  const workedOptions = target.queries.flatMap((query) =>
+    (query.worked ?? []).map(
+      ({ fieldId, label }) =>
+        [
+          `${query.queryId}/${fieldId}`,
+          `${label}, worked out (${queryTitle(query.queryId)})`,
+        ] as const,
+    ),
+  );
+  const start =
+    current?.layout.findIndex(
+      ({ kind }) =>
+        kind === 'table' || kind === 'linkedTable' || kind === 'worked',
+    ) ?? -1;
+  const under =
+    start < 0
+      ? []
+      : current!.layout
+          .slice(start)
+          .flatMap((block) =>
+            block.kind === 'field' || block.kind === 'worked'
+              ? [`${current!.headerQueryId}/${block.fieldId}`]
+              : [],
+          );
+  const linked = linkedOptions.length
+    ? `<details${table ? ' open' : ''}><summary>Records that link here</summary>
+      <p>Prints every record that links to this one through the link you choose. A person who may not see them is told so before the paper is made.</p>
+      <label>Table heading <input name="linkedLabel" maxlength="80" value="${escapeHtml(table?.label ?? '')}"></label>
+      ${slots('Column', 'linked_', (index) => select('@@', '##', 'Leave empty', linkedOptions, own(table?.columns[index]?.fieldId)))}
+      ${select('In order of', 'linkedOrder', 'The first column', linkedOptions, own(table?.order?.fieldId))}
+      ${direction('Order', 'linkedOrderDirection', table?.order?.direction)}
+      ${select('Add up', 'linkedSum', 'Nothing', linkedOptions, own(table?.sum?.fieldId))}
+      <label>Name of the sum <input name="linkedSumLabel" maxlength="80" value="${escapeHtml(table?.sum?.label ?? '')}" placeholder="Total"></label>
+      ${
+        lineOptions.length
+          ? `<fieldset><legend>Under each of them</legend>
+      ${slots('Line column', 'linkedLine_', (index) => select('@@', '##', 'Leave empty', lineOptions, line(table?.lines?.columns[index]?.fieldId)))}
+      ${select('Lines in order of', 'linkedLineOrder', 'The line number, or the first column', lineOptions, line(table?.lines?.order?.fieldId))}
+      ${direction('Order of the lines', 'linkedLineOrderDirection', table?.lines?.order?.direction)}</fieldset>`
+          : ''
+      }</details>`
+    : '';
+  return `${linked}
+    <details${under.length ? ' open' : ''}><summary>Under the tables</summary>
+      <p>A worked-out figure prints as the record’s page shows it.</p>
+      ${slots('Figure', 'under_', (index) => select('@@', '##', 'Leave empty', [...workedOptions, ...headerOptions], under[index]))}</details>`;
 }
 
 function queryTitle(id: string) {

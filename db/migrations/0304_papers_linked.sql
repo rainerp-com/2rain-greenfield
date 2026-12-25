@@ -1,0 +1,325 @@
+-- PAPERS-LINKED-1: a paper may print records that link to its record, the
+-- rows under those, and figures its record works out from linked records. Such a
+-- source names the links it was reached by (`path`, nearest first, one or two);
+-- a paper without them is checked word for word as before. No new grant.
+
+-- The records that stand at the end of `path` below this record now, with their
+-- revisions, in ID order and one past the limit; NULL when the path is not one
+-- of the live release. `lock_rows` keeps them until the transaction ends.
+CREATE FUNCTION platform.document_path_records(t uuid, e uuid, storage jsonb, source_entity text,
+  scope text, path jsonb, record_key uuid, lock_rows boolean)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE near_link jsonb; far_link jsonb; own jsonb; mid jsonb; found jsonb; company text; BEGIN
+  IF jsonb_typeof(path) IS DISTINCT FROM 'array' OR jsonb_array_length(path) NOT IN (1, 2) OR scope IS NULL
+    OR record_key IS NULL OR (scope <> 'shared' AND NOT pg_input_is_valid(scope, 'uuid')) THEN RETURN NULL; END IF;
+  SELECT value INTO near_link FROM jsonb_array_elements(storage->'relations')
+    WHERE value->>'relationId' = path->>0 AND value->>'sourceEntityId' = source_entity
+      AND value->>'ownership' IN ('reference', 'parentScopedChild');
+  SELECT value INTO own FROM jsonb_array_elements(storage->'entities')
+    WHERE value->>'entityId' = source_entity AND value->>'lifecycle' = 'active' AND value->>'storageClass' = 'dedicatedTable';
+  IF near_link IS NULL OR own IS NULL OR (own ? 'legalEntity') IS DISTINCT FROM (scope <> 'shared') THEN RETURN NULL; END IF;
+  IF jsonb_array_length(path) = 2 THEN
+    SELECT value INTO far_link FROM jsonb_array_elements(storage->'relations')
+      WHERE value->>'relationId' = path->>1 AND value->>'sourceEntityId' = near_link->>'targetEntityId'
+        AND value->>'ownership' IN ('reference', 'parentScopedChild');
+    SELECT value INTO mid FROM jsonb_array_elements(storage->'entities')
+      WHERE value->>'entityId' = near_link->>'targetEntityId' AND value->>'lifecycle' = 'active'
+        AND value->>'storageClass' = 'dedicatedTable';
+    IF far_link IS NULL OR mid IS NULL OR (mid ? 'legalEntity') IS DISTINCT FROM (scope <> 'shared') THEN RETURN NULL; END IF;
+  END IF;
+  company := CASE WHEN scope = 'shared' THEN '' ELSE ' AND %1$s.%2$I = $4::uuid' END;
+  EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''recordId'', id::text, ''revision'', revision) ORDER BY id), ''[]''::jsonb)
+    FROM (SELECT own.%I AS id, own.%I AS revision FROM north_star_module.%I own%s
+      WHERE own.tenant_id = $1 AND own.environment_id = $2 AND own.%I IS NULL%s%s
+      ORDER BY own.%I LIMIT 301%s) live',
+    own #>> '{recordIdentity,column}', own #>> '{optimisticRevision,column}', own->>'physicalTableName',
+    CASE WHEN mid IS NULL THEN '' ELSE format(' JOIN north_star_module.%I mid ON mid.%I = own.%I
+        AND mid.tenant_id = $1 AND mid.environment_id = $2 AND mid.%I IS NULL AND mid.%I = $3%s',
+      mid->>'physicalTableName', mid #>> '{recordIdentity,column}', near_link #>> '{relationColumn,physicalName}',
+      mid #>> '{archive,archivedAtColumn}', far_link #>> '{relationColumn,physicalName}',
+      format(company, 'mid', mid #>> '{legalEntity,column}')) END,
+    own #>> '{archive,archivedAtColumn}', format(company, 'own', own #>> '{legalEntity,column}'),
+    CASE WHEN mid IS NULL THEN format(' AND own.%I = $3', near_link #>> '{relationColumn,physicalName}') ELSE '' END,
+    own #>> '{recordIdentity,column}', CASE WHEN lock_rows THEN ' FOR SHARE' ELSE '' END)
+    INTO found USING t, e, record_key, scope;
+  RETURN found;
+EXCEPTION WHEN undefined_table OR undefined_column THEN RETURN NULL; END $$;
+REVOKE ALL ON FUNCTION platform.document_path_records(uuid,uuid,jsonb,text,text,jsonb,uuid,boolean) FROM PUBLIC;
+
+-- The stored rows of a source, in the order `document_path_records` gives.
+CREATE FUNCTION platform.document_source_rows(source jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(jsonb_agg(value ORDER BY value->>'recordId' COLLATE "C"), '[]'::jsonb)
+    FROM jsonb_array_elements(source->'rows')
+$$;
+REVOKE ALL ON FUNCTION platform.document_source_rows(jsonb) FROM PUBLIC;
+
+-- 0060's check of one source, with the sources that name a path.
+CREATE OR REPLACE FUNCTION platform.document_source_allowed(app jsonb, issued_app jsonb, storage jsonb,
+  source jsonb, scope text, entity text, record_key uuid, verify_revision boolean)
+RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE i record; q jsonb; issued_query jsonb; field jsonb; stored bigint;
+  source_row jsonb; relation jsonb; target jsonb; current_rows jsonb; parent text := source->>'parentRelationId';
+  source_entity text := source->>'entityId'; BEGIN
+  SELECT * INTO i FROM platform.document_identity();
+  SELECT value INTO q FROM jsonb_array_elements(app->'queries') WHERE value->>'queryId' = source->>'queryId';
+  SELECT value INTO issued_query FROM jsonb_array_elements(issued_app->'queries')
+    WHERE value->>'queryId' = source->>'queryId';
+  IF q IS NULL OR (q - 'selections') IS DISTINCT FROM (issued_query - 'selections')
+     OR q #>> '{sourceEntity,targetId}' IS DISTINCT FROM source_entity
+     OR q->>'lifecycle' IS DISTINCT FROM 'active' OR q->>'tier' IS DISTINCT FROM 'q0'
+     OR q ? 'readModel'
+     OR coalesce(source->>'companyId','shared') IS DISTINCT FROM scope
+     OR NOT EXISTS (
+       SELECT FROM jsonb_array_elements(app->'permissions') perm
+       WHERE perm->>'permissionId' = q #>> '{permission,targetId}'
+         AND perm->>'lifecycle' = 'active'
+         AND platform.document_granted(scope, perm->>'permissionId', perm #>> '{resource,targetId}'))
+     OR (scope <> 'shared' AND NOT platform.document_granted(scope,
+       'northstar.runtime:permission.legal-entity-read-scope', 'northstar.runtime:scope.legal-entity'))
+     OR jsonb_typeof(source->'rows') IS DISTINCT FROM 'array'
+     OR jsonb_array_length(source->'rows') > CASE WHEN source ? 'path' THEN 300 ELSE 100 END
+     OR jsonb_typeof(source->'fields') IS DISTINCT FROM 'array'
+  THEN RETURN false; END IF;
+  IF source ? 'path' THEN
+    -- Reached through one or two links; its first is the one named above.
+    IF jsonb_typeof(source->'path') IS DISTINCT FROM 'array' OR parent IS NULL OR source #>> '{path,0}' IS DISTINCT FROM parent
+      OR q->>'queryType' IS DISTINCT FROM 'list' THEN RETURN false; END IF;
+  ELSIF parent IS NULL THEN
+    IF source_entity IS DISTINCT FROM entity OR q->>'queryType' IS DISTINCT FROM 'get'
+       OR jsonb_array_length(source->'rows') <> 1
+       OR source #>> '{rows,0,recordId}' IS DISTINCT FROM record_key::text
+    THEN RETURN false; END IF;
+  ELSE
+    SELECT value INTO relation FROM jsonb_array_elements(storage->'relations')
+    WHERE value->>'relationId' = parent AND value->>'sourceEntityId' = source_entity
+      AND value->>'targetEntityId' = entity AND value->>'ownership' = 'parentScopedChild';
+    IF relation IS NULL OR q->>'queryType' IS DISTINCT FROM 'list' THEN RETURN false; END IF; END IF;
+  FOR field IN SELECT * FROM jsonb_array_elements(source->'fields') LOOP
+    IF NOT EXISTS (
+      SELECT FROM jsonb_array_elements(app->'fields') f
+      WHERE f->>'fieldId' = field->>'fieldId'
+        AND f->>'lifecycle' = 'active'
+        AND f #>> '{entity,targetId}' = source_entity
+        AND f->>'classification' IN ('public','internal')
+        AND f->>'classification' = field->>'classification'
+        AND f #>> '{fieldType,kind}' = field->>'fieldKind'
+        AND (f #>> '{fieldType,currencyCode}') IS NOT DISTINCT FROM (field->>'currencyCode')
+        AND EXISTS (SELECT FROM jsonb_array_elements(q->'selections') selection
+          WHERE selection #>> '{field,targetId}' = field->>'fieldId'))
+    THEN RETURN false; END IF; END LOOP;
+  IF source ? 'path' THEN
+    -- Read again later, the paper stands on its own bytes: a linked record that
+    -- changed or was archived since does not close it. Made, answered or
+    -- signed, it must still say what those records say.
+    RETURN NOT verify_revision OR (platform.document_path_records(i.tenant_id, i.environment_id, storage, source_entity,
+      scope, source->'path', record_key, true) = platform.document_source_rows(source)) IS TRUE; END IF;
+  IF verify_revision AND relation IS NOT NULL THEN
+    -- The issuer locks the parent before this probe. Child writers take a
+    -- parent share lock even for the first insert. Compare the current set
+    -- including an empty set, and cap the probe at one past the render limit.
+    SELECT value INTO target FROM jsonb_array_elements(storage->'entities')
+      WHERE value->>'entityId' = source_entity AND value->>'lifecycle' = 'active';
+    IF target->>'storageClass' IS DISTINCT FROM 'dedicatedTable'
+       OR (target ? 'legalEntity') IS DISTINCT FROM (scope <> 'shared')
+    THEN RETURN false; END IF;
+    EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(
+        ''recordId'', id::text, ''revision'', revision) ORDER BY id), ''[]''::jsonb)
+      FROM (SELECT %I AS id, %I AS revision FROM north_star_module.%I
+        WHERE tenant_id = $1 AND environment_id = $2 AND %I = $3 AND %I IS NULL%s
+        ORDER BY %I LIMIT 101 FOR SHARE) live',
+      target #>> '{recordIdentity,column}', target #>> '{optimisticRevision,column}',
+      target->>'physicalTableName', relation #>> '{relationColumn,physicalName}',
+      target #>> '{archive,archivedAtColumn}',
+      CASE WHEN scope = 'shared' THEN '' ELSE format(' AND %I = $4::uuid', target #>> '{legalEntity,column}') END,
+      target #>> '{recordIdentity,column}')
+    INTO current_rows USING i.tenant_id, i.environment_id, record_key, scope;
+    RETURN current_rows = (SELECT coalesce(jsonb_agg(value ORDER BY value->>'recordId' COLLATE "C"), '[]'::jsonb)
+                            FROM jsonb_array_elements(source->'rows')); END IF;
+  FOR source_row IN SELECT * FROM jsonb_array_elements(source->'rows') ORDER BY value->>'recordId' LOOP
+    stored := platform.document_record_revision(i.tenant_id, i.environment_id, storage, source_entity,
+      scope, (source_row->>'recordId')::uuid, parent, record_key, verify_revision);
+    IF stored IS NULL OR (verify_revision AND stored IS DISTINCT FROM (source_row->>'revision')::bigint)
+    THEN RETURN false; END IF; END LOOP;
+  RETURN true; END $$;
+
+-- 0060's check of a whole paper (named so since 0124), with the two blocks.
+CREATE OR REPLACE FUNCTION platform.document_module_generated_allowed(source jsonb, issued_release uuid, scope text,
+  entity text, record_key uuid, verify_revision boolean)
+RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE i record; app jsonb; issued_app jsonb; storage jsonb; binding jsonb; brand jsonb; template jsonb;
+  block jsonb; binding_index integer := 1; required_field text;
+  part jsonb; part_key text; part_path jsonb; at_block bigint; left_out jsonb := coalesce(source->'leftOut', '[]'::jsonb); BEGIN
+  IF source IS NULL THEN RETURN true; END IF;
+  SELECT * INTO i FROM platform.document_identity();
+  app := platform.document_app(i.tenant_id, i.environment_id);
+  issued_app := platform.document_app(i.tenant_id, i.environment_id, issued_release);
+  storage := platform.document_storage(i.tenant_id, i.environment_id);
+  IF source->>'renderer' IS DISTINCT FROM 'pdfkit-0.17.2/quickjs/v1'
+     OR source->>'brandRevision' IS DISTINCT FROM 'platform-default'
+     OR source->'logo' IS DISTINCT FROM 'null'::jsonb
+     OR source->>'recordId' IS DISTINCT FROM record_key::text
+     OR (source->>'inputDigest' ~ '^[0-9a-f]{64}$') IS DISTINCT FROM true
+     OR jsonb_typeof(source->'queries') IS DISTINCT FROM 'array'
+     OR jsonb_array_length(source->'queries') NOT BETWEEN 1 AND 25
+     OR NOT EXISTS (SELECT FROM platform.tenant_releases r WHERE
+       (r.tenant_id,r.environment_id,r.release_id,r.content_hash) =
+       (i.tenant_id,i.environment_id,issued_release,source->>'releaseRoot'))
+  THEN RETURN false; END IF;
+  SELECT value INTO template FROM jsonb_array_elements(issued_app->'documentTemplateRevisions')
+    WHERE value->>'templateId' = source->>'templateId' AND value->>'revisionId' = source->>'revisionId'
+      AND value->>'entityId' = entity;
+  IF template IS NULL OR NOT EXISTS (
+    SELECT FROM jsonb_array_elements(issued_app->'documentTemplatePointers') pointer
+    WHERE pointer->>'templateId' = source->>'templateId'
+      AND pointer->>'activeRevisionId' = source->>'revisionId')
+    OR source #>> '{queries,0,queryId}' IS DISTINCT FROM template->>'headerQueryId'
+    OR source #>> '{queries,0,parentRelationId}' IS NOT NULL
+  THEN RETURN false; END IF;
+  binding := source #> '{queries,0}';
+  FOR required_field IN
+    SELECT template->>'identityFieldId'
+    UNION SELECT template->>'currencyFieldId'
+    UNION SELECT value->>'fieldId' FROM jsonb_array_elements(template->'layout') WHERE value->>'kind' = 'field'
+  LOOP
+    IF required_field IS NOT NULL
+       AND (binding->'fields' @> jsonb_build_array(jsonb_build_object('fieldId',required_field))) IS DISTINCT FROM true
+    THEN RETURN false; END IF; END LOOP;
+  FOR block, at_block IN SELECT value, n - 1 FROM jsonb_array_elements(template->'layout') WITH ORDINALITY x(value, n)
+    WHERE value->>'kind' IN ('table', 'linkedTable', 'worked') ORDER BY n LOOP
+    -- What the maker could not see was named to them before the paper was made.
+    IF block->>'kind' <> 'table' AND left_out ? at_block::text THEN CONTINUE; END IF;
+    IF block->>'kind' = 'worked' THEN
+      IF (source #> '{queries,0,worked}' ? (block->>'fieldId')) IS DISTINCT FROM true THEN RETURN false; END IF;
+      CONTINUE; END IF;
+    FOR part, part_key, part_path IN SELECT x.part, x.key, x.path FROM (
+      SELECT 1 AS n, block AS part, at_block::text AS key,
+        CASE WHEN block->>'kind' = 'linkedTable' THEN jsonb_build_array(block->'relationId') END AS path
+      UNION ALL SELECT 2, block->'lines', at_block || '/lines', jsonb_build_array(block #> '{lines,relationId}', block->'relationId')
+        WHERE block ? 'lines' AND NOT left_out ? (at_block || '/lines')) x ORDER BY x.n
+    LOOP
+      binding := source->'queries'->binding_index;
+      IF binding->>'queryId' IS DISTINCT FROM part->>'queryId'
+         OR binding->'path' IS DISTINCT FROM part_path
+         OR binding->>'parentRelationId' IS DISTINCT FROM coalesce(part_path->>0, part->>'parentRelationId')
+      THEN RETURN false; END IF;
+      FOR required_field IN
+        SELECT part->>'currencyFieldId'
+        UNION SELECT value->>'fieldId' FROM jsonb_array_elements(part->'columns')
+      LOOP
+        IF required_field IS NOT NULL AND NOT (part_path IS NOT NULL AND left_out ? (part_key || '/' || required_field))
+          AND (binding->'fields' @> jsonb_build_array(jsonb_build_object('fieldId',required_field))) IS DISTINCT FROM true
+        THEN RETURN false; END IF; END LOOP;
+      binding_index := binding_index + 1; END LOOP; END LOOP;
+  -- After the tables: the records a printed figure was added up from. They
+  -- print nothing themselves, so they name no field.
+  FOR binding IN SELECT value FROM jsonb_array_elements(source->'queries') WITH ORDINALITY x(value, n) WHERE n > binding_index LOOP
+    IF NOT binding ? 'path' OR binding->'fields' IS DISTINCT FROM '[]'::jsonb
+      OR NOT source #> '{queries,0}' ? 'worked' THEN RETURN false; END IF; END LOOP;
+  FOR binding IN SELECT * FROM jsonb_array_elements(source->'queries') LOOP
+    IF NOT platform.document_source_allowed(app, issued_app, storage, binding, scope, entity, record_key, verify_revision)
+    THEN RETURN false; END IF; END LOOP;
+  brand := source->'companyBrandSource';
+  IF scope = 'shared' THEN RETURN brand = 'null'::jsonb; END IF;
+  RETURN (brand->>'queryId' = 'northstar.app:query.legal_entity_get'
+    AND brand->>'parentRelationId' IS NULL
+    AND brand->'fields' @> '[{"fieldId":"northstar.app:field.legal_entity_name"}]'::jsonb
+    AND platform.document_source_allowed(app, issued_app, storage, brand, 'shared',
+      'northstar.app:entity.legal_entity', scope::uuid, verify_revision)) IS TRUE; END $$;
+
+-- 0127's locks, with the linked records a paper was made from.
+CREATE OR REPLACE FUNCTION platform.contact_lock_source_lines(t uuid,e uuid,storage jsonb,source jsonb,co uuid,record_key uuid)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE q jsonb; rel jsonb; child jsonb; BEGIN
+  -- Linked records first, those furthest from the header before the nearer.
+  FOR q IN SELECT value FROM jsonb_array_elements(source->'queries') WHERE value ? 'path'
+    ORDER BY jsonb_array_length(value->'path') DESC, value->>'path' LOOP
+    IF platform.document_path_records(t,e,storage,q->>'entityId',co::text,q->'path',record_key,true) IS NULL THEN
+      RAISE EXCEPTION 'Unavailable decision source' USING ERRCODE='D0404'; END IF; END LOOP;
+  FOR q IN SELECT value FROM jsonb_array_elements(source->'queries') WHERE value ? 'parentRelationId'
+    AND NOT value ? 'path' AND value->>'parentRelationId' IS NOT NULL ORDER BY value->>'parentRelationId' LOOP
+    SELECT value INTO rel FROM jsonb_array_elements(storage->'relations')
+      WHERE value->>'relationId'=q->>'parentRelationId' AND value->>'ownership'='parentScopedChild';
+    SELECT value INTO child FROM jsonb_array_elements(storage->'entities')
+      WHERE value->>'entityId'=rel->>'sourceEntityId' AND value->>'storageClass'='dedicatedTable';
+    IF child IS NULL OR NOT child ? 'legalEntity' THEN RAISE EXCEPTION 'Unavailable decision source' USING ERRCODE='D0404'; END IF;
+    EXECUTE format('SELECT count(*) FROM (SELECT 1 FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2
+      AND %I=$3 AND %I=$4 ORDER BY %I FOR SHARE) locked',child->>'physicalTableName',
+      child #>> '{legalEntity,column}',rel #>> '{relationColumn,physicalName}',child #>> '{recordIdentity,column}')
+      USING t,e,co,record_key; END LOOP;
+  RETURN; END $$;
+
+-- 0232's guard: a move that waits for a signature reads linked records too.
+CREATE OR REPLACE FUNCTION north_star_internal.transition_guard_signature(
+  entity text, scope text, record_key uuid, field text
+) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  o platform.signature_obligations; source jsonb; storage jsonb; q jsonb; relation jsonb; child jsonb; live jsonb; BEGIN
+  IF t IS NULL OR e IS NULL OR scope IS NULL OR NOT pg_input_is_valid(scope, 'uuid') THEN RETURN false; END IF;
+  SELECT * INTO o FROM platform.signature_obligations x
+    WHERE (x.tenant_id, x.environment_id, x.entity_id, x.record_id, x.field_id) = (t, e, entity, record_key, field)
+      AND x.company_id = scope::uuid
+    FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  -- Read after the lock: a void made while we waited is seen here.
+  IF NOT EXISTS (SELECT FROM platform.signature_outcomes s
+      WHERE s.obligation_id = o.obligation_id AND s.pointer_revision = o.pointer_revision AND s.kind = 'signed'
+        AND (s.version_id, s.digest) = (o.version_id, o.digest)
+        AND o.status = 'complete' AND NOT EXISTS (SELECT FROM platform.signature_outcomes v WHERE v.voids = s.outcome_id))
+  THEN RETURN false; END IF;
+  SELECT v.generated_source INTO source FROM platform.document_versions v
+    WHERE (v.tenant_id, v.environment_id, v.version_id, v.digest, v.owner_scope, v.entity_id, v.record_id) =
+      (t, e, o.version_id, o.digest, o.company_id::text, o.entity_id, o.record_id);
+  IF source IS NULL OR source #>> '{queries,0,rows,0,recordId}' IS DISTINCT FROM record_key::text
+    OR source #>> '{queries,0,parentRelationId}' IS NOT NULL THEN RETURN false; END IF;
+  storage := platform.document_storage(t, e);
+  IF platform.document_record_revision(t, e, storage, entity, o.company_id::text, record_key)
+    IS DISTINCT FROM (source #>> '{queries,0,rows,0,revision}')::bigint THEN RETURN false; END IF;
+  FOR q IN SELECT value FROM jsonb_array_elements(source->'queries') WITH ORDINALITY x(value, n) WHERE n > 1 LOOP
+    IF q ? 'path' THEN
+      IF (platform.document_path_records(t, e, storage, q->>'entityId', o.company_id::text, q->'path', record_key, false)
+        = platform.document_source_rows(q)) IS DISTINCT FROM true THEN RETURN false; END IF;
+      CONTINUE; END IF;
+    SELECT value INTO relation FROM jsonb_array_elements(storage->'relations')
+      WHERE value->>'relationId' = q->>'parentRelationId' AND value->>'sourceEntityId' = q->>'entityId'
+        AND value->>'targetEntityId' = entity AND value->>'ownership' = 'parentScopedChild';
+    SELECT value INTO child FROM jsonb_array_elements(storage->'entities')
+      WHERE value->>'entityId' = q->>'entityId' AND value->>'lifecycle' = 'active'
+        AND value->>'storageClass' = 'dedicatedTable' AND value ? 'legalEntity';
+    IF relation IS NULL OR child IS NULL THEN RETURN false; END IF;
+    -- As document_source_allowed (0060) compares them, one past the print limit.
+    EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''recordId'', id::text, ''revision'', revision) ORDER BY id), ''[]''::jsonb)
+      FROM (SELECT %I AS id, %I AS revision FROM north_star_module.%I
+        WHERE tenant_id = $1 AND environment_id = $2 AND %I = $3 AND %I IS NULL AND %I = $4 ORDER BY %I LIMIT 101) rows',
+      child #>> '{recordIdentity,column}', child #>> '{optimisticRevision,column}', child->>'physicalTableName',
+      relation #>> '{relationColumn,physicalName}', child #>> '{archive,archivedAtColumn}',
+      child #>> '{legalEntity,column}', child #>> '{recordIdentity,column}')
+      INTO live USING t, e, record_key, o.company_id;
+    IF live IS DISTINCT FROM (SELECT coalesce(jsonb_agg(value ORDER BY value->>'recordId' COLLATE "C"), '[]'::jsonb)
+      FROM jsonb_array_elements(q->'rows')) THEN RETURN false; END IF; END LOOP;
+  RETURN true; END $$;
+
+-- 0116's check of what a customer's link shows, with worked-out figures.
+CREATE OR REPLACE FUNCTION platform.contact_version_allowed(g platform.contact_grants,link jsonb) RETURNS boolean
+LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS(SELECT FROM platform.document_versions v WHERE
+    (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id,v.digest)=
+    (g.tenant_id,g.environment_id,g.company_id::text,g.entity_id,g.record_id,g.version_id,g.digest)
+    AND (v.scan_policy_version<>'northstar.document-scanner.local-demo/v1' OR
+      NOT EXISTS(SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot'))
+    AND v.generated_source IS NOT NULL AND v.generated_source->>'templateId'=link #>> '{purpose,templateId}'
+    AND v.generated_source->>'revisionId'=link #>> '{purpose,revisionId}'
+    AND link #> '{purpose,includeCompanyName}'='true'::jsonb
+    AND platform.document_fields(g.company_id::text,g.entity_id,'download',g.release_id) IS NOT NULL
+    AND platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false)
+    AND NOT EXISTS(SELECT FROM jsonb_array_elements(v.generated_source->'queries') q,
+      jsonb_array_elements(q->'fields') f WHERE NOT ((link #> '{purpose,disclosedFieldIds}') ? (f->>'fieldId')))
+    AND NOT EXISTS(SELECT FROM jsonb_array_elements((v.generated_source->'queries') ||
+      jsonb_build_array(v.generated_source->'companyBrandSource')) q,jsonb_array_elements(q->'fields') f
+      WHERE NOT platform.document_granted(g.company_id::text,replace(f->>'fieldId',':field.',':permission.customer_disclose_'),f->>'fieldId'))
+    -- A figure the record works out is disclosed as a printed field is.
+    AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(coalesce(v.generated_source #> '{queries,0,worked}','[]')) figure
+      WHERE NOT ((link #> '{purpose,disclosedFieldIds}') ? figure)
+        OR NOT platform.document_granted(g.company_id::text,replace(figure,':field.',':permission.customer_disclose_'),figure)))
+$$;

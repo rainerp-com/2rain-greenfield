@@ -91,6 +91,8 @@ import {
   type DocumentQuerySource,
   type GeneratedDocumentSource,
 } from './document-template-sources.js';
+import { leftOutSentence } from './document-linked-sources.js';
+import { LINKED_PAPER_MAX_ROWS } from '../../canonical-model/src/linked-paper.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import {
   customerDecisionCandidates,
@@ -112,6 +114,9 @@ type DocumentRelease = {
   readonly policy: PostgresCurrentPolicyGateway;
   readonly storage: StorageTargetPayloadV1 | null;
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
+  readonly openItems: () => {
+    readonly definition: unknown;
+  };
 };
 
 interface GoverningRecord {
@@ -621,6 +626,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     retryKey: string,
     signal: AbortSignal,
     deadline = documentDeadline(signal),
+    agreedWithout: string | null = null,
   ): Promise<DocumentMetadata> {
     if (!uuid.test(retryKey))
       throw new DocumentRequestError(400, 'Invalid PDF retry key.');
@@ -658,6 +664,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       template,
       false,
       deadline,
+      agreedWithout,
     );
     const generated: GeneratedDocumentSource = {
       templateId,
@@ -670,6 +677,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
       recordId: target.recordId,
       queries: rendered.queries,
       logo: rendered.logo,
+      ...(rendered.leftOut.length && {
+        leftOut: rendered.leftOut.map(({ key }) => key),
+      }),
       inputDigest: documentDigest(
         Buffer.from(
           canonicalize({
@@ -680,6 +690,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
             recordId: target.recordId,
             queries: rendered.queries,
             logo: rendered.logo,
+            ...(rendered.leftOut.length && {
+              leftOut: rendered.leftOut.map(({ key }) => key),
+            }),
           }),
         ),
       ),
@@ -754,8 +767,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
     template: DocumentTemplateRevision,
     preview: boolean,
     deadline: DocumentDeadline,
+    agreedWithout: string | null = null,
   ) {
-    const { storage, documentFields } = await this.release(
+    const { storage, documentFields, openItems } = await this.release(
       view.release.releaseId,
     );
     if (!storage || !documentFields) throw unavailableBinding();
@@ -785,12 +799,26 @@ export class PostgresDocumentGateway implements DocumentGateway {
           this.queryGateway,
           preview,
           deadline.signal,
+          openItems().definition,
         ),
         brand: await this.companyBrand.resolve(view, target.companyId, context),
       }),
       { retry: false, deadline },
     ).catch((error) => documentDatabaseError(error, deadline));
     if (inputs.record.revision !== initial.revision) throw unavailableBinding();
+
+    // PAPERS-LINKED-1: said before the yes. Nothing is made until the person
+    // presses again for exactly this list; the preview shows the words.
+    const { leftOut } = inputs;
+    const leftOutDigest = leftOut.length
+      ? documentDigest(Buffer.from(canonicalize(leftOut)))
+      : null;
+    if (!preview && leftOutDigest !== null && agreedWithout !== leftOutDigest)
+      throw new DocumentRequestError(
+        409,
+        `${leftOutSentence(leftOut)} Nothing was made. Press Generate PDF again to make it without them.`,
+        { without: leftOutDigest },
+      );
 
     // SALES-TAX-T3A: what is printed of the tax was stored at Issue and never
     // changes, so the revision checked again below covers it too.
@@ -806,9 +834,21 @@ export class PostgresDocumentGateway implements DocumentGateway {
           },
         )
       : [];
+    const blocks = withPrintedTax(inputs.input.blocks, taxes, template.format);
     const input = {
       ...inputs.input,
-      blocks: withPrintedTax(inputs.input.blocks, taxes, template.format),
+      blocks:
+        preview && leftOut.length
+          ? [
+              {
+                kind: 'text' as const,
+                text: safeDocumentPdfText(
+                  leftOutSentence(leftOut).slice(0, 1000),
+                ),
+              },
+              ...blocks,
+            ]
+          : blocks,
       name: safeDocumentPdfText(brand.displayName),
       ink: brand.ink,
       accent: brand.accent,
@@ -833,7 +873,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       },
       { lockSources: true },
     );
-    return { input, bytes, brandRevision: brand.revision, ...sources };
+    return { input, bytes, brandRevision: brand.revision, leftOut, ...sources };
   }
 
   private async authorizeGenerated(
@@ -848,7 +888,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     if (!storage || !documentFields) throw unavailableBinding();
     const context = { storage, fields: documentFields };
     const check = async (source: DocumentQuerySource, entityId: string) => {
-      const { query, entity, relation } = documentSourceQuery(
+      const { query, entity, relation, between } = documentSourceQuery(
         view,
         context,
         source,
@@ -878,6 +918,15 @@ export class PostgresDocumentGateway implements DocumentGateway {
         query.permissionId,
         ...(source.companyId ? [LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID] : []),
       ]);
+      if (source.path) {
+        if (relation)
+          await this.checkPathRecords(client, view, governing, source, {
+            entity,
+            relation,
+            between,
+          });
+        return;
+      }
       const revisions = await withModuleRuntimeRole(client, async () =>
         client.query<{ id: string; revision: string }>(
           `SELECT ${identifier(entity.recordIdentity.column)} AS id,
@@ -934,6 +983,67 @@ export class PostgresDocumentGateway implements DocumentGateway {
     } else if (company) {
       throw unavailableBinding();
     }
+  }
+
+  /**
+   * PAPERS-LINKED-1: the records that link here now, or stand under one that
+   * does, are exactly those the paper was made from, unchanged. A record that
+   * came, went or changed since the read refuses the paper.
+   */
+  private async checkPathRecords(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    governing: GoverningRecord,
+    source: DocumentQuerySource,
+    {
+      entity,
+      relation,
+      between,
+    }: Pick<ReturnType<typeof documentSourceQuery>, 'entity' | 'between'> & {
+      readonly relation: NonNullable<
+        ReturnType<typeof documentSourceQuery>['relation']
+      >;
+    },
+  ) {
+    const live = (one: typeof entity, alias: string) =>
+      `${alias}.tenant_id = $1 AND ${alias}.environment_id = $2
+         AND ${alias}.${identifier(one.archive.archivedAtColumn)} IS NULL
+         AND ${one.legalEntity ? `${alias}.${identifier(one.legalEntity.column)} = $3::uuid` : '$3::uuid IS NULL'}`;
+    const link = identifier(relation.relationColumn.physicalName);
+    const { rows } = await withModuleRuntimeRole(client, async () =>
+      client.query<{ id: string; revision: string }>(
+        `SELECT own.${identifier(entity.recordIdentity.column)} AS id,
+                own.${identifier(entity.optimisticRevision.column)}::text AS revision
+           FROM north_star_module.${identifier(entity.physicalTableName)} own
+           ${
+             between
+               ? `JOIN north_star_module.${identifier(between.entity.physicalTableName)} mid
+             ON own.${link} = mid.${identifier(between.entity.recordIdentity.column)}
+            AND ${live(between.entity, 'mid')}
+            AND mid.${identifier(between.relation.relationColumn.physicalName)} = $4::uuid`
+               : ''
+           }
+          WHERE ${live(entity, 'own')}
+            ${between ? '' : `AND own.${link} = $4::uuid`}
+          ORDER BY own.${identifier(entity.recordIdentity.column)}
+          LIMIT $5 FOR SHARE`,
+        [
+          view.tenantId,
+          view.environmentId,
+          source.companyId,
+          governing.recordId,
+          LINKED_PAPER_MAX_ROWS + 1,
+        ],
+      ),
+    );
+    const now = new Map(rows.map(({ id, revision }) => [id, Number(revision)]));
+    if (
+      now.size !== source.rows.length ||
+      source.rows.some(
+        ({ recordId, revision }) => now.get(recordId) !== revision,
+      )
+    )
+      throw unavailableBinding();
   }
 
   private async acceptUpload(

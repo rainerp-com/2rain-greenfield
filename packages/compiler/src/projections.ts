@@ -25,6 +25,10 @@ import {
   linksKeptAfterArchive,
 } from '../../canonical-model/src/kept-records.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import {
+  LINKED_PAPER_SURFACE_READER,
+  printsLinkedRecords,
+} from '../../canonical-model/src/linked-paper.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -1018,6 +1022,10 @@ export function lowerBaseProjectionPayloads(
                 (revision) => revision.documentKind === 'customerStatement',
               )
                 ? STATEMENT_SURFACE_READER
+                : 0,
+              // PAPERS-LINKED-1: an older reader knows neither block.
+              documents.templates?.revisions.some(printsLinkedRecords)
+                ? LINKED_PAPER_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates

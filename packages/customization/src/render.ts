@@ -1,3 +1,4 @@
+import { printsLinkedRecords } from '../../canonical-model/src/linked-paper.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
 import { compiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
@@ -883,6 +884,14 @@ export function renderReleaseDiff(input: {
   const fieldLabel = (definition: DiffDefinition, fieldId: string) =>
     String(
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
+        // PAPERS-LINKED-1: a paper and its link may show a figure.
+        [
+          definition.rollups,
+          definition.derivedTotals,
+          definition.calculatedDisplayFields as readonly Json[] | undefined,
+        ]
+          .flatMap((all) => all ?? [])
+          .find((figure) => figure.fieldId === fieldId)?.label ??
         fieldId,
     );
   // BATCH-254: two printed fields with one name are told apart by the record
@@ -1455,6 +1464,10 @@ export function renderReleaseDiff(input: {
           ? ` Checks currency using ${revision.currencyFieldId}.`
           : ''),
     );
+    if (printsLinkedRecords(revision))
+      lines.push(
+        'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do.',
+      );
     for (const block of revision.layout) {
       if (block.kind === 'table') {
         lines.push(
@@ -1466,6 +1479,34 @@ export function renderReleaseDiff(input: {
       } else if (block.kind === 'field') {
         lines.push(
           `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
+        );
+      } else if (block.kind === 'worked') {
+        lines.push(
+          `Shows “${block.label}”, the figure “${fieldLabel(to, block.fieldId)}” (${block.fieldId}) that ${entityLabel(to, revision.entityId)} works out when it is read.`,
+        );
+      } else if (block.kind === 'linkedTable') {
+        const typeOf = (queryId: string) =>
+          entityLabel(
+            to,
+            String(
+              (
+                to.queries?.find((query) => query.queryId === queryId)
+                  ?.sourceEntity as Json | undefined
+              )?.targetId ?? queryId,
+            ),
+          );
+        const shown = ({
+          columns,
+          order,
+        }: Pick<typeof block, 'columns' | 'order'>) =>
+          `${columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}${order ? `, in order of “${fieldLabel(to, order.fieldId)}”${order.direction === 'descending' ? ', highest or latest first' : ''}` : ''}`;
+        lines.push(
+          `Shows table “${block.label}”: every record of ${typeOf(block.queryId)} that links here through ${block.relationId}, with ${shown(block)}.${block.sum ? ` Its last row adds up “${fieldLabel(to, block.sum.fieldId)}” as “${block.sum.label}”.` : ''}`,
+          ...(block.lines
+            ? [
+                `Under each of them it shows ${typeOf(block.lines.queryId)} through ${block.lines.relationId}, with ${shown(block.lines)}.`,
+              ]
+            : []),
         );
       } else {
         lines.push(`Shows ${block.kind} “${block.text}”.`);

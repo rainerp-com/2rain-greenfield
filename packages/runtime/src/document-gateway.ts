@@ -30,6 +30,8 @@ export class DocumentRequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** PAPERS-LINKED-1: what a second press has to name to be a yes. */
+    readonly ask?: { readonly without: string },
   ) {
     super(message);
   }
@@ -261,6 +263,7 @@ export interface DocumentGateway {
     retryKey: string,
     signal: AbortSignal,
     deadline?: DocumentDeadline,
+    agreedWithout?: string | null,
   ): Promise<DocumentMetadata>;
   previewTemplate?(
     view: RequestRuntimeView,
