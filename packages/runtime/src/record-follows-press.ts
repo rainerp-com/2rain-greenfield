@@ -15,6 +15,7 @@ import {
   readItWords,
   RecordFollowsRefusal,
   RecordFollowsReview,
+  unseenFollower,
   withoutRightWords,
   type FollowDeed,
   type Follower,
@@ -175,33 +176,31 @@ async function pressed<V, R extends FollowResult>(
       recordId: source.recordId,
     };
     const follower = 'follower' in act ? act.follower : null;
+    const shows = (operationId: string, one: FollowRecord) =>
+      doors.mayRead(view, operationId, one, source.company);
+    const sourceSeen = await shows(editOf(entry.sourceEntityId), record);
+    // Of a record the person may not see they read no name, day or number.
+    let seen = true;
+    if (act.act !== 'make')
+      for (const { recordId } of follower ? [follower] : followers)
+        seen =
+          seen &&
+          (await shows(entry.updateOperationId, {
+            entityId: entry.entityId,
+            recordId,
+          }));
     const names = {
-      source: (await doors.mayRead(
-        view,
-        editOf(entry.sourceEntityId),
-        record,
-        source.company,
-      ))
-        ? source.title
-        : null,
-      follower:
-        follower &&
-        (await doors.mayRead(
-          view,
-          entry.updateOperationId,
-          { entityId: entry.entityId, recordId: follower.recordId },
-          source.company,
-        ))
-          ? follower.title
-          : null,
+      source: sourceSeen ? source.title : null,
+      follower: seen && follower ? follower.title : null,
     };
+    const day = sourceSeen ? source.day : null;
     const say = (told: FollowLine['act'], text: string) =>
       run.lines.push({
         operationId: entry.operationId,
         sourceId: was ? source.recordId : null,
         act: told,
-        followerId: follower?.recordId ?? null,
-        day: source.day,
+        followerId: seen ? (follower?.recordId ?? null) : null,
+        day,
         text,
       });
     const deed = act.act in DONE ? (act.act as FollowDeed) : null;
@@ -215,20 +214,26 @@ async function pressed<V, R extends FollowResult>(
           entry.takeUpOperationId!,
           ...(redated ? [entry.updateOperationId] : []),
         ],
-        callOff: [entry.callOffOperationId!],
+        callOff: [follower?.callOff ?? ''],
       }[deed];
-      let may = true;
+      // What they may not see they may not change either.
+      let may = seen;
       for (const id of needs)
         may = may && (await doors.may(view, id, source.company));
       if (!may) {
         const goesOn = entry.withoutRight === 'goOn';
-        const words = withoutRightWords(entry, deed, source.day, goesOn);
+        const words = withoutRightWords(entry, deed, day, goesOn);
         if (!goesOn) throw new RecordFollowsRefusal(words);
         say('noRight', words);
         continue;
       }
     }
-    say(act.act, followSentence(entry, source, act, names));
+    say(
+      act.act,
+      seen
+        ? followSentence(entry, { day }, act, names, was?.day)
+        : unseenFollower(entry),
+    );
     if (!deed || only) continue;
     const part = async (
       name: string,
@@ -256,7 +261,7 @@ async function pressed<V, R extends FollowResult>(
         );
     };
     try {
-      const day = entry.date && { [entry.date.to]: source.day };
+      const patch = entry.date && { [entry.date.to]: source.day };
       if (deed === 'make')
         await part('make', entry.operationId, source.recordId, source.revision);
       else if (deed === 'move')
@@ -265,14 +270,12 @@ async function pressed<V, R extends FollowResult>(
           entry.updateOperationId,
           follower!.recordId,
           follower!.revision,
-          day,
+          patch,
         );
       else
         await part(
           deed,
-          (deed === 'takeUp'
-            ? entry.takeUpOperationId
-            : entry.callOffOperationId)!,
+          (deed === 'takeUp' ? entry.takeUpOperationId : follower!.callOff)!,
           follower!.recordId,
           follower!.revision,
         );
@@ -285,7 +288,7 @@ async function pressed<V, R extends FollowResult>(
           entry.updateOperationId,
           follower!.recordId,
           now?.revision ?? follower!.revision,
-          day,
+          patch,
         );
       }
     } catch (error) {
@@ -299,7 +302,7 @@ async function pressed<V, R extends FollowResult>(
         ? `${entry.label} “${names.follower}”`
         : `The ${entry.label}`;
       throw new RecordFollowsRefusal(
-        `${it}${source.day ? ` for ${dayWords(source.day)}` : ''} could not be ${DONE[deed]}, so nothing was saved.`,
+        `${it}${day ? ` for ${dayWords(day)}` : ''} could not be ${DONE[deed]}, so nothing was saved.`,
         error,
       );
     }
@@ -346,9 +349,12 @@ export interface FollowYes {
   readonly ask?: true;
   /** What the person read before they confirmed. */
   readonly read?: string | undefined;
-  /** Whether this door can show it and take the yes. */
-  readonly page: boolean;
+  /** Only a person on a page can read it and say yes. */
+  readonly channel: string;
 }
+
+/** Whether a line changes a record, or only says that one stays. */
+const changes = ({ act }: FollowLine): boolean => act in DONE;
 
 /** The press, its followers and the yes: one commit, or nothing at all. */
 export async function pressWithFollowers<V, R extends FollowResult>(
@@ -372,9 +378,9 @@ export async function pressWithFollowers<V, R extends FollowResult>(
       () => doors.press(view),
       true,
     );
-    if (run.lines.length)
-      throw new RecordFollowsRefusal(readItWords(run.lines));
-    return { result, lines: [] };
+    if (run.lines.some(changes))
+      throw new RecordFollowsRefusal(readItWords(run.lines, yes.channel));
+    return { result, lines: run.lines };
   }
   return host.together(view, attemptId, yes.ask === true, async () => {
     const { records, named } = doors.reach(view, request);
@@ -393,10 +399,14 @@ export async function pressWithFollowers<V, R extends FollowResult>(
     );
     const { lines } = run;
     if (result.outcome !== 'succeeded' || yes.ask) return { result, lines };
-    if (!yes.page && lines.length)
-      throw new RecordFollowsRefusal(readItWords(lines));
+    const changed = lines.some(changes);
+    if (changed && yes.channel !== 'UI')
+      throw new RecordFollowsRefusal(readItWords(lines, yes.channel));
+    // What is only left alone needs no yes; it is said with the result.
     if (
-      lines.length ? yes.read !== followDigest(lines) : yes.read !== undefined
+      yes.read === undefined
+        ? changed
+        : !lines.length || yes.read !== followDigest(lines)
     )
       throw new RecordFollowsReview(lines, yes.read !== undefined);
     return { result, lines };

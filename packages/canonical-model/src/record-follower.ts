@@ -129,6 +129,42 @@ export const followerButton = (
   generation.target.backLinkRelationId !== undefined &&
   /:entity\.custom_/u.test(generation.target.entityId);
 
+/** Whether an edit of this type is a request that somebody else approves. */
+const waitsForYes = (def: unknown, entityId: string): boolean =>
+  rows(def, 'operations').some(
+    (op) =>
+      active(op) &&
+      op.changeApproval !== undefined &&
+      ref((op.effect as Row | undefined)?.entity) === entityId,
+  );
+
+/** Days worked out from a date with a time: a booking's own dates move those,
+ * at a door that does not read what follows. */
+function fromMoments(def: unknown): ReadonlySet<string> {
+  const moments = new Set(
+    rows(def, 'fields')
+      .filter(
+        (field) =>
+          (field.fieldType as Row | undefined)?.kind === 'dateTimeFieldType',
+      )
+      .map((field) => String(field.fieldId)),
+  );
+  const found = new Set<string>();
+  const derived = ['derivedDecimals', 'derivedTotals', 'rollups'].flatMap(
+    (key) => rows(def, key),
+  );
+  let size = -1;
+  while (size !== found.size) {
+    size = found.size;
+    for (const one of derived) {
+      const text = JSON.stringify(one);
+      if ([...moments, ...found].some((id) => text.includes(`"${id}"`)))
+        found.add(String(one.fieldId));
+    }
+  }
+  return found;
+}
+
 /** Fields the application works out: nobody, and no follower, writes them. */
 const workedOut = (def: unknown): ReadonlySet<string> =>
   new Set(
@@ -137,13 +173,14 @@ const workedOut = (def: unknown): ReadonlySet<string> =>
       .map((one) => String(one.fieldId)),
   );
 
-/** The plain dates of a type: `write`, only those a person may change. */
+/** The plain dates of a type: `write`, only those a person may change; to
+ * follow, all but a day worked out from a date with a time. */
 export function followerDates(
   def: unknown,
   entityId: string,
   write: boolean,
 ): readonly { readonly id: string; readonly label: string }[] {
-  const kept = write ? workedOut(def) : new Set<string>();
+  const kept = write ? workedOut(def) : fromMoments(def);
   return rows(def, 'fields')
     .filter(
       (field) =>
@@ -183,7 +220,9 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
     if (
       !followerDates(def, sourceEntityId, false).some((f) => f.id === date.from)
     )
-      return unfit(`Choose a date of ${sourceLabel}.`);
+      return unfit(
+        `Choose a date of ${sourceLabel}, without a time and not worked out from one with a time.`,
+      );
     if (!followerDates(def, entityId, true).some((f) => f.id === date.to))
       return unfit(`Choose a date of ${label} that a person may change.`);
     if (!target.header.some((m) => m.from === date.from && m.to === date.to))
@@ -225,6 +264,33 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
   }
   const theirs = followerActions(def, entityId);
   const over = calledOffStages(def, entityId);
+  const follows = follower.followStateIds;
+  if (theirs.stages.length === 0 ? follows : !follows)
+    return unfit(
+      `Choose the stages of ${label} in which it still follows. In any other it is started, and is left alone.`,
+    );
+  if (follows) {
+    needsIn(follows, theirs.stages, label);
+    if (!follows.includes(theirs.first!) || follows.some((id) => over.has(id)))
+      return unfit(
+        `A ${label} follows in the first stage of a ${label}, and never in one that is called off. Choose the stages again.`,
+      );
+  }
+  // A type with lines is edited in some of its stages only.
+  const editable = (
+    rows(def, 'surfaces').find(
+      (surface) =>
+        active(surface) &&
+        String(surface.surfaceId).endsWith(
+          `:surface.${entityId.slice(entityId.indexOf(':entity.') + 8)}_form`,
+        ),
+    )?.documentEditor as
+      { readonly editableStateIds?: readonly string[] } | undefined
+  )?.editableStateIds;
+  if (date && editable && follows?.some((id) => !editable.includes(id)))
+    return unfit(
+      `A ${label} cannot be changed in every stage in which it should follow. Open those stages for changes first, or choose fewer.`,
+    );
   const action = (operationId: string) => {
     const found = theirs.actions.find((one) => one.operationId === operationId);
     if (!found) return unfit(`Choose an action of ${label}.`);
@@ -234,21 +300,34 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
       );
     return found;
   };
-  const off =
-    follower.callOffOperationId === undefined
-      ? undefined
-      : action(follower.callOffOperationId);
-  if (off && (off.from !== theirs.first || !over.has(off.to)))
+  const offs = (follower.callOffOperationIds ?? []).map(action);
+  for (const off of offs)
+    if (!follows?.includes(off.from) || !over.has(off.to))
+      return unfit(
+        `“${off.label}” cannot call a ${label} off: it must start in a stage in which the ${label} follows and lead to a stage that is marked as called off.`,
+      );
+  if (new Set(offs.map(({ from }) => from)).size !== offs.length)
     return unfit(
-      `“${off.label}” cannot call a ${label} off: it must start in the first stage of a ${label} and lead to a stage that is marked as called off.`,
+      `Two of these actions call a ${label} off from the same stage. Choose one for each stage.`,
     );
   const up =
     follower.takeUpOperationId === undefined
       ? undefined
       : action(follower.takeUpOperationId);
-  if (up && (!off || up.from !== off.to || up.to !== theirs.first))
+  if (
+    up &&
+    (!offs.length ||
+      offs.some(({ to }) => to !== up.from) ||
+      !follows?.includes(up.to))
+  )
     return unfit(
-      `“${up.label}” cannot take a ${label} up again: it must lead from the stage it is called off in back to its first one.`,
+      `“${up.label}” cannot take a ${label} up again: it must lead from the stage it is called off in to one in which it follows.`,
+    );
+  // An approver would say yes to an edit without reading what follows it.
+  const asked = [sourceEntityId, entityId].find((id) => waitsForYes(def, id));
+  if (asked)
+    return unfit(
+      `Changes of a ${typeLabel(asked)} wait for an approval, and whoever approves one does not read what follows it. Take that approval off, or do without a ${label} that follows.`,
     );
   const update = `${entityId.replace(':entity.', ':operation.')}_update`;
   if (

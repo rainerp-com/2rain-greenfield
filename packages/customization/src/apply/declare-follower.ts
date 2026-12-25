@@ -1,4 +1,5 @@
 import {
+  followerActions,
   recordFollowerProblem,
   type RecordFollower,
 } from '../../../canonical-model/src/record-follower.js';
@@ -33,6 +34,7 @@ export function applyFollower(
     (authored.documentGenerations ?? []) as unknown as readonly {
       readonly operationId: string;
       readonly sourceEntityId: string;
+      readonly target?: { readonly entityId?: string };
     }[]
   ).find(({ operationId }) => operationId === patch.button);
   if (button?.sourceEntityId !== patch.entity)
@@ -51,6 +53,11 @@ export function applyFollower(
       );
     if ((patch.above === undefined) !== !patch.aboveStages?.length)
       return fail('Choose the record it belongs to together with its stages.');
+    // The first stage only, until the owner ticks more.
+    const { first } = followerActions(
+      authored,
+      String(button.target?.entityId),
+    );
     const follower: RecordFollower = {
       operationId: patch.button,
       ...(patch.dateFrom && patch.dateTo
@@ -65,7 +72,14 @@ export function applyFollower(
             },
           }
         : {}),
-      ...(patch.callOff ? { callOffOperationId: patch.callOff } : {}),
+      ...(patch.follows?.length
+        ? { followStateIds: [...patch.follows] }
+        : first
+          ? { followStateIds: [first] }
+          : {}),
+      ...(patch.callOff?.length
+        ? { callOffOperationIds: [...patch.callOff] }
+        : {}),
       ...(patch.takeUp ? { takeUpOperationId: patch.takeUp } : {}),
       withoutRight: patch.withoutRight ?? 'stop',
     };

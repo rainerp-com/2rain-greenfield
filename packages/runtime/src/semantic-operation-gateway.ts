@@ -4038,7 +4038,7 @@ export class SemanticOperationGateway {
       {
         ...(ask ? { ask: true as const } : {}),
         read: invocation.follows,
-        page: channel === 'UI',
+        channel,
       },
     );
   }

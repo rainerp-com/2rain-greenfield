@@ -23,6 +23,8 @@ export const NS = 'northstar.app';
 export const id = (kind: string, local: string) =>
   `${NS}:${kind}.custom_${local}`;
 const entity = (local: string) => id('entity', local);
+/** The lines of an order, as Customize names them. */
+export const LINE = 'order_lines';
 
 const type = (label: string, fields: readonly Json[]): Json => ({
   kind: 'addRecordType',
@@ -72,6 +74,7 @@ const button = (
   target: string,
   day?: readonly [from: string, to: string],
   extra: Json = {},
+  back = source,
 ): Json => ({
   kind: 'declareDocumentGeneration',
   schemaVersion: 'v6',
@@ -80,7 +83,7 @@ const button = (
   target: {
     kind: 'create',
     entity: entity(target),
-    backLink: id('relation', `${target}_${source}`),
+    backLink: id('relation', `${target}_${back}`),
     header: [
       {
         from: id('field', `${source}_name`),
@@ -108,11 +111,45 @@ export function followTypes(): Json[] {
         { label: 'Back to quote', from: 'Confirmed', to: 'Quote' },
       ],
     ),
-    type('Line', [date('Stops on'), { label: 'Note', type: 'text' }]),
-    link('line', 'Order', 'order'),
+    // Lines of the order, as they stand in its own form.
+    {
+      kind: 'addLineTable',
+      entity: entity('order'),
+      label: 'Line',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        date('Stops on'),
+        { label: 'Note', type: 'text' },
+      ],
+    },
+    // A hire is extended after it is confirmed.
+    {
+      kind: 'extendLifecycle',
+      entity: entity('order'),
+      states: [],
+      transitions: [],
+      editableIn: ['Confirmed'],
+    },
     type('Collection', [date('Day')]),
-    link('collection', 'Line', 'line'),
-    planned('collection'),
+    link('collection', 'Line', LINE),
+    // A collection may be scheduled and still follow.
+    life(
+      'collection',
+      [
+        { label: 'Planned' },
+        { label: 'Scheduled' },
+        { label: 'Under way' },
+        { label: 'Not needed' },
+      ],
+      [
+        { label: 'Schedule', from: 'Planned', to: 'Scheduled' },
+        { label: 'Start', from: 'Scheduled', to: 'Under way' },
+        { label: 'Leave', from: 'Planned', to: 'Under way' },
+        { label: 'Call off', from: 'Planned', to: 'Not needed', cancels: true },
+        { label: 'Drop', from: 'Scheduled', to: 'Not needed', cancels: true },
+        { label: 'Plan again', from: 'Not needed', to: 'Planned' },
+      ],
+    ),
     type('Check', [date('On')]),
     link('check', 'Collection', 'collection'),
     planned('check'),
@@ -143,23 +180,30 @@ export function followTypes(): Json[] {
   ];
 }
 export const followButtons = (): Json[] => [
-  button('Plan collection', 'line', 'collection', [
-    'line_stops_on',
-    'collection_day',
-  ]),
+  button(
+    'Plan collection',
+    LINE,
+    'collection',
+    [`${LINE}_stops_on`, 'collection_day'],
+    {},
+    'line',
+  ),
   button('Plan check', 'collection', 'check', ['collection_day', 'check_on']),
   button('Plan test', 'repair', 'test', ['repair_promised', 'test_day']),
   button('Plan assembly', 'unit', 'assembly'),
 ];
 export const lineFollower = (extra: Json = {}): Json => ({
   kind: 'declareFollower',
-  entity: entity('line'),
-  button: generate('line', 'collection'),
-  dateFrom: id('field', 'line_stops_on'),
+  entity: entity(LINE),
+  button: generate(LINE, 'collection'),
+  dateFrom: id('field', `${LINE}_stops_on`),
   dateTo: id('field', 'collection_day'),
-  above: id('relation', 'line_order'),
+  above: id('relation', `${LINE}_parent`),
   aboveStages: [id('state', 'order_confirmed')],
-  callOff: act('collection', 'call_off'),
+  follows: ['planned', 'scheduled'].map((stage) =>
+    id('state', `collection_${stage}`),
+  ),
+  callOff: [act('collection', 'call_off'), act('collection', 'drop')],
   takeUp: act('collection', 'plan_again'),
   ...extra,
 });
@@ -169,10 +213,10 @@ export const checkFollower = (): Json => ({
   button: generate('collection', 'check'),
   dateFrom: id('field', 'collection_day'),
   dateTo: id('field', 'check_on'),
-  stages: ['planned', 'under_way', 'finished'].map((stage) =>
+  stages: ['planned', 'scheduled', 'under_way'].map((stage) =>
     id('state', `collection_${stage}`),
   ),
-  callOff: act('check', 'call_off'),
+  callOff: [act('check', 'call_off')],
   takeUp: act('check', 'plan_again'),
 });
 export const testFollower = (extra: Json = {}): Json => ({
@@ -182,7 +226,7 @@ export const testFollower = (extra: Json = {}): Json => ({
   dateFrom: id('field', 'repair_promised'),
   dateTo: id('field', 'test_day'),
   stages: [id('state', 'repair_agreed')],
-  callOff: act('test', 'call_off'),
+  callOff: [act('test', 'call_off')],
   withoutRight: 'goOn',
   ...extra,
 });
@@ -192,7 +236,7 @@ export const assemblyFollower = (extra: Json = {}): Json => ({
   entity: entity('unit'),
   button: generate('unit', 'assembly'),
   stages: [id('state', 'unit_painting')],
-  callOff: act('assembly', 'call_off'),
+  callOff: [act('assembly', 'call_off')],
   ...extra,
 });
 export const followChain = (): Json[] => [

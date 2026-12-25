@@ -28,8 +28,10 @@ export interface Follower {
   readonly day: string | null;
   readonly title: string | null;
   readonly calledOff: boolean;
-  /** Past its first stage; a type without stages is never started. */
+  /** In a stage in which it no longer follows. */
   readonly started: boolean;
+  /** The action that calls it off from the stage it is in, if there is one. */
+  readonly callOff: string | null;
   readonly billed: boolean;
 }
 export type FollowAct =
@@ -48,10 +50,7 @@ const touched = ({ started, billed }: Follower) =>
 
 /** What happens to the follower of one first record; null for nothing. */
 export function followAct(
-  entry: Pick<
-    BoundFollower,
-    'date' | 'callOffOperationId' | 'takeUpOperationId'
-  >,
+  entry: Pick<BoundFollower, 'date' | 'takeUpOperationId'>,
   before: Pick<FollowSource, 'needed' | 'day'> | undefined,
   after: Pick<FollowSource, 'needed' | 'day'>,
   followers: readonly Follower[],
@@ -65,7 +64,7 @@ export function followAct(
   const [one] = standing;
   if (!after.needed) {
     if (!one) return null;
-    const why = touched(one) ?? (entry.callOffOperationId ? null : 'noAction');
+    const why = touched(one) ?? (one.callOff ? null : 'noAction');
     return why
       ? { act: 'leave', follower: one, why }
       : { act: 'callOff', follower: one };
@@ -81,7 +80,8 @@ export function followAct(
   if (!dated || one.day === after.day) return null;
   const why =
     touched(one) ??
-    (one.day === null || one.day === (before?.day ?? null) ? null : 'otherDay');
+    // It was needed on another day than it stands on: that was changed apart.
+    (!was || one.day === null || one.day === before?.day ? null : 'otherDay');
   return why
     ? { act: 'leave', follower: one, why }
     : { act: 'move', follower: one };
@@ -114,6 +114,8 @@ export function followSentence(
   after: Pick<FollowSource, 'day'>,
   act: FollowAct,
   names: FollowNames,
+  /** The first record's day before the press. */
+  was: string | null = null,
 ): string {
   const { label, sourceLabel } = words;
   const of = names.source ? ` (${sourceLabel} “${names.source}”)` : '';
@@ -124,7 +126,7 @@ export function followSentence(
   const { day } = act.follower;
   switch (act.act) {
     case 'move':
-      return `${it} moves ${day ? `from ${dayWords(day)} ` : ''}to ${dayWords(after.day!)}${of}.`;
+      return `${it} moves ${day ? `from ${dayWords(day)} ` : ''}to ${after.day ? dayWords(after.day) : 'another day'}${of}.`;
     case 'takeUp':
       return `${it} is taken up again${on(after.day)}${of}.`;
     case 'callOff':
@@ -135,10 +137,11 @@ export function followSentence(
       const why = {
         started: 'is started already',
         billed: 'is billed already',
-        otherDay: 'was planned on a day of its own',
         noAction: 'has no action that calls it off',
-      }[act.why];
-      return `${it} ${why}, so it stays as it is${day ? `, on ${dayWords(day)}` : ''}${of}.`;
+      };
+      return act.why === 'otherDay'
+        ? `${it} is on ${dayWords(day!)}${was ? `, not on ${dayWords(was)}` : ''}, so it stays there${of}. Change its day on its own page.`
+        : `${it} ${why[act.why]}, so it stays as it is${day ? `, on ${dayWords(day)}` : ''}${of}.`;
     }
   }
 }
@@ -150,6 +153,9 @@ const DOES = {
   callOff: 'call off',
 } as const;
 export type FollowDeed = keyof typeof DOES;
+/** The person may not see it: no name, day, stage or number of it. */
+export const unseenFollower = ({ sourceLabel }: Words): string =>
+  `Something that belongs to this ${sourceLabel} stays as it is; you may not see it. Ask somebody who may.`;
 /** The person may not do it: the press stops, or goes on and says so. */
 export const withoutRightWords = (
   { label, sourceLabel }: Words,
@@ -185,7 +191,7 @@ export class RecordFollowsReview extends Error {
   readonly sentences: readonly string[];
   readonly digest: string;
   constructor(
-    lines: readonly FollowLine[],
+    readonly lines: readonly FollowLine[],
     /** The person read something, and it is no longer what would be done. */
     readonly changed: boolean,
   ) {
@@ -207,8 +213,27 @@ export class RecordFollowsRefusal extends Error {
   }
 }
 /** At a door that has no page to read it on. */
-export const readItWords = (lines: readonly FollowLine[]): string =>
-  `Nothing was saved. This would also change records that follow: ${lines.map(({ text }) => text).join(' ')} Do it on the page of the record itself, where you read this first and say yes.`;
+export const readItWords = (
+  lines: readonly FollowLine[],
+  channel = 'UI',
+): string =>
+  `Nothing was saved. This would also change records that follow: ${lines
+    .slice(0, 5)
+    .map(({ text }) => text)
+    .join(
+      ' ',
+    )}${lines.length > 5 ? ` And ${String(lines.length - 5)} more.` : ''} ${
+    channel === 'IMPORT'
+      ? 'A file cannot do that. Import records that are open already before a record follows them, or add these on their own pages.'
+      : 'Do it on the page of the record itself, where you read this first and say yes.'
+  }`;
+/** Either error at a door that shows one sentence. */
+export const followsRefusalSentence = (error: unknown): string | null =>
+  error instanceof RecordFollowsRefusal
+    ? error.sentence
+    : error instanceof RecordFollowsReview
+      ? readItWords(error.lines)
+      : null;
 export const FOLLOWS_AGAIN =
   'Something changed since you read this. Read it again.';
 /** One press reads at most so many first records below one header. */

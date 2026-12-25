@@ -54,10 +54,13 @@ function sentence(def: Row, one: BoundFollower): string {
     date
       ? `When ${field(date.from)} changes, ${field(date.to)} of the ${made} changes with it, unless somebody planned it on another day.`
       : '',
-    one.callOffOperationId
-      ? `When it is no longer needed, ${action(one.callOffOperationId)} calls the ${made} off${one.takeUpOperationId ? `; needed again, ${action(one.takeUpOperationId)} takes the same one up` : ''}.`
+    one.followStateIds
+      ? `It follows only while it is ${stages(one.followStateIds)}. In any other stage, or billed, it is left alone, and the press names it.`
+      : `One that is billed is left alone, and the press names it.`,
+    one.callOffOperationIds
+      ? `When it is no longer needed, ${either(one.callOffOperationIds.map(action))} calls the ${made} off${one.takeUpOperationId ? `; needed again, ${action(one.takeUpOperationId)} takes the same one up, on the new day` : ''}.`
       : `When it is no longer needed, the ${made} stays, and the press says so.`,
-    `One that is past its first stage or billed is never changed by this; the press names it.`,
+    `The two are two record types: each has a list and a calendar of its own.`,
     `The person reads all of it before the yes and needs their own right to each part. ${one.withoutRight === 'goOn' ? 'Without it the press goes on, and says what was not done.' : 'Without it the press is refused.'}`,
     `Nothing runs by itself, and records you have now change only when somebody presses.`,
   ]

@@ -9,7 +9,7 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
 import { withEphemeralPostgres } from './postgres.js';
-import { act, followsRelease, id } from './record-follows-fixture.js';
+import { act, followsRelease, id, LINE } from './record-follows-fixture.js';
 
 type Values = Readonly<Record<string, ImmutableJsonValue>>;
 export interface Pressed {
@@ -22,7 +22,7 @@ export interface Pressed {
 interface PressOptions {
   readonly actor?: DemoActor;
   readonly key?: string;
-  readonly channel?: 'UI' | 'AGENT' | 'API';
+  readonly channel?: 'UI' | 'AGENT' | 'API' | 'IMPORT';
   /** Confirm without reading, or with what was read elsewhere. */
   readonly yes?: string | 'none';
   readonly revision?: number;
@@ -191,6 +191,24 @@ async function worldOf(
       },
       options,
     );
+  /** One line of an order, as its form saves one. */
+  const line = (
+    order: string,
+    name: string,
+    stops?: string,
+    options: PressOptions = {},
+  ) =>
+    add(
+      LINE,
+      {
+        line_number: String((lines += 1)),
+        name,
+        ...(stops ? { stops_on: stops } : {}),
+      },
+      { parent: order },
+      options,
+    );
+  let lines = 0;
   const { rows: plans } = await admin.query<{
     plan: {
       entities: {
@@ -262,6 +280,7 @@ async function worldOf(
     read,
     press,
     add,
+    line,
     edit,
     move,
     stored,

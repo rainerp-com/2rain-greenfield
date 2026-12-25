@@ -834,13 +834,28 @@ export function docgenLineUnit(
   return unit ? { unit } : {};
 }
 
+/** A button that makes one record of an owner's type from one record, once. */
+const makesOneOnce = (target: DocumentGenerationDeclaration['target']) =>
+  target.kind === 'create' &&
+  target.repeat === 'once' &&
+  !target.lines &&
+  !target.ownLine &&
+  !target.perLine &&
+  !target.perLinked &&
+  /:entity\.custom_/u.test(target.entityId);
+
 export function documentGenerationProblem(
   def: VersionedNormalizedApplicationPackage,
   decl: DocumentGenerationDeclaration,
 ): string | null {
   if (def.languageVersion !== 'v6') return 'Choose a v6 release.';
   const v6 = def as Def;
-  const header = (entityId: string, role: string, admitted = false) => {
+  const header = (
+    entityId: string,
+    role: string,
+    admitted = false,
+    line = false,
+  ) => {
     const entity = v6.entities.find((e) => e.entityId === entityId);
     const isLine = v6.relations.some(
       (r) =>
@@ -857,7 +872,7 @@ export function documentGenerationProblem(
         (!/:entity\.custom_/u.test(entityId) ||
           (entity as { companyOwnership?: string }).companyOwnership !==
             'entityOwned')) ||
-      isLine
+      (isLine && !line)
     )
       return `Choose a company-owned record type you built as the ${role}.`;
     return { entityId, label: entity.label };
@@ -869,10 +884,15 @@ export function documentGenerationProblem(
   const line = lineParent(v6, decl.sourceEntityId);
   if (line && decl.target.kind === 'bill' && decl.target.lines.kind === 'time')
     return `Time clocked on ${String(v6.entities.find((e) => e.entityId === decl.sourceEntityId)?.label)} cannot be billed yet: they are lines of ${line.label}, and only time clocked on the ${line.label} itself can.`;
+  // RECORD-FOLLOWS-1: one line makes one record, once: a job for each hired
+  // thing. Everything else a button does starts from the record itself.
+  if (line && !makesOneOnce(decl.target))
+    return `A button on a line of ${line.label} makes one record, once, and copies nothing but the line itself. Anything else starts from the ${line.label}.`;
   const source = header(
     decl.sourceEntityId,
     'record to raise from',
     builtInSource,
+    !!line,
   );
   if (typeof source === 'string') return source;
   if (decl.target.kind === 'credit') {

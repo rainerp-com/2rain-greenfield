@@ -28,6 +28,7 @@ export interface FollowerOffer {
   readonly stages: readonly Choice[];
   readonly aboves: readonly Choice[];
   readonly aboveStages: readonly Choice[];
+  readonly follows: readonly Choice[];
   readonly callOffs: readonly Choice[];
   readonly takeUps: readonly Choice[];
   /** Whether a record follows by this button now. */
@@ -50,7 +51,8 @@ export const FollowerPatch = z.strictObject({
   stages: stages.optional(),
   above: draftId.optional(),
   aboveStages: stages.optional(),
-  callOff: draftId.optional(),
+  follows: stages.optional(),
+  callOff: stages.optional(),
   takeUp: draftId.optional(),
   withoutRight: z.enum(['stop', 'goOn']).optional(),
 });
@@ -133,11 +135,20 @@ export function followerOffers(
               .map((one) => [one.value, one] as const),
           ).values(),
         ],
+        follows: theirs.stages
+          .filter(({ id }) => !over.has(id))
+          .map(({ id, label: stage }) => ({
+            value: id,
+            label: id === theirs.first ? `${stage} (always)` : stage,
+          })),
         callOffs: plain
-          .filter((one) => one.from === theirs.first && over.has(one.to))
-          .map((one) => ({ value: one.operationId, label: one.label })),
+          .filter((one) => !over.has(one.from) && over.has(one.to))
+          .map((one) => ({
+            value: one.operationId,
+            label: `${one.label}, from ${theirs.stages.find(({ id }) => id === one.from)?.label ?? ''}`,
+          })),
         takeUps: plain
-          .filter((one) => over.has(one.from) && one.to === theirs.first)
+          .filter((one) => over.has(one.from) && !over.has(one.to))
           .map((one) => ({ value: one.operationId, label: one.label })),
         now: there.has(operationId),
       };
@@ -158,6 +169,7 @@ const pick =
       | 'stages'
       | 'aboves'
       | 'aboveStages'
+      | 'follows'
       | 'callOffs'
       | 'takeUps',
   ) =>
@@ -172,7 +184,7 @@ export const followerKind = defineChangeKind({
     code: 'CUSTOMIZE_FOLLOWER_INVALID',
     repairable: false,
     rules: [
-      'A record that follows is made by a button you have: one that makes one record of a type you built from a record of another, once, with a link back. Say when it is needed: a date the button copies, stages of the first record, or both. Stages of a record the first one links to may be needed as well. The action that calls it off starts in the first stage of the follower and leads to a stage marked as called off; the action that takes it up again leads back. Neither may ask for a value, wait for an approval or do other steps. Records may not follow each other in a circle, and at most three follow one another.',
+      'A record that follows is made by a button you have: one that makes one record of a type you built from a record of another, once, with a link back. Say when it is needed: a date the button copies, stages of the first record, or both. Stages of a record the first one links to may be needed as well. The owner ticks the stages in which the follower still follows; the first one is always among them. An action that calls it off starts in one of those and leads to a stage marked as called off; the action that takes it up again leads back. Neither may ask for a value, wait for an approval or do other steps. Where changes of either type wait for an approval, nothing can follow. Records may not follow each other in a circle, and at most three follow one another.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -181,7 +193,7 @@ export const followerKind = defineChangeKind({
   drafter: {
     input: FollowerPatch,
     guidance:
-      'Use declareFollower when one record of a type must always have one record of another type that goes with it: a job on the day a line ends, a test at the end of a repair, an assembly order once a part reaches a stage. `button` is the declareDocumentGeneration action (repeat once, with a link back) on `entity` that makes it; add that button first when there is none, and let it copy the date. `dateFrom` is the date of `entity` that makes it needed and `dateTo` the date of the follower that moves with it; `stages` are the stages of `entity` in which it is needed; give one of the two or both. `above` is a link of `entity` to a record that must be in one of `aboveStages` as well (the order a line belongs to). `callOff` is an action of the follower from its first stage to a called off stage, `takeUp` the one back. `withoutRight: "goOn"` lets the first record be saved by somebody who may not make the follower, and says what was not made; otherwise that press is refused. Naming the same `button` again changes the entry; `remove: "yes"` takes it off. It adds no permission. Nothing runs by itself: the follower is made, moved or called off inside the press of a person who reads it first, and one that was started, billed or planned on another day by hand is left alone.',
+      'Use declareFollower when one record of a type must always have one record of another type that goes with it: a job on the day a line ends, a test at the end of a repair, an assembly order once a part reaches a stage. `button` is the declareDocumentGeneration action (repeat once, with a link back) on `entity` that makes it; add that button first when there is none, and let it copy the date. `dateFrom` is the date of `entity` that makes it needed and `dateTo` the date of the follower that moves with it; `stages` are the stages of `entity` in which it is needed; give one of the two or both. `above` is a link of `entity` to a record that must be in one of `aboveStages` as well (the order a line belongs to). `follows` are the stages of the follower in which it still follows (its first one when left out); in any other it is started and left alone. `callOff` are its actions from those stages to a called off stage, one for each, `takeUp` the one back. A date with a time cannot be followed. `withoutRight: "goOn"` lets the first record be saved by somebody who may not make the follower, and says what was not made; otherwise that press is refused. Naming the same `button` again changes the entry; `remove: "yes"` takes it off. It adds no permission. Nothing runs by itself: the follower is made, moved or called off inside the press of a person who reads it first, and one that was started, billed or planned on another day by hand is left alone.',
     examples: [
       {
         kind: 'declareFollower',
@@ -189,7 +201,9 @@ export const followerKind = defineChangeKind({
         button: 'northstar.app:operation.custom_example_line_visit_generate',
         dateFrom: 'northstar.app:field.custom_example_line_ends_on',
         dateTo: 'northstar.app:field.custom_example_visit_day',
-        callOff: 'northstar.app:operation.custom_example_visit_action_call_off',
+        callOff: [
+          'northstar.app:operation.custom_example_visit_action_call_off',
+        ],
       },
     ],
   },
@@ -199,7 +213,8 @@ export const followerKind = defineChangeKind({
     fields: [
       {
         name: 'dateFrom',
-        label: 'One is made when this date is given',
+        label:
+          'One is made when this date is given (a date without a time; the dates of a booking have one)',
         control: 'select',
         options: pick('datesFrom'),
       },
@@ -228,9 +243,17 @@ export const followerKind = defineChangeKind({
         options: pick('aboveStages'),
       },
       {
+        name: 'follows',
+        label:
+          'It still follows while it is (without a tick: only in its first stage). In any other stage it is started, and left alone',
+        control: 'checkboxes',
+        options: pick('follows'),
+      },
+      {
         name: 'callOff',
-        label: 'When it is no longer needed it is called off by',
-        control: 'select',
+        label:
+          'When it is no longer needed it is called off by (one for each stage above)',
+        control: 'checkboxes',
         options: pick('callOffs'),
       },
       {

@@ -19,8 +19,12 @@ export function recordFollowerSchemas(id: z.ZodType<string>) {
     stateIds: stages.optional(),
     /** The stages of a record the first one links to, needed as well. */
     above: z.strictObject({ relationId: id, stateIds: stages }).optional(),
-    /** The follower's own actions. */
-    callOffOperationId: id.optional(),
+    /** The follower's stages in which it still follows; in any other it is
+     * started, and left alone. None for a type without stages. */
+    followStateIds: stages.optional(),
+    /** The follower's own actions: one that calls it off for each stage in
+     * which it follows, and the one that takes it up again. */
+    callOffOperationIds: z.array(id).min(1).max(12).optional(),
     takeUpOperationId: id.optional(),
     /** A person without the right: stop the press, or go on and say so. */
     withoutRight: z.enum(['stop', 'goOn']),

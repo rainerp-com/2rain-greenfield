@@ -119,6 +119,11 @@ import {
   keptWords,
   renderWhenInput,
 } from './surface-composition.js';
+import {
+  FOLLOWS_AGAIN,
+  RecordFollowsRefusal,
+  RecordFollowsReview,
+} from '../../../packages/runtime/src/record-follows.js';
 import { LATE_RECORD_NOTE } from '../../../packages/runtime/src/refusal-sentences.js';
 import {
   linkableBooking,
@@ -11923,6 +11928,25 @@ async function submitSurfaceRuntimeIntentInContext(
         };
     }
   }
+  /** RECORD-FOLLOWS-1: what the confirmation will do to records that follow,
+   * read with everything else; the words of a refusal; or null. */
+  const followsBefore = async (
+    asked: SurfaceOperationInput,
+    grant: string | null,
+  ) => {
+    try {
+      return await gateways.operationGateway.previewFollows(
+        view,
+        semanticOperationRequestFor(operation, asked, grant, randomUUID()),
+        gateways.operationMediation.issueInvocation(view, 'UI'),
+      );
+    } catch (error) {
+      // Any other refusal is the confirmation's own, and is said there.
+      return error instanceof RecordFollowsRefusal
+        ? plainRefusalSentence(error)
+        : null;
+    }
+  };
   const showMoveReview = async (
     note?: string,
     moveArguments?: Readonly<
@@ -12436,6 +12460,12 @@ async function submitSurfaceRuntimeIntentInContext(
           statusCode: 422,
           html: `<main data-linked-step="time"><h1>${escapeHtml(operation.label)}</h1>${whenForm}</main>`,
         };
+      const follows = await followsBefore(prepared.input ?? {}, prepared.grant);
+      if (typeof follows === 'string')
+        return {
+          statusCode: 422,
+          html: plainRefusalPage(`${operation.label}: not done`, follows),
+        };
       return renderConfirmationTransition(
         selection.selected,
         operation,
@@ -12461,7 +12491,8 @@ async function submitSurfaceRuntimeIntentInContext(
         standing +
           drafts.html() +
           stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
-        asked ? statedTimeFields(asked) : '',
+        (asked ? statedTimeFields(asked) : '') +
+          (follows ? followsFields(follows.sentences, follows.digest) : ''),
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -12635,13 +12666,20 @@ async function submitSurfaceRuntimeIntentInContext(
         submission = { ...submission, [FIGURES_SEEN]: credit.seen };
         input = { ...input, [FIGURES_SEEN]: credit.seen };
       }
+      const ordinary = gateways.operationMediation.issueOrdinaryGrant(
+        view,
+        operation.operationId,
+        input,
+      );
+      const follows = await followsBefore(input, ordinary);
+      if (typeof follows === 'string')
+        return {
+          statusCode: 422,
+          html: plainRefusalPage(`${operation.label}: not done`, follows),
+        };
       const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        gateways.operationMediation.issueOrdinaryGrant(
-          view,
-          operation.operationId,
-          input,
-        ),
+        ordinary,
       );
       return renderConfirmationTransition(
         selection.selected,
@@ -12656,6 +12694,8 @@ async function submitSurfaceRuntimeIntentInContext(
           : operation.intent === 'archive'
             ? await heldWarning(operation.operationId)
             : await operationNotice(operation.operationId),
+        '',
+        follows ? followsFields(follows.sentences, follows.digest) : '',
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
@@ -12703,9 +12743,24 @@ async function submitSurfaceRuntimeIntentInContext(
             submission.confirmationGrant ?? null,
             submission.idempotencyKey ?? '',
           ),
-          gateways.operationMediation.issueInvocation(view, 'UI'),
+          gateways.operationMediation.issueInvocation(
+            view,
+            'UI',
+            undefined,
+            undefined,
+            followsReadOf(submission),
+          ),
         );
   } catch (error) {
+    // RECORD-FOLLOWS-1: nothing is saved until the person read all of it. A
+    // board has no form to come back to: its card says where to do it.
+    if (error instanceof RecordFollowsReview && !boardOperation)
+      return renderFollowsQuestion(
+        operation.label,
+        submission,
+        requestUrl,
+        error,
+      );
     // No approval can be used: none was given yet, or it is out of date.
     if (
       approvalMove &&
@@ -18050,6 +18105,44 @@ export function renderSpreadEndChoice(
   });
 }
 
+/** RECORD-FOLLOWS-1: what the person read of it goes along with the yes. */
+const FOLLOWS_READ = 'followsRead';
+const followsReadOf = (
+  submission: Readonly<Record<string, string | undefined>>,
+): string | undefined =>
+  /^[0-9a-f]{64}$/u.test(submission[FOLLOWS_READ] ?? '')
+    ? submission[FOLLOWS_READ]
+    : undefined;
+const followsFields = (sentences: readonly string[], digest: string): string =>
+  `<section data-follows><p>This also changes records that follow:</p><ul>${sentences.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul></section><input type="hidden" name="${FOLLOWS_READ}" value="${escapeHtml(digest)}">`;
+/** A save that does more than itself: read it, then say yes to all of it. */
+function renderFollowsQuestion(
+  label: string,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  asked: RecordFollowsReview,
+): SurfaceRuntimeResponse {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const action = escapeHtml(pathname + search);
+  const kept = Object.entries(submission)
+    .filter(([key]) => key !== FOLLOWS_READ)
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const body = asked.sentences.length
+    ? followsFields(asked.sentences, asked.digest)
+    : '<p>It changes no other record now.</p>';
+  return {
+    statusCode: 200,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="follows"><h1>Confirm ${escapeHtml(label)}</h1>${asked.changed ? `<p role="alert">${escapeHtml(FOLLOWS_AGAIN)}</p>` : ''}<p>Nothing is saved yet.</p><form method="post" action="${action}">${kept}${body}<button class="primary-action" type="submit">Confirm ${escapeHtml(label)}</button><a class="secondary-action" href="${action}">Cancel</a></form></main></body></html>`,
+  };
+}
+
 function renderConfirmationTransition(
   surface: CompiledSurfaceDefinition,
   operation: Pick<
@@ -18072,7 +18165,12 @@ function renderConfirmationTransition(
   const preserved = Object.entries(submission)
     .filter(
       ([key]) =>
-        !['confirmationGrant', 'confirmed', ASK_APPROVAL_FIELD].includes(key),
+        ![
+          'confirmationGrant',
+          'confirmed',
+          ASK_APPROVAL_FIELD,
+          FOLLOWS_READ,
+        ].includes(key),
     )
     .map(
       ([key, value]) =>

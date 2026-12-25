@@ -1,9 +1,8 @@
 /**
  * RECORD-FOLLOWS-1: what the press of a followed record reads and locks. It
  * decides nothing: `record-follows.ts` does, from these answers. A follower
- * is found by its link back, whoever made it; it is over in the stages its
- * design calls off (`overStates`), and started when it is past its first one
- * (`firstStageOf`).
+ * is over in the stages its design calls off (`overStates`), and started in
+ * any stage in which the owner did not say that it still follows.
  */
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -23,9 +22,7 @@ import type {
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { billedLines } from './billed-stands.js';
-import { sourceStateFieldId } from './docgen-bill.js';
 import { overStates } from './docgen-per-linked.js';
-import { firstStageOf } from './first-stage.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -180,6 +177,12 @@ export async function followSources(
   return out;
 }
 
+/**
+ * The one place that says which record follows a first one: what the button
+ * made, by the once-store (0274); only where nothing it made stands, one that
+ * a person made by hand, by its link back. The link alone would take any
+ * record of the type that names the first one for its follower.
+ */
 export async function followersOf(
   scope: FollowScope,
   entry: BoundFollower,
@@ -188,9 +191,21 @@ export async function followersOf(
   const { client, storage, view } = scope;
   const entity = entityOf(scope, entry.entityId);
   const over = overStates(view, entity);
-  const first = firstStageOf(
-    entity,
-    sourceStateFieldId(view.projections.operation.payload, entry.entityId),
+  const raised = await client.query<{ entity: string; record: string }>(
+    `SELECT target_entity_id AS entity, target_record_id::text AS record
+       FROM platform.docgen_raised_for($1, $2)`,
+    [source.company, source.recordId],
+  );
+  const made = raised.rows.flatMap(({ entity: type, record }) =>
+    type === entry.entityId ? [record] : [],
+  );
+  const offs = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap(({ effect, operationId }) =>
+    effect.kind === 'transitionStateEffect' &&
+    entry.callOffOperationIds?.includes(operationId)
+      ? [{ operationId, from: effect.fromStateId }]
+      : [],
   );
   return withModuleRuntimeRole(client, async () => {
     const { rows } = await client.query<{
@@ -205,33 +220,46 @@ export async function followersOf(
               ${cell(entity, 'f', entry.titleFieldId)} AS title,
               ${over.column ? `f.${over.column}::text` : 'NULL::text'} AS state
          FROM ${fulfillmentTable(entity)} f
-        WHERE ${HERE('f')} AND f.${linkOf(scope, entry.backLinkRelationId)} = $1
+        WHERE ${HERE('f')}
+          AND (f.${linkOf(scope, entry.backLinkRelationId)} = $1 OR f.record_id = ANY($3::uuid[]))
           AND f.${identifier(entity.legalEntity!.column)} = $2
           AND f.archived_at IS NULL
         ORDER BY f.record_id`,
-      [source.recordId, source.company],
+      [source.recordId, source.company, made],
     );
-    const found: Follower[] = [];
-    for (const { id, revision, day, title, state } of rows) {
-      const calledOff = state !== null && over.stateIds.includes(state);
-      found.push({
+    const found = rows.map((row) => ({
+      ...row,
+      made: made.includes(row.id),
+      calledOff: row.state !== null && over.stateIds.includes(row.state),
+    }));
+    const standing = found.filter((row) => row.made && !row.calledOff);
+    // Of those called off, the one the button made last stands at the end.
+    const answer = standing.length
+      ? standing
+      : [...found].sort((a, b) => Number(a.made) - Number(b.made));
+    const out: Follower[] = [];
+    for (const { id, revision, day, title, state, calledOff } of answer) {
+      const lines = calledOff
+        ? []
+        : await billedLines(
+            { client, storage, view, company: source.company },
+            [{ entityId: entry.entityId, ids: [id] }],
+          );
+      out.push({
         recordId: id,
         revision: Number(revision),
         day,
         title,
         calledOff,
-        started: !calledOff && over.column !== undefined && state !== first,
-        billed:
+        started:
           !calledOff &&
-          (
-            await billedLines(
-              { client, storage, view, company: source.company },
-              [{ entityId: entry.entityId, ids: [id] }],
-            )
-          ).some(({ stands }) => stands),
+          entry.followStateIds !== undefined &&
+          !entry.followStateIds.includes(state ?? ''),
+        callOff: offs.find(({ from }) => from === state)?.operationId ?? null,
+        billed: lines.some(({ stands }) => stands),
       });
     }
-    return found;
+    return out;
   });
 }
 

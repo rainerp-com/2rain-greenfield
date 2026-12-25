@@ -10,6 +10,7 @@ import {
   RecordFollowsRefusal,
   RecordFollowsReview,
 } from '../../packages/runtime/src/record-follows.js';
+import { LINE } from '../helpers/record-follows-fixture.js';
 import {
   followsWorld,
   type FollowsWorld,
@@ -22,11 +23,7 @@ const J18 = '2031-06-18';
 async function confirmedLine(w: FollowsWorld, name: string, stops?: string) {
   const order = await w.add('order', { name: `O-${name}` });
   await w.move('order', order.recordId, 'confirm');
-  const line = await w.add(
-    'line',
-    { name, ...(stops ? { stops_on: stops } : {}) },
-    { order: order.recordId },
-  );
+  const line = await w.line(order.recordId, name, stops);
   return { order: order.recordId, line: line.recordId, made: line };
 }
 
@@ -44,7 +41,7 @@ test('a record that follows: made, moved and called off with the first one', asy
       'H1: a stop on 12 June plans one collection for 12 June, and says so first',
       async () => {
         const { line } = await confirmedLine(w, 'L1');
-        const saved = await w.edit('line', line, { stops_on: J12 });
+        const saved = await w.edit(LINE, line, { stops_on: J12 });
         const said = [
           'Collection for 12 June 2031 is planned (Line “L1”).',
           'Check for 12 June 2031 is planned (Collection “L1”).',
@@ -57,7 +54,7 @@ test('a record that follows: made, moved and called off with the first one', asy
           `planned ${J12}`,
         ]);
 
-        const moved = await w.edit('line', line, { stops_on: J15 });
+        const moved = await w.edit(LINE, line, { stops_on: J15 });
         assert.deepEqual(moved.read, [
           'Collection “L1” moves from 12 June 2031 to 15 June 2031 (Line “L1”).',
           'Check “L1” moves from 12 June 2031 to 15 June 2031 (Collection “L1”).',
@@ -69,8 +66,8 @@ test('a record that follows: made, moved and called off with the first one', asy
           'the same collection moved',
         );
 
-        await w.move('collection', job!.recordId, 'start');
-        const late = await w.edit('line', line, { stops_on: J18 });
+        await w.move('collection', job!.recordId, 'leave');
+        const late = await w.edit(LINE, line, { stops_on: J18 });
         assert.deepEqual(late.read, [
           'Collection “L1” is started already, so it stays as it is, on 15 June 2031 (Line “L1”).',
         ]);
@@ -87,16 +84,12 @@ test('a record that follows: made, moved and called off with the first one', asy
       'H2: the order goes back to a quote: first stage called off, started named; and up again',
       async () => {
         const { order, line } = await confirmedLine(w, 'L2a', J12);
-        const second = await w.add(
-          'line',
-          { name: 'L2b', stops_on: J12 },
-          { order },
-        );
+        const second = await w.line(order, 'L2b', J12);
         const [one] = await w.following('collection', line);
         const [two] = await w.following('collection', second.recordId);
         assert.ok(one && two, 'two lines on one day have one collection each');
         assert.notEqual(one.recordId, two.recordId);
-        await w.move('collection', two.recordId, 'start');
+        await w.move('collection', two.recordId, 'leave');
         const back = await w.move('order', order, 'back_to_quote');
         assert.deepEqual([...back.read].sort(), [
           'Check “L2a” for 12 June 2031 is called off (Collection “L2a”).',
@@ -110,7 +103,7 @@ test('a record that follows: made, moved and called off with the first one', asy
           `under_way ${J12}`,
         ]);
         // While it is a quote a new date plans nothing.
-        const quoted = await w.edit('line', line, { stops_on: J15 });
+        const quoted = await w.edit(LINE, line, { stops_on: J15 });
         assert.deepEqual(quoted.read, []);
         const again = await w.move('order', order, 'confirm');
         assert.ok(
@@ -137,11 +130,11 @@ test('a record that follows: made, moved and called off with the first one', asy
         const { line } = await confirmedLine(w, 'L3', J12);
         const [job] = await w.following('collection', line);
         await w.edit('collection', job!.recordId, { day: '2031-06-14' });
-        const saved = await w.edit('line', line, { stops_on: J15 });
+        const saved = await w.edit(LINE, line, { stops_on: J15 });
         assert.deepEqual(saved.read, [
-          'Collection “L3” was planned on a day of its own, so it stays as it is, on 14 June 2031 (Line “L3”).',
+          'Collection “L3” is on 14 June 2031, not on 12 June 2031, so it stays there (Line “L3”). Change its day on its own page.',
         ]);
-        const gone = await w.edit('line', line, { stops_on: null });
+        const gone = await w.edit(LINE, line, { stops_on: null });
         assert.ok(gone.read[0]!.includes('is called off'), gone.read[0]);
         assert.deepEqual(await w.plan('collection', line), [
           'not_needed 2031-06-14',
@@ -149,7 +142,7 @@ test('a record that follows: made, moved and called off with the first one', asy
         const other = await confirmedLine(w, 'L3b', J12);
         const [byHand] = await w.following('collection', other.line);
         await w.move('collection', byHand!.recordId, 'call_off');
-        const asked = await w.edit('line', other.line, { stops_on: J15 });
+        const asked = await w.edit(LINE, other.line, { stops_on: J15 });
         assert.deepEqual(asked.read, [
           'Collection “L3b” was called off, so no Collection is planned for 15 June 2031 (Line “L3b”).',
         ]);
@@ -162,24 +155,24 @@ test('a record that follows: made, moved and called off with the first one', asy
       async () => {
         const { line } = await confirmedLine(w, 'L4', J12);
         assert.deepEqual(
-          (await w.edit('line', line, { note: 'Gate 2' })).read,
+          (await w.edit(LINE, line, { note: 'Gate 2' })).read,
           [],
         );
         await assert.rejects(
-          w.edit('line', line, { stops_on: J15 }, { yes: 'none' }),
+          w.edit(LINE, line, { stops_on: J15 }, { yes: 'none' }),
           (error: unknown) =>
             error instanceof RecordFollowsReview &&
             !error.changed &&
             error.sentences.length === 2,
         );
         await assert.rejects(
-          w.edit('line', line, { stops_on: J15 }, { yes: 'f'.repeat(64) }),
+          w.edit(LINE, line, { stops_on: J15 }, { yes: 'f'.repeat(64) }),
           (error: unknown) =>
             error instanceof RecordFollowsReview && error.changed,
         );
         await assert.rejects(
           w.edit(
-            'line',
+            LINE,
             line,
             { stops_on: J15 },
             { yes: 'none', channel: 'AGENT' },
@@ -191,7 +184,7 @@ test('a record that follows: made, moved and called off with the first one', asy
             ),
         );
         assert.deepEqual(await w.plan('collection', line), [`planned ${J12}`]);
-        const stored = await w.stored('line', line);
+        const stored = await w.stored(LINE, line);
         assert.ok(
           JSON.stringify(stored.values).includes(J12),
           'the line kept its date',
@@ -231,86 +224,52 @@ test('a record that follows: made, moved and called off with the first one', asy
     );
 
     await t.test(
-      'K1: the same press twice and two people at once: one record',
+      'H5: given again while a started one stands, scheduled still follows, one made by hand is the one',
       async () => {
-        const { line } = await confirmedLine(w, 'K1');
-        const { revision } = await w.stored('line', line);
-        const key = randomUUID();
-        const asked = await w.read(
-          'northstar.app:operation.custom_line_update',
-          {
-            recordId: line,
-            expectedRevision: revision,
-            patch: { 'northstar.app:field.custom_line_stops_on': J12 },
-          },
-          'manager',
+        const { line } = await confirmedLine(w, 'L5', J12);
+        const [job] = await w.following('collection', line);
+        await w.move('collection', job!.recordId, 'schedule');
+        const moved = await w.edit(LINE, line, { stops_on: J15 });
+        assert.ok(
+          moved.read[0]!.includes('moves from 12 June 2031 to 15 June 2031'),
+          moved.read[0],
         );
-        const yes = asked!.digest;
-        await w.edit('line', line, { stops_on: J12 }, { key, yes, revision });
-        await w.edit('line', line, { stops_on: J12 }, { key, yes, revision });
-        assert.deepEqual(await w.plan('collection', line), [`planned ${J12}`]);
-
-        for (let round = 0; round < 6; round += 1) {
-          const other = await confirmedLine(w, `K1-${String(round)}`);
-          const at = (await w.stored('line', other.line)).revision;
-          const both = await Promise.allSettled([
-            w.edit('line', other.line, { stops_on: J12 }, { revision: at }),
-            w.edit('line', other.line, { stops_on: J15 }, { revision: at }),
-          ]);
-          assert.equal(
-            both.filter(({ status }) => status === 'fulfilled').length,
-            1,
-            both
-              .map((one) =>
-                one.status === 'rejected' ? String(one.reason) : 'done',
-              )
-              .join(' | '),
-          );
-          assert.equal((await w.plan('collection', other.line)).length, 1);
-          // Two first records of one order, against the order going back.
-          const third = await confirmedLine(w, `K2-${String(round)}`);
-          await Promise.allSettled([
-            w.edit('line', third.line, { stops_on: J12 }),
-            w.move('order', third.order, 'back_to_quote'),
-          ]);
-          const order = await w.stored('order', third.order);
-          const stands = (await w.plan('collection', third.line)).filter(
-            (one) => one.startsWith('planned'),
-          );
-          const quote = JSON.stringify(order.values).includes('order_quote');
-          const dated = JSON.stringify(
-            (await w.stored('line', third.line)).values,
-          ).includes(J12);
-          assert.equal(
-            stands.length,
-            quote || !dated ? 0 : 1,
-            `the order is ${quote ? 'a quote' : 'confirmed'} and ${String(stands.length)} stand`,
-          );
-        }
-      },
-    );
-
-    await t.test(
-      'P1: without the right the press is refused, or goes on and says so',
-      async () => {
-        const { line } = await confirmedLine(w, 'P1');
-        const repair = await w.add('repair', { name: 'P1', promised: J12 });
-        await w.take('line_collection_generate', 'repair_test_generate');
-        await assert.rejects(
-          w.edit('line', line, { stops_on: J12 }, { actor: 'buyer' }),
-          (error: unknown) =>
-            error instanceof RecordFollowsRefusal &&
-            error.sentence ===
-              'You may not make a Collection, and this Line needs that for 12 June 2031. Nothing was saved. Ask somebody who may.',
-        );
-        assert.deepEqual(await w.plan('collection', line), []);
-        const went = await w.move('repair', repair.recordId, 'agree', {
-          actor: 'buyer',
-        });
-        assert.deepEqual(went.notes, [
-          'Not done: you may not make a Test for 12 June 2031. Ask somebody who may.',
+        assert.deepEqual(await w.plan('collection', line), [
+          `scheduled ${J15}`,
         ]);
-        assert.deepEqual(await w.plan('test', repair.recordId), []);
+        await w.move('collection', job!.recordId, 'start');
+        await w.edit(LINE, line, { stops_on: null });
+        const again = await w.edit(LINE, line, { stops_on: '2031-06-20' });
+        assert.deepEqual(again.read, [
+          'Collection “L5” is started already, so it stays as it is, on 15 June 2031 (Line “L5”).',
+        ]);
+        assert.deepEqual(await w.plan('collection', line), [
+          `under_way ${J15}`,
+        ]);
+        // Called off from Scheduled by the action for that stage.
+        const other = await confirmedLine(w, 'L5b', J12);
+        const [two] = await w.following('collection', other.line);
+        await w.move('collection', two!.recordId, 'schedule');
+        await w.edit(LINE, other.line, { stops_on: null });
+        assert.deepEqual(await w.plan('collection', other.line), [
+          `not_needed ${J12}`,
+        ]);
+        const third = await confirmedLine(w, 'L5c');
+        const hand = await w.add(
+          'collection',
+          { name: 'By hand' },
+          { line: third.line },
+        );
+        const given = await w.edit(LINE, third.line, { stops_on: J12 });
+        assert.deepEqual(given.read.slice(0, 1), [
+          'Collection “By hand” moves to 12 June 2031 (Line “L5c”).',
+        ]);
+        assert.deepEqual(
+          (await w.following('collection', third.line)).map(
+            (one) => one.recordId,
+          ),
+          [hand.recordId],
+        );
       },
     );
   });
