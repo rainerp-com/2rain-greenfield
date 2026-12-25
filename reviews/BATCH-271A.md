@@ -1,7 +1,41 @@
-Verdict: REVISE
-081c3616abb28850d4ae8b5df964b835e747ce3f
+Verdict: ACCEPT
+b675e11f1ca3d0918a6ee1f6e5387a3c73cb7e5e
 
 # BATCH-271, join review, part A: stock, buying, rights, pages
+
+## Round 2
+
+Read: `packet/FIX-271` at b675e11f1, only its difference from 081c3616a. Nothing was run. No open product defect in part A; nothing I read was made weaker by a repair.
+
+### B1 is gone
+`isCalledOff` takes the first stage and never calls it off while an action leaves it. 0308 reads the same stage, the default of the state column.
+- My example: "Make call" makes one call in New; the total says 1; the second press is refused. After Plan and Call off, still 1 and still refused.
+- The other way round: Dropped (only cancelling actions lead there, with a way back) counts 0 and makes room for one new call. The old one cannot come back while the new one stands in New. A request brought back counts once.
+- An order in its first stage is billed by a button that names no stages, and its draft can be issued.
+- New orders are on the pick list again.
+
+Every reader of the rule was followed: the once button in all its forms (one record, per line, per linked record), 0308, the made total, billing of lines and of time, the issue of a draft, what is not billed yet, the hold on billed moves, the pick list, the approver's words and customer merge. The clock had it already and now shares the same function. Only a page does not know the first stage: there a stage that leads on also needs the mark Blocked, and the press decides.
+
+### The rest
+- **Joined tests, both there.** A direct line: planned 40.00, used 40.00 once, then 52.00 with 12.00 of freight. A pick list with holds: 6 come, 4 and 0 short, 2 and 3 short; a count finds 3, the list says 3 and 0, and the slip prepared before is refused.
+- **The youngest gives way first.** The rest of a partly used hold goes before an older one: K 4, L 4, four go back, three of them L's: K 4, L 0. A record that is not locked is never skipped for an older one; the posting is then refused.
+- **The yes to a return holds the names shown.** If another job is the youngest by then, the return is refused and read again. A retry of a posted return is not stopped. The undo of a direct delivery is not either: its review and its press both work it out after the put-back.
+- **The choice taken back:** returns and counts go through, and old holds still give way, named.
+- **The approver's sentence** no longer promises free stock where a move holds.
+- **An opening count** goes again once after a deadlock, whole. The test makes the two meet and ends at 0, 0, 2 and 2.
+
+### Filed (no round)
+- A page can say "is New; bill it once it is ..." for a first stage that is marked Blocked; the press bills it all the same.
+- `ordered-for-facts.ts` still counts a first stage as ended when a cancelling action leads back to it. That is older than this batch, and the record names it.
+- The record still has `@@RAN@@`.
+- All 7,552 changed texts of the controls stand exactly once at this commit.
+
+BATCH-272: its tax on drafts and issue must call `liveStagesIn` / `firstStageOf`, never `isCalledOff` without a first stage. The rest of the watch list below stands.
+
+---
+
+## Round 1 (REVISE at 081c3616abb28850d4ae8b5df964b835e747ce3f)
+
 
 Read: `packet/BATCH-271` at 081c3616a against its base da6cd62e3 (BATCH-270). Last commit seen: 302de7250 (notes only, no file changed). Everything here is read, nothing was run.
 
