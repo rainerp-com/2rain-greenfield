@@ -287,12 +287,15 @@ export type LateAnswer =
 /** Rows shown of each part; the rest is counted. */
 export const LATE_PAGE = 200;
 
+/** The same on every machine: no language of the machine is asked. */
+const inOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 /** The three parts, each in its order, from rows in any order. */
 export function lateParts(all: readonly LateRow[]) {
   const by = (a: LateRow, b: LateRow) =>
-    (a.dueOn ?? '').localeCompare(b.dueOn ?? '') ||
-    a.title.localeCompare(b.title) ||
-    a.recordId.localeCompare(b.recordId);
+    inOrder(a.dueOn ?? '', b.dueOn ?? '') ||
+    inOrder(a.title, b.title) ||
+    inOrder(a.recordId, b.recordId);
   const part = (keep: (row: LateRow) => boolean) => all.filter(keep).sort(by);
   return {
     late: part((row) => row.daysLate !== null && row.daysLate > 0),
