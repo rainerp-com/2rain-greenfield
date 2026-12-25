@@ -1,5 +1,50 @@
-Verdict: REVISE
-c3f78fa4f495771f9d17e769783c640b907a24bf
+Verdict: ACCEPT
+9174a3f66611ac43d9dec1ae0289566bdb9c6d8c
+
+# Round 2
+
+Only the difference c3f78fa4f..9174a3f66 was read again. I ran no test, control or gate. Both blocking points are repaired. No new fault in money, rights, companies or RULE J. The lane still owes its gate results before "BUILT": the Gates section holds only the word GATES and line 3 says IN PROGRESS, though the round 1 note asked for it.
+
+## Blocking points
+- **B1 done.** `cost-hidden-saved-list` names the line as it now stands (`apps/web/src/withheld-fields.ts:92`) and takes only `filters` out. It matches once. That it was seen red is not recorded.
+- **B2 done** (`apps/web/src/record-ordered.ts:72-79, 82-102, 134-136`). My sums, 120.00 ordered: billed 60.00 gives 60.00 / 0.00 / 60.00, "60.00 less ... If the other 60.00 is still to be billed, it is not in this figure", and no "Nothing is ordered". Two bills of 60.00 make 120.00: "Nothing is ordered ... not billed" is said, rightly. 135.00: the same. 110.00: the "10.00 less" note with the same "if". A line without an amount, or stock goods: counted in words, and the sentence is left out. The page does not guess which case it is (RULE J).
+  - What is left, low: 5 of 10 pieces billed at a doubled price, 120.00, still reads as nothing more to come. Amounts alone cannot show it.
+
+## Smaller points
+1. Other currency: **done** (`record-ordered-read.ts:220`, `record-ordered.ts:83-88`). 120.00 CAD ordered, 90.00 USD billed: "billed in another currency, so the two are not compared". With 60.00 CAD as well: "billed 60.00 CAD and more in another currency".
+2. Empty linked tab: **done** (`component-registry.ts:1535`), with a database test: "No records match this view".
+3. Switch to Board, Calendar or Map: **done in the switcher** (`component-registry.ts:1370`), no test, which the record says. **Not done on the pages themselves**, and I missed it in round 1: `apps/web/src/calendar.ts:203` and `:552` still list the linked view as a tab, and a click ends in "Open this saved view on the List". So the record's "Calendar ... do not offer such a view" is not true there. Add `&& !readsLinkedRecords(v)` at both lines. Board already does this. Not silent, so not blocking.
+4. Rule ID: **done** (`validation-draft.ts:198-203`). Serial or plate, and serial or colour: two rules. The same two fields in another order also make a second rule, harmless, because the first field still stands in the ID.
+5. Example rows: **done** (`formula-validation-plan.ts:289`). 512 linked examples: 8 rows, or as many as the first try, not 4,096. Without linked fields nothing changes.
+6. Bill that posted no cost, bill type without a cost link: **named** as limits.
+7. Record with over 100 lines: **done**, the words now fit both cases.
+8. Speed: each order and item is read once per page (`record-ordered-read.ts:251-257`), so 100 lines of one order need 99 fewer order reads. **Not measured**, and the record says so.
+9. Stage added to the linked list's query without a word to the approver: **named**, not changed.
+10. Gates in the record: **not done**, see above.
+
+## What else I checked in the change
+- No SQL changed. 0305 still starts from 0302, the last text on this lane's own base (not in the batch, see below).
+- Rights: the shared reads go through the same gateway for the same person and page, and live for one call only. A refused read still withholds the whole figure.
+- Tests: none weaker. `line-host.test.ts` only wraps the running clock so that nobody stays clocked in. `linked-views.test.ts` adds the empty tab before the same counts.
+- Controls: 771 on files this lane touches, all match exactly once. The new `small-gaps-271-ordered-part-bill` is genuine: it brings the false sentence back, and both named tests see it.
+
+## For the joining lane (against packet/BATCH-271 at 4d55193dc)
+- **Migrations:** 0311 is taken by DROP-SHIP-1. This lane's two become 0312 (running time) and 0313 (linked views).
+- **`staff_member_closed_part`:** the batch's last text is `0305_report_chart_closed.sql`. Start 0313 from THAT text and add the one row `('saveListView','$.**.link')`. Taken over as it is, this lane's file drops the two chart rows (`addReportRevision`, `addMeasureRevision`) and opens charts in the real sign-in.
+- **Four controls then follow to 0313:** BATCH-266 one, BATCH-268 two, and BUDGET-CHARTS-1's `chart-closed-in-the-database`; this lane's `small-gaps-271-running-rights` follows its 0304 to 0312. A control left on the older file would change a text that no longer counts.
+- **Readers:** 227, 228 and 229 are taken. Give the linked view 230 and the ordered cost 231, also in tests and pins that name the numbers.
+- **Shards:** 488, 489 and 490 are taken; the batch runs to 499. Regenerate `package.json`, `ci.yml` and `reachability-producers.ts`.
+- **SECTIONS-ONE-BILL-1:** both sides change the money part of the record page in `component-registry.ts` (`renderCostObjectProfitAndLoss`, call near 7157 here). Keep its one margin and put `renderOrderedCost(context)` before `renderInvoiced(context)`. What is ordered must enter neither "All cost" nor "Margin". Keep the `export` on `combined` in `record-invoiced.ts`. Joined test: 144.00 billed, 135.00 posted, another line of 120.00 ordered: margin 9.00, ordered 120.00 on its own.
+- **DROP-SHIP-1:** a stock item ordered for direct delivery counts as "goods kept in stock" and costs the job when it arrives, so nothing is counted twice. One joined test is enough.
+- **MOVE-IN-1:** an opening bill whose line names an ordered line takes the order away without a posted cost (named limit).
+- **LOOSE-ENDS-271:** `line-host.test.ts` changes on both sides; keep its refusal `timeClock.recordOver` and this lane's `finally`. The places in `surface-composition.ts` do not overlap.
+- **BUDGET-CHARTS-1 and BOOKS-MONTH-1:** `projections.ts` adds to the surface payload at the same place; keep all three blocks. `role-reads.ts` is changed on both sides near line 58; keep both patterns.
+- FIRST-PAGE-1 is not in the batch yet: its counts must pass `linked` on.
+- Make `company-rule-pins.json`, `staff-kind-fields.json` and the schema snapshot again.
+
+---
+
+# Round 1 (REVISE, at c3f78fa4f495771f9d17e769783c640b907a24bf)
 
 Full review of SMALL-GAPS-271 against base b07ff7aaa (BATCH-270). Read only: no test, control or gate was run by me. No design read existed for this lane.
 
