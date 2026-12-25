@@ -1,5 +1,46 @@
 Verdict: REVISE
-5d240eb10577fe8bbf7aeec98ed9a6d5c28dcdae
+2754e679bf9dcac41ee05edc84350febfaa1b054
+
+Code review, by reading only; nothing was run. Base f55ba1a51, product code ea067de92. The work is good and nearly there: the dates, the groups, the bookings and the words come out right. Two defects are left, each a few lines.
+
+## Blocking
+1. **The day hidden work ends is told (permissions).** For work that waits for something and has a typed day, `begins` leaves the read unfiltered: `packages/postgres-provider/src/work-plan-read.ts:405` (`if (!t) return { begins: p.begins }`), and with a partner only the owners of the cause are looked at (`:410`), not whether the work BEFORE them may be read.
+   *Example:* Cutting is outside this person's List and ends Tuesday 9 June. Welding, which they may read, waits for it, not before 8 June; its station is booked on 10 and 11 June. The page says "Waits for: Other work", and beside it now "Decided by the work before it (2026-06-10), then no free hours until 2026-06-12". So Cutting ends on 9 June. The base keeps exactly that back (`after.end` is null for hidden work), and the record says "no kind, day or hour". It needs no new link, so a company that never chose one is touched as well. In a group the same: "Decided by the work before Welding (2026-06-10)", then noon two days later.
+   *Repair:* where the deciding cause is "the work before" and that work may not be read, send no day and no "then no free hours": "Decided by other work", as for a hidden partner. One test for each of the two paths, one control.
+   *Same place, small, take it along:* "togetherSamePlace" tells that a hidden partner is on the same machine. With a hidden name among them say "What it starts together with could not be planned".
+
+2. **A quote without a date still pushes agreed work aside, through another quote.** Two quotes that start together are one group, and "the group takes the turn of whichever member comes first" (`packages/canonical-model/src/work-plan.ts:926-958`). A fixed date goes before "agreed before quoted".
+   *Example:* Monday 8 June, 8 hours a day. A: agreed, saw, 8 h, due 8 June. Q1: quote, bench, fixed date 8 June. Q2: quote, saw, 8 h, no date, starts together with Q1. Without the link: A Monday, just in time; Q2 Tuesday. With it Q1's turn brings Q2 along: Q2 Monday, A Tuesday, 1 day late, because of a quote nobody dated. That breaks the ruling "a quote never holds or lifts agreed work" and the approver's sentence about the order. The 1,500 made-up shops do not see it: they have no fixed dates.
+   *Repair:* a group of quotes goes in the turn of its LAST member (or: only once no agreed work can still be placed). Give the made-up shops fixed dates.
+
+## The nine questions
+1. **Design points:** 1 (not before), 2 (partner done or started) and 3 (days late in a group) closed; 4 closed for a quote with agreed work, open for quotes among themselves (blocking 2).
+2. **"A quote never moves agreed work":** with agreed work as partner: holds, whoever named whom, also left out. A booking of the quote: it stands and takes its hours, as every booking; the agreed partner does not go to it. Two older ways remain, both from the base, both typed by a person: agreed work that WAITS FOR a quote starts after it, and a quote with a fixed date of its own goes before agreed work without one. Changing either moves the dates of companies that use nothing new, so no defect here; the lane's comparison leaves the first out without saying so. If the ruling is meant to reach that far, it is a decision of its own.
+3. **Dates by hand:** 8 June; 10 June, 2 calendar days; both 08:00; both 12:00 with 4 h and 4 h. Right too: own booking (Thursday 10:00, the partner comes to it or both say that they do not start together), partner started or done, partner archived or given up (not planned, with the reason), days without hours, two places at once with one taken until 11:00 (both 11:00), a circle over both links and between groups. **It always ends:** circles are taken out over the same links that decide whose turn it is, so somebody can always go; the search for a moment only goes forward and stops after 366 days. All are placed or none, and what was taken is given back. Several hundred records are no problem; the lane's test holds 2,000 under a second.
+4. **Rights:** a hidden partner leaves no name, kind, day or hour; hidden work BEFORE does (blocking 1). Another company's record cannot be linked, the database refuses it.
+5. **Bookings:** never moved; placed first, the rest of the hours goes behind them, the group comes to them.
+6. **Rule J:** holds. Quoted, agreed, started and done are only what the plan declares; no stage name is read.
+7. **Company without the new link:** release bytes: only `withRelationId` raises the reader, so unchanged. The three named exceptions are right. A fourth belongs in the list: the new words where a typed day stands beside "waits for".
+8. **The three deleted controls:** rightly deleted. They guard the arithmetic of a plan that stores and books nothing (hours of a day once, one place each, waiting). What guards bookings is still there (`shop-plan-booked-counts`, `-own-booking-once`, `-shared-day-once`, `-booked-elsewhere`, `-far-booking`, `-double-booking`, and two new ones). The three tests stay.
+9. **Real sign-in:** stays closed; the whole of `addWorkPlan` is on the closed list, the new field with it.
+
+## For the join
+- **Reader 235 is taken twice:** `LINKED_PAPER_SURFACE_READER` in BATCH-273 and `DUE_TERMS_OPERATION_READER` in CUSTOMER-TERMS-1; 234 as well (BATCH-271, BATCH-273, RECORD-FOLLOWS-1). Renumber `WORK_PLAN_TOGETHER_READER` and the record's sentence.
+- **Shard 540 is taken** by BATCH-273, RECORD-FOLLOWS-1 and CUSTOMER-TERMS-1.
+- Everybody's lists (`ci.yml`, `package.json`, `run-matrix.sh`, `reader-rungs.ts`, `repository-hygiene.test.ts`, `reachability-producers.ts`, `staff-kind-fields.json`): BATCH-271, BATCH-273, SEVERAL-UNITS-1, RECORD-FOLLOWS-1, CUSTOMER-TERMS-1. `staff-kind-fields.json` also with BATCH-272.
+- `company-rule-pins.json`: BATCH-271, 272, 273 and CUSTOMER-TERMS-1. Work the two pins out again on the joined text, never take one side.
+- `line-host.test.ts`: BATCH-271, BATCH-273, CUSTOMER-TERMS-1. `PROOF-2-list.md`: BATCH-271 and 273. `proof2-make-plan.test.ts`: BATCH-271.
+- `module-runtime-interpreter.ts`: BATCH-271, BATCH-273, SEVERAL-UNITS-1, RECORD-FOLLOWS-1, each in other functions than `readWorkPlan`. `link-set-dependents.ts`: BATCH-271 and RECORD-FOLLOWS-1, only added entries. `semantic-query-gateway.ts`: BATCH-271.
+- The assistant's text for `addWorkPlan` grew; BATCH-272 has just brought its short list of changes within its limit: measure again.
+
+## Filed
+- A partner outside the plan is called "other work" even for who may read it: its ID is not among the names asked for (`work-plan-read.ts:729`), while the record says "with the names".
+- A quote that does not start with its agreed work because the quote itself is booked reads "a quote never holds agreed work"; the booking is the reason.
+- The fourth exception (question 7), and the two older ways a quote counts (question 2), one line each in the record.
+
+---
+
+# Design review at 5d240eb10 (REVISE), for the record
 
 Design read, by reading only; nothing was run. Code: f55ba1a51. The approach is right: one pure function, no table, no right, words first, work that begins together as one group. Four gaps in the rules, each repaired by a sentence or two in the design. Go on building meanwhile.
 
