@@ -737,9 +737,7 @@ function applyRefusal(
           'tax point',
           'tax as printed',
           ...(patch.rules ? ['place'] : []),
-        ].includes(
-          String(f.label).toLowerCase(),
-        ),
+        ].includes(String(f.label).toLowerCase()),
     );
     if (collision)
       return {
