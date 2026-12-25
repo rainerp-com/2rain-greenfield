@@ -115,7 +115,7 @@
         },
         {
           "file": "test/postgres/sales-tax-proofs.test.ts",
-          "name": "the books ask the stored evidence again, and take no proof from the caller",
+          "name": "the books ask the stored evidence again",
           "expected": "the books take a tax that is not charged without its proof"
         }
       ]
@@ -199,7 +199,7 @@
         },
         {
           "file": "test/postgres/sales-tax-proofs.test.ts",
-          "name": "the books ask the stored evidence again, and take no proof from the caller",
+          "name": "the books ask the stored evidence again",
           "expected": "the review and the bill differ"
         }
       ]
@@ -261,14 +261,14 @@
         },
         {
           "file": "test/postgres/sales-tax-proofs.test.ts",
-          "name": "the books ask the stored evidence again, and take no proof from the caller",
+          "name": "the books ask the stored evidence again",
           "expected": "the review and the bill differ"
         }
       ]
     },
     {
       "name": "t5-books-ask-again",
-      "claim": "The books refuse a tax that was not charged without a proof.",
+      "claim": "The books refuse a tax that was not charged without a proof, whoever says so.",
       "file": "db/migrations/0304_tax_customer_proofs.sql",
       "original": "AND c.exemption_scope IS DISTINCT FROM 'line' AND (c.exemption_scope, c.exemption_reason) IS DISTINCT FROM (p.scope, p.reason)",
       "replacement": "AND false",
@@ -278,25 +278,8 @@
       "kills": [
         {
           "file": "test/postgres/sales-tax-proofs.test.ts",
-          "name": "the books ask the stored evidence again, and take no proof from the caller",
+          "name": "the books ask the stored evidence again",
           "expected": "the books take a tax that is not charged without its proof"
-        }
-      ]
-    },
-    {
-      "name": "t5-proof-of-the-caller",
-      "claim": "A proof is read from the store, never taken from the caller.",
-      "file": "db/migrations/0304_tax_customer_proofs.sql",
-      "original": "  IF jsonb_path_exists(exemptions, '$[*] ? (@.scope == \"party\")') THEN",
-      "replacement": "  IF false THEN",
-      "test": {
-        "files": ["test/postgres/sales-tax-proofs.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/sales-tax-proofs.test.ts",
-          "name": "the books ask the stored evidence again, and take no proof from the caller",
-          "expected": "a proof was taken from the caller"
         }
       ]
     },

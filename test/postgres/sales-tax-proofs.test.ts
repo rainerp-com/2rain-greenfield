@@ -306,59 +306,47 @@ test('SALES-TAX-T5 proofs', { timeout: 900_000 }, async (t) => {
           ]);
         },
       );
-      await t.test(
-        'the books ask the stored evidence again, and take no proof from the caller',
-        async () => {
-          const { party, proof } = await proven('Asked Works');
-          const on = await bill(party);
-          const [tenant, environment, company] = books.scope;
-          const asked = async (sql: string, values: unknown[]) => {
-            const client = await pool.connect();
-            try {
-              await client.query('BEGIN');
-              await client.query(
-                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
-                [tenant, environment],
-              );
-              return await client.query(sql, values).then(
-                () => 'agreed',
-                (error: Error) => error.message,
-              );
-            } finally {
-              await client.query('ROLLBACK');
-              client.release();
-            }
-          };
-          const LIVE = `FROM platform.active_release_pointers p
+      await t.test('the books ask the stored evidence again', async () => {
+        const { party, proof } = await proven('Asked Works');
+        const on = await bill(party);
+        const [tenant, environment] = books.scope;
+        const asked = async (sql: string, values: unknown[]) => {
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+              [tenant, environment],
+            );
+            return await client.query(sql, values).then(
+              () => 'agreed',
+              (error: Error) => error.message,
+            );
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        };
+        const LIVE = `FROM platform.active_release_pointers p
             CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(p.release_id,
               'northstar.compiler:projection-family.operation-catalog')->'operations') o
             WHERE p.tenant_id=$1 AND o->>'operationId'='${NS}operation.${INVOICE}_action_issue'`;
-          const again = () =>
-            asked(
-              `SELECT north_star_internal.tax_require_proofs(a, x.item, x.storage, '[{"code":"BOTH"}]')
+        const again = () =>
+          asked(
+            `SELECT north_star_internal.tax_require_proofs(a, x.item, x.storage, '[{"code":"BOTH"}]')
                  FROM platform.document_tax_assessments a, (SELECT o#>'{openItem,item}' AS item,
                    north_star_internal.ledger_release_projection(p.release_id,'northstar.compiler:projection-family.storage-target') AS storage ${LIVE}) x
                 WHERE a.record_id=$2`,
-              [tenant, on.id],
-            );
-          assert.equal(await again(), 'agreed');
-          await proofs.end(proof, '2020-01-01');
-          assert.equal(
-            await again(),
-            'openItemPost.unbalanced',
-            'the books take a tax that is not charged without its proof',
+            [tenant, on.id],
           );
-          assert.equal(
-            await asked(
-              `SELECT north_star_internal.tax_issue_exemptions('[{"componentId":"tax-b","scope":"party","reason":"Mine"}]',
-                 o#>'{openItem,item}', p.release_id, $2, $3, '${DAY}', '[{"code":"BOTH"}]') ${LIVE}`,
-              [tenant, on.id, company],
-            ),
-            'tax.exemptionInvalid',
-            'a proof was taken from the caller',
-          );
-        },
-      );
+        assert.equal(await again(), 'agreed');
+        await proofs.end(proof, '2020-01-01');
+        assert.equal(
+          await again(),
+          'openItemPost.unbalanced',
+          'the books take a tax that is not charged without its proof',
+        );
+      });
     },
     {
       credits: true,

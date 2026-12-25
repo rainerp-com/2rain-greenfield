@@ -149512,7 +149512,7 @@
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "jsonb",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.tax_issue_exemptions(exemptions jsonb, item jsonb, released uuid, record uuid, company uuid, at date, lines jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  IF jsonb_path_exists(exemptions, '$[*] ? (@.scope == \"party\")') THEN RAISE EXCEPTION 'tax.exemptionInvalid'; END IF;\n  IF item->>'direction' IS DISTINCT FROM 'receivable' THEN RETURN exemptions; END IF;\n  PERFORM pg_advisory_xact_lock_shared(north_star_internal.tax_proof_lock(company));\n  RETURN north_star_internal.tax_with_proofs(exemptions, item, released, record, company, at, lines); END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.tax_issue_exemptions(exemptions jsonb, item jsonb, released uuid, record uuid, company uuid, at date, lines jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  IF item->>'direction' IS DISTINCT FROM 'receivable' THEN RETURN exemptions; END IF;\n  PERFORM pg_advisory_xact_lock_shared(north_star_internal.tax_proof_lock(company));\n  RETURN north_star_internal.tax_with_proofs(exemptions, item, released, record, company, at, lines); END $function$\n",
       "security_definer": false,
       "leakproof": false,
       "strict": false,

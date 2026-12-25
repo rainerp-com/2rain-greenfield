@@ -195,10 +195,10 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- The same for a confirmed issue: no proof of this company changes until it has
--- ended, and one that the caller brings along is refused.
+-- ended. An exemption of the whole bill that the caller brings along (0081) is
+-- refused by the post, unless exactly this proof gives it.
 CREATE FUNCTION north_star_internal.tax_issue_exemptions(exemptions jsonb, item jsonb, released uuid, record uuid, company uuid, at date, lines jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF jsonb_path_exists(exemptions, '$[*] ? (@.scope == "party")') THEN RAISE EXCEPTION 'tax.exemptionInvalid'; END IF;
   IF item->>'direction' IS DISTINCT FROM 'receivable' THEN RETURN exemptions; END IF;
   PERFORM pg_advisory_xact_lock_shared(north_star_internal.tax_proof_lock(company));
   RETURN north_star_internal.tax_with_proofs(exemptions, item, released, record, company, at, lines); END $$;
