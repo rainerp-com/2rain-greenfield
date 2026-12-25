@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "packet": "HIRE-FAULTS-2",
+  "entries": [
+    {
+      "name": "hf2-numbered-after-the-clock",
+      "claim": "A hand-over recorded again after the agreed end moves its stock with the booking: its way out is numbered after the step the clock takes in the same press.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "= withLapsedBooking(state);",
+      "replacement": "= state;",
+      "test": {
+        "files": ["test/postgres/hire-faults.test.ts"],
+        "namePattern": "^(?:taken back, and out again after the agreed end|S23 the clock marks it in the same press: 2\\/1, then 3\\/0 and 270\\.00)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back, and out again after the agreed end > S23 the clock marks it in the same press: 2/1, then 3/0 and 270.00",
+          "expected": "booking.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back, and out again after the agreed end",
+          "expected": "1 subtest failed"
+        }
+      ]
+    },
+    {
+      "name": "hf2-page-before-the-clock",
+      "claim": "A page read before the clock marked its booking presses the same hand-over, with its stock.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "booked.marked && press.revision",
+      "replacement": "!booked.marked && press.revision",
+      "test": {
+        "files": ["test/postgres/hire-faults.test.ts"],
+        "namePattern": "^(?:taken back, and out again after the agreed end|the clock marked it between the page and the press: 2\\/1)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back, and out again after the agreed end > the clock marked it between the page and the press: 2/1",
+          "expected": "booking\\."
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back, and out again after the agreed end",
+          "expected": "1 subtest failed"
+        }
+      ]
+    },
+    {
+      "name": "hf2-marked-stock-said",
+      "claim": "Once the clock marked the booking, what stock already says of its unit is still asked, so an earlier real time never leaves the unit out twice.",
+      "file": "db/migrations/0304_late_hand_over_stock.sql",
+      "original": "('confirmed','noShow','inUse','returned')",
+      "replacement": "('confirmed','inUse','returned')",
+      "test": {
+        "files": ["test/postgres/hire-faults.test.ts"],
+        "namePattern": "^(?:taken back, and out again after the agreed end|really out before the time that was taken back: 270\\.00)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back, and out again after the agreed end > really out before the time that was taken back: 270.00",
+          "expected": "booking.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back, and out again after the agreed end",
+          "expected": "1 subtest failed"
+        }
+      ]
+    },
+    {
+      "name": "hf2-other-unit-way-out",
+      "claim": "The unit that took the place of the one taken back goes out on a way of its own.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "again ? revision + 1 : null",
+      "replacement": "null",
+      "test": {
+        "files": ["test/postgres/hire-faults.test.ts"],
+        "namePattern": "^(?:taken back, and out again after the agreed end|exchanged after it was taken back: the other pump goes out)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back, and out again after the agreed end > exchanged after it was taken back: the other pump goes out",
+          "expected": "booking.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back, and out again after the agreed end",
+          "expected": "1 subtest failed"
+        }
+      ]
+    },
+    {
+      "name": "hf2-step-earlier-refused",
+      "claim": "Another record's move says before the yes that it cannot hand over earlier than what was taken back.",
+      "file": "packages/postgres-provider/src/linked-step-stock.ts",
+      "original": "Date.parse(at) < Date.parse(last.at)",
+      "replacement": "Date.parse(at) > Date.parse(last.at)",
+      "test": {
+        "files": ["test/postgres/hire-faults.test.ts"],
+        "namePattern": "^(?:taken back, and out again after the agreed end|a job’s Delivered before the time that was taken back)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back, and out again after the agreed end > a job’s Delivered before the time that was taken back",
+          "expected": "it asks for a yes"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back, and out again after the agreed end",
+          "expected": "1 subtest failed"
+        }
+      ]
+    },
+    {
+      "name": "hf2-not-without-the-choice",
+      "claim": "Without the choice that lets hand-overs be put right, or the right to see the bookings, no second hand-over moves stock.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "if (again && !mayGoAgain)",
+      "replacement": "if (again && mayGoAgain)",
+      "test": {
+        "files": ["test/postgres/hire-corrections-rollback.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-rollback.test.ts",
+          "name": "made live through Customize, used, and rolled back while the unit is out: its Return still brings unit and stock back",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "hf2-month-said",
+      "claim": "The approver reads how a month of a price per month is counted.",
+      "file": "packages/customization/src/render.ts",
+      "original": "...monthCountWords(plan, c)",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "HIRE-FAULTS-2: how a month is counted, as the engine bills it and as preview and approver say it",
+          "expected": "Adds rate plan"
+        }
+      ]
+    }
+  ]
+}
