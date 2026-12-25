@@ -4811,7 +4811,7 @@ export class SemanticOperationGateway {
       company,
       named,
     });
-    // Whoever may do one half only is refused, before a figure is worked out.
+    // Whoever may do one half only is refused; they were told no figure.
     if (found && !named)
       throw new SemanticOperationPolicyDeniedError(others[0]!, view);
     return found === 'done' ? null : found;

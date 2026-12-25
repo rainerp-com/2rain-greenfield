@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import type { Pool } from 'pg';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
+import { orderedForRead } from '../../packages/postgres-provider/src/ordered-for-read.js';
+import { withReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -16,6 +18,7 @@ import {
   field,
   JOB,
   ns,
+  ORDER,
   SENT,
 } from './part-for-record-designs.js';
 import type { PartForRecordWorld } from './part-for-record-world.js';
@@ -116,6 +119,20 @@ export function directSteps(
         w.runtime.operationMediation.issueInvocation(view, 'UI'),
       ),
     );
+  /** What an order's page says of its first line. */
+  const purpose = async (order: string) => {
+    const orderedFor = orderedForRead(w.runtime.queryGateway, pool);
+    const read = await w.runtime.entry.run(w.manager, (view) =>
+      withReadSnapshot(pool, () =>
+        orderedFor.forOrder(view, COMPANY, {
+          entityId: entity(ORDER),
+          recordId: order,
+        }),
+      ),
+    );
+    assert.ok(read?.status === 'ready', JSON.stringify(read));
+    return read.lines[0]!.says;
+  };
   const movement = w.table(entity('inventory_movement'));
   const at = (name: string) =>
     movement.column(field(`inventory_movement_${name}`));
@@ -179,6 +196,7 @@ export function directSteps(
     cents,
     cost,
     slips,
+    purpose,
   };
 }
 

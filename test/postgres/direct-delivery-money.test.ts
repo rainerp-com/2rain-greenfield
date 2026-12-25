@@ -228,6 +228,12 @@ test(
             w.now(0),
           );
           await w.move(JOB, closed.recordId, 'close');
+          // Its order does not tell anybody to take the line off.
+          assert.deepEqual(await d.purpose(late.recordId), {
+            kind: 'delivered',
+            needs: '1',
+            coming: '1',
+          });
           await d.confirm(RECEIVE, await d.review(RECEIVE, last));
           assert.deepEqual(await ledger(), {
             ...sale,

@@ -210,13 +210,44 @@ test(
               await refusal(d.review(RECEIVE, truck)),
               /Line 1 of Job R still needs 2, not 3\..*Nothing was received/u,
             );
+            assert.equal((await d.purpose(order.recordId)).kind, 'delivered');
             await w.move(JOB, job.recordId, 'cancel');
+            assert.deepEqual(await d.purpose(order.recordId), {
+              kind: 'over',
+              state: 'Cancelled',
+              direct: true,
+            });
             assert.match(
               await refusal(d.review(RECEIVE, truck)),
               /Job R is cancelled or archived, so nothing can be delivered for it/u,
             );
             assert.equal(await d.onHand(item), 0);
             assert.deepEqual(await d.moved(item), []);
+          });
+
+          await t.test('two people add to one order', async () => {
+            const item = await w.item('SHELL');
+            const job = await d.job('Job Q', [[item, '8', true]]);
+            const order = await w.order('Order Q', [], true);
+            for (let round = 0; round < 2; round += 1)
+              assert.deepEqual(
+                (
+                  await Promise.allSettled(
+                    [1, 2, 3, 4].map((n) =>
+                      w.orderLine(
+                        order.recordId,
+                        round * 4 + n,
+                        item,
+                        '1',
+                        job.lines[0]!,
+                      ),
+                    ),
+                  )
+                ).map((one) =>
+                  one.status === 'fulfilled' ? 'saved' : String(one.reason),
+                ),
+                ['saved', 'saved', 'saved', 'saved'],
+              );
           });
 
           await t.test(
@@ -244,6 +275,12 @@ test(
                   'a delivery is shown to who may not take',
                 );
                 assert.doesNotMatch(said, /Secret/u, 'the job is named');
+                // More than is needed: not even that is told.
+                assert.equal(
+                  await refusal(d.review(RECEIVE, await order.truck(['5']))),
+                  said,
+                  'what the job still needs is told',
+                );
                 assert.deepEqual(await d.moved(item), []);
                 // What is for the shelf is received as before.
                 await stocked('STAND', '1', '10');
@@ -293,6 +330,31 @@ test(
               ['5', '1', '-1'],
             );
           });
+
+          await t.test(
+            'the same press twice at one moment is answered twice, done once',
+            async () => {
+              const item = await w.item('STAND2');
+              const job = await d.job('Job T2', [[item, '1', true]]);
+              const order = await ordered('Order T2', item, [
+                [job.lines[0]!, '1'],
+              ]);
+              const read = await d.review(RECEIVE, await order.truck(['1']));
+              const key = crypto.randomUUID();
+              const pressed = await Promise.allSettled([
+                d.confirm(RECEIVE, read, key),
+                d.confirm(RECEIVE, read, key),
+              ]);
+              assert.deepEqual(
+                pressed.map((p) =>
+                  p.status === 'fulfilled' ? p.value.outcome : String(p.reason),
+                ),
+                ['succeeded', 'succeeded'],
+              );
+              assert.equal((await d.slips(job.recordId)).length, 1);
+              assert.equal((await d.moved(item)).length, 2);
+            },
+          );
 
           await t.test(
             'what changed since it was read is not carried out',

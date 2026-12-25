@@ -83,6 +83,7 @@ import {
 import {
   DIRECT_ORDER_REFUSED,
   directOrderMixed,
+  lockDirectOrder,
   markKept,
   openPairedPress,
   readPairedPress,
@@ -11935,6 +11936,10 @@ async function executeMutationOnClient(
       ? null
       : await markKept(client, storage, delivering);
   if (kept) throw failure(DIRECT_ORDER_REFUSED, kept, definition.operationId);
+  await lockDirectOrder(client, storage, {
+    ...delivering,
+    relations: input.relations,
+  });
   // EVERY-LINKED-1: what was open on a finished record already is not trapped.
   const outside =
     definition.effect.kind === 'createRecordEffect'

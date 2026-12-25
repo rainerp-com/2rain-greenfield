@@ -50,6 +50,7 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { bookedStockRead } from './booked-stock-read.js';
+import { cancelledStates } from './direct-delivery.js';
 import { storageOf } from './charge-so-far.js';
 import {
   freeOnShelves,
@@ -880,7 +881,14 @@ export function orderedForRead(
     const over = fact.direct ? { direct: true as const } : {};
     if (host.archived || fact.archived)
       return { kind: 'over', state: null, ...over };
-    if (!on.arrivalStates.includes(String(host.state)))
+    // Goods for the customer are over only where their receipt refuses them.
+    if (
+      fact.direct
+        ? cancelledStates(view.projections.operation.payload, binding).has(
+            String(host.state),
+          )
+        : !on.arrivalStates.includes(String(host.state))
+    )
       return {
         kind: 'over',
         ...over,

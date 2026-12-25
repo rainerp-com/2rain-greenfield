@@ -358,7 +358,6 @@ async function requireNeeded(
   catalog: unknown,
   { bound, hostId, hostName, lines }: Delivery,
   company: string,
-  named: boolean,
 ): Promise<void> {
   const { binding, take } = bound;
   // Said by the design alone: a stage that only a cancelling move leads to.
@@ -409,7 +408,7 @@ async function requireNeeded(
     const line = own.find((l) => l.id === lineId);
     if (line && !line.stocked)
       return refuseDelivery(
-        `Line ${line.number} of ${hostName}: ${(named && line.sku) || 'its item'} is not kept in stock, so no delivery is recorded for it here. Take “Supplier delivers it” off that line. Nothing was received.`,
+        `Line ${line.number} of ${hostName}: ${line.sku ?? 'its item'} is not kept in stock, so no delivery is recorded for it here. Take “Supplier delivers it” off that line. Nothing was received.`,
       );
     const needs =
       status?.kind === 'toDeliver' ? decimalUnits(status.quantity) : 0n;
@@ -517,6 +516,14 @@ export interface PairedPlan {
   readonly records: readonly StepLockRecord[];
 }
 
+/** That it is such a press, for somebody who may do one half only: the refusal
+ * for the missing right comes before any figure or name of the record. */
+const withheld = (kind: PairedPress['kind'], company: string): PairedPlan => ({
+  press: { kind, company, record: UNNAMED, steps: [], told: '' },
+  stock: [],
+  records: [],
+});
+
 /** The two halves of this press, or null when it is an ordinary one. */
 export async function readPairedPress(
   client: PoolClient,
@@ -541,9 +548,10 @@ export async function readPairedPress(
     named,
   );
   if (delivery) {
+    if (!named) return withheld('deliver', company);
     const { bound, hostId, lines } = delivery;
     if (delivery.arrivalState !== bound.read.takenState)
-      await requireNeeded(client, target, catalog, delivery, company, named);
+      await requireNeeded(client, target, catalog, delivery, company);
     return {
       press: {
         kind: 'deliver',
@@ -636,7 +644,8 @@ async function readTakenBack(
     // The customer brought all of it back: it lies on our shelf and goes back
     // to the supplier as any received goods do.
     if (slips.every((s) => out(s) <= 0n)) return null;
-    const name = (named && slips[0]!.host_name) || UNNAMED;
+    if (!named) return withheld('takeBack', company);
+    const name = slips[0]!.host_name ?? UNNAMED;
     if (slips.some((s) => out(s) !== decimalUnits(s.quantity)))
       return refuseDelivery(
         `Part of what this delivery brought to ${name} came back already, so the delivery cannot be taken back as a whole. Put the rest back on its slip first; then these goods go back to the supplier from your stock. Nothing was changed.`,
@@ -709,7 +718,7 @@ async function readTakenBack(
 
 /**
  * Both halves lock here what either would, before either posts: the stock they
- * move, the press's own key, the serving release, the rows in the one row-lock
+ * move, the serving release, the rows in the one row-lock
  * order, then the locks of both journal entries. `done`: this press was
  * carried out before, and its stored receipt answers.
  */
@@ -727,14 +736,17 @@ export async function openPairedPress(
 ): Promise<PairedPress | 'done' | null> {
   const { context, operationId, company } = asked;
   const { idempotencyKey } = asked.open!;
-  const before = await client.query(
-    `SELECT 1 FROM platform.semantic_operation_receipts
-      WHERE (tenant_id,environment_id,action_id,idempotency_key)=($1,$2,$3,$4)`,
-    [context.tenantId, context.environmentId, operationId, idempotencyKey],
-  );
-  if (before.rowCount) return 'done';
+  const answered = async () =>
+    (
+      await client.query(
+        `SELECT 1 FROM platform.semantic_operation_receipts
+          WHERE (tenant_id,environment_id,action_id,idempotency_key)=($1,$2,$3,$4)`,
+        [context.tenantId, context.environmentId, operationId, idempotencyKey],
+      )
+    ).rowCount !== 0;
+  if (await answered()) return 'done';
   const found = await read();
-  if (!found) return null;
+  if (!found) return (await answered()) ? 'done' : null;
   const identities = (plan: PairedPlan) =>
     plan.stock.map(({ item, place }) => ({
       tenantId: context.tenantId.toLowerCase(),
@@ -744,6 +756,8 @@ export async function openPairedPress(
       locationId: place.toLowerCase(),
     }));
   await acquireStockIdentityLocks(client, identities(found));
+  // The same press at the same moment waited here for the other one.
+  if (await answered()) return 'done';
   if (
     !(await holdBusinessWriteFence(client, {
       ...view.pointer,
@@ -856,7 +870,7 @@ export async function markKept(
 }
 
 /** The stages of the customer's record that only moves marked as cancelling lead to. */
-function cancelledStates(
+export function cancelledStates(
   catalog: unknown,
   { host }: LineStockBinding,
 ): ReadonlySet<string> {
@@ -904,20 +918,67 @@ function liveOrderSql(
 }
 
 /**
+ * Before a line of such an order is written: the line that is there, then the
+ * order's row, the lock order of ADR-0094 point 9. Two people who add a line
+ * each wait here; asked for after the write, with the share of the row that
+ * the write itself takes, each would wait for the other.
+ */
+export async function lockDirectOrder(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  {
+    view,
+    entityId,
+    recordId,
+    relations,
+  }: Omit<DirectWrite, 'patch'> & {
+    readonly relations: Readonly<Record<string, unknown>>;
+  },
+): Promise<void> {
+  const storage = new LineStockStorage(target);
+  for (const { read } of directBounds(view.projections.operation.payload)) {
+    if (read.hostLineEntityId !== entityId) continue;
+    const line = storage.entity(entityId);
+    const header = storage.entity(read.hostEntityId);
+    const parent = storage.relation(line, read.hostParentRelationId);
+    const { rows } = await client.query<{ id: string | null }>(
+      `SELECT ${parent}::text AS id FROM ${storage.table(line)}
+        WHERE ${storage.id(line)} = $1 FOR NO KEY UPDATE`,
+      [recordId],
+    );
+    const order = rows[0]?.id ?? relations[read.hostParentRelationId];
+    if (typeof order === 'string')
+      await client.query(
+        `SELECT 1 FROM ${storage.table(header)}
+          WHERE ${storage.id(header)} = $1 FOR NO KEY UPDATE`,
+        [order],
+      );
+    return;
+  }
+}
+
+/**
  * After an order's line or a customer's line was written, in its transaction:
  * every live order this touches carries lines for one customer's record only
- * once one of them is delivered by the supplier. The order's row is locked, so
- * two people who add a line each wait for one another.
+ * once one of them is delivered by the supplier. For an order's line its row is
+ * locked since before the write (`lockDirectOrder`). A changed mark locks no
+ * order: whoever orders that very line locks the line too, and the press reads
+ * all of it again.
  */
 export async function directOrderMixed(
   client: PoolClient,
   target: StorageTargetPayloadV1,
-  { view, entityId, recordId }: DirectWrite,
+  { view, entityId, recordId, patch }: DirectWrite,
 ): Promise<string | null> {
   for (const bound of directBounds(view.projections.operation.payload)) {
     const { binding, direct, read, on } = bound;
     const ordering = read.hostLineEntityId === entityId;
-    if (!ordering && binding.host.lineEntity !== entityId) continue;
+    if (
+      !ordering &&
+      (binding.host.lineEntity !== entityId ||
+        !Object.hasOwn(patch, direct.field))
+    )
+      continue;
     const storage = new LineStockStorage(target);
     const orderLine = storage.entity(read.hostLineEntityId);
     const header = storage.entity(read.hostEntityId);
@@ -929,7 +990,7 @@ export async function directOrderMixed(
           WHERE ol.${ordering ? storage.id(orderLine) : storage.relation(orderLine, on.relation)} = $1
             AND ol.${storage.archived(orderLine)} IS NULL
             AND ${liveOrderSql(storage, view, target, bound, 'ol')})
-        ORDER BY 1 FOR NO KEY UPDATE`,
+        ORDER BY 1`,
       [recordId],
     );
     if (!touched.rows.length) continue;

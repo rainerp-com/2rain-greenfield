@@ -524,7 +524,7 @@ const hostLine = (
   quantity: string | null,
   itemId: string | null = 'hose',
   stocked = true,
-) => ({ lineId, lineNumber: 1, itemId, stocked, quantity });
+) => ({ lineId, lineNumber: 1, itemId, stocked, direct: false, quantity });
 const slipLine = (
   hostLineId: string,
   quantity: string,

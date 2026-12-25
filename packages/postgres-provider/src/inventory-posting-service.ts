@@ -2382,13 +2382,18 @@ export class PostgresInventoryPostingService {
               ),
               isMerge(posting) ? posting.merge.carry?.recordedAt : undefined,
             );
-      if (documentImage?.lines.some((line) => line.deliveredWith)) {
+      const goesBack = posting.postingRole === 'sendBack';
+      if (
+        documentImage &&
+        (goesBack || documentImage.lines.some((line) => line.deliveredWith))
+      ) {
         await assumeModuleRole(client);
         recordedAt = await afterItsArrival(
           client,
           this.registration.storageTarget,
           context,
           documentImage.lines,
+          goesBack,
           recordedAt,
         );
         await resetModuleRole(client);

@@ -17,6 +17,8 @@
 --    this very transaction, the same item at the same place, each line of it once. A slip that
 --    names an arrival of an earlier transaction is refused: its goods lie in stock. 0299's
 --    function keeps its text and its privileges under another name.
+--    stock_cost_trace and stock_cost_undo_plan (0261): a cost added later follows the same rule. Of
+--    freight on such an arrival all goes with the delivery; of freight on other goods nothing does.
 -- 4. north_star_internal.staff_part_waits: 0303's text, and this part of a design stays closed in the
 --    signed-in Builder until a deployment opens it by its name, directDelivery (0289).
 -- 5. platform.stock_books_claims: one claim for each stock posting of a transaction, and no longer
@@ -123,6 +125,119 @@ DECLARE named bigint; lines bigint; cur text; paired bigint; BEGIN
     THEN RAISE EXCEPTION 'stockAccounting.deliveredCost'; END IF;
   RETURN cur; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.stock_ship_relief(uuid, uuid, uuid, uuid) FROM PUBLIC;
+
+-- The takes of these items that went straight to a customer, each with the arrival movement whose cents
+-- it took: the slip's line names the arrival's line (above), as the person confirmed it.
+CREATE FUNCTION north_star_internal.stock_delivered_with(c uuid, items uuid[]) RETURNS TABLE(movement_id uuid, arrival uuid)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT DISTINCT m.movement_id, o.movement_id
+    FROM platform.inventory_movement_facts m
+    JOIN platform.inventory_document_grants g ON (g.tenant_id, g.environment_id, g.company_id, g.transaction_id) =
+      (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) AND jsonb_path_exists(g.reviewed, '$.lines[*].deliveredWith')
+    CROSS JOIN LATERAL jsonb_array_elements(g.reviewed->'lines') l
+    JOIN platform.inventory_movement_facts o ON (o.tenant_id, o.environment_id, o.company_id, o.source_line_id) =
+      (m.tenant_id, m.environment_id, m.company_id, (l->>'deliveredWith')::uuid) AND o.effect = 'receive' AND o.reversal_of_movement_id IS NULL
+    WHERE (m.tenant_id, m.environment_id, m.company_id) =
+        (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), c) AND m.item_id = ANY (items)
+      AND m.effect = 'issue' AND m.reversal_of_movement_id IS NULL AND (l->>'id')::uuid = m.source_line_id
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.stock_delivered_with(uuid, uuid[]) FROM PUBLIC, north_star_runtime, north_star_module_runtime;
+
+-- 0261's body whole, but for goods that went straight to a customer: they left at their own arrival's
+-- cents, so they take all of what is added to that arrival and nothing of what is added to any other.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_cost_trace(c uuid,receipt uuid,item uuid,share numeric) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE quantum constant numeric:=1000000000000000000; fine constant numeric:=('1'||repeat('0',60))::numeric;
+  items uuid[]:=ARRAY(SELECT north_star_internal.stock_cost_items(c,item)); held numeric[]:=array_fill(0::numeric,ARRAY[cardinality(items)]);
+  stays numeric[]:=held; m record; seen boolean:=false; q numeric; part numeric; rest numeric; units numeric; own integer; at integer;
+  ids uuid[]:='{}'; whose integer[]:='{}'; went numeric[]:='{}'; took numeric[]:='{}'; back numeric[]:='{}'; restored numeric[]:='{}';
+  pairs text[]:='{}'; moved numeric[]:='{}'; straight uuid[]; mine uuid[]; kept integer; BEGIN
+  SELECT coalesce(array_agg(d.movement_id),'{}'),coalesce(array_agg(d.movement_id) FILTER (WHERE d.arrival=receipt),'{}') INTO straight,mine
+    FROM north_star_internal.stock_delivered_with(c,items) d;
+  FOR m IN SELECT * FROM north_star_internal.stock_cost_movements(c,items) x ORDER BY x.n LOOP
+    q:=trunc(m.quantity*quantum); own:=array_position(items,m.item_id);
+    IF m.movement_id=receipt THEN stays[own]:=stays[own]+share*fine; seen:=true;
+    ELSIF m.effect='mergeIn' THEN
+      at:=array_position(pairs,m.merged);
+      IF at IS NOT NULL THEN stays[own]:=stays[own]+moved[at]; END IF;
+    ELSIF m.movement_id=ANY(straight) AND m.movement_id<>ALL(mine) THEN NULL;
+    ELSIF m.reverses IS NULL AND q<0 THEN
+      IF held[own]+q<0 THEN RAISE EXCEPTION 'stockCost.notBooked'; END IF;
+      part:=CASE WHEN m.movement_id=ANY(mine) THEN stays[own] ELSE div(stays[own]*(-q),held[own]) END; stays[own]:=stays[own]-part;
+      IF m.effect='mergeOut' THEN pairs:=pairs||m.merged; moved:=moved||part;
+      ELSE ids:=ids||m.movement_id; whose:=whose||own; went:=went||(-q); took:=took||part; back:=back||0::numeric; restored:=restored||0::numeric; END IF;
+    ELSIF m.reverses IS NOT NULL THEN
+      at:=array_position(ids,m.reverses);
+      IF at IS NOT NULL THEN
+        back[at]:=back[at]+q; part:=div(took[at]*back[at],went[at])-restored[at];
+        restored[at]:=restored[at]+part; stays[own]:=stays[own]+part; END IF; END IF;
+    held[own]:=held[own]+q;
+    IF held[own]=0 AND stays[own]>0 THEN
+      -- What the customer keeps of a delivery is what is left of its arrival: the rest is on it alone.
+      kept:=(SELECT min(n) FROM unnest(ids,whose,went,back) WITH ORDINALITY x(id,i,w,b,n) WHERE i=own AND w<>b AND id=ANY(mine));
+      rest:=stays[own]; units:=(SELECT sum(w-b) FROM unnest(whose,went,back) WITH ORDINALITY x(i,w,b,n) WHERE i=own AND n=coalesce(kept,n));
+      IF coalesce(units,0)=0 THEN RAISE EXCEPTION 'stockCost.notBooked'; END IF;
+      FOR i IN 1..cardinality(ids) LOOP CONTINUE WHEN whose[i]<>own OR went[i]=back[i] OR i<>coalesce(kept,i);
+        -- Counted anew from what is still out, so that a later return brings its own part of the rest only.
+        went[i]:=went[i]-back[i]; part:=div(rest*went[i],units); took[i]:=took[i]-restored[i]+part;
+        rest:=rest-part; units:=units-went[i]; back[i]:=0; restored[i]:=0; END LOOP;
+      stays[own]:=0; END IF; END LOOP;
+  IF NOT seen THEN RAISE EXCEPTION 'stockCost.receiptUnavailable'; END IF;
+  IF (SELECT count(*) FROM unnest(stays) v WHERE v>0)>1 THEN RAISE EXCEPTION 'stockCost.notBooked'; END IF;
+  RETURN jsonb_build_object('stays',(SELECT sum(v)::text FROM unnest(stays) v),
+    'stands',coalesce((SELECT i FROM unnest(items,stays) x(i,v) WHERE v>0),item),
+    'gone',coalesce((SELECT jsonb_agg(jsonb_build_object('movement',i,'part',(t-r)::text))
+    FROM unnest(ids,took,restored) x(i,t,r) WHERE t-r>0),'[]')); END $$;
+
+-- 0261's body whole, but for the same goods.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_cost_undo_plan(c uuid,entity text,record uuid,addition uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  a platform.stock_cost_additions; books platform.ledger_companies; undone date; plan jsonb; BEGIN
+  SELECT * INTO a FROM platform.stock_cost_additions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.addition_id,x.source_entity_id,x.source_record_id)=
+    (t,e,c,addition,entity,record) AND x.undoes IS NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION 'stockCost.additionUnavailable'; END IF;
+  IF NOT north_star_internal.stock_cost_standing(c,addition) THEN RAISE EXCEPTION 'stockCost.alreadyUndone'; END IF;
+  -- Merged into another part since: the cents went along, and nothing brings them back.
+  IF EXISTS (SELECT FROM platform.stock_cost_shares s JOIN platform.inventory_movement_facts m
+        ON (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(s.tenant_id,s.environment_id,s.company_id,s.item_id)
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition) AND s.stocked_minor<>0
+        AND m.effect='mergeOut' AND (m.effective_at,m.recorded_at)>(s.effective_at,s.recorded_at)) THEN
+    RAISE EXCEPTION 'stockCost.mergedSince'; END IF;
+  -- Cents that went into stock leave only while no stock of that item left after them. A delivery
+  -- straight to a customer took its own arrival's cents and none of these.
+  IF EXISTS (SELECT FROM platform.stock_cost_shares s JOIN platform.inventory_movement_facts m
+        ON (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(s.tenant_id,s.environment_id,s.company_id,s.item_id)
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition) AND s.stocked_minor<>0
+        AND m.effect NOT IN ('transferIn','transferOut') AND m.reversal_of_movement_id IS NULL AND m.quantity_delta<0
+        AND (m.effective_at,m.recorded_at)>(s.effective_at,s.recorded_at)
+        AND m.movement_id NOT IN (SELECT d.movement_id FROM north_star_internal.stock_delivered_with(c,ARRAY[s.item_id]) d)
+        AND coalesce((SELECT sum(r.quantity_delta) FROM platform.inventory_movement_facts r
+          WHERE (r.tenant_id,r.environment_id,r.company_id,r.reversal_of_movement_id)=(t,e,c,m.movement_id)),0)<-m.quantity_delta) THEN
+    RAISE EXCEPTION 'stockCost.stockLeftSince'; END IF;
+  -- What came back since but waits for the books is not in the stock account yet.
+  IF north_star_internal.stock_cost_waiting(c,ARRAY(SELECT s.item_id FROM platform.stock_cost_shares s
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition))) THEN RAISE EXCEPTION 'stockCost.notBooked'; END IF;
+  -- On the day of the cost; when stock went out with it and came back since, on the day it was all
+  -- back in the books: before that day the stock account needs those cents.
+  SELECT greatest(a.accounting_date,max(b.day)) INTO undone FROM platform.stock_cost_shares s
+    CROSS JOIN LATERAL north_star_internal.stock_cost_booked(c,s.item_id) b
+    WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition) AND s.stocked_minor<>0
+      AND b.reverses IS NOT NULL AND (b.effective_at,b.recorded_at)>(s.effective_at,s.recorded_at);
+  -- Goods sent back to the supplier since left at their own cost, so on some day the rest may have been
+  -- worth less than these cents, even when goods or another cost that came later hide it now.
+  IF EXISTS (SELECT FROM (SELECT s.item_id,sum(s.stocked_minor) AS added FROM platform.stock_cost_shares s
+        WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition) AND s.stocked_minor<>0 GROUP BY s.item_id) z
+      WHERE north_star_internal.stock_cost_lowest(c,z.item_id,undone)<z.added) THEN
+    RAISE EXCEPTION 'stockCost.undoLeavesLess'; END IF;
+  SELECT * INTO STRICT books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
+  IF books.closed_through IS NOT NULL AND undone<=books.closed_through THEN
+    RAISE EXCEPTION 'stockCost.closed: % %',undone,books.closed_through; END IF;
+  plan:=jsonb_build_object('addition',addition,'entry',a.entry_id,'currency',a.currency_code,'scale',a.minor_scale,'amount',a.amount_minor::text,
+    'date',undone,'stocked',(SELECT sum(s.stocked_minor)::text FROM platform.stock_cost_shares s
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition)));
+  -- The stocked part is a cost: it follows from the addition, so the digest need not carry it to somebody it is withheld from.
+  RETURN plan||jsonb_build_object('digest',encode(sha256(convert_to((plan-'stocked')::text,'UTF8')),'hex')); END $$;
 
 -- 0303's body whole, with the supplier's delivery to the customer among the parts opened by name.
 -- CREATE OR REPLACE keeps the grants.

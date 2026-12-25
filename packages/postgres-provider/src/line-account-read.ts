@@ -60,6 +60,7 @@ export const accountLine = (line: HoldLine): AccountHostLine => ({
   lineNumber: Number(line.number),
   itemId: line.item,
   stocked: line.stocked,
+  direct: line.direct,
   quantity: line.quantity,
   unit: line.unit,
   baseUnit: line.baseUnit,

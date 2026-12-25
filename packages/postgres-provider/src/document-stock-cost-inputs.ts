@@ -356,18 +356,21 @@ export async function stockCostUnseen(
 
 /**
  * DROP-SHIP-1: goods that leave with the arrival that brings them are booked
- * after it, also where both fall on one tick of the clock. Under the module
- * role; any other document keeps the instant it was given.
+ * after it, also where both fall on one tick of the clock; and goods that go
+ * back to the supplier after the put-back of this very transaction. Under the
+ * module role; any other document keeps the instant it was given.
  */
 export async function afterItsArrival(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   ctx: TrustedRequestContext,
   lines: readonly DocumentStockLine[],
+  /** The document sends goods back to the supplier. */
+  sendsBack: boolean,
   instant: string,
 ): Promise<string> {
   const from = lines.flatMap(({ deliveredWith }) => deliveredWith ?? []);
-  if (!from.length) return instant;
+  if (!from.length && !sendsBack) return instant;
   const movement = storage.entities.find((e) => e.factStorage);
   const column = (local: string) =>
     quote(
@@ -377,8 +380,14 @@ export async function afterItsArrival(
     );
   const { rows } = await client.query<{ at: Date | null }>(
     `SELECT max(${column('recorded_at')}) AS at FROM north_star_module.${quote(movement?.physicalTableName ?? unavailable())}
-      WHERE tenant_id=$1 AND environment_id=$2 AND ${column('source_line')}=ANY($3::text[])`,
-    [ctx.tenantId, ctx.environmentId, from],
+      WHERE tenant_id=$1 AND environment_id=$2 AND (${column('source_line')}=ANY($3::text[])
+        OR (${column('item_id')}::text=ANY($4::text[]) AND xmin=pg_current_xact_id()::xid))`,
+    [
+      ctx.tenantId,
+      ctx.environmentId,
+      from,
+      sendsBack ? lines.map(({ itemId }) => itemId) : [],
+    ],
   );
   const came = rows[0]?.at;
   return came && came.valueOf() >= Date.parse(instant)

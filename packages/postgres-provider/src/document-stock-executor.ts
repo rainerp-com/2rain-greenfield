@@ -297,19 +297,22 @@ export class DocumentStockExecutor {
       entity.entityId,
       recordId,
     );
-    const recordedAt = image.lines.some((l) => l.deliveredWith)
-      ? await withRecordWrite(this.service.pool, request.context, (client) =>
-          withModuleRuntimeRole(client, () =>
-            afterItsArrival(
-              client,
-              this.storage,
-              request.context,
-              image.lines,
-              this.service.currentInstant(),
+    const sendsBack = binding.block.effect === 'sendBack';
+    const recordedAt =
+      sendsBack || image.lines.some((l) => l.deliveredWith)
+        ? await withRecordWrite(this.service.pool, request.context, (client) =>
+            withModuleRuntimeRole(client, () =>
+              afterItsArrival(
+                client,
+                this.storage,
+                request.context,
+                image.lines,
+                sendsBack,
+                this.service.currentInstant(),
+              ),
             ),
-          ),
-        )
-      : this.service.currentInstant();
+          )
+        : this.service.currentInstant();
     const proposed = image.lines.map((l) => ({
       id: l.id,
       item: l.itemId,

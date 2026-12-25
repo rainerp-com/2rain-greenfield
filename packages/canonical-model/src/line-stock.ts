@@ -1976,8 +1976,9 @@ export interface LineStockHostLine {
   readonly stocked: boolean;
   readonly quantity: string | null;
   /** DROP-SHIP-1: the supplier delivers it to the customer: nothing of it is
-   * taken from a shelf or held on one. */
-  readonly direct?: boolean;
+   * taken from a shelf or held on one. Required, so that no caller forgets it
+   * and sends somebody to the shelf. */
+  readonly direct: boolean;
 }
 export interface LineStockSlipLine {
   readonly slipId: string;
