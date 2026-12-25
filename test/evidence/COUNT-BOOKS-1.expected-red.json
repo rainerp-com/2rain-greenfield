@@ -264,8 +264,8 @@
       "name": "count-books-assistant",
       "claim": "The assistant shows no card for a posting whose figures it cannot show. The mutant shows it.",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "          await this.#options.runtime.operationGateway.showsFiguresFirst(",
-      "replacement": "          false && await this.#options.runtime.operationGateway.showsFiguresFirst(",
+      "original": "          postsStockDifference(step.operation) &&\n",
+      "replacement": "          !postsStockDifference(step.operation) &&\n",
       "test": {
         "files": ["test/postgres/count-books-costs.test.ts"]
       },
