@@ -1,6 +1,6 @@
 # LINK-DAYS-1 — a link that asks for a yes or no may stay open up to 14 days
 
-Status: BUILDING (round 2 complete; last controls running)
+Status: BUILT (round 2; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/LINK-DAYS-1` from `origin/main` `28e63b0b0`. Critical by content: access from outside. Design accepted with five rulings (D1 to D5, all built), code accepted at `f377adb47`; round 2 does the review's seven points (`claude/review-LINK-DAYS-1`).
 
@@ -44,8 +44,8 @@ No right of a person changes. Two new read functions are given to service logins
 ## Gates (cloud sandbox, Node 22.22.2, PostgreSQL 16, the machine's Chromium)
 - `customer-link-days` 10/0: the company chooses 14 days by clicking and the approver's words; a customer's journey with a passkey on the phone page; days 13, 14 and 15 over the clock change of 14 March 2027 in Toronto; the changed estimate; dead links byte for byte like an invented one; opening again; the company's midnight; the walls; the list. The staff step that issues a link is called, not clicked; `customer-link-browser` clicks it for the same page.
 - The other files that touch these links, passed/failed: `customer-link-browser` 1/0, `-views` 1/0, `-decisions` 30/0, `-uploads` 1/0, `contract-signatures`, `contract-sign-browser`, `invoice-words-link`, `booking-edges-customer`, `hold-edit-customer-decide`, `signed-move`, `signature-slot-consent-floor`, `staff-finished-goods-closed`, `staff-open-kinds`, `request-runtime-view`, `staff-signin`, `staff-second-approver`: all green. Most ran on the round 1 code; round 2 changed only the count, the list, words and tests.
-- Unit: 16 files, 208/0. Typecheck, eslint, prettier, `regen-shared --check`, `check:schema` and expected-red validation (all manifests) clean. Architecture: green but for six cases that fail on `main` in this machine too (they need real Docker or a user who is not root).
-- **Not run:** full CI; the part pairs `1` to `6` (the new part's orders were answered by the generator); the Decisions page's new line in a browser (its read is tested with that service's own login).
+- Unit: 16 files, 208/0; `part-pairs-1` to `-6` 815/0. Typecheck, eslint, prettier, `regen-shared --check`, `check:schema` and expected-red validation (all manifests) clean. Architecture: green but for six cases that fail on `main` in this machine too (they need real Docker or a user who is not root).
+- **Not run:** full CI; the Decisions page's new line in a browser (its read is tested with that service's own login).
 
 ## Test it yourself (about five minutes)
 1. In Customize, "Documents and reports", find the form of a document with an Approve and a Decline action. Choose both, type 14 under "Keep it open for days instead", press Review customer link. Read what the approver reads.
