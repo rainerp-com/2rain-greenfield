@@ -224,6 +224,7 @@ import {
 } from '../../canonical-model/src/record-follower.js';
 import {
   followDigest,
+  RecordFollowsRefusal,
   RecordFollowsReview,
   type FollowLine,
 } from './record-follows.js';
@@ -3830,8 +3831,14 @@ export class SemanticOperationGateway {
       );
       return lines.length ? withFollowNotes(result, lines) : result;
     } catch (error) {
-      // A question to the person is no refused attempt.
-      if (error instanceof RecordFollowsReview) throw error;
+      // A question to the person is no refused attempt; and what the press
+      // itself refused inside a larger commit is recorded there already.
+      if (
+        error instanceof RecordFollowsReview ||
+        (this.executor?.follows?.inside(view) &&
+          !(error instanceof RecordFollowsRefusal))
+      )
+        throw error;
       const denied = error instanceof SemanticOperationPolicyDeniedError;
       await this.#recordNonAccepted(
         view,
