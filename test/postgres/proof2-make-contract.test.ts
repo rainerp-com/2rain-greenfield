@@ -70,7 +70,7 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
       },
     );
     await t.test(
-      'TODAY WRONG 32: a deposit of 10,000.01 on a job of 10,000.00 and a second deposit are held, expected refused',
+      '32 a deposit of 10,000.01 on a job of 10,000.00 and a second one are held where the owner sets no limit; with it 10,000.01 is refused, in money-asks-deposit',
       async () => {
         assert.deepEqual(await days.depositSize(o), {
           tooMuch: 'done',

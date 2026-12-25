@@ -313,19 +313,20 @@ export async function missingParts(w: Workshop) {
   const job = await w.job('Valves', [[valve, '5']], {}, {}, false);
   const page = () => w.page(JOB, job.id);
   assert.match(await page(), /Sample VALVE: 3 EA still to order\./u);
-  const opened = await refused(w.move(JOB, job.id, 'open'));
+  // The 2 on the shelf are held at once, and the page says what is short.
+  await w.move(JOB, job.id, 'open');
+  const opened = await page();
   const order = await w.buy([[valve, '3', '12']], { forLine: job.lines[0]! });
   assert.match(await page(), /Line 1 · Sample VALVE Order 3 EA — 0 EA/u);
   await order.receive();
-  assert.match(await page(), /3 EA here and held for this record/u);
-  await w.move(JOB, job.id, 'open');
   assert.match(
     await page(),
     /5 EA here and held for this record\. Nobody else can take it\./u,
   );
+  const other = await w.job('Other', [[valve, '1']]);
   assert.match(
-    await refused(w.job('Other', [[valve, '1']])),
-    /Only 0 of VALVE\S* is free/u,
+    await w.page(JOB, other.id),
+    /Sample VALVE: 1 EA still to order\./u,
   );
   const net = await w.since();
   const slip = await w.take(job.id);

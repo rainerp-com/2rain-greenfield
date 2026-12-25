@@ -27,7 +27,7 @@ test('repair jobs, stock and finishing', { timeout: 1_500_000 }, (t) =>
       t.test(name, () => run(w));
     await say('S14 other costs on the same invoice', days.fiveOnOne);
     await say(
-      'TODAY WRONG S26: a part added to an open job is not held, expected 2 held, got 0',
+      'S26 a part added to an open job is held at once',
       days.asksForAPart,
     );
     await say('S27 held, taken, still owed', days.owedAndHeld);

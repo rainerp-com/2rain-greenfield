@@ -290,13 +290,13 @@ export async function cancelBilled(w: W) {
   const empty = await w.job('S36 empty', [], { open: false });
   assert.equal(await w.archive(JOB, empty.id), 'succeeded');
 }
-/** S26: a part added to an open job is not held. */
+/** S26: a part added to an open job is held at once. */
 export async function asksForAPart(w: W) {
   const filter = await w.item('Filter S26');
   await w.buy(filter, '20', '7.5');
   const { id } = await w.job('S26', []);
   const line = await w.line(id, 1, { item: filter, needed: '2' });
-  assert.equal(await held(w, line), 0);
+  assert.equal(await held(w, line), 2);
   // And a part nobody has in the catalogue cannot be asked for.
   assert.match(
     await w.said(
@@ -316,6 +316,7 @@ export async function asksForAPart(w: W) {
   );
   // Undo: she removes the line.
   assert.equal(await w.archive(PART_LINE, line), 'succeeded');
+  assert.equal(await held(w, line), 0);
   assert.equal(await w.shelf(filter), '20 / 150.00');
 }
 /** S37: a Draft job is not billed. */

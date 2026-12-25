@@ -105,12 +105,10 @@ test(
         },
       );
       await t.test(
-        'TODAY WRONG 23: with 2 of 5 on the shelf nothing is held, expected the 2',
+        '23 with 2 of 5 on the shelf the 2 are held at once, and 3 are still to order',
         () => {
-          assert.match(
-            String(opened),
-            /Only 2 of VALVE\S* is free at this location; line 1 needs 5\. Nothing was held\./u,
-          );
+          assert.match(String(opened), /2 EA here and held for this record/u);
+          assert.match(String(opened), /Sample VALVE: 3 EA still to order\./u);
         },
       );
       await t.test(
