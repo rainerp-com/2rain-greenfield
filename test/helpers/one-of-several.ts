@@ -9,8 +9,9 @@ import {
   recordType,
   type Step,
 } from './three-in-one-setup.js';
-import { required, rule } from './proof-hire-stock-steps.js';
-import { entity, field, type Json } from './proof-names.js';
+import { customizationTargets } from '../../packages/customization/src/index.js';
+import { oneOfSeveralValidationDraft } from '../../packages/customization/src/validation-draft.js';
+import { entity, field } from './proof-names.js';
 
 export const MACHINE = 'custom_machines';
 export const SITE = 'custom_sites';
@@ -40,19 +41,17 @@ export const contactRule = (type = MACHINE): Several => ({
   fields: REACHED_BY.map(local),
   message: REACHED,
 });
-const ruleStep = ({ type, fields, message }: Several): Step =>
-  rule(
-    `${type}_${message === REACHED ? 'reached' : 'recognised'}`,
-    type,
-    ['create', 'update'],
-    fields.at(-1)!,
-    message,
-    {
-      schemaVersion: 'v6',
-      kind: 'any',
-      terms: fields.map((one) => required(field(`${type}_${one}`))),
-    } as Json,
-  );
+const ruleStep = ({ type, fields, message }: Several): Step => ({
+  name: message,
+  // As the form of Customize drafts it.
+  draft: (authored) =>
+    oneOfSeveralValidationDraft(
+      customizationTargets(
+        normalized(authored) as never,
+      ).validationTargets!.find(({ entityId }) => entityId === entity(type))!,
+      { fieldIds: fields.map((one) => field(`${type}_${one}`)), message },
+    ),
+});
 export const severalSteps = (rules: readonly Several[]): readonly Step[] => [
   {
     name: 'Machines',

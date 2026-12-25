@@ -8,9 +8,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { compileLiteralFormulaRules } from '../../packages/compiler/src/formula-validation-plan.js';
+import { patchFromForm } from '../../apps/web/src/customize-screen.js';
+import * as customization from '../../packages/customization/src/index.js';
+import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import {
   contactRule,
+  entity,
   equipmentRule,
+  field,
+  MACHINE,
   oneOfShop,
   type Several,
 } from '../helpers/one-of-several.js';
@@ -56,5 +62,77 @@ test('a field that is always filled is named, for the rule could refuse nothing'
   assert.match(
     plan.status === 'refused' ? plan.message : '',
     /^“Name” must always be filled in, so this rule would never refuse anything\. Leave it out of the rule\.$/u,
+  );
+});
+
+test('the form and the assistant propose the same rule, and the approver reads its fields', async () => {
+  const without = oneOfShop([]);
+  const targets = customization.customizationTargets(without as never);
+  const target = targets.validationTargets!.find(
+    ({ entityId }) => entityId === entity(MACHINE),
+  )!;
+  const [serial, plate] = ['serial', 'plate'].map((one) =>
+    field(`${MACHINE}_${one}`),
+  );
+  const message = 'Say how it is recognised.';
+  const form = (ticked: readonly string[]) =>
+    patchFromForm(
+      {
+        kind: 'addValidation',
+        entity: entity(MACHINE),
+        check: 'atLeastOne',
+        message,
+        ...Object.fromEntries(ticked.map((id) => [`one_of:${id}`, 'on'])),
+      } as never,
+      target,
+    );
+  assert.throws(() => form([serial!]), /Choose at least two fields/u);
+  const patch = form([serial!, plate!]);
+  let asked = 0;
+  const answers = [
+    {
+      name: customization.CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['addValidation'] },
+    },
+    {
+      name: customization.DRAFT_CUSTOMIZATION_TOOL,
+      input: {
+        kind: 'addValidation',
+        entity: entity(MACHINE),
+        validation: {
+          fieldId: serial,
+          check: 'atLeastOne',
+          fieldIds: [serial, plate],
+          message,
+        },
+      },
+    },
+  ];
+  const drafted = await customization.draftPatchFromRequest(
+    {
+      modelId: 'at-least-one',
+      next: () => {
+        const answer = answers[(asked += 1) - 1];
+        return Promise.resolve({
+          text: '',
+          toolCalls: answer ? [{ id: `c${String(asked)}`, ...answer }] : [],
+        });
+      },
+    },
+    'A machine needs a serial or a plate',
+    targets,
+    { maximumRepairs: 0 },
+  );
+  assert.ok('status' in drafted && drafted.status === 'parsed');
+  assert.deepEqual(drafted.patch, patch);
+  const { text } = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: without as never,
+    to: oneOfShop([equipmentRule(2)]) as never,
+    storage: [],
+  });
+  assert.match(
+    text,
+    /At least one of these must be filled in: “Serial”, “Second serial”\./u,
   );
 });

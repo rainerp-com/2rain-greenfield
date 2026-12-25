@@ -291,6 +291,7 @@ import { acceptedContentTypes } from '../../../packages/customization/src/field-
 import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
+  oneOfSeveralValidationDraft,
   UNANSWERED_COUNTS_AS_NO,
   VALIDATION_COMPARISONS,
   type LiteralValidationTarget,
@@ -3962,7 +3963,13 @@ function validationForm(
     target.fields.length > 1 || related
       ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}${target.fields.some((f) => f.valueType.kind === 'boolean') ? `<p class="hint">${escapeHtml(UNANSWERED_COUNTS_AS_NO)}</p>` : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
       : '';
-  return `${pageHeading('Add validation for ' + target.label)}${literal}${comparison}${backLink()}`;
+  // SMALL-GAPS-271: at least one of several fields.
+  const several = target.fields.filter((f) => f.valueType.kind !== 'boolean');
+  const oneOf =
+    several.length > 1
+      ? `<form method="post" data-customize-form="oneOfSeveral">${subject}<input type="hidden" name="check" value="atLeastOne"><fieldset class="panel"><legend>At least one of several fields</legend><p class="hint">Tick two or more. A record that has none of them is not saved. Leave out a field that must always be filled in: with it the rule would never refuse anything.</p>${several.map((f) => `<label><input type="checkbox" name="one_of:${escapeHtml(f.fieldId)}" value="on"> ${escapeHtml(f.label)}</label>`).join(' ')}<label>Message when none is filled in <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
+      : '';
+  return `${pageHeading('Add validation for ' + target.label)}${literal}${comparison}${oneOf}${backLink()}`;
 }
 
 function permissionForm(targets: CustomizationTargets): string {
@@ -4387,6 +4394,13 @@ export function patchFromForm(
           message: String(form.message ?? ''),
         });
       }
+      if (form.check === 'atLeastOne')
+        return oneOfSeveralValidationDraft(validationTarget, {
+          fieldIds: Object.keys(form)
+            .filter((name) => name.startsWith('one_of:') && form[name] === 'on')
+            .map((name) => name.slice('one_of:'.length)),
+          message: String(form.message ?? ''),
+        });
       return literalValidationDraft(validationTarget, {
         fieldId: String(form.fieldId ?? ''),
         check: String(form.check ?? ''),

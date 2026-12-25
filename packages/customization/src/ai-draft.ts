@@ -149,6 +149,7 @@ import { customizationTargets, type CustomizationTargets } from './targets.js';
 import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
+  oneOfSeveralValidationDraft,
 } from './validation-draft.js';
 import { WorkflowDraftSchema, type WorkflowDraft } from './workflow-draft.js';
 
@@ -2773,6 +2774,11 @@ function validationMember(
   const choice = selection as Record<string, unknown>;
   const fieldId = String(choice.fieldId ?? '');
   const message = String(choice.message ?? '');
+  if (choice.check === 'atLeastOne')
+    return oneOfSeveralValidationDraft(target, {
+      fieldIds: ((choice.fieldIds ?? []) as unknown[]).map(String),
+      message,
+    });
   return choice.check === 'compareFields'
     ? fieldComparisonValidationDraft(target, {
         fieldId,

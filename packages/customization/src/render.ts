@@ -2143,7 +2143,9 @@ export function renderReleaseDiff(input: {
           JSON.stringify(rule).includes('"relationIds":[')
             ? ' A record with no linked record passes this check.'
             : ''
-        }`) + yesNo,
+        }`) +
+        yesNo +
+        oneOfWords((rule as unknown as Json).predicate as Json, to.fields),
     );
   }
   for (const rule of from.formulaRules ?? []) {
@@ -3278,6 +3280,23 @@ function viewerOperandLabel(value: string): string | undefined {
       ? "the person looking (the signed-in person's linked record)"
       : undefined;
 }
+/** SMALL-GAPS-271: which fields "at least one of these" is about. */
+function oneOfWords(
+  predicate: Json | undefined,
+  fields: readonly Json[],
+): string {
+  const terms = (predicate?.kind === 'any' ? predicate.terms : []) as Json[];
+  const names = terms.flatMap((term) => {
+    const operand = term.operand as Json | undefined;
+    return term.kind === 'required' && operand?.kind === 'field'
+      ? [fields.find(({ fieldId }) => fieldId === operand.fieldId)?.label]
+      : [];
+  });
+  return names.length > 1 && names.length === terms.length
+    ? ` At least one of these must be filled in: ${names.map((name) => `“${String(name)}”`).join(', ')}.`
+    : '';
+}
+
 
 /**
  * MOVE-KIND-1: what the approver reads about what moves mean. Each action

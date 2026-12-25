@@ -177,6 +177,32 @@ export function literalValidationDraft(
   );
 }
 
+/** SMALL-GAPS-271: at least one of these fields must be filled in. */
+export function oneOfSeveralValidationDraft(
+  target: LiteralValidationTarget,
+  input: { readonly fieldIds: readonly string[]; readonly message: string },
+): ValidationPatch {
+  const fieldIds = [...new Set(input.fieldIds)];
+  // An unanswered yes/no reads as no, so it is never the one that is missing.
+  const known = target.fields.filter(
+    ({ valueType }) => valueType.kind !== 'boolean',
+  );
+  if (
+    fieldIds.length < 2 ||
+    fieldIds.some((id) => !known.some(({ fieldId }) => fieldId === id))
+  )
+    throw new Error('Choose at least two fields of this record type.');
+  return validationPatch(target, fieldIds[0]!, 'atleastone', input.message, {
+    schemaVersion,
+    kind: 'any',
+    terms: fieldIds.map((fieldId) => ({
+      schemaVersion,
+      kind: 'required',
+      operand: { schemaVersion, kind: 'field', fieldId, select: 'value' },
+    })),
+  });
+}
+
 export function fieldComparisonValidationDraft(
   target: LiteralValidationTarget,
   input: {

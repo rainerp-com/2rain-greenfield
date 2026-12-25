@@ -176,7 +176,9 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         'maximumLength',
         'notBeforeToday',
         'compareFields',
+        'atLeastOne',
       ]),
+      fieldIds: z.array(id).min(2).max(12).optional(),
       limit: z.string().optional(),
       message: z.string().min(1).max(240),
       operator: z
@@ -497,7 +499,7 @@ export const DRAFTER_KINDS = {
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
     guidance:
-      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. message is shown when saving. Needs its own draft.',
+      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. For check atLeastOne ("a machine needs a serial or a plate") give fieldIds, two or more listed fields, the first also as fieldId; leave out a field that is always required. message is shown when saving. Needs its own draft.',
   },
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
