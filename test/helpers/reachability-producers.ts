@@ -137,6 +137,7 @@ export const reachabilityProducers = [
     'test/unit/declare-clock-stages-customize.test.ts',
     'test/unit/declare-budget-customize.test.ts',
     'test/unit/opening-bills-customize.test.ts',
+    'test/unit/declare-ordered-cost-customize.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -231,6 +232,7 @@ export const reachabilityProducers = [
     'test/unit/time-corrections.test.ts',
     'test/unit/report-chart.test.ts',
     'test/unit/declare-monthly-books-customize.test.ts',
+    'test/unit/linked-view-filter.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',
@@ -325,6 +327,7 @@ export const reachabilityProducers = [
     'test/unit/proof2-refusals.test.ts',
     'test/unit/shop-stock.test.ts',
     'test/unit/monthly-books.test.ts',
+    'test/unit/one-of-several-fields.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',

@@ -350,6 +350,7 @@ const DESIGN: Readonly<Record<string, string>> = {
     'asked: readings newer than those of the one that stays, `dueLeftBehind`',
   companyBudget:
     'rules: names the type of the budget rows; a row names an account by its code',
+  orderedCosts: 'rules: names a link, an amount and stages; no record',
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   dueRules:

@@ -77,6 +77,16 @@ import {
   WORK_LOG_SURFACE_READER,
 } from '../../canonical-model/src/work-log.js';
 import {
+  bindOrderedCosts,
+  ORDERED_COST_SURFACE_READER,
+  orderedCostsOf,
+} from '../../canonical-model/src/ordered-cost.js';
+import {
+  LINKED_VIEW_SURFACE_READER,
+  readsLinkedRecords,
+  surfacesReadLinkedRecords,
+} from '../../canonical-model/src/linked-view-filter.js';
+import {
   BUYING_ORDER_SURFACE_READER,
   buyingOrdersDeclared,
 } from '../../canonical-model/src/buying-orders.js';
@@ -1240,6 +1250,16 @@ export function lowerBaseProjectionPayloads(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
     )!;
     surface.payload = { ...(surface.payload as object), companyBudget };
+  }
+  // SMALL-GAPS-271: what is ordered for a record, resolved for its page.
+  if (orderedCostsOf(verificationPackageRevision).length) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      orderedCosts: bindOrderedCosts(verificationPackageRevision),
+    };
   }
   // HISTORY-1: the types whose page lists its changes, with every name the
   // list can need; the operation catalog's floor asks for a runtime that reads it.
@@ -2478,6 +2498,11 @@ function surfaceManifestPayload(
     )
       ? ITEM_FLOW_SURFACE_READER
       : 0,
+    // SMALL-GAPS-271: an older reader refuses the block, and the view's key.
+    orderedCostsOf(original).length ? ORDERED_COST_SURFACE_READER : 0,
+    surfacesReadLinkedRecords(original.surfaces)
+      ? LINKED_VIEW_SURFACE_READER
+      : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
@@ -3443,6 +3468,8 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
         // catalog compares literal filters only, so it is not offered there.
         views: list.views
           .filter((view) => !isViewerBoundView(view))
+          // SMALL-GAPS-271: nor one that reads the records its rows link to.
+          .filter((view) => !readsLinkedRecords(view))
           .map((view) => ({
             fieldFilters: view.filters.map((filter) => ({
               fieldId: filter.field,

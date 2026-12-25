@@ -13,6 +13,11 @@
  */
 // Kept free of the database world so unit tests can read the cases.
 import { BUYING, orderTypeChange } from '../helpers/buying-orders.js';
+import {
+  assemblyChain,
+  countsForAssemblies,
+  stage,
+} from '../helpers/ordered-cost-designs.js';
 import { EMAIL, quoteTypes } from '../helpers/document-email-changes.js';
 import { DUE, dueTypes } from '../helpers/due-changes.js';
 import type { RatePlanPrices } from './rate-plan-pricing.js';
@@ -140,6 +145,7 @@ export type Expectation =
         | 'dueAgain'
         | 'documentEmail'
         | 'buyingOrders'
+        | 'orderedCost'
         | 'numbering';
       readonly entity: string;
       /** Drafted member keys and the value each must have. */
@@ -973,6 +979,24 @@ export const BUILD_CASES: readonly BuildCase[] = [
         finalAction: EMAIL.quoteFinal,
         stages: [EMAIL.quoteState('offered')],
         subject: 'Quote {number}',
+      },
+    },
+  },
+  // SMALL-GAPS-271: what is ordered counts beside the cost until it is billed.
+  {
+    id: 'OC01',
+    split: 'test',
+    category: 'follow-up',
+    base: [...assemblyChain()] as never,
+    request:
+      'We order galvanising from another shop on our Orders. Show its Amount in the cost of the Assembly from the moment the order is open, until their bill comes.',
+    expect: {
+      outcome: 'orderedCost',
+      entity: countsForAssemblies.entity,
+      parts: {
+        link: countsForAssemblies.link,
+        amount: countsForAssemblies.amount,
+        stages: [stage('open')],
       },
     },
   },
@@ -3755,6 +3779,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'dueAgain') return ['declareDue'];
   if (e.outcome === 'documentEmail') return ['declareDocumentEmail'];
   if (e.outcome === 'buyingOrders') return ['declareBuyingOrders'];
+  if (e.outcome === 'orderedCost') return ['declareOrderedCost'];
   if (e.outcome === 'numbering') return ['declareNumbering'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'postingRule') return ['addPostingRule'];
@@ -4262,6 +4287,7 @@ export function dueDraftProblem(
         | 'dueAgain'
         | 'documentEmail'
         | 'buyingOrders'
+        | 'orderedCost'
         | 'numbering';
     }
   >,
@@ -4275,9 +4301,11 @@ export function dueDraftProblem(
         ? 'declareDocumentEmail'
         : expect.outcome === 'buyingOrders'
           ? 'declareBuyingOrders'
-          : expect.outcome === 'numbering'
-            ? 'declareNumbering'
-            : 'declareDue';
+          : expect.outcome === 'orderedCost'
+            ? 'declareOrderedCost'
+            : expect.outcome === 'numbering'
+              ? 'declareNumbering'
+              : 'declareDue';
   if (member?.kind !== kind || member.entity !== expect.entity)
     return `The accepted change is not one ${kind} on the requested record type.`;
   const wrong = Object.entries(expect.parts).filter(

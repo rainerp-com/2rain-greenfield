@@ -152,6 +152,7 @@ import { documentEmailProblem } from '../../canonical-model/src/document-email.j
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
+import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -840,6 +841,23 @@ function compileApplicationInternal(
             booksProblem.entityId,
           ),
           rule: booksProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // SMALL-GAPS-271: the same check Customize apply calls.
+  const orderedProblem = orderedCostProblem(packageRevision);
+  if (orderedProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.orderedCosts',
+            orderedProblem.subject,
+          ),
+          rule: orderedProblem.message,
         },
       ],
       maximumDiagnostics,

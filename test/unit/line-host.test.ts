@@ -263,6 +263,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     MONTHLY_BOOKS_OPERATION_READER,
     // DROP-SHIP-1.
     229,
+    // SMALL-GAPS-271.
+    230,
+    231,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

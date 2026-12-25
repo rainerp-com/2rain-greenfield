@@ -119,6 +119,7 @@ import {
   type MarginParts,
   type RaisedFromRecords,
 } from './record-invoiced.js';
+import { orderedWords } from './record-ordered.js';
 import type { LinkedFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
 import {
   PART_RETURNS_SENTENCE,
@@ -144,6 +145,7 @@ import {
   slipPositionWords,
   type LinePositionWords,
 } from './line-position.js';
+import type { RecordOrdered } from '../../../packages/canonical-model/src/ordered-cost.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import {
@@ -254,6 +256,7 @@ import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   isViewerBoundView,
+  linkedFilterWords,
   isViewerOperand,
   SavedDateTimeSchema,
   formatRecordZone,
@@ -669,6 +672,8 @@ export type SurfaceDataRenderState =
       readonly reversalsWaiting?: ReversalsWaiting;
       /** HAS-NOW-1: who has this record now, and what it still has. */
       readonly hasNow?: HasNowPanel;
+      /** SMALL-GAPS-271: ordered for this record and not billed yet. */
+      readonly ordered?: RecordOrdered;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
       /** SERVICE-DUE-1: what is due on, or about, this record. */
@@ -1388,7 +1393,13 @@ function collectionSwitcher(context: SurfaceComponentContext) {
       if (state) {
         const view = list.list?.views.find((v) => v.viewId === state.viewId);
         const compatible =
-          view && !view.before && !view.open && !view.supply && !view.band;
+          view &&
+          !view.before &&
+          !view.open &&
+          !view.supply &&
+          !view.band &&
+          // SMALL-GAPS-271: these pages do not read linked records.
+          (s === list || !view.linked?.length);
         if (compatible) params.set('view', view.viewId);
         if (
           s.board &&
@@ -1562,6 +1573,7 @@ function declaredListBase(context: SurfaceComponentContext): URLSearchParams {
 function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
   return (
     view.filters.length === 0 &&
+    !view.linked?.length &&
     !view.open &&
     !view.before &&
     !view.band &&
@@ -1708,6 +1720,26 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           present: (record, fieldId, value) =>
             figureBandLabel(context.surface.list!, fieldId, value) ??
             displayFieldValue(context.view, record, fieldId, value),
+          linkedWords: (link, { field, values, except }) =>
+            linkedFilterWords(
+              link,
+              field.includes(':derived_state_field.')
+                ? 'Status'
+                : (readCompiledSurfaceManifest(context.view)
+                    .surfaces.flatMap((surface) => surface.list?.columns ?? [])
+                    .find((column) => column.field === field)?.label ??
+                    identifierLabel(field.split('.').at(-1)!, false)),
+              // A stage or a choice: its label needs no record.
+              values.map((value) =>
+                displayFieldValue(
+                  context.view,
+                  { values: {} } as SemanticRecordDto,
+                  field,
+                  value,
+                ),
+              ),
+              except === true,
+            ),
           ...(data.declaredList.labelsWithheld
             ? { labelsWithheld: data.declaredList.labelsWithheld }
             : {}),
@@ -6760,6 +6792,45 @@ function relationLabel(
   return undefined;
 }
 
+/** SMALL-GAPS-271: posted cost, what is ordered, and both together by name. */
+export function renderOrderedCost(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.ordered) return '';
+  const { rows, open, notes } = orderedWords(
+    data.ordered,
+    (data.composition?.record ?? data.records[0])?.costObjectProfitAndLoss,
+  );
+  return (
+    `<div data-record-ordered="${data.ordered.status}">` +
+    (rows.length
+      ? htmlTable(
+          'Ordered and not billed yet',
+          [
+            'Currency',
+            'Posted cost',
+            'Ordered, not billed',
+            'Posted and ordered together',
+          ],
+          rows.map((row) => [...row]),
+        )
+      : '') +
+    (open.length
+      ? `<ul>${open
+          .map(({ line, words }) => {
+            const page = recordPageOf(context, line.orderEntityId);
+            const href =
+              page && surfaceHref(page, line.orderId, false, context);
+            return `<li>${href ? `<a href="${escapeHtml(href)}">${escapeHtml(words)}</a>` : escapeHtml(words)}</li>`;
+          })
+          .join('')}</ul>`
+      : '') +
+    notes
+      .map((note) => `<p class="record-ordered-note">${escapeHtml(note)}</p>`)
+      .join('') +
+    '</div>'
+  );
+}
+
 /** COST-MANY-1: this record and the records linked to it, side by side. */
 export function renderLinkedFigures(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
@@ -7281,7 +7352,7 @@ function renderSections(context: SurfaceComponentContext): string {
         (context.data.documentsSection ?? '') +
         renderCostObjectProfitAndLoss(
           context.data.composition?.record ?? context.data.records[0],
-          renderInvoiced(context),
+          renderOrderedCost(context) + renderInvoiced(context),
           renderLinkedFigures(context),
           context.data.invoiced,
         ) +
@@ -9309,6 +9380,11 @@ export interface DeclaredListRenderInput {
   /** The request's instant: overdue dates are judged against its day. */
   readonly now: Date;
   readonly present: FieldPresenter;
+  /** SMALL-GAPS-271: what a view keeps by the records its rows link to. */
+  readonly linkedWords?: (
+    link: string,
+    linked: NonNullable<SurfaceList['views'][number]['linked']>[number],
+  ) => string;
   /** The label queries current policy withheld (SHARED-LISTS-2). */
   readonly labelsWithheld?: ReadonlySet<string>;
   /** The progress query current policy withheld; its figures read "—". */
@@ -9407,6 +9483,24 @@ function withheldNamesNote(
     readonly state: DeclaredListState;
   },
 ): string {
+  const cut = refused
+    ? (list.views.find((saved) => saved.viewId === refused.state.viewId)
+        ?.linked ?? [])
+    : [];
+  if (cut.length)
+    return `<p class="muted" data-view-linked-withheld>${escapeHtml(
+      `This view chooses its rows by ${[
+        ...new Set(
+          cut.map(
+            ({ relation }) =>
+              list.columns.find((column) => column.field === relation)?.label ??
+              'a linked record',
+          ),
+        ),
+      ].join(
+        ' and ',
+      )}, which you may not see, so it cannot be shown to you. Another view of this list may be open to you.`,
+    )}</p>`;
   const names = withheld
     ? orderedColumns(list)
         .filter((column) => columnNameWithheld(column, withheld))
@@ -9551,6 +9645,19 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       )}</span>`;
     })
     .join(' ');
+  // SMALL-GAPS-271: and one that reads the records its rows link to.
+  const linkedPins = (activeView?.linked ?? [])
+    .map((linked) => {
+      const link =
+        list.columns.find((column) => column.field === linked.relation)
+          ?.label ?? 'linked record';
+      return input.linkedWords
+        ? `<span class="muted" data-view-linked>${escapeHtml(
+            `This view ${input.linkedWords(link, linked)}.`,
+          )}</span>`
+        : '';
+    })
+    .join(' ');
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
   const viewerNotice =
@@ -9642,8 +9749,12 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     (change) => `/?${declaredListParameters(state, base, change).toString()}`,
   );
   const notes =
-    viewerNotice || pinnedFilters || undeclaredPins || sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${sendingFilter}</div>`
+    viewerNotice ||
+    linkedPins ||
+    pinnedFilters ||
+    undeclaredPins ||
+    sendingFilter
+      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${sendingFilter}</div>`
       : '';
   const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(

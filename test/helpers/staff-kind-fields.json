@@ -58,6 +58,7 @@
   "declareLineFill": "batch fillId from ids lines map mode mode=append mode=emptyOnly quantity recordType round round=halfUp round=up scaled sourceLines sourceLink states to",
   "declareLineStock": "address costObjectLink costObjectLink=record costing costing=quantityOnly costing=withCost direct discardOperationIds draftPermissionId enteredUnits expected guardRuleIds hold ids inStates issueOperationId issuePermissionId item limitPerSlip lines link location moves noun on on=header on=line orderedOn partReturns putBackOn putBackOperationId quantity recordType releaseOn returnEntityId returnOperationId returnPanel returnPermissionId settledOn slipEntityId slipLineEntityId stem take takeOperationId unit when when=button when=line when=move",
   "declareNumbering": "earlier earlier=inOrder earlier=keep entity label name name=yes notCounted numberField prefix remove remove=yes start",
+  "declareOrderedCost": "amount entity link remove remove=yes stages",
   "declareOpenItem": "amountField appliedField balanceField counterparty creditsLines currencyField direction direction=payable direction=receivable documentDateField draft dueDateField entity invoice issue line lines minimumDigits numberField numbering open partiallySettled prefix quantity relation return returnedGoods sending sending=marked sending=notMarked settled side side=credit side=debit start states subtotalField totalField void",
   "declareOpenItemApplication": "amountField entity source target targetIssue",
   "declareOpenItemCarryIn": "dueDateField entity legacyGrossField",
@@ -73,6 +74,6 @@
   "limitBookingStates": "choices release revision slotId stateField states",
   "requireApproval": "above action amount approver currencyCode currencyCode=CAD currencyCode=USD entity fieldId kind=owner kind=role requesterMayDecide required roleKey steps",
   "retireDocumentTemplate": "previousRevisionId templateId",
-  "saveListView": "chargeSoFar column columns direction direction=ascending direction=descending field filters label sort surface value viewer viewer=linkedRecord",
+  "saveListView": "chargeSoFar column columns direction direction=ascending direction=descending field except filters label sort surface value values viewer viewer=linkedRecord",
   "setTimeClockRules": "choices flagOpenAfterHours overlap overlap=allow overlap=refuse overlap=switch revision selfCorrect selfCorrect=none selfCorrect=ownOpenEnd selfCorrect=ownUnapproved"
 }

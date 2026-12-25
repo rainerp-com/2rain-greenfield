@@ -54,7 +54,7 @@ const WITHHELD: readonly RegExp[] = [
   /^queries\[\]\.selections\[\]\.field\.targetId$/u,
   // A page, its columns, saved lists and forms.
   /^surfaces\[\]\.list\.columns\[\]\.field$/u,
-  /^surfaces\[\]\.list\.views\[\]\.(?:filters|before)\[\]\.field$/u,
+  /^surfaces\[\]\.list\.views\[\]\.(?:filters|before|linked)\[\]\.field$/u,
   /^surfaces\[\]\.form\.fields\[\]\.fieldId$/u,
   /^surfaces\[\]\.composition\.fields\[\]\.field$/u,
   /^surfaces\[\]\.composition\.children\[\]\.columns\[\]\.field$/u,
@@ -62,6 +62,8 @@ const WITHHELD: readonly RegExp[] = [
   /^surfaces\[\]\.documentEditor\.(?:header|line)Fields\[\]\.fieldId$/u,
   // BUDGET-CHARTS-1: the statement then shows this reader no budget at all.
   /^companyBudget\.(?:account|month|amount)FieldId$/u,
+  // SMALL-GAPS-271: what is ordered is withheld whole without it.
+  /^orderedCosts\[\]\.amountFieldId$/u,
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
   /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,
@@ -246,6 +248,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   openItemPostings: 'the books',
   openItems: 'an open amount',
   operations: 'an action',
+  orderedCosts: 'what is ordered for a record and not billed',
   postingRules: 'the books',
   progressLinks: 'a count of what is done',
   progressMeasures: 'a count of what is done',

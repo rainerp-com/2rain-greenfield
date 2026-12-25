@@ -324,6 +324,8 @@ export * from './structure.js';
 export * from './item-flow.js';
 export * from './buying-orders.js';
 export * from './monthly-books.js';
+export * from './linked-view-filter.js';
+export * from './ordered-cost.js';
 export * from './posted-delivery.js';
 export * from './posted-charge.js';
 export * from './posted-charge-values.js';

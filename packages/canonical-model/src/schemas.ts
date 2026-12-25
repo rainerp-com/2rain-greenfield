@@ -83,7 +83,12 @@ import { changeHistorySchemas } from './change-history.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
 import { monthlyBookSchemas } from './monthly-books.js';
+import { orderedCostSchemas } from './ordered-cost.js';
 import { dueAgainSchemas } from './due-again-schema.js';
+import {
+  MAXIMUM_LINKED_FILTERS,
+  MAXIMUM_LINKED_VALUES,
+} from './linked-view-filter.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -2274,6 +2279,22 @@ export const SurfaceListSchema = z.strictObject({
         label: LabelSchema,
         orderKey: boundedOrderKey,
         filters: z.array(listFieldValue).max(3),
+        /** SMALL-GAPS-271: by the stage or a choice of a linked record. */
+        linked: z
+          .array(
+            z.strictObject({
+              relation: CanonicalIdSchema,
+              field: CanonicalIdSchema,
+              values: z
+                .array(CanonicalIdSchema)
+                .min(1)
+                .max(MAXIMUM_LINKED_VALUES),
+              except: z.literal(true).optional(),
+            }),
+          )
+          .min(1)
+          .max(MAXIMUM_LINKED_FILTERS)
+          .optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({
@@ -3688,6 +3709,8 @@ const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 const dueAgain = dueAgainSchemas(CanonicalIdSchema);
+// SMALL-GAPS-271: what is ordered for a record beside its posted cost.
+const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = changeHistorySchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
@@ -4222,6 +4245,7 @@ const v6NormalizedShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...orderedCosts,
   ...changeHistory,
   ...companyBudget,
   ...monthlyBooks,
@@ -4416,6 +4440,7 @@ const v6AuthoredShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...orderedCosts,
   ...changeHistory,
   ...companyBudget,
   ...monthlyBooks,

@@ -26,6 +26,7 @@ import {
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
 import type { BudgetOffer } from './change-kinds/declare-budget.js';
+import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
@@ -211,7 +212,11 @@ import {
   linkTarget,
   listColumnId,
 } from './apply.js';
-import { draftingQuotes } from './apply/list-view.js';
+import {
+  draftingQuotes,
+  linkedViewChoices,
+  type LinkedViewChoice,
+} from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
 /**
@@ -414,6 +419,7 @@ export interface CustomizationTargets {
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
   readonly budgetOffers?: readonly BudgetOffer[];
+  readonly orderedCostOffers?: readonly OrderedCostOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];
@@ -632,6 +638,8 @@ export interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      /** SMALL-GAPS-271: stages and choices of the records its links name. */
+      readonly linked?: readonly LinkedViewChoice[];
       /** RUNNING-CHARGE-2: a price rule bills this record type onto an
        * invoice, so a view can show each row's charge so far. */
       readonly chargeSoFar?: true;
@@ -1698,6 +1706,11 @@ export function customizationTargets(definition: {
           ? [{ field: String(column.field), label: String(column.label) }]
           : [];
       });
+      const linked = linkedViewChoices(
+        definition as unknown as Json,
+        String(entity),
+        (declaredColumns ?? []) as Json[],
+      );
       const charged =
         draftingQuotes(definition as unknown as Json, String(entity)).length >
         0;
@@ -1714,6 +1727,7 @@ export function customizationTargets(definition: {
                 filters,
                 choices,
                 mine,
+                ...(linked.length && { linked }),
                 ...(charged && { chargeSoFar: true as const }),
               },
             }

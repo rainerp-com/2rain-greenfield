@@ -1,0 +1,296 @@
+{
+  "version": 1,
+  "packet": "SMALL-GAPS-271",
+  "entries": [
+    {
+      "name": "small-gaps-271-ordered-twice",
+      "claim": "A standing bill takes the ordered line's place (silent harm: 255.00 for work that cost 135.00).",
+      "file": "packages/postgres-provider/src/record-ordered-read.ts",
+      "original": "          else if (fact.here)\n",
+      "replacement": "          else if (fact.here && !fact.line)\n",
+      "test": {
+        "files": ["test/postgres/ordered-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ordered-cost.test.ts",
+          "name": "an assembly: galvanising ordered straight for it",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/ordered-cost.test.ts",
+          "name": "a repair job: grinding ordered at 120.00",
+          "expected": "the work counts twice once it is billed"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-ordered-after-void",
+      "claim": "A void bill gives the ordered line back (silent harm: the job costs nothing, though the work is still ordered).",
+      "file": "packages/canonical-model/src/ordered-cost.ts",
+      "original": "notStanding: [String(states.draft), String(states.void)],",
+      "replacement": "notStanding: [String(states.draft)],",
+      "test": {
+        "files": ["test/postgres/ordered-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ordered-cost.test.ts",
+          "name": "a repair job: grinding ordered at 120.00",
+          "expected": "the order stays gone after its bill is void"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-ordered-draft-bill",
+      "claim": "A bill nobody issued replaces nothing.",
+      "file": "packages/canonical-model/src/ordered-cost.ts",
+      "original": "notStanding: [String(states.draft), String(states.void)],",
+      "replacement": "notStanding: [String(states.void)],",
+      "test": {
+        "files": ["test/postgres/ordered-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ordered-cost.test.ts",
+          "name": "a repair job: grinding ordered at 120.00",
+          "expected": "a bill nobody issued took the place of the order"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-ordered-stage",
+      "claim": "An order counts only at the stages its owner named (silent harm: a draft order raises the cost).",
+      "file": "packages/postgres-provider/src/record-ordered-read.ts",
+      "original": "            !bound.stateIds.includes(\n",
+      "replacement": "            ![cell(order, bound.stateFieldId)].includes(\n",
+      "test": {
+        "files": ["test/postgres/ordered-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ordered-cost.test.ts",
+          "name": "goods kept in stock, and an order that ends",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/ordered-cost.test.ts",
+          "name": "a repair job: grinding ordered at 120.00",
+          "expected": "a draft order counted"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-ordered-rights",
+      "claim": "Whoever may not read one list of the figure, or sees only their own of it, is told nothing.",
+      "file": "packages/postgres-provider/src/record-ordered-read.ts",
+      "original": "if (!(await mayKnow(view, company, bounds))) return unavailable();",
+      "replacement": "if (!(await mayKnow(view, company, []))) return unavailable();",
+      "test": {
+        "files": ["test/unit/declare-ordered-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "without the right to one list the figure is made of, or with only their own of it, nothing is read and nothing told",
+          "expected": "somebody who may not read the bills"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-ordered-own-only",
+      "claim": "Whoever sees only their own bills is not told a part as the whole.",
+      "file": "packages/postgres-provider/src/record-ordered-read.ts",
+      "original": "          (await queries.previewOwnRecordsOnly(view, queryId, [company]))\n",
+      "replacement": "          (await queries.previewOwnRecordsOnly(view, `${queryId}?`, [company]))\n",
+      "test": {
+        "files": ["test/unit/declare-ordered-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "without the right to one list the figure is made of, or with only their own of it, nothing is read and nothing told",
+          "expected": "told a part as the whole"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-ordered-hidden-cost",
+      "claim": "Where the posted cost is hidden, nothing of what is ordered is told.",
+      "file": "apps/web/src/record-ordered.ts",
+      "original": "posted?.status === 'available' ? posted.totals : undefined;",
+      "replacement": "posted?.status === 'available' ? posted.totals : [];",
+      "test": {
+        "files": ["test/unit/declare-ordered-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "posted and ordered are never one figure without a name, and nothing is told without the posted cost",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-ordered-part-bill",
+      "claim": "A bill for a part never reads as if nothing more were to come (silent harm: 60.00 still on its way and the page says nothing is).",
+      "file": "apps/web/src/record-ordered.ts",
+      "original": "        : whole\n",
+      "replacement": "        : whole || !ordered.lines.length\n",
+      "test": {
+        "files": ["test/unit/declare-ordered-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "a bill for a part never reads as if nothing more were to come",
+          "expected": "the page says that nothing is to come while 60.00 may be"
+        },
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "what the page cannot count is said, and never that nothing is ordered",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-view-ignores-except",
+      "claim": "A view, its count and its card leave out the rows of a linked record at the named stage.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "${filter.except ? 'NOT ' : ''}EXISTS (SELECT 1 FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}\n        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}\n          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}\n          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}",
+      "replacement": "${filter.except ? '' : ''}EXISTS (SELECT 1 FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}\n        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}\n          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}\n          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}",
+      "test": {
+        "files": ["test/postgres/linked-views.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-views.test.ts",
+          "name": "who may not see the jobs is refused the view, and told no count",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/linked-views.test.ts",
+          "name": "open tasks, without those of draft jobs",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-view-gateway-right",
+      "claim": "The gateway itself refuses a condition on a list the person may not read.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "    if (decision.decision === 'DENY') {\n      await recordDenied(target.queryId, decision.policyVersion);\n      throw new SemanticQueryPolicyDeniedError(target.queryId, view);\n    }\n    const predicateReceipt = inspectPredicateForExecution(target.filter);\n    observePredicateReceiptSafely(observePredicateReceipt, predicateReceipt);\n    if (predicateReceipt.outcome !== 'accepted') return null;\n    linkedTargets[",
+      "replacement": "    const predicateReceipt = inspectPredicateForExecution(target.filter);\n    observePredicateReceiptSafely(observePredicateReceipt, predicateReceipt);\n    if (predicateReceipt.outcome !== 'accepted') return null;\n    linkedTargets[",
+      "test": {
+        "files": ["test/postgres/linked-views.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-views.test.ts",
+          "name": "who may not see the jobs is refused the view, and told no count",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-view-page-right",
+      "claim": "The page and its counts ask no such condition for somebody who may not see the linked records.",
+      "file": "apps/web/src/list-declaration.ts",
+      "original": "        withoutLabels.has(queryId) || withoutLabels.has(linkedRead(queryId)),\n",
+      "replacement": "        withoutLabels.has(queryId),\n",
+      "test": {
+        "files": ["test/unit/linked-view-filter.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-view-filter.test.ts",
+          "name": "the page, the count and the CSV ask the same, and none asks it of somebody who may not see the linked records",
+          "expected": "a view told the stage of a job to somebody who may not see it"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-running-left-out",
+      "claim": "A total of clocked hours says how much still runs (silent harm: 2.25 read as all the hours).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        ...(open[0] && { running: open[0] }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "SMALL-GAPS-271: hours that still run are said beside the total, of the line, of the record and of a figure made of them",
+          "expected": "the total left out a running clock without a word"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-running-rights",
+      "claim": "The database tells no running clock to somebody without the right to the time.",
+      "file": "db/migrations/0312_time_running_for_records.sql",
+      "original": "FROM platform.time_seconds_for_records(r, permission, entity, records, companies, counted) shown",
+      "replacement": "FROM unnest(records) AS shown(record)",
+      "test": {
+        "files": ["test/postgres/line-host.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-host.test.ts",
+          "name": "SMALL-GAPS-271: hours that still run are said beside the total, of the line, of the record and of a figure made of them",
+          "expected": "the database told a running clock to somebody without the right"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-one-of-several-proof",
+      "claim": "A rule over several texts finds its own examples.",
+      "file": "packages/compiler/src/formula-validation-plan.ts",
+      "original": "      prove(rows) ||\n",
+      "replacement": "      prove(rows) ??\n",
+      "test": {
+        "files": ["test/unit/one-of-several-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/one-of-several-fields.test.ts",
+          "name": "a machine is known by one of 4 texts",
+          "expected": "could not prove both a satisfying and violating create example"
+        },
+        {
+          "file": "test/unit/one-of-several-fields.test.ts",
+          "name": "a machine is known by one of 5 texts",
+          "expected": "could not prove both a satisfying and violating create example"
+        },
+        {
+          "file": "test/unit/one-of-several-fields.test.ts",
+          "name": "two such rules on one record are proved each by its own example",
+          "expected": "could not prove both a satisfying and violating create example"
+        }
+      ]
+    },
+    {
+      "name": "small-gaps-271-view-part-closed",
+      "claim": "A view by a linked record stays closed in the real sign-in until its own review.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    saveListView: ['link'],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every field of every kind that may ever open has an answer, open or closed",
+          "expected": "saveListView has a field nobody ruled on"
+        },
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

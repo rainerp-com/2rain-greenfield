@@ -120,6 +120,8 @@ import { pricingCivilDay } from '../../runtime/src/civil-date.js';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
+import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
+import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
 import {
   actionInWords,
   guardMoveDefaultMessage,
@@ -506,6 +508,7 @@ import type {
   SemanticQueryExecutionRequest,
   SemanticQueryExecutor,
   SemanticQueryResultEnvelope,
+  RunningTime,
   SemanticRecordDto,
   QueryPolicyNarrowingGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -537,6 +540,7 @@ import {
   type AuthorizedSharedListReferenceLabel,
   type AuthorizedSharedListRequest,
   type SharedListBeforeFilter,
+  type SharedListLinkedFilter,
   type SharedListViewerFilter,
   type SharedListQueryRequest,
   type SharedListCoverage,
@@ -740,6 +744,8 @@ interface RawRecord {
    * clocked time withheld in its company): shown "Hidden", never a number.
    */
   rollupWithheld?: readonly string[];
+  /** SMALL-GAPS-271: what still runs beside a total of clocked time. */
+  rollupRunning?: Readonly<Record<string, RunningTime>>;
   revision: number;
   values: Readonly<Record<string, ImmutableJsonValue>>;
 }
@@ -16649,6 +16655,7 @@ async function readMapCandidates(
           views: readonly {
             viewId: string;
             filters?: readonly { field: string; value: string }[];
+            linked?: readonly unknown[];
           }[];
         }
       | undefined;
@@ -16657,6 +16664,12 @@ async function readMapCandidates(
       throw failure(
         'MODULE_LIST_FIELD_INVALID',
         'Saved Map filter is unavailable.',
+      );
+    // SMALL-GAPS-271: nor does it read the records its rows link to.
+    if (readsLinkedRecords(saved))
+      throw failure(
+        'MODULE_LIST_FIELD_INVALID',
+        'Open this saved view on the List.',
       );
     for (const filter of saved.filters ?? []) {
       // A Map reads literal filters only; a viewer-bound view is the List's.
@@ -19187,6 +19200,18 @@ async function listSharedRecords(
   };
   for (const filter of list.query.viewerFilters ?? [])
     predicates.push(viewerFilter(filter, values));
+  const linkedFilter = (filter: SharedListLinkedFilter, operands: unknown[]) =>
+    linkedFilterPredicate(
+      storage,
+      entity,
+      sourceAlias,
+      filter,
+      list.linkedTargets?.[filter.queryId],
+      readScope,
+      operands,
+    );
+  for (const filter of list.query.linkedFilters ?? [])
+    predicates.push(linkedFilter(filter, values));
   // Ahead of the count and the page window, like every filter above: a tab of
   // orders with something still to arrive, or arriving late, counts and pages
   // exactly that set.
@@ -19271,11 +19296,14 @@ async function listSharedRecords(
     );
   const countValues = [...values];
   const countColumns = (viewCounts ?? []).map(
-    ({ filters, viewerFilters }, index) => {
+    ({ filters, viewerFilters, linkedFilters }, index) => {
       const where = [
         ...filters.map((filter) => exactFilter(filter, countValues)),
         ...(viewerFilters ?? []).map((filter) =>
           viewerFilter(filter, countValues),
+        ),
+        ...(linkedFilters ?? []).map((filter) =>
+          linkedFilter(filter, countValues),
         ),
       ].join(' AND ');
       return `count(*) FILTER (WHERE ${where || 'true'})::text AS view_count_${index}`;
@@ -19358,6 +19386,9 @@ async function listSharedRecords(
           viewerFilters: list.query.viewerFilters,
           viewer: Object.freeze({ linked: viewer.linked }),
         }
+      : {}),
+    ...(list.query.linkedFilters
+      ? { linkedFilters: list.query.linkedFilters }
       : {}),
     ...(viewCounts
       ? {
@@ -19537,6 +19568,52 @@ function listFromSql(
             .join('')}`,
     ),
   ].join('\n');
+}
+
+/**
+ * SMALL-GAPS-271: rows by the stage or a choice of the record one link names.
+ * The linked record is found as its name is: in the companies the list reads,
+ * and only when it is the reader's own where they see only those. One that is
+ * not found has none of the values, whatever it holds.
+ */
+function linkedFilterPredicate(
+  storage: StorageTargetPayloadV1 | null,
+  source: StorageEntity,
+  sourceAlias: string,
+  filter: SharedListLinkedFilter,
+  authorized:
+    | NonNullable<AuthorizedSharedListRequest['linkedTargets']>[string]
+    | undefined,
+  readScope: VerifiedLegalEntityReadScope | null,
+  values: unknown[],
+): string {
+  const relation = storage?.relations.find(
+    (candidate) =>
+      candidate.relationId === filter.relationId &&
+      candidate.sourceEntityId === source.entityId &&
+      candidate.targetEntityId === authorized?.targetEntityId,
+  );
+  const target =
+    storage && relation && requiredEntity(storage, relation.targetEntityId);
+  const column = target?.columns.find(
+    (candidate) => candidate.canonicalFieldId === filter.fieldId,
+  );
+  if (!storage || !relation || !target || !column)
+    throw new SharedListContractError(
+      'LIST_FIELD_NOT_AUTHORIZED',
+      'a condition on a linked record does not match the compiled storage',
+      filter.fieldId,
+    );
+  const alias = 'table_linked_filter';
+  const own = (authorized?.own ?? []).map(
+    (plan) =>
+      `\n          AND ${ownRecordsPredicate(target, resolveOwnRecords(storage, plan), values, alias)}`,
+  );
+  return `${filter.except ? 'NOT ' : ''}EXISTS (SELECT 1 FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
+        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
+          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
+          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}
+          AND ${qualified(alias, column.physicalName)}::text = ANY(${parameter(values, [...filter.values])}::text[]))`;
 }
 
 function listArchivePredicates(
@@ -21533,10 +21610,11 @@ function withRollupValues(
   record: RawRecord,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
-  timeValues?: ReadonlyMap<string, string | null>,
+  timeValues?: ReadonlyMap<string, ReadTimeTotal | null>,
 ): RawRecord {
   if (!rollups.length) return record;
   const withheld: string[] = [];
+  const running: Record<string, RunningTime> = {};
   const totals = Object.fromEntries(
     rollups.map((plan, index) => {
       const value = row[`rollup_total_${String(index)}`];
@@ -21554,7 +21632,9 @@ function withRollupValues(
           withheld.push(plan.fieldId);
           return [plan.fieldId, null];
         }
-        return [plan.fieldId, checkedRollupText(plan, time)];
+        if (time.running)
+          running[plan.fieldId] = Object.freeze({ ...time.running });
+        return [plan.fieldId, checkedRollupText(plan, time.value)];
       }
       const text = String(value);
       // B5: a child the filter compares is outside the evaluator's bound.
@@ -21571,6 +21651,9 @@ function withRollupValues(
     ...record,
     rollupValues: Object.freeze(totals),
     ...(withheld.length ? { rollupWithheld: Object.freeze(withheld) } : {}),
+    ...(Object.keys(running).length
+      ? { rollupRunning: Object.freeze(running) }
+      : {}),
   });
 }
 
@@ -21587,6 +21670,12 @@ function checkedRollupText(plan: RollupReadPlan, text: string): string {
       plan.fieldId,
     );
   return text;
+}
+
+/** A total of clocked time as it was read, with what still runs beside it. */
+interface ReadTimeTotal {
+  readonly value: string;
+  readonly running?: RunningTime;
 }
 
 /** TIME-TOTALS-1: the record's own clocked time, or a roll-up of it. */
@@ -21632,7 +21721,7 @@ async function resolveTimeTotals(
   memoised: PoolClient,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
-): Promise<ReadonlyMap<string, string | null>> {
+): Promise<ReadonlyMap<string, ReadTimeTotal | null>> {
   const asked = rollups.flatMap((plan, index) => {
     const time = timeTotalPlan(plan);
     const value = row[`rollup_total_${String(index)}`];
@@ -21652,7 +21741,7 @@ async function resolveTimeTotals(
       );
     return [{ plan, time, input }];
   });
-  const values = new Map<string, string | null>();
+  const values = new Map<string, ReadTimeTotal | null>();
   if (!asked.length) return values;
   // Never through a snapshot's statement memo: the role checks and the
   // time read reach the server (finding 1 of the TIME-TOTALS-1 review).
@@ -21674,6 +21763,15 @@ async function resolveTimeTotals(
       const counted = records.map(
         (_, position) => position < input.records.length,
       );
+      const parameters = [
+        time.releaseId,
+        time.permissionId,
+        time.entityId,
+        records,
+        companies,
+        counted,
+        plan.scale,
+      ];
       const result = await client.query<{
         returned: number;
         hours: string;
@@ -21683,15 +21781,7 @@ async function resolveTimeTotals(
                 round(coalesce(sum(time_row.seconds), 0) / 3600, $7::integer)::text AS hours,
                 coalesce(sum(time_row.entries), 0)::text AS entries
            FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[]) AS time_row`,
-        [
-          time.releaseId,
-          time.permissionId,
-          time.entityId,
-          records,
-          companies,
-          counted,
-          plan.scale,
-        ],
+        parameters,
       );
       const read = result.rows[0]!;
       // Withheld whole, never smaller: every record's time is returned (the
@@ -21706,14 +21796,26 @@ async function resolveTimeTotals(
             (company) => company === null || company !== input.parent,
           )
         );
-      values.set(
-        plan.fieldId,
-        !whole
-          ? null
-          : (plan.aggregandTotal ?? plan).operator === 'count'
-            ? read.entries
-            : read.hours,
+      if (!whole) {
+        values.set(plan.fieldId, null);
+        continue;
+      }
+      const counts = (plan.aggregandTotal ?? plan).operator === 'count';
+      // SMALL-GAPS-271: asked only once the whole total may be shown.
+      const { rows: open } = await client.query<RunningTime>(
+        `SELECT sum(running.clocks)::integer AS clocks,
+                round(sum(running.seconds) / 3600, $7::integer)::text AS hours
+           FROM platform.time_running_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[]) AS running
+         HAVING count(*) > 0`,
+        [
+          ...parameters.slice(0, 6),
+          counts ? DEFAULT_TIME_TOTAL_SCALE : plan.scale,
+        ],
       );
+      values.set(plan.fieldId, {
+        value: counts ? read.entries : read.hours,
+        ...(open[0] && { running: open[0] }),
+      });
     }
   } catch (error) {
     // The transaction is aborted: re-assuming the role would throw and mask
@@ -21742,6 +21844,31 @@ function withoutTotals<
       withheld: [...rollups.withheld, ...out],
     },
   };
+}
+
+/**
+ * SMALL-GAPS-271: the running time of the totals this reader may read, and
+ * which shown figures are worked out from one of them.
+ */
+function runningOf(
+  record: RawRecord,
+  authorized: readonly string[],
+  derivedTotals: readonly CompiledDerivedTotal[],
+  withheld: readonly string[],
+): Pick<SemanticRecordDto, 'runningTime'> {
+  const running: Record<string, RunningTime | null> = {};
+  for (const [fieldId, time] of Object.entries(record.rollupRunning ?? {}))
+    if (authorized.includes(fieldId)) running[fieldId] = time;
+  if (!Object.keys(running).length) return {};
+  for (const { fieldId, expression } of derivedTotals)
+    if (
+      !withheld.includes(fieldId) &&
+      [...derivedOperandIds(expression)].some((id) =>
+        Object.hasOwn(running, id),
+      )
+    )
+      running[fieldId] = null;
+  return { runningTime: Object.freeze(running) };
 }
 
 /** The get's totals: a value, absent (`null`), or withheld (named). */
@@ -21794,6 +21921,7 @@ function withRollups(
     ...dto,
     values: Object.freeze(values),
     ...(withheld.length ? { withheldFieldIds: Object.freeze(withheld) } : {}),
+    ...runningOf(record, rollups.authorized, derivedTotals, withheld),
   });
 }
 

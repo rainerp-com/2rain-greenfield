@@ -1,4 +1,7 @@
-import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
+import {
+  linkedListQueryId,
+  type SurfaceList,
+} from '../../../packages/canonical-model/src/index.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -10,6 +13,10 @@ import {
  * Never the record's ID, and never a dash: a dash says there is no link.
  */
 export const NAME_NOT_SHOWN = 'not shown to you';
+
+/** SMALL-GAPS-271: how a linked record type that may not be read whole stands
+ * among the withheld names: its names may be shown, what it holds may not. */
+export const linkedRead = (queryId: string) => `linked:${queryId}`;
 
 /**
  * Whether current policy refuses the person a linked record's name, asked
@@ -76,5 +83,19 @@ export async function withheldListNames(
       ])
     )
       withheld.add(queryId);
+  // SMALL-GAPS-271: a view cut by a linked record needs the whole right to
+  // that record type; somebody shown only its names does not have it.
+  for (const queryId of new Set(
+    list.views.flatMap((saved) =>
+      (saved.linked ?? []).flatMap(
+        ({ relation }) => linkedListQueryId(list.columns, relation) ?? [],
+      ),
+    ),
+  ))
+    if (
+      !withheld.has(queryId) &&
+      (await nameWithheld(view, gateway, queryId, companies, 'label'))
+    )
+      withheld.add(linkedRead(queryId));
   return withheld;
 }

@@ -428,6 +428,7 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
       'Preview additions',
       // MAKE-STOCK-1: what a record makes goes into stock.
       'Preview finished goods',
+      'Preview delivery by the supplier',
       // SUPPLIER-CREDIT-1: goods of an arrival can go back to the supplier.
       'Preview goods back',
       'Save draft',

@@ -162,6 +162,7 @@ import type {
   RaisedFromGateway,
   RecordInvoicedGateway,
 } from './record-invoiced.js';
+import type { RecordOrderedGateway } from './record-ordered.js';
 import {
   distinctStaffReferences,
   isStaffStockPlan,
@@ -396,6 +397,7 @@ import {
 import {
   declaredListArguments,
   needsWithheldName,
+  declaredLinkedFilters,
   declaredViewerFilters,
   declaredViewFilters,
   declaredListCsv,
@@ -504,6 +506,7 @@ import { reading } from '../../../packages/canonical-model/src/billing-refusals.
 import {
   RUNNING_CHARGE_PAGE_LIMIT,
   type SurfaceList,
+  runningBeside,
 } from '../../../packages/canonical-model/src/index.js';
 import {
   moveRefusalOf,
@@ -1191,6 +1194,8 @@ export interface SurfaceRuntimeGateways {
   readonly returnCredit?: ReturnCreditGateway;
   /** REPAIR-EDGES-1: what was invoiced from a record, beside its costs. */
   readonly recordInvoiced?: RecordInvoicedGateway;
+  /** SMALL-GAPS-271: what is ordered for a record and not billed yet. */
+  readonly recordOrdered?: RecordOrderedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
@@ -1631,10 +1636,14 @@ async function besideMargin(
   const invoiced = await gateways
     .recordInvoiced?.(view, company, page)
     .catch(() => ({ status: 'withheld' }) as const);
+  const ordered = await gateways
+    .recordOrdered?.(view, company, page)
+    .catch(() => ({ status: 'withheld' }) as const);
   const linkedFigures = await gateways.linkedFigures?.(view, company, page);
   return {
     ...beside,
     ...(invoiced && { invoiced }),
+    ...(ordered && { ordered }),
     ...(linkedFigures?.types.length && { linkedFigures }),
   };
 }
@@ -5008,6 +5017,9 @@ async function declaredListData(
           ...(declaredViewerFilters(candidate).length > 0
             ? { viewerFilters: declaredViewerFilters(candidate) }
             : {}),
+          ...(candidate.linked
+            ? { linkedFilters: declaredLinkedFilters(list, candidate) }
+            : {}),
         }));
         const args = argumentsFor(
           'count',
@@ -6431,7 +6443,8 @@ async function listTotals(
         return result.outcome === 'exact' ? result.records[0] : undefined;
       },
       text: (record, field) =>
-        displayFieldValue(view, record, field, record.values[field]!),
+        displayFieldValue(view, record, field, record.values[field]!) +
+        runningBeside(record.runningTime?.[field]),
     }),
   };
 }

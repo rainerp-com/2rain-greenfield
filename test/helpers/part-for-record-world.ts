@@ -143,6 +143,20 @@ export async function partForRecordService(
   );
 }
 
+/** The same steps on a runtime that serves a release already. */
+export async function partForRecordStepsOf(
+  runtime: Runtime,
+  connection: PoolConfig,
+  pool: Pool,
+) {
+  const { rows } = await pool.query<{ plan: StorageTargetPayloadV1 }>(
+    `SELECT north_star_internal.booking_projection(tenant_id, environment_id, release_id, 'storageTargetPayload') AS plan
+       FROM platform.active_release_pointers WHERE tenant_id = $1`,
+    [runtime.identity.tenantId],
+  );
+  return partForRecordSteps(runtime, rows[0]!.plan, connection, pool);
+}
+
 type Runtime = Awaited<ReturnType<typeof createComposedApplicationRuntime>>;
 async function partForRecordSteps(
   runtime: Runtime,

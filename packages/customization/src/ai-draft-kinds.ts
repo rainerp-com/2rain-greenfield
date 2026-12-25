@@ -176,7 +176,9 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         'maximumLength',
         'notBeforeToday',
         'compareFields',
+        'atLeastOne',
       ]),
+      fieldIds: z.array(id).min(2).max(12).optional(),
       limit: z.string().optional(),
       message: z.string().min(1).max(240),
       operator: z
@@ -482,7 +484,7 @@ export const DRAFTER_KINDS = {
   saveListView: {
     input: member('saveListView'),
     guidance:
-      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. To show what each row has been charged so far (billed already and not yet billed), set chargeSoFar: true, only on a list that says Charge so far: available; it is shown only, never posted, and if it is not available say a price rule that drafts onto an invoice must be added to that record type first. Use empty arrays for no sort or no filters.',
+      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"), or { link, field, values, except } for a stage or choice listed as Linked: only the rows whose linked record has one of the values, or with except: true all rows but those ("open tasks, without those of jobs still in Draft"; a row without a link then stays). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. To show what each row has been charged so far (billed already and not yet billed), set chargeSoFar: true, only on a list that says Charge so far: available; it is shown only, never posted, and if it is not available say a price rule that drafts onto an invoice must be added to that record type first. Use empty arrays for no sort or no filters.',
   },
   addMetricCard: {
     input: member('addMetricCard'),
@@ -497,7 +499,7 @@ export const DRAFTER_KINDS = {
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
     guidance:
-      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. message is shown when saving. Needs its own draft.',
+      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. For check atLeastOne ("a machine needs a serial or a plate") give fieldIds, two or more listed fields, the first also as fieldId; leave out a field that is always required. message is shown when saving. Needs its own draft.',
   },
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,

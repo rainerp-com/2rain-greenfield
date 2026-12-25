@@ -10,6 +10,12 @@ import {
 } from '../../canonical-model/src/merged-steps.js';
 import { directSentence, orderedOnSentence } from './ordered-on-words.js';
 import { directNames } from './record-additions.js';
+import {
+  linkedFilterMeaning,
+  linkedFilterWords,
+  type LinkedViewFilter,
+} from '../../canonical-model/src/linked-view-filter.js';
+import { linkedViewChoices } from './apply/list-view.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
 import { chargeStagesSentence } from './charge-stages.js';
@@ -164,6 +170,7 @@ import {
 } from './existing-record-cautions.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
+import { orderedCostSentences } from './apply/declare-ordered-cost.js';
 import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
 import { openingBillsSentences } from './apply/opening-bills.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
@@ -835,6 +842,12 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // MOVE-IN-1: open bills brought in when the books start.
   for (const sentence of openingBillsSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
+  for (const sentence of orderedCostSentences(
     from as unknown as Json,
     to as unknown as Json,
   ))
@@ -2161,7 +2174,9 @@ export function renderReleaseDiff(input: {
           JSON.stringify(rule).includes('"relationIds":[')
             ? ' A record with no linked record passes this check.'
             : ''
-        }`) + yesNo,
+        }`) +
+        yesNo +
+        oneOfWords((rule as unknown as Json).predicate as Json, to.fields),
     );
   }
   for (const rule of from.formulaRules ?? []) {
@@ -2624,6 +2639,34 @@ export function renderReleaseDiff(input: {
             viewerOperandLabel(value) !== undefined
               ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
               : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
+          );
+        }
+        // SMALL-GAPS-271: by the records its rows link to.
+        for (const linked of (view.linked ?? []) as LinkedViewFilter[]) {
+          const choice = linkedViewChoices(
+            to as unknown as Json,
+            String(
+              (
+                (to as unknown as { relations: Json[] }).relations.find(
+                  (relation) => relation.relationId === linked.relation,
+                )?.sourceEntity as Json
+              ).targetId,
+            ),
+            list!.columns as Json[],
+          ).find(
+            (one) => one.link === linked.relation && one.field === linked.field,
+          )!;
+          lines.push(
+            `  It ${linkedFilterWords(
+              choice.linkLabel,
+              choice.label,
+              linked.values.map(
+                (value) =>
+                  choice.options.find((option) => option.value === value)!
+                    .label,
+              ),
+              linked.except === true,
+            )}. ${linkedFilterMeaning(choice.linkLabel, linked.except === true)}`,
           );
         }
       }
@@ -3274,6 +3317,23 @@ function pivotSentence(
 }
 
 /** How a viewer operand reads in a change summary; never an identifier. */
+/** SMALL-GAPS-271: which fields "at least one of these" is about. */
+function oneOfWords(
+  predicate: Json | undefined,
+  fields: readonly Json[],
+): string {
+  const terms = (predicate?.kind === 'any' ? predicate.terms : []) as Json[];
+  const names = terms.flatMap((term) => {
+    const operand = term.operand as Json | undefined;
+    return term.kind === 'required' && operand?.kind === 'field'
+      ? [fields.find(({ fieldId }) => fieldId === operand.fieldId)?.label]
+      : [];
+  });
+  return names.length > 1 && names.length === terms.length
+    ? ` At least one of these must be filled in: ${names.map((name) => `“${String(name)}”`).join(', ')}.`
+    : '';
+}
+
 function viewerOperandLabel(value: string): string | undefined {
   return value === CONTEXT_OPERAND_IDS.currentUser
     ? 'the signed-in person'

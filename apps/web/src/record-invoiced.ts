@@ -48,7 +48,7 @@ type Posted = SemanticRecordDto['costObjectProfitAndLoss'];
 
 const decimals = (amount: string) => amount.split('.')[1]?.length ?? 0;
 /** Exact plus and minus of plain decimals, at the most decimals of any. */
-function combined(
+export function combined(
   plus: readonly string[],
   minus: readonly string[] = [],
 ): string {

@@ -145,6 +145,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declarePreparedBills',
   'declareBuyingOrders',
   'declareMonthlyBooks',
+  'declareOrderedCost',
   'declareStartingValue',
   'declareResourceBlock',
   'declareResourceEligibility',
@@ -212,6 +213,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     addBookingSlotTasks: ['corrections', 'dates'],
+    // SMALL-GAPS-271: a list cut by the records its rows link to.
+    saveListView: ['link'],
   },
 });
 

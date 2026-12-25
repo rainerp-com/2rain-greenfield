@@ -149,6 +149,7 @@ import { customizationTargets, type CustomizationTargets } from './targets.js';
 import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
+  oneOfSeveralValidationDraft,
 } from './validation-draft.js';
 import { WorkflowDraftSchema, type WorkflowDraft } from './workflow-draft.js';
 
@@ -1215,6 +1216,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             ),
             ...(list.savedView.mine ?? []).map(
               (link) => `  Mine link ${link.field} "${link.label}"`,
+            ),
+            ...(list.savedView.linked ?? []).map(
+              (choice) =>
+                `  Linked ${choice.link} "${choice.linkLabel}" ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
             ),
             ...(list.savedView.chargeSoFar
               ? ['  Charge so far: available']
@@ -2776,6 +2781,11 @@ function validationMember(
   const choice = selection as Record<string, unknown>;
   const fieldId = String(choice.fieldId ?? '');
   const message = String(choice.message ?? '');
+  if (choice.check === 'atLeastOne')
+    return oneOfSeveralValidationDraft(target, {
+      fieldIds: ((choice.fieldIds ?? []) as unknown[]).map(String),
+      message,
+    });
   return choice.check === 'compareFields'
     ? fieldComparisonValidationDraft(target, {
         fieldId,
