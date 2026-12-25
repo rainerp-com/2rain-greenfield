@@ -50822,6 +50822,20 @@
     },
     {
       "schema": "platform",
+      "relation": "trust_business_change_documents",
+      "ordinal_position": 31,
+      "column_name": "stored_order",
+      "data_type": "bigint",
+      "is_nullable": false,
+      "column_default": null,
+      "identity_kind": "a",
+      "generated_kind": "",
+      "storage_kind": "p",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "platform",
       "relation": "trust_domain_events",
       "ordinal_position": 1,
       "column_name": "tenant_id",
@@ -156461,6 +156475,25 @@
     },
     {
       "schema": "platform",
+      "name": "record_change_people",
+      "identity_arguments": "permission text, entity text, company uuid, documents uuid[]",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "TABLE(document_id uuid, principal_id uuid, name text, works_for uuid, unit_step text)",
+      "definition": "CREATE OR REPLACE FUNCTION platform.record_change_people(permission text, entity text, company uuid, documents uuid[])\n RETURNS TABLE(document_id uuid, principal_id uuid, name text, works_for uuid, unit_step text)\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();\n  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; everywhere boolean; BEGIN\n  IF p IS NULL OR permission IS NULL OR NOT EXISTS (SELECT FROM platform.current_policy_memberships m\n    JOIN platform.current_policy_roles ro USING (tenant_id,environment_id,role_id)\n    JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)\n    WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,p)\n      AND m.revoked_at IS NULL AND ro.revoked_at IS NULL AND g.revoked_at IS NULL\n      AND (company IS NULL OR m.legal_entity_id IS NULL OR m.legal_entity_id=company)\n      AND (g.permission_id,g.resource_id)=(permission,entity))\n  THEN RETURN; END IF;\n  SELECT coalesce(bool_or(m.legal_entity_id IS NULL AND ro.role_key='staff-owner')\n      OR NOT bool_or(m.legal_entity_id IS NOT NULL),false) INTO everywhere\n    FROM platform.current_policy_memberships m JOIN platform.current_policy_roles ro USING (tenant_id,environment_id,role_id)\n    WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,p) AND m.revoked_at IS NULL AND ro.revoked_at IS NULL;\n  RETURN QUERY SELECT d.change_document_id,a.principal_id,CASE WHEN together.shared THEN a.display_name::text END,\n      CASE WHEN NOT together.shared THEN (SELECT w.legal_entity_id FROM platform.current_policy_memberships w\n        WHERE (w.tenant_id,w.environment_id,w.principal_id)=(t,e,a.principal_id)\n        AND w.legal_entity_id IS NOT NULL\n        ORDER BY w.revoked_at IS NOT NULL,w.granted_at,w.legal_entity_id LIMIT 1) END,\n      (SELECT CASE WHEN s.reviewed->'custody' ? 'corrects' THEN 'corrected' ELSE s.reviewed#>>'{custody,phase}' END\n         FROM platform.inventory_document_grants s WHERE s.invocation_id=d.invocation_id AND s.reviewed ? 'custody')\n    FROM platform.trust_business_change_documents d\n    LEFT JOIN platform.staff_accounts a ON (a.tenant_id,a.environment_id)=(d.tenant_id,d.environment_id)\n      AND a.principal_id IN (d.initiating_human_id,d.execution_principal_id)\n    -- A role that has ended still counts for the person who made the change: a colleague who left keeps\n    -- the name.\n    CROSS JOIN LATERAL (SELECT everywhere OR a.principal_id=p\n      OR coalesce(bool_or(theirs.legal_entity_id IS NULL AND ro.role_key='staff-owner')\n        OR NOT bool_or(theirs.legal_entity_id IS NOT NULL)\n        OR bool_or(EXISTS (SELECT FROM platform.current_policy_memberships mine\n          WHERE (mine.tenant_id,mine.environment_id,mine.principal_id,mine.legal_entity_id)=(t,e,p,theirs.legal_entity_id)\n            AND mine.revoked_at IS NULL)),false) AS shared\n      FROM platform.current_policy_memberships theirs JOIN platform.current_policy_roles ro USING (tenant_id,environment_id,role_id)\n      WHERE (theirs.tenant_id,theirs.environment_id,theirs.principal_id)=(t,e,a.principal_id)) together\n    WHERE (d.tenant_id,d.environment_id)=(t,e) AND d.change_document_id=ANY(documents)\n      -- The posting service names a built-in document by the capability that posted it.\n      AND (d.record_type=entity OR split_part(d.record_type,':record.',2) IN (split_part(entity,':entity.',2),\n        CASE WHEN entity LIKE '%:entity.inventory\\_transaction' THEN 'adjustment' END,\n        CASE WHEN entity LIKE '%:entity.inventory\\_transaction' THEN 'transfer' END)); END $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": true,
+      "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 1000,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "platform",
       "name": "record_document_scan",
       "identity_arguments": "t uuid, e uuid, p uuid, upload uuid, hash text, policy text, clean boolean",
       "kind": "f",
@@ -176556,6 +176589,24 @@
     },
     {
       "schema": "platform",
+      "name": "record_change_people",
+      "identity_arguments": "permission text, entity text, company uuid, documents uuid[]",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "record_change_people",
+      "identity_arguments": "permission text, entity text, company uuid, documents uuid[]",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
       "name": "record_document_scan",
       "identity_arguments": "t uuid, e uuid, p uuid, upload uuid, hash text, policy text, clean boolean",
       "grantor": "postgres",
@@ -181269,6 +181320,21 @@
     },
     {
       "schema": "platform",
+      "name": "trust_business_change_documents_stored_order_seq",
+      "owner": "postgres",
+      "data_type": "bigint",
+      "start_value": "1",
+      "increment": "1",
+      "maximum_value": "9223372036854775807",
+      "minimum_value": "1",
+      "cache_size": "1",
+      "cycles": false,
+      "owned_by_schema": "platform",
+      "owned_by_relation": "trust_business_change_documents",
+      "owned_by_column": "stored_order"
+    },
+    {
+      "schema": "platform",
       "name": "workflow_run_poll_order",
       "owner": "postgres",
       "data_type": "bigint",
@@ -181351,6 +181417,14 @@
     {
       "schema": "platform",
       "name": "staff_record_links_link_id_seq",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "USAGE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "trust_business_change_documents_stored_order_seq",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "USAGE",

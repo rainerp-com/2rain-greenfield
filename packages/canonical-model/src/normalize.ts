@@ -688,6 +688,13 @@ function normalizeParsed(
           }))
           .sort((left, right) => compareCodeUnits(left.id, right.id)),
       }),
+    // HISTORY-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.changeHistories && {
+        changeHistories: [...authored.changeHistories].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
     // SEND-MAIL-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.documentEmails && {

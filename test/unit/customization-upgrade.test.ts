@@ -1746,6 +1746,18 @@ const cases = {
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),
+  // HISTORY-1: a retired record type identifies it.
+  declareChangeHistory: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareChangeHistory',
+      entity: id('entity.custom_repair_order'),
+      show: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

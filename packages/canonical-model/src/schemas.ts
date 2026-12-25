@@ -79,6 +79,7 @@ import {
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
+import { changeHistorySchemas } from './change-history.js';
 import { dueAgainSchemas } from './due-again-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
@@ -3623,6 +3624,8 @@ const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 const dueAgain = dueAgainSchemas(CanonicalIdSchema);
+// HISTORY-1: the record types whose page lists its changes.
+const changeHistory = changeHistorySchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
 const documentEmails = documentEmailSchemas(CanonicalIdSchema);
 // POSTING-RULES-1: universal posting rules for owner-built documents.
@@ -4126,6 +4129,7 @@ const v6NormalizedShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...changeHistory,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
@@ -4316,6 +4320,7 @@ const v6AuthoredShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...changeHistory,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,

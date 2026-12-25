@@ -12,6 +12,7 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
+import { changeHistoryOf } from '../../../packages/canonical-model/src/change-history.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import { returnProblem } from './booking-pauses.js';
 import {
@@ -42,6 +43,10 @@ import type {
   StatedMoment,
   UnitStockRecord,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  CHANGES_PARAMETER,
+  type RecordChangesGateway,
+} from './record-changes.js';
 import {
   bookingEndDay,
   DUE_SHOWS,
@@ -1299,6 +1304,8 @@ export interface SurfaceRuntimeGateways {
   readonly openAccounts?: OpenAccountsPageGateway;
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain?: DuePageGateway;
+  /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
+  readonly recordChanges?: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -2934,6 +2941,37 @@ async function renderSurfaceRuntimeWithDataInContext(
             data.records[0],
           )),
         };
+      if (
+        data.status === 'READY' &&
+        gateways.recordChanges &&
+        data.records[0] &&
+        selection.selected.surfaceRole === 'record' &&
+        !url.searchParams.has('print') &&
+        changeHistoryOf(
+          view.projections.surface.payload,
+          data.records[0].entityId,
+        )
+      ) {
+        const { entityId, recordId } = data.records[0];
+        const allChanges = url.searchParams.get(CHANGES_PARAMETER) === 'all';
+        const recordChanges = await gateways
+          .recordChanges(
+            view,
+            compositionScope ??
+              legalEntitySelection[0] ??
+              entry?.selected ??
+              null,
+            { entityId, recordId },
+            allChanges,
+          )
+          .catch(() => 'withheld' as const);
+        if (recordChanges)
+          data = {
+            ...data,
+            recordChanges,
+            ...(allChanges && { allChanges }),
+          };
+      }
       if (
         data.status === 'READY' &&
         data.records[0] &&

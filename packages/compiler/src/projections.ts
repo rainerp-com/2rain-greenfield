@@ -1,3 +1,7 @@
+import {
+  bindChangeHistories,
+  declaresChangeHistory,
+} from '../../canonical-model/src/change-history.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
   bindDocumentEmails,
@@ -1207,6 +1211,17 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       dueAgain: bindDueAgain(verificationPackageRevision),
+    };
+  }
+  // HISTORY-1: the types whose page lists its changes, with every name the
+  // list can need; the operation catalog's floor asks for a runtime that reads it.
+  if (declaresChangeHistory(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      changeHistories: bindChangeHistories(verificationPackageRevision),
     };
   }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by

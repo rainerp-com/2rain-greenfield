@@ -244,6 +244,7 @@ export async function createPilotApplication(options: {
       timeClock,
       openAccounts,
       dueAgain,
+      recordChanges,
       recordMerges,
     } = composeServingGateways(
       pool,
@@ -477,6 +478,7 @@ export async function createPilotApplication(options: {
         timeClock: timeClock as never,
         openAccounts: openAccounts as never,
         dueAgain: dueAgain as never,
+        recordChanges: recordChanges as never,
         recordMerges: recordMerges as never,
         ...(hosted
           ? {

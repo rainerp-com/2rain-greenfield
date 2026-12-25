@@ -1071,6 +1071,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/docgen-time.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
     'packages/postgres-provider/src/open-accounts.ts',
+    // HISTORY-1: the list of changes itself; see below.
+    'packages/postgres-provider/src/record-changes-read.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
     'packages/postgres-provider/src/return-credit-plan.ts',
     'packages/postgres-provider/src/step-notes.ts',
@@ -1096,19 +1098,36 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     /`SELECT 1 FROM platform\.trust_business_change_documents d\n/u,
     'the correction of a bill returns something of a change document',
   );
+  // HISTORY-1: the one reader that shows values. It takes them out in one
+  // place, and only after asking whether this person's own read of the record,
+  // or of the line, answers with that very field. A line's value on its
+  // header's document is asked of the line; record-changes.test.ts and
+  // change-history.test.ts prove both, and two controls remove the question.
+  const listed = readFileSync(files[4]!, 'utf8');
+  assert.equal(
+    listed.match(/\b(?:oldState|newState)\.value \?\? null/gu)?.length,
+    2,
+    'the list of changes takes values out in a second place',
+  );
+  assert.ok(
+    listed.indexOf('!subject.readable.has(fieldId) ||') <
+      listed.indexOf('from: oldState.value ?? null') &&
+      listed.includes('!subject.readable.has(fieldId) ||'),
+    'the list of changes takes a value out before asking for the right',
+  );
   // LOT-SERIAL-2: which document moved a number: its type and ID, no value.
-  assert.doesNotMatch(readFileSync(files[8]!, 'utf8'), /\bchanges\b/u);
+  assert.doesNotMatch(readFileSync(files[9]!, 'utf8'), /\bchanges\b/u);
   // STEPS-2: which documents a press posted: their operation, no value.
-  assert.doesNotMatch(readFileSync(files[7]!, 'utf8'), /\bchanges\b/u);
+  assert.doesNotMatch(readFileSync(files[8]!, 'utf8'), /\bchanges\b/u);
   // RETURN-CREDIT-1: when a credit was issued, and whether a line has a first
   // document of its own: its keys and the instant, no value.
-  assert.doesNotMatch(readFileSync(files[5]!, 'utf8'), /\bchanges\b/u);
+  assert.doesNotMatch(readFileSync(files[6]!, 'utf8'), /\bchanges\b/u);
   // PUBLISH-SPEED-3-CLEANUP, moved by PUBLISH-RETRY-1 out of release
   // verification into verification-leftovers.ts (BATCH-249): the probe
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[11]!, 'utf8');
+  const verification = readFileSync(files[12]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1146,7 +1165,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // MERGE-RECORDS-1: a merge reads back only the two values it wrote itself,
   // from the documents that carry them: where the duplicate leads and its
   // stock posting. The raw `changes` never come back.
-  const merges = readFileSync(files[4]!, 'utf8');
+  const merges = readFileSync(files[5]!, 'utf8');
   assert.deepEqual(
     merges.match(/\.changes\b[^\n]*/gu),
     [
@@ -1167,7 +1186,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // INVOICE-WORDS-1: the issue fence asks which fields of a drafted line
   // changed since it was billed. The database compares the values; only the
   // names of the changed fields come back.
-  const words = readFileSync(files[9]!, 'utf8');
+  const words = readFileSync(files[10]!, 'utf8');
   assert.deepEqual(
     words.match(/\.changes\b[^\n]*/gu),
     ['.changes) c', '.changes) c', '.changes) c'],
@@ -1209,7 +1228,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   assert.match(billed, /auditFieldId\(stateFieldId\)\]/u);
   // STEPS-1: a repeated request says again which step stayed undone: the one
   // member its own action stored under that step's ID, chosen by a parameter.
-  const undone = readFileSync(files[6]!, 'utf8');
+  const undone = readFileSync(files[7]!, 'utf8');
   assert.deepEqual(
     undone.match(/\.changes\b[^\n]*/gu),
     ['.changes) WITH ORDINALITY c(value, at)'],
@@ -1235,7 +1254,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(11)) {
+  for (const file of files.slice(12)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,

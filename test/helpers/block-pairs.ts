@@ -174,6 +174,7 @@ export const BLOCKS = {
       'addMeasureRevision',
       'saveListView',
       'addMetricCard',
+      'declareChangeHistory',
     ],
     engines: [],
   },

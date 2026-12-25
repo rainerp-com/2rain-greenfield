@@ -811,14 +811,14 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2065;
+const CLASSIFIED = 2067;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
  * round 1; recounted by HARDEN-1): 12 GRANT, 6 DO blocks (4 dynamic SQL,
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
- * 1 UNIQUE).
+ * 1 UNIQUE), 1 identity column (0298).
  */
 const PINNED_UNCLASSIFIED = [
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
@@ -832,6 +832,7 @@ const PINNED_UNCLASSIFIED = [
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
+  'history-order-given-by-the-database', // ADD COLUMN identity (0298 stored_order; nothing later alters it)
   'intercompany-binding-storage-own-company', // unnamed FOREIGN KEY (0185 ledger_intercompany_accounts; no later migration drops or replaces it)
   'intercompany-explicit-only', // DO-block UPDATE (0201 intercompany engine grant rows explicit-only; nothing later rewrites them)
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)

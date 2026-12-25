@@ -667,6 +667,11 @@ echo "PERFORMANCE_GATE_PASS_SHA=$SHA" | tee -a "$LOG"
   corepack pnpm test:postgres:463 &&
   corepack pnpm test:postgres:464 &&
   corepack pnpm test:postgres:465 &&
+  corepack pnpm test:postgres:466 &&
+  corepack pnpm test:postgres:467 &&
+  corepack pnpm test:postgres:468 &&
+  corepack pnpm test:postgres:469 &&
+  corepack pnpm test:postgres:470 &&
   corepack pnpm test:postgres:composed &&
   corepack pnpm test:postgres:composed-relation-install &&
   corepack pnpm test:postgres:composed-advancement &&

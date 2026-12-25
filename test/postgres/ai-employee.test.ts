@@ -656,7 +656,7 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
           await assert.rejects(
             rolledBack((client) =>
               client.query(
-                `INSERT INTO platform.trust_business_change_documents
+                `INSERT INTO platform.trust_business_change_documents OVERRIDING USER VALUE
                  SELECT (jsonb_populate_record(NULL::platform.trust_business_change_documents,
                    to_jsonb(d) || jsonb_build_object('change_document_id', gen_random_uuid(),
                      'execution_principal_kind', 'HUMAN', 'execution_principal_id', $1::uuid))).*
@@ -767,7 +767,7 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
                 [invocation],
               );
               await client.query(
-                `INSERT INTO platform.trust_business_change_documents
+                `INSERT INTO platform.trust_business_change_documents OVERRIDING USER VALUE
                  SELECT (jsonb_populate_record(NULL::platform.trust_business_change_documents,
                    to_jsonb(d) || jsonb_build_object('change_document_id', gen_random_uuid(),
                      'invocation_id', $2::uuid,

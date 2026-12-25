@@ -80,6 +80,8 @@ import {
   dueWords,
   type DueAsk,
 } from './due-again.js';
+import type { RecordChanges } from '../../../packages/canonical-model/src/change-history.js';
+import { CHANGES_PARAMETER, changeWords } from './record-changes.js';
 import { slotExchangeSentence } from '../../../packages/customization/src/booking-slot-exchange.js';
 import {
   bookedStockWords,
@@ -618,6 +620,9 @@ export type SurfaceDataRenderState =
       readonly linkedFigures?: LinkedFigures;
       /** SERVICE-DUE-1: what is due on, or about, this record. */
       readonly due?: DueAnswer;
+      /** HISTORY-1: the changes of this record and its lines. */
+      readonly recordChanges?: RecordChanges | 'withheld';
+      readonly allChanges?: true;
       /** SERVICE-DUE-1: what falls due on a booked unit before it is back. */
       readonly dueBooked?: readonly {
         readonly until: string;
@@ -5552,6 +5557,37 @@ function renderDuePanel(context: SurfaceComponentContext): string {
   return `<section class="panel" data-due-panel="due"><h2>Due</h2>${rows.length ? dueTable(rows, context, `Worked out for ${today}`, own) : '<p>Nothing is due again on this record.</p>'}${dueMore(data.due)}</section>`;
 }
 
+/** HISTORY-1: who changed what on this record, newest first. */
+function renderRecordChanges(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.recordChanges) return '';
+  if (data.recordChanges === 'withheld')
+    return '<section class="panel" data-record-changes="withheld"><h2>Changes</h2><p>Not shown: you may not read all this rests on, or it could not be read just now.</p></section>';
+  const { rows, notes } = changeWords(
+    context.view,
+    data.recordChanges,
+    displayFieldValue,
+  );
+  const record = data.composition?.record ?? data.records[0];
+  const heads = ['When', 'Who', 'What', 'From', 'To'];
+  const table = rows.length
+    ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${heads.map((head) => `<th scope="col" role="columnheader">${head}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+        .map(
+          ({ cells }) =>
+            `<tr role="row" data-record-change>${cells.map((cell, at) => `<td role="cell" data-column-label="${heads[at]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '';
+  const older = !data.recordChanges.older
+    ? ''
+    : data.allChanges
+      ? '<p>There are older changes than the ones listed here.</p>'
+      : record
+        ? `<p><a data-older-changes href="${escapeHtml(`${surfaceHref(context.surface, record.recordId, record.archived, context)}&${CHANGES_PARAMETER}=all`)}">Show older changes</a></p>`
+        : '';
+  return `<section class="panel" data-record-changes="shown"><h2>Changes</h2>${table}${notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${older}</section>`;
+}
+
 /** SERVICE-DUE-1: from a type's list to what is due on it. */
 function dueListLink(context: SurfaceComponentContext): string {
   const type = surfaceSourceEntityId(context.view, context.surface);
@@ -6735,7 +6771,8 @@ function renderSections(context: SurfaceComponentContext): string {
           context.data.composition?.record ?? context.data.records[0],
           renderInvoiced(context),
           renderLinkedFigures(context),
-        )
+        ) +
+        renderRecordChanges(context)
       : '';
   const layout =
     context.surface.layouts?.find((l) => l.body.mode === 'detail')?.body ??

@@ -70,6 +70,7 @@ import {
 } from './order-action.js';
 import { STOCK_NUMBERS_SURFACE_READER } from './stock-numbers.js';
 import { DOCUMENT_EMAIL_OPERATION_READER } from './document-email.js';
+import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
 import { STRUCTURE_OPERATION_READER } from './structure.js';
 import {
@@ -513,6 +514,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   FILTERED_AGGREGATE_OPERATION_READER,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
+  CHANGE_HISTORY_OPERATION_READER,
   DUE_AGAIN_OPERATION_READER,
   DOCUMENT_EMAIL_OPERATION_READER,
   DOCUMENT_SENDING_OPERATION_READER,

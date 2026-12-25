@@ -1,0 +1,354 @@
+{
+  "version": 1,
+  "packet": "HISTORY-1",
+  "entries": [
+    {
+      "name": "history-unreadable-field-left-out",
+      "claim": "The old and new value of a field a person may not read never reach them.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "        !subject.readable.has(fieldId) ||\n        oldState",
+      "replacement": "        (!subject.readable.has(fieldId) && !subject) ||\n        oldState",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "a field the person may not read is left out and said to be, wherever it stands",
+          "expected": "41\\.17|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "history-item-cost-withheld",
+      "claim": "An item's cost stays hidden in its changes from a person without the cost right.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "      ...Object.keys(row.values).filter((field) => !withheld.has(field)),",
+      "replacement": "      ...type.fields.map(({ id }) => id),",
+      "test": {
+        "files": ["test/postgres/change-history.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history.test.ts",
+          "name": "an item cost is shown to who may read it, and to nobody else",
+          "expected": "7.*31|expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "history-lines-need-their-right",
+      "claim": "The changes of lines are shown only to a person who may read the lines.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "      return [];\n    const own",
+      "replacement": "      return ids.map((id) => ({ recordId: id, values: {} }) as never);\n    const own",
+      "test": {
+        "files": ["test/postgres/change-history.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history.test.ts",
+          "name": "without the right to its lines, they are left out and said to be",
+          "expected": "false == true|falsy|Expected"
+        }
+      ]
+    },
+    {
+      "name": "history-names-ask-the-right",
+      "claim": "The database gives a colleague's name only to a person who holds the record type's read right in that company.",
+      "file": "db/migrations/0298_record_change_people.sql",
+      "original": "  IF p IS NULL OR permission IS NULL OR NOT EXISTS (SELECT FROM",
+      "replacement": "  IF p IS NULL OR permission IS NULL AND NOT EXISTS (SELECT FROM",
+      "test": {
+        "files": ["test/postgres/change-history.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history.test.ts",
+          "name": "who may not read the record, or not in its company, reads nothing, not even a name",
+          "expected": "Anna Example|deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-unrecorded-change-said",
+      "claim": "An amount that changed without a change document is said to have changed, never passed over.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "        same(now[fieldId], to, compare) === false;",
+      "replacement": "        same(now[fieldId], to, compare) === null;",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "a value that changed without a document is said to have, with no name",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-amount-in-its-currency",
+      "claim": "An old amount is read with the currency it had then.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "      [...current].map(([id, now]) => [id, { ...now }] as const),",
+      "replacement": "      [...subjects].map(([id, { now }]) => [id, { ...now }] as const),",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "an amount carries the currency it had then",
+          "expected": "'CAD'|CAD"
+        }
+      ]
+    },
+    {
+      "name": "history-only-where-asked",
+      "claim": "A record type that did not ask for the list shows none.",
+      "file": "packages/canonical-model/src/change-history.ts",
+      "original": "?.changeHistories?.find((one) => one.entityId === entityId)",
+      "replacement": "?.changeHistories?.find((one) => one.entityId.length > 0)",
+      "test": {
+        "files": ["test/postgres/change-history.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history.test.ts",
+          "name": "an item cost is shown to who may read it, and to nobody else",
+          "expected": "withheld"
+        },
+        {
+          "file": "test/postgres/change-history.test.ts",
+          "name": "a type nobody asked it for shows nothing; reading writes nothing",
+          "expected": "withheld"
+        }
+      ]
+    },
+    {
+      "name": "history-nothing-left-out-not-said",
+      "claim": "A person who may read everything is not told that something is left out.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "!parents.has(at[1])",
+      "replacement": "at[1] !== ''",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "the link of a line to its own record is no change that is left out",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "history-posting-is-no-stage",
+      "claim": "A stock posting's own word is never told as a stage of the record.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "      if (posting && !posting.stage && audit === 'state') continue;",
+      "replacement": "      if (posting && !posting.stage && audit === 'stated') continue;",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "a unit handed over and returned: one row each, and its stage did not change",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "the postings of one press on a record are one row; an owner’s document says its stage",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-posting-moves-its-choice",
+      "claim": "The choice a posting moved on its record is not told as something nobody recorded.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "        values.push({ subject: own, ...posting.state });",
+      "replacement": "        void posting.state;",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "a posted goods receipt is one row with the person, not a stage nobody recorded",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-posting-is-found",
+      "claim": "The postings of built-in stock documents are among the changes of the record.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "    ...POSTED_BY.flatMap((by) => names.map((name) => `${by}:record.${name}`)),",
+      "replacement": "    ...POSTED_BY.flatMap((by) => names.map((name) => `${by}:unknown.${name}`)),",
+      "test": {
+        "files": ["test/postgres/change-history-postings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history-postings.test.ts",
+          "name": "a goods receipt",
+          "expected": "Not recorded|deep-equal"
+        },
+        {
+          "file": "test/postgres/change-history-postings.test.ts",
+          "name": "a shipment",
+          "expected": "Not recorded|deep-equal"
+        },
+        {
+          "file": "test/postgres/change-history-postings.test.ts",
+          "name": "a stock adjustment",
+          "expected": "Not recorded|deep-equal"
+        },
+        {
+          "file": "test/postgres/change-history-postings.test.ts",
+          "name": "a stock count",
+          "expected": "Not recorded|deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-text-is-text",
+      "claim": "A changed text is told, also when it reads like the same number.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "  if (compare === 'number' && DECIMAL",
+      "replacement": "  if (compare !== 'moment' && DECIMAL",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "a text is compared as text, a number by its value",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-typed-before-it-was-worked-out",
+      "claim": "What a person typed stays listed after the field became a calculated one.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "input.workedOut(document.releaseId);",
+      "replacement": "input.workedOut();",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "what people typed before a field was worked out stays listed",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-in-the-order-stored",
+      "claim": "Two close changes of one record never change places.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "   ORDER BY d.stored_order DESC, d",
+      "replacement": "   ORDER BY d.recorded_at DESC, d",
+      "test": {
+        "files": ["test/postgres/change-history-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history-later.test.ts",
+          "name": "two close changes keep their order, whatever the two clocks say",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-each-line-judged",
+      "claim": "A line this person's own read does not answer with is left out and said to be.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "      if (ids.some((id) => !rows.has(id))) leftOut = true;",
+      "replacement": "      if (!rows.size) leftOut = true;",
+      "test": {
+        "files": ["test/postgres/change-history-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history-later.test.ts",
+          "name": "300 lines: a few bounded reads, through the index there was",
+          "expected": "false !== true"
+        }
+      ]
+    },
+    {
+      "name": "history-lines-in-bounded-reads",
+      "claim": "Three hundred lines take three reads, not one for each line.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "              pageSize: list.maximumResultCount,",
+      "replacement": "              pageSize: 1,",
+      "test": {
+        "files": ["test/postgres/change-history-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history-later.test.ts",
+          "name": "300 lines: a few bounded reads, through the index there was",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "history-another-company-not-named",
+      "claim": "Somebody the reader shares no company with is never named.",
+      "file": "db/migrations/0298_record_change_people.sql",
+      "original": "CASE WHEN together.shared THEN a",
+      "replacement": "CASE WHEN together.shared IS NOT NULL THEN a",
+      "test": {
+        "files": ["test/postgres/change-history-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history-later.test.ts",
+          "name": "a colleague is named; somebody of another company is not",
+          "expected": "Ben Example"
+        }
+      ]
+    },
+    {
+      "name": "history-rule-taken-off",
+      "claim": "A price worked out from a cost is never told as typed, with its old figures, once the rule is off.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "'lax $.operations[*].inputContract.derivedFields[*]'",
+      "replacement": "'lax $.operations[*].inputContract.derived[*]'",
+      "test": {
+        "files": ["test/postgres/change-history-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history-later.test.ts",
+          "name": "a price that was worked out from a cost: once the rule is off, no old figure and nobody who typed it",
+          "expected": "expected to not match|64"
+        }
+      ]
+    },
+    {
+      "name": "history-order-given-by-the-database",
+      "claim": "No writer can give a stored change a place of its own in the order.",
+      "file": "db/migrations/0298_record_change_people.sql",
+      "original": "GENERATED ALWAYS AS IDENTITY",
+      "replacement": "GENERATED BY DEFAULT AS IDENTITY",
+      "test": {
+        "files": ["test/postgres/change-history-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/change-history-later.test.ts",
+          "name": "two close changes keep their order, whatever the two clocks say",
+          "expected": "a place of its own"
+        }
+      ]
+    }
+  ]
+}

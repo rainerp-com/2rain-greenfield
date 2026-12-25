@@ -1,0 +1,7 @@
+{
+  "packet": "HISTORY-1",
+  "rationale": {
+    "unobserved": "HISTORY-1 adds changeHistories, the record types whose page lists its changes. No first-party package declares it, so the coverage packages do not observe it. canShowChanges is its one check, called by Customize apply and the compiler; test/unit/declare-change-history-customize.test.ts observes the block present, absent and refused, and test/postgres/change-history.test.ts what it shows on PostgreSQL."
+  },
+  "obligationKinds": ["authoredLanguage:$.changeHistories.$presence"]
+}
