@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/FIRST-PAGE-1` from `packet/BATCH-270` b07ff7aaa. Critical by content: rights. No migration, permission, grant, role, account, tax rule, dependency or AI exception. Surface readers 227 and 228 and shards 488, 489 and 490 are provisional: the join of batch 271 gives 232, 233 and 500 to 502 (review, round 2).
+Branch `packet/FIRST-PAGE-1` from `packet/BATCH-270` b07ff7aaa. Critical by content: rights. No migration, permission, grant, role, account, tax rule, dependency or AI exception. Surface readers 227 and 228 and shards 488, 489 and 490 are its branch's: in the batch the readers are 233 and 234, and the shards were packed again.
 
 ## What a company gets
 1. **A first page for a role** (`declareFirstPage`; Customize, "The first page of a role"): up to twelve parts in the company's own order. A part is a number of records or a sum of a list or a saved view, the first five rows of a list, a report, a button that makes a record, or Late. The owner's own role has one too. The names on the page are those of the lists and reports. A list that is one only through its first view (Counter sales, Expected receipts, Buying worklist) is offered by its views alone; for any other list the number is all its records.

@@ -49,7 +49,12 @@
         {
           "file": "test/postgres/batch-271-waiting.test.ts",
           "name": "two jobs wait; a delivery to the customer and its undo leave them as they are",
-          "expected": "goods on their way to a customer were held for a waiting line"
+          "expected": "FULFILLMENT_RESERVATION_SHORTAGE"
+        },
+        {
+          "file": "test/postgres/batch-271-waiting.test.ts",
+          "name": "what the customer brings back lies on the shelf, and the oldest line gets it",
+          "expected": "FULFILLMENT_RESERVATION_SHORTAGE"
         }
       ]
     },
