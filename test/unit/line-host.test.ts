@@ -230,6 +230,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     218,
     219,
     CUSTOMER_LINK_DAYS_SURFACE_READER,
+    // BUY-FROM-LIST-1.
+    222,
+    // SALES-TAX-T3A.
     224,
     CHANGE_HISTORY_OPERATION_READER,
   ];

@@ -174,7 +174,20 @@
     ["stage.plain","paper.template","paper.signature","rule.signed","view.changes","approval.order","stock.stage","books.overTime","paper.email","paper.consent","paper.sign","auto.moved","role.new","approval.role","view.board","step.unitIfItCan","step.opens"],
     ["stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","view.changes","rule.partsBilled","approval.edits","stock.plannedLeft","step.order","step.agree"],
     ["view.changes","booking.tracked","booking.stock","booking.exchange","view.rows","step.handOver","step.return"],
-    ["view.changes","stage.plain","books.bill","raise.bill","step.bills","approval.values"]
+    ["view.changes","stage.plain","books.bill","raise.bill","step.bills","approval.values"],
+    ["stock.bought","view.report","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","kept.while","kept.links","rule.linkedHere","approval.unit","booking.tracked","rule.notBooked","booking.line"],
+    ["stock.bought","view.measure","stage.locked","approval.order","approval.job","booking.scheduled","booking.job","booking.stages","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","count.delivered","rule.counted","time.job","rule.clocksStopped","time.order","time.task","time.log","raise.once","books.bill","raise.bill","raise.billTime","price.day","price.once","price.prepared","books.order"],
+    ["stock.bought","booking.tracked","booking.exchange","booking.stock","stock.lines","raise.lines","books.lineAccount","raise.billTaken","raise.collect","price.booked","owed.carryIn","owed.payment","owed.held","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","auto.created","calc.totalPlain","calc.amount","calc.total","calc.jobCount","calc.display","calc.block","due.reading","due.time","role.byName"],
+    ["stock.bought","stock.partBack","raise.perLine","books.overTime","books.tax","role.narrow","view.calendar","view.timeline","view.list","view.metric","view.arrange","step.unit","step.field"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.partsBilled","stock.bought","rule.partsTaken","approval.edits","stock.plannedLeft","owed.credit","auto.moved","view.board","step.unitIfItCan","step.order","step.agree"],
+    ["stock.bought","booking.scheduled","booking.set","view.rows"],
+    ["time.job","calc.totalTime","stock.bought","step.clock"],
+    ["stage.plain","approval.values","stock.bought","role.new","approval.role","step.opens"],
+    ["stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","stock.bought","step.ownField","step.takes"],
+    ["stock.bought","stage.plain","paper.template","paper.decide","paper.email"],
+    ["stock.bought","stage.plain","books.bill","raise.bill","step.bills","stock.hold"],
+    ["stock.bought","paper.template","paper.signature","paper.consent","paper.sign"],
+    ["stock.bought","booking.tracked","step.return","step.handOver"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -849,7 +862,20 @@
     ["view.changes","price.booked"],
     ["view.changes","step.makes"],
     ["books.lineJob","view.changes"],
-    ["stock.cost","view.changes"]
+    ["stock.cost","view.changes"],
+    ["stock.bought","view.map"],
+    ["stock.bought","books.lineJob"],
+    ["due.use","stock.bought"],
+    ["paper.retired","stock.bought"],
+    ["view.charge","stock.bought"],
+    ["stock.bought","cost.labour"],
+    ["approval.lines","stock.bought"],
+    ["calc.totalLinked","stock.bought"],
+    ["stock.bought","stock.cost"],
+    ["stock.bought","books.orderEnds"],
+    ["rule.signed","stock.bought"],
+    ["view.plan","stock.bought"],
+    ["stock.bought","step.makes"]
   ],
   "differs": [
     ["stage.plain","record.field"],

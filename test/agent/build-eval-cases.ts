@@ -12,6 +12,7 @@
  * matches a generated id when their slugs are equal or one contains the other.
  */
 // Kept free of the database world so unit tests can read the cases.
+import { BUYING, orderTypeChange } from '../helpers/buying-orders.js';
 import { EMAIL, quoteTypes } from '../helpers/document-email-changes.js';
 import { DUE, dueTypes } from '../helpers/due-changes.js';
 import type { RatePlanPrices } from './rate-plan-pricing.js';
@@ -134,7 +135,8 @@ export type Expectation =
     }
   | {
       /** SERVICE-DUE-1: the meter a record type reads, or what is due again. */
-      readonly outcome: 'meterReading' | 'dueAgain' | 'documentEmail';
+      readonly outcome:
+        'meterReading' | 'dueAgain' | 'documentEmail' | 'buyingOrders';
       readonly entity: string;
       /** Drafted member keys and the value each must have. */
       readonly parts: Readonly<Record<string, string | readonly string[]>>;
@@ -948,6 +950,25 @@ export const BUILD_CASES: readonly BuildCase[] = [
         finalAction: EMAIL.quoteFinal,
         stages: [EMAIL.quoteState('offered')],
         subject: 'Quote {number}',
+      },
+    },
+  },
+  // BUY-FROM-LIST-1: draft orders from the list of what must be bought.
+  {
+    id: 'BL01',
+    split: 'test',
+    category: 'follow-up',
+    base: [orderTypeChange()],
+    request:
+      'From the Buying worklist I want to tick what we need and get one draft of our Orders for each supplier, with the unit rate and the amount filled in.',
+    expect: {
+      outcome: 'buyingOrders',
+      entity: BUYING.entity,
+      parts: {
+        ordering: BUYING.ordering,
+        supplier: BUYING.supplier,
+        price: BUYING.price,
+        amount: BUYING.amount,
       },
     },
   },
@@ -3710,6 +3731,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'meterReading') return ['addMeterReading'];
   if (e.outcome === 'dueAgain') return ['declareDue'];
   if (e.outcome === 'documentEmail') return ['declareDocumentEmail'];
+  if (e.outcome === 'buyingOrders') return ['declareBuyingOrders'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'postingRule') return ['addPostingRule'];
   if (e.outcome === 'postingRuleEnded') return ['endPostingRule'];
@@ -4154,7 +4176,7 @@ export const WORKFLOW_CONDITION_CASES: readonly BuildCase[] = [
 export function dueDraftProblem(
   expect: Extract<
     Expectation,
-    { outcome: 'meterReading' | 'dueAgain' | 'documentEmail' }
+    { outcome: 'meterReading' | 'dueAgain' | 'documentEmail' | 'buyingOrders' }
   >,
   accepted: unknown,
 ): string | null {
@@ -4164,7 +4186,9 @@ export function dueDraftProblem(
       ? 'addMeterReading'
       : expect.outcome === 'documentEmail'
         ? 'declareDocumentEmail'
-        : 'declareDue';
+        : expect.outcome === 'buyingOrders'
+          ? 'declareBuyingOrders'
+          : 'declareDue';
   if (member?.kind !== kind || member.entity !== expect.entity)
     return `The accepted change is not one ${kind} on the requested record type.`;
   const wrong = Object.entries(expect.parts).filter(

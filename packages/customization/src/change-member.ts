@@ -133,6 +133,8 @@ const KIND_EFFECTS: Readonly<
   declareStockCosts: POSTING,
   // REPEAT-BILL-1: when an invoice is drafted, never an amount.
   declarePreparedBills: PRICE,
+  // BUY-FROM-LIST-1: drafts a person confirms, with the rights they have.
+  declareBuyingOrders: NONE,
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
   declareKeptLinks: LIFECYCLE,
@@ -216,6 +218,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   addMeterReading: 'Reads a meter',
   declareDue: 'Says when it is due again',
   declarePreparedBills: 'Says when invoices are prepared',
+  declareBuyingOrders: 'Makes orders from the buying list',
   declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareKeptWhile: 'Keeps what was agreed as it is',

@@ -32,6 +32,7 @@ import {
   draftCalendarRevision,
   draftEditStages,
   draftLineBilling,
+  draftLinkedDocument,
   draftLinkedStep,
   draftMapRevision,
   draftOpenedRecord,
@@ -1032,6 +1033,45 @@ part(
   'declareItemFlow',
   flow('demand', { settled: { kind: 'lineStock' } }),
   { needs: ['stages', 'stock'], slot: 'flow' },
+);
+// BUY-FROM-LIST-1: orders to a supplier as the Builder's form makes them, whose
+// lines count as on order, and the buying list that orders into them.
+part(
+  'stock.bought',
+  'Purchases, drafted from the buying list',
+  ['declareBuyingOrders', 'addRecordType', 'declareItemFlow'],
+  (authored: Row) => {
+    const own = 'custom_purchases';
+    const made = draftLinkedDocument(
+      authored,
+      entity('location'),
+      'Purchases',
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Requested',
+        columns: [
+          { label: 'Unit', format: 'shortCode' },
+          { label: 'Unit rate', format: 'exactDecimal' },
+          { label: 'Amount', format: 'money' },
+        ],
+        headerReference: { label: 'Supplier', target: PARTY },
+        reference: { label: 'Product', target: ITEM },
+        stock: 'supply',
+      },
+    ) as { readonly patches: readonly Row[] };
+    return set([
+      ...made.patches,
+      {
+        kind: 'declareBuyingOrders',
+        entity: entity(own),
+        ordering: 'fromList',
+        supplier: relation(`${own}_supplier`),
+        price: field(`${own}_lines_unit_rate`),
+        amount: field(`${own}_lines_amount`),
+      },
+    ]);
+  },
 );
 
 // ---- Counting ----------------------------------------------------------------

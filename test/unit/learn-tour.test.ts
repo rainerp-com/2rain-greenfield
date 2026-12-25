@@ -265,7 +265,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // BILL-AT-CAP-1: the press of Ready to bill and, on a held record, Bill
     // this again; neither is a step of a declared Task, so no tour names it.
     '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
-    '<button type="submit">': 6,
+    // BUY-FROM-LIST-1: + Read the orders, on "Order from this list".
+    '<button type="submit">': 7,
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
     '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,
@@ -289,6 +290,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="secondary-action" name="checkPress" value="': 1,
     '<button type="submit" name="checkPress" value="prepare">': 1,
     '<button type="submit" name="checkPress" value="review">': 1,
+    // BUY-FROM-LIST-1: the two presses under the orders; no step of a declared
+    // Task either.
+    '<button type="submit" name="${BUY_STEP}" value="make">': 1,
+    '<button type="submit" class="secondary-action" name="${BUY_STEP}" value=': 1,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="action" value="approve">': 1,

@@ -1,4 +1,5 @@
 import { orderedForRead } from './ordered-for-read.js';
+import { buyingOrders } from './buying-orders.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
@@ -353,6 +354,7 @@ export interface ComposedApplicationRuntime {
   readonly journalReversals: JournalReversals;
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
   readonly orderedFor: ReturnType<typeof orderedForRead>;
+  readonly buyingOrders: ReturnType<typeof buyingOrders>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
@@ -721,6 +723,12 @@ export async function createComposedApplicationRuntime(
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
+      buyingOrders: buyingOrders(
+        runtimePool,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
       whoHas: whoHasRead(runtimePool, queryGateway),
       linkedFigures: recordLinkedFiguresRead(
         queryGateway,

@@ -22,6 +22,7 @@ import {
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
+import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
@@ -399,6 +400,7 @@ export interface CustomizationTargets {
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
+  readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly keptLinksOffers?: readonly KeptLinksOffer[];

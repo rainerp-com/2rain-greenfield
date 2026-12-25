@@ -11,6 +11,7 @@ import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
 import { changeHistoryKind } from './declare-change-history.js';
+import { buyingOrdersKind } from './declare-buying-orders.js';
 import { preparedBillsKind } from './declare-prepared-bills.js';
 import { keptWhileKind } from './declare-kept-while.js';
 import { keptLinksKind } from './declare-kept-links.js';
@@ -26,6 +27,7 @@ export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { changeHistoryKind } from './declare-change-history.js';
+export { buyingOrdersKind } from './declare-buying-orders.js';
 export { preparedBillsKind } from './declare-prepared-bills.js';
 export { keptWhileKind } from './declare-kept-while.js';
 export { keptLinksKind } from './declare-kept-links.js';
@@ -59,6 +61,7 @@ export const CHANGE_KINDS = Object.freeze([
   stockCostsKind,
   changeHistoryKind,
   preparedBillsKind,
+  buyingOrdersKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

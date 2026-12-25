@@ -15,6 +15,11 @@ import {
   itemFlowFigureIds,
   stockSettlementRead,
 } from './item-flow.js';
+import {
+  BUYING_ORDER_LIST,
+  buyingOrdersOf,
+  type BuyingOrdersDeclaration,
+} from './buying-orders.js';
 import { searchChildProblem } from './picker-eligibility.js';
 import { BILLING_QUOTE_CAPABILITY } from './billing.js';
 import { readsRollups } from './line-totals.js';
@@ -256,6 +261,59 @@ function isViewerLink(
         String(entity.entityId) === String(relation.targetEntity.targetId),
     )
   );
+}
+
+/** BUY-FROM-LIST-1: why the orders a List makes cannot hold, or null. */
+function buyingOrdersProblem(
+  model: VersionedNormalizedApplicationPackage,
+  surfaceId: string,
+  into: BuyingOrdersDeclaration,
+): string | null {
+  const flow = buyingOrdersOf(model)?.flow;
+  if (!surfaceId.endsWith(`:surface.${BUYING_ORDER_LIST}`) || !flow)
+    return 'orders are made from the Buying worklist, into lines that count there as on order';
+  const relation = (id: string) =>
+    model.relations.find(
+      (r) => r.relationId === id && r.lifecycle === 'active',
+    );
+  const parent = relation(flow.parentRelationId);
+  const order = parent?.targetEntity.targetId;
+  const line = parent?.sourceEntity.targetId;
+  const linked = (id: string, sources: readonly unknown[]) => {
+    const found = relation(id);
+    return (
+      found?.cardinality === 'manyToOne' &&
+      found.ownership === 'reference' &&
+      sources.includes(found.sourceEntity.targetId)
+    );
+  };
+  if (!linked(into.supplier, [order]))
+    return 'the supplier of an order made from a List is a link of that order';
+  if (into.place !== undefined && !linked(into.place, [order, line]))
+    return 'the place of an order made from a List is a link of it or its lines';
+  const held = (
+    id: string | undefined,
+    sources: readonly unknown[],
+    kind: string,
+  ) =>
+    id === undefined ||
+    model.fields.some(
+      (f) =>
+        f.fieldId === id &&
+        f.lifecycle === 'active' &&
+        sources.includes(f.entity.targetId) &&
+        f.fieldType.kind === kind,
+    );
+  return held(into.name, [order], 'textFieldType') &&
+    held(into.currency, [order], 'textFieldType') &&
+    held(into.expected, [order, line], 'dateFieldType') &&
+    held(into.lineNumber, [line], 'integerFieldType') &&
+    held(into.description, [line], 'textFieldType') &&
+    held(into.unit, [line], 'textFieldType') &&
+    held(into.price, [line], 'exactDecimalFieldType') &&
+    held(into.amount, [line], 'exactDecimalFieldType')
+    ? null
+    : 'an order made from a List fills active fields of that order and its lines';
 }
 
 export function validateSurfaceLists(
@@ -1378,6 +1436,10 @@ export function validateSurfaceLists(
       }
     };
     if (list.figures) validateFigures(list.figures);
+    if (list.ordersInto) {
+      const problem = buyingOrdersProblem(model, id, list.ordersInto);
+      if (problem) fail(id, problem);
+    }
     // CATALOG-EXTRAS: a search that also finds a row through its children,
     // each through its own relation once.
     if (list.searchChildren) {
