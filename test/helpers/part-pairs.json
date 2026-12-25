@@ -367,7 +367,8 @@
     ["booking.tracked","booking.hours","stage.plain","stage.late","view.plan"],
     ["stock.bought","stock.costPlan","stock.madePlan","stage.plain","paper.template","paper.decide","paper.email","paper.decideDays"],
     ["stage.plain","stage.late","books.bill","time.job","raise.billTime","calc.totalTime","step.clock"],
-    ["time.job","cost.job","cost.labour","stage.plain","stage.late","books.lineJob"]
+    ["time.job","cost.job","cost.labour","stage.plain","stage.late","books.lineJob"],
+    ["stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","stock.bought","stock.costPlan","stock.madePlan","rule.partsBilled","step.ownField","step.takes"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1260,7 +1261,18 @@
     ["view.map","stage.late"],
     ["step.handOver","stage.late"],
     ["due.use","stage.late"],
-    ["booking.scheduled","stage.late"]
+    ["booking.scheduled","stage.late"],
+    ["approval.lines","stock.madePlan"],
+    ["step.return","stage.late"],
+    ["rule.notBooked","stage.late"],
+    ["price.prepared","stage.late"],
+    ["stock.madePlan","paper.sign"],
+    ["booking.eligible","stage.late"],
+    ["view.rows","stage.late"],
+    ["price.day","stage.late"],
+    ["rule.signed","stock.madePlan"],
+    ["view.charge","stage.late"],
+    ["view.plan","stage.late"]
   ],
   "differs": [
     ["stage.plain","record.field"],
