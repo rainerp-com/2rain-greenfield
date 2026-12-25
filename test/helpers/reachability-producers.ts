@@ -318,6 +318,7 @@ export const reachabilityProducers = [
     'test/unit/sales-tax-form.test.ts',
     'test/unit/stock-difference.test.ts',
     'test/unit/role-reads.test.ts',
+    'test/unit/billed-moves.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',

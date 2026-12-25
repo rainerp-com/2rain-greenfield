@@ -33,6 +33,7 @@ const book = (
   })),
   means: (state, meaning) => marks[state] === meaning,
   buttons,
+  agreed: buttons,
 });
 const go = (of: StageBook, from: string, to: string) =>
   billedMove(of, {
@@ -86,6 +87,19 @@ test('finished work is reopened, also where nobody marked the stage', () => {
   );
   assert.equal(go(two, 'done', 'open'), null);
   assert.equal(go(two, 'open', 'done'), null, 'its button bills it there too');
+});
+
+test('closing asks only of the button that bills the agreed price', () => {
+  const job = {
+    ...book(JOB, MARKS, [['open', 'done'], undefined]),
+    agreed: [['open', 'done']],
+  };
+  assert.equal(go(job, 'done', 'closed'), 'closes');
+  assert.equal(
+    go({ ...job, agreed: [undefined] }, 'done', 'closed'),
+    null,
+    'the rest can still be billed there',
+  );
 });
 
 test('a contract without a bill button of its own', () => {

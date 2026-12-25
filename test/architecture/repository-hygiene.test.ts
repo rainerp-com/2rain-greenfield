@@ -73,6 +73,7 @@ const suiteDefinitions = [
       'test/unit/bill-stages.test.ts',
       'test/unit/billable-sources-customize.test.ts',
       'test/unit/billed-charge.test.ts',
+      'test/unit/billed-moves.test.ts',
       'test/unit/billed-quantity.test.ts',
       'test/unit/billing-binding-customize.test.ts',
       'test/unit/billing-cover-orders.test.ts',

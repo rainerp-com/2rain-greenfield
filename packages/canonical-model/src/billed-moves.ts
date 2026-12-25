@@ -9,8 +9,8 @@
  *   stage, or from work not finished yet to a stage in which its own buttons
  *   do not bill. To open finished work again is no turning back: more is done
  *   on it and billed after (150.00, then 68.00);
- * - `closes`: to a stage from which no action leads further and in which its
- *   own buttons bill nothing.
+ * - `closes`: to a stage from which no action leads further and in which none
+ *   of its own buttons bills the rest of an agreed price.
  */
 import { isCancelledEnd, type StageMove } from './bill-stages.js';
 
@@ -34,6 +34,8 @@ export interface StageBook {
   ) => boolean;
   /** Of each button that bills this type: its stages, none for every one. */
   readonly buttons: readonly (readonly string[] | undefined)[];
+  /** Of those, the ones that bill an agreed price up to a percent. */
+  readonly agreed: readonly (readonly string[] | undefined)[];
 }
 export type BilledMove = 'cancels' | 'turnsBack' | 'closes';
 
@@ -75,8 +77,8 @@ export function billedMove(
   const [was, is] = [far.get(from), far.get(to)];
   // A stage only an engine leads to has no place in the order.
   if (was === undefined || is === undefined) return null;
-  const bills = (state: string) =>
-    book.buttons.some((stages) => !stages || stages.includes(state));
+  const bills = (state: string, by = book.buttons) =>
+    by.some((stages) => !stages || stages.includes(state));
   if (is < was) {
     if (book.means(to, 'inProgress')) return null;
     const finished = book.means(from, 'success');
@@ -86,7 +88,7 @@ export function billedMove(
   const further = real(book).some(
     (move) => move.from === to && (far.get(move.to) ?? 0) > is,
   );
-  return is > was && !further && !bills(to) ? 'closes' : null;
+  return is > was && !further && !bills(to, book.agreed) ? 'closes' : null;
 }
 
 /**

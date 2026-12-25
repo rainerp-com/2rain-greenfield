@@ -1,35 +1,45 @@
 # BILLED-STANDS-1: work that is billed is not cancelled, turned back or billed past its price
 
-Status: DESIGN (building)
+Status: BUILDING (code final; controls and gates running)
 CI tier: pending full
-Branch `packet/BILLED-STANDS-1` from `packet/BATCH-270` at 50bda0f31. Money: Critical. No migration, permission, role, account, tax rule or option.
+Branch `packet/BILLED-STANDS-1` from `packet/BATCH-270` at 50bda0f31. Money: Critical. No migration, permission, role, grant, ledger account, tax rule, option, change kind or dependency.
 
-## What exists
-- Which live bill lines were made from a record: `open_item_line_invoiced` (0159), read by `docgen-invoiced-guard.ts` (BILLED-CHARGE-1, batch 264) for a collected record or one line; and by key, for a record's own lines, by `record-invoiced-read.ts` `linesOf`. Two spellings of one question.
-- Every writer of a stage passes `assertRecordStateMove` (`record-state-move.ts:107`). It asks only whether a COLLECTED record leaves its billed stages (`billedStageRefusal`). A job whose LINES or TIME are billed, or whose sections are, is asked nothing.
-- "Bill it once it is In work" (`runtime/src/bill-stages.ts` `billStop`) reads the record's stage only, not whether what let it into that stage still stands.
-- Shares of a line (0280) keep where each starts; Void (`open-item-capability-executor.ts` `#void`) gives back any of them in any order.
+**For the orchestrator, one thing to know:** REPAIR S13 types "Agreed price" as a line of the list *Other costs*. The same list holds costs that ARE billed beside the hours (S14: 395.16 on one bill), and nothing stored tells the two apart, so that set-up still bills 214.00 beside 150.00. The cure holds where the agreed price is a line billed **in shares** (EVERY-LINKED-1), the block that means "agreed amount". The test here uses it.
 
-## What is wrong (PROOF-2)
-MAKE 38, 39, REPAIR S36: cancelled, or a quote again, with 3,200.00 / 50.00 issued. MAKE 37: closed with a section at 40 %. MAKE 31: billed again, 3,200.00, after its only work order was cancelled. MAKE 30: 33.00 taken back before 34.00. REPAIR S13: 150.00 agreed and 214.00 beside it.
+## Claims
+**One question** (`billed-stands.ts`): what is issued and not credited from a record, its lines, its clocked time and the records that belong to it? It reads the claims every bill stores, less what issued credit notes take back of each line. A line credited in part stands.
+1. **Cancel** and **turn back** are refused, naming the bill and the way out: "issued bill B-000004 stands on this record or on what belongs to it. To go on, void it first, or credit it in full." MAKE 38, 39; REPAIR S36. Turned back is: to the first stage, or from unfinished work to a stage its own buttons do not bill in. Reopening finished work stays free.
+2. **Closing work billed in part asks** (your correction): the page names each line, "Not billed yet: CAD 1,200.00 of South (40 % is billed)", and a person says why it will never be billed. The reason, the lines and the amounts are kept in the record's own change document with who and when; the history page shows the reason without the amount. The yes holds for the figures shown and is asked again under the lock. A board, a step and the assistant are refused and sent to the page. MAKE 37: section and job each ask.
+3. **What a bill rests on stays.** The last live work order of a billed section is not cancelled, put away unfinished or linked elsewhere; a second live one lets it go. MAKE 38.
+4. **No bill without the work.** A section whose every work order was cancelled is not billed again, and a draft from before is not issued. MAKE 31.
+5. **Shares are taken back last first.** Void of 33.00 is refused while 33.01 and 34.00 stand, and names the record and the bills. MAKE 30.
+6. **Beside an agreed price** the buttons for other lines, parts and time are not on the page and bill nothing by any door; the close page no longer calls that work "not billed yet". An extra is a line of its own with its own price beside the agreed one: 32.00, tested. Take the agreed price off: 54.00 + 128.00 + 32.00 = 214.00.
 
-## The cure: one question, `billed-stands.ts`
-**What is issued and not credited from these records?** Issued, not voided lines whose source is the record, one of its lines or its time, less what issued credit notes name of them; a line stands while anything of it is left. How much a credit is worth is not decided: a line credited in part stands. Asked at:
-1. **A move of the record** (`assertRecordStateMove`: page, list, board, step of another press, assistant, workflow). Refused when something stands on it, its lines or the records that belong to it, and the move
-   - *cancels*: marked as cancelling, or into a cancelled end (`isCancelledEnd`, as the bill buttons read it);
-   - *turns back*: to its first stage, or from work in progress to a stage before it in which its own buttons do not bill. Reopening finished work stays free (S1: 182.00, then 68.00);
-   - *closes*: into a stage from which no action leads further and its own buttons bill nothing, while a line is billed in part (40 % of 2,000.00).
-2. **What belongs to it**: records that link to it and that its own design waits for (`linkedHereIn`) or keeps as agreed with it (`whileLinked`). A machine, a customer or a place is not held by the jobs that name it.
-3. **What its bill rested on**: a section got into "In work" because a work order was live. The last such work order is not cancelled while the section is billed; another live one lets it go.
-4. **The bill press** (lines, taken, time): refused when the record's stage waited for such a record and none is left.
-5. **Void**: a share is not taken back before a later one: 33.00 waits for 33.01 and 34.00.
-6. **The other bill buttons**: while a line of the record holds an agreed price that is billed in shares, the buttons for its other lines, parts and time bill nothing and say so. Taken off: 214.00.
+**What belongs to a record:** records that link to it and that its own design waits for (`linkedHereIn`) or keeps as agreed with it (`whileLinked`). A customer, a machine or a place is never held by the jobs that name it.
 
-The refusal names the bill ("issued bill B-0004") to a person who may open such bills, and the way out: void it, or credit it, first.
+## Every door
+Page, list, board, assistant, workflow, import and a step of another action pass one place, `prepareMutationOnClient`. The bill buttons ask in `docgen-bill.ts` and `docgen-time.ts`, Issue and Void in `open-item-capability-executor.ts`. The owner's own rules answer first, because they name each open record. Two at once: Issue holds what it bills; Cancel waits for it, or says "Try again".
 
-## Stays as it is
-Drafts; engines' own moves (stock, posting); what a credit gives back; the owner's own rules on actions; voiding in order; archive guards.
-## Live work this can stop (to be named in the record)
-Cancel, back to the first stage and close with a part billed; hours billed beside an agreed price on one record.
-## Not held here
-A customer's answer on a link (`contact_decide`, SQL): open since BILLED-CHARGE-1, needs a decision and a migration.
+## Work that is live today and can now be stopped
+- Cancel, or back to the first stage, with an issued bill: void or credit it first. **A credit that names no bill line lets nothing go**; that bill has to be voided.
+- Cancelling the last work order of a billed section.
+- Voiding an earlier share before a later one. EVERY-LINKED-1 said "in any order"; one subtest of `billed-shares` says the new order. The figures are the same.
+- Hours or parts billed beside a line billed in shares on ONE record (a long job in phases with extras by the hour): the extra becomes a line of its own.
+- An action that closes work and needs an approval, or that closes another record by its step, cannot carry the answer: close that record by its own button first.
+
+## Decisions
+- Paid or unpaid makes no difference: a paid bill has its payment released before a void, as before.
+- Putting an old finished record away (archive) is not refused: it cancels nothing.
+- Only a person's actions are asked. Moves an engine makes (stock, posting) correct facts and stay as they were.
+- A record whose stage was reached before its owner made the rule, and that never had a work order, is billed as before.
+
+## Not held, listed
+- A customer's answer on a link (`contact_decide`, SQL) still moves a billed record: open since BILLED-CHARGE-1, needs a decision and a migration.
+- Collect does not ask claim 4 when it makes a draft. A draft bill of a section is still issued after its project went back to a quote with nothing issued.
+- Work billed first and given an agreed price afterwards is not compared with it.
+- A record that only links to another, where the design neither waits for it nor keeps it, is not found.
+
+## For the join
+- PROOF-2: the subtests "TODAY WRONG" 30, 31, 37, "38, 39" and S36 turn. Their files with the new expectations are on `claude/wip-BILLED-STANDS-1-proof2`; the four `proof2-*` helpers here are PROOF-2's own, unchanged.
+- SECTIONS-ONE-BILL-1: the void rule works line by line, so several records on one bill are each named. MONEY-ASKS-1 also edits Void: this check stands before the lines are released.
+RESULTS PENDING

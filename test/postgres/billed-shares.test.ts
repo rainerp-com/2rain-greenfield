@@ -199,21 +199,23 @@ test(
                 assert.equal(await issue(documentId!, total), 'succeeded');
                 bills.push(documentId!);
               }
-              await cancel(bills[1]!);
+              // BILLED-STANDS-1: the last one first; an earlier one waits for it.
+              await assert.rejects(cancel(bills[1]!), /openItem\.notOpen/u);
+              await cancel(bills[2]!);
               assert.match(
                 await page(p.id),
                 /Billed so far 70 %, CAD 7,000\.00 of CAD 10,000\.00\. At most 30 % more, CAD 3,000\.00/u,
               );
-              await cancel(bills[0]!);
+              await cancel(bills[1]!);
               const again = (await press(p, ['100'])).documentId!;
               assert.deepEqual(
                 (await bill(again)).map((l) => l.amount),
-                ['7000.00'],
+                ['6000.00'],
                 'a void freed too much or nothing',
               );
               assert.deepEqual(await kept(line), [
-                ['70', '30', '1000000', '300000', '60000'],
-                ['30', '70', '1000000', '700000', '140000'],
+                ['0', '40', '1000000', '400000', '80000'],
+                ['40', '60', '1000000', '600000', '120000'],
               ]);
             },
           );

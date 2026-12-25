@@ -9549,6 +9549,12 @@ async function prepareMutationOnClient(
           mayOpen: (queryId, of) => grant(client, queryId, of),
         },
       );
+      if (stands && 'busy' in stands)
+        throw failure(
+          'DOCGEN_LINE_INVOICED',
+          stands.busy,
+          request.definition.operationId,
+        );
       if (stands && 'refused' in stands)
         billed = () =>
           Promise.reject(

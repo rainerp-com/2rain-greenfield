@@ -151,6 +151,14 @@ const collectStages = (view: View, entityId: string) =>
       : [],
   );
 
+/** The lines a button bills in shares: an agreed price; else null. */
+const sharesOfTarget = (target: DocumentGenerationDeclaration['target']) =>
+  target.kind === 'bill' &&
+  target.lines.kind === 'relation' &&
+  target.lines.share
+    ? target.lines
+    : null;
+
 /** The stages of a record type as the released design has them; null for a
  * type without any. */
 export function stageBook(
@@ -189,6 +197,9 @@ export function stageBook(
       ...billButtonsOf(view, entityId).map(chosenBillStages),
       ...collectStages(view, entityId),
     ],
+    agreed: billButtonsOf(view, entityId)
+      .filter(({ target }) => sharesOfTarget(target) !== null)
+      .map(chosenBillStages),
   };
 }
 
@@ -541,7 +552,11 @@ export interface BilledWrite {
 /** What a write of billed work comes to: a refusal in words, a rest that a
  * person said will never be billed (to be kept), or neither. */
 export type BilledAnswer =
-  { readonly refused: string } | { readonly kept: string } | null;
+  /** Said at once: the transaction can read nothing more. */
+  | { readonly busy: string }
+  | { readonly refused: string }
+  | { readonly kept: string }
+  | null;
 
 /** A move, an archive or a change of a link that would leave something issued
  * and not credited without its work, or closes work billed in part. */
@@ -669,7 +684,7 @@ export async function refuseBilledMove(
     return null;
   } catch (error) {
     if ((error as { code?: unknown }).code === '55P03')
-      return { refused: BILLED_STANDS.busy(label) };
+      return { busy: BILLED_STANDS.busy(label) };
     throw error;
   }
 }
@@ -701,13 +716,9 @@ const agreedLines = (
   entityId: string,
 ) =>
   billButtonsOf(view, entityId).flatMap(({ target, label }) => {
-    if (
-      target.kind !== 'bill' ||
-      target.lines.kind !== 'relation' ||
-      !target.lines.share
-    )
-      return [];
-    const { relationId, amountFieldId } = target.lines;
+    const billed = sharesOfTarget(target);
+    if (!billed) return [];
+    const { relationId, amountFieldId } = billed;
     const from = storage.relations.find((r) => r.relationId === relationId);
     return [
       {
@@ -802,13 +813,7 @@ const agreedParents = (view: View): ReadonlySet<string> =>
           readonly documentGenerations?: readonly DocumentGenerationDeclaration[];
         }
       ).documentGenerations ?? []
-    ).flatMap(({ target }) =>
-      target.kind === 'bill' &&
-      target.lines.kind === 'relation' &&
-      target.lines.share
-        ? [target.lines.relationId as string]
-        : [],
-    ),
+    ).flatMap(({ target }) => sharesOfTarget(target)?.relationId ?? []),
   );
 /** What Void may name: bills, and the records an agreed price belongs to. */
 export const voidReadsOf = (

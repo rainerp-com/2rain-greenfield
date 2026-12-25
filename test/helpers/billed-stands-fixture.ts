@@ -19,13 +19,14 @@ import {
   timeEntriesChange,
 } from '../../packages/customization/src/index.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
-import { N, entity, field } from './proof-names.js';
+import { N, entity, field, relation } from './proof-names.js';
 import { BILL, CONTRACT_STEPS } from './proof2-make-contract.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
 export const REPAIR = 'custom_repairs';
 export const COSTS = `${REPAIR}_lines`;
 export const AGREED = `${REPAIR}_agreed_price`;
+export const LOANER = 'custom_loaners';
 export const CREDIT = 'custom_credit_notes';
 
 const stored = { kind: 'stored', fieldLabel: 'Currency' };
@@ -67,6 +68,20 @@ export const REPAIR_STEPS: readonly Step[] = [
           { label: 'Hour price', type: 'money', currency: stored },
         ]),
         link(entity(REPAIR), 'Customer', entity('party')),
+        recordType('Loaners', [
+          { label: 'Name', type: 'text', required: true },
+        ]),
+        link(entity(REPAIR), 'Loaner', entity(LOANER), false),
+        {
+          kind: 'declareLifecycle',
+          entity: entity(LOANER),
+          initial: 'Out',
+          states: [{ label: 'Out' }, { label: 'Back', role: 'success' }],
+          transitions: [
+            { label: 'Give back', from: 'Out', to: 'Back' },
+            { label: 'Lend', from: 'Back', to: 'Out' },
+          ],
+        },
         list('Costs', 'Sold at'),
         list('Agreed price', 'Agreed'),
         {
@@ -86,6 +101,11 @@ export const REPAIR_STEPS: readonly Step[] = [
             { label: 'Complete', from: 'Open', to: 'Completed' },
             { label: 'Reopen', from: 'Completed', to: 'Open' },
             { label: 'Close', from: 'Completed', to: 'Closed' },
+            {
+              label: 'Close and take back',
+              from: 'Completed',
+              to: 'Closed',
+            },
             { label: 'Open again', from: 'Closed', to: 'Completed' },
             { label: 'Cancel', from: 'Open', to: 'Cancelled', cancels: true },
           ],
@@ -98,6 +118,16 @@ export const REPAIR_STEPS: readonly Step[] = [
           editableIn: ['Draft', 'Open'],
         },
       ]),
+  },
+  {
+    name: 'One way to close also takes the loaner back',
+    draft: () => ({
+      kind: 'addLinkedStep',
+      entity: entity(REPAIR),
+      action: 'Close and take back',
+      link: relation(`${REPAIR}_loaner`),
+      operation: `${N}operation.${LOANER}_action_give_back`,
+    }),
   },
   {
     name: 'People clock in on a repair',

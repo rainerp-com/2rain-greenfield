@@ -3,8 +3,10 @@
  * `billed-stands-fixture.ts`, by the operations their pages press.
  */
 import { AGREED, COSTS, CREDIT, REPAIR } from './billed-stands-fixture.js';
+import { escapeIdentifier } from 'pg';
+
 import { COMPANY } from '../agent/agent-world.js';
-import { entity, type Json } from './proof-names.js';
+import { N, entity, type Json } from './proof-names.js';
 import { BILL } from './proof2-make-contract.js';
 import { day, office, refused } from './proof2-make-deal.js';
 import type { MakeWorld } from './proof2-make-open.js';
@@ -28,11 +30,12 @@ export async function standsWorld(w: MakeWorld) {
     name: string,
     costs: readonly string[],
     agreed?: string,
+    links: Readonly<Record<string, string>> = {},
   ) => {
     const id = await w.create(
       REPAIR,
       { name, currency: 'CAD', hour_price: '64' },
-      { customer },
+      { customer, ...links },
     );
     for (const [k, sold_at] of costs.entries())
       await w.create(
@@ -140,6 +143,36 @@ export async function standsWorld(w: MakeWorld) {
         [id],
       )
     ).rows.map(({ kept }) => JSON.parse(kept) as unknown);
+  /** Takes the right to read a type away from everybody; gives it back. */
+  const withoutRead = async (type: string, run: () => Promise<void>) => {
+    const { rows } = await w.pool.query<Record<string, unknown>>(
+      'DELETE FROM platform.current_policy_permission_grants WHERE permission_id=$1 RETURNING *',
+      [`${N}permission.${type}_read`],
+    );
+    if (!rows.length) throw new Error(`${type} had no right to take away`);
+    try {
+      await run();
+    } finally {
+      for (const grant of rows)
+        await w.pool.query(
+          `INSERT INTO platform.current_policy_permission_grants
+           SELECT * FROM jsonb_populate_record(NULL::platform.current_policy_permission_grants, $1)`,
+          [JSON.stringify(grant)],
+        );
+    }
+  };
+  /** The table a type is stored in. */
+  const tableOf = async (type: string) => {
+    const { rows } = await w.pool.query<{ name: string }>(
+      `SELECT DISTINCT e->>'physicalTableName' AS name
+         FROM platform.release_artifact_blobs blob
+        CROSS JOIN LATERAL jsonb_array_elements(convert_from(blob.canonical_bytes, 'UTF8')::jsonb->'entities') e
+        WHERE blob.artifact_kind = 'projectionChunk' AND e->>'entityId' = $1
+          AND e ? 'physicalTableName'`,
+      [entity(type)],
+    );
+    return `north_star_module.${escapeIdentifier(rows[0]!.name)}`;
+  };
   /** A credit note for one line of a bill, issued. */
   const credit = async (bill: string, amount: string) => {
     const [line] = await w.linesOf(`${BILL}_lines`, bill);
@@ -168,6 +201,8 @@ export async function standsWorld(w: MakeWorld) {
     number,
     credit,
     voidSaid,
+    tableOf,
+    withoutRead,
     rest,
     closed,
     keptRest,

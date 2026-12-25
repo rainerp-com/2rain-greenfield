@@ -1,4 +1,4 @@
-// postgres-suite: postgres-361 (estimate 300 s)
+// postgres-suite: postgres-361 (estimate 130 s)
 /**
  * BILLED-STANDS-1 on PostgreSQL: work with something issued and not credited
  * on it is not cancelled, turned back or closed half billed; what a bill
@@ -61,6 +61,55 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
       assert.equal(await o.voided(BILL, bill), 'succeeded');
       assert.equal(await o.go(id, 'cancel'), 'done');
     });
+
+    await t.test(
+      'Issue and Cancel at one moment: exactly one goes through',
+      async () => {
+        for (let round = 0; round < 3; round += 1) {
+          const { id } = await o.repair(`Race ${String(round)}`, ['50']);
+          await o.move(REPAIR, id, 'open');
+          const bill = (await o.billCosts(id)).documentId;
+          const both = await Promise.all([
+            refused(o.issue(bill)),
+            o.go(id, 'cancel'),
+          ]);
+          assert.equal(
+            both.filter((one) => one === 'done').length,
+            1,
+            `a job is cancelled with an issued bill: ${both.join(' | ')}`,
+          );
+        }
+      },
+    );
+
+    await t.test(
+      'while a section is being billed its project is not turned back',
+      async () => {
+        const deal = await o.deal('Busy', ONE);
+        await o.move(DEAL, deal.id, 'agree');
+        // Issue holds what it bills so until it commits.
+        const other = await o.pool.connect();
+        try {
+          await other.query('BEGIN');
+          await other.query(
+            `SELECT 1 FROM ${await o.tableOf(SECTION)} WHERE record_id=$1 FOR SHARE`,
+            [deal.sections[0]!.id],
+          );
+          assert.match(
+            await refused(o.move(DEAL, deal.id, 'back_to_quote')),
+            /somebody else is working on something that belongs to this record\. Try again\./u,
+            'a project was turned back while its section was being billed',
+          );
+        } finally {
+          await other.query('ROLLBACK');
+          other.release();
+        }
+        assert.equal(
+          await refused(o.move(DEAL, deal.id, 'back_to_quote')),
+          'done',
+        );
+      },
+    );
 
     await t.test(
       'finished work is reopened, and closed when it is billed',
@@ -312,6 +361,44 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
         assert.equal((await o.billTime(one.id)).documentId, documentId);
         await o.issue(documentId);
         assert.equal(await o.total(documentId), '214.00');
+      },
+    );
+
+    await t.test(
+      'who may not open bills is told neither number nor amount',
+      async () => {
+        const one = await o.repair('Hidden', [], '2000');
+        await o.move(REPAIR, one.id, 'open');
+        const bill = await o.issue((await o.billAgreed(one, '40')).documentId);
+        const number = await o.number(bill);
+        await o.withoutRead(BILL, async () => {
+          const said = await o.go(one.id, 'cancel');
+          assert.notEqual(
+            said,
+            'done',
+            'a job with a hidden bill was cancelled',
+          );
+          assert.match(said, /ask someone who may open bills/u);
+          assert.ok(
+            !said.includes(number),
+            `the number of a hidden bill is told: ${said}`,
+          );
+          await o.move(REPAIR, one.id, 'complete');
+          const closing = await o.go(one.id, 'close');
+          assert.notEqual(
+            closing,
+            'done',
+            'a job billed in part was closed unasked',
+          );
+          assert.ok(
+            !closing.includes('1,200.00'),
+            `an amount of a hidden bill is told: ${closing}`,
+          );
+          assert.match(closing, /you may not see which/u);
+          assert.deepEqual(await o.rest(REPAIR, one.id, 'close'), {
+            status: 'withheld',
+          });
+        });
       },
     );
   }),

@@ -1,0 +1,132 @@
+// postgres-suite: postgres-361 (estimate 130 s)
+/**
+ * BILLED-STANDS-1, clicked in a real browser on the record's own page: Cancel
+ * is refused by the bill's number, an agreed price takes the other bill
+ * buttons away, and work billed to 40 % is closed by whoever says why the
+ * rest will never be billed.
+ */
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import test from 'node:test';
+
+import { chromium } from '@playwright/test';
+
+import {
+  LOANER,
+  REPAIR,
+  STANDS_STEPS,
+} from '../helpers/billed-stands-fixture.js';
+import { standsWorld } from '../helpers/billed-stands-world.js';
+import { BILL } from '../helpers/proof2-make-contract.js';
+import { withMakeWorld } from '../helpers/proof2-make-open.js';
+
+test('billed work, on its page', { timeout: 900_000 }, (t) =>
+  withMakeWorld('billed-stands-clicks', STANDS_STEPS, async (w) => {
+    const o = await standsWorld(w);
+    const browser = await chromium.launch({
+      ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
+    });
+    try {
+      const context = await browser.newContext();
+      await context.addCookies([
+        { name: 'northstar-demo-actor', value: 'manager', url: w.app.baseUrl },
+      ]);
+      const page = await context.newPage();
+      page.setDefaultTimeout(20_000);
+      const said = async () =>
+        (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
+      const visit = async (type: string, id: string) => {
+        await page.goto(o.urlOf(type, id).href);
+        return said();
+      };
+      const press = async (name: string) => {
+        const button = page
+          .locator('main')
+          .locator('button, a')
+          .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`, 'u') });
+        // What does not fit is behind "More".
+        if (!(await button.first().isVisible()))
+          await page
+            .locator('main summary', { hasText: 'More' })
+            .first()
+            .click();
+        await button.first().click();
+        await page.waitForLoadState('load');
+        return said();
+      };
+      const offered = (name: string) =>
+        page
+          .locator('main')
+          .locator('button, a')
+          .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`, 'u') })
+          .count();
+      const loaner = await o.create(LOANER, { name: 'Loaner 1' });
+      const one = await o.repair('Pump', ['54'], '2000', { loaner });
+      await o.move(REPAIR, one.id, 'open');
+      const bill = await o.issue((await o.billAgreed(one, '40')).documentId);
+      const number = await o.number(bill);
+
+      await t.test('Cancel is refused and names the bill', async () => {
+        await visit(REPAIR, one.id);
+        await press('Cancel');
+        const text = await press('Confirm Cancel');
+        assert.match(
+          text,
+          new RegExp(
+            `“Cancel” cannot go ahead: issued bill ${number} stands on this record`,
+            'u',
+          ),
+        );
+        assert.equal(await o.state(REPAIR, one.id), 'open');
+      });
+      await t.test(
+        'beside an agreed price only its own button is there',
+        async () => {
+          const text = await visit(REPAIR, one.id);
+          assert.match(text, /has an agreed price \(Agreed price\)/u);
+          assert.equal(await offered('Bill agreed price'), 1);
+          for (const other of ['Bill costs', 'Bill time'])
+            assert.equal(await offered(other), 0, `${other} is offered`);
+        },
+      );
+      await t.test('Close asks why the rest will never be billed', async () => {
+        await o.move(REPAIR, one.id, 'complete');
+        await visit(REPAIR, one.id);
+        const asked = await press('Close');
+        assert.match(
+          asked,
+          /Not billed yet: CAD 1,200\.00 of Agreed price \(40 % is billed\)/u,
+        );
+        await page
+          .getByLabel(/^Why will this never be billed\?/u)
+          .fill('The customer stopped');
+        await press('Go on');
+        await press('Confirm Close');
+        assert.equal(await o.state(REPAIR, one.id), 'closed');
+        assert.equal((await o.keptRest(one.id)).length, 1);
+        assert.equal(await o.state(BILL, bill), 'open', 'nothing is credited');
+      });
+      await t.test('also where closing moves another record', async () => {
+        await o.move(REPAIR, one.id, 'open_again');
+        await visit(REPAIR, one.id);
+        const asked = await press('Close and take back');
+        assert.match(asked, /Not billed yet: CAD 1,200\.00/u);
+        await page
+          .getByLabel(/^Why will this never be billed\?/u)
+          .fill('Still stopped');
+        await press('Go on');
+        await page
+          .locator('main')
+          .getByRole('button', { name: /^Confirm/u })
+          .first()
+          .click();
+        await page.waitForLoadState('load');
+        assert.equal(await o.state(REPAIR, one.id), 'closed');
+        assert.equal(await o.state(LOANER, loaner), 'back');
+        assert.equal((await o.keptRest(one.id)).length, 2);
+      });
+    } finally {
+      await browser.close();
+    }
+  }),
+);
