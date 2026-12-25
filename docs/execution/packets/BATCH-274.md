@@ -18,3 +18,9 @@ PLAN-DATES-1: no. Its refusal (the same link for both choices) needs the new cho
 
 ## Customer B
 Compared as texts with batch 273: only the new choice of a work plan, in the schema and in the words. Offers, prompt, release and the approver's text did not move.
+
+## Gates so far (tree `1e464ebc5` unless named; run again on the last tree)
+- PLAN-DATES-1 on PostgreSQL: `plan-dates` 6, `work-plan` 17, `proof2-make-plan` 10: 33/0.
+- Types, production build, boundaries, app release, `regen-shared --check`, expected-red validate (7,729 entries in 615 lists): clean.
+- Integration 478/0, compiler 239/0. Units: first half 3,237 passed, 3 red, all cured since (the short list, the door, the pairs of held money); the pair suites after it 1,436/0. The second half is running.
+- Architecture 449 passed, 6 red, all the sandbox (no Docker, or root): `matrix pre-lock guard sweeps a planted stale PostgreSQL container`, `matrix pre-lock guard does not touch a concurrent lane container`, `matrix refuses to start when a recent planted container remains after lock acquisition`, `matrix lock and legacy-process waits fail busy at their bounded deadline`, `the matrix refuses to run when it cannot record its lease`, `the wrapper refuses when it cannot record its own lease`. For the orchestrator to run.
