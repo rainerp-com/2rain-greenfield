@@ -32,3 +32,9 @@ The rule: a control must go red for the reason it declares. Never delete a contr
 Run every control you touch red and restored in the sandbox. Push after each point. Record: docs/execution/packets/CONTROLS-270.md, at most 40 lines, line 4 `CI tier: pending full`: each control, cause, cure, what was seen red. Last commit `docs(CONTROLS-270): BUILT`.
 
 MORE:
+(added 05:13Z) 8. history-another-company-not-named, history-rule-taken-off, history-order-given-by-the-database: same cause as point 5; the test is repaired on packet/BATCH-270 (0d5716f21): merge it and run them.
+9. role-choices-reading-is-not-pressing: "and the next press is refused as well" (role-choices-stock.test.ts) goes red too: first see whether ROLE-CHOICES-1 89f3d5f9e, now on packet/BATCH-270, cured it; else declare it if it is red for the claim's reason.
+10. read-scope-own-rows-in-sql: red with "3 !== 1"; read-scope-no-yes-to-the-unseen: red with "current policy denied operation ...custom_jobs_update". Say for each whether that IS the claim failing. The second looks like ANOTHER guard answering first: then the control proves nothing about its own claim: make the test reach the claimed guard (a person who has the right to change, but does not see the value).
+11. start-fills-what-is-billed: "a rule of the owner refuses the value, not the save" (starting-values-billed.test.ts) goes red too: declare it if it is red for the claim's reason.
+12. proof2-finish-undone-while-out: SURVIVOR because the text now lives in 0299; the other session re-points it (point 12 of its notes): only run it afterwards.
+13. READ-SCOPE-1's lane has stopped with its record unfinished (packet/READ-SCOPE-1 290ee92d0, Status BUILDING): run its controls that the record names as not run, and complete docs/execution/packets/READ-SCOPE-1.md on YOUR branch (Status BUILT, real counts, what was not run).
