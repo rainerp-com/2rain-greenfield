@@ -55,6 +55,11 @@
           "file": "test/postgres/customer-terms.test.ts",
           "name": "several orders: one draft for each answer",
           "expected": "'B'"
+        },
+        {
+          "file": "test/postgres/customer-terms.test.ts",
+          "name": "who owes us counts from the stored date",
+          "expected": "Mills"
         }
       ]
     },

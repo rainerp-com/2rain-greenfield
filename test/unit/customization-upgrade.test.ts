@@ -564,12 +564,9 @@ const taxableFeeNotes = openItemAuthored().authored as Base;
 // OO-2a: posted fee notes, and the same with the carry-in already declared.
 const postedFeeNotes = openItemAuthored({ posting: true }).authored as Base;
 const DUE_DAYS = { companyDays: '30' };
-const dueFeeNotes = openItemAuthored({
-  posting: true,
-  extraPatches: [
-    { kind: 'declareDueTerms', entity: openItemFixture.NOTE, ...DUE_DAYS },
-  ],
-}).authored as Base;
+const dueFeeNotes = applied(postedFeeNotes, [
+  { kind: 'declareDueTerms', entity: openItemFixture.NOTE, ...DUE_DAYS },
+]) as Base;
 const carriedFeeNotes = openItemAuthored({ posting: true, carryIn: true })
   .authored as Base;
 // POSTING-RULES-1: owner-built deposits, and the same with deposits retired.
