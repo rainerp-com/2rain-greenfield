@@ -59,9 +59,9 @@ In short: the four scenarios work out right by my own sums, nothing is put back 
 
 ## For the joining lane
 - **DROP-SHIP-1:** `lineStockPosition` now needs `direct`. Add it in `line-stock-out.ts` (`position`) and `holdSavedLine`; both are new calls, so git shows no conflict. A direct line is then `toDeliver` and never held: right. Two sentences become false for it: "Keep it on the order. What arrives is free stock" (after Close it cannot be received at all) and "First press Put back" (it goes back to the supplier). In `executeMutationOnClient` keep `settleHeldLine` for a create too, then `directOrderMixed`.
-- **WAITING-STOCK-1:** conflicts in `line-stock-hold.ts` (reasons, `holds`/`live`) and `settleHeldLine`. Order: `settleArrivedHolds` (not on create), then `holdSavedLine`, then `passOn` with what was freed, so a line does not lose to others what it still needs itself. Its `letGoByPerson` must know the reasons SAVED and RETURNED. Its rule for a pending decline is the repair of B1.
+- **WAITING-STOCK-1:** conflicts in `line-stock-hold.ts` (reasons, `holds`/`live`) and `settleHeldLine`. Order: `settleArrivedHolds` (not on create), then `holdSavedLine`, then `passOn` with what was freed, so a line does not lose to others what it still needs itself. Its `letGoByPerson` leaves holds with the reasons SAVED and RETURNED to a release move, which is right. Its rule for a pending decline is the repair of B1.
 - **BILLED-STANDS-1:** conflicts in `previewMoveWarnings` and at the end of the gateway: keep both sentences and both helpers, and let either one open the read.
 - **MONEY-ASKS-1:** conflict in `renderConfirmationTransition`: `voidReview?.due` goes where this lane passes `''`, the question about the order in the next place. Cancel must show both.
-- **SECTIONS-ONE-BILL-1:** `lineStockMachines` is still needed in the imports of `ordered-for-read.ts` there.
+- **SECTIONS-ONE-BILL-1:** one import conflict in `ordered-for-read.ts`: keep `stillToPayOf`, drop `lineStockMachines`; its only use moved to `ordered-for-end.ts`.
 - **SHOP-STOCK-1:** no conflict in the code; a pick list may now meet a job with only a part held.
 - **SMALL-GAPS-271, LOOSE-ENDS-271, HIRE-FAULTS-2:** only the shard and producer lists. Regenerate.
