@@ -173,11 +173,11 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
               CREATE CONSTRAINT TRIGGER credit_test_fails AFTER INSERT ON platform.credit_limit_starts
                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.credit_test_fails()`);
             await assert.rejects(opened.service.activate(drafted.patchId));
-            assert.deepEqual(await standing(old), before);
-            const nothingYet = await history(old);
             await pool.query(`
               DROP TRIGGER credit_test_fails ON platform.credit_limit_starts;
               DROP FUNCTION public.credit_test_fails()`);
+            assert.deepEqual(await standing(old), before);
+            const nothingYet = await history(old);
             // And one more between the yes and the going live.
             const last = await client('Last', '0');
             // Another company's storage change has the customers' table. The

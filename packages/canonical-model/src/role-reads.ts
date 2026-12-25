@@ -8,6 +8,7 @@ import {
   startingValues,
   type StartingValueDeclaration,
 } from './starting-value-schema.js';
+import { takenTitles } from './taken-titles.js';
 
 /**
  * READ-SCOPE-1: what follows from a `roleReads` entry in one application, and
@@ -28,6 +29,9 @@ import {
  *   printed paper and its file (`documentTemplateRevisions`). A list's
  *   download, and the assistant, read through the same gateway as a page. A
  *   kind of declaration added later is refused here until somebody rules on it.
+ *
+ * A part that chooses the text it shows by itself names no field: those are
+ * listed in `taken-titles.ts` and count as anything else that shows it.
  */
 type Json = Readonly<Record<string, unknown>>;
 
@@ -738,8 +742,15 @@ function hidingProblem(
   const refused = (why: string) =>
     `“${label}” cannot be hidden from “${role}”: ${why}`;
   const names = fieldLabels(definition);
+  const titles = takenTitles(definition);
   for (const id of roleSees(definition, roleKey, [fieldId]).hidden)
-    for (const mention of mentions(definition, new Set([id]))) {
+    for (const mention of [
+      ...mentions(definition, new Set([id])),
+      // A text such a part chooses by itself: no list of paths has it.
+      ...titles
+        .filter((one) => one.fieldId === id)
+        .map((one) => ({ ...one, path: `${one.section}[].(title)` })),
+    ]) {
       if (WITHHELD.some((path) => path.test(mention.path))) continue;
       // What starts from it is hidden with it, and the server alone reads it.
       if (isStart(mention)) continue;

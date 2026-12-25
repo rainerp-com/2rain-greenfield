@@ -97,7 +97,18 @@ test(
             ),
             /opening stock cannot be entered/u,
           );
-          await c.agree('after two refusals', 1335, 734);
+          // A place on the wrong side of the line: the review says which.
+          const wrong = await c.preview(
+            await c.adjustment([
+              { item: seal, quantity: '3', otherSide: true },
+            ]),
+          );
+          assert.deepEqual(wrong, {
+            kind: 'refused',
+            message:
+              'Line 1: a positive adjustment adds stock at its To location and names no From location. Nothing was posted and stock did not change.',
+          });
+          await c.agree('after three refusals', 1335, 734);
         });
 
         await t.test(
