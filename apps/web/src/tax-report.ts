@@ -26,6 +26,7 @@ export const TAX_FIGURE_WORDS: Readonly<Record<TaxFigure, string>> = {
   untaxed: 'Sales without this tax',
   collected: 'Tax on sales',
   claimed: 'Tax on purchases, to claim back',
+  claimedByHand: 'Tax to claim back, entered by hand',
   difference: 'Difference',
   unclaimed: 'Tax on purchases, not claimed',
   bills: 'Tax of the bills',
@@ -38,6 +39,7 @@ export const TAX_COLUMNS = [
   'untaxed',
   'collected',
   'claimed',
+  'claimedByHand',
   'difference',
   'unclaimed',
 ] as const satisfies readonly TaxFigure[];
@@ -66,10 +68,11 @@ export const TAX_COUNTING = {
     'What to do about a void, a credit or a late bill after a return was sent. Here a voided bill stays in its month and comes back as a minus on the day it was voided, and a bill issued late still changes the month of its date.',
     'Sales at a rate of 0. Here they stand under “Sales with this tax”, and exempt sales under “Sales without this tax”.',
     'When tax on a supplier’s bill may be claimed. Here it stands under “Tax on purchases, to claim back” as soon as the bill is issued, also when it is not paid.',
+    'Whether tax to claim back that was entered by hand, without a bill, belongs in the difference. Here it stands beside it.',
   ],
 } as const;
 export const TAX_HAND_NOTE =
-  'Entries by hand and tax brought over are not in these figures or in the difference; they stand below, by account.';
+  'Entries by hand and tax brought over are not in these figures or in the difference; they stand below, by account. Only tax to claim back that was entered by hand has a column here, beside the difference.';
 export const bareNote = (count: number) =>
   `${String(count)} ${count === 1 ? 'document has' : 'documents have'} no tax answer: issued before tax was turned on, or of a type without tax. Their sales are not under “Sales without this tax”.`;
 export const earlyNote = (booksStart: string) =>

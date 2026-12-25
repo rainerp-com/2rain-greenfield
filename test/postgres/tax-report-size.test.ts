@@ -76,6 +76,7 @@ test('SALES-TAX-T8: many bills', { timeout: 900_000 }, async (t) => {
                   'untaxed',
                   'collected',
                   'claimed',
+                  'claimedByHand',
                   'difference',
                   'unclaimed',
                 ] as const

@@ -103,6 +103,7 @@ test(
                     'untaxed',
                     'collected',
                     'claimed',
+                    'claimedByHand',
                     'difference',
                     'unclaimed',
                   ] as const
@@ -192,7 +193,7 @@ test(
           await t.test(
             'every figure opens the documents behind it, by name, and they add up to it',
             async () => {
-              assert.equal(await opened(first.id), 27);
+              assert.equal(await opened(first.id), 29);
               const names = async (
                 figure: TaxReportFigure['figure'],
                 tax: string,
