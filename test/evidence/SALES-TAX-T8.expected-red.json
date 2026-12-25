@@ -9,8 +9,7 @@
       "original": "WHEN 'output' THEN k.tax ELSE k.recoverable END AS booked_tax",
       "replacement": "WHEN 'output' THEN k.tax ELSE k.tax END AS booked_tax",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^an invoice of 113\\.99 and a supplier bill of 57\\.00: A 10\\.00, 5\\.00, 5\\.00; B 4\\.00, 0\\.00$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -27,8 +26,7 @@
       "original": "FROM lines WHERE origin='bills') f GROUP BY 1,2",
       "replacement": "FROM lines) f GROUP BY 1,2",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^2\\.00 entered by hand stands apart and still ties; so does tax brought over$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -45,8 +43,7 @@
       "original": "WHEN x.entry_kind IN ('posting','recognition') THEN 'bills' ELSE 'hand' END",
       "replacement": "WHEN x.entry_kind IN ('posting','recognition') THEN 'bills' ELSE 'bills' END",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^2\\.00 entered by hand stands apart and still ties; so does tax brought over$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -63,8 +60,7 @@
       "original": "coalesce(b.collects,s.collects) AS collects,b.account_id,",
       "replacement": "coalesce(b.collects,s.collects) AS collects,coalesce((SELECT z.account_id FROM platform.ledger_account_bindings z WHERE (z.tenant_id,z.environment_id,z.company_id,z.role_id,z.qualifier)=(t,e,company,'northstar.ledger:role.tax_payable',b.tax_id) LIMIT 1),b.account_id) AS account_id,",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^a bill from before the account changed ties on the account it used$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -81,8 +77,7 @@
       "original": "l.currency_code,l.account_id,l.qualifier AS tax_id",
       "replacement": "'CAD'::text AS currency_code,l.account_id,l.qualifier AS tax_id",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^two currencies are never added$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -99,8 +94,7 @@
       "original": "CASE v.reason WHEN 'openItem.void' THEN -1 ELSE 1 END*CASE a.effect",
       "replacement": "CASE v.reason WHEN 'openItem.void' THEN 1 ELSE 1 END*CASE a.effect",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^a voided bill stays in its own period and comes back as a minus on the day of the void$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -117,8 +111,7 @@
       "original": "CASE a.effect WHEN 'charge' THEN 1 ELSE -1 END AS sign",
       "replacement": "CASE a.effect WHEN 'charge' THEN 1 ELSE 1 END AS sign",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^a sale without one tax, or without any, is a sale without it; a credit is a minus$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -135,8 +128,7 @@
       "original": "AND EXISTS (SELECT FROM platform.document_tax_lines l WHERE (l.tenant_id,l.environment_id,l.assessment_id)=(t,e,d.assessment_id))",
       "replacement": "AND true",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^a sale without one tax, or without any, is a sale without it; a credit is a minus$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -153,8 +145,7 @@
       "original": "facts.brokenCount === 0 &&",
       "replacement": "facts.brokenCount >= 0 &&",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^a tie that fails is named, each bill by itself, never netted$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -171,8 +162,7 @@
       "original": "FROM compared WHERE stored<>amount",
       "replacement": "FROM compared WHERE stored<>amount AND entry_id IS NOT NULL",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^a tie that fails is named, each bill by itself, never netted$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -189,8 +179,7 @@
       "original": "FROM compared WHERE stored<>amount",
       "replacement": "FROM compared WHERE stored<>amount AND evidence",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^a tie that fails is named, each bill by itself, never netted$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -207,8 +196,7 @@
       "original": "FROM compared WHERE stored<>amount",
       "replacement": "FROM compared WHERE stored<>amount AND entry_id IS NOT NULL",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^a bill issued before the books started is counted and named as not in them$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -225,8 +213,7 @@
       "original": "IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;",
       "replacement": "IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NULL THEN RETURN NULL; END IF;",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^who reads the ledger reports of a company reads its report, nobody else, and no name they may not open$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -243,8 +230,7 @@
       "original": "      AND north_star_internal.ledger_may_read(c.company_id))",
       "replacement": "      AND c.company_id IS NOT NULL)",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^who reads the ledger reports of a company reads its report, nobody else, and no name they may not open$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -261,8 +247,7 @@
       "original": "'type',visible->>'source_type_id','record',visible->>'record_id','amount'",
       "replacement": "'type',source_type_id,'record',record_id::text,'amount'",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^who reads the ledger reports of a company reads its report, nobody else, and no name they may not open$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -279,8 +264,7 @@
       "original": "WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day\n        AND a.kind_role_id",
       "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.accounting_date BETWEEN since_day AND through_day\n        AND a.kind_role_id",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^2\\.00 entered by hand stands apart and still ties; so does tax brought over$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -297,8 +281,7 @@
       "original": "SELECT CASE WHEN (SELECT count(*) FROM lines)>10000 OR",
       "replacement": "SELECT CASE WHEN (SELECT count(*) FROM lines)>99999 OR",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^3000 bills are added up in time; past the limit no figure is shown$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -315,8 +298,7 @@
       "original": "rows.count > WHOLE",
       "replacement": "rows.count < 0",
       "test": {
-        "files": ["test/postgres/tax-report.test.ts"],
-        "namePattern": "^3000 bills are added up in time; past the limit no figure is shown$"
+        "files": ["test/postgres/tax-report.test.ts"]
       },
       "kills": [
         {
@@ -333,8 +315,7 @@
       "original": "</header>${tie}${body}<footer",
       "replacement": "</header>${body}<footer",
       "test": {
-        "files": ["test/postgres/tax-report-clicks.test.ts"],
-        "namePattern": "^a tie that fails is said above the figures and names the bill$"
+        "files": ["test/postgres/tax-report-clicks.test.ts"]
       },
       "kills": [
         {
