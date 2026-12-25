@@ -9,7 +9,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | BILLED-STANDS-1 | 271 | in review, fourth round (one small repair: agreed lines with nothing billed); keep it on the -try branch |
 | SECTIONS-ONE-BILL-1 | 271 | ACCEPTED at 00d525434; controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | BOOKS-MONTH-1 | 271 | ACCEPT at 8b6a359a4: JOIN NOW (its migration 0304 gets the next free number); a one-word repair (repeatOpened) and the record follow, merge the BUILT head later |
-| SHOP-STOCK-1 | 271 | ACCEPTED at 82af8f99a and joined; its later product change needs one repair (B4): do NOT take b75889182 or later before this row names a new head |
+| SHOP-STOCK-1 | 271 | ACCEPT at a83fddc83 (its later change and B4 too): take this tip now over 82af8f99a; the record follows |
 | WAITING-STOCK-1 | 271 | in review, second round |
 | LOOSE-ENDS-271 | 271 | ACCEPTED at 2f7b333ac (code); one PostgreSQL case, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | MADE-PLAN-1 | 271 | in review, second round |
@@ -52,3 +52,4 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 - TAKEN-LINE-1 at the join: with DROP-SHIP-1 `direct` is also needed in line-stock-out.ts and holdSavedLine, where git shows NO conflict, and "what arrives is free stock" is false for direct lines; with WAITING-STOCK-1 the order is settleArrivedHolds, holdSavedLine, passOn; with BILLED-STANDS-1 keep both warnings and both helpers; with MONEY-ASKS-1 Cancel shows both questions; with SHOP-STOCK-1 a pick list may meet a job that is only partly held: joined test.
 - Batch 272 with SALES-TAX-T8: keep try2's column "Tax to claim back, entered by hand"; T7A itself must refuse a credit booked on another account than its bill's; T8's controls name the migration FILE (rename with the number); composition-root.ts: taxReport last in the demo block; recount CLASSIFIED and the learn-tour buttons; run the five tax-report* PostgreSQL files, tax-report-page, batch-272-joined, batch-272-rules-proofs and T8's 28 controls on the joined tree.
 - Migrations: batch 271 holds 0304 to 0310 today; batch 272 lands second and starts after 271's last number.
+- SHOP-STOCK-1 at a83fddc83: carry the lane's changes of its 0304 into 0306, leave no 0304_shop_stock.sql; eleven controls name the file, ss1-date-by-an-edit too; KEEP the batch's three triggers, b271-robot-behind-an-expired-yes and the budget's pairs (nothing is double); it clears the two architecture reds (markup in daily-stock.ts, the action name). Run shop-stock-ship, -expiry, -pick, standing-authority, learn-tour and the architecture suite after it.
