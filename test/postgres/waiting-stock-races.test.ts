@@ -6,6 +6,7 @@
  * record that ended, and neither person is refused.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
@@ -151,6 +152,76 @@ test(
               await now(),
               [0, 0, 0, 0],
               'a cancelled record holds what the other let go',
+            );
+          });
+
+          await t.test('an arrival and a cancel lock crosswise', async () => {
+            const [ring, rod] = [await w.item('RING'), await w.item('ROD')];
+            /** A job with a chosen ID: records are locked in the order of theirs. */
+            const job = async (
+              first: string,
+              name: string,
+              parts: readonly string[],
+            ) => {
+              const id = first + randomUUID().slice(1);
+              await w.world.create(
+                JOB,
+                { name },
+                { customer: w.customer, location: w.main },
+                id,
+              );
+              const lines: string[] = [];
+              for (const [k, product] of parts.entries())
+                lines.push(
+                  (
+                    await w.world.create(
+                      `${JOB}_lines`,
+                      {
+                        line_number: String(k + 1),
+                        description: 'Part',
+                        needed: '2',
+                      },
+                      { parent: id, product },
+                    )
+                  ).recordId,
+                );
+              await w.move(JOB, id, 'open');
+              return { recordId: id, lines };
+            };
+            const k = await job('f', 'Holds rings', [ring, rod]);
+            await bring(ring, '2');
+            const l = await job('0', 'Waits for both', [ring, rod]);
+            // Enough for both, so the arrival locks both.
+            const rods = await truck(rod, '4');
+            // The cancel has K and wants L, for its rings; the arrival has L
+            // and wants K, which waits for rods. PostgreSQL ends one of them.
+            const ended = async () =>
+              Number(
+                (
+                  await pool.query<{ n: string }>(
+                    'SELECT deadlocks::text AS n FROM pg_stat_database WHERE datname = current_database()',
+                  )
+                ).rows[0]!.n,
+              );
+            const before = await ended();
+            await inOrder(
+              RESERVATION,
+              () => w.move(JOB, k.recordId, 'cancel'),
+              () => w.receive(rods),
+            );
+            for (let i = 0; i < 100 && (await ended()) === before; i += 1)
+              await sleep(50);
+            assert.equal(await ended(), before + 1, 'the two never met');
+            const now = async (id: string) => w.heldFor(id);
+            assert.deepEqual(
+              [
+                await now(k.lines[0]!),
+                await now(k.lines[1]!),
+                await now(l.lines[0]!),
+                await now(l.lines[1]!),
+              ],
+              [0, 0, 2, 2],
+              'an arrival or a cancel was lost in a deadlock',
             );
           });
 

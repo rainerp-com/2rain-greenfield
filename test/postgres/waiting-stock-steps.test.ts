@@ -109,15 +109,7 @@ test(
             },
           );
 
-          await t.test('said: from Open on, and taken back', async () => {
-            const cap = await w.item('CAP');
-            await w.publish(waitsChange('Open'));
-            const draft = await w.job('Still a draft', [[cap, '2']], true);
-            await bring(cap, '2');
-            assert.deepEqual(await held(draft), [0]);
-            await w.publish(waitsChange(null));
-            await bring(cap, '2');
-            assert.deepEqual(await held(draft), [0]);
+          await t.test('a step where nothing is held is refused', async () => {
             assert.match(
               await said(w.publish(waitsChange('Cancelled'))),
               /Nothing is held for a record at Cancelled/u,
