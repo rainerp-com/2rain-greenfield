@@ -8,8 +8,8 @@ Branch `packet/BATCH-271` from `packet/BATCH-270` `8622e48a0`; batch 270 merged 
 | Piece | Joined | Migration | For the owner |
 |---|---|---|---|
 | HIRE-FAULTS-2 | `5711e2739` (accepted `b0bc1da5c`; its six points after it change product code) | 0304 | A pump whose hand-over was taken back can go out again after the agreed end. The price form says how a month is counted. |
-| BUDGET-CHARTS-1 | `2cad60299` (tests only after `067f2a9db`) | 0305 | A budget stands beside the income statement. A report of your own can show bars or a line. |
-| SHOP-STOCK-1 | `82af8f99a` | 0306 | A pick list says what to take where. A lot can have an expiry date, and an expired one leaves only with a reason. |
+| BUDGET-CHARTS-1 | `d1a8a3db4` (BUILT) | 0305 | A budget stands beside the income statement. A report of your own can show bars or a line. |
+| SHOP-STOCK-1 | `a83fddc83` | 0306 | A pick list says what to take where. A lot can have an expiry date, and an expired one leaves only with a reason. |
 | LOOSE-ENDS-271 | `6db4dba73` (code `2f7b333ac`) | 0307 | No clock starts on a finished job. Time corrected on a closed job no longer blocks a merge of customers. |
 | SECTIONS-ONE-BILL-1 | `00d525434` | 0308 | The sections of one job are billed on one draft. A job shows one margin instead of three. |
 | MOVE-IN-1 | `e1a0fe7d3` | 0309 | Open bills and stock from your old system come in at the day your books start. A bill whose number is there already is refused. |
@@ -53,13 +53,12 @@ Readers: 227 (budget, operation), 228 (chart, surface; monthly books, operation)
 - LOOSE-ENDS-271: no. Which stages are over became narrower in Customize, so nothing accepted before is refused.
 
 ## Controls to run on GitHub
-New: all of `HIRE-FAULTS-2` (7), `BUDGET-CHARTS-1` (38), `SHOP-STOCK-1` (28), `LOOSE-ENDS-271` (9), `SECTIONS-ONE-BILL-1` (22), `MOVE-IN-1` (15), `BOOKS-MONTH-1` (22), `BATCH-271` (1). Changed or re-pointed:
+New: all of `HIRE-FAULTS-2` (7), `BUDGET-CHARTS-1` (38), `SHOP-STOCK-1` (30), `LOOSE-ENDS-271` (9), `SECTIONS-ONE-BILL-1` (22), `MOVE-IN-1` (15), `BOOKS-MONTH-1` (22), `BATCH-271` (1). Changed or re-pointed:
 `batch-256-billed-time-said-left-out`, `batch-266-shares-closed-for-staff`, `batch-268-prepared-closed-for-staff`, `batch-268-corrections-closed-for-staff`, `booking-archive-check-unscoped`, `be-merge-takes-a-held-unit`, `be-merge-forgets-a-finished-holder`, `bl2-line-unit-checked-at-the-press`, `clock-fix-stage-of-the-record`, `clock-fix-merge-asks-what-is-due`, `dfs-line-company-dropped`, `dfs-shortfall-not-subtracted`, `booking-class-archive-member`, `mm-restored-beside`, `merge-unit-still-out`, `merge-customer-link-open`, `merge-credit-still-expected`, `merge-clocked-time-lost`, `merge-asset-in-the-books`, `read-scope-together-they-tell-the-cost`, `ws1-hire-billed-too-soon`, `ws1-exchange-stock-one-way`, `ws1-billed-amount-not-taken-off`, `ws1-job-billed-wrong-amount`, `ws1-unagreed-quote-billed`, `document-books-cost`, `document-books-mirror`, `count-books-cost-right`, `count-books-figures-changed`, `count-books-mirror`, `count-books-booked-unit`, `count-books-closed`, `count-books-unread`, `count-books-ledger-line`, `books-reconcile-names-cent`, `books-reconcile-company`, `books-reconcile-entitlement-amount`, `books-reconcile-clearing-account`, `merge-live-clause-lost`, `oo-2a-carry-in-has-no-executor`, `ship-books-movement-role`, `ship-books-zeroed`, `ship-books-specific`, `x22-refuse-valued`, `receipt-books-reconcile`, `receipt-books-price`, `receipt-books-decision`, `receipt-books-rights-quantity`, `receipt-books-held-mirror`, `receipt-books-held-quantity`, `planned-credit-side`, `planned-supplier-bill`, `planned-series`, `planned-origin-key`, `planned-slip-item`, `docgen1-line-cap-cut`, `docgen1-line-link-dropped`, `docgen3-release-live`, `docgen3-restore-reraise-allowed`, `docgen3-release-table-untied`.
 
 ## Open
-- **SHOP-STOCK-1 changed product code after its acceptance** (`b75889182`): the caller now names the operations that bring stock in, and the database no longer checks that they do. Not joined: the notes ask for a repair first.
 - The assistant's guide to labour cost (`declare-labour-cost.ts`) still says "Margin after labour".
-- **Red in the architecture suite until newer heads may be taken:** pages drawn outside the SurfaceRuntime (`daily-stock.ts`, repaired in SHOP-STOCK-1's `b75889182`; `opening-bills.ts`, repaired in MOVE-IN-1's `82c468991`), and 0306 names the inventory module's post action (repaired in `b75889182`).
+- **Red in the architecture suite until a newer head of MOVE-IN-1 may be taken:** `opening-bills.ts` draws outside the SurfaceRuntime (repaired in its `82c468991`).
 - **Red in this sandbox only** (no real Docker, user root): six of `repository-hygiene` and `test-lock-observability`.
 - Owed at the end: `part-pairs` and the database picture again (both are current for six pieces), the fresh-tenant picture, the shard map, the full gates.
 
