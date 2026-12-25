@@ -1,8 +1,8 @@
 # READ-SCOPE-1 — a company hides a field from a role, lets a role see only its own records, and shows a price without its cost
 
-Status: BUILDING (code final, round 2, after the REVISE of the full review; gates and controls are running)
+Status: BUILT, round 2, all three parts (gates green in lane as listed; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/READ-SCOPE-1` from `origin/main` 28e63b0b0, with `packet/LOOKUP-KEEP-1` joined (its accepted round 4, 8e7d13aa1), because part 3 shows that packet's price. **It joins after LOOKUP-KEEP-1.** Critical: rights. Every choice is the company's own, in Customize, on its own roles, off until made, read in words by the approver.
+Branch `packet/READ-SCOPE-1` from `origin/main` 28e63b0b0, with `packet/LOOKUP-KEEP-1` as BUILT (19d1ad936) in it, because part 3 shows that packet's price: **the two join as one.** Critical: rights. Every choice is the company's own, in Customize, on its own roles, off until made, read in words by the approver.
 
 ## What it is
 One declaration, `roleReads`, beside the staff roles: a role, a record type, and any of three: hidden fields; the link to a person that must name the signed-in one; prices shown without their cost. One change kind, `declareRoleReads`, by form or assistant. It is no grant and no version of a role: it holds at once when the release is live, and a rollback takes it back. No migration, permission or grant.
@@ -45,8 +45,23 @@ REVISE on 65a5b607d, ACCEPT on be94aed82, closing ACCEPT on 5a9a29b99: no produc
 - Query reader 223, as the review gave it. Pack the shards again (356 to 367 here), and run the pins and the pair list again.
 - **ROLE-CHOICES-1:** `rolesIn(result.rows)` must count only rows that grant the read, or a role with only a tick lifts a restriction. Test one person with both.
 - **HISTORY-1:** `changeHistories` names a type: beside own records it is refused until `OWN_PARTS` has it. Its rows are read beside the gateway, so before it is let in: a hidden field changed before it was hidden, a link to another's record, a job that changed hands.
-- **LOOKUP-KEEP-1 had one red of its own:** `steps-that-stay.test.ts` did not know its refusal `MODULE_STARTING_VALUE_REFUSED`; answered here (a linked step changes no field and no link, so nothing is looked up for it).
+- **LOOKUP-KEEP-1 had one red of its own:** `steps-that-stay.test.ts` did not know its refusal `MODULE_STARTING_VALUE_REFUSED`; answered here (a linked step changes no field and no link, so nothing is looked up for it). Its change of `scripts/new-change-kind.mjs` is not taken: its kind stands before `preparedBillsKind` here, so the script's old places are right.
 - APPROVE-BY-AMOUNT-1, CREDIT-LIMIT-2, NUMBER-OWN-1 and BUY-FROM-LIST-1: as the review lists them. A new key on an action or a stage change makes the test of claim 8 red until somebody rules on it.
 
 ## Company B (`company-rule-pins.json`)
 Both texts were printed and compared with 28e63b0b0, LOOKUP-KEEP-1 included. Release, assistant's prompt and approver's text: the same bytes. New are only `roleReadsOffers` and `startingValueOffers`, the schema and sentence of the two kinds, and their names in the list of kinds. Nothing is gone or changed.
+
+## Controls (`test/evidence/READ-SCOPE-1.expected-red.json`)
+31 of 31 run red for the reason they name, and restored, on the final code: what is worked out goes with it; an unknown part, an unknown key and every later change are asked; company by company; the record's own right; out of the query; no guess by saving; own rows in the SQL, by the index, totals, links, actions, read-back; requests, their list, proposals, the yes, the card, waiting steps and their page; the tick without the evidence, the cost, the mark-up, of its own role, on own records, all roles together; a former rule. Seven older ones whose text moved, red and restored with the same claim: `cost-hidden-after-a-write`, `-form-keeps-it`, `-in-reports`, `totals-shown-only-asked`, `ext-agreed-price-right-not-asked`, `start-tells-where-it-came-from`, `start-card-tells-the-price`.
+
+## Gates (sandbox: Node 22.22.2, PostgreSQL 16, Chromium of the machine)
+- typecheck, production build, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate`: green.
+- Unit, integration, agent and web files, all but the pair list: 5553 tests, 4 not ok. Two were real (a list that must name each field of a kind; the refusal of LOOKUP-KEEP-1 above) and are cured; one was killed for want of memory; one, the compile-time test, was over its 90 s on the busy machine. Alone it passes: 82.2 s here, 82.4 s on 28e63b0b0 (88.4 s in another run; the limit is near for both).
+- Architecture, compiler and pair list: 1559 tests, 9 not ok. Six need Docker or a user who is not root. One was the pair list's wording, cured. Two are the compile budget, which asks for an idle CPU: green when run alone.
+- PostgreSQL: 20 files, 120 tests, all green: the five of this packet (`role-reads` 12, `role-reads-clicks` 2, `role-reads-approvals` 7, `role-shown-prices` 9, `role-hidden-starts` 3); of LOOKUP-KEEP-1 `starting-values-agreed`, `-withheld`, `-rights`, `-clicks`, `-links`; and `item-cost-hidden` (2), `customer-own-rate`, `shared-names` (2), `current-policy`, `workflow-engine-transition`, `workflow-record-created-approval`, `time-totals`, `named-approver`.
+- By clicking: `role-reads-clicks` 2/2 (a technician through machines, visits and jobs; files of another's job).
+
+**Not verified:** full CI and the full PostgreSQL suite; the join with the other pieces of the batch; the assistant with a real model; the real sign-in, where the kind is closed (`STAFF_KINDS_AFTER_OWN_REVIEW`).
+
+## Test it yourself
+Customize, "What a role does not see": choose Technician and a record type; tick a field; approve; go live. Sign in as a technician: the field is on no page, list or form. Then choose the link to the person: the technician's list holds their own records only.

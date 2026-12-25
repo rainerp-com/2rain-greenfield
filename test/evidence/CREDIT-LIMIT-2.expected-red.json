@@ -1105,6 +1105,16 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
+        },
+        {
+          "file": "test/postgres/credit-limit-again.test.ts",
+          "name": "an action that is added later into an agreed stage asks too",
+          "expected": "'done'"
+        },
+        {
+          "file": "test/postgres/credit-limit-again.test.ts",
+          "name": "nothing is let through as a step of another action",
+          "expected": "\\+\\s+'done'"
         }
       ]
     },
