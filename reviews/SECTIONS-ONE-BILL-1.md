@@ -1,7 +1,7 @@
 Verdict: ACCEPT
-1e743abc10a45b654e6954d290fe53ca0de05500
+00d52543403baf9243c4e675c53990780eb03722
 
-# Round 2 (37348577c to 1e743abc1; by reading only, nothing was run)
+# Round 2 (37348577c to 1e743abc1, and 00d525434 on top of it: two Customize sentences only; by reading only, nothing was run)
 Both blocking points are repaired, and no repair bills a section twice or leaves one out. Nothing blocking is left.
 
 ## B1, a customer's credit: repaired
@@ -44,7 +44,6 @@ Done: 1 (all shares must match), 2, 3, 4 (no amount in the name), 5 (the list sa
 ## For the join
 As in round 1, plus shards 498 and 499. `record-state-move.ts` is now touched too. BILLED-STANDS-1 changes `docgen-bill.ts` and the interpreter: keep the question in `assertRecordStateMove`, and do not bring `leavesCancelled` back.
 
----
 # Round 1 (REVISE at 37348577cb4e7ab3b4741deb5ade4c7c8a0cbade), kept as it was
 
 Read by reading only; nothing was run. Lane diff: fba7fbc28 (PROOF-2 merged onto 50bda0f31) to the tip. PROOF-2 left out.
