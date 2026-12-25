@@ -13,7 +13,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | WAITING-STOCK-1 | 271 | ACCEPT (code) at 093672d48: JOIN NOW; five small repairs follow, take its newest commit by Claude again before the end |
 | LOOSE-ENDS-271 | 271 | ACCEPTED at 2f7b333ac (code); one PostgreSQL case, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | MADE-PLAN-1 | 271 | ACCEPT at 86e0d6966: JOIN after WAITING-STOCK-1; migrations 0314 to 0316, readers the next three free; one small repair follows (take its newest commit by Claude again before the end) |
-| PAPERS-LINKED-1 | 273 | with its lane, third round |
+| PAPERS-LINKED-1 | 273 | ACCEPT at 4b9bcf4d1 (round 3); goes into 273 |
 | TAKEN-LINE-1 | 273 | ACCEPT at 9f317ac4a (round 2); goes into 273 |
 | MOVE-IN-1 | 271 | BUILT at 868f710a0: take its newest commit |
 | SMALL-GAPS-271 | 271 | ACCEPT at 9174a3f66: JOIN NOW; migrations 0312 and 0313, readers 230 and 231; its record and one small tab repair follow |
