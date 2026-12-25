@@ -1,5 +1,5 @@
-Verdict: REVISE
-7ba80cf011a988240189910c96dd00bd6b7191e2
+Verdict: ACCEPT
+8e7d13aa158e7677644ffa2dcb9abc80b39cd0c2
 # LOOKUP-KEEP-1: independent review, after round 3 (Critical), 24 December
 Read: only the diff 27bc978d8..7ba80cf01, by reading; nothing was run. Everything accepted at 27bc978d8 stays accepted (2a16fc7da in this branch's history). Both blocking points are in the new code of this push, and each is a few lines.
 
@@ -51,3 +51,7 @@ Full CI (rides the batch); the controls seen red (the record gives no result); t
 
 ## Not verified
 Nothing was run. A1 and A2 are traced in the code, not seen on a screen.
+
+## Round 4 (read by the orchestrator, not by the reviewer of the earlier rounds)
+Only 7ba80cf01..8e7d13aa1 was read; nothing was run. A1 done: `decide` answers valueHidden for any withheld field before a change or a move is applied, the card offers Decline alone and says who can approve. The older guard inside the save is gone; the only callers of applyChange and of the service's decide are in serving-gateways.ts (597, 622), behind the new check, and both compositions use it. A2 done: recordReadQuery, with a unit test on a type with bookings and the control start-asks-the-bookings-right.
+For the join with READ-SCOPE-1: one asRead, with its hidden fields and the request's company; workflow approvals pass it too. Any new caller of applyChange or decide needs the same check.
