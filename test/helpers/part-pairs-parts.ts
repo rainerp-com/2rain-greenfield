@@ -1546,6 +1546,19 @@ part(
   'declareJournalTax',
   { kind: 'declareJournalTax', entity: entity('bookkeeping_draft') },
 );
+// SHOP-RESULT-1A: any list of the company can hold what income is kept apart by.
+part(
+  'books.resultMark',
+  'Income and costs are kept apart by a list',
+  'declareResultMark',
+  {
+    kind: 'declareResultMark',
+    entity: entity(JOB),
+    name: 'Team',
+    sources: [relation(`${BILL}_lines_job`), entity('bookkeeping_draft')],
+  },
+  { needs: ['posting'] },
+);
 const orderPosts = {
   kind: 'addPostingRule',
   schemaVersion: v,

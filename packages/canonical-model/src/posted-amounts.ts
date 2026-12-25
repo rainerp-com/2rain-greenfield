@@ -368,6 +368,10 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   quantityFieldId: 'frozen',
   receiptLink: 'frozen',
   costObjectLink: 'frozen',
+  // SHOP-RESULT-1A: what gives a line its shop, department or place; the
+  // line's own link is `lineRelationId` below. `otherwise` is a journal's.
+  headerRelationId: 'frozen',
+  otherwise: 'frozen',
   startFieldId: 'frozen',
   endFieldId: 'frozen',
   periodsFieldId: 'frozen',
