@@ -5,7 +5,7 @@
  * never a shared record's files. The owner seat reads the figures of reports.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -40,12 +40,14 @@ test(
           work,
         );
       const person = await as((view) => Promise.resolve(view.principalId));
-      const { app: live } = (
-        await pool.query<{ app: Record<string, unknown> }>(
-          'SELECT platform.document_app($1,$2) AS app',
-          [tenantId, environmentId],
-        )
-      ).rows[0]!;
+      const design = async () =>
+        (
+          await pool.query<{ app: Record<string, unknown> }>(
+            'SELECT platform.document_app($1,$2) AS app',
+            [tenantId, environmentId],
+          )
+        ).rows[0]!.app;
+      let live = await design();
       const boundary = [
         ['semantic-query-boundary', 'gateway.semantic-query'],
         ['semantic-operation-boundary', 'gateway.semantic-operation'],
@@ -60,6 +62,7 @@ test(
         choices: readonly RoleChoice[],
         at: string = company,
         alone = true,
+        key = 'files',
       ) => {
         if (alone)
           await pool.query(
@@ -70,7 +73,7 @@ test(
         const role = randomUUID();
         await pool.query(
           'INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) VALUES ($1, $2, $3, $4)',
-          [tenantId, environmentId, role, `files-${role}`],
+          [tenantId, environmentId, role, `staff-business:${key}:${role}`],
         );
         const permissions = reads.map((type) => `${NS}permission.${type}_read`);
         const pairs = [
@@ -273,6 +276,122 @@ test(
             `the files of a ${page}`,
           );
       });
+      await t.test(
+        'who sees only their own work opens no file of a colleague’s, by its address either',
+        async () => {
+          // READ-SCOPE-1 with ROLE-CHOICES-1 (BATCH-270).
+          const ERRAND = 'custom_errand';
+          await f.live({
+            kind: 'changeSet',
+            patches: [
+              {
+                kind: 'addRecordType',
+                label: 'Errand',
+                companyOwnership: 'entityOwned',
+                fields: [{ label: 'Name', type: 'text', required: true }],
+              },
+              {
+                kind: 'addLink',
+                entity: `${NS}entity.${ERRAND}`,
+                target: `${NS}entity.party`,
+                label: 'Technician',
+                required: false,
+              },
+            ],
+          });
+          await f.live({
+            kind: 'saveStaffRole',
+            role: {
+              roleKey: 'technician',
+              label: 'Technician',
+              applicationPermissions: [`${NS}permission.${ERRAND}_read`],
+              choices: ['openFiles', 'addFiles'],
+            },
+          });
+          await f.live({
+            kind: 'declareRoleReads',
+            roleKey: 'technician',
+            entity: `${NS}entity.${ERRAND}`,
+            hiddenFields: [],
+            ownBy: `${NS}relation.${ERRAND}_technician`,
+          });
+          live = await design();
+          const party = async (name: string) =>
+            (
+              await f.world.create('party', {
+                name,
+                number: `P-${name.split(' ')[0]!}`,
+                contact_summary: 'In person',
+              })
+            ).recordId;
+          const [me, colleague] = [
+            await party('Sam Own'),
+            await party('Robin Other'),
+          ];
+          await pool.query(
+            `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+             VALUES($1,$2,$3,$4,'Sam Own','attended','active') ON CONFLICT DO NOTHING`,
+            [tenantId, environmentId, person, randomBytes(32)],
+          );
+          await pool.query(
+            `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
+             VALUES($1,$2,$3,$4,$5,$3)`,
+            [tenantId, environmentId, person, `${NS}entity.party`, me],
+          );
+          const errand = async (technician: string) => ({
+            surfaceId: `${NS}surface.${ERRAND}_detail`,
+            recordId: (
+              await f.world.create(ERRAND, { name: 'Errand' }, { technician })
+            ).recordId,
+            companyId: company,
+          });
+          const [mine, theirs] = [await errand(me), await errand(colleague)];
+          // One photo on each, added by somebody who sees them all.
+          await hold([ERRAND], ['addFiles', 'openFiles']);
+          for (const one of [mine, theirs]) await add(one);
+          const files = (one: typeof target) =>
+            as((view) => documents.list(view, one));
+          const [photo] = await files(theirs);
+          const [own] = await files(mine);
+          assert.ok(photo && own);
+          const read = async (at: typeof target, file: typeof photo) => {
+            let bytes = 0;
+            await as((view) =>
+              documents.read(
+                view,
+                at,
+                file.linkId,
+                file.versionId,
+                (_, body) => {
+                  bytes = body.length;
+                },
+              ),
+            );
+            return bytes;
+          };
+          assert.equal(await read(theirs, photo), PIXEL.length);
+
+          await hold(
+            [ERRAND],
+            ['addFiles', 'openFiles'],
+            company,
+            true,
+            'technician',
+          );
+          assert.equal((await files(mine)).length, 1);
+          assert.equal(await read(mine, own), PIXEL.length);
+          await refused(files(theirs), 'the list of a colleague’s files');
+          await refused(read(theirs, photo), 'a colleague’s file');
+          await refused(read(mine, photo), 'it, by the address of an own one');
+          await refused(add(theirs), 'a file added to a colleague’s work');
+          await refused(
+            as((view) =>
+              documents.signatureBundle!(view, theirs, randomUUID(), []),
+            ),
+            'the signed bundle of a colleague’s work',
+          );
+        },
+      );
       await t.test('the owner seat reads every report’s figures', async () => {
         const { rows } = await pool.query<{ pair: string }>(
           `SELECT permission || ' ' || resource AS pair

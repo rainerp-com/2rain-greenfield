@@ -187,17 +187,31 @@ export async function emptiedBy(
 export const emptiedNote = (many: number) =>
   `Customers whose credit limit of 0 became empty, which means no limit: ${String(many)}.`;
 
-/** That line, for the history of one customer. */
+/** That line, for the history of one customer. The sentence tells the limit
+ * and asks for no right: whoever shows it asks for the right to the field. */
 export async function limitsEmptiedOf(
   client: Pick<PoolClient, 'query'>,
   recordId: string,
-): Promise<readonly { readonly at: Date; readonly sentence: string }[]> {
-  const { rows: found } = await client.query<{ emptied_at: Date }>(
-    'SELECT emptied_at FROM platform.credit_limit_emptied_for($1)',
+): Promise<
+  readonly {
+    readonly at: Date;
+    readonly fieldId: string;
+    readonly releaseId: string;
+    readonly sentence: string;
+  }[]
+> {
+  const { rows: found } = await client.query<{
+    limit_field_id: string;
+    release_id: string;
+    emptied_at: Date;
+  }>(
+    'SELECT limit_field_id, release_id::text, emptied_at FROM platform.credit_limit_emptied_for($1)',
     [recordId],
   );
-  return found.map(({ emptied_at }) => ({
+  return found.map(({ emptied_at, limit_field_id, release_id }) => ({
     at: emptied_at,
+    fieldId: limit_field_id,
+    releaseId: release_id,
     sentence:
       'The credit limit was 0, which meant no limit, and became empty when the credit limit rule went live. It still means no limit.',
   }));

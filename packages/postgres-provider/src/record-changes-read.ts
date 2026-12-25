@@ -40,6 +40,7 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { sharedRecordRelationIds } from '../../canonical-model/src/role-choices.js';
+import { limitsEmptiedOf } from './credit-limit-zero.js';
 import { FULFILLMENT_CAPABILITY_ID } from './fulfillment.js';
 import {
   RECEIVING_CAPABILITY_ID,
@@ -652,6 +653,48 @@ function postingOf(
   };
 }
 
+/**
+ * CREDIT-LIMIT-2: a limit of 0 that its rule emptied at the going live left no
+ * document. It is put among them as a change of the limit field, newest first,
+ * so it is told, or left out, by the same question as any other value.
+ */
+export function withEmptied(
+  documents: readonly ChangeDocument[],
+  emptied: Awaited<ReturnType<typeof limitsEmptiedOf>>,
+  record: {
+    readonly entityId: string;
+    readonly recordId: string;
+    /** Older changes stand behind the last document. */
+    readonly older: boolean;
+  },
+): readonly ChangeDocument[] {
+  const all = [...documents];
+  for (const { at, fieldId, releaseId } of emptied) {
+    const before = all.findIndex((one) => one.at <= at.toISOString());
+    if (before < 0 && record.older) continue;
+    all.splice(before < 0 ? all.length : before, 0, {
+      id: `${releaseId} ${fieldId}`,
+      entityId: record.entityId,
+      recordId: record.recordId,
+      at: at.toISOString(),
+      actionId: '',
+      channel: 'SYSTEM',
+      actorKind: 'SYSTEM',
+      actorId: '',
+      humanId: null,
+      releaseId,
+      changes: [
+        {
+          fieldId: auditFieldId(fieldId),
+          oldState: { state: 'VALUE', representation: 'VALUE', value: '0' },
+          newState: { state: 'CLEARED' },
+        },
+      ],
+    });
+  }
+  return all;
+}
+
 export function recordChangesRead(options: {
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
@@ -931,13 +974,18 @@ export function recordChangesRead(options: {
             ...(posting && { posting }),
           };
         });
+        const older = rows.length > limit;
         return {
-          documents,
+          documents: withEmptied(
+            documents,
+            await limitsEmptiedOf(client, recordId),
+            { entityId, recordId, older },
+          ),
           starts,
           names,
           elsewhere,
           zone,
-          older: rows.length > limit,
+          older,
         };
       },
     );

@@ -7,6 +7,7 @@ import {
   changesFrom,
   type ChangeDocument,
   type HistorySubject,
+  withEmptied,
 } from '../../packages/postgres-provider/src/record-changes-read.js';
 
 const NS = 'northstar.app';
@@ -508,4 +509,46 @@ test('the postings of one press on a record are one row; an owner’s document s
   assert.deepEqual(values(taken), [
     ['2026-03-05', 'Ben Example', 'State', 'Open', 'Done'],
   ]);
+});
+
+test('a limit that the going live emptied is told as a change of that field, or left out with it', () => {
+  const limit = at('price');
+  const kept = [
+    document('2026-03-09', BEN!, [[at('revision'), 'A', 'B']]),
+    document('2026-03-02', ANNA!, [[limit, '50', '0']]),
+  ];
+  const emptied = (older = false, day = '2026-03-05') =>
+    withEmptied(
+      kept,
+      [
+        {
+          at: new Date(`${day}T10:00:00.000Z`),
+          fieldId: limit,
+          releaseId: 'today',
+          sentence: 'The credit limit was 0.',
+        },
+      ],
+      { entityId: type().entityId, recordId: RECORD, older },
+    );
+  const now = { [limit]: null, [at('revision')]: 'B' };
+  const told = tell(emptied(), subject(now));
+  assert.deepEqual(values(told), [
+    ['2026-03-09', 'Ben Example', 'Drawing revision', 'A', 'B'],
+    ['2026-03-05', 'automatic', 'Price', '0', null],
+    ['2026-03-02', 'Anna Example', 'Price', '50', '0'],
+  ]);
+  assert.equal(told.leftOut, false);
+  // Who may not read the limit is told that something is left out, no more.
+  const less = tell(emptied(), subject(now, [at('revision')]));
+  assert.deepEqual(values(less), [
+    ['2026-03-09', 'Ben Example', 'Drawing revision', 'A', 'B'],
+  ]);
+  assert.equal(less.leftOut, true);
+  assert.doesNotMatch(JSON.stringify(less), /limit|"0"|"50"|Price/u);
+  // One that stands behind older changes is told when they are.
+  assert.equal(emptied(true, '2026-03-01').length, 2);
+  assert.equal(
+    emptied(false, '2026-03-01').at(-1)!.at.slice(0, 10),
+    '2026-03-01',
+  );
 });

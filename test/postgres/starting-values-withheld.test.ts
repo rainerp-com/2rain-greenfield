@@ -51,7 +51,14 @@ test(
       ],
       async (w) => {
         const s = startingWorld(w);
-        await w.ship([step('An item sells at its cost', itemRule)]);
+        await w.ship([
+          step('An item sells at its cost', itemRule),
+          step('A job lists its changes', {
+            kind: 'declareChangeHistory',
+            entity: entity(JOBS),
+            show: true,
+          }),
+        ]);
         await s.band('60');
         const run = <T>(actor: string, body: (view: never) => Promise<T>) =>
           w.app.runtime.entry.run(
@@ -290,7 +297,33 @@ test(
           return { l, j, page, text: JSON.stringify([l.values, j.values]) };
         };
         const tells = /plus 60|(?<!\d)(?:20|32)(?:\.0+)?(?!\d)/u;
+        /** HISTORY-1: what "Changes" of the job says, its lines included,
+         * without IDs and times. */
+        const changes = async (actor: string) => {
+          const found = await run(actor, (view) =>
+            w.app.runtime.recordChanges(view, COMPANY, {
+              entityId: entity(JOBS),
+              recordId: job,
+            }),
+          );
+          assert.ok(found && found !== 'withheld', String(found));
+          return {
+            leftOut: found.leftOut,
+            text: JSON.stringify(
+              found.changes.map(({ line: on, what }) => [on?.name, what]),
+            ).replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gu, 'ID'),
+          };
+        };
         const hidden = async () => {
+          const told = await changes(BEN);
+          assert.doesNotMatch(
+            told.text,
+            /plus 60|Typed over|"(?:20|30|32|33|41|48|50)(?:\.0+)?"/u,
+            '"Changes" tells the price or what it was made of',
+          );
+          assert.ok(!told.text.includes(ITEM_PRICE), 'its field is named');
+          assert.equal(told.leftOut, true);
+          assert.match((await changes('manager')).text, /plus 60/u);
           const { l, j, page, text } = await benReads();
           assert.doesNotMatch(text, tells);
           assert.doesNotMatch(page, /plus 60|(?<!\d)(?:20|32)\.00/u);

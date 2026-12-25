@@ -16,6 +16,11 @@
           "file": "test/unit/record-changes.test.ts",
           "name": "a field the person may not read is left out and said to be, wherever it stands",
           "expected": "41\\.17|Expected values"
+        },
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "a limit that the going live emptied is told as a change of that field, or left out with it",
+          "expected": "Price|Expected values"
         }
       ]
     },

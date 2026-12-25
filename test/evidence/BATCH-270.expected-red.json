@@ -120,6 +120,23 @@
           "expected": "the offer tells a hidden number"
         }
       ]
+    },
+    {
+      "name": "b270-emptied-limit-untold",
+      "claim": "A limit of 0 that the going live emptied stands among the customer's changes as an automatic one, not as a value somebody changed past the platform.",
+      "file": "packages/postgres-provider/src/record-changes-read.ts",
+      "original": "    if (before < 0 && record.older) continue;",
+      "replacement": "    if (before < all.length) continue;",
+      "test": {
+        "files": ["test/unit/record-changes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-changes.test.ts",
+          "name": "a limit that the going live emptied is told as a change of that field, or left out with it",
+          "expected": "automatic"
+        }
+      ]
     }
   ]
 }

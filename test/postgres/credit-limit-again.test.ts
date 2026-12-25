@@ -61,7 +61,11 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
         tenantSlug: 'credit-again',
       };
       const compiledApplication = installableRelease(
-        [...creditProjects, ...creditVisits] as never,
+        [
+          ...creditProjects,
+          ...creditVisits,
+          { kind: 'declareChangeHistory', entity: CUSTOMER, show: true },
+        ] as never,
         withGivenSmallJobs,
       );
       const app = await startComposedApplication({
@@ -230,6 +234,26 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
                 ],
               );
             }
+            // HISTORY-1: the customer's page tells it among its changes, once,
+            // and not as a value that somebody changed past the platform.
+            const told = await runtime.entry.run(cookie('manager'), (view) =>
+              runtime.recordChanges(view, COMPANY, {
+                entityId: CUSTOMER,
+                recordId: old,
+              }),
+            );
+            assert.ok(told && told !== 'withheld');
+            assert.deepEqual(
+              told.changes.map(({ who, what }) => [
+                who.kind,
+                what.kind === 'value' ? [what.from, what.to] : what.kind,
+              ]),
+              [
+                ['automatic', [{ value: '0' }, null]],
+                ['person', 'created'],
+              ],
+            );
+            assert.equal(told.leftOut, false);
             assert.deepEqual(
               await history(await client('New', '0')),
               [],
