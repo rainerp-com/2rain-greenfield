@@ -90,6 +90,28 @@ test('billed work, on its page', { timeout: 900_000 }, (t) =>
           }
         },
       );
+      await t.test(
+        'the same race where the button names no stages',
+        async () => {
+          for (const later of [0, 60, 240]) {
+            const { id } = await o.repair(`Time ${String(later)}`, []);
+            await o.move(REPAIR, id, 'open');
+            await o.clocked(id, 60);
+            const draft = (await o.billTime(id)).documentId;
+            const both = await Promise.all([
+              refused(o.issue(draft)),
+              new Promise((go) => setTimeout(go, later)).then(() =>
+                o.go(id, 'cancel'),
+              ),
+            ]);
+            assert.equal(
+              both.filter((said) => said === 'done').length,
+              1,
+              `${String(later)} ms: ${both.join(' | ')}`,
+            );
+          }
+        },
+      );
       await t.test('Cancel is refused and names the bill', async () => {
         await visit(REPAIR, one.id);
         await press('Cancel');

@@ -108,23 +108,6 @@
       ]
     },
     {
-      "name": "bst-work-behind-a-bill",
-      "claim": "Money: the last work order behind a billed section is not cancelled or put away.",
-      "file": "packages/postgres-provider/src/billed-stands.ts",
-      "original": "        if (lines.length)\n          return await say({ behind: typeWords(entityId) }, lines);\n",
-      "replacement": "        if (lines.length < 0)\n          return await say({ behind: typeWords(entityId) }, lines);\n",
-      "test": {
-        "files": ["test/postgres/billed-stands.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/billed-stands.test.ts",
-          "name": "a project is no quote again while its section is billed",
-          "expected": "the work behind a bill was cancelled"
-        }
-      ]
-    },
-    {
       "name": "bst-billed-without-its-work",
       "claim": "Money: a section whose only work order was cancelled is not billed again, 3,200.00.",
       "file": "packages/postgres-provider/src/billed-stands.ts",
@@ -138,23 +121,6 @@
           "file": "test/postgres/billed-stands.test.ts",
           "name": "without its work order a section is not billed again",
           "expected": "a section without live work was billed"
-        }
-      ]
-    },
-    {
-      "name": "bst-draft-issued-without-its-work",
-      "claim": "Money: a draft made while the work was there is not issued once that work was cancelled.",
-      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "          noWork ||= gone !== null;\n",
-      "replacement": "          noWork &&= gone !== null;\n",
-      "test": {
-        "files": ["test/postgres/billed-stands.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/billed-stands.test.ts",
-          "name": "without its work order a section is not billed again",
-          "expected": "a draft was issued without the work behind it"
         }
       ]
     },
@@ -210,23 +176,6 @@
       ]
     },
     {
-      "name": "bst-hidden-amount-told",
-      "claim": "Rights: who may not open the bills of an agreed price is told no amount of it, on the page nor in the refusal.",
-      "file": "packages/postgres-provider/src/billed-stands.ts",
-      "original": "            if (!(await reader.mayOpen(queryId, company)))\n",
-      "replacement": "            if (queryId === '')\n",
-      "test": {
-        "files": ["test/postgres/billed-stands.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/billed-stands.test.ts",
-          "name": "who may not open bills is told neither number nor amount",
-          "expected": "an amount of a hidden bill is told"
-        }
-      ]
-    },
-    {
       "name": "bst-void-bill-holds",
       "claim": "Work that may go on: a line of a void bill that is never to be billed again keeps its claim, and holds no cancel, no close and no earlier share.",
       "file": "packages/postgres-provider/src/billed-stands.ts",
@@ -244,11 +193,113 @@
       ]
     },
     {
-      "name": "bst-reopened-is-turned-back",
-      "claim": "Work that is live today goes on: finished work is opened again and billed for what is added (182.00, then 68.00).",
+      "name": "bst-work-behind-a-bill",
+      "claim": "Money: the last work order behind a billed section is not cancelled or put away.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        if (lines.length)\n          return await say(",
+      "replacement": "        if (lines.length < 0)\n          return await say(",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a project is no quote again while its section is billed",
+          "expected": "the work behind a bill was cancelled"
+        }
+      ]
+    },
+    {
+      "name": "bst-work-moved-away",
+      "claim": "Money: nor is it moved to another record.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        if (!move && !archives && !relinked) continue;\n",
+      "replacement": "        if (!move && !archives) continue;\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "the last work behind a bill is not moved to another record",
+          "expected": "the work behind a bill was moved away"
+        }
+      ]
+    },
+    {
+      "name": "bst-draft-issued-without-its-work",
+      "claim": "Money: a draft made while the work was there is not issued once that work was cancelled.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "            : gone && {\n",
+      "replacement": "            : gone && !state && {\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "a draft of cancelled work is not issued, also where the button names no stages",
+          "expected": "a bill of work without its permit"
+        }
+      ]
+    },
+    {
+      "name": "bst-draft-of-cancelled-issued",
+      "claim": "Money: a draft of a job is not issued once the job was cancelled, also where its button names no stages: 8,000.00 owed for work that was called off.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "          states && !states.includes(state!)\n",
+      "replacement": "          states && !state\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "a draft of cancelled work is not issued, also where the button names no stages",
+          "expected": "8,000.00 is owed for cancelled work"
+        }
+      ]
+    },
+    {
+      "name": "bst-hidden-amount-told",
+      "claim": "Rights: who may not open the bills of an agreed price is told no amount of it, on the page nor in the refusal.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "    if (!opens) return false;\n",
+      "replacement": "    if (!opens && !lists) return false;\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "who may not open bills is told neither number nor amount",
+          "expected": "an amount of a hidden bill is told"
+        }
+      ]
+    },
+    {
+      "name": "bst-machine-held-by-old-bills",
+      "claim": "Work that is live today goes on: a rule that is content with no record says when a machine is free, not that its old jobs belong to it. Without it a paid repair has to be voided before the machine is lent again.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "      if (one.whenNone !== 'allow')\n        links.set(",
+      "replacement": "      if (one.relationId)\n        links.set(",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "a loaner is lent again and retired whatever its old repairs billed",
+          "expected": "an old bill keeps a machine from lend"
+        }
+      ]
+    },
+    {
+      "name": "bst-order-guessed",
+      "claim": "Work that is live today goes on: a stage some way goes round is not earlier, and finished work is opened again.",
       "file": "packages/canonical-model/src/billed-moves.ts",
-      "original": "    return !finished && bills(from) && !bills(to) ? 'turnsBack' : null;\n",
-      "replacement": "    return !bills(to) ? 'turnsBack' : null;\n",
+      "original": "  return !isFinished(book, from) &&\n",
+      "replacement": "  return Boolean(from) &&\n",
       "test": {
         "files": ["test/unit/billed-moves.test.ts"]
       },
@@ -257,6 +308,94 @@
           "file": "test/unit/billed-moves.test.ts",
           "name": "finished work is reopened, also where nobody marked the stage",
           "expected": "opening finished work again is called turning back"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "ordinary designs move as freely as before, with and without marks",
+          "expected": "reopened, billed once done"
+        }
+      ]
+    },
+    {
+      "name": "bst-end-is-earlier",
+      "claim": "Money: a move into an end asks for the rest, also where a shortcut leads there. Without it 1,200.00 of 2,000.00 is forgotten.",
+      "file": "packages/canonical-model/src/billed-moves.ts",
+      "original": "  if (isEnd(book, to)) return bills(to, book.agreed) ? null : 'closes';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/billed-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "a job billed while open or done",
+          "expected": "'closes'"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "closing asks only of the button that bills the agreed price",
+          "expected": "'closes'"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "a contract without a bill button of its own",
+          "expected": "'closes'"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "ordinary designs move as freely as before, with and without marks",
+          "expected": "a shortcut to the end is no way back"
+        }
+      ]
+    },
+    {
+      "name": "bst-done-work-not-live",
+      "claim": "Money: work that is done stands behind a bill like work in progress; 8,000.00 of finished work can be billed.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        !(book && isCancelled(book, state)) &&\n",
+      "replacement": "        !(book && (isCancelled(book, state) || isFinished(book, state))) &&\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "work that is done stands behind a bill, whatever stage the rule named",
+          "expected": "a permit is held although a finished one stands"
+        }
+      ]
+    },
+    {
+      "name": "bst-agreed-job-never-closes",
+      "claim": "Work that is live today goes on: parts of a job at an agreed price are covered by it, so the job closes.",
+      "file": "packages/postgres-provider/src/parts-out.ts",
+      "original": "  for (const one of covered ? [] : units) {\n",
+      "replacement": "  for (const one of units) {\n",
+      "test": {
+        "files": ["test/postgres/parts-settled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "BILLED-STANDS-1: an agreed price covers the parts; an hourly order beside it still waits for them",
+          "expected": "a job at an agreed price waits for parts that no button bills"
+        }
+      ]
+    },
+    {
+      "name": "bst-other-bills-asked-for",
+      "claim": "Rights: closing at 40 % asks only for the bills that hold these shares, not for those of suppliers.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "rest.flatMap((one) => [one.entityId, ...one.typeIds])",
+      "replacement": "invoiceTypesOf(view.projections.operation.payload, '').map(({ item }) => item.entityId)",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "who opens these bills, but not those of suppliers, closes at 40 %",
+          "expected": "a right to other bills is asked for"
         }
       ]
     }

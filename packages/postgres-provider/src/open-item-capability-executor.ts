@@ -81,8 +81,13 @@ import {
   returnCreditBindings,
   returnedQuantity,
 } from './return-credit-plan.js';
-import { BILLED_STANDS } from '../../canonical-model/src/billed-moves.js';
-import { voidReadsOf, laterSharesStand, workGone } from './billed-stands.js';
+import { liveStagesOf, stageFieldOf } from '../../runtime/src/bill-stages.js';
+import {
+  laterSharesStand,
+  recordName,
+  voidReadsOf,
+  workGone,
+} from './billed-stands.js';
 import { linesOfMovedTime } from './corrected-time-plan.js';
 import {
   lockUnusedTimeRecord,
@@ -3533,7 +3538,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // X5-DOCGEN slice 2 (A3, N4, N5): a row fenced on source header cells
     // issues only while each cell holds the value it was drafted with, and a
     // held row only while its source is in one of its hold states.
-    let noWork = false;
     const fenced = await client.query<{
       line_id: string;
       header_fence: SuppliedHeaderCell[];
@@ -3552,24 +3556,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           recordId: row.hold.recordId,
           key: row.hold.fieldId,
         });
-        const hold = row.hold;
         if (state === undefined) changed(row, { kind: 'source' });
-        // BILLED-STANDS-1: nor once the work it was drafted for was cancelled.
-        else if (state !== null && hold.states.includes(state)) {
-          const gone = await withModuleRuntimeRole(client, () =>
-            workGone(
-              {
-                client,
-                storage: this.#storage.target,
-                view: request.view,
-                company,
-              },
-              hold,
-              state,
-            ),
-          );
-          noWork ||= gone !== null;
-        } else
+        else if (state === null || !row.hold.states.includes(state))
           changed(row, {
             kind: 'stage',
             entityId: row.hold.entityId,
@@ -3577,6 +3565,60 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             states: row.hold.states,
           });
       }
+    }
+    // BILLED-STANDS-1: nor of a record that was cancelled since, also where its
+    // button names no stages, nor once the work it was started for was.
+    const off = new Map<string, SuppliedLineProblem | null>();
+    for (const row of fenced.rows) {
+      const record = row.header_fence[0] ?? row.hold;
+      if (!record || !live.has(row.line_id)) continue;
+      const key = `${record.recordId} ${row.hold ? 'held' : ''}`;
+      if (!off.has(key)) {
+        const scope = {
+          client,
+          storage: this.#storage.target,
+          view: request.view,
+          company,
+        };
+        const fieldId = stageFieldOf(request.view, record.entityId);
+        const state = fieldId
+          ? await this.#sourceCell(client, request, {
+              entityId: record.entityId,
+              recordId: record.recordId,
+              key: fieldId,
+            })
+          : undefined;
+        const states =
+          row.hold || !state
+            ? null
+            : liveStagesOf(request.view, record.entityId);
+        const gone = state
+          ? await withModuleRuntimeRole(client, () =>
+              workGone(scope, record, state),
+            )
+          : null;
+        off.set(
+          key,
+          states && !states.includes(state!)
+            ? {
+                kind: 'stage',
+                entityId: record.entityId,
+                state: state!,
+                states,
+              }
+            : gone && {
+                kind: 'work',
+                entityId: record.entityId,
+                record: await withModuleRuntimeRole(client, () =>
+                  recordName(scope, record),
+                ),
+                workEntityId: gone.entityId,
+                work: gone.words,
+              },
+        );
+      }
+      const why = off.get(key);
+      if (why) changed(row, why);
     }
     for (const { row, bill } of await this.#billedOnAnother(
       client,
@@ -3586,11 +3628,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     ))
       changed(row, { kind: 'twice', ...bill });
     refuseChanged();
-    if (noWork)
-      return refusedInWords(
-        'openItem.lineSourceChanged',
-        BILLED_STANDS.noWorkIssue,
-      );
     // Last, after every record: a refused fence may leave the transaction
     // unable to read anything more.
     for (const row of rows.rows.filter((row) => live.has(row.line_id)))

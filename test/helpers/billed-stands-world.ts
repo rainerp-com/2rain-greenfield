@@ -5,14 +5,21 @@
 import { AGREED, COSTS, CREDIT, REPAIR } from './billed-stands-fixture.js';
 import assert from 'node:assert/strict';
 
-import { escapeIdentifier } from 'pg';
+import pg from 'pg';
+
+import { refuseBilledMove } from '../../packages/postgres-provider/src/billed-stands.js';
+import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
+import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 
 import { COMPANY } from '../agent/agent-world.js';
-import { N, entity, type Json } from './proof-names.js';
+import { N, entity, relation, type Json } from './proof-names.js';
 import { BILL } from './proof2-make-contract.js';
 import { day, office, refused } from './proof2-make-deal.js';
 import type { MakeWorld } from './proof2-make-open.js';
 
+const { Pool, escapeIdentifier } = pg;
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 export async function standsWorld(w: MakeWorld) {
@@ -182,6 +189,52 @@ export async function standsWorld(w: MakeWorld) {
         );
     }
   };
+  /** What the writer of a link answers before it writes: Customize makes no
+   * action that sets a link later, a hand-written design may have one. */
+  const relinkSaid = (
+    type: string,
+    recordId: string,
+    link: string,
+    target: string | null,
+  ) =>
+    w.app.runtime.entry.run(manager, async (view) => {
+      const { host, port, database } = w.pool.options;
+      const own = new Pool({
+        host,
+        port,
+        database,
+        user: 'north_star_runtime',
+      });
+      try {
+        const storage = await storageOf(own, view);
+        const said = await withTrustedRequestTransaction(
+          own,
+          trustedContextForRequestRuntimeView(view),
+          (client) =>
+            withModuleRuntimeRole(client, () =>
+              refuseBilledMove(
+                { client, storage, view, company: COMPANY },
+                {
+                  effectKind: 'setRelationEffect',
+                  entityId: entity(type),
+                  recordId,
+                  label: 'Move',
+                  move: undefined,
+                  links: { [relation(`${type}_${link}`)]: target },
+                  rest: null,
+                },
+                {
+                  company: () => Promise.resolve(COMPANY),
+                  mayOpen: () => Promise.resolve(true),
+                },
+              ),
+            ),
+        );
+        return said && 'refused' in said ? said.refused : 'done';
+      } finally {
+        await own.end();
+      }
+    });
   /** The table a type is stored in. */
   const tableOf = async (type: string) => {
     const { rows } = await w.pool.query<{ name: string }>(
@@ -223,6 +276,7 @@ export async function standsWorld(w: MakeWorld) {
     credit,
     voidSaid,
     tableOf,
+    relinkSaid,
     voidedForGood,
     withoutRead,
     rest,

@@ -25,6 +25,22 @@ export function isCancelledEnd(
   return blocked || (into.length > 0 && into.every((move) => move.cancels));
 }
 
+/** BILLED-STANDS-1: a cancelled end, or a stage that only cancelling actions
+ * lead to, also where a record may be brought back from there. */
+export function isCalledOff(
+  state: string,
+  moves: readonly StageMove[],
+  blocked: boolean,
+): boolean {
+  const into = moves.filter(
+    (move) => move.from !== move.to && move.to === state,
+  );
+  return (
+    isCancelledEnd(state, moves, blocked) ||
+    (into.length > 0 && into.every((move) => move.cancels))
+  );
+}
+
 type Json = Record<string, unknown>;
 const rows = (value: unknown): Json[] =>
   Array.isArray(value) ? (value as Json[]) : [];

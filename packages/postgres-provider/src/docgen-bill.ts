@@ -1082,7 +1082,6 @@ export async function executeBill(
       )
         throw unbound();
       const state = blank(head.cells.state);
-      const held = !holdStates?.length || holdStates.includes(state ?? '');
       // BILL-LINES-STAGE-1: not billed in this stage, and why.
       const stop = billStop(r.view, generation, state);
       const stopped = (): PressSentence =>
@@ -1091,7 +1090,7 @@ export async function executeBill(
           'This record is not in a state in which it is billed.',
         );
       // BILLED-STANDS-1: nor without the work it was started for, or beside
-      // an agreed price. What stands on a draft stays there.
+      // an agreed price. What it put on a draft before goes off it.
       const beside = stop
         ? null
         : await withModuleRuntimeRole(client, () =>
@@ -1102,7 +1101,11 @@ export async function executeBill(
               share ? 'agreed' : bill.lines.relationId,
             ),
           );
-      if (beside) refuseWith(beside);
+      // A button that names no stages bills nothing on a cancelled record, and
+      // Issue refuses what it drafted before: it goes, so it holds no other.
+      const held =
+        !beside &&
+        (holdStates?.length ? holdStates.includes(state ?? '') : !stop);
       const fenceNow: SuppliedHeaderCell[] = fenceKeys.map((key) => ({
         entityId: source.entityId,
         recordId: sourceId,
@@ -1580,7 +1583,8 @@ export async function executeBill(
             refusals.push(reason);
         }
       }
-      if (stop && (pending.length || stop.ended)) refusals.push(stopped());
+      if (beside) refusals.push(beside);
+      else if (stop && (pending.length || stop.ended)) refusals.push(stopped());
       else if (pending.length && (party === null || currency === null))
         refusals.push(
           ofRecord(

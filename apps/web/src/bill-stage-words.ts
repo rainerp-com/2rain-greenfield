@@ -467,6 +467,7 @@ export async function agreedPriceStop(
           `This ${label}`,
           agreed.name,
           button.label,
+          agreed.bills.some(({ number }) => number !== null),
         ),
       }
     : null;

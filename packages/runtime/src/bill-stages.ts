@@ -1,7 +1,7 @@
 import {
   chosenBillStages,
   hasStageMeaning,
-  isCancelledEnd,
+  isCalledOff,
   listOr,
 } from '../../canonical-model/src/bill-stages.js';
 import type { DocumentGenerationDeclaration } from '../../canonical-model/src/document-generation-schema.js';
@@ -79,6 +79,25 @@ const movesOf = (view: View, entityId: string) =>
   );
 
 /**
+ * BILLED-STANDS-1: the stages in which a line of a button that names none can
+ * be billed and issued: all but those that are called off. Null for a type
+ * without such a stage.
+ */
+export function liveStagesOf(
+  view: View,
+  entityId: string,
+): readonly string[] | null {
+  const moves = movesOf(view, entityId);
+  const surfaces = (view.projections.surface.payload as Json | null)?.surfaces;
+  const all = [...new Set(moves.flatMap(({ from, to }) => [from, to]))];
+  const live = all.filter(
+    (state) =>
+      !isCalledOff(state, moves, hasStageMeaning(surfaces, state, 'blocked')),
+  );
+  return live.length < all.length ? live : null;
+}
+
+/**
  * BILL-LINES-STAGE-1: whether this button bills a record that is in this
  * stage, and the words when it does not; `null` when it does. The page, its
  * confirmation, the press (by page, assistant or direct request) and the
@@ -96,14 +115,14 @@ export function billStop(
   const moves = movesOf(view, sourceEntityId);
   const cancelled =
     state !== null &&
-    isCancelledEnd(state, moves, hasStageMeaning(surfaces, state, 'blocked'));
+    isCalledOff(state, moves, hasStageMeaning(surfaces, state, 'blocked'));
   if (chosen ? chosen.includes(state ?? '') : !cancelled) return null;
 
   const { is, names, way } = stageRoute(
     view,
     sourceEntityId,
     state,
-    chosen ?? [],
+    chosen ?? liveStagesOf(view, sourceEntityId) ?? [],
   );
   const ended = cancelled && !way;
   const time =
