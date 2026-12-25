@@ -157,6 +157,39 @@ test('SALES-TAX-T8: many bills', { timeout: 900_000 }, async (t) => {
             t.diagnostic(`its longest period read in ${String(works.took)} ms`);
           },
         );
+        await t.test(
+          'money received does not shorten the longest period that is named',
+          async () => {
+            const { id: company } = await w.company('Receipts');
+            const bill = await w.issue(
+              'fee_note',
+              '2026-01-01',
+              [{ amount: '100', code: 'ONLY-A' }],
+              { company },
+            );
+            // 100 bills of one tax a day, and 200 receipts: day 100 still fits.
+            await w.copies(company, bill, [2, 10_200], {
+              from: '2026-01-01',
+              perDay: 100,
+            });
+            assert.equal(await w.receipts(company, 2), 20_400);
+            const ask = async (through: string) =>
+              (await timed({ company, through })).answer;
+            const refused = await ask('2026-12-31');
+            assert.deepEqual(
+              refused,
+              { kind: 'narrow', from: '2026-01-01', longest: '2026-04-10' },
+              'the longest period is cut short by what the limit does not count',
+            );
+            const works = await ask('2026-04-10');
+            assert.ok(works.kind === 'report', JSON.stringify(works));
+            assert.deepEqual(
+              [works.ties, works.sales[0]!.all, works.taxes[0]!.collected],
+              [true, '1000000.00', '100000.00'],
+            );
+            assert.equal((await ask('2026-04-11')).kind, 'narrow');
+          },
+        );
       } finally {
         await w.app.close();
       }

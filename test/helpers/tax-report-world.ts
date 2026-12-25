@@ -498,6 +498,34 @@ export async function taxReportWorld(
     );
     await pool.query('ANALYZE');
   };
+  /**
+   * `each` receipts for every issued bill of a company, on the bill's own day:
+   * cash against the customer, as the ledger books money received.
+   */
+  const receipts = async (company: string, each: number) => {
+    const id = (tag: string) => `md5('${tag}'||n||x.entry_id::text)::uuid`;
+    const ofBills = `FROM platform.ledger_entries x CROSS JOIN generate_series(1,${String(each)}) n`;
+    const bills = `x.company_id = $1 AND x.reason_code = 'openItem.issue' AND x.source_type_id = '${NS}:entity.custom_fee_note'`;
+    await planted(
+      `INSERT INTO platform.ledger_lines SELECT (made.r).* FROM (
+         SELECT jsonb_populate_record(NULL::platform.ledger_lines, to_jsonb(l) || jsonb_build_object('entry_id',${id('m')}) || side.changed) AS r
+           ${ofBills} JOIN platform.ledger_lines l USING (tenant_id,environment_id,company_id,entry_id)
+           CROSS JOIN (SELECT '{"side":"C"}'::jsonb AS changed UNION ALL
+             SELECT jsonb_build_object('line_number',2,'role_id',a.kind_role_id,'account_id',a.account_id)
+               FROM platform.ledger_accounts a WHERE a.company_id = $1 AND a.account_code = '1000') side
+          WHERE ${bills} AND l.role_id = '${role('receivable')}' OFFSET 0) made`,
+      [company],
+    );
+    const made = await planted(
+      `INSERT INTO platform.ledger_entries SELECT (made.r).* FROM (
+         SELECT jsonb_populate_record(NULL::platform.ledger_entries, to_jsonb(x) || jsonb_build_object('entry_id',${id('m')},
+           'record_id',${id('p')},'source_type_id','${NS}:entity.custom_receipt','entry_number',x.entry_number+n*5000000)) AS r
+           ${ofBills} WHERE ${bills} OFFSET 0) made`,
+      [company],
+    );
+    await pool.query('ANALYZE');
+    return made;
+  };
   /** An entry somebody types, in cents, by the ledger's one writer. */
   const byHand = (
     date: string,
@@ -593,6 +621,7 @@ export async function taxReportWorld(
     byHand,
     planted,
     copies,
+    receipts,
   };
 }
 export type TaxReportWorld = Awaited<ReturnType<typeof taxReportWorld>>;
