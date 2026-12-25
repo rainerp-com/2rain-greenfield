@@ -5,7 +5,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 |---|---|---|
 | HIRE-FAULTS-2 | 271 | ACCEPT and BUILT at 1d1de2bc0: take this tip (one small product change in linked-step-stock.ts, read and right; the rest is record and tests) |
 | BUDGET-CHARTS-1 | 271 | ACCEPTED, small points read too: 067f2a9db or later |
-| MONEY-ASKS-1 | 271 | in review, fourth round (one repair: a waived week after a later down day); keep it on the -try branch |
+| MONEY-ASKS-1 | 273 | in review, fourth round |
 | BILLED-STANDS-1 | 271 | ACCEPT at d9720b508 (round 5): JOIN; notes below; run PROOF-2 MAKE 31, 37 to 39 and REPAIR S13, S14, S36 at the joined tip |
 | SECTIONS-ONE-BILL-1 | 271 | ACCEPTED at 00d525434; controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | BOOKS-MONTH-1 | 271 | ACCEPT at 8b6a359a4: JOIN NOW (its migration 0304 gets the next free number); a one-word repair (repeatOpened) and the record follow, merge the BUILT head later |
@@ -13,8 +13,8 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | WAITING-STOCK-1 | 271 | ACCEPT (code) at 093672d48: JOIN NOW; five small repairs follow, take its newest commit by Claude again before the end |
 | LOOSE-ENDS-271 | 271 | ACCEPTED at 2f7b333ac (code); one PostgreSQL case, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | MADE-PLAN-1 | 271 | ACCEPT at 86e0d6966: JOIN after WAITING-STOCK-1; migrations 0314 to 0316, readers the next three free; one small repair follows (take its newest commit by Claude again before the end) |
-| PAPERS-LINKED-1 | 271 | in review, third round (one small repair: the printed stage); keep it on the -try branch |
-| TAKEN-LINE-1 | 271 | in review, second round (two small repairs in line-stock-hold.ts); keep it on the -try branch |
+| PAPERS-LINKED-1 | 273 | with its lane, third round |
+| TAKEN-LINE-1 | 273 | ACCEPT at 9f317ac4a (round 2); goes into 273 |
 | MOVE-IN-1 | 271 | BUILT at 868f710a0: take its newest commit |
 | SMALL-GAPS-271 | 271 | ACCEPT at 9174a3f66: JOIN NOW; migrations 0312 and 0313, readers 230 and 231; its record and one small tab repair follow |
 | DROP-SHIP-1 | 271 | ACCEPT at 271178e58 (code cd58d9055): JOIN NOW; renumber its migration (0311 or later) and its reader (227 and 228 are taken); record follows |
