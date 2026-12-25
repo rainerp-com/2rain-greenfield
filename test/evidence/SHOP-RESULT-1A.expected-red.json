@@ -76,7 +76,7 @@
       "claim": "A credit of an invoice line goes back to the shop the invoice was booked for, also when its paper names another one since.",
       "file": "db/migrations/0325_result_marks.sql",
       "original": "      mark := booked->0; END IF;",
-      "replacement": "      END IF;",
+      "replacement": "      mark := mark; END IF;",
       "test": {
         "files": ["test/postgres/result-marks-credit.test.ts"]
       },
