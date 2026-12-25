@@ -227,6 +227,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     217,
     218,
     219,
+    220,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
