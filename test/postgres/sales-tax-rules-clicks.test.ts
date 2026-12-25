@@ -237,17 +237,22 @@ test('SALES-TAX-T4A clicks', { timeout: 900_000 }, async (t) => {
               text,
               /Fee ONLY-A Tax A 10 %\. Fee, Place 1, rule from 2026-01-01/u,
             );
-            await page
-              .getByRole('button', { name: /^Issue\b/u })
-              .first()
-              .click();
-            await page.waitForLoadState('load');
+            /** A button by its words, also one kept behind a menu. */
+            const press = async (name: RegExp) => {
+              const button = page
+                .locator('main button, main a')
+                .filter({ hasText: name });
+              await button.first().evaluate((node) => {
+                for (let at: Element | null = node; at; at = at.parentElement)
+                  if (at instanceof HTMLDetailsElement) at.open = true;
+              });
+              await button.first().click();
+              await page.waitForLoadState('load');
+            };
+            await press(/^\s*Issue\s*$/u);
             assert.match(await said(), /1,?250\.00/u);
-            await page
-              .getByRole('button', { name: /^(?:Confirm|Issue|Yes)/u })
-              .first()
-              .click();
-            await page.waitForLoadState('load');
+            await press(/^\s*Confirm Issue\s*$/u);
+            assert.match(await said(), /Issue complete\./u);
             await page.goto(url.href);
             assert.equal(await why.getAttribute('data-tax-reasons'), 'issued');
             assert.deepEqual((await tax.figure(INVOICE, invoice)).slice(0, 3), [
