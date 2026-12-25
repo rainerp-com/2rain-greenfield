@@ -96,6 +96,7 @@ import {
   holdsArrivalsFor,
   itemsTaken,
   lineStockHoldIdentities,
+  holdSavedLine,
   settleArrivedHolds,
 } from './line-stock-hold.js';
 import { closesLinesOf, settleEditedLine } from './line-stock-owed.js';
@@ -430,7 +431,13 @@ import {
   type KeptRecord,
 } from './kept-records.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
+import {
+  LINE_STOCK_PARTS_OUT,
+  linePartsOut,
+  linePartsOutRefusal,
+} from './line-stock-out.js';
 import { ownClockOuts } from './record-finish.js';
 import { factCatalogs, type FactSubject } from './record-facts.js';
 import {
@@ -1987,6 +1994,58 @@ export class PostgresModuleRuntimeInterpreter
     );
   }
 
+  /** Read without locks; what changed since is refused as a stale preview. */
+  async #lockCopiedStock(
+    client: PoolClient,
+    request: LineFillRequest,
+  ): Promise<void> {
+    const { view, binding, context, recordId } = request;
+    const catalog = view.projections.operation.payload;
+    if (!holdsArrivalsFor(catalog, binding.targetLineEntity)) return;
+    const storage = await this.#loadPinnedStorageTarget(client, request);
+    const target = requiredEntity(storage, binding.targetEntity);
+    const lines = requiredEntity(storage, binding.sourceLineEntity);
+    const columnOf = (relationId: string) =>
+      storage.relations.find((r) => r.relationId === relationId)?.relationColumn
+        .physicalName;
+    const links = binding.map.flatMap(({ from, to }) => {
+      const column = columnOf(from);
+      return column === undefined ? [] : [{ to, column }];
+    });
+    await withModuleRuntimeRole(client, async () => {
+      const { rows } = await client.query<QueryResultRow>(
+        `SELECT DISTINCT ${links.map(({ column }, at) => `l.${quoted(column)}::text AS c${String(at)}`).join(', ') || 'NULL AS none'}
+           FROM north_star_module.${quoted(lines.physicalTableName)} l
+           JOIN north_star_module.${quoted(target.physicalTableName)} t
+             ON t.${quoted(columnOf(binding.sourceLink)!)} = l.${quoted(columnOf(binding.sourceLines)!)}
+            AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
+          WHERE t.tenant_id = north_star_internal.trusted_tenant_id()
+            AND t.environment_id = north_star_internal.trusted_environment_id()
+            AND t.${quoted(target.recordIdentity.column)} = $1
+            AND l.${quoted(lines.archive.archivedAtColumn)} IS NULL`,
+        [recordId],
+      );
+      await lineStockHoldIdentities(
+        client,
+        storage,
+        catalog,
+        rows.map((row) => ({
+          operationId: request.create.operationId,
+          effectKind: 'createRecordEffect',
+          entityId: binding.targetLineEntity,
+          recordId,
+          relations: {
+            ...Object.fromEntries(
+              links.map(({ to }, at) => [to, row[`c${String(at)}`] as unknown]),
+            ),
+            [binding.targetLines]: recordId,
+          },
+        })),
+        context,
+      );
+    });
+  }
+
   async #openLineFill(client: PoolClient, request: LineFillRequest) {
     const { view, binding } = request;
     const fenced = await holdBusinessWriteFence(client, {
@@ -2219,6 +2278,14 @@ export class PostgresModuleRuntimeInterpreter
               view.projections.operation.payload,
             );
             generated.push(id);
+            // TAKEN-LINE-1: a copied line is held as an added one is.
+            await settleHeldLine(
+              client,
+              scope.storage,
+              line,
+              writer,
+              prepared.input,
+            );
           }
           const entity = requiredEntity(scope.storage, binding.targetEntity);
           const revision = quoted(entity.optimisticRevision.column);
@@ -2302,6 +2369,9 @@ export class PostgresModuleRuntimeInterpreter
             request.readBack.selections,
           ),
         }),
+      // TAKEN-LINE-1: the stock its lines will hold, before the company and
+      // the records, as a line's own save, a receipt and a slip take it.
+      (client) => this.#lockCopiedStock(client, request),
     );
     const receipt = await pendingReceipt.catch((error: unknown) => {
       if (error instanceof BusinessWriteFenceError)
@@ -2608,6 +2678,19 @@ export class PostgresModuleRuntimeInterpreter
             );
             if (said) warnings.push(said);
           }
+          const coming = await stillToComeWarning(
+            client,
+            storage,
+            request.view,
+            {
+              operationId: declared.operationId,
+              recordId,
+              company: request.company,
+            },
+            readable,
+            (run) => withModuleRuntimeRole(client, run),
+          );
+          if (coming) warnings.push(coming);
           const credit = creditLimitsOf(definition);
           const conditions = conditionsOf(definition, 'warn').filter(
             (condition) => condition.kind !== 'creditLimit',
@@ -4409,12 +4492,12 @@ export class PostgresModuleRuntimeInterpreter
         // identity locks of the record's lines before the request key.
         // PART-FOR-JOB-1: so does a write of a line that holds what arrived,
         // and an edit of a record that calculates such lines again.
+        // TAKEN-LINE-1: and a line added to a record that holds.
         request.definition.effect.kind === 'transitionStateEffect' ||
-          (request.definition.effect.kind !== 'createRecordEffect' &&
-            holdsArrivalsFor(
-              request.view.projections.operation.payload,
-              request.definition.effect.entity.targetId,
-            )) ||
+          holdsArrivalsFor(
+            request.view.projections.operation.payload,
+            request.definition.effect.entity.targetId,
+          ) ||
           (request.definition.effect.kind === 'updateRecordEffect' &&
             request.definition.inputContract?.headerDependents?.some(
               ({ lineEntityId }) =>
@@ -4429,6 +4512,7 @@ export class PostgresModuleRuntimeInterpreter
                 request,
                 parsedInput.recordId,
                 linkedPlan?.steps ?? [],
+                parsedInput.relations,
               );
             }
           : undefined,
@@ -4571,6 +4655,8 @@ export class PostgresModuleRuntimeInterpreter
       LinkedStepPlan['steps'][number],
       'compiled' | 'reviewed'
     >[],
+    /** TAKEN-LINE-1: the links of a line as this press saves it. */
+    relations?: Readonly<Record<string, unknown>>,
   ): Promise<void> {
     const storage = await this.#loadPinnedStorageTarget(client, request);
     await withModuleRuntimeRole(client, async () => {
@@ -4597,6 +4683,7 @@ export class PostgresModuleRuntimeInterpreter
             effectKind: request.definition.effect.kind,
             entityId: request.definition.effect.entity.targetId,
             recordId,
+            relations,
           },
           ...steps
             .filter(({ reviewed }) => isReviewedLinkedMove(reviewed))
@@ -6963,11 +7050,19 @@ async function refillAfterLinkSet(
     writeInvariants,
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
+  const keepPartsOut = await partsOutKept(
+    client,
+    storage,
+    entity,
+    asEdit,
+    prepared.input,
+  );
   await updateRecord(
     client,
     entity,
     expandDateTimeInputs(entity, prepared.input),
   );
+  await keepPartsOut();
   const lines = await rederiveHeaderLines(
     client,
     storage,
@@ -9306,8 +9401,16 @@ async function rederiveLine(
     new Set(),
     writeInvariants,
   );
+  const keepPartsOut = await partsOutKept(
+    client,
+    storage,
+    line,
+    request,
+    input,
+  );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
+  await keepPartsOut();
   await settleReturnedLine(client, storage, line, request, input);
   await settleHeldLine(client, storage, line, request, input);
   return onHeader
@@ -12026,8 +12129,48 @@ async function settleReturnedLine(
   );
 }
 
+/** TAKEN-LINE-1: before a line is written, what is out for it; the answer
+ * refuses the write once it is made, when it left the line below that. */
+async function partsOutKept(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+): Promise<() => Promise<void>> {
+  const { definition, view } = request;
+  const company = async () =>
+    input.editCompany ??
+    writerCompany(entity, input) ??
+    (await readRecordCompany(client, entity, input.recordId));
+  const before = await linePartsOut(
+    client,
+    storage,
+    view.projections.operation.payload,
+    {
+      effectKind: definition.effect.kind,
+      entityId: entity.entityId,
+      recordId: input.recordId,
+      company,
+    },
+  );
+  return async () => {
+    if (!before.length) return;
+    const refused = await linePartsOutRefusal(
+      client,
+      storage,
+      view,
+      before,
+      company,
+    );
+    if (refused)
+      throw failure(LINE_STOCK_PARTS_OUT, refused, definition.operationId);
+  };
+}
+
 /** PART-FOR-JOB-1: a line that was changed or removed lets go what arrived for
- * it beyond what it still needs, as the stored line says after the write. */
+ * it beyond what it still needs, as the stored line says after the write.
+ * TAKEN-LINE-1: and while its record holds, it holds what it still needs. */
 async function settleHeldLine(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -12041,15 +12184,30 @@ async function settleHeldLine(
     input.editCompany ??
     writerCompany(entity, input) ??
     (await readRecordCompany(client, entity, input.recordId));
-  const freed = await settleArrivedHolds(
-    client,
-    storage,
-    lines,
-    entity.entityId,
-    input.recordId,
-    request.context,
-    company,
-  );
+  const { kind } = request.definition.effect;
+  const freed =
+    kind === 'createRecordEffect'
+      ? []
+      : await settleArrivedHolds(
+          client,
+          storage,
+          lines,
+          entity.entityId,
+          input.recordId,
+          request.context,
+          company,
+        );
+  // Its own need first: only what the line does not take again goes on.
+  if (kind !== 'archiveRecordEffect')
+    await holdSavedLine(
+      client,
+      storage,
+      lines,
+      entity.entityId,
+      input.recordId,
+      request.context,
+      company,
+    );
   // WAITING-STOCK-1: what it gave up is held for the next in line.
   await passOn(
     { client, target: storage, view: request.view, scope: request.context },
@@ -12119,6 +12277,13 @@ async function executeMutationOnClient(
           ),
           { entityId: entity.entityId, recordId: input.recordId },
         );
+  const keepPartsOut = await partsOutKept(
+    client,
+    storage,
+    entity,
+    request,
+    input,
+  );
   switch (definition.effect.kind) {
     case 'createRecordEffect':
       await insertRecord(
@@ -12250,6 +12415,7 @@ async function executeMutationOnClient(
       );
       break;
   }
+  await keepPartsOut();
   if (
     definition.effect.kind === 'updateRecordEffect' ||
     definition.effect.kind === 'transitionStateEffect' ||
@@ -12270,8 +12436,7 @@ async function executeMutationOnClient(
       definition.operationId,
       outside,
     );
-  if (definition.effect.kind !== 'createRecordEffect')
-    await settleHeldLine(client, storage, entity, request, input);
+  await settleHeldLine(client, storage, entity, request, input);
   const mixed = await directOrderMixed(client, storage, delivering);
   if (mixed) throw failure(DIRECT_ORDER_REFUSED, mixed, definition.operationId);
   if (

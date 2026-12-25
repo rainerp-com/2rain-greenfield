@@ -57,6 +57,8 @@ type Json = Record<string, unknown>;
 
 type Step =
   | { readonly ordered: string }
+  /** TAKEN-LINE-1: below what is out, as lines from before that rule are. */
+  | { readonly wasLowered: string }
   | { readonly take: string }
   | { readonly back: string; readonly again: boolean };
 /** Ordered, taken, put back, not sent again, still owed. */
@@ -65,7 +67,7 @@ type Row = readonly [string, string, string, string, string];
 const PATHS: Readonly<Record<string, readonly (readonly [Step, Row])[]>> = {
   'the order is lowered first, then the goods come back': [
     [{ take: '7' }, ['7', '7', '0', '0', '0']],
-    [{ ordered: '5' }, ['5', '7', '0', '0', '-2']],
+    [{ wasLowered: '5' }, ['5', '7', '0', '0', '-2']],
     // The order owed nothing: 5 ordered, 5 out. "No" closes nothing.
     [{ back: '2', again: false }, ['5', '7', '2', '0', '0']],
     [{ ordered: '6' }, ['6', '7', '2', '0', '1']],
@@ -92,7 +94,7 @@ const PATHS: Readonly<Record<string, readonly (readonly [Step, Row])[]>> = {
   ],
   'only a part of what comes back was still owed': [
     [{ take: '7' }, ['7', '7', '0', '0', '0']],
-    [{ ordered: '6' }, ['6', '7', '0', '0', '-1']],
+    [{ wasLowered: '6' }, ['6', '7', '0', '0', '-1']],
     [{ back: '2', again: false }, ['6', '7', '2', '1', '0']],
     [{ ordered: '7' }, ['7', '7', '2', '1', '1']],
   ],
@@ -414,7 +416,18 @@ test(
             };
             const run = async (step: Step) => {
               if ('ordered' in step) await order(step.ordered);
-              else if ('take' in step) {
+              else if ('wasLowered' in step) {
+                // No door lowers it any more; the table's owner still can.
+                await assert.rejects(order(step.wasLowered), {
+                  code: 'LINE_STOCK_PARTS_OUT',
+                });
+                await move('open');
+                const lines = table(entity + '_lines');
+                await pool.query(
+                  `UPDATE ${lines.name} SET ${lines.column(`${ns}field.${source}_lines_requested`)}=$2::numeric, revision=revision+1 WHERE record_id=$1`,
+                  [line, step.wasLowered],
+                );
+              } else if ('take' in step) {
                 // Take offers all that is owed: the slip says how much.
                 const slip = succeeded(
                   await press(stock.takeOperationId, { recordId }),

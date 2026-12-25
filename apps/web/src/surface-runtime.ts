@@ -173,6 +173,12 @@ import {
 } from './bill-stage-words.js';
 import { unpostedMoveSentence } from '../../../packages/canonical-model/src/posting-entrances.js';
 import { moveUnbilledWarning } from './move-unbilled-warning.js';
+import {
+  STILL_TO_COME,
+  STILL_TO_COME_SEEN,
+  stillToComeQuestion,
+  takeOffOrders,
+} from './still-to-come.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
@@ -694,6 +700,7 @@ import {
   type SurfaceRelationPickerOption,
   type SurfaceRelationPickerState,
   formFieldLabels,
+  renderStillToCome,
   type ListTotals,
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
@@ -3225,7 +3232,10 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [supply, purposes, given] = await Promise.all([
+          const [heldInPart, supply, purposes, given] = await Promise.all([
+            gateways.orderedFor
+              .heldInPart(view, compositionScope, page)
+              .catch(() => []),
             gateways.orderedFor
               .forRecord(view, compositionScope, page)
               .catch(() => null),
@@ -3238,6 +3248,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           ]);
           data = {
             ...data,
+            ...(heldInPart.length && { heldInPart }),
             ...(supply && {
               supply: await supplyForPerson(
                 view,
@@ -11340,6 +11351,19 @@ async function submitSurfaceRuntimeIntentInContext(
     ];
     return words.length ? words.join(' ') : undefined;
   };
+  // TAKEN-LINE-1: what is still on order for a record this press ends.
+  const ending = (operationId: string) => ({
+    operationId,
+    recordId: submission.recordId,
+    company: legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0],
+  });
+  const stillToComeFields = async (operationId: string) =>
+    renderStillToCome(
+      await stillToComeQuestion(view, gateways, ending(operationId)),
+    );
   // SUPPLIER-RETURN-1: what a step's own review has to say before it is
   // confirmed from the record's page.
   const operationNotice = async (operationId: string) => {
@@ -11370,7 +11394,12 @@ async function submitSurfaceRuntimeIntentInContext(
         legalEntityScopeArguments(binding, url),
         gateways,
       );
-      const task = await boardTask(context, submission, heldWarning);
+      const task = await boardTask(
+        context,
+        submission,
+        heldWarning,
+        stillToComeFields,
+      );
       if ('html' in task)
         return {
           statusCode: task.statusCode,
@@ -12407,7 +12436,8 @@ async function submitSurfaceRuntimeIntentInContext(
         standing +
           drafts.html() +
           stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
-        asked ? statedTimeFields(asked) : '',
+        (asked ? statedTimeFields(asked) : '') +
+          (await stillToComeFields(operation.operationId)),
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -12602,6 +12632,10 @@ async function submitSurfaceRuntimeIntentInContext(
           : operation.intent === 'archive'
             ? await heldWarning(operation.operationId)
             : await operationNotice(operation.operationId),
+        '',
+        operation.transition
+          ? await stillToComeFields(operation.operationId)
+          : '',
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
@@ -12897,6 +12931,12 @@ async function submitSurfaceRuntimeIntentInContext(
   if (result.outcome !== 'succeeded') {
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   }
+  const takenOff = await takeOffOrders(
+    view,
+    gateways,
+    ending(operation.operationId),
+    submission,
+  );
   if (!result.readBack) {
     const ref = { code: 'OPERATION_COMMITTED_READBACK_WITHHELD' } as const;
     const evidence = result.trust
@@ -12916,17 +12956,18 @@ async function submitSurfaceRuntimeIntentInContext(
         selection.surfaces,
         selection.navigation,
         selection.selected,
-        `<section class="panel operation-feedback" role="status" data-operation-committed="true" ${messageAttributes(ref)}>${messageBody(ref, operation.label, 'h1')}<dl data-operation-trust>${evidence}</dl></section>`,
+        `<section class="panel operation-feedback" role="status" data-operation-committed="true" ${messageAttributes(ref)}>${messageBody(ref, operation.label, 'h1')}${pressNotesHtml({ notes: takenOff, nothingDrafted: false })}<dl data-operation-trust>${evidence}</dl></section>`,
       ),
     });
   }
 
+  const pressed = pressNotes(result.capabilityResult);
   const feedback = {
     intent,
     label: operation.label,
     record: result.readBack,
     trustLinked: result.trust !== null,
-    press: pressNotes(result.capabilityResult),
+    press: { ...pressed, notes: [...pressed.notes, ...takenOff] },
   };
   const request = new URL(requestUrl, 'http://surface-runtime.local');
   const pageRecordId = request.searchParams.get('record');
@@ -18018,7 +18059,13 @@ function renderConfirmationTransition(
   const preserved = Object.entries(submission)
     .filter(
       ([key]) =>
-        !['confirmationGrant', 'confirmed', ASK_APPROVAL_FIELD].includes(key),
+        ![
+          'confirmationGrant',
+          'confirmed',
+          ASK_APPROVAL_FIELD,
+          STILL_TO_COME,
+          STILL_TO_COME_SEEN,
+        ].includes(key),
     )
     .map(
       ([key, value]) =>

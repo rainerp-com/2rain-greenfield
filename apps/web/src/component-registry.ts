@@ -136,10 +136,12 @@ import {
   type LineStockFigures,
   type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
-import type {
-  ArrivalGiven,
-  OrderPurposes,
-  RecordSupply,
+import {
+  heldInPartSentence,
+  type ArrivalGiven,
+  type HeldInPart,
+  type OrderPurposes,
+  type RecordSupply,
 } from '../../../packages/canonical-model/src/ordered-for.js';
 import {
   count,
@@ -153,6 +155,11 @@ import {
   SUPPLY_COLUMNS,
   supplyWords,
 } from './ordered-for.js';
+import {
+  STILL_TO_COME,
+  STILL_TO_COME_SEEN,
+  type StillToComeQuestion,
+} from './still-to-come.js';
 import {
   linePositionWords,
   returnCreditWords,
@@ -592,6 +599,19 @@ export interface StaffChargeTarget extends StaffLineReference {
 }
 
 // A choice must identify one readable type in both the picker and the decision.
+/** TAKEN-LINE-1: what is still on order, asked beside Confirm of a move that
+ * ends the record. Keeping it is chosen beforehand. */
+export function renderStillToCome(
+  question: StillToComeQuestion | null,
+): string {
+  if (!question) return '';
+  const { choice, stays } = question;
+  const kept = stays.map((line) => `<p>${escapeHtml(line)}</p>`).join('');
+  return choice
+    ? `<fieldset data-still-to-come><legend>What is still on order</legend><label><input type="radio" name="${STILL_TO_COME}" value="keep" checked> ${escapeHtml(choice.keep)}</label><label><input type="radio" name="${STILL_TO_COME}" value="off"> ${escapeHtml(choice.off)}</label>${choice.typed ? `<p>${escapeHtml(choice.typed)}</p>` : ''}${kept}<input type="hidden" name="${STILL_TO_COME_SEEN}" value="${escapeHtml(choice.seen)}"></fieldset>`
+    : `<section data-still-to-come>${kept}</section>`;
+}
+
 export function staffChargeOptions(
   deliveries: readonly StaffChargeTarget[] = [],
   accounts: readonly StaffLineReference[] = [],
@@ -681,6 +701,7 @@ export type SurfaceDataRenderState =
       readonly lineOf?: LineRecord;
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
       readonly supply?: RecordSupply;
+      readonly heldInPart?: readonly HeldInPart[];
       readonly purposes?: OrderPurposes;
       /** WAITING-STOCK-1: held from what this arrival brought. */
       readonly given?: ArrivalGiven;
@@ -6823,6 +6844,16 @@ export function renderSupply(context: SurfaceComponentContext): string {
   }</section>`;
 }
 
+/** TAKEN-LINE-1: what a line still needs and nobody holds for it. */
+export const renderHeldInPart = (
+  lines: readonly HeldInPart[] | undefined,
+): string =>
+  lines?.length
+    ? `<section class="panel" data-held-in-part><h2>Held for this record</h2>${lines
+        .map((line) => `<p>${escapeHtml(heldInPartSentence(line))}</p>`)
+        .join('')}</section>`
+    : '';
+
 /** SIGNIN-CARE-1: the reversal this journal named, still to be posted, and
  * from its day the press that reviews it. */
 function renderJournalReversal(context: SurfaceComponentContext): string {
@@ -7581,6 +7612,7 @@ function renderSections(context: SurfaceComponentContext): string {
         ) +
         renderReturnCredit(context) +
         renderSupply(context) +
+        renderHeldInPart(context.data.heldInPart) +
         renderHasNow(context) +
         renderPurposes(context) +
         renderGiven(context) +
