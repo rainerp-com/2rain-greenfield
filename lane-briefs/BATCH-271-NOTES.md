@@ -3,7 +3,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 ## Pieces
 | Piece | Batch | State |
 |---|---|---|
-| HIRE-FAULTS-2 | 271 | ACCEPTED at b0bc1da5c; its six small points come after it |
+| HIRE-FAULTS-2 | 271 | ACCEPT and BUILT at 1d1de2bc0: take this tip (one small product change in linked-step-stock.ts, read and right; the rest is record and tests) |
 | BUDGET-CHARTS-1 | 271 | ACCEPTED, small points read too: 067f2a9db or later |
 | MONEY-ASKS-1 | 271 | in review, fourth round (one repair: a waived week after a later down day); keep it on the -try branch |
 | BILLED-STANDS-1 | 271 | in review, fourth round (one small repair: agreed lines with nothing billed); keep it on the -try branch |
