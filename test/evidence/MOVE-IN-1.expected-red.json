@@ -308,6 +308,23 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "mi1-recorded-change-asked",
+      "claim": "A recorded change that names no due date is applied exactly as before: the company that has it can go on saving in Customize.",
+      "file": "packages/customization/src/apply/opening-bills.ts",
+      "original": "  if (patch.dueDateField === undefined) {\n",
+      "replacement": "  if (patch.dueDateField === null) {\n",
+      "test": {
+        "files": ["test/unit/opening-bills-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/opening-bills-customize.test.ts",
+          "name": "a recorded change that says nothing of a due date is applied as before",
+          "expected": "a field was added to it"
+        }
+      ]
     }
   ]
 }
