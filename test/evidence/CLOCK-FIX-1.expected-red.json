@@ -721,6 +721,41 @@
           "expected": "a credit for corrected time is taken"
         }
       ]
+    },
+    {
+      "name": "clock-fix-waiting-difference-named",
+      "claim": "What a correction added to invoiced time and what waits on an older draft is named with that draft, never drafted beside it.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          if (corrects !== undefined) waitsElsewhere.add(corrects);",
+      "replacement": "          if (corrects === null) waitsElsewhere.add(corrects);",
+      "test": {
+        "files": ["test/postgres/time-billing-invoice-type.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing-invoice-type.test.ts",
+          "name": "time drafted onto an invoice type the button no longer uses is not lost, and never billed twice",
+          "expected": "the draft that holds the difference is not named"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-zone-asked-again",
+      "claim": "Time added on a page opened before the company moved to another zone is not stored; the page asks again.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    if (zone !== statedZone) {",
+      "replacement": "    if (zone === null && zone !== statedZone) {",
+      "test": {
+        "files": ["test/postgres/clock-corrections.test.ts"],
+        "namePattern": "^Add time asks again when the company moved to another zone before the yes$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-corrections.test.ts",
+          "name": "Add time asks again when the company moved to another zone before the yes",
+          "expected": "other hours were added than the person confirmed"
+        }
+      ]
     }
   ]
 }
