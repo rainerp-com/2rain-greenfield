@@ -6866,6 +6866,18 @@ export function profitabilityCoverage(
   );
 }
 
+/** JOB-MARK-1: a month of an invoice or bill line counts that line. */
+function countedSources(
+  report: AvailableProfitAndLoss,
+): AvailableProfitAndLoss['sources'] {
+  const { sources, postings } = report;
+  return sources &&
+    !sources.includes('document') &&
+    postings?.some((line) => line.kind === 'recognition')
+    ? [...sources, 'document']
+    : sources;
+}
+
 // JOB-PROFITABILITY-1: revenue and cost by account group, the margin, and the
 // posted lines behind them. The server withholds all of it unless it ties.
 export function renderRecordProfitability(
@@ -6879,7 +6891,7 @@ export function renderRecordProfitability(
       '<p class="profitability-coverage">' +
       escapeHtml(
         profitabilityCoverage(
-          report.sources,
+          countedSources(report),
           report.partsNotIncluded,
           report.putBacksWaiting,
         ),
@@ -6892,7 +6904,7 @@ export function renderRecordProfitability(
     '<p class="profitability-coverage">' +
     escapeHtml(
       profitabilityCoverage(
-        report.sources,
+        countedSources(report),
         report.partsNotIncluded,
         report.putBacksWaiting,
       ),

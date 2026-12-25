@@ -2325,6 +2325,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                     roleId: string;
                     amount: string;
                     periods: { month: string; date: string; amount: string }[];
+                    /** JOB-MARK-1: the record every month is booked on. */
+                    costObject?: { recordId: string };
                   }[];
                 };
                 legs: {
@@ -2414,11 +2416,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           for (const line of plan.recognition?.lines ?? []) {
             const first = line.periods[0];
             const last = line.periods.at(-1);
+            const on = line.costObject
+              ? ` on Record ${line.costObject.recordId}`
+              : '';
             if (first && last && role?.holdingRoleId !== undefined)
               // PREPAID-SPREAD-1: equal shares; odd cents fall inside the row.
-              detail += ` ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)} waits in ${plan.legs.find((leg) => leg.roleId === role.holdingRoleId)?.label ?? 'the chosen asset account'} and is booked as a cost in ${String(line.periods.length)} monthly ${line.periods.length === 1 ? 'share' : 'shares'}, ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}: ${monthlyShares(line, (amount) => decimal(BigInt(amount), plan.minorUnit))}. Each month waits for a yes on the company page.`;
+              detail += ` ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)} waits in ${plan.legs.find((leg) => leg.roleId === role.holdingRoleId)?.label ?? 'the chosen asset account'} and is booked as a cost${on} in ${String(line.periods.length)} monthly ${line.periods.length === 1 ? 'share' : 'shares'}, ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}: ${monthlyShares(line, (amount) => decimal(BigInt(amount), plan.minorUnit))}. Each month waits for a yes on the company page.`;
             else if (first && last)
-              detail += ` Deferred ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)}, recognized monthly over ${String(line.periods.length)} periods from ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}.`;
+              detail += ` Deferred ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)}, recognized monthly${on} over ${String(line.periods.length)} periods from ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}.`;
           }
           columns = [
             'Account',
