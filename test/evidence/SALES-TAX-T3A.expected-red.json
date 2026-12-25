@@ -189,6 +189,11 @@
           "file": "test/postgres/sales-tax-live.test.ts",
           "name": "the generated draft asks too; a code typed on its line is taken, and Generate charges leaves it",
           "expected": "the typed code is drafted away again"
+        },
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it",
+          "expected": "the taxed bill prints no tax"
         }
       ]
     },
@@ -245,6 +250,11 @@
           "file": "test/postgres/sales-tax-live.test.ts",
           "name": "the generated draft asks too; a code typed on its line is taken, and Generate charges leaves it",
           "expected": "a drafted line without a tax code was not stopped at Issue"
+        },
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it",
+          "expected": "the taxed bill prints no tax"
         }
       ]
     },
@@ -261,7 +271,7 @@
         {
           "file": "test/postgres/sales-tax-live.test.ts",
           "name": "a bill issued before tax is voided after it: its own two lines, and no tax",
-          "expected": "tax"
+          "expected": "a bill issued before tax could not be voided"
         }
       ]
     },

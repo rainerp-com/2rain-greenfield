@@ -82,7 +82,12 @@ test(
         assert.deepEqual(before[0]!.entries, [
           ['openItem.issue', '1100 D 50000', '4000 C 50000'],
         ]);
-        const balances = await tax.balances();
+        /** What one step moves on the income account, in cents. */
+        const income = async (step: () => Promise<unknown>) => {
+          const before = (await tax.balances())['4000']!;
+          await step();
+          return (await tax.balances())['4000']! - before;
+        };
 
         await change(TAX_ON);
 
@@ -155,7 +160,7 @@ test(
               draft.invoice,
             );
             assert.match(total, /Total CAD 570\.00/u);
-            await confirm();
+            assert.equal(await income(confirm), -50000);
             assert.deepEqual(await tax.figure(INVOICE, draft.invoice), [
               '500.00',
               '70.00',
@@ -175,7 +180,7 @@ test(
             );
             const { said, confirm } = await tax.press(CREDIT, credit);
             assert.match(said, /Total CAD 100\.00/u);
-            await confirm();
+            assert.equal(await income(confirm), 10000);
             assert.deepEqual((await tax.figure(CREDIT, credit)).slice(0, 3), [
               '100.00',
               '0.00',
@@ -189,7 +194,16 @@ test(
         await t.test(
           'a bill issued before tax is voided after it: its own two lines, and no tax',
           async () => {
-            await tax.voided(INVOICE, old.invoice);
+            const moved = await income(() =>
+              tax
+                .voided(INVOICE, old.invoice)
+                .catch((error: unknown) =>
+                  assert.fail(
+                    `a bill issued before tax could not be voided: ${String(error)}`,
+                  ),
+                ),
+            );
+            assert.equal(moved, 50000);
             assert.deepEqual(await tax.entries(old.invoice), [
               ['openItem.issue', '1100 D 50000', '4000 C 50000'],
               ['openItem.void', '1100 C 50000', '4000 D 50000'],
@@ -197,12 +211,11 @@ test(
             assert.equal((await tax.figure(INVOICE, old.invoice))[3], '0.00');
           },
         );
-        const afterwards = await tax.balances();
-        const taxed = await tax.printed(INVOICE, draft.invoice);
-        assert.match(taxed, /Tax A/u);
         await t.test(
           'the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it',
           async () => {
+            const taxed = await tax.printed(INVOICE, draft.invoice);
+            assert.match(taxed, /Tax A/u, 'the taxed bill prints no tax');
             await rollBack();
             assert.equal(
               await tax.printed(INVOICE, draft.invoice),
@@ -230,10 +243,6 @@ test(
               '4000 D 50000',
             ]);
           },
-        );
-        assert.equal(
-          afterwards['4000'],
-          balances['4000']! - 50000 + 10000 + 50000,
         );
       },
       {
