@@ -174,7 +174,7 @@ test('two roles: both pages are named, one press changes, and the last one opens
     { key: TECHNICIAN, may: technicianMay },
     { key: OFFICE, may: all },
   );
-  await o.visit(app.baseUrl);
+  await o.visit(`${app.baseUrl}/?home=${OFFICE}`);
   assert.equal(await page.locator('main h1').innerText(), 'Office');
   const choice = page.locator('[data-first-page-choice]');
   assert.deepEqual(await choice.locator('a').allInnerTexts(), [
