@@ -1,5 +1,40 @@
-Verdict: ACCEPT
-82af8f99a5e1d32f309ada02c1a114ca1c5b0ac2
+Verdict: REVISE
+1d780c4cd4770817e9ee191972126c8d988bca59
+
+# SHOP-STOCK-1, round 3
+Read: the difference 82af8f99a..1d780c4cd (product code: b75889182). Read only: no test was run. One small point blocks: who may type an expiry date became wider than the design says.
+
+## What was changed, and why
+- The pages' HTML moved from `daily-stock.ts` to `surface-composition.ts`. Words, forms and escaping are the same.
+- `platform.stock_lot_date_allowed` named two operations of the first-party app (`goods_receipt_post`, `inventory_transaction_post`). The name law (`test/architecture/first-party-names.policy.json`) forbids that in `db/migrations`. The commit says so only in its title. Now `bringStockIn` in `lot-expiry-screens.ts` names the operations and the database asks the person's right to each.
+- **This is only about who may give a lot its date or take it off.** It is not a check on bringing stock in. No door that brings stock in asked for a date before, and none does now; a lot without a date is simply a lot without a date. The lot number itself is still demanded by the posting, which did not change. The yes to an expired lot (`stock_expired_allow`, `stock_expired_take`) did not change either.
+
+## Blocking
+
+**B4. People who cannot bring stock in may now change an expiry date.** `packages/postgres-provider/src/lot-expiry-screens.ts`, `POSTS_STOCK` and `bringStockIn`: every operation of the two capabilities that a person confirms counts as "brings stock in". The receiving capability also holds `purchase_order_close`, `_reopen`, `_cancel`, `_line_amend` and `_line_apply_amendment`; the posting capability also holds `stock_count_cancel`. None of them moves any stock, and each has a permission of its own.
+- Example: Sam in the office may cancel purchase orders and may not post a receipt, an adjustment or a count. Lot X, 5 on hand, expired on 31 January. At 82af8f99a the database refused Sam (`stockLot.denied`). Now Sam sets X to 31 December, or empties the day, and all 5 leave with no yes and no reason. The date's history has Sam's name, but the question was never asked.
+- The design says "a person who may post stock documents there", and the page says "a person who may bring stock in here".
+- Smallest repair, without naming a module: for the receiving capability take only the post of the order actions, `orderActionCatalog(catalog)?.inbound?.post`, else the legacy one (`receiving-capability-executor.ts` does this in `inboundActions`); for the posting capability take only the `document` and `post` routes of `packages/canonical-model/src/inventory-legacy-routes.json`. Keep `documentPosting.effect === 'receive'` as it is.
+- Test: a person whose only right is to cancel a purchase order (and to read it) is refused through `setDate`, and `mayDate` is false. The present test passes a person with no right at all and writes the operation names by hand, so it cannot see this. One control: the mutant takes every operation of the capability.
+
+## The database's check
+- **What it refused before and lets through now:** any operation other than the two names and an owner's own receiving document. The function now accepts every active operation of the live release, also one that only edits a record. If the caller named "update a customer", whoever may update a customer could set a date.
+- **Can a caller do that today?** No. The names come only from `bringStockIn` on the server. The form sends act, lot and day; there is no assistant tool, API, step or import that reaches `setDate`. A name that does not exist, or an empty list, is refused. So this is a lost second lock and not an open door, once B4 is repaired.
+- **Bring it back in a form without names (please, same round):** ask of the operation what 0299 `stock_difference_permitted` asks: `op->>'confirmation'='humanRequired' AND op#>>'{effect,capability,targetId}' IS NOT NULL`. The second half stood there before and was dropped without need. With it no plain edit of a record can serve. Say in the comment that the server chooses the operations.
+
+## Better than before
+- The post of a stock count now counts. That is right: a count can bring stock in. It also covers MOVE-IN-1, whose opening stock is posted as a count. Its lots have no date until somebody types one.
+- A receipt whose operation has another name (a configured order) now counts too; the old check missed it.
+
+## Smaller
+- `pickPage`: a refused "Take the pick list off" now answers 422, and `renderPickList` shows no words in that case. Add `stockAlert(problem)` there.
+
+## Controls
+28, each original text stands exactly once at this commit. `ss1-date-without-the-right` follows the new line.
+
+---
+
+(Round 2 was about 82af8f99a5e1d32f309ada02c1a114ca1c5b0ac2 and said ACCEPT.)
 
 # SHOP-STOCK-1, round 2
 Read: the difference c7be318ee..82af8f99a. Read only: no test was run, and the record still says "controls and gates running". This judges the code; the gates must still be green. Nothing blocks.
