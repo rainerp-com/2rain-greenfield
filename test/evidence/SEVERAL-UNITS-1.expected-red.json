@@ -157,8 +157,8 @@
       "name": "su-customer-stays",
       "claim": "An order keeps its customer once a unit of it is on an issued invoice (silent harm: one hire invoiced to two customers).",
       "file": "packages/postgres-provider/src/docgen-invoiced-guard.ts",
-      "original": "  if (!issued.length) return;\n  const named = await invoiceNamed(",
-      "replacement": "  if (!issued.length || !removes) return;\n  const named = await invoiceNamed(",
+      "original": "    (customer === undefined ||\n",
+      "replacement": "    (customer !== undefined ||\n",
       "test": {
         "files": ["test/postgres/several-units-bills.test.ts"]
       },

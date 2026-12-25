@@ -10,7 +10,11 @@ import { chargedTwiceProblem } from '../../packages/canonical-model/src/billing-
 import { BillingReviewRefusal } from '../../packages/canonical-model/src/billing-evidence.js';
 import { chargeTogether } from '../../packages/canonical-model/src/billing-together.js';
 import type { ChargeSoFar } from '../../packages/canonical-model/src/billing-running-charge.js';
-import { invoicePerPeriod } from '../../packages/postgres-provider/src/billing-generate.js';
+import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
+import {
+  chargeGoesOnFrom,
+  invoicePerPeriod,
+} from '../../packages/postgres-provider/src/billing-generate.js';
 import {
   leftOutWhy,
   periodInWords,
@@ -338,6 +342,40 @@ test('the run: one invoice for each day, and the charge of each unit by itself',
     [first!.documentIds, second!.documentIds],
     [[], ['standing']],
   );
+});
+
+test('a renewed charge goes on from the line of its own unit', () => {
+  const line = (lineId: string, from: string, to: string) => ({
+    lineId,
+    componentId: 'time',
+    periodStart: `2027-06-${from}T09:00:00.000Z`,
+    periodEnd: `2027-06-${to}T09:00:00.000Z`,
+  });
+  const a = line('a', '01', '04');
+  const b = line('b', '01', '06');
+  const now = line('new', '01', '05');
+  // Asked with the lines of one unit it is that unit's; of both, nobody's.
+  assert.equal(chargeGoesOnFrom(now, ['a', 'b'], [a]), 'a');
+  assert.equal(chargeGoesOnFrom(now, ['a', 'b'], [b]), 'b');
+  assert.equal(chargeGoesOnFrom(now, ['a', 'b'], [a, b]), undefined);
+});
+
+test('no step of another press removes a line, agrees a price or generates charges', () => {
+  // Such a step would hold records before it takes the coverage rows, which
+  // Generate takes first: it has to take them in `lockStepKeys`.
+  assert.deepEqual(Object.keys(STEP_CATALOG).sort(), [
+    'billLines',
+    'clockIn',
+    'clockOut',
+    'handOver',
+    'issueBill',
+    'makeRecord',
+    'makeSlip',
+    'move',
+    'return',
+    'setField',
+    'takeStock',
+  ]);
 });
 
 test('one call for each provider, the price locks last', () => {

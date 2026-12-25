@@ -162,11 +162,14 @@ const BY_HAND = 'To do by hand: ';
 const byHandOf = (charge: ChargeSoFar | undefined) =>
   charge?.status === 'charge' ? charge.due?.toDo : undefined;
 
-/** The most one page of the day's list may take, and then one look at a record
- * by itself. A page begins in the first 20 seconds of a turn, so these fit into
- * what is left of it (`DAILY_LIST_LIMIT_MS`). */
+/** The most one page of the day's list may take. After a page that took longer
+ * its records are looked at one by one, each for its own time and none begun
+ * later than `ONE_BY_ONE_MS`; what is left is the next page. A page begins in
+ * the first 20 seconds of a turn, so all of it, and one more look at what is in
+ * a stage that is not billed, fits into the turn (`DAILY_LIST_LIMIT_MS`). */
 const PAGE_LIMIT_MS = 10_000;
-const RECORD_LIMIT_MS = 14_000;
+const RECORD_LIMIT_MS = 12_000;
+const ONE_BY_ONE_MS = 14_000;
 class TooSlow extends Error {}
 const LATER: ChargeSoFar = {
   status: 'refused',
@@ -245,7 +248,7 @@ export function preparedBillsWork(
       readonly revision: number;
     }[],
     anyStage = false,
-  ): Promise<Readonly<Record<string, ChargeSoFar>>> => {
+  ): Promise<Record<string, ChargeSoFar>> => {
     if (!records.length) return {};
     const read: ChargesSoFar = await charges.read(view, {
       quoteQueryId,
@@ -258,7 +261,7 @@ export function preparedBillsWork(
       throw new PreparedBillsRefusal(
         'The person this runs for may no longer read its prices or invoices.',
       );
-    return read.cells;
+    return { ...read.cells };
   };
   return {
     kind: PREPARED_BILLS_KIND,
@@ -275,29 +278,34 @@ export function preparedBillsWork(
           recordId: record.recordId,
           because: `revision ${String(record.revision)}, takes too long to work out, ${question.day}`,
         });
-        let cells: Readonly<Record<string, ChargeSoFar>>;
+        const began = performance.now();
+        const unknown = new Set<string>();
+        let cells: Record<string, ChargeSoFar> = {};
         try {
           cells = await withinLimit(PAGE_LIMIT_MS, () =>
             chargesOf(view, companyId, quoteQueryId, records),
           );
         } catch (error) {
           if (!(error instanceof TooSlow)) throw error;
-          // SEVERAL-UNITS-1: one of them takes long. The first is looked at by
-          // itself, and the next page begins behind it.
-          const [first] = records;
-          try {
-            cells = await withinLimit(RECORD_LIMIT_MS, () =>
-              chargesOf(view, companyId, quoteQueryId, [first!]),
-            );
-          } catch (again) {
-            if (!(again instanceof TooSlow)) throw again;
-            // Listed by name: its own step has a time of its own, and the
-            // records behind it are not held up. The day is part of the
-            // cause, so it is looked at again tomorrow.
-            return { due: [tooSlow(first!)], next: first!.recordId };
+          // SEVERAL-UNITS-1: one of them takes long. It is listed by name: its
+          // own step has a time of its own, and those behind it go on. The day
+          // is part of the cause, so tomorrow it is looked at again.
+          for (const [k, record] of records.entries()) {
+            const { recordId } = record;
+            cells[recordId] = LATER;
+            if (k > 0 && performance.now() - began > ONE_BY_ONE_MS) continue;
+            try {
+              Object.assign(
+                cells,
+                await withinLimit(RECORD_LIMIT_MS, () =>
+                  chargesOf(view, companyId, quoteQueryId, [record]),
+                ),
+              );
+            } catch (again) {
+              if (!(again instanceof TooSlow)) throw again;
+              unknown.add(recordId);
+            }
           }
-          for (const { recordId } of records.slice(1))
-            cells = { ...cells, [recordId]: LATER };
         }
         // What a record in a stage that is not billed still has open.
         const stopped = records.filter(({ recordId }) => {
@@ -305,7 +313,6 @@ export function preparedBillsWork(
           return cell?.status === 'refused' && cell.kind === 'stopped';
         });
         let open: Readonly<Record<string, ChargeSoFar>> = {};
-        const unknown = new Set<string>();
         try {
           open = await withinLimit(RECORD_LIMIT_MS, () =>
             chargesOf(view, companyId, quoteQueryId, stopped, true),
@@ -317,6 +324,11 @@ export function preparedBillsWork(
         const due: DueRecord[] = [];
         let looked: string | null = null;
         for (const record of records) {
+          if (unknown.has(record.recordId)) {
+            looked = record.recordId;
+            due.push(tooSlow(record));
+            continue;
+          }
           let charge = cells[record.recordId];
           // The page's time was used up: the next page begins here. The first
           // record is worked out by itself, so the place always moves on.
@@ -327,10 +339,6 @@ export function preparedBillsWork(
             ];
           }
           looked = record.recordId;
-          if (unknown.has(record.recordId)) {
-            due.push(tooSlow(record));
-            continue;
-          }
           const because = whyListed(
             record.revision,
             charge,

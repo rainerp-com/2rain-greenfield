@@ -58,6 +58,8 @@ export async function unitMoney(t: TestContext, w: ProofWorld): Promise<void> {
       await s.closing(one.id),
       /^Not billed yet: CAD 450\.00 before tax \(Unit 2, P-2, then P-3\)\. Generate charges first, or after this\./u,
     );
+    const asked = await s.closingPage(one.id);
+    assert.equal(asked.match(/Not billed yet/gu)?.length, 1, asked);
     assert.match(
       await s.preview(one.id),
       /Left out: Unit 3\. .*(?:Agreed|agreed)/u,
@@ -89,5 +91,13 @@ export async function unitMoney(t: TestContext, w: ProofWorld): Promise<void> {
       assert.equal(await w.generate(ORDER, one.id), 'succeeded');
       assert.deepEqual(await cents(line), [amount]);
     }
+    // Issued again, the order closes: nothing is asked twice, or for nothing.
+    const [[, again]] = (await billed(a.line)) as [[string, string]];
+    assert.equal(await w.issue(INVOICE, again, '2027-06-06'), 'succeeded');
+    const asked = await s.closingPage(one.id);
+    assert.doesNotMatch(asked, /Not billed yet/u);
+    assert.ok((asked.match(/stays? billed/gu)?.length ?? 0) <= 1, asked);
+    await one.move('close');
+    assert.equal(await w.state(ORDER, one.id), 'closed');
   });
 }

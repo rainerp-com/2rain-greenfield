@@ -444,3 +444,49 @@ export const kinds: readonly Step[] = [
 ];
 /** The same units, whose pumps are not stock. */
 export const NO_STOCK_STEPS = UNIT_STEPS.filter((step) => step !== stock);
+/** Agreed parts of the same order beside its units, billed in shares onto the
+ * same kind of invoice (BATCH-273). */
+export const PART = `${ORDER}_parts`;
+export const sections: readonly Step[] = [
+  {
+    name: 'Agreed parts of the order',
+    draft: () => ({
+      kind: 'addLineTable',
+      entity: entity(ORDER),
+      label: 'Parts',
+      fields: [
+        { label: 'Part', type: 'text', required: true },
+        ...(['Agreed', 'Paid ahead'] as const).map((label) => ({
+          label,
+          type: 'money',
+          currency: { kind: 'fixed', code: 'CAD' },
+        })),
+      ],
+    }),
+  },
+  {
+    name: 'They are billed in shares',
+    draft: () => ({
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Bill parts',
+      source: entity(ORDER),
+      target: {
+        kind: 'bill',
+        document: entity(INVOICE),
+        counterparty: relation(`${ORDER}_customer`),
+        currency: { code: 'CAD' },
+        lines: {
+          kind: 'relation',
+          relation: relation(`${PART}_parent`),
+          amount: field(`${PART}_agreed`),
+          share: {
+            deposit: field(`${PART}_paid_ahead`),
+            describe: field(`${INVOICE}_lines_item`),
+          },
+        },
+        earned: { kind: 'pressDay' },
+      },
+    }),
+  },
+];

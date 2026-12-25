@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { moveUnbilledWarning } from '../../apps/web/src/move-unbilled-warning.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
+import { put } from './hire-corrections.js';
 import {
   N,
   field,
@@ -194,6 +195,21 @@ export async function severalUnits(
         }),
       ),
     );
+  /** The same on the page itself, with all else that is said there. */
+  const closingPage = async (id: string) => {
+    const url = w.urlOf(ORDER, id);
+    const answer = await fetch(url, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { ...manager.headers, origin: url.origin },
+      body: new URLSearchParams({
+        operationId: `${N}operation.${ORDER}_action_close`,
+        recordId: id,
+        expectedRevision: String(await w.revision(ORDER, id)),
+      }),
+    });
+    return (await answer.text()).replace(/<[^>]+>|\s+/gu, ' ');
+  };
   /** What the lines of an invoice say, with their amounts. */
   const said = async (invoice: string) =>
     (await w.linesOf(INVOICE, invoice))
@@ -213,6 +229,7 @@ export async function severalUnits(
     goesOut,
     preview,
     closing,
+    closingPage,
     soFar,
     said,
   };
@@ -246,6 +263,42 @@ export async function openOrders(w: ProofWorld) {
   /** 90.00 a day, on the unit whose page has the price form. */
   const prices = (line: string) =>
     w.publish(UNIT, line, RULE, { day: '90', week: '630', fourWeek: '2520' });
-  return { ...s, alder, ordered, cents, invoicesOf, generate, prices };
+  /** Its return and then its hand-over put right as if neither had happened. */
+  const neverOut = async (line: string) => {
+    const url = w.urlOf(UNIT, line);
+    for (const what of ['return', 'hand-over']) {
+      const taken = await put(
+        {
+          post: async (values: Record<string, string>) => {
+            const answer = await fetch(url, {
+              method: 'POST',
+              redirect: 'manual',
+              headers: {
+                cookie: 'northstar-demo-actor=manager',
+                origin: url.origin,
+              },
+              body: new URLSearchParams(values),
+            });
+            return { status: answer.status, html: await answer.text() };
+          },
+        } as never,
+        'never',
+        undefined,
+        `${UNIT}_pump`,
+      );
+      assert.match(await taken.press(), /data-task-result|: done/u, what);
+      await w.clock(Date.now());
+    }
+  };
+  return {
+    ...s,
+    alder,
+    ordered,
+    cents,
+    invoicesOf,
+    generate,
+    prices,
+    neverOut,
+  };
 }
 export const GENERATE = `${N}operation.${ORDER}_billing_generate`;

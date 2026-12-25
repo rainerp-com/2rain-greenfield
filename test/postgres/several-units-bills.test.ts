@@ -17,7 +17,6 @@ import { withTrustedRequestTransaction } from '../../packages/postgres-provider/
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 
 import { COMPANY } from '../agent/agent-world.js';
-import { put } from '../helpers/hire-corrections.js';
 import { wall } from '../helpers/proof-hire-price.js';
 import { relation } from '../helpers/proof-names.js';
 import { HOUR, withProofWorld } from '../helpers/proof-world.js';
@@ -71,31 +70,7 @@ test('one order, one bill', { timeout: 1_200_000 }, async (t) => {
           [['9000'], []],
         );
         await w.clock(Date.now());
-        const url = w.urlOf(UNIT, x.line);
-        // The return first, then the hand-over itself.
-        for (const what of ['return', 'hand-over']) {
-          const taken = await put(
-            {
-              post: async (values: Record<string, string>) => {
-                const answer = await fetch(url, {
-                  method: 'POST',
-                  redirect: 'manual',
-                  headers: {
-                    cookie: 'northstar-demo-actor=manager',
-                    origin: url.origin,
-                  },
-                  body: new URLSearchParams(values),
-                });
-                return { status: answer.status, html: await answer.text() };
-              },
-            } as never,
-            'never',
-            undefined,
-            `${UNIT}_pump`,
-          );
-          assert.match(await taken.press(), /data-task-result|: done/u, what);
-          await w.clock(Date.now());
-        }
+        await s.neverOut(x.line);
         await w.clock(Date.now());
         await y.back();
         assert.equal(await generate(o.id), 'succeeded');
