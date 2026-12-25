@@ -2,9 +2,10 @@
  * WAITING-STOCK-1: stock that becomes free is held for the lines that wait for
  * it, the longest wait first, in the transaction that frees it.
  *
- * A line waits when its record stands where an arrival would be held for it
- * (`orderedOn.arrivalStates`) and it still needs, of an item kept in stock,
- * more than is held for it and on order for it. That is what every page counts
+ * A line waits when its record stands where the owner said that its lines wait
+ * (`lineStockWaitingAt`: where a move holds, and from the step that is named),
+ * never by itself in a first step: a quote takes no stock. And when it still
+ * needs, of an item kept in stock, more than is held for it and on order for it. That is what every page counts
  * (`supplyFacts`); nothing here has a rule of its own. It waits since it was
  * made: that is read from its change document, which nobody types.
  *
@@ -20,7 +21,12 @@ import {
   comingOn,
   stillNeeded,
 } from '../../canonical-model/src/ordered-for.js';
-import { unitsDecimal } from '../../canonical-model/src/line-stock.js';
+import {
+  lineStockBindings,
+  lineStockWaitingAt,
+  unitsDecimal,
+  type LineStockBinding,
+} from '../../canonical-model/src/line-stock.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { fulfillmentDecimal, fulfillmentQuantity } from './fulfillment.js';
 import { LineStockStorage } from './line-stock-guard.js';
@@ -28,6 +34,7 @@ import {
   ARRIVED,
   declinePending,
   freeAt,
+  GIVEN,
   givenFrom,
   holdColumns,
   insertHold,
@@ -41,6 +48,7 @@ import {
   type HoldHost,
   type LetGoStock,
   type LineStockHoldRelief,
+  type LineStockHoldReliefRow,
   type LineStockHoldReliefWrite,
   type Scope,
 } from './line-stock-hold.js';
@@ -75,11 +83,12 @@ interface WaitingLine {
 function shelvesOf(freed: readonly FreedStock[]) {
   const shelves = new Map<string, FreedStock>();
   for (const { item, location, quantity } of freed) {
-    if (quantity <= 0n) continue;
     const key = lineStockHoldIdentityKey(item, location);
     const before = shelves.get(key)?.quantity ?? 0n;
     shelves.set(key, { item, location, quantity: before + quantity });
   }
+  for (const [key, { quantity }] of shelves)
+    if (quantity <= 0n) shelves.delete(key);
   return shelves;
 }
 
@@ -129,9 +138,9 @@ async function placesOfUnits(
 
 /** Since when each line stands: its item is chosen when it is made. */
 async function waitingSince(
-  { client, scope }: FreeingAt,
-  { binding }: OrderedForBound,
-  facts: readonly SupplyFact[],
+  { client, scope }: Pick<FreeingAt, 'client' | 'scope'>,
+  binding: LineStockBinding,
+  facts: readonly { readonly id: string; readonly hostId: string }[],
 ): Promise<ReadonlyMap<string, string>> {
   const { rows } = await asTrustedRuntimeLogin(client, () =>
     client.query<{ line: string; since: string }>(
@@ -207,7 +216,8 @@ async function waitingLines(
   for (const bound of bounds) {
     const { host: h } = bound.binding;
     const state = recordStateField(catalog, bound.binding);
-    if (state === undefined) continue;
+    const steps = lineStockWaitingAt(bound.binding);
+    if (state === undefined || !steps.length) continue;
     const line = storage.entity(h.lineEntity);
     const host = storage.entity(h.entity);
     const place =
@@ -232,7 +242,7 @@ async function waitingLines(
         company,
         shelves.map((shelf) => shelf.item),
         shelves.map((shelf) => shelf.location),
-        bound.on.arrivalStates,
+        steps,
         by?.lineId ?? null,
         by?.recordId ?? null,
       ],
@@ -281,7 +291,7 @@ async function waitingLines(
     if (!short.length) continue;
     const since = await waitingSince(
       at,
-      bound,
+      bound.binding,
       short.map(({ fact }) => fact),
     );
     for (const { fact, needs } of short)
@@ -451,6 +461,8 @@ export async function holdForWaiting(
 export async function passOn(
   at: Omit<FreeingAt, 'company'>,
   letGo: LetGoStock,
+  /** The hold a person let go; its page then says who has it. */
+  holdId: string | null = null,
 ): Promise<void> {
   if (!letGo.freed.length) return;
   const here = { ...at, company: letGo.company };
@@ -462,7 +474,7 @@ export async function passOn(
     letGo.company,
     waiting,
   );
-  await holdForWaiting(here, letGo.freed, locked, null, letGo.by);
+  await holdForWaiting(here, letGo.freed, locked, holdId, letGo.by);
 }
 
 /** What is left of an arrival once its own orders' lines have theirs. */
@@ -482,6 +494,201 @@ export function leftForWaiting(
       });
   }
   return [...left.values()];
+}
+
+/** Holds of free stock that give way, one plan for each record. */
+interface GivenHoldRow {
+  readonly hostEntityId: string;
+  readonly hostId: string;
+  readonly binding: LineStockBinding;
+  readonly id: string;
+  readonly line: string;
+  readonly unit: string;
+  readonly reason: string | null;
+  readonly shelf: string;
+  readonly item: string;
+  readonly location: string;
+  readonly quantity: bigint;
+  readonly since: string;
+}
+interface CatalogAt {
+  readonly client: PoolClient;
+  readonly target: StorageTargetPayloadV1;
+  readonly catalog: unknown;
+  readonly scope: Scope;
+  readonly company: string;
+}
+
+/** The live holds of free stock at these places, the youngest line first. */
+async function givenHolds(
+  { client, target, catalog, scope, company }: CatalogAt,
+  shelves: readonly FreedStock[],
+): Promise<GivenHoldRow[]> {
+  const cols = holdColumns(target);
+  if (!cols || !shelves.length) return [];
+  const { rows } = await client.query<{
+    id: string;
+    host: string;
+    line: string;
+    item: string;
+    location: string;
+    unit: string;
+    quantity: string;
+    reason: string | null;
+    number: string;
+  }>(
+    `SELECT record_id::text AS id, ${cols.record} AS host, ${cols.line} AS line,
+            ${cols.item} AS item, ${cols.location} AS location,
+            ${cols.unit} AS unit, ${cols.reason} AS reason,
+            ${cols.number} AS number, trim_scale(${cols.quantity})::text AS quantity
+       FROM ${cols.table}
+      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+        AND (${cols.item}, ${cols.location}) IN (
+          SELECT * FROM unnest($4::text[], $5::text[]))
+        AND ${cols.line} IS NOT NULL ${cols.own}
+        AND ${cols.state} = $6 AND archived_at IS NULL`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      company,
+      shelves.map((shelf) => shelf.item),
+      shelves.map((shelf) => shelf.location),
+      cols.active,
+    ],
+  );
+  const given = rows.filter(({ number }) => GIVEN.test(number));
+  const found: GivenHoldRow[] = [];
+  const storage = new LineStockStorage(target);
+  for (const { binding } of lineStockBindings(catalog)) {
+    if (!given.length || !binding.host.orderedOn) continue;
+    const line = storage.entity(binding.host.lineEntity);
+    const { rows: own } = await client.query<{ id: string }>(
+      `SELECT ${storage.id(line)}::text AS id FROM ${storage.table(line)}
+        WHERE ${storage.id(line)}::text = ANY($1::text[])
+          AND ${storage.company(line)} = $2::uuid`,
+      [given.map((hold) => hold.line), company],
+    );
+    const ids = new Set(own.map(({ id }) => id));
+    const mine = given.filter((hold) => ids.has(hold.line));
+    if (!mine.length) continue;
+    const since = await waitingSince(
+      { client, scope },
+      binding,
+      mine.map((hold) => ({ id: hold.line, hostId: hold.host })),
+    );
+    for (const hold of mine)
+      found.push({
+        hostEntityId: binding.host.entity,
+        hostId: hold.host,
+        binding,
+        id: hold.id,
+        line: hold.line,
+        unit: hold.unit,
+        reason: hold.reason,
+        shelf: lineStockHoldIdentityKey(hold.item, hold.location),
+        item: hold.item,
+        location: hold.location,
+        quantity: fulfillmentQuantity(hold.quantity),
+        since: since.get(hold.line)!,
+      });
+  }
+  return found.sort((a, b) =>
+    a.since > b.since ? -1 : a.since < b.since ? 1 : a.id < b.id ? 1 : -1,
+  );
+}
+
+/** The records that may have to give way when this much leaves. */
+export async function givingHosts(
+  at: CatalogAt,
+  leaving: readonly FreedStock[],
+): Promise<HoldHost[]> {
+  const shelves = shelvesOf(leaving);
+  if (!shelves.size || !linesWait(at.catalog)) return [];
+  const left = new Map([...shelves].map(([key, s]) => [key, s.quantity]));
+  const hosts: HoldHost[] = [];
+  for (const hold of await givenHolds(at, [...shelves.values()])) {
+    const rest = left.get(hold.shelf) ?? 0n;
+    if (rest <= 0n) continue;
+    left.set(hold.shelf, rest - hold.quantity);
+    hosts.push({ entityId: hold.hostEntityId, recordId: hold.hostId });
+  }
+  return hosts;
+}
+
+/**
+ * WAITING-STOCK-1: goods that must leave go. What a return to the supplier or a
+ * count takes beyond what is free, holds of free stock give up, the youngest
+ * line first: nobody asked for them, and no good piece then lies free while a
+ * line waits. What was bought for a line, what a move of a person holds and
+ * what a sales order reserved stays as protected as ever: then the posting is
+ * refused as before. Read under the stock keys.
+ */
+export async function planGivingWay(
+  at: CatalogAt,
+  leaving: readonly FreedStock[],
+  /** Holds that leave with the goods they brought. */
+  named: readonly LineStockHoldRelief[],
+  ended: string,
+): Promise<LineStockHoldRelief[]> {
+  const { client, target, scope, company } = at;
+  const cols = holdColumns(target);
+  const shelves = shelvesOf(leaving);
+  if (!cols || !shelves.size || !linesWait(at.catalog)) return [];
+  const missing = new Map<string, bigint>();
+  const gone = new Set<string>();
+  for (const { rows } of named) for (const { holdId } of rows) gone.add(holdId);
+  for (const [key, { item, location, quantity }] of shelves) {
+    const free = await freeAt(client, cols, scope, company, item, location);
+    const with_ = named
+      .flatMap(({ rows }) => rows)
+      .filter((r) => lineStockHoldIdentityKey(r.item, r.location) === key)
+      .reduce((sum, r) => sum + r.relief, 0n);
+    missing.set(key, quantity - with_ - free);
+  }
+  const plans = new Map<
+    string,
+    LineStockHoldRelief & { rows: LineStockHoldReliefRow[] }
+  >();
+  const storage = new LineStockStorage(target);
+  for (const hold of await givenHolds(at, [...shelves.values()])) {
+    const rest = missing.get(hold.shelf) ?? 0n;
+    if (rest <= 0n || gone.has(hold.id)) continue;
+    const relief = rest < hold.quantity ? rest : hold.quantity;
+    missing.set(hold.shelf, rest - relief);
+    const { label, lines } = await readLines(
+      client,
+      target,
+      storage,
+      hold.binding,
+      hold.hostId,
+      company,
+    );
+    const plan = plans.get(hold.hostId) ?? {
+      cols,
+      scope,
+      company,
+      hostId: hold.hostId,
+      label,
+      slipName: '',
+      ended,
+      rows: [],
+      hostEntityId: hold.hostEntityId,
+    };
+    plans.set(hold.hostId, plan);
+    plan.rows.push({
+      holdId: hold.id,
+      line: hold.line,
+      lineNumber: lines.find((l) => l.id === hold.line)?.number ?? '0',
+      item: hold.item,
+      location: hold.location,
+      unit: hold.unit,
+      quantity: hold.quantity,
+      relief,
+      reason: hold.reason,
+      given: true,
+    });
+  }
+  return [...plans.values()];
 }
 
 /** The holds one arrival or put-back made for lines that waited, for its page:
@@ -511,7 +718,8 @@ export async function heldFromArrival(
       block?.header?.entity === arrival.entityId
     );
   });
-  if (!cols || !brings) return [];
+  const letGo = arrival.entityId.endsWith(':entity.reservation');
+  if (!cols || !(brings || letGo)) return [];
   const { rows } = await client.query<{
     line: string;
     quantity: string;

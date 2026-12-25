@@ -56,6 +56,11 @@ export const LINE_STOCK_RETURN_CHOICE_OPERATION_READER = 156;
  * record's line free for anybody, and would never let such a hold go.
  */
 export const LINE_STOCK_ORDERED_ON_OPERATION_READER = 174;
+/**
+ * WAITING-STOCK-1: a runtime below this rung would leave free what the owner
+ * said is held for the lines that wait from this step on.
+ */
+export const LINE_STOCK_WAITS_OPERATION_READER = 227;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -186,6 +191,12 @@ export const LineStockBinding = z.strictObject({
      * are derived (`lineStockArrivals`) and compile derives them again.
      * `keptReleases` are the moves that ended the record before a way back was
      * added: they still let go. Absent when there is none.
+     *
+     * WAITING-STOCK-1: goods that name no line are held for a line only where
+     * the owner said that it waits: at the steps where a move of the record
+     * holds, and from the step `waits.from` on. `waits.states` is derived
+     * (`lineStockWaits`): the steps a record reaches only through that one.
+     * Absent when the owner said nothing: then no draft takes free stock.
      */
     orderedOn: z
       .strictObject({
@@ -194,6 +205,9 @@ export const LineStockBinding = z.strictObject({
         arrivalStates: z.array(id).min(1).max(64),
         releaseMoves: z.array(id).max(64),
         keptReleases: z.array(id).min(1).max(64).optional(),
+        waits: z
+          .strictObject({ from: id, states: z.array(id).min(1).max(64) })
+          .optional(),
       })
       .optional(),
   }),
@@ -396,6 +410,52 @@ export function lineStockKeptReleases(
     .filter((m) => moves.has(m) && !derived.has(m))
     .sort();
 }
+
+/**
+ * WAITING-STOCK-1: the steps at which a record's lines wait for free stock when
+ * the owner said "from `from` on": `from` itself, and every step a record comes
+ * to only after it, until a move lets go. A step a record may stand at without
+ * having passed `from` is no such step. Never one where nothing is held.
+ */
+export function lineStockWaits(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  from: string,
+  arrivals: {
+    readonly arrivalStates: readonly string[];
+    readonly releaseMoves: readonly string[];
+  },
+): string[] {
+  const initial = record(machine) ? target(machine.initialState) : undefined;
+  if (initial === undefined) return [];
+  const into = lifecycleMoves(machine, operations)
+    .filter((m) => m.to === from)
+    .map((m) => m.id);
+  const there = new Set<string>();
+  const before = new Set<string>();
+  for (const { step } of holdWalk(
+    machine,
+    operations,
+    into,
+    arrivals.releaseMoves,
+    [{ state: initial, held: initial === from }],
+  ).values())
+    (step.held ? there : before).add(step.state);
+  return [...there]
+    .filter((st) => !before.has(st) && arrivals.arrivalStates.includes(st))
+    .sort();
+}
+
+/** The steps at which lines of this take wait for free stock. */
+export const lineStockWaitingAt = ({ host }: LineStockBinding): string[] => {
+  const { hold, orderedOn } = host;
+  if (!orderedOn) return [];
+  const said = [
+    ...(hold?.holdingStates ?? []),
+    ...(orderedOn.waits?.states ?? []),
+  ];
+  return orderedOn.arrivalStates.filter((st) => said.includes(st));
+};
 
 /**
  * One step of the walk: the state, whether the record holds there, and
@@ -913,6 +973,17 @@ export function hasLineStockOrderedOn(value: unknown): boolean {
       record(lineStock) &&
       record(lineStock.host) &&
       Object.hasOwn(lineStock.host, 'orderedOn'),
+  );
+}
+
+/** WAITING-STOCK-1: the owner said from which step lines wait. */
+export function hasLineStockWaits(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      record(lineStock.host.orderedOn) &&
+      Object.hasOwn(lineStock.host.orderedOn, 'waits'),
   );
 }
 
@@ -1679,7 +1750,14 @@ export function lineStockDeclarationProblem(
           ) ||
         JSON.stringify(on.arrivalStates) !==
           JSON.stringify(derived.arrivalStates) ||
-        JSON.stringify(on.releaseMoves) !== JSON.stringify(derived.releaseMoves)
+        JSON.stringify(on.releaseMoves) !==
+          JSON.stringify(derived.releaseMoves) ||
+        (on.waits !== undefined &&
+          (!on.waits.states.includes(on.waits.from) ||
+            JSON.stringify(on.waits.states) !==
+              JSON.stringify(
+                lineStockWaits(machine, operations, on.waits.from, derived),
+              )))
       )
         return fail('lineStock.orderedOn');
     }

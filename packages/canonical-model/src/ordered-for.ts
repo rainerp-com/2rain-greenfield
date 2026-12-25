@@ -63,6 +63,8 @@ export type RecordSupply = {
       readonly status: 'ready';
       /** What is free on the shelf was read and taken off `toOrder`. */
       readonly shelfRead: boolean;
+      /** Lines of some record wait: what is over may be held for them. */
+      readonly waits?: true;
       readonly lines: readonly RecordSupplyLine[];
       /** Orders still in draft that more can be added to. */
       readonly drafts: readonly {
@@ -125,7 +127,12 @@ export interface OrderLinePurpose {
 }
 export type OrderPurposes =
   | { readonly status: 'withheld' }
-  | { readonly status: 'ready'; readonly lines: readonly OrderLinePurpose[] };
+  | {
+      readonly status: 'ready';
+      /** Lines of some record wait: what is over may be held for them. */
+      readonly waits?: true;
+      readonly lines: readonly OrderLinePurpose[];
+    };
 
 /** WAITING-STOCK-1: what an arrival or a put-back brought that nobody had
  * ordered for a line, and that was held for the lines that waited longest. */
@@ -134,16 +141,19 @@ export type ArrivalGiven =
   | { readonly status: 'withheld' }
   | {
       readonly status: 'ready';
-      readonly holds: readonly {
-        readonly quantity: string;
-        readonly unit: string;
-        readonly item: string | null;
-        /** Null when the person may not open it. */
-        readonly record: OrderLinePurpose['record'];
-        /** What became of the hold; null while it holds. */
-        readonly ended: string | null;
-      }[];
+      /** It is the page of a hold a person let go, not of an arrival. */
+      readonly letGo: boolean;
+      /** Null for a record the person may not open: nothing of it is told. */
+      readonly holds: readonly (GivenHoldShown | null)[];
     };
+export interface GivenHoldShown {
+  readonly quantity: string;
+  readonly unit: string;
+  readonly item: string | null;
+  readonly record: OrderLinePurpose['record'];
+  /** What became of the hold; null while it holds. */
+  readonly ended: string | null;
+}
 
 /** One line of the order's form, filled for a record's short line. */
 export interface OfferedOrderLine {

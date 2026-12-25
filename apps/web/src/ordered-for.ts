@@ -1,5 +1,6 @@
 import {
   type ArrivalGiven,
+  type GivenHoldShown,
   comingOn,
   stillNeeded,
   type ExtraOrdered,
@@ -157,6 +158,11 @@ const heldNotes = (
         `${named(line)}: ${count(line, line.held)} here and held for this record. Nobody else can take it.`,
       ];
 
+/** WAITING-STOCK-1: where lines wait, what is left over may be held for one. */
+const OR_HELD = 'free stock, or held for the next line that waits';
+const orHeld = (sentence: string, waits: boolean | undefined) =>
+  waits ? sentence.replace('free stock', OR_HELD) : sentence;
+
 export function supplyWords(supply: RecordSupply): SupplyWords | null {
   if (supply.status === 'withheld')
     return { rows: [], notes: ['Not shown to you.'] };
@@ -196,13 +202,15 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
       : [
           `${named(line)}: ${count(line, line.toOrder)} still to order${supply.shelfRead || !line.fromStock ? '' : ' at most; what is free in stock is not shown to you'}.`,
         ]),
-    ...comingNotes(line),
+    ...comingNotes(line).map((note) => orHeld(note, supply.waits)),
   ]);
   return rows.length || notes.length ? { rows, notes } : null;
 }
 
 /** What an order's page says of one line that was bought for a record. */
-export function purposeWords(line: OrderLinePurpose): string {
+export const purposeWords = (line: OrderLinePurpose, waits?: boolean): string =>
+  orHeld(purposeSentence(line), waits);
+function purposeSentence(line: OrderLinePurpose): string {
   const free = line.stocked
     ? 'What arrives is free stock.'
     : 'What arrives is not for it, and this item is not kept in stock.';
@@ -248,12 +256,19 @@ export function purposeWords(line: OrderLinePurpose): string {
 export const purposeName = named;
 
 /** WAITING-STOCK-1: of one hold on the page of the arrival it came with. */
-export const GIVEN_INTRO =
-  'It was ordered for no record, so it is held for the lines that waited longest.';
-type Given = Extract<ArrivalGiven, { status: 'ready' }>['holds'][number];
-export const givenWhat = (hold: Given) =>
+export const givenIntro = (letGo: boolean) =>
+  letGo
+    ? {
+        title: 'Held for the next in line',
+        text: 'What was let go is held for the lines that waited longest.',
+      }
+    : {
+        title: 'Held from what came here',
+        text: 'It was ordered for no record, so it is held for the lines that waited longest.',
+      };
+export const givenWhat = (hold: GivenHoldShown) =>
   `${count(hold, hold.quantity)}${hold.item ? ` ${hold.item}` : ''}`;
-export const givenSince = (hold: Given) =>
+export const givenSince = (hold: GivenHoldShown) =>
   hold.ended === null
     ? 'Nobody else can take it.'
     : `Since then: ${hold.ended}.`;

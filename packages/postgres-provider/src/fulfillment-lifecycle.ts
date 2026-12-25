@@ -552,6 +552,16 @@ async function release(
             )
           ],
         ),
+        {
+          reason: reservation[
+            fulfillmentColumn(binding.reservation, 'reservation_reason')
+          ] as string | null,
+          number: String(
+            reservation[
+              fulfillmentColumn(binding.reservation, 'reservation_number')
+            ],
+          ),
+        },
       )
     : null;
   if (letGo && !letGo.allowed)
@@ -668,6 +678,8 @@ async function release(
         ],
         by: hold && typeof heldFor === 'string' ? { lineId: heldFor } : {},
       },
+      // Its own page says who has it now.
+      prepared.recordId,
     );
   return transition(prepared, Number(updated.rows[0]!.revision), before, after);
 }

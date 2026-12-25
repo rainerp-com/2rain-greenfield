@@ -27,6 +27,7 @@ import {
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   heldForLines,
+  type HeldForLine,
   readLinesOf,
   slipLinesOf,
   type HoldLine,
@@ -197,7 +198,7 @@ export interface SupplyFact extends HoldLine {
    * what no order has brought yet. */
   readonly owed: string;
   /** Null when it was not asked for. */
-  readonly holds: readonly { recordId: string; quantity: string }[] | null;
+  readonly holds: readonly HeldForLine[] | null;
   readonly held: string;
   readonly orders: readonly OrderedForFact[];
 }

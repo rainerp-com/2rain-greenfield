@@ -57,6 +57,7 @@ import {
   readLinesOf,
   lineStockHoldIdentityKey,
   lineStockHoldLetsGo,
+  linesWait,
 } from './line-stock-hold.js';
 import { lineStockMachines, LineStockStorage } from './line-stock-guard.js';
 import { extraAsked, extraKey, type ExtraAsked } from './ordered-for-asked.js';
@@ -135,6 +136,10 @@ interface HostFact {
   readonly state: string | null;
   readonly archived: boolean;
 }
+
+/** WAITING-STOCK-1: whether lines of any record wait for free stock. */
+const waitsIn = (view: RequestRuntimeView): { readonly waits?: true } =>
+  linesWait(view.projections.operation.payload) ? { waits: true } : {};
 
 /** The unit an order's line is made in: the line's own, else its item's. */
 const unitOf = (line: SupplyFact) => line.unit ?? line.baseUnit;
@@ -346,7 +351,12 @@ export function orderedForRead(
     view: RequestRuntimeView,
     { binding }: OrderedForBound,
     line: SupplyFact,
-  ) => (lineStockHoldLetsGo(binding) ? (line.holds ?? []) : []);
+    /** The record stands where a move of its own holds. */
+    holding: boolean,
+  ) =>
+    (line.holds ?? [])
+      .filter(lineStockHoldLetsGo(binding, holding))
+      .map(({ recordId, quantity }) => ({ recordId, quantity }));
 
   /** One record's lines, or null when the person may not read them. */
   const supplyOf = async (
@@ -377,6 +387,12 @@ export function orderedForRead(
       stock,
     );
     const free = stock ? await shelvesOf(view, company, storage, lines) : null;
+    const host = (await hostsOf(view, company, storage, bound, [hostId])).get(
+      hostId,
+    );
+    const holding = (bound.binding.host.hold?.holdingStates ?? []).includes(
+      String(host?.state),
+    );
     const toOrder = stillToOrder(
       lines.map((line) => ({
         ...line,
@@ -401,7 +417,7 @@ export function orderedForRead(
         held: line.holds ? line.held : null,
         toOrder: toOrder[k]!,
         followed: line.followed,
-        letGo: letGoIds(view, bound, line),
+        letGo: letGoIds(view, bound, line, holding),
         orders: line.orders.map(({ orderLineId: _line, ...order }) => {
           void _line;
           return order;
@@ -475,6 +491,7 @@ export function orderedForRead(
           status: 'ready',
           offered,
           shelfRead: supply.shelfRead,
+          ...waitsIn(view),
           lines: supply.lines,
           drafts: offered
             ? await draftsOf(view, company, bound.order).catch(() => [])
@@ -561,6 +578,7 @@ export function orderedForRead(
           return { status: 'withheld' };
         return {
           status: 'ready',
+          ...waitsIn(view),
           lines: await purposesOf(
             view,
             company,
@@ -606,10 +624,24 @@ export function orderedForRead(
       if (!readable.length) return { status: 'withheld' };
       const named = new Map<
         string,
-        { record: OrderLinePurpose['record']; item: string | null }
+        {
+          record: OrderLinePurpose['record'];
+          item: string | null;
+          /** The person may read the slip that took it, and so its name. */
+          slips: boolean;
+        }
       >();
       for (const bound of readable) {
-        const { binding } = bound;
+        const { binding, operationId } = bound;
+        const slips = await mayRead(view, company, [
+          queryOf(
+            lineStockMachines(
+              view.projections.operation.payload,
+              operationId,
+              binding,
+            ).slip.entityId,
+          ),
+        ]);
         const lines = await moduleRead(pool, view, (client) =>
           readLinesOf(
             client,
@@ -634,18 +666,29 @@ export function orderedForRead(
                 lineNumber: Number(line.number),
               },
               item: line.name ?? line.sku,
+              slips,
             });
         }
       }
       return {
         status: 'ready',
-        holds: rows.map((row) => ({
-          quantity: row.quantity,
-          unit: row.unit,
-          item: named.get(row.line)?.item ?? null,
-          record: named.get(row.line)?.record ?? null,
-          ended: row.ended,
-        })),
+        letGo: record.entityId.endsWith(':entity.reservation'),
+        // Of a record this person may not open: that there is one, no more.
+        holds: rows.map((row) => {
+          const line = named.get(row.line);
+          return line
+            ? {
+                quantity: row.quantity,
+                unit: row.unit,
+                item: line.item,
+                record: line.record,
+                ended:
+                  row.ended?.startsWith('Taken on ') && !line.slips
+                    ? 'Taken from stock'
+                    : row.ended,
+              }
+            : null;
+        }),
       };
     },
 

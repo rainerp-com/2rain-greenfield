@@ -190,3 +190,14 @@ export function withOrderingFor(
   const base = withoutOrderingFor(holding, application);
   return changed(base, orderingChange(base));
 }
+
+/** WAITING-STOCK-1: the owner says that lines wait from this step on. */
+export const waitsChange = (step: string | null, record = JOB) => ({
+  kind: 'extendLifecycle',
+  entity: entity(record),
+  states: [],
+  transitions: [],
+  stock: { lines: relation(`${record}_lines_parent`), waitsFrom: step },
+});
+export const withWaits = (authored: Json, step = 'Draft'): Json =>
+  changed(authored, waitsChange(step));

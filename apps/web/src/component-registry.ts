@@ -108,7 +108,7 @@ import type {
 } from '../../../packages/canonical-model/src/ordered-for.js';
 import {
   count,
-  GIVEN_INTRO,
+  givenIntro,
   givenSince,
   givenWhat,
   ORDER_FOR,
@@ -6489,7 +6489,7 @@ export function renderPurposes(context: SurfaceComponentContext): string {
               name
                 ? `for ${page ? `<a href="${escapeHtml(surfaceHref(page, line.record!.recordId, false, context))}">${escapeHtml(name)}</a>` : escapeHtml(name)}. `
                 : ''
-            }${escapeHtml(purposeWords(line))}</li>`;
+            }${escapeHtml(purposeWords(line, purposes.waits))}</li>`;
           })
           .join('')}</ul>`;
   return `<section class="panel" data-order-purposes="${purposes.status}"><h2>What these lines are for</h2>${body}</section>`;
@@ -6500,25 +6500,24 @@ export function renderGiven(context: SurfaceComponentContext): string {
   const given =
     context.data?.status === 'READY' ? context.data.given : undefined;
   if (!given) return '';
+  const { title, text } = givenIntro(given.status === 'ready' && given.letGo);
   const body =
     given.status === 'withheld'
       ? '<p>For records you cannot open.</p>'
-      : `<p>${escapeHtml(GIVEN_INTRO)}</p><ul>${given.holds
+      : `<p>${escapeHtml(text)}</p><ul>${given.holds
           .map((hold) => {
+            if (!hold?.record) return '<li>For another record.</li>';
             const { record } = hold;
-            const page = record && recordPageOf(context, record.entityId);
-            const name =
-              record && `${record.name}, line ${String(record.lineNumber)}`;
+            const page = recordPageOf(context, record.entityId);
+            const name = `${record.name}, line ${String(record.lineNumber)}`;
             return `<li>${escapeHtml(givenWhat(hold))} for ${
-              name
-                ? page
-                  ? `<a href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">${escapeHtml(name)}</a>`
-                  : escapeHtml(name)
-                : 'a record you cannot open'
+              page
+                ? `<a href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">${escapeHtml(name)}</a>`
+                : escapeHtml(name)
             }. ${escapeHtml(givenSince(hold))}</li>`;
           })
           .join('')}</ul>`;
-  return `<section class="panel" data-arrival-given="${given.status}"><h2>Held from what came here</h2>${body}</section>`;
+  return `<section class="panel" data-arrival-given="${given.status}"><h2>${escapeHtml(title)}</h2>${body}</section>`;
 }
 
 /** SUPPLIER-CREDIT-1: billed goods that went back and wait for a credit. */

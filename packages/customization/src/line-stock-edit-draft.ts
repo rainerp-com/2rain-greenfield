@@ -11,6 +11,7 @@ import {
   lineStockApprovalGate,
   lineStockCancellingMoves,
   lineStockEndingMoves,
+  lineStockWaits,
 } from '../../canonical-model/src/line-stock.js';
 import { HOLD_EDIT_SENTENCES } from './apply/line-stock-edit.js';
 import { isTenantId } from './apply/shared.js';
@@ -57,6 +58,12 @@ export interface LineStockEditTarget {
     readonly approved: boolean;
   }[];
   readonly approval: boolean;
+  /** WAITING-STOCK-1: the steps its lines can wait for stock from, and the one
+   * chosen; absent where its lines cannot be ordered for. */
+  readonly waits?: {
+    readonly steps: readonly string[];
+    readonly from: string | null;
+  };
   /** The names allowed before the approval today, by label. */
   readonly beforeApproval: {
     readonly take: readonly string[];
@@ -158,6 +165,23 @@ export function lineStockEditTargets(source: unknown): LineStockEditTarget[] {
         approved: gate.after.includes(String(st.stateId)),
       })),
       approval: gate.approval,
+      ...(isObject(host.orderedOn) && {
+        waits: {
+          steps: rows(machine, 'states')
+            .map((st) => String(st.stateId))
+            .filter((id) =>
+              lineStockWaits(machine, operations, id, {
+                arrivalStates: (host.orderedOn as Row)
+                  .arrivalStates as string[],
+                releaseMoves: (host.orderedOn as Row).releaseMoves as string[],
+              }).includes(id),
+            )
+            .map(stateLabel),
+          from: isObject(host.orderedOn.waits)
+            ? stateLabel(String(host.orderedOn.waits.from))
+            : null,
+        },
+      }),
       beforeApproval: {
         take: ((stored.takeStates as string[] | undefined) ?? []).map((s) =>
           stateLabel(s),
@@ -199,6 +223,9 @@ export interface LineStockEditChoice {
    * refused.
    */
   readonly shownTakeIn?: readonly string[];
+  /** WAITING-STOCK-1: the step lines wait from, null for none; and as shown. */
+  readonly waitsFrom?: string | null;
+  readonly shownWaitsFrom?: string | null;
   readonly shownBeforeApproval?: {
     readonly take: readonly string[];
     readonly hold: readonly string[];
@@ -292,7 +319,22 @@ export function draftLineStockEdit(
         };
     }
   }
-  if (!moves.length && !takeIn && !before)
+  let waitsFrom: string | null | undefined;
+  if (
+    choice.waitsFrom !== undefined &&
+    choice.waitsFrom !== (choice.shownWaitsFrom ?? target.waits?.from ?? null)
+  ) {
+    const now = target.waits?.from ?? null;
+    if (choice.shownWaitsFrom !== undefined && choice.shownWaitsFrom !== now)
+      throw stale('the step lines wait for stock from');
+    if (
+      choice.waitsFrom !== null &&
+      !target.waits?.steps.includes(choice.waitsFrom)
+    )
+      throw new Error(HOLD_EDIT_SENTENCES.noState(choice.waitsFrom));
+    waitsFrom = choice.waitsFrom;
+  }
+  if (!moves.length && !takeIn && !before && waitsFrom === undefined)
     throw new Error(
       'Change what a move does to held stock, or the steps where Take works.',
     );
@@ -306,6 +348,7 @@ export function draftLineStockEdit(
       ...(moves.length && { moves }),
       ...(takeIn && { takeIn }),
       ...(before && { beforeApproval: before }),
+      ...(waitsFrom !== undefined && { waitsFrom }),
     },
   };
 }
@@ -322,6 +365,17 @@ export function lineStockMoveSentence(
   return before === undefined
     ? `${move} (new): ${LINE_STOCK_ROLE_WORDS[after]}.`
     : `${move}: ${LINE_STOCK_ROLE_WORDS[before]} → ${LINE_STOCK_ROLE_WORDS[after]}.`;
+}
+
+/** WAITING-STOCK-1: from which step the lines wait, before and after. */
+export function waitsSentence(
+  label: string,
+  was: string | null,
+  now: string | null,
+): string {
+  return now === null
+    ? `Lines of ${label} no longer wait for stock from ${was ?? 'a step'} on, only where a move holds stock. What is held for them now stays held.`
+    : `Lines of ${label} wait for stock from ${now} on${was === null ? '' : ` (until now from ${was} on)`}. Goods that name no line, or more than a line needs, are held for them by themselves when they come in, are put back or are let go: for the line that was made first and still needs them and has none on order, then the next. At ${now} already nobody else can take them. A person can let them go. Nothing else is held, taken or ordered by this, and what is in stock now stays free.`;
 }
 
 /** Review L3: the take steps, before and after; none means every step. */
@@ -377,6 +431,10 @@ export function lineStockEditSentences(
     lines.push(
       ...beforeApprovalSentences(target.beforeApproval, stock.beforeApproval),
     );
+  if (stock.waitsFrom !== undefined)
+    lines.push(
+      waitsSentence(target.label, target.waits?.from ?? null, stock.waitsFrom),
+    );
   const holdsNow = target.moves.filter((m) => m.does === 'holds');
   const holding = (stock.moves ?? [])
     .filter((m) => m.does === 'holds')
@@ -419,7 +477,10 @@ export function lineStockChangeSentences(from: unknown, to: unknown): string[] {
     const heldWas = was.moves.filter((m) => m.does === 'holds');
     const heldNow = target.moves.filter((m) => m.does === 'holds');
     const moves = heldWas.length || heldNow.length ? changed : [];
-    if (!moves.length && !takeChanged && !names.length) continue;
+    const waitWas = was.waits?.from ?? null;
+    const waitNow = target.waits?.from ?? null;
+    if (!moves.length && !takeChanged && !names.length && waitWas === waitNow)
+      continue;
     out.push(
       `How the ${target.label} holds stock for its ${target.linesLabel}, move by move:`,
       ...moves.map(({ m, prior }) =>
@@ -427,6 +488,8 @@ export function lineStockChangeSentences(from: unknown, to: unknown): string[] {
       ),
     );
     if (takeChanged) out.push(takeSentence(takeWas, takeNow));
+    if (waitWas !== waitNow)
+      out.push(waitsSentence(target.label, waitWas, waitNow));
     out.push(...names);
     const leaving = moves
       .filter(({ m, prior }) => prior === undefined && m.does === 'leaves')

@@ -18,6 +18,7 @@ import {
   ORDER,
   withGoodsBack,
   withOrderingFor,
+  withWaits,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
 import { waitingSteps } from '../helpers/waiting-stock-steps.js';
@@ -30,7 +31,7 @@ test(
       'waiting-stock',
       async ({ connection, pool }) => {
         const w = await partForRecordWorld(
-          withGoodsBack(withOrderingFor()),
+          withWaits(withGoodsBack(withOrderingFor())),
           'waiting-stock',
           connection,
           pool,

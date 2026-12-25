@@ -26,6 +26,7 @@ import {
   JOB,
   ns,
   withOrderingFor,
+  withWaits,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
 import {
@@ -42,7 +43,7 @@ test(
       'waiting-stock-back',
       async ({ connection, pool }) => {
         const w = await partForRecordWorld(
-          withOrderingFor(true),
+          withWaits(withOrderingFor(true)),
           'waiting-stock-back',
           connection,
           pool,
@@ -105,6 +106,7 @@ test(
             });
             assert.deepEqual(await from(arrived), {
               status: 'ready',
+              letGo: false,
               holds: [hold(k, 'K', '4'), hold(l, 'L', '2')],
             });
             assert.deepEqual(

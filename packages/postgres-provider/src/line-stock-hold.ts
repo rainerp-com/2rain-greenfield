@@ -39,6 +39,7 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
 import {
   lineStockBindings,
+  lineStockWaitingAt,
   lineStockPosition,
   type LineStockBinding,
   type LineStockSlipLine,
@@ -472,12 +473,12 @@ export const ARRIVED = 'Held when it arrived';
 /**
  * WAITING-STOCK-1: the end of the number of a hold that was made of stock
  * nobody had ordered for its line: `from` and the head of the ID of the arrival
- * that brought it, or `stock` where a hold was let go. It has the reason of
+ * that brought it or of the hold a person let go, or `stock`. It has the reason of
  * every hold a receipt makes, so migration 0260 counts it with them.
  */
 export const givenFrom = (recordId: string | null) =>
   ` from ${recordId === null ? 'stock' : recordId.slice(0, 8)}`;
-const GIVEN = / from (?:[0-9a-f]{8}|stock)$/u;
+export const GIVEN = / from (?:[0-9a-f]{8}|stock)$/u;
 
 /** Stock that became free at one place just now. */
 export interface FreedStock {
@@ -1106,7 +1107,7 @@ async function heldIdentities(
 /** WAITING-STOCK-1: whether lines of any record of this release can wait. */
 export const linesWait = (catalog: unknown): boolean =>
   lineStockBindings(catalog).some(
-    ({ binding }) => binding.host.orderedOn !== undefined,
+    ({ binding }) => lineStockWaitingAt(binding).length > 0,
   );
 
 /**
@@ -1191,14 +1192,21 @@ export async function applyLineStockHold(
         ))
       )
         continue;
-      if ((await liveHolds(client, cols, scope, company, hostId)).length)
+      const live = await liveHolds(client, cols, scope, company, hostId);
+      const byHand =
+        live.length > 0 &&
+        role !== 'lines' &&
+        (
+          await letGoByPerson(client, target, catalog, binding, company, hostId)
+        )(live[0]!);
+      if (live.length)
         throw refuse(
           LINE_STOCK_HOLD_REFUSED,
           role === 'lines'
             ? `${noun} are held for this record. Release the hold before changing the lines.`
             : role === 'location'
-              ? `${noun} are held for this record at its place. ${lineStockHoldLetsGo(binding) ? 'Let them go on its page' : 'Release the hold'} before changing where they are taken from.`
-              : `${noun} are held for this record. ${lineStockHoldLetsGo(binding) ? 'Let them go on its page' : 'Release the hold'} before archiving it.`,
+              ? `${noun} are held for this record at its place. ${byHand ? 'Let them go on its page' : 'Release the hold'} before changing where they are taken from.`
+              : `${noun} are held for this record. ${byHand ? 'Let them go on its page' : 'Release the hold'} before archiving it.`,
         );
       continue;
     }
@@ -1390,6 +1398,8 @@ export interface LineStockHoldRelief {
   readonly hostId: string;
   readonly label: string | null;
   readonly slipName: string;
+  /** WAITING-STOCK-1: the record's type, where a review names it. */
+  readonly hostEntityId?: string;
   /** Why the relieved holds ended, where no slip took them. */
   readonly ended?: string;
   readonly rows: readonly LineStockHoldReliefRow[];
@@ -2042,6 +2052,14 @@ async function cameForLine(
   return fulfillmentQuantity(rows[0]!.came);
 }
 
+/** One live hold of a line, and what made it. */
+export interface HeldForLine {
+  readonly recordId: string;
+  readonly quantity: string;
+  readonly reason: string | null;
+  readonly given: boolean;
+}
+
 /**
  * PART-FOR-JOB-1: what is held for these lines, for a page: no lock, and the
  * caller has checked that the person may read reservations. The caller has
@@ -2053,17 +2071,18 @@ export async function heldForLines(
   scope: Scope,
   company: string,
   lineIds: readonly string[],
-): Promise<
-  ReadonlyMap<string, readonly { recordId: string; quantity: string }[]>
-> {
+): Promise<ReadonlyMap<string, readonly HeldForLine[]>> {
   const cols = holdColumns(target);
   if (!cols) throw new Error('line-stock hold storage is missing');
   const { rows } = await client.query<{
     line: string;
     recordId: string;
     quantity: string;
+    reason: string | null;
+    number: string;
   }>(
     `SELECT ${cols.line} AS line, record_id::text AS "recordId",
+            ${cols.reason} AS reason, ${cols.number} AS number,
             trim_scale(${cols.quantity})::text AS quantity
        FROM ${cols.table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
@@ -2072,9 +2091,12 @@ export async function heldForLines(
       ORDER BY record_id`,
     [scope.tenantId, scope.environmentId, company, lineIds, cols.live],
   );
-  const held = new Map<string, { recordId: string; quantity: string }[]>();
-  for (const { line, ...hold } of rows)
-    held.set(line, [...(held.get(line) ?? []), hold]);
+  const held = new Map<string, HeldForLine[]>();
+  for (const { line, number, ...hold } of rows)
+    held.set(line, [
+      ...(held.get(line) ?? []),
+      { ...hold, given: GIVEN.test(number) },
+    ]);
   return held;
 }
 
@@ -2117,24 +2139,66 @@ export async function lineStockHoldLetGo(
   catalog: unknown,
   company: string,
   hostId: string,
+  hold: { readonly reason: string | null; readonly number: string },
 ): Promise<LetGo> {
   const storage = new LineStockStorage(target);
   for (const { binding } of lineStockBindings(catalog)) {
-    if (!lineStockHoldLetsGo(binding)) continue;
+    if (binding.host.orderedOn === undefined) continue;
     const host = storage.entity(binding.host.entity);
     const { rowCount } = await client.query(
       `SELECT 1 FROM ${storage.table(host)}
         WHERE ${storage.id(host)}::text = $1 AND ${storage.company(host)} = $2::uuid`,
       [hostId, company],
     );
-    if (rowCount === 1) return { allowed: true, reason: LET_GO };
+    if (rowCount !== 1) continue;
+    const lets = await letGoByPerson(
+      client,
+      target,
+      catalog,
+      binding,
+      company,
+      hostId,
+    );
+    if (lets({ reason: hold.reason, given: GIVEN.test(hold.number) }))
+      return { allowed: true, reason: LET_GO };
   }
   return { allowed: false };
 }
 
-/** Whether a person lets go what arrived, for no move of the record holds. */
-export const lineStockHoldLetsGo = (binding: LineStockBinding): boolean =>
-  binding.host.orderedOn !== undefined && !binding.host.hold?.placeMoves.length;
+/**
+ * Which holds a person lets go on their own page. Where no move of the record
+ * holds: every one, for no move lets them go. Where one does: what was held of
+ * free stock (WAITING-STOCK-1), for nobody asked for it; and what arrived for
+ * the line while its record stands before the step that holds.
+ */
+export const lineStockHoldLetsGo =
+  (binding: LineStockBinding, holding: boolean) =>
+  (hold: { readonly reason: string | null; readonly given?: boolean }) =>
+    binding.host.orderedOn !== undefined &&
+    (!binding.host.hold?.placeMoves.length ||
+      hold.given === true ||
+      (hold.reason === ARRIVED && !holding));
+
+async function letGoByPerson(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  binding: LineStockBinding,
+  company: string,
+  hostId: string,
+) {
+  return lineStockHoldLetsGo(
+    binding,
+    await lineStockRecordHolds(
+      client,
+      target,
+      catalog,
+      binding,
+      company,
+      hostId,
+    ),
+  );
+}
 
 /** Whether a change of this record can leave a line holding too much. */
 export const holdsArrivalsFor = (catalog: unknown, entityId: string): boolean =>

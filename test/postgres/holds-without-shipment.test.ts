@@ -122,14 +122,10 @@ test(
               ]),
               [['released', '0']],
             );
-            // Cancel lets C's go: 2 are free again, and not 5. WAITING-STOCK-1:
-            // Job B, still a draft, has waited for them since it was refused.
+            // Cancel lets C's go: 2 are free again, and not 5.
             await w.move(JOB, c.recordId, 'cancel');
             assert.equal(await w.heldFor(c.lines[0]!), 0);
-            assert.deepEqual(
-              (await w.holds()).map((h) => h.quantity),
-              ['2'],
-            );
+            await w.job('Job D', [[pump, '2']]);
             assert.match(
               await outcome(w.job('Job E', [[pump, '1']])),
               /Only 0 of PUMP is free/u,

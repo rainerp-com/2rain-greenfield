@@ -70,6 +70,7 @@ export interface LineStockEdit {
         readonly hold?: readonly string[] | undefined;
       }
     | undefined;
+  readonly waitsFrom?: string | null | undefined;
 }
 
 export const HOLD_EDIT_SENTENCES = Object.freeze({
@@ -110,6 +111,11 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
   /** Review L7: follow-up (ii), Take everywhere again, is not built. */
   takeEverywhere:
     'Keep at least one step ticked where Take works; making Take work at every step again is not available yet.',
+  /** WAITING-STOCK-1: only lines that can be ordered for can wait. */
+  waitsUnordered: (record: string) =>
+    `Say first on what the lines of ${record} are ordered when they are short (Add to ${record}). Only then can they wait for stock.`,
+  waitsNowhere: (step: string) =>
+    `Nothing is held for a record at ${step}, so its lines cannot wait for stock from there on. Choose a step before the record ends.`,
   lost: (record: string, path: string) =>
     `This change would drop ${path} from how the ${record} takes stock. Nothing is dropped without being named; keep a move that holds stock, or change that setting on its own first.`,
   /**
@@ -291,6 +297,9 @@ const DERIVED_BEFORE = ['takeStates', 'holdMoves'] as const;
 const DROPPABLE = new Set([
   'hold',
   ...DERIVED_HOLD.map((k) => `hold.${k}`),
+  'orderedOn.waits',
+  'orderedOn.waits.from',
+  'orderedOn.waits.states',
   'beforeApproval',
   ...DERIVED_BEFORE.map((k) => `beforeApproval.${k}`),
 ]);
@@ -647,7 +656,13 @@ export function redeclareLineStock(
       };
     } else delete next.hold;
     // PART-FOR-JOB-1: where what arrives is held, and what lets it go.
+    const waitsFrom = edit?.waitsFrom;
+    if (waitsFrom && !isObject(host.orderedOn))
+      return invalid(HOLD_EDIT_SENTENCES.waitsUnordered(recordLabel));
     if (isObject(host.orderedOn)) {
+      const from = waitsFrom ? stateId(waitsFrom) : undefined;
+      if (waitsFrom && from === undefined)
+        return invalid(HOLD_EDIT_SENTENCES.noState(waitsFrom));
       // A way back added now does not stop the move that ended the record
       // from letting go, unless the owner answered for that move.
       const ended = beforeMachine
@@ -658,9 +673,17 @@ export function redeclareLineStock(
         entityId,
         next,
         ended.filter((m) => !said.has(m)),
+        waitsFrom === undefined
+          ? ((host.orderedOn.waits as Json | undefined)?.from as
+              string | undefined)
+          : (from ?? null),
       );
       if (!derived)
         return invalid(LINE_STOCK_SENTENCES.orderedOnLifecycle(recordLabel));
+      if (derived.waits && !derived.waits.states.includes(derived.waits.from))
+        return invalid(
+          HOLD_EDIT_SENTENCES.waitsNowhere(stateLabel(derived.waits.from)),
+        );
       next.orderedOn = withOrderedOn(host.orderedOn, derived);
     }
     if (gate.approval)
