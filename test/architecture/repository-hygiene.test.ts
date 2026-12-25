@@ -453,6 +453,7 @@ const suiteDefinitions = [
       'test/unit/task-sections.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/tax-report-page.test.ts',
+      'test/unit/tax-rules-form.test.ts',
       'test/unit/three-in-one-setup.test.ts',
       'test/unit/time-billing.test.ts',
       'test/unit/time-clock-customize.test.ts',
@@ -1389,6 +1390,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);
   assert.match(workflow, /^ {2}postgres-b:$/mu);
+  assert.match(workflow, /^ {2}postgres-c:$/mu);
   assert.match(workflow, /^ {2}postgres-composed:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);

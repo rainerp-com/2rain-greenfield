@@ -586,6 +586,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    // SALES-TAX-T4A: taxed invoices the company's tax rules can answer for.
+    ...(targets.taxRules?.length
+      ? [
+          'Taxed invoice types that can work with tax rules (declareDocumentTax with rules and lineCodes kind; no other key):',
+          ...targets.taxRules.map((target) => JSON.stringify(target)),
+        ]
+      : []),
     ...(targets.documentMatchTargets?.length
       ? [
           'Matchable document types (declareDocumentMatch), with the IDs it may name:',

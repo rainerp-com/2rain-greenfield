@@ -732,9 +732,12 @@ function applyRefusal(
     const collision = (target.fields as Member[]).find(
       (f) =>
         (f.entity as Member)?.targetId === patch.entity &&
-        ['tax', 'tax point', 'tax as printed'].includes(
-          String(f.label).toLowerCase(),
-        ),
+        [
+          'tax',
+          'tax point',
+          'tax as printed',
+          ...(patch.rules ? ['place'] : []),
+        ].includes(String(f.label).toLowerCase()),
     );
     if (collision)
       return {

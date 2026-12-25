@@ -402,6 +402,7 @@ export async function startComposedApplication(
         // SALES-TAX-T2 and T8: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           taxSettings: runtime.taxSettings,
+          taxReasons: runtime.taxReasons,
           taxReport: runtime.taxReport,
         }),
         stockNumbers: runtime.stockNumbers,
