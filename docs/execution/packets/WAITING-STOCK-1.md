@@ -21,7 +21,7 @@ MAKE 24: 6 arrive that name no job, K needs 4, L needs 4: expected 4 and 2, got 
 - **How much:** what became free just now, less what the arrival's own lines got; never more than is free after every reservation.
 - **Doors:** a receipt, goods finished into stock, goods taken in again, a put-back, Release of a hold (a record's or a sales order's), a move that lets go, a line lowered or removed.
 - **Let go** (B2): by Release with today's right, at any step, for a hold of free stock; for what was bought for the line, before the step that holds. Never back at once to the line or record that let go; a line whose hold a person let go is served again only by an arrival, else two lines pass goods to and fro for ever.
-- **Goods that must leave go** (B3): a return to the supplier and a count take what is missing from holds of free stock, youngest line first, each named in the review before the yes. What was bought for a line, what a move holds, a sale's reservation and booked units refuse as before.
+- **Goods that must leave go** (B3): a return to the supplier and a count take what is missing from holds of free stock, youngest line first, each named in the review before the yes; also after the company took its choice back. When others would give way since the review, the yes to a return is refused and asked again. What was bought for a line, what a move holds, a sale's reservation and booked units refuse as before.
 - **Never given:** an item followed by number; a place where units of that item are kept for booking; another company; goods set aside; what a declined approval let go, nor a part to that record.
 - **Pages:** the arrival: "4 EA Sample PUMP for Job K, line 1", and later what became of it. After Release the hold's page: "Held for the next in line ... for Job L". A record you may not open is "another record", without quantity; a slip's name needs the right to read slips.
 
@@ -36,6 +36,10 @@ Nothing, until a company chooses the step, except where a move already holds. Th
 B1, B2, B3 as above, each red first by the review's own example. The Job D line is back; `part-for-record-cost`, `holds-*` are as on the base. Small points 1, 2, 3, 4, 6 and 7 done; 5 is said above.
 **Speed** (`test/performance/waiting-lines.ts`, 500 waiting lines of one item, 20,000 old reservations, median of 5): a receipt nobody waits for 1,094 ms, one that 500 wait for 1,277 ms, the read for the arrival's page 170 ms.
 
+## Review round 2 (ACCEPT of the code at `093672d48`; five small points, each with its test)
+1. The approver reads, where a move holds and nothing more is said, that open lines take free goods, never "is then free stock". 2. The rest of a partly used hold goes before an older line gives anything, and no record that is not locked is written (that guard has no test: nothing reaches it). 3. After the choice is taken back a return and a count still go through beside old holds. 4. The yes to a return carries a digest of the lines that give way. 5. Clicked in Chromium: "Let go" at Open where a move holds, and a count's window that names whose hold gives way, up to "Post: done".
+**An older test changed:** `part-for-record-rollback` asked that goods bought for a line cannot be let go while the job is a draft. Ruling B2 allows that; the refusal is now asked at Open, where the move holds. Its control is run again.
+
 ## Customer B (`company-rule-pins.json` moved; both texts printed and compared)
 Release bytes, targets, prompt and approver's text are the same. New, additions only: `waitsFrom` in the schema of `extendLifecycle`, and one sentence of guidance for it.
 
@@ -49,7 +53,7 @@ Release bytes, targets, prompt and approver's text are the same. New, additions 
 @@GATES@@
 
 ## Not verified
-Hosted CI; the choice clicked in Customize by an owner (its form, its draft and the service's go-live are tested); a real model call. What gives way is worked out again when it is posted: a line made in between may give way instead of the one named.
+Hosted CI; the choice clicked in Customize by an owner (its form, its draft and the service's go-live are tested); a real model call. The yes to a return is compared just before the posting takes its locks; a line made in that moment may still give way instead of the one named. The box "After you post" of a count's window does not count what gives way: it said Reserved 4 to 4, Available 2 to -1, where 3 and 0 follow. The sentence above it is right.
 
 ## For the join
 - PROOF-2: MAKE's design names its first step, REPAIR's (no move holds there) names Open: @@PROOF2@@

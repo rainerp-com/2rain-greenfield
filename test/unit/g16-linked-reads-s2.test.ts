@@ -1087,6 +1087,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
+    // WAITING-STOCK-1: when a line was made, for who waits longest.
+    'packages/postgres-provider/src/waiting-stock.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);

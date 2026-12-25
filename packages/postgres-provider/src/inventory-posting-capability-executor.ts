@@ -158,6 +158,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     private readonly context: PostgresCapabilityOperationExecutorContext,
     private readonly storage: StorageTargetPayloadV1,
     storageContentHash: string,
+    operationCatalog: unknown,
   ) {
     this.#binding = inventoryDraftBinding(storage);
     this.#count = stockCountBinding(storage);
@@ -170,9 +171,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         releaseContentHash: context.releaseContentHash,
         releaseId: context.releaseId,
         storageTarget: storage,
-        operationCatalog: context.projection(
-          PROJECTION_FAMILY_IDS.operationCatalog,
-        ).payload,
+        operationCatalog,
         storageTargetContentHash: storageContentHash,
       }),
       Object.freeze({ currentInstant: context.currentInstant }),
@@ -837,6 +836,7 @@ export const INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
           context,
           storage,
           projection.contentHash,
+          catalog,
         )
       : undefined;
     function executorFor(definition: RegisteredCapabilityOperationDefinition) {
@@ -845,6 +845,7 @@ export const INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
         context,
         storage,
         projection.contentHash,
+        catalog,
       ));
     }
     return {
