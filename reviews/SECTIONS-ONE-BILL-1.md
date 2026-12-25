@@ -1,5 +1,51 @@
-Verdict: REVISE
-37348577cb4e7ab3b4741deb5ade4c7c8a0cbade
+Verdict: ACCEPT
+1e743abc10a45b654e6954d290fe53ca0de05500
+
+# Round 2 (37348577c to 1e743abc1; by reading only, nothing was run)
+Both blocking points are repaired, and no repair bills a section twice or leaves one out. Nothing blocking is left.
+
+## B1, a customer's credit: repaired
+- `record-invoiced-read.ts` finds the issued credit lines that name an invoice line of this record (draft, void and archived ones left out). The page takes them off once.
+- Cost 212.50, invoice 600.00: credit 100.00 gives 500.00 / 287.50; that credit voided 600.00 / 387.50; credited in full 0.00 / -212.50. Tested on PostgreSQL through the page for an invoice not posted to the job; the posted cases in the unit test, because no form makes them today.
+- It goes by invoice line, so a credit of one section's line lowers that section only, and a credit of the job's own line the job. A void invoice stays 0.00. A credit that names no line is not counted, and the note says so.
+- Who may not read credit notes gets no margin and the reason, also when there is no credit, so nothing is told.
+- The old "larger of two" sum is gone. Round 1 point 3 is right now: 600.00 raised + 100.00 typed by hand = 700.00.
+
+## B2, a cost known to be missing: repaired
+- `record-invoiced.ts:188`: a part line without a cost leaves no table at all, so "All cost" is not there; the sentence says how many part lines have no cost here. A put back that waits is named in the margin's own note.
+- The page is the only door that works out this margin (`marginWords` has one caller). The table with linked records says "posted cost" and names the missing lines itself.
+
+## Locks
+- A press by hand and a list take the key of the shared draft before any row. Two people on two sections of one job: the second waits, then finds the first one's draft. The test now holds the key and sees all three presses wait.
+- A list now also locks the shared draft it may join, then the records of its lines. ADR-0094 point 9: a join only adds new lines under that draft and touches no line of another section, so this round adds no "header, then an existing line". For a record's own stale lines a list still goes draft first, then line, as before this lane.
+- A section moved to another job meanwhile: the list compares revisions after its locks and refuses. A press by hand reads the job as it is; a draft with a share of another job is no longer joined (30.00 stays 30.00, job B gets its own 5.00). The other sections of job A then share one new draft; none is lost or billed twice.
+- No deadlock found between press and press, press and list, or list and list.
+
+## The 15 lines that left `bill-stages.ts`
+Right. `leavesCancelled` judged by today's marks. The question now stands in `assertRecordStateMove`, which every writer of a stage goes through, and the store answers. Without a released claim it answers yes and locks nothing. All callers run in the role that may ask it. The test takes the mark off first. RULE J holds: the refusal rests on a stored fact, not on a guess.
+
+## Copying tasks
+Never wider than the section's own button now: right (read from the policy as it is at the press) and stage are both asked, in the preview and in the press. Who is left out is named with the reason.
+
+## Smaller points of round 1
+Done: 1 (all shares must match), 2, 3, 4 (no amount in the name), 5 (the list says "CAD 1500.00 of that bills other records" before the yes), 6, 8, and of 9 the draft order and the other currency. Open and acceptable: 7, 10, 12. Not done: 11.
+
+## New smaller points (none blocking)
+1. `record-invoiced.ts:158-163`: when invoice lines are posted to the record, other revenue below zero is cut to 0. Invoice 600.00 posted, a journal moves 50.00 of revenue away: billed shows 600.00, right 550.00. It cannot happen today, since no button writes the job on a bill line and Issue refuses a line whose job was typed in. It becomes real money the day one does. Repair: count journal revenue apart and never cut it, or show no margin then.
+2. `ordered-for.ts:106-134`: an order whose bill is in another currency shows a dash, but the sum below stands without a word about it. Say "one order has no amount here", or give no sum.
+3. `docgen-per-linked.ts:319`: when nothing is made and one section is hidden from the person, the reasons for the others are not said.
+4. The packet record is untouched: still IN PROGRESS (design), no gates, no evidence; (b) and (d) describe round 1. Needed before the join.
+5. No test clicks a missing part cost on a page (unit only), a credit on a record with several sections, or a refused stage in the preview.
+
+## Controls and pins
+- 22 controls: each original matches exactly once, and the wanted messages fit the mutations. Older controls on the changed files also match once.
+- The changed pin of company B is the Customize sentence of a button that makes a record once ("once that is archived, or cancelled for good, it makes another"). It is true; its release pins are unchanged.
+
+## For the join
+As in round 1, plus shards 498 and 499. `record-state-move.ts` is now touched too. BILLED-STANDS-1 changes `docgen-bill.ts` and the interpreter: keep the question in `assertRecordStateMove`, and do not bring `leavesCancelled` back.
+
+---
+# Round 1 (REVISE at 37348577cb4e7ab3b4741deb5ade4c7c8a0cbade), kept as it was
 
 Read by reading only; nothing was run. Lane diff: fba7fbc28 (PROOF-2 merged onto 50bda0f31) to the tip. PROOF-2 left out.
 The billing, the copying of tasks and the migration hold up. The one margin figure does not: it is wrong as soon as a customer gets a credit.
