@@ -141,9 +141,9 @@
     {
       "name": "batch-258-shard-in-no-job",
       "file": "scripts/postgres-shards.mjs",
-      "claim": "Every database shard stands in one of the three jobs (a shard in none is never run, and nothing in the run says so).",
-      "original": "at % jobs.length === k",
-      "replacement": "at > 0 && at % jobs.length === k",
+      "claim": "Every database shard stands in one of the two jobs (a shard in neither is never run, and nothing in the run says so).",
+      "original": "at % CI_SHARD_JOBS.length === k",
+      "replacement": "at > 0 && at % CI_SHARD_JOBS.length === k",
       "test": {
         "files": ["test/unit/pack-postgres-shards.test.ts"],
         "namePattern": "no matrix is longer than GitHub runs"
