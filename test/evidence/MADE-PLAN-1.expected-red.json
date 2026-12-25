@@ -606,6 +606,23 @@
           "expected": "the lines of every order are walked through"
         }
       ]
+    },
+    {
+      "name": "mp-unit-guessed",
+      "claim": "Where the design names no unit, a field called Unit means nothing in the plan for made parts either: 2 on the line are 2, as taking it takes 2 (RULE J).",
+      "file": "packages/postgres-provider/src/made-plan-read.ts",
+      "original": "  )?.binding.host.unit;\n",
+      "replacement": "  )?.binding.host.unit ?? fieldOf(demand.lineEntityId, 'unit');\n",
+      "test": {
+        "files": ["test/postgres/made-plan-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "a field called Unit that the design gives no meaning changes nothing",
+          "expected": "the field is read as the unit of the line"
+        }
+      ]
     }
   ]
 }

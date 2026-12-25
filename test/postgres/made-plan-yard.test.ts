@@ -191,6 +191,12 @@ test(
               await assert.rejects(
                 w.press(kits.takeOperationId, { recordId: short }),
               );
+              // Nor does the plan for made parts count them; it names the line.
+              assert.match(
+                (await p.open()).text,
+                /2 BOX on Kits, second cannot be counted in EA/u,
+              );
+              await w.move(KIT, short, 'cancel');
               // Another way to write the same unit is the same unit.
               const typed = await build('Kits, third', '1', [
                 [cable, '4', ' ea'],

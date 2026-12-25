@@ -33,7 +33,13 @@ function finishing() {
     kind: 'declareStockCosts',
     entity: entity(OUTSIDE),
   });
-  return changed(costed, finishChange(costed));
+  // A field somebody called "Unit". The design does not say that it is the
+  // unit of the stock, so taking a line counts in the item's own.
+  return changed(changed(costed, finishChange(costed)), {
+    kind: 'addField',
+    entity: entity(`${JOB}_lines`),
+    field: { label: 'Unit', type: 'text' },
+  });
 }
 
 test(
@@ -70,17 +76,22 @@ test(
             name: string,
             makes: string,
             count: string,
-            parts: readonly (readonly [string, string])[],
+            parts: readonly (readonly [string, string, string?])[],
           ) => {
             const { recordId } = await w.world.create(
               JOB,
               { name, how_many: count },
               { location: w.main, makes },
             );
-            for (const [k, [product, needed]] of parts.entries())
+            for (const [k, [product, needed, unit]] of parts.entries())
               await w.world.create(
                 `${JOB}_lines`,
-                { line_number: String(k + 1), description: 'Part', needed },
+                {
+                  line_number: String(k + 1),
+                  description: 'Part',
+                  needed,
+                  ...(unit && { unit }),
+                },
                 { parent: recordId, product },
               );
             await w.move(JOB, recordId, 'open');
@@ -357,6 +368,39 @@ test(
                 [`work_${frame}_place`]: w.main,
               });
               assert.match(made.text, /Drafts made/u);
+            },
+          );
+
+          await t.test(
+            'a field called Unit that the design gives no meaning changes nothing',
+            async () => {
+              const clamp = await w.item('CLAMP');
+              const clip = await w.item('CLIP');
+              const making = await job('Job in boxes', clamp, '1', [
+                [clip, '2', 'BOX'],
+              ]);
+              const page = await p.open();
+              assert.doesNotMatch(
+                page.text,
+                /BOX on Job in boxes cannot be counted/u,
+                'the field is read as the unit of the line',
+              );
+              assert.deepEqual(figures(page, 'CLIP'), [
+                '0',
+                '0',
+                '2',
+                '0',
+                '0',
+                '2',
+              ]);
+              // Taking it takes two as well.
+              await w.shelf([[clip, '2', '1']]);
+              await w.take(making);
+              const { rows } = await pool.query<{ taken: string }>(
+                `SELECT trim_scale(-sum(quantity_delta))::text AS taken FROM platform.inventory_movement_facts WHERE item_id = $1 AND effect = 'issue'`,
+                [clip],
+              );
+              assert.deepEqual(rows, [{ taken: '2' }]);
             },
           );
         } finally {

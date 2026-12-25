@@ -192,23 +192,30 @@ const hasColumn = (
     .find((e) => e.entityId === entityId)
     ?.columns.some((c) => c.canonicalFieldId === fieldId);
 
+/** The field that holds the unit of a line: only where the design says so.
+ * Without one a line is in its item's own unit, as taking it counts. */
+const unitNamedBy = (catalog: unknown, demand: Demand) =>
+  frozenLineStockBindings(catalog).find(
+    ({ binding: { host } }) =>
+      host.entity === demand.entityId &&
+      host.lineEntity === demand.lineEntityId,
+  )?.binding.host.unit;
+
 async function linesOf(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   demand: Demand,
   company: string,
   neededOn: string | undefined,
+  unit: string | undefined,
 ): Promise<Line[]> {
   const storage = new LineStockStorage(target);
   const line = storage.entity(demand.lineEntityId);
   const host = storage.entity(demand.entityId);
   const { flow } = demand;
-  const column = (local: string) => {
-    const id = fieldOf(demand.lineEntityId, local);
-    return hasColumn(target, demand.lineEntityId, id)
-      ? `l.${storage.column(line, id)}::text`
-      : 'NULL::text';
-  };
+  const measure = hasColumn(target, demand.lineEntityId, unit)
+    ? `l.${storage.column(line, unit!)}::text`
+    : 'NULL::text';
   const name = fieldOf(demand.entityId, 'name');
   const day = hasColumn(target, demand.lineEntityId, neededOn)
     ? `l.${storage.column(line, neededOn!)}::text`
@@ -223,7 +230,7 @@ async function linesOf(
             l.${storage.relation(line, flow.itemRelationId)}::text AS item,
             trim_scale(greatest(l.${storage.column(line, flow.quantityFieldId)}::numeric, 0))::text AS quantity,
             ${flow.settledFieldId ? `trim_scale(greatest(coalesce(l.${storage.column(line, flow.settledFieldId)}::numeric, 0), 0))::text` : `'0'`} AS settled,
-            nullif(trim(${column('unit')}), '') AS unit,
+            nullif(trim(${measure}), '') AS unit,
             ${day} AS day
        FROM ${storage.table(line)} l
        JOIN ${storage.table(host)} h
@@ -416,6 +423,7 @@ export async function readMadePlan(
       { ...own, states: [...shape.before] },
       company,
       undefined,
+      unitNamedBy(catalog, own),
     );
     const promised: { demand: Demand; lines: Line[] }[] = [];
     for (const demand of demands) {
@@ -425,6 +433,7 @@ export async function readMadePlan(
         demand,
         company,
         shape.neededOn,
+        unitNamedBy(catalog, demand),
       );
       const { settledStockOperationId } = demand.flow;
       const owed = settledStockOperationId
