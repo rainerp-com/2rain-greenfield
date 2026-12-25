@@ -378,6 +378,54 @@ test(
           },
         );
 
+        const withdraw = async (permission: string) => {
+          const taken = await pool.query(
+            'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE permission_id=$1 AND revoked_at IS NULL',
+            [permission],
+          );
+          assert.ok(taken.rowCount, permission);
+          return () =>
+            pool.query(
+              'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',
+              [permission],
+            );
+        };
+
+        await t.test(
+          'lines the maker may not see are left out by name, the sections stay',
+          async () => {
+            const back = await withdraw(
+              `northstar.app:permission.${job.part}_lines_read`,
+            );
+            const asked = await make(
+              job.type,
+              job.record,
+              papers.job.templateId,
+              { mode: 'generate', retryKey: randomUUID() },
+            );
+            const question = (await asked.json()) as {
+              message: string;
+              without: string;
+            };
+            assert.equal(asked.status, 409, question.message);
+            assert.match(
+              question.message,
+              /may not see: the lines under “Section”\. Nothing was made\./u,
+            );
+            const paper = await made(
+              job.type,
+              job.record,
+              papers.job.templateId,
+              { without: question.without },
+            );
+            const text = documentPdfText(await paper.bytes());
+            inOrder(text, ['Frame', '1,500.00', 'Doors', '2,400.00']);
+            assert.ok(!text.includes('part 1'), text);
+            assert.ok(text.includes('Agreed total: 2,370.00'), text);
+            await back();
+          },
+        );
+
         await t.test(
           'what the maker may not see is named, asked about and never printed as 0',
           async () => {
@@ -391,11 +439,7 @@ test(
               /Agreed total: 2,370\.00/u,
             );
             const permission = `northstar.app:permission.${job.part}_read`;
-            const taken = await pool.query(
-              'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE permission_id=$1 AND revoked_at IS NULL',
-              [permission],
-            );
-            assert.ok(taken.rowCount, permission);
+            const back = await withdraw(permission);
             const count = async () =>
               Number(
                 (
@@ -481,10 +525,7 @@ test(
               },
             );
             assert.equal(closed.status, 404, 'a paper of unseen records');
-            await pool.query(
-              'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',
-              [permission],
-            );
+            await back();
             assert.ok((await first.bytes()).equals(original));
           },
         );

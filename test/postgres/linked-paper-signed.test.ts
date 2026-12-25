@@ -131,7 +131,7 @@ test(
         field.replace(':field.', ':permission.customer_disclose_');
       for (const paper of [signed, answered])
         for (const field of templateFieldIds(paper as never))
-          if (field !== JOB.agreed) await grant(discloseOf(field), field);
+          await grant(discloseOf(field), field);
       for (const name of ['view', 'download', 'void-signature'])
         await grant(
           'northstar.documents:permission.' + name,
@@ -223,6 +223,10 @@ test(
             job.record,
             version,
           );
+          await f.pool.query(
+            'DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3)',
+            [tenantId, environmentId, discloseOf(JOB.agreed)],
+          );
           assert.equal(
             (await f.read(invite.handle)).rows.length,
             0,
@@ -306,7 +310,7 @@ test(
                 { name: 'Late', position: '9', price: '5' },
                 { job: job.record },
               );
-            await assert.rejects(sign(invite), undefined, change);
+            await assert.rejects(sign(invite), /./u, change);
           }
         },
       );
