@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
+import { JOURNAL_INQUIRY_BINDING } from '../../canonical-model/src/ledger-report.js';
 import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -17,6 +18,7 @@ import { readPostingCoverage } from './ledger-posting-coverage.js';
 import { formatMinor } from './ledger-statement-read.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import {
+  withReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
@@ -29,7 +31,9 @@ import {
  * The bills without an entry are counted in the same snapshot.
  */
 export const TAX_FIGURES = [
+  'all',
   'sold',
+  'bare',
   'taxed',
   'untaxed',
   'collected',
@@ -74,6 +78,8 @@ const answered = z.object({
     company: z.uuid(),
     from: day,
     through: day,
+    /** No first day was asked for: the current month. */
+    opened: z.boolean(),
     booksStart: day,
     closedThrough: day.nullable(),
     zone: z.string(),
@@ -81,7 +87,16 @@ const answered = z.object({
     readInstant: z.string(),
   }),
   currencies: z.record(currency, z.int().min(0).max(4)),
-  sales: z.array(z.object({ currency, net: minor })),
+  sales: z.array(
+    z.object({
+      currency,
+      all: minor,
+      /** On documents with a tax answer, and on those without one. */
+      sold: minor,
+      bare: minor,
+      bareCount: count,
+    }),
+  ),
   taxes: z.array(
     z.object({
       currency,
@@ -108,6 +123,17 @@ const answered = z.object({
       opening: minor,
       movement: minor,
       difference: minor,
+    }),
+  ),
+  /** Bills with tax from before the books started: never in them. */
+  earlyCount: count,
+  early: z.array(
+    z.object({
+      currency,
+      day,
+      stored: minor,
+      type: z.string().nullable(),
+      record: z.uuid().nullable(),
     }),
   ),
   brokenCount: count,
@@ -159,8 +185,12 @@ type Named<T> = Omit<T, 'type' | 'record'> & {
   /** Null when there is none, or when this person may not open it. */
   readonly document: TaxDocument | null;
 };
-export interface TaxReport extends Omit<Answered, 'broken' | 'behind'> {
+export interface TaxReport extends Omit<
+  Answered,
+  'broken' | 'behind' | 'early'
+> {
   readonly broken: readonly Named<Answered['broken'][number]>[];
+  readonly early: readonly Named<Answered['early'][number]>[];
   readonly ties: boolean;
   readonly behind: {
     readonly count: number;
@@ -189,12 +219,17 @@ export interface TaxReport extends Omit<Answered, 'broken' | 'behind'> {
 export type TaxReportAnswer =
   | TaxReport
   | {
+      readonly kind: 'narrow';
+      /** The first day, and the last one up to which it would fit. */
+      readonly from: string | null;
+      readonly longest: string | null;
+    }
+  | {
       readonly kind:
         | 'unavailable'
         | 'booksNotStarted'
         | 'badDate'
         | 'wrongDays'
-        | 'narrow'
         | 'tooManyRows'
         | 'failed';
     };
@@ -224,6 +259,23 @@ const openItems = (view: RequestRuntimeView) =>
       operation.openItem !== undefined
         ? [operation.openItem]
         : [],
+  );
+/** What the application asks for its own ledger reports: permission and type. */
+const ledgerInquiries = (view: RequestRuntimeView) =>
+  (
+    view.projections.query.payload as unknown as {
+      readonly queries: readonly {
+        readonly permissionId: string;
+        readonly sourceEntityId: string;
+        readonly lifecycle: string;
+        readonly readModel?: { readonly binding: string };
+      }[];
+    }
+  ).queries.flatMap((query) =>
+    query.lifecycle === 'active' &&
+    query.readModel?.binding === JOURNAL_INQUIRY_BINDING
+      ? [[query.permissionId, query.sourceEntityId] as const]
+      : [],
   );
 /** Whether this application puts tax on a type of document at all. */
 const taxesDocuments = (view: RequestRuntimeView) =>
@@ -373,19 +425,26 @@ export function createTaxReportGateway({
       };
     });
     if (!raw.parsed) {
+      const narrow = z
+        .object({
+          kind: z.literal('narrow'),
+          from: day,
+          longest: day.nullable(),
+        })
+        .safeParse(raw.report);
+      if (narrow.success) return narrow.data;
       const refused = z
-        .object({ kind: z.enum(['narrow', 'booksNotStarted', 'wrongDays']) })
+        .object({ kind: z.enum(['booksNotStarted', 'wrongDays']) })
         .safeParse(raw.report);
       if (refused.success) return { kind: refused.data.kind };
       return { kind: raw.report === null ? 'unavailable' : 'failed' };
     }
-    const { broken, behind: rows, ...facts } = raw.parsed;
+    const { broken, early, behind: rows, ...facts } = raw.parsed;
     if (rows && request.whole && rows.count > WHOLE)
       return { kind: 'tooManyRows' };
     const money = (value: string, unit: string) =>
       formatMinor(value, facts.currencies[unit]!);
     const nameOf = documentNames(view, queryGateway, company);
-    // One at a time: each read takes a database connection of its own.
     const named = async <
       T extends {
         readonly type: string | null;
@@ -394,17 +453,22 @@ export function createTaxReportGateway({
     >(
       list: readonly T[],
     ): Promise<Named<T>[]> => {
-      const done: Named<T>[] = [];
-      for (const { type, record, ...rest } of list)
-        done.push({ ...rest, document: await nameOf(type, record) });
-      return done;
+      // One snapshot, so many names cost one connection and one identity check.
+      return withReadSnapshot(pool, async () => {
+        const done: Named<T>[] = [];
+        for (const { type, record, ...rest } of list)
+          done.push({ ...rest, document: await nameOf(type, record) });
+        return done;
+      });
     };
     const { coverage } = raw;
     const report: TaxReport = {
       ...facts,
       sales: facts.sales.map((row) => ({
         ...row,
-        net: money(row.net, row.currency),
+        all: money(row.all, row.currency),
+        sold: money(row.sold, row.currency),
+        bare: money(row.bare, row.currency),
       })),
       taxes: facts.taxes.map((row) => ({
         ...row,
@@ -430,6 +494,10 @@ export function createTaxReportGateway({
         ...row,
         stored: money(row.stored, row.currency),
         booked: money(row.booked, row.currency),
+      })),
+      early: (await named(early)).map((row) => ({
+        ...row,
+        stored: money(row.stored, row.currency),
       })),
       behind:
         rows && behind
@@ -477,7 +545,7 @@ export function createTaxReportGateway({
       async (client) =>
         (
           await client.query<{ ok: boolean }>(
-            'SELECT platform.ledger_report_access($1,$2,$3,$4) AS ok',
+            'SELECT platform.tax_report_access($1,$2,$3,$4) AS ok',
             access,
           )
         ).rows[0]?.ok,
@@ -486,14 +554,16 @@ export function createTaxReportGateway({
   };
   return {
     async offered(view) {
-      if (!taxesDocuments(view)) return false;
+      const inquiries = ledgerInquiries(view);
+      if (!inquiries.length || !taxesDocuments(view)) return false;
       return withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) =>
           (
             await client.query<{ ok: boolean }>(
-              'SELECT platform.tax_report_offered() AS ok',
+              'SELECT platform.tax_report_offered($1) AS ok',
+              [JSON.stringify(inquiries)],
             )
           ).rows[0]?.ok === true,
       );
@@ -502,7 +572,9 @@ export function createTaxReportGateway({
       try {
         return await read(view, request);
       } catch (error) {
-        return { kind: late(error) ? 'narrow' : 'failed' };
+        return late(error)
+          ? { kind: 'narrow', from: request.from ?? null, longest: null }
+          : { kind: 'failed' };
       }
     },
   };
