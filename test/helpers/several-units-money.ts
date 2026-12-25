@@ -19,6 +19,8 @@ export async function unitMoney(t: TestContext, w: ProofWorld): Promise<void> {
     week: '500',
     fourWeek: '1500',
   });
+  // Agreed by nobody yet: in no stage that is billed.
+  const c = await one.unit('2027-06-01T09:00', '2027-06-06T09:00');
   const billed = async (line: string) =>
     (await w.charges(line, INVOICE)).map((c) => [c.cents, c.invoice]);
   const cents = async (line: string) =>
@@ -52,8 +54,17 @@ export async function unitMoney(t: TestContext, w: ProofWorld): Promise<void> {
     await w.clock('2027-06-06T09:00');
     await b.back();
     assert.equal(await s.pieces(), '3/0');
+    assert.match(
+      await s.closing(one.id),
+      /^Not billed yet: CAD 450\.00 before tax \(Unit 2, P-2, then P-3\)\. Generate charges first, or after this\./u,
+    );
+    assert.match(
+      await s.preview(one.id),
+      /Left out: Unit 3\. .*(?:Agreed|agreed)/u,
+    );
     assert.equal(await w.generate(ORDER, one.id), 'succeeded');
     assert.deepEqual(await cents(b.line), ['45000']);
+    assert.deepEqual(await cents(c.line), []);
   });
   await t.test('both stand on one draft of 720.00', async () => {
     const lines = [...(await billed(a.line)), ...(await billed(b.line))];

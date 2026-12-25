@@ -58,7 +58,7 @@ test('sixty units on one order', { timeout: 1_500_000 }, async (t) => {
       }
       assert.match(
         await timed('order page', 60_000, () => w.page(ORDER, one.id)),
-        /151,200\.00/u,
+        /Not yet billed CAD 151,?200\.00.*Unit 1, M-11: .*Unit 2, M-12: .*Unit 10, M-110: /su,
       );
     });
     await t.test('the preview', async () => {

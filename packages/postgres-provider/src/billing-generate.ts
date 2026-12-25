@@ -90,6 +90,7 @@ import {
   type RegisteredQueryDefinition,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { byLineName } from '../../canonical-model/src/billing-together.js';
 import { readsOnce } from './charge-page.js';
 import type {
   PostgresCapabilityOperationExecutorContext,
@@ -2691,6 +2692,18 @@ function generateExecutor(
                 lineNames(r.view, ctx.queryGateway, company, billed, units),
               )
             : new Map<string, string>();
+          const inReadingOrder = <T extends { readonly m: ChargeMember }>(
+            some: readonly T[],
+          ): readonly T[] =>
+            together
+              ? some
+                  .map((one) => ({
+                    one,
+                    name: names.get(one.m.recordId) ?? null,
+                  }))
+                  .sort(byLineName)
+                  .map(({ one }) => one)
+              : some;
           // BILL-AT-CAP-1: a press on a list drafts every period due, together.
           const press = previews.has(r) ? undefined : listPress.getStore();
           // REPEAT-BILL-1: prepared, by the run or by a person for all that is due.
@@ -2975,7 +2988,7 @@ function generateExecutor(
           const taken = leftWithout.flatMap(({ lines }) => lines);
           if (previews.has(r))
             throw new ChargesPreviewed(
-              reviews.flatMap(({ m, charges }) =>
+              inReadingOrder(reviews).flatMap(({ m, charges }) =>
                 charges.map((charge) => ({
                   ...charge,
                   ...(m.line !== undefined && {
@@ -2983,7 +2996,9 @@ function generateExecutor(
                   }),
                 })),
               ),
-              together ? { currency, leftOut, taken } : undefined,
+              together
+                ? { currency, leftOut: leftOut.sort(byLineName), taken }
+                : undefined,
             );
           if (press) {
             const amount = centsText(
@@ -3266,7 +3281,9 @@ function generateExecutor(
                     companyId: company,
                   },
                 ),
-                lines: suppliedOf(invoice.supplies),
+                lines: suppliedOf(
+                  inReadingOrder<(typeof supplies)[number]>(invoice.supplies),
+                ),
                 withdraw: invoice.withdraw,
                 claims: claimsOf(r.view, [
                   ...supplies.flatMap(({ storedLines }) => storedLines),

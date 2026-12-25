@@ -258,6 +258,25 @@ test('an order’s figure is the sum of its lines, and names what is left out', 
       ['Unit 2: Later.', 'Left out: Unit 3. It is not handed over yet.'],
     ],
   );
+  // Read by name, whatever order they were charged in.
+  const named = chargeTogether(
+    ['Unit 10', 'Unit 2', 'Unit 1', null].map((name) => ({
+      name,
+      charge: charge('0.00', name === 'Unit 1' ? '0.00' : '1.00', {
+        waits: ['Later.'],
+      }),
+    })),
+    [],
+    nothing,
+  );
+  assert.ok(named.status === 'charge');
+  assert.deepEqual(named.waits, [
+    'Later.',
+    'Unit 1: Later.',
+    'Unit 2: Later.',
+    'Unit 10: Later.',
+  ]);
+  assert.deepEqual(named.unbilledOn, ['Unit 2', 'Unit 10']);
   const usd = { ...charge('1.00', '0.00'), currency: 'USD' };
   assert.equal(
     chargeTogether(

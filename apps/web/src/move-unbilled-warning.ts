@@ -158,6 +158,14 @@ export async function moveUnbilledWarning(
         ? 'Generate charges after this.'
         : 'Generate charges first, or after this.';
   return said(
-    `Not billed yet: ${charge.currency} ${charge.unbilled} before tax. ${next}`,
+    `Not billed yet: ${charge.currency} ${charge.unbilled} before tax${ofLines(charge.unbilledOn)}. ${next}`,
   );
 }
+
+/** SEVERAL-UNITS-1: which lines of a record are not billed yet; a long list
+ * says how many it leaves out. */
+const MOST_NAMED = 10;
+const ofLines = (names: readonly string[] | undefined): string =>
+  names?.length
+    ? ` (${names.slice(0, MOST_NAMED).join('; ')}${names.length > MOST_NAMED ? `; and ${String(names.length - MOST_NAMED)} more` : ''})`
+    : '';

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import { moveUnbilledWarning } from '../../apps/web/src/move-unbilled-warning.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
 import {
@@ -176,6 +177,19 @@ export async function severalUnits(
       assert.equal(read.status, 'read');
       return (read as Extract<typeof read, { status: 'read' }>).cells[id]!;
     });
+  /** What a person who closes the order is told before the yes. */
+  const closing = (id: string) =>
+    w.world.runtime.entry.run(manager, async (view) =>
+      String(
+        await moveUnbilledWarning(view, w.app.runtime.chargesSoFar, {
+          entityId: `${N}entity.${ORDER}`,
+          operationId: `${N}operation.${ORDER}_action_close`,
+          recordId: id,
+          revision: await w.revision(ORDER, id),
+          company: COMPANY,
+        }),
+      ),
+    );
   /** What the lines of an invoice say, with their amounts. */
   const said = async (invoice: string) =>
     (await w.linesOf(INVOICE, invoice))
@@ -194,6 +208,7 @@ export async function severalUnits(
     order,
     goesOut,
     preview,
+    closing,
     soFar,
     said,
   };

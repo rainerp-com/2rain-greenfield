@@ -5,10 +5,28 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 
+import pg from 'pg';
+
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { preparing } from './prepared-bills.js';
 import { later } from './proof-hire-price.js';
 import { when, type ProofWorld } from './proof-world.js';
-import { INVOICE, ORDER, deposit, type openOrders } from './several-units.js';
+import {
+  GENERATE,
+  INVOICE,
+  ORDER,
+  deposit,
+  type openOrders,
+} from './several-units.js';
+import {
+  anyoneWaits,
+  endWriters,
+  holdRecord,
+  openWriter,
+  untilItWaits,
+} from './two-connections.js';
 
 export async function unitRun(
   t: TestContext,
@@ -101,6 +119,131 @@ export async function unitRun(
     },
   );
 
+  const { host, port, database } = w.pool.options;
+  const runtime = new pg.Pool({
+    host,
+    port,
+    database,
+    user: 'north_star_runtime',
+    max: 4,
+  } as pg.PoolConfig);
+  const { context, release } = await w.app.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) =>
+      Promise.resolve({
+        context: trustedContextForRequestRuntimeView(view),
+        release: view.release.releaseId,
+      }),
+  );
+  await t.test(
+    'a unit that comes back while its order is billed: nothing is drafted from what was read before',
+    async () => {
+      const start = '2027-11-01T09:00';
+      await w.clock('2027-10-31T09:00');
+      const o = await ordered(
+        [start, later(start, 60)],
+        [start, later(start, 60)],
+      );
+      const lines = o.units.map((unit) => unit.line);
+      await w.clock(start);
+      for (const unit of o.units) await unit.out();
+      await w.clock(later(start, 1));
+      await o.units[0]!.back();
+      assert.equal(await generate(o.id), 'succeeded');
+      const [draft] = await invoicesOf(...lines);
+      await w.clock(later(start, 29));
+      const { rows } = await w.pool.query<{ name: string }>(
+        `SELECT DISTINCT table_name AS name FROM information_schema.columns
+          WHERE table_schema='north_star_module' AND column_name='record_id'`,
+      );
+      let table = '';
+      for (const { name } of rows)
+        if (
+          (
+            await w.pool.query(
+              `SELECT FROM north_star_module."${name}" WHERE record_id=$1`,
+              [draft],
+            )
+          ).rowCount
+        )
+          table = name;
+      // Generate has read every use when it asks for the draft that stands.
+      const holds = await openWriter(runtime, w.pool, context);
+      try {
+        await holds.step((c) => holdRecord(c, table, draft!, 'FOR UPDATE'));
+        const press = generate(o.id);
+        await untilItWaits(anyoneWaits(w.pool), press);
+        await o.units[1]!.back();
+        await holds.undo();
+        assert.match(await press, /changed/iu);
+      } finally {
+        await endWriters();
+      }
+      assert.deepEqual(await Promise.all(lines.map(cents)), [['9000'], []]);
+      assert.equal(await generate(o.id), 'succeeded');
+      assert.deepEqual(await cents(lines[0]!), ['9000']);
+      assert.equal((await cents(lines[1]!)).length, 1);
+    },
+  );
+  await t.test(
+    'which units were out is told only to whoever may see the prices, in that company',
+    async () => {
+      const o = await ordered(['2027-12-02T09:00', '2027-12-05T09:00']);
+      const p = await preparing(w);
+      const read = (as: typeof context, company: string = COMPANY) =>
+        withTrustedRequestTransaction(runtime, as, (client) =>
+          client.query(
+            'SELECT * FROM platform.billing_used_units($1,$2,$3,$4)',
+            [release, company, GENERATE, [o.units[0]!.line]],
+          ),
+        ).then(
+          ({ rowCount }) => rowCount,
+          (error: unknown) => (error as { code?: string }).code,
+        );
+      try {
+        await w.clock('2027-12-02T09:00');
+        await o.units[0]!.out();
+        assert.equal(await read(context), 1);
+        const nobody = await p.stranger();
+        assert.equal(await read(nobody.context), '42501');
+        const other = '00000000-0000-4000-8000-0000000000b2';
+        assert.notEqual(await read(context, other), 1);
+      } finally {
+        await p.close();
+      }
+    },
+  );
+
+  await t.test(
+    'every press takes the row of the order first, so the second finds the draft of the first',
+    async () => {
+      const start = '2027-12-12T09:00';
+      await w.clock('2027-12-11T09:00');
+      const o = await ordered([start, later(start, 1)]);
+      await w.clock(start);
+      await o.units[0]!.out();
+      await w.clock(later(start, 1));
+      await o.units[0]!.back();
+      const other = await openWriter(runtime, w.pool, context);
+      try {
+        await other.step((c) =>
+          c.query('SELECT * FROM platform.billing_coverage_lock($1,$2,$3,$4)', [
+            COMPANY,
+            `northstar.app:entity.${ORDER}`,
+            o.id,
+            GENERATE,
+          ]),
+        );
+        const press = generate(o.id);
+        await untilItWaits(anyoneWaits(w.pool), press);
+        await other.undo();
+        assert.equal(await press, 'succeeded');
+      } finally {
+        await endWriters();
+      }
+    },
+  );
+
   await t.test('a deposit of the order stands on the same draft', async () => {
     await w.ship([deposit]);
     const start = '2028-01-01T09:00';
@@ -126,4 +269,5 @@ export async function unitRun(
     ]);
     assert.equal((await invoicesOf(...lines)).length, 1);
   });
+  await runtime.end();
 }

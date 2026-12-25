@@ -618,10 +618,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'price',
-      'refused',
-      'A price rule is for a record, never for a line: ten units on ten lines cannot be charged by line.',
+      'together',
+      'A price rule of a line is billed with its record: one button, one draft. Limit: a line has no button of its own.',
       APPLY + 'billing-binding.ts',
-      'const isLine = rows(',
+      'a line says which record it is billed with',
     ],
     [
       'owed',
@@ -2129,7 +2129,6 @@ export const CAUSES = {
     pairs: [
       'line+approval',
       'line+step',
-      'line+price',
       'line+cost',
       'line+paper',
       'due+line',

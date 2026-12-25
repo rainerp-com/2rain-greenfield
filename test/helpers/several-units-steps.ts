@@ -319,7 +319,8 @@ export const deposit: Step = {
   name: 'A deposit of the order',
   draft: (authored) => draftPriceRule(authored, depositChoice),
 };
-/** Units billed 28 days ahead, whose unused time a button gives back. */
+/** Units billed 28 days ahead, whose unused time a button gives back. No stock:
+ * that takes no return written down later by a clock that is set forward. */
 export const AHEAD_STEPS: readonly Step[] = [
   pumps,
   orders,
@@ -327,7 +328,6 @@ export const AHEAD_STEPS: readonly Step[] = [
   dates,
   booking,
   itsDates,
-  stock,
   {
     name: 'A deposit of the order, on a new invoice',
     draft: (authored) =>

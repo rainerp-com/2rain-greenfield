@@ -26,11 +26,24 @@ const cents = (amount: string): bigint => BigInt(amount.replace('.', ''));
 const add = (amounts: readonly string[]): string =>
   centsAmount(amounts.reduce((sum, amount) => sum + cents(amount), 0n));
 
+const reading = new Intl.Collator('en', { numeric: true });
+/** The record itself, then its lines by name ("Unit 2" before "Unit 10"): how
+ * people read them. They are locked in another order, by ID. */
+export const byLineName = (
+  a: { readonly name: string | null },
+  b: { readonly name: string | null },
+): number =>
+  a.name === null || b.name === null
+    ? Number(a.name !== null) - Number(b.name !== null)
+    : reading.compare(a.name, b.name);
+
 export function chargeTogether(
-  parts: readonly { readonly name: string | null; readonly charge: Charge }[],
-  left: readonly (LeftOutLine & { readonly name: string })[],
+  charged: readonly { readonly name: string | null; readonly charge: Charge }[],
+  without: readonly (LeftOutLine & { readonly name: string })[],
   nothing: { readonly currency: string; readonly asOf: string },
 ): ChargeSoFar {
+  const parts = [...charged].sort(byLineName);
+  const left = [...without].sort(byLineName);
   const currency = parts[0]?.charge.currency ?? nothing.currency;
   if (parts.some(({ charge }) => charge.currency !== currency))
     return { status: 'refused', reason: 'Its price rules use two currencies.' };
@@ -54,6 +67,9 @@ export function chargeTogether(
   const creditDrafts = parts.flatMap(({ charge }) => charge.creditDrafts ?? []);
   const ends = parts.map(({ charge }) => charge.atEnd);
   const due = dueTogether(parts, left);
+  const unbilledOn = parts.flatMap(({ name, charge }) =>
+    name !== null && cents(charge.unbilled) > 0n ? [name] : [],
+  );
   return {
     status: 'charge',
     total: add([billed, unbilled]),
@@ -81,6 +97,7 @@ export function chargeTogether(
             .at(0) ?? null,
       },
     }),
+    ...(unbilledOn.length && { unbilledOn }),
     ...(reasons.length && { reasons }),
     ...(waits.length && { waits }),
     ...(byHand.length && { byHand }),

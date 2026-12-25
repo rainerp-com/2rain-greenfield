@@ -33,17 +33,27 @@ export async function unitAhead(w: ProofWorld): Promise<void> {
     await unit.confirm();
   }
   await w.publish(ORDER, one.id, DEPOSIT, { price: '50' });
-  await w.publish(UNIT, units[0].line, AHEAD_PLAN, AHEAD_RATES);
+  await w.publish(UNIT, units[0].line, AHEAD_PLAN, {
+    ...AHEAD_RATES,
+    fourWeek: '1500',
+  });
   await w.clock(start);
   for (const unit of units) await unit.out();
+  // Billed ahead from the moment after the start.
+  await w.clock('2027-06-01T10:00');
   assert.equal(await w.generate(ORDER, one.id), 'succeeded');
   const charged = async (line: string) =>
     (await w.charges(line, INVOICE)).map((c) => c.cents).sort();
-  assert.deepEqual(await charged(one.id), ['5000']);
+  // Its rule bills after each 28 days, the units' ahead of them.
+  assert.deepEqual(await charged(one.id), []);
   for (const { line } of units)
-    assert.deepEqual(await charged(line), ['100000', '12000']);
-  // Issued once its days are over; then the first turns out to be back
-  // since the tenth day.
+    assert.deepEqual(
+      await charged(line),
+      ['150000', '18000'],
+      await s.preview(one.id),
+    );
+  // Issued once its days are over; then the first turns out to be back since
+  // the 22nd day.
   await w.clock(later(start, 28));
   const [{ invoice } = { invoice: '' }] = await w.charges(
     units[0].line,
@@ -53,14 +63,14 @@ export async function unitAhead(w: ProofWorld): Promise<void> {
     await w.issue(INVOICE, invoice, later(start, 28).slice(0, 10)),
     'succeeded',
   );
-  await units[0].back(new Date(at(later(start, 10))).toISOString());
+  await units[0].back(new Date(at(later(start, 22))).toISOString());
   const button = (w.authored().documentGenerations as Json[]).find(
     (g) => (g.target as Json).kind === 'unusedTime',
   )!;
   const local = String(button.operationId).split(':operation.')[1]!;
   const pressed = await w.tried(local, await w.onRecord(UNIT, units[0].line));
   assert.equal(pressed, 'succeeded');
-  // Ten days cost a week and three days: 700.00 and 84.00 with the waiver.
+  // 22 days cost three weeks and a day: 1,300.00, and 156.00 with the waiver.
   const { rows } = await w.pool.query<{ record: string; lines: number }>(
     `SELECT supply_key::jsonb->>2 AS record, count(*)::int AS lines FROM platform.open_item_supplied_lines
           WHERE supply_key LIKE '["$unused",%' AND released_at IS NULL GROUP BY 1`,
@@ -84,7 +94,7 @@ export async function unitAhead(w: ProofWorld): Promise<void> {
         Number(values['northstar.app:field.custom_order_credit_lines_amount']),
       0,
     ),
-    336,
-    '1,120.00 less 784.00',
+    224,
+    '1,680.00 less 1,456.00',
   );
 }
