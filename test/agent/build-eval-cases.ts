@@ -991,7 +991,7 @@ export const BUILD_CASES: readonly BuildCase[] = [
         ordering: BUYING.ordering,
         supplier: BUYING.supplier,
         price: BUYING.price,
-        amount: BUYING.amount,
+        lineAmount: BUYING.lineAmount,
       },
     },
   },

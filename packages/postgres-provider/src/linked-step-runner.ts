@@ -743,6 +743,7 @@ export function refusalForMoveCode(
     case 'MODULE_BOOKED_DATE_KEPT': // HIRE-RIGHT-1: it would part a date of B from its booking; says so.
     case 'MODULE_ARCHIVE_BOOKED': // HIRE-RIGHT-1: B is booked, and stays.
     case 'DOCGEN_LINE_INVOICED': // BILLED-CHARGE-1: B is on an issued invoice; says which.
+    case 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN': // APPROVE-BY-AMOUNT-1: an amount of B is missing, so nobody can approve it.
     case RECORD_STILL_HAS: // HAS-NOW-1: B would finish with something still out; says what.
       return 'rule';
     // LINKED-STEP-MOVE-2: no standing decision covers B as it is now.

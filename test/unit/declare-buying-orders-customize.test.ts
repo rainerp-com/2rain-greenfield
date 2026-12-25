@@ -142,7 +142,7 @@ test('one key on the Buying worklist, and nothing without it', () => {
     description: field(`${ORDER}_lines_description`),
     unit: field(`${ORDER}_lines_unit`),
     price: BUYING.price,
-    amount: BUYING.amount,
+    amount: BUYING.lineAmount,
   });
   // Nothing else moves, and it goes away without a trace.
   const { ordersInto, ...rest } = listOf(ordering);
@@ -185,15 +185,15 @@ test('what it refuses, each in words', () => {
     /for the price of one/u,
   );
   assert.match(
-    refused(plain, { ...BUYING, amount: BUYING.price }),
+    refused(plain, { ...BUYING, lineAmount: BUYING.price }),
     /two decimal places/u,
   );
   assert.match(
-    refused(plain, { ...BUYING, price: BUYING.amount }),
+    refused(plain, { ...BUYING, price: BUYING.lineAmount }),
     /Choose a price of its own/u,
   );
-  const { price, amount, ...unpriced } = BUYING;
-  assert.ok(price && amount);
+  const { price, lineAmount, ...unpriced } = BUYING;
+  assert.ok(price && lineAmount);
   assert.match(
     refused(plain, unpriced),
     /“Unit rate”, “Amount” must be filled in and nothing on the list gives it/u,
