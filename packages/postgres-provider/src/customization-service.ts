@@ -5962,7 +5962,9 @@ export class PostgresCustomizationService {
       );
     const before = patch ? await emptied() : null;
     const outcome = await this.#activate(patchId, null);
-    const many = patch && before === null ? await emptied() : null;
+    // It is live by now: a count that cannot be read is left out, no error.
+    const many =
+      patch && before === null ? await emptied().catch(() => null) : null;
     return many === null ? outcome : { ...outcome, notes: [emptiedNote(many)] };
   }
 

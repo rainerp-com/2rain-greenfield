@@ -16,20 +16,13 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
-import { requireAgreedWithinLimit } from '../../packages/postgres-provider/src/credit-limit-kept.js';
+import { MODULE_STORAGE_MIGRATION_LOCK } from '../../packages/platform-runtime/src/module-storage-transition.js';
 import { limitsEmptiedOf } from '../../packages/postgres-provider/src/credit-limit-zero.js';
-import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
-import {
-  CLIENT,
-  NS,
-  PHASES,
-  PROJECT,
-} from '../helpers/billed-shares-fixture.js';
+import { NS, PHASES, PROJECT } from '../helpers/billed-shares-fixture.js';
 import { sharesWorld } from '../helpers/billed-shares-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {
@@ -41,6 +34,7 @@ import {
   VISIT,
   VISIT_RATE,
   WHY,
+  withGivenSmallJobs,
 } from '../helpers/credit-limit-projects.js';
 import { DOCGEN_BILL } from '../helpers/docgen-fixture.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
@@ -64,10 +58,10 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
         databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
         tenantSlug: 'credit-again',
       };
-      const compiledApplication = installableRelease([
-        ...creditProjects,
-        ...creditVisits,
-      ] as never);
+      const compiledApplication = installableRelease(
+        [...creditProjects, ...creditVisits] as never,
+        withGivenSmallJobs,
+      );
       const app = await startComposedApplication({
         ...options,
         port: 0,
@@ -180,6 +174,41 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
               DROP FUNCTION public.credit_test_fails()`);
             // And one more between the yes and the going live.
             const last = await client('Last', '0');
+            // Another company's storage change has the customers' table. The
+            // going live waits for nothing while it holds the release, so
+            // everybody else goes on saving; it gives up and is asked again.
+            const migrating = await pool.connect();
+            await migrating.query('BEGIN');
+            await migrating.query(
+              'SELECT pg_advisory_xact_lock(hashtext($1))',
+              [MODULE_STORAGE_MIGRATION_LOCK.key],
+            );
+            await migrating.query(
+              `LOCK TABLE ${w.table(CUSTOMER)} IN ACCESS EXCLUSIVE MODE`,
+            );
+            let ended = false;
+            const waits = opened.service.activate(drafted.patchId).then(
+              () => 'live',
+              (error: unknown) => (error as { code?: string }).code,
+            );
+            void waits.finally(() => (ended = true));
+            let slowest = 0;
+            while (!ended && slowest < 2500) {
+              const from = Date.now();
+              await w.made('party_create', {
+                values: {
+                  [`${NS}field.party_number`]: randomUUID().slice(0, 8),
+                  [`${NS}field.party_name`]: 'Meanwhile',
+                  [`${NS}field.party_contact_summary`]: 'Terms',
+                },
+              });
+              slowest = Math.max(slowest, Date.now() - from);
+            }
+            await migrating.query('COMMIT');
+            migrating.release();
+            assert.ok(slowest < 2500, `a save waited ${String(slowest)} ms`);
+            assert.equal(await waits, 'CUSTOMIZE_ACTIVATION_WAITING');
+            assert.deepEqual(await standing(old), before);
             const live = await opened.service.activate(drafted.patchId);
             assert.equal(live.status, 'activated');
             assert.deepEqual(live.notes, [
@@ -326,63 +355,44 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
           },
         );
 
+        await goLive(smallRule);
+        const smallJob = (of: string, price: string) =>
+          w.made('custom_small_job_create', {
+            legalEntityId: COMPANY,
+            values: {
+              [`${NS}field.custom_small_job_name`]: `Small ${price}`,
+              [`${NS}field.custom_small_job_price`]: price,
+            },
+            relations: { [`${NS}relation.custom_small_job_client`]: of },
+          });
         await t.test(
           'agreed work that is given to another customer is asked for that one',
           async () => {
             const from = await client('From', '1000');
-            const to = await client('To', '1000');
-            const job = await w.project('Given', [['Frame', '100']], from);
-            assert.equal(await agree(job.id), 'done');
-            const askedOf = (target: string) =>
-              runtime.entry.run(cookie('manager'), async (view) => {
-                const storage = await storageOf(reader, view);
-                const asked: unknown[] = [];
-                await withTrustedRequestTransaction(
-                  reader,
-                  trustedContextForRequestRuntimeView(view),
-                  (writer) =>
-                    withModuleRuntimeRole(writer, () =>
-                      requireAgreedWithinLimit(
-                        writer,
-                        storage as never,
-                        view.projections.operation.payload,
-                        {
-                          effectKind: 'setLinkEffect',
-                          entityId: PROJECT,
-                          recordId: job.id,
-                          patch: {},
-                          relations: {},
-                          company: () => Promise.resolve(COMPANY),
-                          linkSet: { relationId: CLIENT, target },
-                        },
-                        (_rule, _type, _id, after) => {
-                          asked.push(after.customer);
-                          return Promise.resolve();
-                        },
-                      ),
-                    ),
-                );
-                return asked;
-              });
-            assert.deepEqual(await askedOf(to), [to]);
-            assert.deepEqual(await askedOf(from), []);
+            const to = await client('To', '300');
+            const job = await smallJob(from, '400');
+            assert.equal(await act('small_job', 'action_take_on', job), 'done');
+            const give = () =>
+              act('small_job', 'set_client', job, { target: to });
+            assert.match(
+              await give(),
+              /Small 400 goes over the credit limit of To\. .* CAD 100\.00 is over/u,
+            );
+            await setLimit(to, '400');
+            assert.equal(await give(), 'done');
+            assert.match(
+              await act('small_job', 'update', job, {
+                patch: { [`${NS}field.custom_small_job_price`]: '400.01' },
+              }),
+              /credit limit of To\. .* CAD 0\.01 is over/u,
+            );
           },
         );
-
-        await goLive(smallRule);
         await t.test(
           'a draft that is brought back is not asked, agreed work is',
           async () => {
             const of = await client('Back', '500');
-            const small = (price: string) =>
-              w.made('custom_small_job_create', {
-                legalEntityId: COMPANY,
-                values: {
-                  [`${NS}field.custom_small_job_name`]: `Small ${price}`,
-                  [`${NS}field.custom_small_job_price`]: price,
-                },
-                relations: { [`${NS}relation.custom_small_job_client`]: of },
-              });
+            const small = (price: string) => smallJob(of, price);
             const draft = await small('99999');
             assert.equal(await act('small_job', 'archive', draft), 'done');
             assert.equal(await act('small_job', 'restore', draft), 'done');

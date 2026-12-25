@@ -1264,8 +1264,8 @@
       "name": "credit-limit-emptied-said-twice",
       "claim": "A later going live does not say again what the first one did.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "    const many = patch && before === null ? await emptied() : null;",
-      "replacement": "    const many = patch ? await emptied() : null;",
+      "original": "      patch && before === null ? await emptied().catch(() => null) : null;",
+      "replacement": "      patch ? await emptied().catch(() => null) : null;",
       "test": {
         "files": ["test/postgres/credit-limit-again.test.ts"]
       },
@@ -1274,6 +1274,23 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "a 0.00 that a person entered is kept when the rule goes live again",
           "expected": "Customers whose credit limit of 0 became empty, which means no limit: 4"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-live-waits-holding",
+      "claim": "A going live never waits for another storage change while it holds the release.",
+      "file": "packages/postgres-provider/src/credit-limit-zero.ts",
+      "original": "  if (limits.some(({ empties }) => empties))\n    await holdSharedMigrationLock(client);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/credit-limit-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-again.test.ts",
+          "name": "a going live that fails empties nothing, and one that succeeds empties what stands at 0 then",
+          "expected": "x"
         }
       ]
     }

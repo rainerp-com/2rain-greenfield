@@ -115,7 +115,7 @@ export const creditProjects = [
         entity: SMALL,
         label: 'Client',
         target: `${NS}entity.custom_client`,
-        required: true,
+        required: false,
       },
       {
         kind: 'declareLifecycle',
@@ -228,3 +228,29 @@ export const creditVisits = [
     },
   },
 ];
+
+export const GIVE_SMALL = 'custom_small_job_set_client';
+type Row = Record<string, unknown>;
+/** LINK-SET-LATER: an operation that gives a small job to another customer.
+ * No form writes one yet, so it is put on the design by hand. */
+export function withGivenSmallJobs(authored: Row): void {
+  const operations = authored.operations as Row[];
+  const update = {
+    ...operations.find(
+      (one) => one.operationId === `${NS}operation.custom_small_job_update`,
+    )!,
+  };
+  delete update.precondition;
+  const { entity, schemaVersion } = update.effect as Row;
+  operations.push({
+    ...update,
+    operationId: `${NS}operation.${GIVE_SMALL}`,
+    confirmation: 'humanRequired',
+    effect: {
+      entity,
+      kind: 'setRelationEffect',
+      relationId: `${NS}relation.custom_small_job_client`,
+      schemaVersion,
+    },
+  });
+}

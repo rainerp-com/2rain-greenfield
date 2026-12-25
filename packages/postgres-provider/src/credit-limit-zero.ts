@@ -16,6 +16,7 @@ import { physicalNameFor } from '../../compiler/src/storage.js';
 import { creditLimitsIn } from '../../canonical-model/src/credit-limit.js';
 import { rows, target } from '../../canonical-model/src/record-fact.js';
 import type { CustomizationPatch } from '../../customization/src/index.js';
+import { holdSharedMigrationLock } from './derived-value-admission.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 interface LimitField {
@@ -85,10 +86,12 @@ export async function beginCreditLimits(
     const found = designs.find((one) => one.release_id === id);
     return found ? (JSON.parse(found.design) as unknown) : {};
   };
-  for (const { entityId, fieldId, empties } of limitsAtSwitch(
-    designOf(liveReleaseId),
-    designOf(releaseId),
-  ))
+  const limits = limitsAtSwitch(designOf(liveReleaseId), designOf(releaseId));
+  // WRITE-FENCE-1 (A5, F3): the pointer is held here, so no other storage
+  // change may be waited for. It is tried once, and the switch is tried again.
+  if (limits.some(({ empties }) => empties))
+    await holdSharedMigrationLock(client);
+  for (const { entityId, fieldId, empties } of limits)
     await client.query(
       'SELECT north_star_internal.credit_limit_begin($1,$2,$3,$4,$5,$6)',
       [
