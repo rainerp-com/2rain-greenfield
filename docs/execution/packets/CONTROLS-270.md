@@ -19,4 +19,3 @@ All were run red for the declared text and restored, in the sandbox, unless it s
 - **12 proof2-finish-undone-while-out.** As declared.
 - **13** READ-SCOPE-1's lane finished its own record (8bc192818).
 - **14 x22-refuse-valued.** Breaks the whole first branch now. That alone stayed green: the booking refuses later with the same code. So the test also asks `stock_check_fresh` itself. New `x22-refuse-uncosted-issue` for line 784, with a test (shipment without a cost of sales account, supplier return).
-
