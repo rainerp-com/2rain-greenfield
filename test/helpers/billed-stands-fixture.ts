@@ -1,0 +1,185 @@
+/**
+ * BILLED-STANDS-1: one company with two kinds of work, every change drafted by
+ * a function Customize's own forms call. "Projects" are agreed in sections and
+ * billed in shares (`proof2-make-contract.ts`). "Repairs" are billed by what
+ * was done: other costs and clocked time, and, where a price was agreed, that
+ * price up to a percent. Both are words of a test only.
+ */
+import assert from 'node:assert/strict';
+
+import { deriveGenerationIds } from '../../packages/customization/src/document-generation.js';
+import {
+  draftLineBilling,
+  draftSettlement,
+  draftTimeBilling,
+  lineBillingKey,
+  lineBillingTargets,
+  shareBillingTargets,
+  timeBillingTargets,
+  timeEntriesChange,
+} from '../../packages/customization/src/index.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
+import { N, entity, field } from './proof-names.js';
+import { BILL, CONTRACT_STEPS } from './proof2-make-contract.js';
+import { link, recordType, set, type Step } from './three-in-one-setup.js';
+
+export const REPAIR = 'custom_repairs';
+export const COSTS = `${REPAIR}_lines`;
+export const AGREED = `${REPAIR}_agreed_price`;
+export const CREDIT = 'custom_credit_notes';
+
+const stored = { kind: 'stored', fieldLabel: 'Currency' };
+const list = (label: string, amount: string) => ({
+  kind: 'addLineTable',
+  entity: entity(REPAIR),
+  label,
+  fields: [
+    { label: 'Work', type: 'text', required: true },
+    { label: amount, type: 'money', currency: stored, required: true },
+  ],
+});
+const billedIn = ['open', 'completed'].map(
+  (one) => `${N}state.${REPAIR}_${one}`,
+);
+type Authored = Parameters<Step['draft']>[0];
+type Member = ReturnType<typeof draftLineBilling>['member'];
+/** Its IDs are given beside the buttons that are there, as Save gives them. */
+const beside = (authored: Authored, member: Member) => {
+  const taken = new Set(
+    (authored.operations as { operationId: string }[]).map(
+      ({ operationId }) => operationId,
+    ),
+  );
+  return {
+    ...member,
+    ids: deriveGenerationIds(member as never, (id) => taken.has(id)),
+  };
+};
+
+export const REPAIR_STEPS: readonly Step[] = [
+  {
+    name: 'Repairs',
+    draft: () =>
+      set([
+        recordType('Repairs', [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+          { label: 'Hour price', type: 'money', currency: stored },
+        ]),
+        link(entity(REPAIR), 'Customer', entity('party')),
+        list('Costs', 'Sold at'),
+        list('Agreed price', 'Agreed'),
+        {
+          kind: 'declareLifecycle',
+          entity: entity(REPAIR),
+          initial: 'Draft',
+          states: [
+            { label: 'Draft' },
+            { label: 'Open', role: 'inProgress' },
+            { label: 'Completed', role: 'success' },
+            { label: 'Closed', role: 'success' },
+            { label: 'Cancelled', role: 'blocked' },
+          ],
+          transitions: [
+            { label: 'Open', from: 'Draft', to: 'Open' },
+            { label: 'Back to draft', from: 'Open', to: 'Draft' },
+            { label: 'Complete', from: 'Open', to: 'Completed' },
+            { label: 'Reopen', from: 'Completed', to: 'Open' },
+            { label: 'Close', from: 'Completed', to: 'Closed' },
+            { label: 'Open again', from: 'Closed', to: 'Completed' },
+            { label: 'Cancel', from: 'Open', to: 'Cancelled', cancels: true },
+          ],
+        },
+        {
+          kind: 'extendLifecycle',
+          entity: entity(REPAIR),
+          states: [],
+          transitions: [],
+          editableIn: ['Draft', 'Open'],
+        },
+      ]),
+  },
+  {
+    name: 'People clock in on a repair',
+    draft: (authored) =>
+      timeEntriesChange(authored as never, { entityId: entity(REPAIR) }),
+  },
+  {
+    name: 'Costs are billed whole',
+    draft: (authored) => {
+      const offers = lineBillingTargets(authored).filter(
+        (one) =>
+          one.source === entity(REPAIR) &&
+          one.document === entity(BILL) &&
+          one.amount === field(`${COSTS}_sold_at`),
+      );
+      assert.equal(offers.length, 1, 'one way to bill the costs');
+      return draftLineBilling(
+        offers,
+        lineBillingKey(offers[0]!),
+        'Bill costs',
+        {},
+        undefined,
+        billedIn,
+      ).member;
+    },
+  },
+  {
+    name: 'An agreed price is billed up to a percent',
+    draft: (authored) => {
+      const offers = shareBillingTargets(authored).filter(
+        (one) =>
+          one.source === entity(REPAIR) &&
+          one.document === entity(BILL) &&
+          one.amount === field(`${AGREED}_agreed`),
+      );
+      assert.equal(offers.length, 1, 'one way to bill the agreed price');
+      return beside(
+        authored,
+        draftLineBilling(
+          offers,
+          lineBillingKey(offers[0]!),
+          'Bill agreed price',
+          {},
+          undefined,
+          billedIn,
+        ).member,
+      );
+    },
+  },
+  {
+    name: 'Time is billed at the price of the repair',
+    draft: (authored) => {
+      const offers = timeBillingTargets(authored);
+      const offer = offers.find(
+        ({ mapping, rates }) =>
+          mapping.startsWith(`["${entity(REPAIR)}","${entity(BILL)}"`) &&
+          rates.some(({ label }) => /Hour price/u.test(label)),
+      );
+      assert.ok(offer, JSON.stringify(offers));
+      return draftTimeBilling([offer], 'Bill time', {
+        mapping: offer.mapping,
+        rate: offer.rates.find(({ label }) => /Hour price/u.test(label))!.id,
+        rounding: 'exact',
+        detail: 'entry',
+      } as never);
+    },
+  },
+  {
+    name: 'Credit notes, line by line',
+    draft: (authored) =>
+      draftSettlement(authored, 'Credit notes', {
+        target: entity(BILL),
+        applicationLabel: 'Credit uses',
+        prefix: 'CN',
+        creditRole: CREDIT_INVOICE_LINES,
+      }),
+  },
+];
+/** Without deposits, papers and tasks, which nothing here asks for. */
+export const STANDS_STEPS: readonly Step[] = [
+  ...CONTRACT_STEPS.filter(
+    ({ name }) => !/Deposits held|quote on paper|custom_deposits/u.test(name),
+  ),
+  ...REPAIR_STEPS,
+];
