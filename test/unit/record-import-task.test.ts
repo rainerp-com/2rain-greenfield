@@ -274,3 +274,32 @@ test('import controls each identify one live production target', () => {
   );
   assert.equal(result.status, 0, result.stderr + result.stdout);
 });
+
+test('a column the program numbers itself is said to be left out, not ignored', () => {
+  const state = {
+    stage: 'map',
+    jobId: 'job',
+    revision: 1,
+    columns: [
+      { header: 'job NUMBER', sample: 'J-0007', choice: null },
+      { header: 'Title', sample: 'Gate', choice: null },
+    ],
+  } as const;
+  const target = {
+    label: 'Import jobs',
+    ownership: 'entityOwned',
+    fields: [],
+  } as unknown as Parameters<typeof renderRecordImportSlot>[0];
+  const page = renderRecordImportSlot(target, 'North', state, 'scanInput', [
+    'Job number',
+  ]);
+  assert.match(
+    page,
+    /“job NUMBER” is given by the program when a record is saved\. What the file says there is not taken/u,
+  );
+  assert.equal(page.match(/data-import-numbered/gu)?.length, 1);
+  assert.doesNotMatch(
+    renderRecordImportSlot(target, 'North', state, 'scanInput'),
+    /data-import-numbered/u,
+  );
+});

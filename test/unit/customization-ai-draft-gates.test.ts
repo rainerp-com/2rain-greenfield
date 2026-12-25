@@ -93,6 +93,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_KEPT_WHILE_INVALID: true,
   CUSTOMIZE_KEPT_LINKS_INVALID: true,
   CUSTOMIZE_CHANGE_HISTORY_INVALID: true,
+  // NUMBER-OWN-1: every refusal names what to correct.
+  CUSTOMIZE_NUMBERING_INVALID: true,
   CUSTOMIZE_DUPLICATE_LABEL: true,
   CUSTOMIZE_RECORD_TYPE_EXISTS: true,
   // SHARED-RECORD-TYPE-1: the owner's choice; a refusal is final (the

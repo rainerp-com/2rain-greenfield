@@ -48,6 +48,7 @@ import { createDueAgainGateway } from './due-again-read.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createRecordMergeGateway } from './record-merge.js';
+import { createRecordNumberingGateway } from './give-numbers.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -663,6 +664,13 @@ export function composeServingGateways(
       (await servingFor(releaseId)).storageTargetHash,
     charges: chargesSoFar(runtimePool, queryGateway),
   });
+  // NUMBER-OWN-1: numbers for records from before their type was numbered.
+  const recordNumbers = createRecordNumberingGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+  });
   return {
     companyCivilDays,
     policy,
@@ -672,6 +680,7 @@ export function composeServingGateways(
     dueAgain,
     recordChanges,
     recordMerges,
+    recordNumbers,
     operationGateway,
     queryGateway,
     recordApprovals,

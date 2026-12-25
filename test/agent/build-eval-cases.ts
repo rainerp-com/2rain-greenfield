@@ -136,7 +136,11 @@ export type Expectation =
   | {
       /** SERVICE-DUE-1: the meter a record type reads, or what is due again. */
       readonly outcome:
-        'meterReading' | 'dueAgain' | 'documentEmail' | 'buyingOrders';
+        | 'meterReading'
+        | 'dueAgain'
+        | 'documentEmail'
+        | 'buyingOrders'
+        | 'numbering';
       readonly entity: string;
       /** Drafted member keys and the value each must have. */
       readonly parts: Readonly<Record<string, string | readonly string[]>>;
@@ -929,6 +933,25 @@ export const BUILD_CASES: readonly BuildCase[] = [
         soonDays: '14',
         doneStates: [DUE.state('job_done')],
         doneDay: DUE.field('job_done_on'),
+      },
+    },
+  },
+  // NUMBER-OWN-1: a type's records number themselves.
+  {
+    id: 'NB01',
+    split: 'test',
+    category: 'follow-up',
+    base: [{ kind: 'changeSet', patches: dueTypes() }],
+    request:
+      'Every Job should get its own number by itself, J-0101, then J-0102 and so on, in a new field called Job number. The jobs we have already should get one too, oldest first. Keep calling the jobs what we call them now.',
+    expect: {
+      outcome: 'numbering',
+      entity: DUE.job,
+      parts: {
+        label: 'Job number',
+        prefix: 'J',
+        start: '0101',
+        earlier: 'inOrder',
       },
     },
   },
@@ -3732,6 +3755,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'dueAgain') return ['declareDue'];
   if (e.outcome === 'documentEmail') return ['declareDocumentEmail'];
   if (e.outcome === 'buyingOrders') return ['declareBuyingOrders'];
+  if (e.outcome === 'numbering') return ['declareNumbering'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'postingRule') return ['addPostingRule'];
   if (e.outcome === 'postingRuleEnded') return ['endPostingRule'];
@@ -4176,7 +4200,14 @@ export const WORKFLOW_CONDITION_CASES: readonly BuildCase[] = [
 export function dueDraftProblem(
   expect: Extract<
     Expectation,
-    { outcome: 'meterReading' | 'dueAgain' | 'documentEmail' | 'buyingOrders' }
+    {
+      outcome:
+        | 'meterReading'
+        | 'dueAgain'
+        | 'documentEmail'
+        | 'buyingOrders'
+        | 'numbering';
+    }
   >,
   accepted: unknown,
 ): string | null {
@@ -4188,7 +4219,9 @@ export function dueDraftProblem(
         ? 'declareDocumentEmail'
         : expect.outcome === 'buyingOrders'
           ? 'declareBuyingOrders'
-          : 'declareDue';
+          : expect.outcome === 'numbering'
+            ? 'declareNumbering'
+            : 'declareDue';
   if (member?.kind !== kind || member.entity !== expect.entity)
     return `The accepted change is not one ${kind} on the requested record type.`;
   const wrong = Object.entries(expect.parts).filter(

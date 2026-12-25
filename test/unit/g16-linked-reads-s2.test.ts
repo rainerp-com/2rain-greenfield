@@ -1071,6 +1071,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     // BUY-FROM-LIST-1: when an order was made, beside its last price.
     'packages/postgres-provider/src/buying-orders.ts',
     'packages/postgres-provider/src/docgen-time.ts',
+    // NUMBER-OWN-1: when a record was made, for “the oldest first”.
+    'packages/postgres-provider/src/give-numbers.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
     'packages/postgres-provider/src/open-accounts.ts',
     // HISTORY-1: the list of changes itself; see below.
@@ -1126,6 +1128,13 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   );
   // BUY-FROM-LIST-1: an order's ID and the instant of its first document.
   assert.doesNotMatch(source('buying-orders'), /\bchanges\b/u);
+  // NUMBER-OWN-1: the instant of a record's first document, no value.
+  const given = source('give-numbers');
+  assert.doesNotMatch(given, /\bchanges\b/u);
+  assert.match(
+    given,
+    /SELECT min\(d\.recorded_at\) AS made\n\s+FROM platform\.trust_business_change_documents d\n/u,
+  );
   // LOT-SERIAL-2: which document moved a number: its type and ID, no value.
   assert.doesNotMatch(source('stock-number-trace'), /\bchanges\b/u);
   // STEPS-2: which documents a press posted: their operation, no value.

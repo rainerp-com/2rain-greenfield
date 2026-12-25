@@ -28,6 +28,7 @@ export const BLOCKS = {
     kinds: [
       'addRecordType',
       'addField',
+      'declareNumbering',
       'addChoice',
       'addDateTimeField',
       'addAddressField',

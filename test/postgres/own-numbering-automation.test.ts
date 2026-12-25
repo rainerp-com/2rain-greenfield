@@ -1,0 +1,259 @@
+// postgres-suite: postgres-481 (estimate 130 s)
+/**
+ * NUMBER-OWN-1 on PostgreSQL: a record an automation makes gets the next
+ * number of its company, once. A visit is saved; the owner's automation then
+ * makes a job by the same Create a person presses, with nobody present; the
+ * automation cannot give a number itself, and stepping it again makes nothing.
+ *
+ * Jobs and visits are a test case only (rule 17).
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
+import { RecordCreatedTriggerSchema } from '../../packages/canonical-model/src/schemas.js';
+import {
+  provisionLocalDemoAuthorization,
+  rolePool,
+  trustedContext,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
+import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
+import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
+import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
+import { PostgresWorkflowExecution } from '../../packages/postgres-provider/src/workflow-execution.js';
+import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { installableRelease } from '../helpers/combined-business.js';
+import {
+  JOBS,
+  NUMBERED,
+  NUMBER_SETUP,
+  VISITS,
+} from '../helpers/own-numbering-fixture.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+import { field, N } from '../helpers/proof-names.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
+
+const NUMBER = field(`${JOBS}_job_number`);
+const TITLE = field(`${JOBS}_title`);
+const CREATE = `${N}operation.${JOBS}_create`;
+const WORKFLOW = 'job-for-a-visit';
+
+test(
+  'a record an automation makes is numbered',
+  { timeout: 600_000 },
+  async () => {
+    await withEphemeralPostgres(
+      'own-numbering-automation',
+      async ({ connection: c, pool }) => {
+        const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
+        const options = {
+          databaseUrl,
+          tenantSlug: 'own-numbering-automation',
+          compiledApplication: installableRelease(
+            composeSteps([...NUMBER_SETUP, NUMBERED.jobs]).changes.map(
+              ({ patch }) => patch,
+            ),
+          ),
+        };
+        const app = await startComposedApplication({ ...options, port: 0 });
+        const { service, close } = await openCustomizeService(options);
+        const workerPool = rolePool(
+          databaseUrl,
+          'north_star_workflow_worker',
+          2,
+        );
+        const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 4);
+        try {
+          const { tenantId, environmentId } = app.runtime.identity;
+          const scope = { tenant_id: tenantId, environment_id: environmentId };
+          const world = worldOver(app.runtime, String(c.database));
+          const first = await world.create(JOBS, { title: 'By hand' });
+          const bindings = [VISITS, JOBS].flatMap((type) =>
+            ['create', 'read'].map((action) => ({
+              action,
+              permissionId: `${N}permission.${type}_${action}`,
+              resourceId: `${N}entity.${type}`,
+            })),
+          );
+          const owner = await app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              Promise.resolve(
+                trustedContextForRequestRuntimeView(view).principalId,
+              ),
+          );
+          const author = await trustedContext({
+            tenantId,
+            environmentId,
+            principalId: owner,
+          });
+          const allow = (principalId: string) =>
+            provisionLocalDemoAuthorization(
+              pool,
+              { tenantId, environmentId, principalId },
+              bindings,
+              `own-numbering-${principalId.slice(0, 8)}`,
+            );
+          await allow(
+            workflowAutomationPrincipal(tenantId, environmentId, WORKFLOW),
+          );
+          const gateways = new PostgresWorkflowGateway(
+            runtimePool,
+            INVENTORY_WRITE_INVARIANTS,
+          );
+          const trigger = RecordCreatedTriggerSchema.parse({
+            kind: 'recordCreated',
+            triggerVersion: 'v1',
+            recordTypeId: `${N}entity.${VISITS}`,
+          });
+          const grants = { queries: [], operations: [CREATE] };
+          const sdk = generateWorkflowSdk(
+            await gateways.loadView(author),
+            grants,
+            undefined,
+            undefined,
+            trigger,
+          );
+          assert.ok(
+            !JSON.stringify(sdk).includes(NUMBER),
+            'an automation is offered the number to fill',
+          );
+          const event = {
+            type: 'recordCreated' as const,
+            eventId: randomUUID(),
+            recordTypeId: trigger.recordTypeId,
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+          };
+          const body = `sdk.operation(${JSON.stringify(CREATE)}, { recordId: event.eventId, legalEntityId: event.legalEntityId, values: { ${JSON.stringify(TITLE)}: 'By itself' } });`;
+          const bodyDigest = await withTrustedRequestTransaction(
+            runtimePool,
+            author,
+            (client) =>
+              storeWorkflowBundle(client, author, {
+                body,
+                executable: compileWorkflowBody(body, sdk).executable,
+                authoredBy: author.principalId,
+                fixtures: [
+                  {
+                    event,
+                    effects: [
+                      {
+                        call: {
+                          kind: 'operation',
+                          id: CREATE,
+                          input: {
+                            recordId: event.eventId,
+                            legalEntityId: COMPANY,
+                            values: { [TITLE]: 'By itself' },
+                          },
+                        },
+                        result: {
+                          outcome: 'succeeded',
+                          readBack: {
+                            recordId: event.eventId,
+                            revision: 1,
+                            values: {},
+                          },
+                        },
+                      },
+                    ],
+                  } as never,
+                ],
+              }),
+          );
+          const draft = await service.draft(
+            {
+              kind: 'saveWorkflow',
+              workflow: {
+                schemaVersion: 'v6',
+                workflowId: WORKFLOW,
+                trigger,
+                bodyDigest,
+                grants,
+              },
+            } as never,
+            'conversationalAi',
+          );
+          assert.ok(draft.status === 'drafted', JSON.stringify(draft));
+          const { activationAttemptId } = await service.approve(
+            draft.patchId,
+            draft.workflowReviewDigest,
+          );
+          // It may do what both it and whoever approved it may do, read when
+          // the change goes live.
+          const { rows: approvals } = await pool.query<{ id: string }>(
+            `SELECT approving_human_id AS id FROM platform.release_approvals
+              WHERE activation_attempt_id = $1`,
+            [activationAttemptId],
+          );
+          await allow(approvals[0]!.id);
+          await service.activate(draft.patchId);
+
+          const visit = await world.create(VISITS, { name: 'Monday' });
+          assert.equal(
+            await new PostgresWorkflowConsumer(workerPool).claim(scope),
+            1,
+          );
+          const execution = new PostgresWorkflowExecution(
+            workerPool,
+            runtimePool,
+            gateways,
+          );
+          const run = async () =>
+            (
+              await pool.query<{
+                run_id: string;
+                status: string;
+                reason: string;
+              }>(
+                `SELECT r.run_id, r.status, r.reason FROM platform.workflow_runs AS r
+                   JOIN platform.workflow_instances AS i USING (tenant_id, environment_id, instance_id, workflow_id)
+                  WHERE i.workflow_id = $1 AND i.trigger_record_id = $2`,
+                [WORKFLOW, visit.recordId],
+              )
+            ).rows[0]!;
+          for (let step = 0; step < 5; step += 1)
+            if ((await run()).status === 'RUNNABLE')
+              await execution.step(scope, (await run()).run_id);
+          assert.equal(
+            (await run()).status,
+            'COMPLETED',
+            JSON.stringify(await run()),
+          );
+          const jobs = async () =>
+            (await world.list(`${N}query.${JOBS}_list`))
+              .map((r) => [r.values[TITLE], r.values[NUMBER]])
+              .toSorted();
+          const made = [
+            ['By hand', 'J-0101'],
+            ['By itself', 'J-0102'],
+          ];
+          assert.deepEqual(await jobs(), made);
+          await execution.step(scope, (await run()).run_id).catch(() => null);
+          assert.deepEqual(await jobs(), made, 'made twice');
+          assert.ok(first.recordId);
+        } finally {
+          await workerPool.end();
+          await runtimePool.end();
+          await close();
+          await app.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);

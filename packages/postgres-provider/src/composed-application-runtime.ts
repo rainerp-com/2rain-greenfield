@@ -12,6 +12,7 @@ import type { DueAgainGateway } from './due-again-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
+import type { RecordNumberingGateway } from './give-numbers.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -330,6 +331,7 @@ export interface ComposedApplicationRuntime {
   readonly recordChanges: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
+  readonly recordNumbers: RecordNumberingGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
@@ -631,6 +633,7 @@ export async function createComposedApplicationRuntime(
       dueAgain,
       recordChanges,
       recordMerges,
+      recordNumbers,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -692,6 +695,7 @@ export async function createComposedApplicationRuntime(
       dueAgain,
       recordChanges,
       recordMerges,
+      recordNumbers,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),

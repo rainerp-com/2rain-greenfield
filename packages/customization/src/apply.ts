@@ -502,6 +502,7 @@ export function applyOne(
       board,
       identityOnly,
       changeSetBefore,
+      addField,
     });
   switch (patch.kind) {
     case 'addDateTimeField':

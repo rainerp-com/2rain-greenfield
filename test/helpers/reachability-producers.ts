@@ -402,6 +402,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/ci-times.test.ts',
     'test/unit/declare-change-history-customize.test.ts',
+    'test/unit/declare-numbering-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',

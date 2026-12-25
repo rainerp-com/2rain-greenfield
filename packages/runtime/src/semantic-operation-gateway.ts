@@ -488,6 +488,10 @@ export interface RegisteredOperationAssignedField {
   readonly prefix: string;
   readonly sequenceId: string;
   readonly start: number;
+  /** NUMBER-OWN-1: the series of an owner's own number; absent, the tenant. */
+  readonly scope?: 'tenant' | 'legalEntity';
+  /** NUMBER-OWN-1: records without a number get one before this one does. */
+  readonly earlier?: 'inOrder';
 }
 
 export interface RegisteredOperationSystemInput {
@@ -6901,16 +6905,25 @@ function assertOperationInputContract(
         entry,
         [
           'classification',
+          ...(Object.hasOwn(entry, 'earlier') ? ['earlier'] : []),
           'fieldId',
           'kind',
           'minimumDigits',
           'prefix',
+          ...(Object.hasOwn(entry, 'scope') ? ['scope'] : []),
           'sequenceId',
           'start',
         ],
         invalid,
       );
       if (
+        (Object.hasOwn(entry, 'scope') &&
+          entry.scope !== 'tenant' &&
+          entry.scope !== 'legalEntity') ||
+        // Without a system input the runtime would not know the company.
+        (entry.scope === 'legalEntity' && !hasSystemInput) ||
+        (Object.hasOwn(entry, 'earlier') &&
+          (entry.earlier !== 'inOrder' || !Object.hasOwn(entry, 'scope'))) ||
         typeof entry.fieldId !== 'string' ||
         (entry.classification !== 'INTERNAL' &&
           entry.classification !== 'PUBLIC') ||

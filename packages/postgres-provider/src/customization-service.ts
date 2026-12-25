@@ -130,6 +130,11 @@ import {
   returnedAmountProblem,
 } from '@north-star/customization';
 import {
+  changedNumberings,
+  startProblem,
+  withNotCounted,
+} from '../../customization/src/own-numbering.js';
+import {
   PROJECTION_FAMILY_IDS,
   SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS,
   type CompilerSemanticProfileVersion,
@@ -150,7 +155,10 @@ import {
   structureBindings,
 } from '../../canonical-model/src/structure.js';
 import { storedStructureCycle } from './structure-read.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  numbersThere,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import pg from 'pg';
 
@@ -282,6 +290,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_CHANGE_NOT_FOUND'
   | 'CUSTOMIZE_DRAFT_STALE'
   | 'CUSTOMIZE_DUPLICATE_LABEL'
+  | 'CUSTOMIZE_NUMBERING_INVALID'
   | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
   // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
   | 'CUSTOMIZE_STOCK_UNITS_OUT'
@@ -3324,6 +3333,8 @@ export class PostgresCustomizationService {
       });
     // APPROVAL-FORM-2 (S2): the default of an approval is never stored.
     parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };
+    // NUMBER-OWN-1: a count is made below, never taken from a change.
+    parsed = { ...parsed, patch: withNotCounted(parsed.patch, new Map()) };
     const context = await this.#context(actor);
     const active = await this.#active(context);
     if (preview && !matchesStaffPreview(active, preview))
@@ -3471,6 +3482,25 @@ export class PostgresCustomizationService {
       };
     if (keys.status === 'keyed') {
       prepared = await prepareOnce(keys.change);
+      if (prepared.status !== 'prepared') return prepared;
+    }
+    // NUMBER-OWN-1: what stands in the field, counted once the change is
+    // known to compile and written into it for whoever approves it.
+    const inUse = await this.#numbersInUse(
+      context,
+      prepared.live,
+      prepared.candidate,
+    );
+    if (inUse.problem)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_NUMBERING_INVALID',
+        message: inUse.problem,
+      };
+    if (inUse.notCounted.size > 0) {
+      prepared = await prepareOnce(
+        withNotCounted(prepared.change, inUse.notCounted),
+      );
       if (prepared.status !== 'prepared') return prepared;
     }
     const { workflowReview, change, provisional, step, candidate, normalized } =
@@ -4828,6 +4858,8 @@ export class PostgresCustomizationService {
       // EXT-FIELDS-1: drafted again, the author reads the sentence.
       if (await this.#returnedAmounts(context, parent, candidate))
         return 'STALE';
+      if ((await this.#numbersInUse(context, parent, candidate)).problem)
+        return 'STALE';
       // Review R2: the stored bytes re-admitted as the author would have
       // drafted them: the stored kind is the parsed kind, the bytes are the
       // canonical form, recording and pinning them again changes nothing,
@@ -5580,6 +5612,15 @@ export class PostgresCustomizationService {
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_DUPLICATE_LABEL',
           returned,
+        );
+      // NUMBER-OWN-1: somebody may have typed a higher number meanwhile.
+      const inUse = upgrade
+        ? null
+        : (await this.#numbersInUse(context, parent, candidate)).problem;
+      if (inUse)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_NUMBERING_INVALID',
+          inUse,
         );
       // ADR-0094 gaps b and c (X12): a stored computation never lands on a
       // record type that already holds rows. PUBLISH-RETRY-1: this release's
@@ -7043,6 +7084,53 @@ export class PostgresCustomizationService {
         return new Uint8Array(result.rows[0]!.desired_state);
       },
     );
+  }
+
+  /**
+   * NUMBER-OWN-1: what stands in the fields a change starts to number. The
+   * first number the approver reads is the next one, so a start at or below a
+   * number that is there already is refused in words; values in another form
+   * are counted, for the approver to read. The column may stand from a release
+   * that was rolled back, so the table is asked, not the live design; numbers
+   * typed later only move the next one up.
+   */
+  async #numbersInUse(
+    context: TrustedRequestContext,
+    live: { readonly normalizedDefinitionBytes: Uint8Array },
+    candidate: Pick<ParsedRelease, 'compiled' | 'normalizedDefinitionBytes'>,
+  ): Promise<{
+    readonly problem: string | null;
+    readonly notCounted: ReadonlyMap<string, number>;
+  }> {
+    const added = changedNumberings(
+      parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
+      parseNormalizedApplicationPackageJson(
+        candidate.normalizedDefinitionBytes,
+      ),
+    );
+    const notCounted = new Map<string, number>();
+    if (added.length === 0) return { problem: null, notCounted };
+    const storage = projectionBinding(
+      candidate.compiled,
+      PROJECTION_FAMILY_IDS.storageTarget,
+    ).payload as StorageTargetPayloadV1;
+    for (const { entityId, fieldId, label, numbering } of added) {
+      const there = await withTrustedRequestTransaction(
+        this.connection.runtimePool,
+        context,
+        (client) =>
+          numbersThere(client, storage, entityId, fieldId, numbering.prefix),
+      );
+      const problem = startProblem(
+        label,
+        numbering,
+        there.highest,
+        there.severalCompanies,
+      );
+      if (problem) return { problem, notCounted };
+      if (there.notCounted > 0) notCounted.set(entityId, there.notCounted);
+    }
+    return { problem: null, notCounted };
   }
 
   /**

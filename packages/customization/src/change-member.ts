@@ -127,6 +127,8 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // HISTORY-1: what a record's page shows of its own changes.
   declareChangeHistory: NONE,
+  // NUMBER-OWN-1: who fills one text field, and what records are called by.
+  declareNumbering: NONE,
   // SEND-MAIL-1: a document may leave the company, as with a customer link.
   declareDocumentEmail: PRICE,
   // FREIGHT-COST-1: two permissions given by name only, and a new posting.
@@ -217,6 +219,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareLabourCost: 'Adds pay rates and labour cost',
   addMeterReading: 'Reads a meter',
   declareDue: 'Says when it is due again',
+  declareNumbering: 'Numbers records by themselves',
   declarePreparedBills: 'Says when invoices are prepared',
   declareBuyingOrders: 'Makes orders from the buying list',
   declareDocumentEmail: 'Sends a document by email',

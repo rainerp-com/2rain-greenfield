@@ -140,6 +140,7 @@ for (const descriptor of CHANGE_KINDS as readonly ChangeKindDescriptor[]) {
       board: { check: 'authoring' as const },
       identityOnly: false,
       changeSetBefore: [],
+      addField: () => assert.fail('a refused member adds no field'),
     });
     for (const { patch, previous } of probes) {
       const viaRegistry = outcome(() =>

@@ -149,6 +149,23 @@ import {
   type RecordMergeStanding,
 } from './record-merge.js';
 import {
+  calledByNumber,
+  labelOrName,
+} from '../../../packages/canonical-model/src/called-by-number.js';
+import {
+  AFTER_NEWER_WORDS,
+  giveNumbersHref,
+  givenWords,
+  leftOutWords,
+  offerWords,
+  records as recordsWord,
+  sumFields,
+  type GiveNumbersAsk,
+  type NumberingDone,
+  type NumberingOfferNow,
+  type NumberingSum,
+} from './give-numbers.js';
+import {
   currencyName,
   groupedAmount,
   OPEN_ACCOUNTS_PARAMETER,
@@ -798,6 +815,8 @@ export type SurfaceDataRenderState =
       readonly compositionTask?: string;
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
+      /** NUMBER-OWN-1: records without a number this person may number. */
+      readonly unnumbered?: NumberingOfferNow;
       readonly status: 'READY';
     }
   | { readonly status: 'EMPTY' }
@@ -1611,7 +1630,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${totalled.note}${dueListLink(context)}${renderDeclaredList(
+      `${feedbackHtml(context.feedback)}${totalled.note}${unnumberedNote(context)}${dueListLink(context)}${renderDeclaredList(
         {
           base: declaredListBase(context),
           chargeRefusal: (record, column) =>
@@ -1642,7 +1661,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           progressWithheld: data.declaredList.progressWithheld ?? null,
           supplyWithheld: data.declaredList.supplyWithheld ?? null,
           recordLabel,
-          records: totalled.records,
+          records: withStandInNames(context, totalled.records),
           // The row's record page, at the section its action names -- only a
           // section the page's composition declares (the validator refuses any
           // other), so a link never promises a place the page does not have.
@@ -1727,6 +1746,26 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   );
 }
 
+/** NUMBER-OWN-1: the fields the server numbers when it creates a record. */
+function assignedFieldLabels(
+  context: SurfaceComponentContext,
+  target: ReleasedRecordImport,
+): readonly string[] {
+  const { operations } = context.view.projections.operation
+    .payload as unknown as {
+    operations: readonly {
+      operationId: string;
+      inputContract?: { assignedFields?: readonly { fieldId: string }[] };
+    }[];
+  };
+  const create = operations.find(
+    ({ operationId }) => operationId === target.operationId,
+  );
+  return (create?.inputContract?.assignedFields ?? []).map(({ fieldId }) =>
+    fieldLabel(fieldId, target.entityId),
+  );
+}
+
 function renderDeclaredImport(context: SurfaceComponentContext): string {
   const { surface } = context;
   if (context.data?.status === 'DIAGNOSTIC')
@@ -1774,6 +1813,7 @@ function renderDeclaredImport(context: SurfaceComponentContext): string {
       task.company,
       state,
       context.slot.slot,
+      assignedFieldLabels(context, surface.recordImport),
     )
   );
 }
@@ -2402,7 +2442,14 @@ function listRecordTitle(
     ? readCompiledSurfaceDataBinding(linkContext.view, surface).displayFieldId
     : undefined;
   const displayValue = displayFieldId
-    ? (record.displayValues?.[displayFieldId] ?? record.values[displayFieldId])
+    ? labelOrName(
+        linkContext!.view.projections.query.payload,
+        record,
+        displayFieldId,
+        record.displayValues?.[displayFieldId] ??
+          record.values[displayFieldId] ??
+          null,
+      )
     : Object.values(record.displayValues ?? {}).find(
         (value) => typeof value === 'string' && value.trim().length > 0,
       );
@@ -5588,6 +5635,123 @@ function renderRecordChanges(context: SurfaceComponentContext): string {
         ? `<p><a data-older-changes href="${escapeHtml(`${surfaceHref(context.surface, record.recordId, record.archived, context)}&${CHANGES_PARAMETER}=all`)}">Show older changes</a></p>`
         : '';
   return `<section class="panel" data-record-changes="shown"><h2>Changes</h2>${table}${notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${older}</section>`;
+}
+
+/** NUMBER-OWN-1: in the list of a type called by its number, a record without
+ * one is called, and opened, by the name it had. */
+function withStandInNames(
+  context: SurfaceComponentContext,
+  records: readonly SemanticRecordDto[],
+): readonly SemanticRecordDto[] {
+  const catalog = context.view.projections.query.payload;
+  const entityId = surfaceSourceEntityId(context.view, context.surface);
+  const called = entityId ? calledByNumber(catalog, entityId) : undefined;
+  if (!called) return records;
+  const field = called.numberFieldId;
+  return records.map((record) => {
+    const own = record.values[field] ?? null;
+    const name = labelOrName(catalog, record, field, own);
+    return name === own
+      ? record
+      : { ...record, values: { ...record.values, [field]: name } };
+  });
+}
+
+/** NUMBER-OWN-1: from a type's list to its records without a number. */
+function unnumberedNote(context: SurfaceComponentContext): string {
+  const offer =
+    context.data?.status === 'READY' ? context.data.unnumbered : undefined;
+  const entityId = surfaceSourceEntityId(context.view, context.surface);
+  if (!offer || !entityId) return '';
+  const company =
+    context.legalEntitySelection?.length === 1
+      ? context.legalEntitySelection[0]!
+      : null;
+  return `<p><a data-give-numbers-link href="${escapeHtml(giveNumbersHref({ entityId, company }))}">Give ${offer.count === 1 ? 'a number to the 1 record' : `numbers to the ${String(offer.count)} records`} without one</a></p>`;
+}
+
+/** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
+export function giveNumbersBody(
+  ask: GiveNumbersAsk,
+  offer: NumberingOfferNow | 'notAllowed' | null,
+  /** The part just done, and the sum of all parts of this yes. */
+  after: {
+    readonly done: NumberingDone | 'notAllowed' | 'changed';
+    readonly sum: NumberingSum;
+  } | null,
+  listHref: string | null,
+  requestKey: string,
+  releaseId: string,
+): { readonly title: string; readonly html: string } {
+  const title = 'Give numbers';
+  const back = listHref
+    ? `<p><a href="${escapeHtml(listHref)}">Back to the list</a></p>`
+    : '';
+  const page = (html: string) => ({
+    title,
+    html: `<header><h1>${title}</h1></header>${html}${back}`,
+  });
+  const done = after?.done;
+  if (done === 'notAllowed' || offer === 'notAllowed')
+    return page(
+      '<p role="alert" data-numbers-refused="notAllowed">You may not edit these records, so you cannot give them numbers.</p>',
+    );
+  const did =
+    after && (done !== 'changed' || after.sum.given > 0)
+      ? `<p role="status" data-numbers-given="${String(after.sum.given)}">${escapeHtml(givenWords(after.sum))}</p>${leftOutWords(
+          after.sum.leftOut,
+        )
+          .map(
+            (sentence) =>
+              `<p data-numbers-left-out>${escapeHtml(sentence)}</p>`,
+          )
+          .join('')}`
+      : '';
+  const halted =
+    done === 'changed'
+      ? '<p role="alert" data-numbers-changed>The application was changed since you pressed, so nothing more was given. Read below what comes now, and press again if you want it.</p>'
+      : done?.stopped
+        ? '<p role="alert" data-numbers-stopped>It stopped there because of a fault. What was given stays; press again to go on.</p>'
+        : '';
+  if (!offer)
+    return page(
+      `${did}${halted}<p data-numbers-none>Every record has its number.</p>`,
+    );
+  const next = done && done !== 'changed' ? done.next : undefined;
+  const goesOn = next !== undefined && !halted;
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  const form = (button: string, carried = '') =>
+    `<form method="post"${goesOn ? ' data-numbers-go-on' : ''} action="${escapeHtml(giveNumbersHref(ask))}">${carried}${hidden('numbersKey', requestKey)}${hidden('numbersRelease', releaseId)}<button type="submit" class="primary-action">${button}</button></form>`;
+  // The end is reached: what is left are records it had to leave out.
+  if (after && !next && !halted)
+    return page(
+      `${did}<p data-numbers-still="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” still ${offer.count === 1 ? 'has' : 'have'} no number.</p>${form('Try these again')}`,
+    );
+  return page(
+    `${did}${halted}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${
+      goesOn
+        ? '<p>The page goes on by itself. Leave it to stop; what was given stays.</p>'
+        : offer.count > 100 || next
+          ? '<p>This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.</p>'
+          : ''
+    }${form(
+      after ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers',
+      after
+        ? [
+            ...sumFields(after.sum),
+            ...(next
+              ? [
+                  ['numbersMade', next.made] as const,
+                  ['numbersAfter', next.recordId] as const,
+                ]
+              : []),
+          ]
+            .map(([name, value]) => hidden(name, value))
+            .join('')
+        : '',
+    )}`,
+  );
 }
 
 /** SERVICE-DUE-1: from a type's list to what is due on it. */
@@ -10328,6 +10492,8 @@ export function renderRecordImportSlot(
   company: string,
   state: ImportTaskState,
   slot: string,
+  /** Labels of the fields the server numbers: no file fills them. */
+  assigned: readonly string[] = [],
 ) {
   const hidden = (name: string, value: string | number) =>
     `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(String(value))}">`;
@@ -10363,7 +10529,15 @@ export function renderRecordImportSlot(
           `<label id="column-${i + 1}">${h(header)} <small>${h(sample)}</small><select required name="column-${i + 1}"><option value="">Choose field</option><option value="ignore"${choice === null ? ' selected' : ''}>Ignore column</option>${target.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice ? ' selected' : ''}>${h(field.label)} (${h(field.fieldId)})</option>`).join('')}</select></label>`,
       )
       .join('');
-    return `<form id="${form}" method="post">${hidden('importAction', 'rehearse')}${identity}${inputs}</form>`;
+    const own = new Set(assigned.map((label) => label.trim().toLowerCase()));
+    const numbered = state.columns
+      .filter(({ header }) => own.has(header.trim().toLowerCase()))
+      .map(
+        ({ header }) =>
+          `<p role="note" data-import-numbered>“${h(header)}” is given by the program when a record is saved. What the file says there is not taken: each record gets the next number.</p>`,
+      )
+      .join('');
+    return `<form id="${form}" method="post">${hidden('importAction', 'rehearse')}${identity}${numbered}${inputs}</form>`;
   }
   const rows = state.rows
     .map(

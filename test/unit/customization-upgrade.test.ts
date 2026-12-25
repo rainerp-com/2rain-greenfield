@@ -1771,6 +1771,20 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: BUYING.entity,
   },
+  // NUMBER-OWN-1: a retired record type identifies it.
+  declareNumbering: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareNumbering',
+      entity: id('entity.custom_repair_order'),
+      label: 'Order number',
+      prefix: 'R',
+      start: '0101',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

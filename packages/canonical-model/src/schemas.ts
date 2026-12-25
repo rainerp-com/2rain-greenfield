@@ -3328,11 +3328,23 @@ export const FieldNumberingSchema = z.strictObject({
    */
   assignOn: z.strictObject({ transitionId: CanonicalIdSchema }).optional(),
   /**
-   * The series one number counts in: every record of the tenant (absent, the
-   * create-time sequence), or each company apart. Only an issue-assigned
-   * number is counted per company.
+   * The series one number counts in: every record of the tenant, or each
+   * company apart. Absent, the first-party create-time sequence, counted over
+   * the tenant. An issue-assigned number is counted per company. NUMBER-OWN-1:
+   * a create-time number that names its scope is an owner's own.
    */
   scope: z.enum(['tenant', 'legalEntity']).optional(),
+  /**
+   * NUMBER-OWN-1: records without a number may get one by a press on their
+   * list, in the order they were made. Absent, they stay without. Only a
+   * create-time number that names its scope declares it.
+   */
+  earlier: z.literal('inOrder').optional(),
+  /**
+   * NUMBER-OWN-1: how many values stood in the field in another form when the
+   * change was drafted, for whoever approves it. Nothing else reads it.
+   */
+  notCounted: z.int().min(1).optional(),
 });
 export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
 /**

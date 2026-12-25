@@ -165,6 +165,7 @@ import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
+import { numberingChangeSentences } from './own-numbering.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
@@ -831,6 +832,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // NUMBER-OWN-1: which records number themselves, and what old ones get.
+  lines.push(
+    ...numberingChangeSentences(from as unknown as Json, to as unknown as Json),
+  );
   // SERVICE-DUE-1: meter readings and what is due again.
   for (const sentence of dueAgainChangeSentences(
     from as unknown as Json,

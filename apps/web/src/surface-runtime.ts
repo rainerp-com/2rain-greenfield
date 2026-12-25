@@ -220,6 +220,14 @@ import {
   type LandingPart,
   type RecordMergePageGateway,
 } from './record-merge.js';
+import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
+import {
+  addNumbering,
+  numberingPlace,
+  numberingSum,
+  readGiveNumbersAsk,
+  type GiveNumbersPageGateway,
+} from './give-numbers.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
 import { reportQueryId } from '../../../packages/canonical-model/src/declared-report.js';
@@ -484,6 +492,7 @@ import {
   openAccountsBody,
   duePageBody,
   taxSettingsBody,
+  giveNumbersBody,
   recordMergeBody,
   openItemAccountsHtml,
   renderEmailForm,
@@ -1354,6 +1363,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordChanges?: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
+  /** NUMBER-OWN-1: numbers for records from before their type had them. */
+  readonly recordNumbers?: GiveNumbersPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
   readonly hostedCards?: HostedCardGateway;
@@ -2707,6 +2718,18 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.documentSends,
         gateways.documentEmails,
       );
+      if (gateways.recordNumbers && data.status === 'READY') {
+        const unnumbered = await gateways.recordNumbers
+          .offer(
+            view as never,
+            binding.query.sourceEntityId,
+            compositionScope ?? null,
+          )
+          // The list itself still shows.
+          .catch(() => null);
+        if (unnumbered && unnumbered !== 'notAllowed')
+          data = { ...data, unnumbered };
+      }
       if (
         gateways.bookedStock &&
         compositionScope &&
@@ -4518,9 +4541,14 @@ async function loadFormReferences(
           return [reference.field, unavailable] as const;
         const options = shared.records
           .map((record) => {
-            const label =
+            const label = labelOrName(
+              view.projections.query.payload,
+              record,
+              labelFieldId,
               record.displayValues?.[labelFieldId] ??
-              record.values[labelFieldId];
+                record.values[labelFieldId] ??
+                null,
+            );
             return Object.freeze({
               label:
                 typeof label === 'string' && label.trim() !== ''
@@ -12056,8 +12084,14 @@ async function recordPickerOptions(
     const options = shared.records
       .map((record) => {
         const displayValue = displayFieldId
-          ? (record.displayValues?.[displayFieldId] ??
-            record.values[displayFieldId])
+          ? labelOrName(
+              view.projections.query.payload,
+              record,
+              displayFieldId,
+              record.displayValues?.[displayFieldId] ??
+                record.values[displayFieldId] ??
+                null,
+            )
           : null;
         return Object.freeze({
           label:
@@ -16528,6 +16562,69 @@ export async function renderRecordMerge(
         : !pair && !standing
           ? 404
           : 200,
+  });
+}
+
+/** NUMBER-OWN-1: `?numbers=<type>&company=<company>`, and its confirmation. */
+export async function renderGiveNumbers(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<SurfaceRuntimeGateways, 'recordNumbers'>,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readGiveNumbersAsk(url);
+  const numbers = gateways.recordNumbers;
+  if (!ask || !numbers)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const after = submission ? numberingPlace(submission) : undefined;
+  // The yes was given to what one release says; another one asks for its own.
+  const done = !submission
+    ? null
+    : submission.numbersRelease !== view.release.releaseId
+      ? ('changed' as const)
+      : await numbers.give(view as never, {
+          ...ask,
+          requestKey: submission.numbersKey ?? '',
+          ...(after && { after }),
+        });
+  if (done === 'unavailable')
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const sum = numberingSum(submission ?? {});
+  const offer = await numbers.offer(view as never, ask.entityId, ask.company);
+  const list = selection.surfaces.find(
+    (s) =>
+      s.surfaceRole === 'list' &&
+      s.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, s) === ask.entityId,
+  );
+  const { title, html } = giveNumbersBody(
+    ask,
+    offer,
+    done && {
+      done,
+      sum: typeof done === 'object' ? addNumbering(sum, done) : sum,
+    },
+    list
+      ? `/?${new URLSearchParams({ surface: list.surfaceId }).toString()}`
+      : null,
+    randomUUID(),
+    view.release.releaseId,
+  );
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel give-numbers">${html}</section>`,
+      null,
+      true,
+      null,
+      title,
+    ),
+    statusCode: offer === 'notAllowed' || done === 'notAllowed' ? 403 : 200,
   });
 }
 

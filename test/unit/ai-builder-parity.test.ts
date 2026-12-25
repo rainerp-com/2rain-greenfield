@@ -1611,6 +1611,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // HISTORY-1: the same form, linked from the Customize page; parity is
   // asserted in declare-change-history-customize.test.ts.
   'declareChangeHistory',
+  // NUMBER-OWN-1: the same form, linked from the Customize page; parity is
+  // asserted in declare-numbering-customize.test.ts and case NB01.
+  'declareNumbering',
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',

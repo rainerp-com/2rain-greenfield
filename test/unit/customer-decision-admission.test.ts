@@ -240,6 +240,16 @@ for (const c of cases) {
         transitions: Record<string, unknown>[];
         stateField: { fieldId: string };
       };
+    // NUMBER-OWN-1: a move that also makes a record (a step, or one it opens)
+    // is a staff press, so a customer's link makes none that needs a number.
+    assert.match(
+      refused((d) => {
+        machine(d).transitions[0]!.linkedSteps = [
+          { opens: { entity: { targetId: entityId } } },
+        ];
+      }) ?? 'admitted',
+      /needs two different ordinary moves/u,
+    );
     const states = machine(
       v6 as unknown as Record<string, unknown>,
     ).transitions;

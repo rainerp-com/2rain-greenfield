@@ -39,6 +39,7 @@ import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
+import { NumberingPatch } from './change-kinds/declare-numbering.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
 import { KeptLinksPatch } from './change-kinds/declare-kept-links.js';
@@ -805,6 +806,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ChangeHistoryPatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
+  NumberingPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

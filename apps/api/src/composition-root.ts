@@ -412,6 +412,7 @@ export async function startComposedApplication(
         dueAgain: runtime.dueAgain as never,
         recordChanges: runtime.recordChanges as never,
         recordMerges: runtime.recordMerges as never,
+        recordNumbers: runtime.recordNumbers as never,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,
