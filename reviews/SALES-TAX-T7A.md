@@ -1,5 +1,35 @@
-Verdict: REVISE
-7ca699ec8f116375926227aab242e47e8cc67e7a
+Verdict: ACCEPT
+4fbc67939a151db868a5b4de43886e51f5e8c349
+
+# Round 2 (difference since 7ca699ec8, reading only, nothing was run)
+
+All four blocking points are repaired where the money is, and no silent fault was found in the new code. Two small repairs belong before the join; three notes can follow. `M` is `db/migrations/0304_supplier_tax.sql` at this commit.
+
+**Repaired**
+- **B1, right.** Each tax of the credit takes its account from the bill's own issue entry, by tax and side. No account, or two, is refused; a switched-off one is refused by its number and name. Tax A 5.00 on 1300, account changed to 1310: 1300 ends at 0.00, 1310 is untouched, and the void mirrors it. The amounts, the price difference and the goods legs are as they were. Without an account change the entry is the same as before.
+- **B2, right.** An account counts for a tax when it is chosen, was ever chosen, or already holds that tax. Only accounts of the two tax kinds can be chosen, so no cash or cost account is caught. Moving 5.00 from 1300 to 1310 names tax A on both lines and leaves its total alone.
+- **B3, the books are right.** The last text of `ledger_intercompany_plan` (0189) is restated with only the new check; review and post both use it, reversal does not, so an older step can still be undone. The words do not arrive: see 1.
+- **B4.** No "TODO" is left. One new control declares a text it cannot produce: see 2.
+- **Older bills.** A bill for received goods could not carry tax before this migration, so none lacks the entry B1 reads. Bills without tax take the old path unchanged.
+- **Smaller points of round 1:** our own figure typed again moves no cent (2.50 stays 2.50, cost split unchanged); the limit can be added and changed under the same review; a tax name with a comma or semicolon can be typed; a credit typed by hand takes the printed cent back; the sentence for two bills is true; the module role is named in the revoke; a check ties the tax of a hand line to its ledger line. All right by reading.
+
+**Repair before the join**
+1. **The page of the step between two companies does not say what to do** (`packages/postgres-provider/src/intercompany-review.ts:48-58`). The new sentence is in `apps/web/src/ledger-refusals.ts:41`, but the review step turns refusals into words itself and does not know this one. The person reads "The step cannot be previewed (ledger.intercompanyTaxAccount). Check the partner, accounts, amount and date." The ruling asks for words that say to book it by hand and name the tax. The post needs the review's digest, so this page is where everybody meets it. Repair: one line in `intercompanyRefusal` with the same sentence, and a test of that function. The database test only looks for the code.
+2. **Control `t7a-former-tax-account` cannot go red for its declared reason** (`test/evidence/SALES-TAX-T7A.expected-red.json:286`). When the journal is wrongly accepted, the helper `refused` in `supplier-tax-journal.test.ts` fails first with the operation's result (`"outcome":"succeeded"`), and the message "an account that was a tax account took a line without its tax" is never reached. `t7a-hand-line-unnamed` rightly declares "succeeded" for the same test. Repair: declare "succeeded", or give the helper the message; then run it.
+
+**Notes**
+3. Two kinds of supplier bill can share one hand-typed credit. Bill P gets a limit of 2, and so does the credit. Setting bill Q to 2 is then refused, because the credit "may differ by 2 cents already" (`apply/document-tax.ts:264`, `document-tax-draft.ts:251`). Setting Q to 5 moves the credit to 5 while P stays at 2; the approver's text names the credit, the form's own sentence does not. Repair: leave out a credit that already has that number, and name the credits in the sentence.
+4. The test helper `move` changes the binding directly and says "as Put account records it", but writes no receipt. So "was ever chosen, holds nothing yet" is proven nowhere. One case with a real Put account would do.
+5. The record is still that of round 1: "BUILDING", ten new functions (now twelve), 0189 missing from the restated functions, no results. Moving a balance between two accounts of one tax must be called "payment" or "claimed back"; that open question for T8 and the accountant is not listed.
+
+**Checked mechanically:** all 52 controls that point at 0304 match exactly once, and every killed test of this packet exists by name. No control of 0185 or 0189 mutates the function that was restated.
+**Newer commit:** 8445802a1 on the branch changes three test files only (a count, two lint repairs).
+**Join:** as in round 1, and `ledger_intercompany_plan` is now one more restated function.
+**Not verified:** no test, control or gate was run; the snapshot was not compared; CI is pending.
+
+---
+
+# Round 1 (7ca699ec8f116375926227aab242e47e8cc67e7a, verdict then: REVISE)
 
 SALES-TAX-T7A, full review against base 50bda0f31. Reading only: no test, control or page was run. The cent sums on the ordinary path are right, and no tax treatment was chosen that belongs to the accountant or the owner. Two silent faults appear once a company changes the account of a tax, a third door for hand lines was missed, and four money controls are unfinished. `M` is `db/migrations/0304_supplier_tax.sql`.
 
