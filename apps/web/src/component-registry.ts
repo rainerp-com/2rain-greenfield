@@ -185,7 +185,6 @@ import {
 } from './open-accounts.js';
 import {
   bareNote,
-  TIE_WARNING,
   brokenSentence,
   earlyNote,
   leftOverSentence,
@@ -208,6 +207,7 @@ import {
   type TaxReport,
   type TaxReportAnswer,
   type TaxReportAsk,
+  TIE_WARNING,
 } from './tax-report.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
