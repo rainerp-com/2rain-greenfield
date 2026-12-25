@@ -7,8 +7,10 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import {
   recordApprovalFacts,
   recordApprovalForm,
@@ -32,7 +34,7 @@ import {
   visitCalendar,
 } from '../helpers/role-reads-fixture.js';
 import { COMPANY, roleReadsWorldOf } from '../helpers/role-reads-world.js';
-import type { Person } from '../helpers/time-clock-world.js';
+import { headers, type Person } from '../helpers/time-clock-world.js';
 
 const N = 'northstar.app:';
 let shared: ReturnType<typeof shop> | undefined;
@@ -295,6 +297,107 @@ test('a waiting step of a workflow is read as a request is', async () => {
   // Somebody else's is nothing to him, as one that does not exist.
   assert.equal(await step(w.hers), null);
   assert.equal(await step(randomUUID()), null);
+});
+
+test('the page of waiting workflow steps asks the same question before it shows or decides one', async () => {
+  const w = await world();
+  const { runtime } = w.world;
+  const step = (runId: string, recordId: string, name: string) => ({
+    runId,
+    cursor: 0,
+    fence: '7',
+    digest: 'a'.repeat(64),
+    companyId: COMPANY,
+    operationId: `${N}operation.${JOB}_update`,
+    summary: `Raise the estimate of ${name} to 7431`,
+    input: {
+      recordId,
+      patch: { [ESTIMATE]: '7431', [field(`${JOB}_name`)]: name },
+    },
+  });
+  const mine = step(randomUUID(), w.mine, 'Alpha step');
+  const hers = step(randomUUID(), w.hers, 'Bravo step');
+  const decided: string[] = [];
+  // Only the worker's list is made up: the server, the page, the gateways and
+  // the rights are the ones that serve.
+  const server = createSurfaceRuntimeServer(
+    runtime.entry,
+    {
+      operationGateway: runtime.operationGateway,
+      operationMediation: runtime.operationMediation,
+      queryGateway: runtime.queryGateway,
+      recordApprovals: runtime.recordApprovals,
+    },
+    undefined,
+    undefined,
+    {
+      workflowApprovals: {
+        worklist: async () => ({ approvals: [mine, hers], suspended: [] }),
+        decide: async (_actor, { runId }, decision) => {
+          decided.push(`${runId} ${decision}`);
+          return true;
+        },
+        remedy: async () => null,
+      },
+    },
+  );
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve()),
+  );
+  const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const page = async (
+    who: Person,
+    press?: { readonly action: string; readonly plan: typeof mine },
+  ) => {
+    const { cookie } = headers(who.actor).headers;
+    const response = await fetch(new URL('/?approvals', base), {
+      headers: { cookie, ...(press ? { origin: base } : {}) },
+      ...(press
+        ? {
+            method: 'POST',
+            body: new URLSearchParams({
+              action: press.action,
+              runId: press.plan.runId,
+              cursor: String(press.plan.cursor),
+              fence: press.plan.fence,
+              digest: press.plan.digest,
+            }),
+          }
+        : {}),
+    });
+    const html = await response.text();
+    assert.equal(response.status, 200, html.slice(0, 2_000));
+    return html;
+  };
+  try {
+    // Ana sees both whole.
+    const whole = await page(w.ana);
+    assert.match(whole, /7431/u);
+    assert.match(whole, /Alpha step/u);
+    assert.match(whole, /Bravo step/u);
+    // Ben: his own without the hidden estimate, and nothing of hers.
+    const his = await page(w.ben);
+    assert.match(his, /Alpha step/u);
+    assert.ok(!his.includes('7431'), 'the page shows a hidden value');
+    assert.ok(!his.includes(hers.runId), 'the page shows a step on her job');
+    assert.doesNotMatch(his, /Bravo/u);
+    for (const [action, plan] of [
+      ['approve', mine],
+      ['approve', hers],
+      ['decline', hers],
+    ] as const)
+      await page(w.ben, { action, plan });
+    assert.deepEqual(decided, [], 'he decided what he may not see');
+    await page(w.ben, { action: 'decline', plan: mine });
+    await page(w.ana, { action: 'approve', plan: hers });
+    assert.deepEqual(decided, [
+      `${mine.runId} DECLINED`,
+      `${hers.runId} APPROVED`,
+    ]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test('a saved job given to somebody else is gone from the sight of who gave it', async () => {
