@@ -717,7 +717,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       document.company,
     ] as const;
     const giving =
-      (await givingWayWords(...at, leaving)) +
+      ((await givingWayWords(...at, leaving))?.words ?? '') +
       (document.openingAt && !document.reversal
         ? await servingWords(
             ...at,

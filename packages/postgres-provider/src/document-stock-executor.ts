@@ -589,31 +589,7 @@ export class DocumentStockExecutor {
         .map((words) => ' ' + words)
         .join('');
     };
-    // WAITING-STOCK-1: whose hold of free stock makes room for these goods.
-    const giving =
-      binding.block.effect === 'sendBack'
-        ? await givingWayWords(
-            this.service,
-            request.view,
-            this.storage,
-            request.company,
-            image.lines.map((l) => ({
-              item: l.itemId,
-              location: l.locationId,
-              quantity: fulfillmentQuantity(l.quantity),
-            })),
-            {
-              operationId: request.definition.operationId,
-              lines: image.lines.map((l) => ({
-                receiptLineId: l.id,
-                itemId: l.itemId,
-                locationId: l.locationId,
-                unitId: l.unitId,
-                quantity: l.quantity,
-              })),
-            },
-          )
-        : '';
+    const giving = await this.#givingWay(request, binding, image);
     const original =
       binding.original && image.original
         ? (await label(binding.original.link, [image.original.record])).get(
@@ -627,6 +603,7 @@ export class DocumentStockExecutor {
         arguments: {
           company: request.company,
           lineSetDigest: image.digest,
+          ...(giving && { givingDigest: giving.digest }),
           ...(costed
             ? {
                 costDigest: costed.digest,
@@ -665,7 +642,9 @@ export class DocumentStockExecutor {
               : 'Issue stock effective ' + image.effectiveAt) +
           withSentence(
             image.part
-              ? partSummary().replace(/([^.])$/u, '$1.') + answers() + giving
+              ? partSummary().replace(/([^.])$/u, '$1.') +
+                  answers() +
+                  (giving?.words ?? '')
               : journalSummary(),
             await carriedSummary(),
           ),
@@ -735,6 +714,35 @@ export class DocumentStockExecutor {
       ]),
     };
   }
+  /** WAITING-STOCK-1: whose hold of free stock makes room for what goes back. */
+  async #givingWay(
+    request: Pick<IssueReviewRequest, 'view' | 'definition' | 'company'>,
+    binding: DocumentStockBinding,
+    image: DocumentStockImage,
+  ) {
+    if (binding.block.effect !== 'sendBack') return null;
+    return givingWayWords(
+      this.service,
+      request.view,
+      this.storage,
+      request.company,
+      image.lines.map((l) => ({
+        item: l.itemId,
+        location: l.locationId,
+        quantity: fulfillmentQuantity(l.quantity),
+      })),
+      {
+        operationId: request.definition.operationId,
+        lines: image.lines.map((l) => ({
+          receiptLineId: l.id,
+          itemId: l.itemId,
+          locationId: l.locationId,
+          unitId: l.unitId,
+          quantity: l.quantity,
+        })),
+      },
+    );
+  }
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
     const binding = this.#binding(request.definition, request.view);
     const v = request.input;
@@ -754,15 +762,21 @@ export class DocumentStockExecutor {
       (binding.gathered !== undefined &&
         (typeof v.arguments.gatheredDigest !== 'string' ||
           !/^[a-f0-9]{64}$/u.test(v.arguments.gatheredDigest))) ||
+      // WAITING-STOCK-1: only a return to the supplier names who gives way.
+      ('givingDigest' in v.arguments &&
+        (binding.block.effect !== 'sendBack' ||
+          typeof v.arguments.givingDigest !== 'string')) ||
       (binding.block.costing !== 'quantityOnly'
         ? Object.keys(v.arguments).length !==
             (v.arguments.stockJournal === true ? 5 : 4) +
-              (binding.gathered ? 1 : 0) ||
+              (binding.gathered ? 1 : 0) +
+              ('givingDigest' in v.arguments ? 1 : 0) ||
           typeof v.arguments.figuresDigest !== 'string' ||
           !/^[a-f0-9]{64}$/u.test(v.arguments.figuresDigest) ||
           typeof v.arguments.costDigest !== 'string' ||
           !/^[a-f0-9]{64}$/u.test(v.arguments.costDigest)
-        : Object.keys(v.arguments).length !== 2)
+        : Object.keys(v.arguments).length !==
+          ('givingDigest' in v.arguments ? 3 : 2))
     )
       return approvalRequired();
     const company = v.arguments.company,
@@ -806,6 +820,14 @@ export class DocumentStockExecutor {
       if (again.digest !== v.arguments.costDigest) return stale();
       figures = again.figuresDigest;
     }
+    // WAITING-STOCK-1: the yes was to these records giving way, no others. A
+    // posted return answers its own retry.
+    if (
+      image.state === binding.block.state.from &&
+      (await this.#givingWay({ ...request, company }, binding, image))
+        ?.digest !== v.arguments.givingDigest
+    )
+      return stale();
     const authorization = {
       decisionInput: { legalEntityId: company },
       legalEntityReadScopeIds: [company],
