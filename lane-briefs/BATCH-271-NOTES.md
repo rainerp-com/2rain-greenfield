@@ -77,3 +77,10 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
   - WAITING-STOCK-1's five accepted small points are not in this branch: take them in (planGivingWay: the youngest gives way first, never an older job before it) and name them in the record.
   - Smaller, in the same round if quick: an opening count repeats after a deadlock like the other presses; placeholders and old numbers in the records.
   - Then push `fix(BATCH-271): join review part A done`. Part B (bills, books) is still being read; its points come the same way.
+- JOIN REVIEW, PART B (orchestrator, 25 December 08:30Z): ACCEPT at 3be53e63a; full text origin/claude/review-BATCH-271B:reviews/BATCH-271B.md. Still to do in this batch, together with part A:
+  - The same first-stage point as A's B1: one repair answers both.
+  - MOVE-IN-1: a recorded `declareOpenItemCarryIn` that names no due date is applied exactly as before (nothing added, nothing refused), so a company that already has one can go on saving in Customize. Red test with such a recorded change, one control; correct the reason in the record.
+  - Joined tests: "billed so far" against the page's panel for sections; opening bills with the payment run and with the cash flow. (The directly delivered line, 40.00 planned and used once, is already in part A's list.)
+  - A section moved while its share stands on an unissued draft: amounts are right, the note on the draft is not. Repair only if it is a few lines; else name it in the record as owed (SECTION-MOVED-NOTE-1).
+  - Then ONE push `fix(BATCH-271): join review parts A and B done`: both parts are reread there.
+- For the second join (272): the seven points at the end of BATCH-271B.md and the list at the end of BATCH-271A.md, each with a joined test where amounts meet.
