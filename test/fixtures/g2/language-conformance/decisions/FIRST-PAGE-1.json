@@ -1,0 +1,18 @@
+{
+  "packet": "FIRST-PAGE-1",
+  "rationale": {
+    "unobserved": "FIRST-PAGE-1 adds firstPages, what a role meets first, and stepDeadlines, by which day a stage of a record is done. They are written only by declareFirstPage and declareStepDeadline for a company's own roles and record types; no first-party package declares either, so the coverage packages do not observe them. test/unit/first-page-customize.test.ts declares both with and without their optional fields, takes them off and holds the refusals; test/postgres/first-page.test.ts and step-late.test.ts show the page and what is late on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.firstPages.$presence",
+    "authoredLanguage:$.firstPages[].parts[].kind",
+    "authoredLanguage:$.firstPages[].parts[].sumField.$presence",
+    "authoredLanguage:$.firstPages[].parts[].view.$presence",
+    "authoredLanguage:$.firstPages[].schemaVersion",
+    "authoredLanguage:$.stepDeadlines.$presence",
+    "authoredLanguage:$.stepDeadlines[].by.closed.$presence",
+    "authoredLanguage:$.stepDeadlines[].by.closed.toFieldId.$presence",
+    "authoredLanguage:$.stepDeadlines[].by.kind",
+    "authoredLanguage:$.stepDeadlines[].schemaVersion"
+  ]
+}
