@@ -1,5 +1,35 @@
-Verdict: REVISE
-569deeafa4f65b7782d449a56165af5888a90cf4
+Verdict: ACCEPT
+86e0d6966a909454b19911d6426eb57de5c0bf10
+
+# Round 3
+The difference 569deeafa..86e0d6966 only (14 files). By reading: I ran no test. Both blocking points are done, no new wrong amount or wider right.
+
+## Blocking points of round 2
+- **B1 done.** `0305_cost_plan.sql:77` takes only the unit the design names; without one a line counts in the item's own unit, as Take does. The comparison ignores capitals and outer spaces. By my calculation: 10 bolts "ea" x 2.00 = 20.00 planned and taken; 3 filters "Unit 7" x 4.00 = 12.00 planned and taken; difference 0.00. With the unit named, 2 BOX stay "not known" and Take refuses them; 4 " ea" at 1.50 = 6.00. All of these are in `made-plan-yard.test.ts`, with a third trade.
+- **B2 done.** The record names the three migrations, the figures, the repairs, the limits and the gates. Measured by the lane with 5,201 lines of one order and 50,000 of others: its page 312 ms; 25 orders 5,103 ms, against 4,578 ms before those lines existed.
+
+## Smaller points of round 2
+1. A change of hours: done ("its cost is the same (Welding 8 HR instead of 6 HR)").
+2. An empty first plan: done, it says so; 56.25 stays "56.25 more".
+3. The speed test now asks the database how it walks the function itself, and `mt-read-by-type` guards it: done.
+4. A made item that was merged: done, for the old and the new name, in the plan and in the parts used; new control.
+
+## Tests and controls
+None weaker. Of 30 controls each original text stands exactly once in its file (counted); no control of another packet lost its text. Placeholders "?" for the expected message are now real texts. **The record still says "the expected-red controls are being run": their result is not written down, so it must come from the lane or the batch's own controls run.**
+
+## Smaller, not blocking
+The plan for made parts still reads the field called "Unit" by its name (`made-plan-read.ts:226`); I should have named this in round 2. Worked: 3 filters on a repair with "Unit 7" in that field: the item stands under "Not planned" with the reason, and no draft is offered. Nothing wrong is ordered and correcting the line helps at once. Where a conversion says 1 BOX = 12, 2 BOX plan 24 while Take, without a named unit, takes 2. Repair: the unit the design names for these lines, else the item's own.
+
+## New for the join of batch 271
+- BATCH-271 now holds migrations to 0313 and readers to 231: here 0314, 0315, 0316. WAITING-STOCK-1 brings a reader (227 there) and no migration. If it is joined first it takes 232, and this packet's three become 233, 234, 235.
+- `staff_member_closed_part`: its last text is now BATCH-271's `0313_linked_views_closed.sql`. Restate from that one and add only the row `('addDerivedValue','$.**.kind ? (@ == "made")')`; point the controls that name 0306 for this function at the new file.
+- Suites 487 to 491 of this packet are taken in the batch, which goes to 500.
+- `CLASSIFIED` in `expected-red-live-target.test.ts` is 2135 here and 2167 in the batch: count it again, do not add. Make `schema.snapshot.json` again.
+- The other crossings of round 2 (DROP-SHIP-1, SECTIONS-ONE-BILL-1, supply keys) still hold.
+
+---
+Round 2, at 569deeafa4f65b7782d449a56165af5888a90cf4, REVISE:
+
 
 # Round 2
 The difference 9b4a90a9d..569deeafa only (46 files). By reading: no test was run, nothing was timed. **All wrong amounts of round 1 are repaired, and I found no new wrong amount, no wider right and no crossing between companies.** Two small things remain. The next reread needs only those lines.
