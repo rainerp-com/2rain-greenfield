@@ -268,7 +268,7 @@
         {
           "file": "test/postgres/staff-finished-goods-closed.test.ts",
           "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
-          "expected": "Expected values to be strictly equal"
+          "expected": "{\"kind\":\"bindRatePlan\",\"within\""
         }
       ]
     },
