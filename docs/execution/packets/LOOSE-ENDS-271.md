@@ -25,7 +25,7 @@ Whoever clocks late work on a job at a last stage marked as finished is refused.
 - **Company B** (`company-rule-pins.json`, both texts compared): one sentence of the assistant's guide to "where a clock may start" ("an empty list lets a clock start again at every stage at which the work is not over"). Release, prompt, forms and approver's text: the same bytes.
 - Three older tests held yesterday's answer (a clock started on a closed job): `merge-clocked-time`, `line-host`, `record-facts-linked`. They now start the clock before the closing, or expect the refusal.
 
-## Controls (`LOOSE-ENDS-271.expected-red.json`, nine; `WHOLE-SHOPS-1`, five)
+## Controls (`LOOSE-ENDS-271.expected-red.json`, ten; `WHOLE-SHOPS-1`, five)
 @@CONTROLS@@
 
 ## Gates
@@ -39,6 +39,7 @@ Whoever clocks late work on a job at a last stage marked as finished is refused.
 - Whether a stage lets a record be approved again is read from the actions alone, not from who may press them or what guards them.
 - A last stage without the mark of finished work still takes a clock (a line's stages carry no mark at all). The owner can leave it out by choosing the stages.
 - On the page a stage reached only by cancelling that leads on, and has no mark, keeps the button; the database refuses the press.
+- A first stage marked Blocked, to which a cancelling action returns, shows no button on the page, though the database would allow the clock.
 - Time settled by hand is not known to the button.
 
 ## Test it yourself

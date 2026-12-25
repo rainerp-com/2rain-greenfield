@@ -9,28 +9,14 @@
       "original": "    IF ended AND rule->'stateIds' ? stage THEN RAISE EXCEPTION 'timeClock.recordOver';",
       "replacement": "    IF false THEN RAISE EXCEPTION 'timeClock.recordOver';",
       "test": {
-        "files": ["test/postgres/clock-over.test.ts"]
+        "files": ["test/postgres/clock-over.test.ts"],
+        "namePattern": "^no clock starts on a closed or a cancelled record"
       },
       "kills": [
         {
           "file": "test/postgres/clock-over.test.ts",
           "name": "no clock starts on a closed or a cancelled record, though nobody chose stages",
           "expected": "a clock started on a closed job"
-        },
-        {
-          "file": "test/postgres/clock-over.test.ts",
-          "name": "nor on a line whose record is closed; a line’s own last stage carries no mark and takes time",
-          "expected": "timeClock\\.recordOver"
-        },
-        {
-          "file": "test/postgres/clock-over.test.ts",
-          "name": "a clock that runs is stopped on a closed record, and the first press keeps its answer",
-          "expected": "timeClock\\.recordOver"
-        },
-        {
-          "file": "test/postgres/clock-over.test.ts",
-          "name": "closing and clocking in at one moment: the clock reads the stage the closing left",
-          "expected": "timeClock\\.recordOver"
         }
       ]
     },
@@ -80,7 +66,8 @@
       "original": "            AND (NOT n.t ? 'approved' OR north_star_internal.time_approved(h,entered.since))\n",
       "replacement": "            AND NOT n.t ? 'approved'\n",
       "test": {
-        "files": ["test/postgres/merge-clocked-time.test.ts"]
+        "files": ["test/postgres/merge-clocked-time.test.ts"],
+        "namePattern": "^(clocked time stands in the way|CLOCK-CLOSED-1)"
       },
       "kills": [
         {
@@ -116,8 +103,8 @@
       "name": "le271-old-mark-up-read",
       "claim": "A price stays hidden from whoever may read a mark-up table it was once made with (rights: with both, the cost is told).",
       "file": "packages/runtime/src/role-reads.ts",
-      "original": "      roles.some(\n        ({ legalEntityId }) =>\n          legalEntityId === null ||",
-      "replacement": "      roles.some(\n        ({ legalEntityId }) =>\n          legalEntityId === undefined ||",
+      "original": "    !groups ||\n    groups.some((roles) =>",
+      "replacement": "    !groups &&\n    [[]].some((roles: readonly HeldRole[]) =>",
       "test": {
         "files": ["test/postgres/mark-up-unseen.test.ts"]
       },
@@ -188,6 +175,24 @@
           "file": "test/unit/time-correction-words.test.ts",
           "name": "a type marked in part: a neutral last stage and one that needs attention take time",
           "expected": "over is guessed from the shape of the design"
+        }
+      ]
+    },
+    {
+      "name": "le271-first-stage-not-told",
+      "claim": "The database is told the stage a record starts in, so a cancelled stage without a mark that leads on refuses a clock.",
+      "file": "packages/postgres-provider/src/time-clock.ts",
+      "original": "          firstStage(entities.find(({ entityId: id }) => id === type)),\n",
+      "replacement": "          undefined,\n",
+      "test": {
+        "files": ["test/postgres/clock-over.test.ts"],
+        "namePattern": "^the database knows the first stage"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-over.test.ts",
+          "name": "the database knows the first stage: a cancelled one without a mark, that leads on, is refused",
+          "expected": "a clock started on a cancelled call"
         }
       ]
     }
