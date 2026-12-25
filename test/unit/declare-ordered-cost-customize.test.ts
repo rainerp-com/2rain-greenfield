@@ -95,7 +95,7 @@ test('what cannot hold is refused in words, on the form and in the compiler', ()
   assert.equal(
     refusal({
       ...countsForJobs,
-      lineAmount: field(`${ORDER}_lines_unit_rate`),
+      amountField: field(`${ORDER}_lines_unit_rate`),
     }),
     'Choose the amount of a line of Orders: a number with two decimal places.',
   );
@@ -155,7 +155,7 @@ test('the form and the assistant propose the same change', async () => {
     (one) => (one as { link: string }).link === countsForJobs.link,
   );
   const input = customization.changeKindFormInput(orderedCostKind, offer, {
-    lineAmount: countsForJobs.lineAmount,
+    amountField: countsForJobs.amountField,
     [`stages:${stage('open')}`]: 'yes',
   } as never);
   assert.deepEqual(input, countsForJobs);

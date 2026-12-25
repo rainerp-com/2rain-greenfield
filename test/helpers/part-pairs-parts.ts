@@ -2689,4 +2689,6 @@ export const NO_PART: Readonly<Record<string, string>> = {
     'takes a company rule off, which no owner puts on: only our own setup does',
   declareDocumentMatch:
     'needs an order, a delivery and a supplier bill of its own; not tried here',
+  declareOrderedCost:
+    'needs an order and a supplier bill that name each other and the record; it shows a figure and stops nothing; not tried here',
 };

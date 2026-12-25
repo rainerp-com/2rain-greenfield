@@ -13,6 +13,7 @@ import {
   needsWithheldName,
   readDeclaredListState,
 } from '../../apps/web/src/list-declaration.js';
+import { calendarTabs } from '../../apps/web/src/calendar.js';
 import { linkedRead } from '../../apps/web/src/withheld-names.js';
 import { LINKED_VIEW_SURFACE_READER } from '../../packages/canonical-model/src/linked-view-filter.js';
 import type { SurfaceList } from '../../packages/canonical-model/src/index.js';
@@ -229,4 +230,16 @@ test('the page, the count and the CSV ask the same, and none asks it of somebody
     needsWithheldName(list, state, null, new Set([linkedRead('x')]), false),
     false,
   );
+});
+
+test('a Calendar offers no tab for such a view, for it could not open it', () => {
+  const { views } = listIn(linkedAuthored(true), TASK);
+  assert.ok(views.some(({ linked }) => linked?.length));
+  assert.deepEqual(
+    calendarTabs(views as never).filter(({ linked }) => linked?.length),
+    [],
+    'the Calendar offers a tab that ends in an error',
+  );
+  const plain = views.filter(({ linked, open }) => !linked?.length && !open);
+  assert.equal(calendarTabs(views as never).length, plain.length);
 });

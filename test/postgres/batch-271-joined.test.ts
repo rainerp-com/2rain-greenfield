@@ -242,7 +242,7 @@ test(
             ...countsForJobs,
             entity: entity(BUILT),
             link: relation(`${BUILD_ORDER}_lines_for_jobs`),
-            lineAmount: field(`${BUILD_ORDER}_lines_amount`),
+            amountField: field(`${BUILD_ORDER}_lines_amount`),
             stages: [`${N}state.${BUILD_ORDER}_open`],
           }),
         },

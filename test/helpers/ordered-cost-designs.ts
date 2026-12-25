@@ -99,7 +99,7 @@ export const countsForJobs = {
   kind: 'declareOrderedCost' as const,
   entity: entity(JOB),
   link: relation(FOR_JOB),
-  lineAmount: AMOUNT,
+  amountField: AMOUNT,
   stages: [stage('open')],
 };
 export const countsForAssemblies = {
