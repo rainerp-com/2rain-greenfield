@@ -1644,6 +1644,17 @@ part(
   },
   { needs: ['payment'] },
 );
+part(
+  'owed.heldPrice',
+  'Money held for an order is a part of its price',
+  'declareHeldMoney',
+  {
+    kind: 'declareHeldMoney',
+    entity: entity('custom_deposits_held'),
+    partOfPrice: true,
+  },
+  { needs: ['owed.held'] },
+);
 
 // ---- Costs ----------------------------------------------------------------------
 const collects = (type: string) => ({
