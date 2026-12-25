@@ -319,6 +319,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   stateMachines: 'asked: which stage is the last, `finishOf`',
   openItems: 'asked: finished only when nothing is owed, `finishOf`',
   openItemPostings: 'asked: held money and bills of receipts',
+  orderedCosts:
+    'asked: as the order and bill lines that link to it; worked out when read',
   openItemApplications: 'asked: as records that link to the documents',
   documentGenerations: 'asked: what a button still bills, `owedTerms`',
   billingPlans: 'asked: time that runs or is not billed, `unbilledTime`',

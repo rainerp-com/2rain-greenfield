@@ -255,6 +255,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     CHANGE_HISTORY_OPERATION_READER,
     // ROLE-CHOICES-1.
     226,
+    // SMALL-GAPS-271: views by a linked record, and ordered costs.
+    227,
+    228,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
