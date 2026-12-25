@@ -438,16 +438,17 @@
       "name": "read-scope-tick-of-its-role",
       "claim": "A price is shown only through a role the company ticked it for.",
       "file": "packages/runtime/src/role-reads.ts",
-      "original": "      if (!somewhere((roles) => !rolesShowPrice(ofType, fieldId, roles)))",
-      "replacement": "      if (!somewhere((roles) => !rolesShowPrice(ofType, fieldId, roles) && !roles.length))",
+      "original": "        (one) => one.roleKey === role && one.shownFieldIds?.includes(fieldId),",
+      "replacement": "        (one) => one.roleKey !== '' && one.shownFieldIds?.includes(fieldId),",
       "test": {
-        "files": ["test/postgres/role-shown-prices.test.ts"]
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "a price shown on the own records"
       },
       "kills": [
         {
-          "file": "test/postgres/role-shown-prices.test.ts",
-          "name": "another role is not shown it by this tick",
-          "expected": "32"
+          "file": "test/unit/role-reads.test.ts",
+          "name": "a price shown on the own records of one role is not shown on everybody’s through another",
+          "expected": "a clerk reads them all"
         }
       ]
     },
