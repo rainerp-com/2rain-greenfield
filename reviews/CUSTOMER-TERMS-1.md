@@ -1,4 +1,40 @@
-Verdict: REVISE
+Verdict: ACCEPT
+0013535c81d535201f8f657e3ebd165f6fd84b2a
+
+Short reread of the difference from eb6779b6b, by reading only; nothing was run. The one blocking cause is gone and nothing new was found that is a product defect.
+
+## The one cause, closed at its root
+Issue, Collect and the shared draft now ask by live line (`due-terms.ts`, `dueAnswers` and `billedOn`): the first of the line's records that is ticked and says something, else the one above it, else the bill's own link, else the customer, else the company. No record type is filtered out any more.
+- **(a)** Nothing ticked, company 30, Mills 14, sections of 2,400.00, 1,500.00 and 700.00: the draft says 14 and each new section says 14, so one draft of 4,600.00, due 17 June from 3 June.
+- **(b)** 400.00 for order 77 (45 days) beside 600.00 of time that is not ticked: 18 July and 17 June, so Issue refuses and names both dates; Collect parts them.
+- **(c)** The draft that holds only time now says 14 days, so later hours join it from either draft; no third one.
+- The refusal that was not right is gone too: a line that names a row and its order gives one answer, the nearest.
+
+**A line typed by hand** bills no record and is still passed over, as the last review asked for; the message to the lane says it should answer like the customer. As it is, freight of 50.00 typed on a bill of order 77 is due with that bill on 18 July. The other way every such bill would be refused. A bill of typed lines only asks its link, the customer, the company. I see no defect in this.
+
+## The smaller points taken along
+- A date typed on a job's draft holds for the sections that join it.
+- Steps in one press look for the shared draft by the same question as the button, in one function.
+- "What changed" names the due date alone: the words about the date left the total. Who said it is no longer told to an approver, and a change of only who said it no longer stops a list.
+- Collect joins only a draft with the same tax point; a new one copies it, so it is found again.
+- A typed due date is not written again at Issue, so the history shows no change that was none.
+- What is wrong on another section's draft no longer stops this one.
+
+## Nothing new broken
+- **Two at once:** the keys are the same and are taken in the same order. Issue still works the date out again under the bill's lock and compares it with the one that was read. In a list the date is bound in what was told and in what is stored.
+- **Rights:** a hidden due date stays hidden on the page, in a list and in a refusal. Less is told than before, nothing more.
+- **Without the choice:** the shared draft is found as before and returned before any question; the review has the same text.
+- The controls that moved still name what they protect. The text of `sob-mixed-draft-joined` stands once.
+
+## Filed
+- A link typed on a job's draft to a record with other days: the next section gets a draft of its own. No wrong date.
+- The list for the join below still holds. With SEVERAL-UNITS-1: two units of a 45-day order, one draft, 720.00, due 18 July.
+
+---
+
+# The code review of round 1 (eb6779b6b), kept
+
+Round 1 verdict: REVISE
 eb6779b6becd47f91754868efd925eccbd52fb1a
 
 Code review of the lane's own diff, f55ba1a51 to eb6779b6b, by reading only; nothing was run. The three points of the design read are built, and Issue itself is sound. One cause has to go before this can be accepted: a draft is asked only about the record types the owner ticked, and is silent about every other line on it.
