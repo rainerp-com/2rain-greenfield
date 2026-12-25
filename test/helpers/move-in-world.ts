@@ -52,10 +52,12 @@ export async function moveInWorld(
   connection: Readonly<Record<string, unknown>>,
   pool: Pool,
   tenantSlug: string,
+  /** BATCH-272: the same business with more changes of its owner's. */
+  design = moveInDesign(),
 ) {
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
   const app = await startComposedApplication({
-    compiledApplication: initialOf(moveInDesign()).compiled,
+    compiledApplication: initialOf(design).compiled,
     port: 0,
     tenantSlug,
     databaseUrl,
