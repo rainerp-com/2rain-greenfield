@@ -103,6 +103,11 @@
           "file": "test/postgres/waiting-stock.test.ts",
           "name": "a line whose goods are on order waits",
           "expected": "a line got free stock for what is on order for it"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "a sales order lets its reservation go",
+          "expected": "what a sales order let go did not go to the line that waits"
         }
       ]
     },
