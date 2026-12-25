@@ -30,7 +30,7 @@ import {
   showsCashFlow,
   supplierTypes,
   type Json,
-} from '../helpers/monthly-books-world.js';
+} from '../helpers/monthly-books-designs.js';
 
 type Request = Parameters<customization.DraftingModel['next']>[0];
 const normal = (source: Json) =>

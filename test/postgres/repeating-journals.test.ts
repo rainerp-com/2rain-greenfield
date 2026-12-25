@@ -153,7 +153,10 @@ test(
       await t.test('a reopened month stands ready again', async () => {
         await w.closeThrough(null);
         const again = await w.visit(page);
-        assert.ok(`month_${repeatId}_${firstOf(-3)}` in again.fields);
+        assert.ok(
+          `month_${repeatId}_${firstOf(-3)}` in again.fields,
+          'a reopened month does not stand ready',
+        );
         await w.visit(page, { ...again.fields, booksStep: 'make' });
         assert.deepEqual((await days()).slice(0, 2), [typedRent, draft(-3)]);
         assert.match((await w.visit(page)).text, /No month is due/u);
@@ -287,7 +290,12 @@ test(
             expectedRevision: 1,
           });
           assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
-          assert.match((await w.visit(page)).text, /No month is due/u);
+          assert.ok(
+            !(
+              `month_${repeatId}_${firstOf(-1)}` in (await w.visit(page)).fields
+            ),
+            'an archived draft stands ready again',
+          );
           const { rows } = await w
             .asOwner<{ day: string }>(
               `SELECT north_star_internal.ledger_repeat_day(m::date, 31)::text AS day

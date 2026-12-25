@@ -1,0 +1,66 @@
+/**
+ * BOOKS-MONTH-1: the designs the tests of the monthly books start from: the
+ * shipped application, supplier bills and payments made on the Builder's own
+ * form, and the change that adds each part. No database is needed here.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import {
+  applyCustomizationPatches,
+  draftSupplierSettlement,
+  parseCustomizationPatch,
+} from '../../packages/customization/src/index.js';
+
+export type Json = Record<string, unknown>;
+export const NS = 'northstar.app';
+export const DRAFT = `${NS}:entity.bookkeeping_draft`;
+export const repeats = (show = true): Json => ({
+  kind: 'declareMonthlyBooks',
+  part: 'repeatingJournal',
+  entity: DRAFT,
+  show,
+});
+export const BILL_TYPE = `${NS}:entity.custom_office_bill`;
+export const PAYMENT_TYPE = `${NS}:entity.custom_office_payment`;
+export const paysBills = (show = true): Json => ({
+  kind: 'declareMonthlyBooks',
+  part: 'paymentRun',
+  entity: PAYMENT_TYPE,
+  show,
+});
+export const showsCashFlow = (show = true): Json => ({
+  kind: 'declareMonthlyBooks',
+  part: 'cashFlow',
+  entity: `${NS}:entity.legal_entity`,
+  show,
+});
+/** Supplier bills and their payments, as the Builder's own form makes them. */
+export const supplierTypes = (): Json =>
+  draftSupplierSettlement(baseAuthored(), 'Office bill', {
+    target: `${NS}:entity.party`,
+    prefix: 'OB',
+    paymentLabel: 'Office payment',
+    paymentPrefix: 'OP',
+    applicationLabel: 'Office allocation',
+  }) as unknown as Json;
+export const baseAuthored = (): Json =>
+  JSON.parse(
+    readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+  ) as Json;
+export function booksChain(chain: readonly Json[], from = baseAuthored()) {
+  return applyCustomizationPatches(
+    from,
+    chain.map((patch) => {
+      const parsed = parseCustomizationPatch(patch);
+      assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
+      return parsed.patch;
+    }),
+  );
+}
+export function booksAuthored(chain: readonly Json[]): Json {
+  const applied = booksChain(chain);
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  return { ...(applied.authored as Json), package: baseAuthored().package };
+}

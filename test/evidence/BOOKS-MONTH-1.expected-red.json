@@ -33,6 +33,11 @@
           "file": "test/postgres/repeating-journals.test.ts",
           "name": "a closed month is named and not made; the others are, once, by two people at one moment",
           "expected": "a closed month was made"
+        },
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "a reopened month stands ready again",
+          "expected": "a reopened month does not stand ready"
         }
       ]
     },

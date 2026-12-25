@@ -3,5 +3,8 @@
   "rationale": {
     "unobserved": "BOOKS-MONTH-1 adds monthlyBooks, the parts of a normal month a company adds to its books. No first-party package declares it, so the coverage packages do not observe it. monthlyBookHosts is its one check, called by Customize apply and the compiler; test/unit/declare-monthly-books-customize.test.ts observes the block present, absent and refused, and test/postgres/repeating-journals.test.ts, payment-run.test.ts and cash-flow.test.ts what each part does on PostgreSQL."
   },
-  "obligationKinds": ["authoredLanguage:$.monthlyBooks.$presence"]
+  "obligationKinds": [
+    "authoredLanguage:$.monthlyBooks.$presence",
+    "authoredLanguage:$.monthlyBooks[].part"
+  ]
 }

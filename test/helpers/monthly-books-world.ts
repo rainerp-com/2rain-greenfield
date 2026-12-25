@@ -5,76 +5,25 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
-import {
-  applyCustomizationPatches,
-  draftSupplierSettlement,
-  parseCustomizationPatch,
-} from '../../packages/customization/src/index.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { seedBusinessCalendar } from './business-calendar-seed.js';
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
+import {
+  booksAuthored,
+  DRAFT,
+  NS,
+  type Json,
+} from './monthly-books-designs.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
-export type Json = Record<string, unknown>;
-export const NS = 'northstar.app';
-export const DRAFT = `${NS}:entity.bookkeeping_draft`;
-export const repeats = (show = true): Json => ({
-  kind: 'declareMonthlyBooks',
-  part: 'repeatingJournal',
-  entity: DRAFT,
-  show,
-});
-export const BILL_TYPE = `${NS}:entity.custom_office_bill`;
-export const PAYMENT_TYPE = `${NS}:entity.custom_office_payment`;
-export const paysBills = (show = true): Json => ({
-  kind: 'declareMonthlyBooks',
-  part: 'paymentRun',
-  entity: PAYMENT_TYPE,
-  show,
-});
-export const showsCashFlow = (show = true): Json => ({
-  kind: 'declareMonthlyBooks',
-  part: 'cashFlow',
-  entity: `${NS}:entity.legal_entity`,
-  show,
-});
-/** Supplier bills and their payments, as the Builder's own form makes them. */
-export const supplierTypes = (): Json =>
-  draftSupplierSettlement(baseAuthored(), 'Office bill', {
-    target: `${NS}:entity.party`,
-    prefix: 'OB',
-    paymentLabel: 'Office payment',
-    paymentPrefix: 'OP',
-    applicationLabel: 'Office allocation',
-  }) as unknown as Json;
-export const baseAuthored = (): Json =>
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-  ) as Json;
-export function booksChain(chain: readonly Json[], from = baseAuthored()) {
-  return applyCustomizationPatches(
-    from,
-    chain.map((patch) => {
-      const parsed = parseCustomizationPatch(patch);
-      assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
-      return parsed.patch;
-    }),
-  );
-}
-export function booksAuthored(chain: readonly Json[]): Json {
-  const applied = booksChain(chain);
-  assert.ok(applied.status === 'applied', JSON.stringify(applied));
-  return { ...(applied.authored as Json), package: baseAuthored().package };
-}
+export * from './monthly-books-designs.js';
 
 export const ACCOUNTS = [
   ['1000', 'cash', 'Till'],

@@ -344,10 +344,7 @@ export function paymentRun(
         ORDER BY coalesce(b.due, b.date), b.number, b."billId" LIMIT ${String(BILLS_LISTED)}`,
       values,
     );
-    return {
-      total: rows[0]?.all ?? 0,
-      bills: rows.map(({ all: _all, ...bill }) => bill),
-    };
+    return { total: rows[0]?.all ?? 0, bills: rows };
   };
 
   const paymentOf = (key: string, at: number) =>
