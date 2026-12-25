@@ -57,3 +57,6 @@ Slices 1 and 2: none. Slice 3: `booking-slot-stock.ts`, `booking-class.ts`, `doc
 
 ## Tests on this branch
 RED until the build: three WANTED tests in `test/unit/several-units.test.ts`; `test/postgres/several-units-money.test.ts` (here it stops at setup; in the spike only "one draft" fails). GREEN and to stay: the other two unit tests, `several-units`, `several-units-kind`. S5's refusal is held by `proof-refusals`. No product code changed.
+
+## Gates (sandbox PostgreSQL 16, Node 22.24.0, not the pinned 22.22.2)
+Typecheck, eslint, prettier, `regen-shared --check`, shard packing: clean. `several-units` 5/5, `several-units-kind` 1/1. Red as intended: 3 of 5 unit tests, and `several-units-money`. Not run: full CI, any clicked page, two connections at once. The red files are in the test lists, so this branch must not be joined before the build.

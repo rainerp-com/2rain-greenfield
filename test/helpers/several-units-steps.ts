@@ -1,0 +1,269 @@
+/**
+ * SEVERAL-UNITS-1: one order whose LINES each book a unit of stock, with dates,
+ * a stage and a price of their own. Drafts only, by the functions of
+ * Customize's forms; no database, so a unit test may use it. Orders and pumps
+ * are a test case only (rule 17).
+ */
+import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  bookingStatesTargets,
+  draftBookableResource,
+  draftBookingSlot,
+  draftBookingStates,
+  draftPriceRule,
+  draftSlotStock,
+  pricePlan,
+  slotStockTargets,
+} from '../../packages/customization/src/index.js';
+import {
+  bookingClassTargets,
+  draftBookingClass,
+} from '../../packages/customization/src/booking-class.js';
+import {
+  draftSlotExchange,
+  slotExchangeTargets,
+} from '../../packages/customization/src/booking-slot-exchange.js';
+import {
+  draftSlotPeriod,
+  slotPeriodTargets,
+} from '../../packages/customization/src/booking-slot-period.js';
+import { ZONE, N, entity, field, relation, type Json } from './proof-names.js';
+import { link, recordType, set, type Step } from './three-in-one-setup.js';
+
+export const PUMP = 'custom_pumps';
+export const ORDER = 'custom_orders';
+export const UNIT = `${ORDER}_lines`;
+export const INVOICE = 'custom_order_invoice';
+export const SLOT = `${N}slot.${UNIT}_pump`;
+export const RULE = 'Unit rate';
+const named = { label: 'Name', type: 'text', required: true };
+
+const pumps: Step = {
+  name: 'Pumps',
+  draft: () =>
+    set([
+      recordType('Pumps', [named]),
+      link(entity(PUMP), 'Stock item', entity('item')),
+      link(entity(PUMP), 'Kept at', entity('location')),
+      link(entity(PUMP), 'Out at', entity('location')),
+    ]),
+};
+const orders: Step = {
+  name: 'Orders, with a line for each unit',
+  draft: () =>
+    set([
+      recordType('Orders', [
+        named,
+        { label: 'Currency', type: 'currency', required: true },
+      ]),
+      link(entity(ORDER), 'Customer', entity('party')),
+      {
+        kind: 'addLineTable',
+        entity: entity(ORDER),
+        label: 'Units',
+        fields: [{ label: 'What', type: 'text', required: true }],
+      },
+    ]),
+};
+const dates: Step = {
+  name: 'Each unit has its own dates',
+  draft: () =>
+    set(
+      (['Starts at', 'Ends at'] as const).map((label) => ({
+        kind: 'addDateTimeField',
+        schemaVersion: 'northstar.date-time-field/v1',
+        target: { kind: 'tenantRecordType', recordTypeId: entity(UNIT) },
+        fieldId: field(`${UNIT}_${label.toLowerCase().replace(' ', '_')}`),
+        label,
+        required: true,
+        zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+      })),
+    ),
+};
+const stages = (type: string): Step => ({
+  name: `Stages of ${type}`,
+  draft: () => ({
+    kind: 'declareLifecycle',
+    entity: entity(type),
+    initial: 'Draft',
+    states: [
+      { label: 'Draft' },
+      { label: 'Agreed', role: 'inProgress' },
+      { label: 'Closed', role: 'success' },
+    ],
+    transitions: [
+      { label: 'Agree', from: 'Draft', to: 'Agreed' },
+      { label: 'Close', from: 'Agreed', to: 'Closed' },
+    ],
+  }),
+});
+const booking: Step = {
+  name: 'Each unit books one pump, handed over and returned',
+  draft: (authored) => {
+    const resources = bookableResourceTargets(authored as never);
+    const resource = draftBookableResource(resources, {
+      kind: 'declareBookableResource',
+      bookableResource: { action: 'declare', entityId: entity(PUMP) },
+    });
+    return set([
+      resource,
+      draftBookingSlot(
+        resources,
+        bookingOwnerTargets(authored as never),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: entity(UNIT),
+            resourceEntityId: entity(PUMP),
+            role: 'pump',
+            roleLabel: 'Pump',
+            fulfilment: 'tracked',
+            maxBackdateDays: 31,
+          },
+        },
+        [resource],
+      ),
+    ]);
+  },
+};
+const itsDates: Step = {
+  name: 'Hold takes its hours from the dates of the unit',
+  draft: (authored) =>
+    draftSlotPeriod(slotPeriodTargets(authored), {
+      action: 'takePeriod',
+      slotId: SLOT,
+      start: field(`${UNIT}_starts_at`),
+      end: field(`${UNIT}_ends_at`),
+    }),
+};
+const stock: Step = {
+  name: 'Hand over, Return and Exchange move the pump in stock',
+  draft: (authored) =>
+    draftSlotStock(slotStockTargets(authored), {
+      action: 'linkStock',
+      slotId: SLOT,
+      item: relation(`${PUMP}_stock_item`),
+      location: relation(`${PUMP}_kept_at`),
+      outLocation: relation(`${PUMP}_out_at`),
+    })[0],
+};
+const exchange: Step = {
+  name: 'The pump of a unit can be exchanged',
+  draft: (authored) =>
+    draftSlotExchange(slotExchangeTargets(authored), {
+      action: 'allowExchange',
+      slotId: SLOT,
+    }),
+};
+const onlyAgreed: Step = {
+  name: 'Only an agreed unit books',
+  draft: (authored) =>
+    draftBookingStates(bookingStatesTargets(authored), {
+      kind: 'limitBookingStates',
+      bookingStates: {
+        action: 'limit',
+        slotId: SLOT,
+        states: ['Agreed'],
+        release: true,
+      },
+    })[0],
+};
+/** The price of a unit: customer and currency are its order's. */
+export const price: Step = {
+  name: 'The price rule of a unit',
+  draft: (authored) =>
+    draftPriceRule(authored, {
+      record: entity(UNIT),
+      name: RULE,
+      unit: 'day',
+      also: ['week', 'fourWeek'],
+      schedule: 'end',
+      currency: 'CAD',
+      customer: relation(`${ORDER}_customer`),
+      currencyField: field(`${ORDER}_currency`),
+      start: field(`${UNIT}_starts_at`),
+      end: field(`${UNIT}_ends_at`),
+      zone: ZONE,
+      slot: SLOT,
+      early: 'actualEnd',
+      invoice: { newLabel: 'Order invoice', prefix: 'OI' },
+    }),
+};
+/** The same prices as a rate plan and its binding, without a form. */
+export const plan: Step = {
+  name: 'A rate plan',
+  draft: () => ({
+    kind: 'addRatePlanVersion',
+    schemaVersion: 'v6',
+    ratePlan: JSON.parse(
+      JSON.stringify(
+        pricePlan({
+          name: RULE,
+          unit: 'day',
+          also: ['week', 'fourWeek'],
+          schedule: 'end',
+          currency: 'CAD',
+        }),
+      ),
+    ) as Json,
+  }),
+};
+export const bound: Step = {
+  name: 'The rate plan bills a unit',
+  draft: () => ({
+    kind: 'bindRatePlan',
+    schemaVersion: 'v6',
+    plan: { id: RULE, version: '1' },
+    billedType: entity(UNIT),
+    roles: {
+      customer: relation(`${ORDER}_customer`),
+      currency: field(`${ORDER}_currency`),
+      start: field(`${UNIT}_starts_at`),
+      end: field(`${UNIT}_ends_at`),
+      zone: ZONE,
+    },
+    source: {
+      kind: 'bookingPossession',
+      slotId: SLOT,
+      earlyReturn: { bill: 'actualEnd' },
+    },
+  }),
+};
+/** All that works today: the units of one order in stock and booked. */
+export const UNIT_STEPS: readonly Step[] = [
+  pumps,
+  orders,
+  dates,
+  stages(ORDER),
+  stages(UNIT),
+  booking,
+  itsDates,
+  stock,
+  exchange,
+  onlyAgreed,
+];
+/** A kind of pump, reserved by number on a unit's line; pumps are its members. */
+export const KIND = 'custom_kinds';
+export const kinds: readonly Step[] = [
+  {
+    name: 'Kinds',
+    draft: () => recordType('Kinds', [named]),
+  },
+  {
+    name: 'A unit may ask for a kind',
+    draft: (authored) =>
+      draftBookingClass(bookingClassTargets(authored as never), {
+        kind: 'declareBookingClass',
+        bookingClass: {
+          action: 'declare',
+          resource: { entityId: entity(KIND) },
+          member: { entityId: entity(PUMP) },
+          owner: { entityId: entity(UNIT) },
+        },
+      }),
+  },
+];
+/** The same units, whose pumps are not stock. */
+export const NO_STOCK_STEPS = UNIT_STEPS.filter((step) => step !== stock);
