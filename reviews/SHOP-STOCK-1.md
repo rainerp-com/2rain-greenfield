@@ -8,7 +8,7 @@ The frame is right: closed by name, append-only tables, the yes asked inside the
 ## Blocking
 
 **B1. The lots filled in are given to every line again, so the standard press is refused.**
-`apps/web/src/take-quantities.ts` 231-235 and `startingLots` in `apps/web/src/surface-composition.ts` 8016-8037: each line calls `firstLots` on the whole free quantity of the place. Nothing remembers what the line before was given. (The pick list does, with `lot.left`.)
+`apps/web/src/take-quantities.ts` 231-235 and `startingLots` in `apps/web/src/surface-composition.ts` 8018-8037: each line calls `firstLots` on the whole free quantity of the place. Nothing remembers what the line before was given. (The pick list does, with `lot.left`.)
 - Example, Take: X 5 to 31 January, Y 8 to 31 March. One job, line 1 needs 4 and line 2 needs 3, same item and place. Filled in: line 1 X 4, line 2 X 3. That is 7 of a lot of 5. `takeQuantityProblems` and `line-stock-draft.ts` 688-705 look at each line alone (4 and 3 are both at most 5), so the slip is made and stands Ready. Its confirmation is then refused with INVENTORY_STOCK_NEGATIVE, because the kernel counts each lot. The slip has to be discarded.
 - Example, shipment: the same two rows run one by one. The second is refused after the first steps were done, and "Retry same request" sends the same lots again.
 - Before this lane the boxes were empty, so a person chose. Now the page's own offer fails.
@@ -20,7 +20,7 @@ The frame is right: closed by name, append-only tables, the yes asked inside the
 - The yes itself (`stock_expired_allow`) is judged on today's business day, so the two do not agree.
 - Repair: ask with `recordedPeriod` (today's business day, in the tenant's zone, already worked out above). Goods that really left before the date and are typed in later then need a yes with that reason, which is cheap and kept. If the lane wants to keep the earlier day for a typed shipment, it must still be today for a slip. Correct the design's sentence "on the business day of the taking". Test: prepared before the date is over, confirmed after it, with a control.
 
-**B3. The pick list says "nothing" where it does not know.** `apps/web/src/daily-stock.ts` 505-535 (`said`) and `pick-list-read.ts`. The design says a refused read is never 0.
+**B3. The pick list says "nothing" where it does not know.** `apps/web/src/daily-stock.ts` 456-487 (`quiet`, `said`) and `pick-list-read.ts`. The design says a refused read is never 0.
 - (a) "Nothing is short." is printed as soon as no row has a known shortage. Example: a line of 2 BOX of an item counted in EA, none on hand. The row says "Not known", the head of the printed list says "Nothing is short." The same for a line without a place. Say how many lines are not known, and "Nothing is short" only when every line is known.
 - (b) "Nothing is to be taken." is printed when the lines (`unread: lines`) or the bookings were refused, followed by "Lines could not be read". "2 of them have nothing to take" has the same fault. Do not say either when something was unread.
 - (c) Lots withheld count as not expired. In the loop over `wanted`, `onHand === 'withheld'` leaves `free` as it is. Example: 5 of X, all expired, a job needs 4. A person who may read reservations and balances but not movements reads Here 4, Short 0. A colleague with the right reads Here 0, Short 4. Where the company dates that item, show "Not known".
