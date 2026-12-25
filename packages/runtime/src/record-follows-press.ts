@@ -6,9 +6,14 @@
  * the person said yes to. A follower may be followed itself, so a deed is
  * pressed the same way.
  */
+import type {
+  CompiledLinkedStep,
+  ReviewedStep,
+} from '../../canonical-model/src/linked-step.js';
 import type { BoundFollower } from '../../canonical-model/src/record-follower.js';
 import {
   dayWords,
+  FOLLOW_DEEDS_CAP,
   followAct,
   followDigest,
   followSentence,
@@ -66,6 +71,7 @@ export interface FollowHost<V> {
       readonly records: readonly FollowRecord[];
       /** What it links to: a stage up there may decide here. */
       readonly named: readonly FollowRecord[];
+      readonly steps: FollowReach['steps'];
       readonly entries: readonly BoundFollower[];
     },
   ): Promise<'new' | 'done'>;
@@ -93,6 +99,11 @@ export interface FollowReach {
   readonly records: readonly FollowRecord[];
   readonly named: readonly FollowRecord[];
   readonly makes: readonly string[];
+  /** The steps the action itself does, whose locks come with these. */
+  readonly steps: readonly {
+    readonly compiled: CompiledLinkedStep;
+    readonly reviewed: ReviewedStep;
+  }[];
 }
 export interface FollowResult {
   readonly outcome: string;
@@ -228,6 +239,10 @@ async function pressed<V, R extends FollowResult>(
         continue;
       }
     }
+    if (deed && run.lines.filter(changes).length >= FOLLOW_DEEDS_CAP)
+      throw new RecordFollowsRefusal(
+        `One press changes at most ${String(FOLLOW_DEEDS_CAP)} records that follow, and this one would change more. Nothing was saved. Do it for some of the lines first.`,
+      );
     say(
       act.act,
       seen
@@ -383,13 +398,14 @@ export async function pressWithFollowers<V, R extends FollowResult>(
     return { result, lines: run.lines };
   }
   return host.together(view, attemptId, yes.ask === true, async () => {
-    const { records, named } = doors.reach(view, request);
+    const { records, named, steps } = doors.reach(view, request);
     const opened = await host.open(view, {
       operationId: request.operationId,
       idempotencyKey: request.idempotencyKey,
       company,
       records,
       named,
+      steps,
       entries: reachedEntries,
     });
     if (opened === 'done')

@@ -1306,7 +1306,11 @@
     ["booking.hours","step.follows"],
     ["due.use","step.follows"],
     ["booking.exchange","step.follows"],
-    ["stage.locked","step.follows"]
+    ["stage.locked","step.follows"],
+    ["view.map","step.follows"],
+    ["view.charge","step.follows"],
+    ["step.follows","price.booked"],
+    ["step.handOver","step.follows"]
   ],
   "differs": [
     ["stage.plain","record.field"],
@@ -3156,10 +3160,11 @@
     {"first":"step.handOver","second":"role.own","where":"saved","at":"role.own","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: an action, its condition or its approval (“Start”) would still show, or use, those of others. Take that part off first, or give the role all records."},
     {"first":"step.clock","second":"role.own","where":"saved","at":"role.own","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: an action, its condition or its approval (“Start”) would still show, or use, those of others. Take that part off first, or give the role all records."},
     {"first":"role.own","second":"step.clock","where":"saved","at":"step.clock","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: an action, its condition or its approval (“Start”) would still show, or use, those of others. Take that part off first, or give the role all records."},
-    {"first":"approval.edits","second":"step.follows","where":"saved","at":"step.follows","says":"CUSTOMIZE_FOLLOWER_INVALID: Changes of a Orders wait for an approval, and whoever approves one does not read what follows it. Take that approval off, or do without a Jobs that follows."},
+    {"first":"approval.edits","second":"step.follows","where":"saved","at":"step.follows","says":"CUSTOMIZE_FOLLOWER_INVALID: Changes of “Orders” wait for an approval, and whoever approves one does not read what follows it. Take that approval off, or do without a Jobs that follows."},
     {"first":"step.follows","second":"role.own","where":"saved","at":"role.own","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: a button that makes another record or an invoice (“Make job”) would still show, or use, those of others. Take that part off first, or give the role all records."},
     {"first":"calc.totalLinked","second":"step.follows","where":"compiler","at":"step.follows","says":"A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. “Make job” makes Jobs itself. Total records that people add themselves, or take that action off first."},
-    {"first":"step.follows","second":"approval.edits","where":"saved","at":"approval.edits","says":"CUSTOMIZE_FOLLOWER_INVALID: Changes of a Orders wait for an approval, and whoever approves one does not read what follows it. Take that approval off, or do without a Jobs that follows."},
-    {"first":"role.own","second":"step.follows","where":"saved","at":"raise.once","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: a button that makes another record or an invoice (“Make job”) would still show, or use, those of others. Take that part off first, or give the role all records."}
+    {"first":"step.follows","second":"approval.edits","where":"saved","at":"approval.edits","says":"CUSTOMIZE_FOLLOWER_INVALID: Changes of “Orders” wait for an approval, and whoever approves one does not read what follows it. Take that approval off, or do without a Jobs that follows."},
+    {"first":"role.own","second":"step.follows","where":"saved","at":"raise.once","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: a button that makes another record or an invoice (“Make job”) would still show, or use, those of others. Take that part off first, or give the role all records."},
+    {"first":"step.follows","second":"calc.totalLinked","where":"compiler","at":"calc.totalLinked","says":"A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. “Make job” makes Jobs itself. Total records that people add themselves, or take that action off first."}
   ]
 }

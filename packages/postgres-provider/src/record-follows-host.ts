@@ -28,10 +28,16 @@ import {
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { stepFamily } from '../../canonical-model/src/step-catalog.js';
+import { counterpartyLockText } from './issue-locks.js';
 import {
+  billedLineRecords,
+  creditedCustomers,
   generationsOf,
   lockStepRecords,
+  sharedDrafts,
   stepKeyTexts,
+  stepLockRecords,
   type ListedStep,
 } from './step-locks.js';
 
@@ -403,6 +409,8 @@ export async function lockFollows(
     readonly records: readonly FollowRecord[];
     readonly named: readonly FollowRecord[];
     readonly entries: readonly BoundFollower[];
+    /** The steps the action does itself: their keys are taken among these. */
+    readonly steps: readonly ListedStep[];
   },
   lockCompany: (company: string) => Promise<unknown>,
 ): Promise<void> {
@@ -420,6 +428,7 @@ export async function lockFollows(
       compiled: { operationId: id },
       reviewed: { targetRecordId: recordId },
     }) as unknown as ListedStep;
+  const listed = press.steps.filter(({ compiled }) => !compiled.madeBy);
   const own = records[0]?.recordId;
   if (company) {
     // The series of all that may be made, also for a record not there yet.
@@ -432,6 +441,7 @@ export async function lockFollows(
             (id) => button(id, own),
           )
         : []),
+      ...listed,
     ];
     const { engines, sequences } = stepKeyTexts(
       generationsOf(view),
@@ -458,13 +468,46 @@ export async function lockFollows(
           [text],
         );
     };
-    await take(engines);
+    const turns = await under(async () => [
+      ...(
+        await creditedCustomers(client, storage, view, view, press.steps)
+      ).map((id) => counterpartyLockText(view, company, id)),
+      ...(await sharedDrafts(client, storage, view, view, company, listed)),
+    ]);
+    await take([...engines, ...turns].sort());
+    const booked = listed
+      .filter(({ compiled }) => stepFamily(compiled) === 'booking')
+      .map(({ compiled, reviewed }) => [
+        compiled.targetEntityId,
+        reviewed.targetRecordId,
+      ])
+      .sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
+    for (const owner of booked)
+      await client.query(
+        'SELECT platform.lock_record_allocations($1,$2)',
+        owner,
+      );
     await under(() => lockCompany(company));
     await take([...new Set([...sequences, ...ownSeries])].sort());
   }
   // Read again under the keys: a button may have made one meanwhile.
   const { rows } = await plan();
-  await under(() =>
-    lockStepRecords(client, storage, view, [...rows, ...press.named]),
+  const acted =
+    records[0] && listed.length
+      ? await stepLockRecords(
+          client,
+          view.release.releaseId,
+          operations,
+          records[0],
+          listed,
+        )
+      : [];
+  await under(async () =>
+    lockStepRecords(client, storage, view, [
+      ...rows,
+      ...press.named,
+      ...acted,
+      ...(await billedLineRecords(client, storage, view, view, listed)),
+    ]),
   );
 }

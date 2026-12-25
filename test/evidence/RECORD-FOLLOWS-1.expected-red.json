@@ -3,19 +3,32 @@
   "packet": "RECORD-FOLLOWS-1",
   "entries": [
     {
-      "name": "declare-follower-first-party-refused",
-      "claim": "declareFollower never writes onto a record type the owner did not build.",
-      "file": "packages/customization/src/apply/declare-follower.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
-      "test": {
-        "files": ["test/unit/declare-follower-customize.test.ts"]
-      },
+      "name": "follows-own-right",
+      "claim": "Nobody gets a right: without the person's own right to make the follower the press is refused, or goes on and says what was not made.",
+      "file": "packages/runtime/src/record-follows-press.ts",
+      "original": "        may = may && (await doors.may(view, id, source.company));",
+      "replacement": "        may = may && ((await doors.may(view, id, source.company)) || true);",
+      "test": { "files": ["test/postgres/record-follows-people.test.ts"] },
       "kills": [
         {
-          "file": "test/unit/declare-follower-customize.test.ts",
-          "name": "declareFollower refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "file": "test/postgres/record-follows-people.test.ts",
+          "name": "P1: without the right the press is refused, or goes on and says so; who may then makes it",
+          "expected": "You may not make a Collection|could not be made"
+        }
+      ]
+    },
+    {
+      "name": "follows-unseen-not-told",
+      "claim": "Of a follower the person may not see they read no name, day, stage or number.",
+      "file": "packages/runtime/src/record-follows-press.ts",
+      "original": "        seen =\n          seen &&\n",
+      "replacement": "        seen =\n          seen ||\n",
+      "test": { "files": ["test/postgres/record-follows-people.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/record-follows-people.test.ts",
+          "name": "P1: without the right the press is refused, or goes on and says so; who may then makes it",
+          "expected": "Something that belongs to this Line stays as it is"
         }
       ]
     }

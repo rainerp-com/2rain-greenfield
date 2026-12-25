@@ -6,6 +6,7 @@
 import {
   bindRecordFollowers,
   recordFollowersOf,
+  withArticle,
   type BoundFollower,
 } from '../../canonical-model/src/record-follower.js';
 import { relationLabels } from './relation-labels.js';
@@ -86,7 +87,7 @@ export function followerChangeSentences(from: Row, to: Row): string[] {
       )
       .map(
         ({ sourceLabel, label }) =>
-          `A ${label} no longer follows its ${sourceLabel}. The ones that are there stay as they are; a person moves them or calls them off.`,
+          `${withArticle(label, true)} no longer follows its ${sourceLabel}. The ones that are there stay as they are; a person moves them or calls them off.`,
       ),
   ];
 }

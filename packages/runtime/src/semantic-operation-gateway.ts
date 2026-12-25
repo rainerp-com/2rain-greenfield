@@ -3922,7 +3922,7 @@ export class SemanticOperationGateway {
       (op) => op.operationId === request.operationId,
     );
     const input = isRecord(request.input) ? request.input : {};
-    if (!definition) return { records: [], named: [], makes: [] };
+    if (!definition) return { records: [], named: [], makes: [], steps: [] };
     const records: FollowRecord[] = [];
     if ('entity' in definition.effect && typeof input.recordId === 'string') {
       const entityId = definition.effect.entity.targetId;
@@ -3932,14 +3932,15 @@ export class SemanticOperationGateway {
       ? definition.effect.linkedSteps
       : [];
     const reviewed = ReviewedLinkedSteps.safeParse(input.linkedSteps).data;
-    for (const told of reviewed ?? []) {
-      const step = steps.find(({ stepId }) => stepId === told.stepId);
-      if (step && runsStep(told))
-        records.push({
-          entityId: step.targetEntityId,
-          recordId: told.targetRecordId,
-        });
-    }
+    const does = (reviewed ?? []).flatMap((told) => {
+      const compiled = steps.find(({ stepId }) => stepId === told.stepId);
+      return compiled && runsStep(told) ? [{ compiled, reviewed: told }] : [];
+    });
+    for (const { compiled, reviewed: told } of does)
+      records.push({
+        entityId: compiled.targetEntityId,
+        recordId: told.targetRecordId,
+      });
     // The company's own record is no link of the design.
     const above = new Map(
       boundFollowersOf(view.projections.surface.payload).flatMap((entry) => [
@@ -3973,6 +3974,7 @@ export class SemanticOperationGateway {
           .filter(({ operationId }) => generationTarget(view, operationId))
           .map(({ stepId }) => stepRequestKey(request.idempotencyKey, stepId)),
       ],
+      steps: does,
     };
   }
 

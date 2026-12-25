@@ -8,7 +8,10 @@
 import { createHash } from 'node:crypto';
 
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
-import type { BoundFollower } from '../../canonical-model/src/record-follower.js';
+import {
+  withArticle,
+  type BoundFollower,
+} from '../../canonical-model/src/record-follower.js';
 import type { ImmutableJsonValue } from './request-runtime-view.js';
 
 /** A first record of one entry, as it stands inside the press. */
@@ -164,8 +167,8 @@ export const withoutRightWords = (
   goesOn: boolean,
 ): string =>
   goesOn
-    ? `Not done: you may not ${DOES[deed]} a ${label}${on(day)}. Ask somebody who may.`
-    : `You may not ${DOES[deed]} a ${label}, and this ${sourceLabel} needs that${on(day)}. Nothing was saved. Ask somebody who may.`;
+    ? `Not done: you may not ${DOES[deed]} ${withArticle(label)}${on(day)}. Ask somebody who may.`
+    : `You may not ${DOES[deed]} ${withArticle(label)}, and this ${sourceLabel} needs that${on(day)}. Nothing was saved. Ask somebody who may.`;
 
 /** One entry of what the person reads, and what the yes binds. */
 export interface FollowLine {
@@ -236,5 +239,8 @@ export const followsRefusalSentence = (error: unknown): string | null =>
       : null;
 export const FOLLOWS_AGAIN =
   'Something changed since you read this. Read it again.';
+/** One press does at most so much to them, read once and done once in the
+ * time a review and a confirmation have. */
+export const FOLLOW_DEEDS_CAP = 60;
 /** One press reads at most so many first records below one header. */
 export const FOLLOW_SOURCES_CAP = 100;

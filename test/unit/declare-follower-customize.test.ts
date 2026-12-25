@@ -99,7 +99,7 @@ test('what does not hold together is refused in words', () => {
   );
   assert.match(
     refusal(assemblyFollower({ callOff: [act('assembly', 'start')] })),
-    /“Start” cannot call a Assembly off/u,
+    /“Start” cannot call an Assembly off/u,
   );
   assert.match(
     refusal(lineFollower({ takeUp: act('collection', 'schedule') })),
@@ -185,14 +185,14 @@ test('where changes wait for an approval nothing can follow, in either order', (
   assert.equal(first.status, 'applied', JSON.stringify(first).slice(0, 400));
   assert.match(
     refusal(approval, testFollower()),
-    /^Changes of a Repair wait for an approval/u,
+    /^Changes of “Repair” wait for an approval/u,
   );
   const later = applyFollows([...before, testFollower(), approval]) as {
     status: string;
     message?: string;
   };
   assert.equal(later.status, 'refused');
-  assert.match(later.message!, /^Changes of a Repair wait for an approval/u);
+  assert.match(later.message!, /^Changes of “Repair” wait for an approval/u);
 });
 
 test('a line makes one record, once, and nothing else', () => {

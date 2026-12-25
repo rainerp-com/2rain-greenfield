@@ -1,3 +1,4 @@
+// postgres-suite: postgres-541 (estimate 120 s)
 /**
  * RECORD-FOLLOWS-1 on a database: who may do it, two people at once, the
  * doors without a page, and what comes later than the rule.

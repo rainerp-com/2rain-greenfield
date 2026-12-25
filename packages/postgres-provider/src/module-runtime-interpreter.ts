@@ -2397,7 +2397,7 @@ export class PostgresModuleRuntimeInterpreter
               definition as SemanticOperationExecutionRequest['definition'],
           },
           own.recordId,
-          [],
+          press.steps,
         );
       await lockIdempotencyBinding(client, context, {
         actionId: press.operationId,

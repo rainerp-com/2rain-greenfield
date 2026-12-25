@@ -37,6 +37,10 @@ export const recordFollowersOf = (def: unknown) =>
 export const declaresRecordFollowers = (def: unknown): boolean =>
   recordFollowersOf(def).length > 0;
 
+/** A name with its article: an owner's own word begins as it likes. */
+export const withArticle = (label: string, first = false): string =>
+  `${first ? 'A' : 'a'}${/^[aeiou]/iu.test(label) ? 'n' : ''} ${label}`;
+
 /** One entry with all it names resolved, as the surface manifest carries it. */
 export interface BoundFollower extends RecordFollower {
   readonly buttonLabel: string;
@@ -214,7 +218,7 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
   const { date, stateIds, above } = follower;
   if (!date && !stateIds)
     return unfit(
-      `Say when a ${sourceLabel} needs a ${label}: when it has a date, when it is in a stage, or both.`,
+      `Say when ${withArticle(sourceLabel)} needs ${withArticle(label)}: when it has a date, when it is in a stage, or both.`,
     );
   if (date) {
     if (
@@ -243,7 +247,7 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
   const gate = generation.gateStateIds;
   if (gate && (!stateIds || stateIds.some((id) => !gate.includes(id))))
     return unfit(
-      `“${buttonLabel}” works only in some stages of ${sourceLabel}. Choose the stages in which a ${label} is needed from those.`,
+      `“${buttonLabel}” works only in some stages of ${sourceLabel}. Choose the stages in which ${withArticle(label)} is needed from those.`,
     );
   const relations = rows(def, 'relations').filter(active);
   const link =
@@ -254,7 +258,10 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
         ref(r.sourceEntity) === sourceEntityId,
     );
   if (above) {
-    if (!link) return unfit(`Choose a record that a ${sourceLabel} links to.`);
+    if (!link)
+      return unfit(
+        `Choose a record that ${withArticle(sourceLabel)} links to.`,
+      );
     const aboveId = ref(link.targetEntity);
     needsIn(
       above.stateIds,
@@ -273,7 +280,7 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
     needsIn(follows, theirs.stages, label);
     if (!follows.includes(theirs.first!) || follows.some((id) => over.has(id)))
       return unfit(
-        `A ${label} follows in the first stage of a ${label}, and never in one that is called off. Choose the stages again.`,
+        `${withArticle(label, true)} follows in the first stage of ${withArticle(label)}, and never in one that is called off. Choose the stages again.`,
       );
   }
   // A type with lines is edited in some of its stages only.
@@ -289,7 +296,7 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
   )?.editableStateIds;
   if (date && editable && follows?.some((id) => !editable.includes(id)))
     return unfit(
-      `A ${label} cannot be changed in every stage in which it should follow. Open those stages for changes first, or choose fewer.`,
+      `${withArticle(label, true)} cannot be changed in every stage in which it should follow. Open those stages for changes first, or choose fewer.`,
     );
   const action = (operationId: string) => {
     const found = theirs.actions.find((one) => one.operationId === operationId);
@@ -304,11 +311,11 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
   for (const off of offs)
     if (!follows?.includes(off.from) || !over.has(off.to))
       return unfit(
-        `“${off.label}” cannot call a ${label} off: it must start in a stage in which the ${label} follows and lead to a stage that is marked as called off.`,
+        `“${off.label}” cannot call ${withArticle(label)} off: it must start in a stage in which the ${label} follows and lead to a stage that is marked as called off.`,
       );
   if (new Set(offs.map(({ from }) => from)).size !== offs.length)
     return unfit(
-      `Two of these actions call a ${label} off from the same stage. Choose one for each stage.`,
+      `Two of these actions call ${withArticle(label)} off from the same stage. Choose one for each stage.`,
     );
   const up =
     follower.takeUpOperationId === undefined
@@ -321,13 +328,13 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
       !follows?.includes(up.to))
   )
     return unfit(
-      `“${up.label}” cannot take a ${label} up again: it must lead from the stage it is called off in to one in which it follows.`,
+      `“${up.label}” cannot take ${withArticle(label)} up again: it must lead from the stage it is called off in to one in which it follows.`,
     );
   // An approver would say yes to an edit without reading what follows it.
   const asked = [sourceEntityId, entityId].find((id) => waitsForYes(def, id));
   if (asked)
     return unfit(
-      `Changes of a ${typeLabel(asked)} wait for an approval, and whoever approves one does not read what follows it. Take that approval off, or do without a ${label} that follows.`,
+      `Changes of “${typeLabel(asked)}” wait for an approval, and whoever approves one does not read what follows it. Take that approval off, or do without ${withArticle(label)} that follows.`,
     );
   const update = `${entityId.replace(':entity.', ':operation.')}_update`;
   if (
@@ -335,7 +342,9 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
       (op) => active(op) && op.operationId === update,
     )
   )
-    return unfit(`A ${label} cannot be changed, so it cannot follow.`);
+    return unfit(
+      `${withArticle(label, true)} cannot be changed, so it cannot follow.`,
+    );
   const parent = relations.find(
     (r) =>
       r.ownership === 'parentScopedChild' &&
@@ -399,7 +408,9 @@ export function bindRecordFollowers(def: unknown): readonly BoundFollower[] {
       bound.findIndex((other) => other.operationId === one.operationId) !== at,
   );
   if (twice)
-    unfit(`A ${twice.label} already follows a ${twice.sourceLabel} this way.`);
+    unfit(
+      `${withArticle(twice.label, true)} already follows ${withArticle(twice.sourceLabel)} this way.`,
+    );
   refuseCircle(bound);
   return bound;
 }
