@@ -27,6 +27,8 @@ import type { RequestRuntimeView } from '../../../packages/runtime/src/request-r
 import { moneyText } from './list-declaration.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 
+export type { OpenBill };
+
 /**
  * BOOKS-MONTH-1: the parts of a normal month a company added to its books.
  * This file is the forms and their words; the pages are in surface-runtime.ts,
