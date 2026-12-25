@@ -43,6 +43,7 @@ B's release, the prompt and the approver's text are the same bytes. Three digest
 - **A line from outside the record's own versions** (CREDIT-LIMIT-2: a limit of 0.00 that became empty once). One place: `recordChangesRead` in `record-changes-read.ts`, where `documents` is made from `shownRows`. Add one `ChangeDocument` there, by its time (the list is newest first; leave it out when it is older than the last one shown and `older` is true): the customer's own ID, `changes` with the limit's field by `auditFieldId`, 0.00 to `CLEARED`, the live release's ID, `channel: 'SYSTEM'`. `changesFrom` then tells it as one row, asks the reader's right to the field, and shows no "Not recorded" row for the same step. Never add it to the finished list: there both would stand, and no right would be asked. The row says "Automatic"; to name the change that did it, give `ChangeDocument` a name for it, used in `author` and in `whoWords`. Not built here.
 - **Migration 0294** in the lane: the stream refuses a gap (0293 is the last on this base). 0297 is the one reserved for it: renumber at the join, also in the control that names the file. No function is replaced. The schema picture was made on a cluster that sorts bytes (BATCH-268's way) and differs only by the column, its sequence, the function and its EXECUTE to `north_star_runtime`.
 - **Reader** `CHANGE_HISTORY_OPERATION_READER` 219, provisional; `line-host.test.ts` lists it. **Shards** 356 and 357, five files.
+- **An item's own cost, beside this packet:** a design can work out a STORED field of an item from its standard cost (`addDerivedValue`; the test for N1 publishes one), while the comment in `item-costs.ts` says Customize offers none, and by reading, COST-HIDDEN-1 withholds only calculated DISPLAY fields. So while such a rule is on, the price itself may be shown to somebody without the cost right. Not changed here; COST-HIDDEN-1's to check.
 - `part-pairs.json`: the new part goes together with every other one, in both orders; no refusal.
 
 ## Decisions, one line each
@@ -59,9 +60,9 @@ Whoever may open a record will read there **which colleague** changed it, and th
 - Files, photos, bookings, clocked time and emails have records of their own and are not in the list. An export of the list, and a search over all records, are not built.
 - The page budget is unmoved, as no shipped page has the part.
 
-## Controls (all 17 run red and restored in the lane on round 2)
+## Controls (19; the first 17 run red and restored on round 2, the two new ones and the five whose test or file changed run again after the review)
 - Round 1: `history-unreadable-field-left-out`, `history-item-cost-withheld`, `history-lines-need-their-right`, `history-names-ask-the-right`, `history-unrecorded-change-said`, `history-amount-in-its-currency`, `history-only-where-asked`.
-- B1 `history-nothing-left-out-not-said`; B2 `history-posting-is-no-stage`, `history-posting-moves-its-choice`, `history-posting-is-found`; B3 `history-text-is-text`; B4 `history-typed-before-it-was-worked-out`; order `history-in-the-order-stored`; lines `history-each-line-judged`, `history-lines-in-bounded-reads`; names `history-another-company-not-named`.
+- B1 `history-nothing-left-out-not-said`; B2 `history-posting-is-no-stage`, `history-posting-moves-its-choice`, `history-posting-is-found`; B3 `history-text-is-text`; B4 `history-typed-before-it-was-worked-out`; order `history-in-the-order-stored`; lines `history-each-line-judged`, `history-lines-in-bounded-reads`; names `history-another-company-not-named`. After the review: `history-rule-taken-off` (N1), `history-order-given-by-the-database` (N2).
 
 ## Gates, round 2 (PostgreSQL 16, Node 22.22.2, the machine's Chromium)
 - **Static:** typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --check`, shard packing and `expected-red validate` current; the schema picture was regenerated from 294 migrations.
@@ -70,7 +71,7 @@ Whoever may open a record will read there **which colleague** changed it, and th
 - **Unit:** the six files that name this packet's parts 227/0; `company-rule` (customer B's pins, unmoved in this round) with `part-pairs` and its six shares 846/0. The wide unit run of round 1 was not repeated.
 - **Architecture,** the whole folder: red only what this sandbox cannot do: `dependency-boundaries` 3 and `repository-hygiene` 1 (a real Docker), `test-lock-observability` 2 (user root). It found one real fault, a module's name in a comment; `module-press-law` is 75/0 after it.
 - **Clicked:** the Customize form too, from the choice through Approve and Activate to the list on a record made before (`change-history-form-clicks`).
-- **Not verified:** the full CI; a corrected hand-over or an exchange on PostgreSQL (the words "Hand-over or return corrected", one row for each press, only in a unit test); the plan on a large table; the design under the production database owner.
+- **Not verified:** the full CI; a corrected hand-over or an exchange on PostgreSQL (the words "Hand-over or return corrected", one row for each press, only in a unit test); the design under the production database owner.
 
 ## Test it yourself
 1. In the local demo open Customize, "Changes on the page", choose an item: "list its changes on its page"; approve and publish.
