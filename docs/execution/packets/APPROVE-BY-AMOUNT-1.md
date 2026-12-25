@@ -8,6 +8,7 @@ Lane 2026-12-24, `packet/APPROVE-BY-AMOUNT-1` from `28e63b0b0`. Part 4 of the ev
 - **B1, one very long order stopped the whole list.** An amount that cannot be read stops its own request only: the row says "it could not be read just now", Approve of it is refused, Decline stays. Tested with an order of 1,101 lines and a claim of 1,200.00 beside it. Such an order still cannot be approved: split it (follow-up).
 - **B2, an owner who is also a lead gave both yeses alone.** The rule, in the words of the form and the reviewer's text: "One person gives one step. The owner may give a second one only when no other active person could give that step, or the one the owner already gave, at that moment; the history then says that one person gave both." It is decided in the database, in the decision's own transaction, with the policy epoch, the staff accounts and the request locked. The refusal names the way out: a yes that stands in the way counts no longer, and the other person gives that step again ("Replace approval").
 - **By the same rule:** whoever gave a later step does not replace an earlier one that lapsed; "the owner, then an Admin" held by one person goes through when nobody else could give either step.
+- **Second note (ACCEPT at 654b18d20, four points before BUILT):** whoever asks again after a decline gives no other step of that request; "the next approver finds the request here now" is said only when a later step waits; the record; the controls on the migration.
 - **Also:** with three steps the asker is told of a decline of the third; an amount emptied after the request reads "The amount is missing", not "you may not see it".
 
 ## The owner may still change (none blocks)
@@ -26,7 +27,7 @@ Lane 2026-12-24, `packet/APPROVE-BY-AMOUNT-1` from `28e63b0b0`. Part 4 of the ev
 2. **The limit is exact.** 1,000.00 needs nobody, 1,000.01 does; compared as whole numbers, never as a float.
 3. **In order.** The next request is written when the step before it is approved. The action runs only when every step its amount asks for stands: all are used up, or none.
 4. **A change asks again.** The record's image, the amount and its currency are bound to each yes. An amount that cannot be worked out (a line without a price) lets nothing through and says what is missing.
-5. **Nobody approves their own.** The owner's own step may be given by the person who asked only when they are the only owner; it is recorded as such. One person gives one step; the exception for the owner is under Round 2.
+5. **Nobody approves their own.** The owner's own step may be given by the person who asked only when they are the only owner; it is recorded as such. One person gives one step, and whoever asked for another step gives none. The owner may give a second one only when no other active person could give that step, or the one the owner already gave, at that moment, decided in the database under the lock; the history then says that one person gave both.
 6. **Seeing the amount.** Whoever may not read the amount is not told it, is offered no Approve and reads why; they may decline. Asked again when they decide.
 7. **The form.** "By amount" on "Approval of a move": the amount, and up to three limits with a role or the owner. The reviewer reads every limit. The assistant writes the same change.
 8. **Closed in the real sign-in.** It waits for its own name, `staff open-kinds approvalAmount --ruling ...`, in the worker and in SQL, and its author needs the owner's seat.
@@ -39,16 +40,19 @@ Lane 2026-12-24, `packet/APPROVE-BY-AMOUNT-1` from `28e63b0b0`. Part 4 of the ev
 - Release verification still witnesses that such an action is refused without a decision: there it asks for every step.
 - Two people of one role each have one yes; which of two at once counts is decided under the record's lock, and the other reads that it was decided.
 
-- "Active person" is read as the sole-owner rule reads it (0236): an account that is active, or, for a staff role, being let back in after a lost passkey. Somebody who holds the role but not the right to approve could not give the step, so does not count.
-- "At that moment" is the moment of the yes. Both yeses of one person stay good if somebody else gets the role before the press.
-- **While old and new workers run together:** a worker from before this change sends no step to the new worklist function, so its approvals list is empty until it is replaced. Nothing is approved or lost by that.
+- "At that moment" is the moment of the yes: both yeses of one person stay good if somebody else gets the role before the press.
 - **For the join (BATCH-270):** take `staff_part_waits` from 0295's text and add the `approvalAmount` row only, never this migration's whole text.
+
+## Limits
+- **Old and new workers together:** a worker from before this change sends no step, so its approvals list is empty until it is replaced. Nothing is approved or lost by that.
+- **Who counts as able to give a step:** also a lead who may not read the amount, and somebody recovering a lost passkey (as in the sole-owner rule). Both hold the owner back until the owner gives them the right or takes the role away; the page says that way out.
+- **An order above 1,100 lines** cannot be approved, only declined: its amount cannot be read. Split it.
 
 ## Customer B
 `company-rule-pins.json`: two digests moved, the assistant's schema and its description of `requireApproval`. New are only the keys `amount` and `steps` and the sentences about them; without those two keys the schema has its old bytes. Release, offers, prompt and approver's text of a company without the part are unchanged.
 
-## Controls (`test/evidence/APPROVE-BY-AMOUNT-1.expected-red.json`, 11)
-New in round 2, run red and restored here: `aba-long-order-own-row` (B1), `aba-one-person-one-step` (B2). Results to come.
+## Controls (`test/evidence/APPROVE-BY-AMOUNT-1.expected-red.json`, 12)
+New in round 2, run red and restored here: `aba-long-order-own-row` (B1), `aba-one-person-one-step` (B2), `aba-asker-gives-no-step`. Results to come.
 Run red and restored in round 1: `aba-limit-exact`, `aba-currency-not-compared`, `aba-unknown-amount-waits`, `aba-closed-worker`, `aba-every-step-used`, `aba-amount-read`, `aba-other-owner`, `aba-closed-database`, `aba-owner-seat`. A change after the yes is held by the older `x30-consume-image`.
 18 older controls point at the text of 0294 now, and `x30-state-writer-approved-edge` at today's lines (APPROVAL-FORM-2, BATCH-254, BATCH-268, OWNER-APPROVER-1, PAIRS-FIX-1, SIGNIN-KINDS-1, THREE-IN-ONE-1, X30-APPROVAL-BLOCK, X42-S2). They name live text. Only `x30-state-writer-approved-edge`, whose text changed, was run red and restored here.
 
