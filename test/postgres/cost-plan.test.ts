@@ -130,20 +130,32 @@ test(
             [weld, '6'],
           ]);
           const { plan } = await standing(id);
-          assert.deepEqual(
-            plan!.lines
-              .filter((l) => l.left === undefined)
-              .map((l) => [l.item, l.quantity, l.minor, l.from])
-              .sort((a, b) => Number(b[1]) - Number(a[1])),
-            [
-              [p, '12', '2400', 'standard'],
-              [q, '4', '2000', 'average'],
-            ],
-          );
+          await t.test(
+            'opened: 24.00 and 20.00 are kept, and the work by its name',
+            () => {
+              assert.deepEqual(
+                plan!.lines
+                  .filter((l) => l.left === undefined)
+                  .map((l) => [l.item, l.quantity, l.minor, l.from])
+                  .sort((a, b) => Number(b[1]) - Number(a[1])),
+                [
+                  [p, '12', '2400', 'standard'],
+                  [q, '4', '2000', 'average'],
+                ],
+              );
 
-          assert.deepEqual(
-            plan!.lines.filter((l) => l.left !== undefined),
-            [{ item: weld, quantity: '6', left: 'notStocked', measure: 'HR' }],
+              assert.deepEqual(
+                plan!.lines.filter((l) => l.left !== undefined),
+                [
+                  {
+                    item: weld,
+                    quantity: '6',
+                    left: 'notStocked',
+                    measure: 'HR',
+                  },
+                ],
+              );
+            },
           );
 
           await t.test(

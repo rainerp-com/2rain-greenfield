@@ -4,6 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { displayFieldValue } from '../../apps/web/src/field-value-format.js';
+import { readListTotals } from '../../apps/web/src/surface-runtime.js';
 import {
   bindLineTotals,
   parseCompiledRollups,
@@ -143,4 +145,30 @@ test('the approver reads what counts, in words', () => {
     said,
     /“Billed so far”.*the “Invoice” records its own buttons drafted, once they are issued: a draft counts nothing, a voided one no longer counts, and an issued credit note takes off what it gives back/u,
   );
+});
+
+test('a total without a value says why, on the page and in the list', async () => {
+  const record = {
+    entityId: DOCGEN_BILL.order,
+    recordId: 'r',
+    revision: 1,
+    archived: false,
+    values: { [BILLED]: null, [LEFT]: null },
+    unreadTotals: { [BILLED]: 'tooMany', [LEFT]: 'otherCurrency' },
+  } as never;
+  assert.equal(
+    displayFieldValue({} as never, record, BILLED, null),
+    'Not worked out: more than 50,000 lines',
+  );
+  const { rows } = (await readListTotals({
+    fields: [BILLED, LEFT],
+    records: [record],
+    byRecord: true,
+    read: () => Promise.resolve(record),
+    text: () => 'a figure',
+  })) as unknown as { rows: Map<string, Record<string, unknown>> };
+  assert.deepEqual(rows.get('r'), {
+    [BILLED]: { missing: 'Not worked out: more than 50,000 lines' },
+    [LEFT]: { missing: 'Not one amount: an invoice is in another currency' },
+  });
 });
