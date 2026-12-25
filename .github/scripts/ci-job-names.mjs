@@ -30,7 +30,7 @@ export function readCiJobs(workflow) {
   if (start < 0) throw new Error('ci.yml has no jobs');
   const jobs = [];
   for (const line of workflow.slice(start + '\njobs:\n'.length).split('\n')) {
-    if (/^\S/u.test(line)) throw new Error(`text after the jobs: ${line}`);
+    if (/^[^\s#]/u.test(line)) throw new Error(`text after the jobs: ${line}`);
     if (/^ {2}[^\s#]/u.test(line)) {
       const id = /^ {2}([a-z][a-z0-9-]*):$/u.exec(line)?.[1];
       if (!id) throw new Error(`unreadable job line: ${line}`);
