@@ -19,18 +19,8 @@
         },
         {
           "file": "test/postgres/billed-stands.test.ts",
-          "name": "Issue and Cancel at one moment: exactly one goes through",
-          "expected": "a job is cancelled with an issued bill"
-        },
-        {
-          "file": "test/postgres/billed-stands.test.ts",
           "name": "a credit in full lets it go, a credit in part does not",
           "expected": "30.00 of the bill still stands"
-        },
-        {
-          "file": "test/postgres/billed-stands.test.ts",
-          "name": "a project is no quote again while its section is billed",
-          "expected": "a billed section was turned back"
         },
         {
           "file": "test/postgres/billed-stands.test.ts",

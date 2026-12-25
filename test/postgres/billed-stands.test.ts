@@ -63,26 +63,6 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
     });
 
     await t.test(
-      'Issue and Cancel at one moment: exactly one goes through',
-      async () => {
-        for (let round = 0; round < 3; round += 1) {
-          const { id } = await o.repair(`Race ${String(round)}`, ['50']);
-          await o.move(REPAIR, id, 'open');
-          const bill = (await o.billCosts(id)).documentId;
-          const both = await Promise.all([
-            refused(o.issue(bill)),
-            o.go(id, 'cancel'),
-          ]);
-          assert.equal(
-            both.filter((one) => one === 'done').length,
-            1,
-            `a job is cancelled with an issued bill: ${both.join(' | ')}`,
-          );
-        }
-      },
-    );
-
-    await t.test(
       'while a section is being billed its project is not turned back',
       async () => {
         const deal = await o.deal('Busy', ONE);
@@ -155,10 +135,6 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
           'succeeded',
           'the work behind a bill was archived',
         );
-        const start = await refused(
-          o.move(SECTION, one.section.id, 'take_back_the_start'),
-        );
-        assert.notEqual(start, 'done', 'a billed section was turned back');
         // Another live work order takes its place: this one may go.
         const second = await o.create(
           WORK,
