@@ -3,21 +3,28 @@
 -- source names the links it was reached by (`path`, nearest first, one or two);
 -- a paper without them is checked word for word as before. No new grant.
 
--- The records that stand at the end of `path` below this record now, with their
--- revisions, in ID order and one past the limit; NULL when the path is not one
--- of the live release. `lock_rows` keeps them until the transaction ends.
-CREATE FUNCTION platform.document_path_records(t uuid, e uuid, storage jsonb, source_entity text,
-  scope text, path jsonb, record_key uuid, lock_rows boolean)
-RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-DECLARE near_link jsonb; far_link jsonb; own jsonb; mid jsonb; found jsonb; company text; BEGIN
+-- Whether the records a source names still say what the paper shows or counts
+-- of them. The records at the end of `path` below this one are read now, without
+-- those in a stage that the design leaves out (`leaveOut`, one for each link),
+-- and compared by the stored values of `compare`, never by their revision: a note
+-- that is not printed changes nothing. A row's `was` names only what matters of
+-- it, `stages` the stages in which it is counted, or left out, as it was, and
+-- `@parent` the record it stands under. Anything unknown is "no".
+CREATE FUNCTION platform.document_path_unchanged(t uuid, e uuid, storage jsonb, source jsonb,
+  scope text, record_key uuid, lock_rows boolean)
+RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE path jsonb := source->'path'; hop integer; near_link jsonb; far_link jsonb; own jsonb; mid jsonb;
+  one jsonb; column_now jsonb; staged text[] := ARRAY['', '']; said text := ''; live jsonb; company text; BEGIN
   IF jsonb_typeof(path) IS DISTINCT FROM 'array' OR jsonb_array_length(path) NOT IN (1, 2) OR scope IS NULL
-    OR record_key IS NULL OR (scope <> 'shared' AND NOT pg_input_is_valid(scope, 'uuid')) THEN RETURN NULL; END IF;
+    OR record_key IS NULL OR (scope <> 'shared' AND NOT pg_input_is_valid(scope, 'uuid'))
+    OR jsonb_typeof(source->'compare') IS DISTINCT FROM 'array' OR jsonb_typeof(source->'rows') IS DISTINCT FROM 'array'
+  THEN RETURN false; END IF;
   SELECT value INTO near_link FROM jsonb_array_elements(storage->'relations')
-    WHERE value->>'relationId' = path->>0 AND value->>'sourceEntityId' = source_entity
+    WHERE value->>'relationId' = path->>0 AND value->>'sourceEntityId' = source->>'entityId'
       AND value->>'ownership' IN ('reference', 'parentScopedChild');
   SELECT value INTO own FROM jsonb_array_elements(storage->'entities')
-    WHERE value->>'entityId' = source_entity AND value->>'lifecycle' = 'active' AND value->>'storageClass' = 'dedicatedTable';
-  IF near_link IS NULL OR own IS NULL OR (own ? 'legalEntity') IS DISTINCT FROM (scope <> 'shared') THEN RETURN NULL; END IF;
+    WHERE value->>'entityId' = source->>'entityId' AND value->>'lifecycle' = 'active' AND value->>'storageClass' = 'dedicatedTable';
+  IF near_link IS NULL OR own IS NULL OR (own ? 'legalEntity') IS DISTINCT FROM (scope <> 'shared') THEN RETURN false; END IF;
   IF jsonb_array_length(path) = 2 THEN
     SELECT value INTO far_link FROM jsonb_array_elements(storage->'relations')
       WHERE value->>'relationId' = path->>1 AND value->>'sourceEntityId' = near_link->>'targetEntityId'
@@ -25,33 +32,45 @@ DECLARE near_link jsonb; far_link jsonb; own jsonb; mid jsonb; found jsonb; comp
     SELECT value INTO mid FROM jsonb_array_elements(storage->'entities')
       WHERE value->>'entityId' = near_link->>'targetEntityId' AND value->>'lifecycle' = 'active'
         AND value->>'storageClass' = 'dedicatedTable';
-    IF far_link IS NULL OR mid IS NULL OR (mid ? 'legalEntity') IS DISTINCT FROM (scope <> 'shared') THEN RETURN NULL; END IF; END IF;
+    IF far_link IS NULL OR mid IS NULL OR (mid ? 'legalEntity') IS DISTINCT FROM (scope <> 'shared') THEN RETURN false; END IF; END IF;
+  -- The stages left out, of the records themselves and of those between.
+  FOR hop IN 0 .. jsonb_array_length(path) - 1 LOOP
+    one := source #> ARRAY['leaveOut', hop::text];
+    CONTINUE WHEN one IS NULL OR one = 'null'::jsonb;
+    SELECT value INTO column_now FROM jsonb_array_elements((CASE hop WHEN 0 THEN own ELSE mid END)->'columns')
+      WHERE value->>'canonicalFieldId' = one->>'fieldId';
+    IF column_now IS NULL OR jsonb_typeof(one->'stateIds') IS DISTINCT FROM 'array' THEN RETURN false; END IF;
+    staged[hop + 1] := format(' AND (%s.%I = ANY(%L::text[])) IS NOT TRUE', CASE hop WHEN 0 THEN 'own' ELSE 'mid' END,
+      column_now->>'physicalName', ARRAY(SELECT jsonb_array_elements_text(one->'stateIds'))); END LOOP;
+  FOR one IN SELECT value FROM jsonb_array_elements(source->'compare') LOOP
+    SELECT value INTO column_now FROM jsonb_array_elements(own->'columns') WHERE value->'canonicalFieldId' = one;
+    IF column_now IS NULL THEN RETURN false; END IF;
+    said := said || format(', %L, ' || CASE WHEN column_now->>'postgresqlType' ~ '^(timestamp.*with time zone|timestamptz)'
+      THEN 'to_char(own.%I AT TIME ZONE ''UTC'', ''YYYY-MM-DD"T"HH24:MI:SS.US'')' ELSE 'own.%I::text' END,
+      one #>> '{}', column_now->>'physicalName'); END LOOP;
   company := CASE WHEN scope = 'shared' THEN '' ELSE ' AND %1$s.%2$I = $4::uuid' END;
-  EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''recordId'', id::text, ''revision'', revision) ORDER BY id), ''[]''::jsonb)
-    FROM (SELECT own.%I AS id, own.%I AS revision FROM north_star_module.%I own%s
-      WHERE own.tenant_id = $1 AND own.environment_id = $2 AND own.%I IS NULL%s%s
+  EXECUTE format('SELECT coalesce(jsonb_object_agg(id::text, was), ''{}''::jsonb)
+    FROM (SELECT own.%I AS id, jsonb_build_object(''@parent'', own.%I::text) || jsonb_build_object(%s) AS was
+      FROM north_star_module.%I own%s
+      WHERE own.tenant_id = $1 AND own.environment_id = $2 AND own.%I IS NULL%s%s%s
       ORDER BY own.%I LIMIT 301%s) live',
-    own #>> '{recordIdentity,column}', own #>> '{optimisticRevision,column}', own->>'physicalTableName',
+    own #>> '{recordIdentity,column}', near_link #>> '{relationColumn,physicalName}', substr(said, 3), own->>'physicalTableName',
     CASE WHEN mid IS NULL THEN '' ELSE format(' JOIN north_star_module.%I mid ON mid.%I = own.%I
-        AND mid.tenant_id = $1 AND mid.environment_id = $2 AND mid.%I IS NULL AND mid.%I = $3%s',
+        AND mid.tenant_id = $1 AND mid.environment_id = $2 AND mid.%I IS NULL AND mid.%I = $3%s%s',
       mid->>'physicalTableName', mid #>> '{recordIdentity,column}', near_link #>> '{relationColumn,physicalName}',
       mid #>> '{archive,archivedAtColumn}', far_link #>> '{relationColumn,physicalName}',
-      format(company, 'mid', mid #>> '{legalEntity,column}')) END,
+      format(company, 'mid', mid #>> '{legalEntity,column}'), staged[2]) END,
     own #>> '{archive,archivedAtColumn}', format(company, 'own', own #>> '{legalEntity,column}'),
-    CASE WHEN mid IS NULL THEN format(' AND own.%I = $3', near_link #>> '{relationColumn,physicalName}') ELSE '' END,
+    CASE WHEN mid IS NULL THEN format(' AND own.%I = $3', near_link #>> '{relationColumn,physicalName}') ELSE '' END, staged[1],
     own #>> '{recordIdentity,column}', CASE WHEN lock_rows THEN ' FOR SHARE' ELSE '' END)
-    INTO found USING t, e, record_key, scope;
-  RETURN found;
-EXCEPTION WHEN undefined_table OR undefined_column THEN RETURN NULL; END $$;
-REVOKE ALL ON FUNCTION platform.document_path_records(uuid,uuid,jsonb,text,text,jsonb,uuid,boolean) FROM PUBLIC;
-
--- The stored rows of a source, in the order `document_path_records` gives.
-CREATE FUNCTION platform.document_source_rows(source jsonb) RETURNS jsonb
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(jsonb_agg(value ORDER BY value->>'recordId' COLLATE "C"), '[]'::jsonb)
-    FROM jsonb_array_elements(source->'rows')
-$$;
-REVOKE ALL ON FUNCTION platform.document_source_rows(jsonb) FROM PUBLIC;
+    INTO live USING t, e, record_key, scope;
+  RETURN (SELECT count(*) FROM jsonb_object_keys(live)) = jsonb_array_length(source->'rows') AND NOT EXISTS (
+    SELECT FROM jsonb_array_elements(source->'rows') made WHERE (
+      jsonb_typeof(made->'was') = 'object' AND live->(made->>'recordId') @> (made->'was')
+      AND (NOT made ? 'stages' OR (made #> '{stages,stateIds}') ? (live #>> ARRAY[made->>'recordId', made #>> '{stages,fieldId}']))
+    ) IS NOT TRUE);
+EXCEPTION WHEN undefined_table OR undefined_column THEN RETURN false; END $$;
+REVOKE ALL ON FUNCTION platform.document_path_unchanged(uuid,uuid,jsonb,jsonb,text,uuid,boolean) FROM PUBLIC;
 
 -- 0060's check of one source, with the sources that name a path.
 CREATE OR REPLACE FUNCTION platform.document_source_allowed(app jsonb, issued_app jsonb, storage jsonb,
@@ -111,8 +130,8 @@ DECLARE i record; q jsonb; issued_query jsonb; field jsonb; stored bigint;
     -- Read again later, the paper stands on its own bytes: a linked record that
     -- changed or was archived since does not close it. Made, answered or
     -- signed, it must still say what those records say.
-    RETURN NOT verify_revision OR (platform.document_path_records(i.tenant_id, i.environment_id, storage, source_entity,
-      scope, source->'path', record_key, true) = platform.document_source_rows(source)) IS TRUE; END IF;
+    RETURN NOT verify_revision OR platform.document_path_unchanged(i.tenant_id, i.environment_id, storage, source,
+      scope, record_key, true); END IF;
   IF verify_revision AND relation IS NOT NULL THEN
     -- The issuer locks the parent before this probe. Child writers take a
     -- parent share lock even for the first insert. Compare the current set
@@ -233,8 +252,8 @@ DECLARE q jsonb; rel jsonb; child jsonb; BEGIN
   -- Linked records first, those furthest from the header before the nearer.
   FOR q IN SELECT value FROM jsonb_array_elements(source->'queries') WHERE value ? 'path'
     ORDER BY jsonb_array_length(value->'path') DESC, value->>'path' LOOP
-    IF platform.document_path_records(t,e,storage,q->>'entityId',co::text,q->'path',record_key,true) IS NULL THEN
-      RAISE EXCEPTION 'Unavailable decision source' USING ERRCODE='D0404'; END IF; END LOOP;
+    -- Whether they still say the same is asked once all are held.
+    PERFORM platform.document_path_unchanged(t,e,storage,q,co::text,record_key,true); END LOOP;
   FOR q IN SELECT value FROM jsonb_array_elements(source->'queries') WHERE value ? 'parentRelationId'
     AND NOT value ? 'path' AND value->>'parentRelationId' IS NOT NULL ORDER BY value->>'parentRelationId' LOOP
     SELECT value INTO rel FROM jsonb_array_elements(storage->'relations')
@@ -270,6 +289,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT v.generated_source INTO source FROM platform.document_versions v
     WHERE (v.tenant_id, v.environment_id, v.version_id, v.digest, v.owner_scope, v.entity_id, v.record_id) =
       (t, e, o.version_id, o.digest, o.company_id::text, o.entity_id, o.record_id);
+  -- A paper that says less than its record can hold nothing to it.
+  IF source ? 'leftOut' THEN RETURN false; END IF;
   IF source IS NULL OR source #>> '{queries,0,rows,0,recordId}' IS DISTINCT FROM record_key::text
     OR source #>> '{queries,0,parentRelationId}' IS NOT NULL THEN RETURN false; END IF;
   storage := platform.document_storage(t, e);
@@ -277,8 +298,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     IS DISTINCT FROM (source #>> '{queries,0,rows,0,revision}')::bigint THEN RETURN false; END IF;
   FOR q IN SELECT value FROM jsonb_array_elements(source->'queries') WITH ORDINALITY x(value, n) WHERE n > 1 LOOP
     IF q ? 'path' THEN
-      IF (platform.document_path_records(t, e, storage, q->>'entityId', o.company_id::text, q->'path', record_key, false)
-        = platform.document_source_rows(q)) IS DISTINCT FROM true THEN RETURN false; END IF;
+      IF NOT platform.document_path_unchanged(t, e, storage, q, o.company_id::text, record_key, false) THEN RETURN false; END IF;
       CONTINUE; END IF;
     SELECT value INTO relation FROM jsonb_array_elements(storage->'relations')
       WHERE value->>'relationId' = q->>'parentRelationId' AND value->>'sourceEntityId' = q->>'entityId'
@@ -308,6 +328,8 @@ LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
     AND (v.scan_policy_version<>'northstar.document-scanner.local-demo/v1' OR
       NOT EXISTS(SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot'))
     AND v.generated_source IS NOT NULL AND v.generated_source->>'templateId'=link #>> '{purpose,templateId}'
+    -- A paper with parts left out is for use inside the company.
+    AND NOT v.generated_source ? 'leftOut'
     AND v.generated_source->>'revisionId'=link #>> '{purpose,revisionId}'
     AND link #> '{purpose,includeCompanyName}'='true'::jsonb
     AND platform.document_fields(g.company_id::text,g.entity_id,'download',g.release_id) IS NOT NULL
@@ -322,6 +344,60 @@ LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
       WHERE NOT ((link #> '{purpose,disclosedFieldIds}') ? figure)
         OR NOT platform.document_granted(g.company_id::text,replace(figure,':field.',':permission.customer_disclose_'),figure)))
 $$;
+
+-- 0116's list of what can be sent through a link, without those papers.
+CREATE OR REPLACE FUNCTION platform.contact_publications(co uuid,entity text,record_key uuid,definition text)
+RETURNS TABLE(version_id uuid,file_name text,issued_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT v.version_id,v.file_name,v.created_at FROM platform.document_identity() i
+    JOIN platform.document_versions v USING(tenant_id,environment_id),
+    jsonb_array_elements(platform.document_app(i.tenant_id,i.environment_id)->'customerLinks') d
+    WHERE d->>'definitionId'=definition AND d->>'entityId'=entity
+      AND (v.owner_scope,v.record_id,v.entity_id)=(co::text,record_key,entity)
+      AND v.generated_source->>'templateId'=d #>> '{purpose,templateId}'
+      AND v.generated_source->>'revisionId'=d #>> '{purpose,revisionId}'
+      AND NOT v.generated_source ? 'leftOut'
+      AND platform.document_fields(co::text,entity,'download') IS NOT NULL
+      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')
+      AND platform.document_generated_allowed(v.generated_source,v.release_id,co::text,entity,record_key,false)
+    ORDER BY v.created_at DESC,v.version_id LIMIT 20
+$$;
+
+-- Whether a newer paper than any that can be sent has parts left out, so that
+-- the sender reads why it is not offered. Asked as `contact_publications` is.
+CREATE FUNCTION platform.contact_left_out(co uuid,entity text,record_key uuid,definition text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce((SELECT v.generated_source ? 'leftOut' FROM platform.document_identity() i
+    JOIN platform.document_versions v USING(tenant_id,environment_id),
+    jsonb_array_elements(platform.document_app(i.tenant_id,i.environment_id)->'customerLinks') d
+    WHERE d->>'definitionId'=definition AND d->>'entityId'=entity
+      AND (v.owner_scope,v.record_id,v.entity_id)=(co::text,record_key,entity)
+      AND v.generated_source->>'templateId'=d #>> '{purpose,templateId}'
+      AND v.generated_source->>'revisionId'=d #>> '{purpose,revisionId}'
+      AND platform.document_fields(co::text,entity,'view') IS NOT NULL
+      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')
+    ORDER BY v.created_at DESC,v.version_id LIMIT 1),false)
+$$;
+REVOKE ALL ON FUNCTION platform.contact_left_out(uuid,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.contact_left_out(uuid,text,uuid,text) TO north_star_runtime;
+
+-- Of a paper that shows linked records or worked-out figures: which lists,
+-- fields and figures, no value and no record. The service asks the page's own
+-- rules about them before it opens the paper for a person. NULL for every other
+-- file, and for one that the person may not open anyway.
+CREATE FUNCTION platform.document_paper_shows(scope text,entity text,record_key uuid,version uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('queryId',q->'queryId','path',q->'path','worked',q->'worked',
+      'fieldIds',coalesce((SELECT jsonb_agg(f->'fieldId') FROM jsonb_array_elements(q->'fields') f),'[]')
+        || coalesce(q->'compare','[]'))) ORDER BY n)
+    FROM platform.document_identity() i JOIN platform.document_versions v USING(tenant_id,environment_id),
+    jsonb_array_elements(v.generated_source->'queries') WITH ORDINALITY x(q,n)
+    WHERE (v.owner_scope,v.entity_id,v.record_id,v.version_id)=(scope,entity,record_key,version)
+      AND platform.document_fields(scope,entity,'view') IS NOT NULL
+      AND (v.generated_source ? 'leftOut' OR v.generated_source->'queries' @? '$[*] ? (exists(@.path) || exists(@.worked))')
+$$;
+REVOKE ALL ON FUNCTION platform.document_paper_shows(text,text,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.document_paper_shows(text,text,uuid,uuid) TO north_star_runtime;
 
 -- 0302's list of what stays closed in the real sign-in, with the two blocks
 -- (STAFF_PARTS_CLOSED holds the same). CREATE OR REPLACE keeps the grants.

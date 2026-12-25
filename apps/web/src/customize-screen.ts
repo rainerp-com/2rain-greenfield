@@ -5862,6 +5862,35 @@ function linkedTemplateFields(
         .replace('@@', `${label} ${index + 1}`)
         .replace('##', name + index),
     ).join('');
+  const leaveOptions = (target.linked ?? []).flatMap((entry) =>
+    (entry.stages ?? []).map(
+      ({ stateId, label }) =>
+        [
+          `${entry.queryId}/${entry.relationId}/${stateId}`,
+          `${entry.label} · ${label}`,
+        ] as const,
+    ),
+  );
+  const lineLeaveOptions = (target.linked ?? []).flatMap((entry) =>
+    entry.lines.flatMap((under) =>
+      (under.stages ?? []).map(
+        ({ stateId, label }) =>
+          [
+            `${entry.queryId}/${entry.relationId}/${under.queryId}/${under.relationId}/${stateId}`,
+            `${entry.label} · ${under.label} · ${label}`,
+          ] as const,
+      ),
+    ),
+  );
+  /** Nothing is guessed from a stage: the owner names what is not printed. */
+  const leaveOut = (
+    name: string,
+    choices: readonly (readonly [string, string])[],
+    chosen: readonly (string | undefined)[],
+  ) =>
+    choices.length
+      ? `<fieldset><legend>Leave out records in these stages</legend><p>Choose none and every record is printed, cancelled ones too, each with its stage beside it.</p>${slots('Stage', name, (index) => select('@@', '##', 'None', choices, chosen[index]))}</fieldset>`
+      : '';
   const workedOptions = target.queries.flatMap((query) =>
     (query.worked ?? []).map(
       ({ fieldId, label }) =>
@@ -5893,6 +5922,7 @@ function linkedTemplateFields(
       ${slots('Column', 'linked_', (index) => select('@@', '##', 'Leave empty', linkedOptions, own(table?.columns[index]?.fieldId)))}
       ${select('In order of', 'linkedOrder', 'The first column', linkedOptions, own(table?.order?.fieldId))}
       ${direction('Order', 'linkedOrderDirection', table?.order?.direction)}
+      ${leaveOut('linkedLeave_', leaveOptions, (table?.leaveOut ?? []).map(own))}
       ${select('Add up', 'linkedSum', 'Nothing', linkedOptions, own(table?.sum?.fieldId))}
       <label>Name of the sum <input name="linkedSumLabel" maxlength="80" value="${escapeHtml(table?.sum?.label ?? '')}" placeholder="Total"></label>
       ${
@@ -5900,6 +5930,7 @@ function linkedTemplateFields(
           ? `<fieldset><legend>Under each of them</legend>
       ${slots('Line column', 'linkedLine_', (index) => select('@@', '##', 'Leave empty', lineOptions, line(table?.lines?.columns[index]?.fieldId)))}
       ${select('Lines in order of', 'linkedLineOrder', 'The line number, or the first column', lineOptions, line(table?.lines?.order?.fieldId))}
+      ${leaveOut('linkedLineLeave_', lineLeaveOptions, (table?.lines?.leaveOut ?? []).map(line))}
       ${direction('Order of the lines', 'linkedLineOrderDirection', table?.lines?.order?.direction)}</fieldset>`
           : ''
       }</details>`

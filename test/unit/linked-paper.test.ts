@@ -22,13 +22,19 @@ import {
   canReviseTemplateInForm,
   templatePatchFromForm,
 } from '../../packages/customization/src/document-template-draft.js';
+import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { exactSum } from '../../packages/postgres-provider/src/document-linked-sources.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { renderDocumentPdf } from '../../packages/postgres-provider/src/document-pdf.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import { installableRelease } from '../helpers/combined-business.js';
-import { JOB, paperTargets } from '../helpers/linked-paper-design.js';
+import { normalized } from '../helpers/three-in-one-setup.js';
+import {
+  JOB,
+  linkedPaperDesign,
+  paperTargets,
+} from '../helpers/linked-paper-design.js';
 
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -209,6 +215,151 @@ test('what a paper cannot show truthfully is refused in words', () => {
   }, /a total or a worked-out field that the record already shows/u);
 });
 
+test('an amount in another currency than the paper is refused in words, wherever it stands', () => {
+  const usd = linkedPaperDesign({
+    local: 'custom_job',
+    label: 'Job',
+    part: 'custom_section',
+    partLabel: 'Section',
+    line: 'Parts',
+    money: 'USD',
+  });
+  const types = { kind: 'changeSet', patches: usd.type };
+  const design = apply(base, types);
+  const paper = usd.paper(design);
+  const made = (change: (layout: Layout) => Layout, currency = 'CAD') =>
+    installableRelease([
+      parsed(types),
+      parsed({
+        ...paper,
+        format: { ...paper.format, currency },
+        layout: change(structuredClone(paper.layout)),
+      }),
+    ]);
+  const only = (kind: string) => (layout: Layout) =>
+    layout.filter((block) => block.kind === 'heading' || block.kind === kind);
+  const words = /it is in USD and the paper is in CAD/u;
+  // The table with its sum, then without it: the column alone.
+  assert.throws(() => made(only('linkedTable')), words);
+  assert.throws(
+    () =>
+      made((layout) => {
+        const table = linkedOf(layout);
+        delete table.sum;
+        delete table.lines;
+        return [layout[0]!, table];
+      }),
+    words,
+  );
+  // The derived total, the total it adds up, and the job's own discount.
+  assert.throws(() => made(only('worked')), words);
+  assert.throws(
+    () =>
+      made((layout) =>
+        only('worked')(layout).map((block) =>
+          block.kind === 'worked' ? { ...block, fieldId: usd.total } : block,
+        ),
+      ),
+    words,
+  );
+  assert.throws(
+    () =>
+      made((layout) => {
+        const table = linkedOf(layout);
+        table.columns = [{ fieldId: usd.partField('name'), label: 'Name' }];
+        delete table.sum;
+        delete table.lines;
+        return [
+          layout[0]!,
+          table,
+          ...layout.filter(
+            (block) =>
+              block.kind === 'field' && block.fieldId === usd.field('discount'),
+          ),
+        ];
+      }),
+    words,
+  );
+  assert.ok(
+    made((layout) => layout, 'USD'),
+    'a paper in its own currency',
+  );
+});
+
+test('the owner alone says which stages are left out, and the approver reads it', () => {
+  const staged = (marked: boolean) => {
+    const types = {
+      kind: 'changeSet',
+      patches: [...JOB.type, JOB.stages(marked)],
+    };
+    return { types, design: apply(base, types) };
+  };
+  const told = (marked: boolean, leaveOutStages?: string[]) => {
+    const { design } = staged(marked);
+    const change = {
+      ...JOB.edit,
+      linked: { ...JOB.edit.linked, ...(leaveOutStages && { leaveOutStages }) },
+    };
+    const paper = JOB.paper(design, change);
+    const lines = JSON.stringify(
+      renderReleaseDiff({
+        diff: { changes: [] },
+        storage: [],
+        from: normalized(design),
+        to: normalized(apply(design, paper)),
+      } as never),
+    );
+    return { paper, lines };
+  };
+  const all = told(false);
+  assert.equal(linkedOf(all.paper.layout).leaveOut, undefined);
+  assert.match(all.lines, /in every stage, each with its stage beside it/u);
+  assert.match(
+    told(true).lines,
+    /in every stage, cancelled ones too, each with its stage beside it/u,
+  );
+  const some = told(true, ['cancelled']);
+  assert.deepEqual(linkedOf(some.paper.layout).leaveOut, [
+    'northstar.app:state.custom_section_cancelled',
+  ]);
+  assert.match(some.lines, /without those in stage “Cancelled”/u);
+  assert.doesNotMatch(some.lines, /in every stage/u);
+  // Saved, the form opens it again with the same stage.
+  const saved = apply(staged(true).design, some.paper);
+  const [target] = paperTargets(saved).filter(
+    ({ entityId }) => entityId === JOB.entity,
+  );
+  assert.ok(canReviseTemplateInForm(target!.templates[0]!, target!));
+  assert.deepEqual(
+    JOB.paper(saved, {
+      template: some.paper.templateId,
+      heading: 'Offer',
+    }).layout.slice(1),
+    some.paper.layout.slice(1),
+  );
+  assert.throws(() => told(true, ['Scrapped']), /has no stage "Scrapped"/u);
+  assert.throws(
+    () =>
+      installableRelease([
+        parsed(staged(true).types),
+        parsed({
+          ...some.paper,
+          layout: some.paper.layout.map((block) =>
+            block.kind === 'linkedTable'
+              ? {
+                  ...block,
+                  leaveOut: ['planned', 'loaded', 'cancelled'].map(
+                    (state) => `northstar.app:state.custom_section_${state}`,
+                  ),
+                }
+              : block,
+          ),
+        }),
+      ]),
+    /every stage is left out/u,
+  );
+});
+
 test('a sum is exact and an empty amount adds nothing', () => {
   assert.equal(exactSum(['2400.00', '1500.00', '700.00'], 2), '4600.00');
   assert.equal(exactSum(['0.1', '0.2', null, '-30'], 2), '-29.70');
@@ -249,7 +400,7 @@ test('every set of records behind a figure is found, a total of totals too', () 
     paperPathsOf(
       { rollups: [outer], derivedTotals: [derived] },
       derived.fieldId,
-    ),
+    ).map(({ queryId, path }) => ({ queryId, path })),
     [
       { queryId: 'a.b:query.part_list', path: ['a.b:relation.part_job'] },
       {
@@ -294,6 +445,30 @@ test('rows under rows and a sum are drawn over pages; a plain table is as before
   const at = (words: string) => text.indexOf(words);
   assert.ok(at('Section 0') < at('Part 0a') && at('Part 0b') < at('Section 1'));
   assert.ok(at('Part 29b') > 0 && text.lastIndexOf('30.00') > at('Part 29b'));
+  // One record with lines over two pages: the second page starts with the
+  // lines' own heading, never with the headings of the record above them.
+  const long = documentPdfText(
+    await renderDocumentPdf(
+      {
+        ...input,
+        blocks: [
+          {
+            kind: 'table',
+            title: 'Sections',
+            columns: ['Name', 'Price'],
+            rows: [['Frame', '1.00']],
+            under: {
+              columns: ['What'],
+              rows: [Array.from({ length: 60 }, (_, n) => [`Bolt ${n}`])],
+            },
+          },
+        ],
+      },
+      AbortSignal.timeout(20_000),
+    ),
+  );
+  assert.equal(long.split('What').length - 1, 2, long);
+  assert.equal(long.split('Price').length - 1, 1, long);
   // Digest of the same plain paper drawn by b07ff7aaa, before this packet.
   const before = await renderDocumentPdf(
     {

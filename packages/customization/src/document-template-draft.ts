@@ -13,6 +13,7 @@ import { unprintableInPdf } from '../../canonical-model/src/documents.js';
 import { slug } from './apply/shared.js';
 import type {
   DocumentTemplateChoice,
+  DocumentTemplateTable,
   DocumentTemplateTarget,
 } from './targets.js';
 
@@ -24,6 +25,8 @@ export const unsupportedTemplateLayout =
 
 /** Fields and figures the form prints under the tables, at most. */
 export const UNDER_TABLES = 6;
+/** Stages the form leaves out of one table, at most. */
+export const LEFT_OUT_STAGES = 6;
 /** The word before a sum when nobody chose another. */
 export const DEFAULT_SUM_LABEL = 'Total';
 
@@ -101,21 +104,25 @@ export function canReviseTemplateInForm(
       );
       const shown = (
         rows: NonNullable<typeof block.lines>,
-        fields: readonly DocumentTemplateChoice[] | undefined,
+        table: DocumentTemplateTable | undefined,
       ) =>
-        rows.columns.every(({ fieldId }) => hasField(fields, fieldId)) &&
+        rows.columns.every(({ fieldId }) => hasField(table?.fields, fieldId)) &&
         rows.order !== undefined &&
-        hasField(fields, rows.order.fieldId);
+        hasField(table?.fields, rows.order.fieldId) &&
+        (rows.leaveOut ?? []).length <= LEFT_OUT_STAGES &&
+        (rows.leaveOut ?? []).every((id) =>
+          table?.stages?.some(({ stateId }) => stateId === id),
+        );
       const { lines } = block;
       return (
-        shown(block, linked?.fields) &&
+        shown(block, linked) &&
         (!lines ||
           shown(
             lines,
             linked?.lines.find(
               ({ queryId, relationId }) =>
                 queryId === lines.queryId && relationId === lines.relationId,
-            )?.fields,
+            ),
           ))
       );
     }
@@ -350,9 +357,14 @@ function linkedTableFromForm(
   const columns = chosen('linked_');
   const lineColumns = chosen('linkedLine_');
   if (!columns.length) {
-    if (lineColumns.length || form.linkedSum || form.linkedOrder)
+    if (
+      lineColumns.length ||
+      form.linkedSum ||
+      form.linkedOrder ||
+      chosen('linkedLeave_').length
+    )
       throw new Error(
-        'Choose the columns of the linked records first; an order, a sum and the lines under them belong to that table.',
+        'Choose the columns of the linked records first; an order, a sum, stages left out and the lines under them belong to that table.',
       );
     return [];
   }
@@ -378,8 +390,9 @@ function linkedTableFromForm(
     return { fieldId: field.fieldId, label: field.label };
   };
   const rows = (
-    from: typeof table | (typeof table)['lines'][number],
+    from: DocumentTemplateTable,
     entries: readonly (readonly string[])[],
+    leave: readonly (readonly string[])[],
     scope: readonly string[],
     order: string | undefined,
     direction: string | undefined,
@@ -392,9 +405,28 @@ function linkedTableFromForm(
     });
     if (new Set(shown.map(({ fieldId }) => fieldId)).size !== shown.length)
       throw new Error('Show each column of a table once.');
+    const leaveOut = [
+      ...new Set(
+        leave.map((entry) => {
+          const stage = from.stages?.find(
+            ({ stateId }) => stateId === entry.at(-1),
+          );
+          if (
+            !stage ||
+            entry.length !== scope.length + 1 ||
+            scope.some((part, index) => entry[index] !== part)
+          )
+            throw new Error(
+              'Choose the stages to leave out from the stages of the records in that table.',
+            );
+          return stage.stateId;
+        }),
+      ),
+    ];
     return {
       queryId: from.queryId,
       relationId: from.relationId,
+      ...(leaveOut.length && { leaveOut }),
       columns: shown,
       order: order
         ? {
@@ -418,6 +450,7 @@ function linkedTableFromForm(
   const own = rows(
     table,
     columns,
+    chosen('linkedLeave_'),
     scope,
     form.linkedOrder,
     form.linkedOrderDirection,
@@ -451,6 +484,7 @@ function linkedTableFromForm(
         lines: rows(
           under,
           lineColumns,
+          chosen('linkedLineLeave_'),
           [...scope, under.queryId, under.relationId],
           form.linkedLineOrder,
           form.linkedLineOrderDirection,
@@ -474,6 +508,13 @@ const linkedRowsEdit = {
       direction: z.enum(['ascending', 'descending']),
     })
     .optional(),
+  leaveOutStages: z
+    .array(z.string().min(1).max(80))
+    .max(LEFT_OUT_STAGES)
+    .optional()
+    .describe(
+      'Listed stages whose records are not printed, only when the person names them; without it every record is printed with its stage beside it',
+    ),
 };
 
 /**
@@ -924,10 +965,12 @@ function linkedEditToForm(
           },
           sum: prior.sum?.fieldId,
           sumLabel: prior.sum?.label,
+          leaveOutStages: prior.leaveOut,
           lines: prior.lines && {
             relation: prior.lines.relationId,
             query: prior.lines.queryId,
             columns: prior.lines.columns.map(({ fieldId }) => fieldId),
+            leaveOutStages: prior.lines.leaveOut,
             order: prior.lines.order && {
               field: prior.lines.order.fieldId,
               direction: prior.lines.order.direction,
@@ -936,9 +979,27 @@ function linkedEditToForm(
         }
       : edit.linked;
   if (!wanted) return;
+  const leave = (
+    table: DocumentTemplateTable,
+    named: readonly string[] | undefined,
+    prefix: string,
+    scope: readonly string[],
+  ) =>
+    (named ?? []).forEach((name, index) => {
+      const stage = table.stages?.find(
+        ({ stateId, label }) =>
+          stateId === name || label.toLowerCase() === name.trim().toLowerCase(),
+      );
+      if (!stage)
+        throw new Error(
+          `${table.label} has no stage ${JSON.stringify(name)}. ${table.stages ? `Its stages are: ${table.stages.map(({ label }) => label).join(', ')}.` : 'It has no stages.'}`,
+        );
+      form[`${prefix}${index}`] = [...scope, stage.stateId].join('/');
+    });
   const table = one(target.linked ?? [], wanted.relation, wanted.query);
   const at = [table.queryId, table.relationId];
   form.linkedLabel = wanted.label ?? '';
+  leave(table, wanted.leaveOutStages, 'linkedLeave_', at);
   wanted.columns.forEach((fieldId, index) => {
     form[`linked_${index}`] = [...at, fieldId].join('/');
   });
@@ -952,6 +1013,7 @@ function linkedEditToForm(
   if (!lines) return;
   const under = one(table.lines, lines.relation, lines.query);
   const below = [...at, under.queryId, under.relationId];
+  leave(under, lines.leaveOutStages, 'linkedLineLeave_', below);
   lines.columns.forEach((fieldId, index) => {
     form[`linkedLine_${index}`] = [...below, fieldId].join('/');
   });

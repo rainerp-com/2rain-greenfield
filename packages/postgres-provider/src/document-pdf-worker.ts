@@ -159,7 +159,7 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
         if (y + headerHeight + 42 > bottom) page();
         text(block.title, 13, true, input.accent);
         cells(block.columns, headerHeight, true);
-        if (block.under || block.total) return grouped(block, headerHeight);
+        if (block.under || block.total) return grouped(block);
         for (const row of block.rows) {
           font(10, false, input.ink);
           const rowHeight = height(row);
@@ -171,41 +171,43 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
           cells(row, rowHeight, false);
         }
       }
-      // Rows with their own rows under them, and a sum in the last row.
-      function grouped(block, headerHeight) {
-        const bold = Boolean(block.under);
-        function row(values, left, size, heavy, color, before) {
-          const gap = 8;
+      // Rows with their own rows under them, and a sum in the last row. On a new
+      // page each row stands under the headings of its own table.
+      function grouped(block) {
+        const gap = 8;
+        function measure(values, left, size, heavy) {
           const column = (width - left - gap * (values.length - 1)) / values.length;
+          font(size, heavy, input.ink);
+          return { column, tall: Math.max(...values.map((value) => pdf.heightOfString(value, { width: column }))) };
+        }
+        function put(values, left, size, heavy, color) {
+          const { column, tall } = measure(values, left, size, heavy);
           font(size, heavy, color);
-          const tall = Math.max(...values.map((value) => pdf.heightOfString(value, { width: column })));
-          if (tall + headerHeight + 60 > bottom - 46) throw new Error('Table row exceeds a page');
-          if (y + tall + (before || 0) > bottom) {
-            page();
-            font(10, true, input.accent);
-            const again = Math.max(...block.columns.map((value) => pdf.heightOfString(value, {
-              width: (width - gap * (block.columns.length - 1)) / block.columns.length })));
-            block.columns.forEach((value, index) => {
-              const wide = (width - gap * (block.columns.length - 1)) / block.columns.length;
-              pdf.text(value, 46 + index * (wide + gap), y, { width: wide });
-            });
-            y += again + 6;
-            font(size, heavy, color);
-          }
           values.forEach((value, index) => {
             pdf.text(value, 46 + left + index * (column + gap), y, { width: column });
           });
           y += tall + 6;
         }
+        const outer = () => put(block.columns, 0, 10, true, input.accent);
+        const inner = () => put(block.under.columns, 14, 9, true, input.accent);
+        function row(values, left, size, heavy, color, keep, headings) {
+          const { tall } = measure(values, left, size, heavy);
+          if (tall + 120 > bottom - 46) throw new Error('Table row exceeds a page');
+          if (y + tall + keep > bottom) {
+            page();
+            headings();
+          }
+          put(values, left, size, heavy, color);
+        }
         block.rows.forEach((values, index) => {
           const under = block.under ? block.under.rows[index] : [];
-          row(values, 0, 10, bold, input.ink, under.length ? 34 : 0);
+          row(values, 0, 10, Boolean(block.under), input.ink, under.length ? 34 : 0, outer);
           if (!under.length) return;
-          row(block.under.columns, 14, 9, true, input.accent, 18);
-          for (const line of under) row(line, 14, 9, false, input.ink);
+          inner();
+          for (const line of under) row(line, 14, 9, false, input.ink, 0, inner);
           y += 4;
         });
-        if (block.total) row(block.total, 0, 10, true, input.accent);
+        if (block.total) row(block.total, 0, 10, true, input.accent, 0, outer);
       }
       for (const block of input.blocks) {
         if (block.kind === 'table') table(block);

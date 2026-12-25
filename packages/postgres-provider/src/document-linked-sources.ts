@@ -5,16 +5,23 @@
  * table or of a sum is never printed as if it were all of it. The records
  * behind every printed table and figure are kept with the paper.
  */
+import {
+  inspectValidation,
+  type ValidationScalar,
+} from '../../canonical-model/src/formula-validation.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import {
   LINKED_PAPER_MAX_RECORDS,
   LINKED_PAPER_MAX_ROWS,
+  fieldCurrency,
   leftOutKey,
+  paperPathKey,
   paperPathsOf,
-  sumCurrencyField,
+  stagesOf,
   workedCurrency,
   workedScale,
   type LinkedTableBlock,
+  type PaperCurrency,
   type PaperDefinition,
   type PaperPath,
 } from '../../canonical-model/src/linked-paper.js';
@@ -35,6 +42,16 @@ import {
   type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { hasAddress } from './address-storage.js';
+import {
+  addressColumnId,
+  addressComponents,
+} from '../../canonical-model/src/address.js';
+import { dateTimeCheck } from './date-time-storage.js';
+import {
+  DATE_TIME_COMPONENTS,
+  dateTimeComponentId,
+} from '../../canonical-model/src/date-time-field.js';
 import type { DocumentPdfInput } from './document-pdf.js';
 import {
   documentQueryDigest,
@@ -106,6 +123,100 @@ export function exactSum(values: readonly unknown[], scale: number): string {
   );
 }
 
+type StorageEntity = DocumentSourceContext['storage']['entities'][number];
+
+const tooMany = (label: string, count: number, most: number) =>
+  new DocumentRequestError(
+    422,
+    `“${label}” takes in ${String(count)} records and a paper shows or adds up at most ${String(most)}, so this paper was not made.`,
+  );
+
+/** In a row's `was`: the record it stands under. */
+export const PAPER_PARENT = '@parent';
+
+/** The stored columns that hold a field: one, or the parts of a value. */
+function columnsOf(entity: StorageEntity, fieldId: string): readonly string[] {
+  const own = entity.columns.some(
+    ({ canonicalFieldId }) => canonicalFieldId === fieldId,
+  )
+    ? [fieldId]
+    : [];
+  if (hasAddress(entity, fieldId))
+    return [
+      ...own,
+      ...addressComponents.map((part) => addressColumnId(fieldId, part)),
+    ];
+  if (!dateTimeCheck(entity, fieldId)) return own;
+  const parts = new Set(
+    DATE_TIME_COMPONENTS.map((part) => dateTimeComponentId(fieldId, part)),
+  );
+  return [
+    ...own,
+    ...entity.columns
+      .map(({ canonicalFieldId }) => canonicalFieldId)
+      .filter((id) => parts.has(id)),
+  ];
+}
+
+/** Which stages count a record of a total's list just as it is counted now. */
+function countedAs(
+  total: PaperPath['total'],
+  row: Pick<SemanticRecordDto, 'values'>,
+  stages: ReturnType<typeof stagesOf>,
+): { readonly counted: boolean; readonly stateIds: readonly string[] } | null {
+  const { filter } = total;
+  if (!filter) return { counted: true, stateIds: [] };
+  const readsStage =
+    stages !== null && Object.hasOwn(filter.fields, stages.fieldId);
+  const holds = (stage: string | null): boolean | null => {
+    const outcome = inspectValidation(filter.predicate, (operand) => {
+      if (operand.kind !== 'field')
+        return {
+          status: 'refused',
+          reason: 'validation-comparison-failed',
+        } as never;
+      const type = filter.fields[operand.fieldId];
+      const value =
+        stage !== null && operand.fieldId === stages?.fieldId
+          ? stage
+          : row.values[operand.fieldId];
+      if (value === null || value === undefined)
+        return type?.kind === 'boolean'
+          ? { status: 'absent', of: 'boolean' }
+          : { status: 'absent' };
+      return {
+        status: 'present',
+        scalar:
+          type?.kind === 'boolean'
+            ? { kind: 'boolean', value: value === true }
+            : ({
+                kind: type?.kind ?? 'text',
+                value: String(value),
+                ...(type?.kind === 'decimal' && {
+                  scale: type.scale,
+                  currency: type.currency,
+                  unit: type.unit,
+                }),
+              } as ValidationScalar),
+      };
+    });
+    return outcome.status === 'evaluated' ? outcome.value === 'true' : null;
+  };
+  const now = holds(null);
+  if (now === null) return null;
+  return {
+    counted: now,
+    stateIds: readsStage
+      ? stages.states
+          .map(({ stateId }) => stateId)
+          .filter((stateId) => holds(stateId) === now)
+      : [],
+  };
+}
+
+type SourceRow = DocumentQuerySource['rows'][number];
+type LeaveOut = NonNullable<DocumentQuerySource['leaveOut']>[number];
+
 export function linkedPaperReader({
   view,
   target,
@@ -126,6 +237,7 @@ export function linkedPaperReader({
   /** The sources of this paper so far; the header is always the first. */
   readonly used: DocumentQuerySource[];
 }) {
+  const paper = template.format.currency;
   const leftOut: LeftOutPart[] = [];
   const printed: { readonly fieldId: string; readonly label: string }[] = [];
   const companies = target.companyId ? [target.companyId] : [];
@@ -134,11 +246,35 @@ export function linkedPaperReader({
   );
   const header = registeredQueryFromPinnedView(view, template.headerQueryId);
   if (!header) throw unavailableBinding();
+  let headerRow: Pick<SemanticRecordDto, 'values'> | undefined;
 
   /** The person sees some of these records only, or none. */
   const partial = (queryId: string) =>
     gateway.previewOwnRecordsOnly(view, queryId, companies);
 
+  /** An amount in another currency than the paper is never printed bare. */
+  const inPaperCurrency = (
+    label: string,
+    currency: PaperCurrency | null | undefined,
+    chain: readonly (Pick<SemanticRecordDto, 'values'> | undefined)[],
+    value: unknown,
+  ) => {
+    if (currency === undefined) throw unavailableBinding();
+    if (currency === null || value === null) return;
+    const said =
+      currency.kind === 'fixed'
+        ? currency.code
+        : chain[currency.up]?.values[currency.fieldId];
+    if (said === undefined) throw unavailableBinding();
+    if (said !== paper)
+      throw new DocumentRequestError(
+        422,
+        `“${label}” holds an amount ${typeof said === 'string' ? `in ${said}` : 'without a currency'} and this paper is in ${paper}, so it was not made.`,
+      );
+  };
+
+  /** Lists already read, by link: a table and a figure may share one. */
+  const known = new Map<string, readonly SemanticRecordDto[]>();
   /** Every live record of one link; null when the person may not read them. */
   const read = async (
     queryId: string,
@@ -148,6 +284,12 @@ export function linkedPaperReader({
     most: number,
     label: string,
   ): Promise<readonly SemanticRecordDto[] | null> => {
+    const key = [queryId, relationId, recordId].join(' ');
+    const before = order ? undefined : known.get(key);
+    if (before) {
+      if (before.length > most) throw tooMany(label, before.length, most);
+      return before;
+    }
     const relation = context.storage.relations.find(
       (one) => one.relationId === relationId,
     );
@@ -205,16 +347,14 @@ export function linkedPaperReader({
       )
         throw unavailableBinding();
       if (coverage.totalCount > most)
-        throw new DocumentRequestError(
-          422,
-          `“${label}” takes in ${String(coverage.totalCount)} records and a paper shows or adds up at most ${String(most)}, so this paper was not made.`,
-        );
+        throw tooMany(label, coverage.totalCount, most);
       rows.push(...result.records);
       cursor = coverage.hasMore ? coverage.nextCursor : null;
       if (coverage.hasMore && !cursor) throw unavailableBinding();
       if (!cursor && rows.length !== coverage.totalCount)
         throw unavailableBinding();
     } while (cursor);
+    known.set(key, rows);
     return rows;
   };
 
@@ -222,7 +362,14 @@ export function linkedPaperReader({
     queryId: string,
     path: readonly string[],
     fieldIds: readonly string[],
-    rows: readonly SemanticRecordDto[],
+    leaveOut: readonly LeaveOut[],
+    compared: readonly string[],
+    rows: readonly {
+      readonly row: SemanticRecordDto;
+      /** The fields that matter of this record, when not all of them do. */
+      readonly only?: readonly string[];
+      readonly stages?: SourceRow['stages'];
+    }[],
   ) => {
     const { query, entity } = documentSourceQuery(
       view,
@@ -238,15 +385,35 @@ export function linkedPaperReader({
     const fields = fieldIds.map((fieldId) =>
       documentSourceField(context, query, entity, fieldId),
     );
+    const columns = (ids: readonly string[]) =>
+      [...new Set(ids.flatMap((id) => columnsOf(entity, id)))].sort();
     used.push({
       queryId,
       parentRelationId: path[0]!,
       path,
+      ...(leaveOut.some((one) => one !== null) && { leaveOut }),
+      compare: columns([
+        ...compared,
+        ...rows.flatMap(({ stages }) => (stages ? [stages.fieldId] : [])),
+      ]),
       companyId: target.companyId,
       entityId: entity.entityId,
       queryDigest: documentQueryDigest(query),
       fields,
-      rows: rows.map(({ recordId, revision }) => ({ recordId, revision })),
+      rows: rows.map(({ row, only, stages }) => ({
+        recordId: row.recordId,
+        revision: row.revision,
+        // The values follow when the records are locked, from the same store
+        // that is asked again before a customer signs.
+        was: Object.fromEntries(
+          [
+            ...columns(only ?? compared),
+            // Under which record it stands, when it stands under one.
+            ...(path.length > 1 ? [PAPER_PARENT] : []),
+          ].map((column) => [column, null]),
+        ),
+        ...(stages && { stages }),
+      })),
     });
     return new Map(fields.map((field) => [field.fieldId, field]));
   };
@@ -254,6 +421,8 @@ export function linkedPaperReader({
   const cell = (
     row: Pick<SemanticRecordDto, 'values'>,
     field: Parameters<typeof formatField>[1],
+    /** An amount of money says its currency on a paper for others. */
+    money = false,
   ): string => {
     const value = row.values[field.fieldId];
     if (value === undefined) throw unavailableBinding();
@@ -271,33 +440,100 @@ export function linkedPaperReader({
         ? shortDecimal(value)
         : value;
     return safeDocumentPdfText(
-      formatField({ values: { [field.fieldId]: text } }, field, template),
+      formatField(
+        { values: { [field.fieldId]: text } },
+        money
+          ? { ...field, fieldKind: 'moneyFieldType', currencyCode: paper }
+          : field,
+        template,
+      ),
     );
   };
 
   /** What of these rows the person sees: the columns, or null for none. */
-  const visible = async (rows: Rows, sum?: string) => {
+  const visible = async (rows: Rows, links: readonly string[]) => {
     if (await partial(rows.queryId)) return null;
     const hidden = await gateway.previewWithheldFields(
       view,
       rows.queryId,
       companies,
     );
-    const currency = sum === undefined ? null : sum;
-    // An order nobody sees the reason of would tell something of it.
-    if (
-      (rows.order && hidden.has(rows.order.fieldId)) ||
-      (currency !== null && hidden.has(currency))
-    )
-      return null;
+    const query = registeredQueryFromPinnedView(view, rows.queryId);
+    const stages = query && stagesOf(definition, query.sourceEntityId);
+    const currencies = rows.columns.map(({ fieldId }) =>
+      fieldCurrency(definition, fieldId, links),
+    );
+    const needed = [
+      // An order nobody sees the reason of would tell something of it.
+      ...(rows.order ? [rows.order.fieldId] : []),
+      ...(stages ? [stages.fieldId] : []),
+      ...currencies.flatMap((one) =>
+        one?.kind === 'stored' && one.up === 0 ? [one.fieldId] : [],
+      ),
+    ];
+    if (needed.some((fieldId) => hidden.has(fieldId))) return null;
     const columns = rows.columns.filter(({ fieldId }) => !hidden.has(fieldId));
     return columns.length
       ? {
-          columns,
+          columns: columns.map((column) => ({
+            ...column,
+            currency: fieldCurrency(definition, column.fieldId, links),
+          })),
           without: rows.columns.filter(({ fieldId }) => hidden.has(fieldId)),
+          stages: stages ?? null,
         }
       : null;
   };
+  type Visible = NonNullable<Awaited<ReturnType<typeof visible>>>;
+
+  /** The stages this table leaves out, as its design names them. */
+  const leaves = (rows: Rows, { stages }: Visible): LeaveOut =>
+    rows.leaveOut && stages
+      ? { fieldId: stages.fieldId, stateIds: rows.leaveOut }
+      : null;
+  const stays = (out: LeaveOut) => (row: SemanticRecordDto) =>
+    out === null || !out.stateIds.includes(String(row.values[out.fieldId]));
+  /** The stage stands beside each record when none of them is left out. */
+  const stageShown = (out: LeaveOut, { stages }: Visible) =>
+    out === null ? stages : null;
+  const stageName = (
+    stages: NonNullable<Visible['stages']>,
+    row: SemanticRecordDto,
+  ) => {
+    const value = row.values[stages.fieldId];
+    if (value === undefined) throw unavailableBinding();
+    return safeDocumentPdfText(
+      stages.states.find(({ stateId }) => stateId === value)?.label ?? EMPTY,
+    );
+  };
+  const stageHeading = template.format.locale === 'fr-CA' ? 'Étape' : 'Stage';
+  /** One printed row; every amount in it is in the paper's currency. */
+  const cells = (
+    seen: Visible,
+    shown: Visible['stages'],
+    fields: ReadonlyMap<string, Parameters<typeof formatField>[1]>,
+    chain: readonly (Pick<SemanticRecordDto, 'values'> | undefined)[],
+    row: SemanticRecordDto,
+  ): string[] => [
+    ...seen.columns.map(({ fieldId, label, currency }) => {
+      inPaperCurrency(label, currency, chain, row.values[fieldId]);
+      return cell(row, fields.get(fieldId)!, currency !== null);
+    }),
+    ...(shown ? [stageName(shown, row)] : []),
+  ];
+  const headings = (seen: Visible, shown: Visible['stages']) => [
+    ...seen.columns.map(({ label }) => safeDocumentPdfText(label)),
+    ...(shown ? [stageHeading] : []),
+  ];
+  const comparedOf = (seen: Visible, shown: Visible['stages']) => [
+    ...seen.columns.flatMap(({ fieldId, currency }) => [
+      fieldId,
+      ...(currency?.kind === 'stored' && currency.up === 0
+        ? [currency.fieldId]
+        : []),
+    ]),
+    ...(shown ? [shown.fieldId] : []),
+  ];
 
   const linkedTable = async (
     block: LinkedTableBlock,
@@ -308,11 +544,9 @@ export function linkedPaperReader({
       leftOut.push({ key: leftOutKey(index), name });
       return [];
     };
-    const currencyField = block.sum && sumCurrencyField(definition, block);
-    if (currencyField === undefined && block.sum) throw unavailableBinding();
-    const seen = await visible(block, currencyField ?? undefined);
+    const seen = await visible(block, [block.relationId]);
     if (!seen) return whole();
-    const rows = await read(
+    const all = await read(
       block.queryId,
       block.relationId,
       target.recordId,
@@ -320,12 +554,29 @@ export function linkedPaperReader({
       LINKED_PAPER_MAX_RECORDS,
       block.label,
     );
-    if (!rows) return whole();
+    if (!all) return whole();
+    const out = leaves(block, seen);
+    const shown = stageShown(out, seen);
+    const rows = all.filter(stays(out));
+    // A line may say its currency through the record it stands under.
+    const lineCurrencies = (block.lines?.columns ?? []).flatMap(
+      ({ fieldId }) => {
+        const one =
+          block.lines &&
+          fieldCurrency(definition, fieldId, [
+            block.lines.relationId,
+            block.relationId,
+          ]);
+        return one?.kind === 'stored' && one.up === 1 ? [one.fieldId] : [];
+      },
+    );
     const fields = keep(
       block.queryId,
       [block.relationId],
       seen.columns.map(({ fieldId }) => fieldId),
-      rows,
+      [out],
+      [...comparedOf(seen, shown), ...lineCurrencies],
+      rows.map((row) => ({ row })),
     );
     for (const { fieldId, label } of seen.without)
       leftOut.push({
@@ -336,7 +587,8 @@ export function linkedPaperReader({
     let under: Extract<PdfBlock, { kind: 'table' }>['under'];
     if (block.lines) {
       const { lines } = block;
-      const inner = await visible(lines);
+      const links = [lines.relationId, block.relationId];
+      const inner = await visible(lines, links);
       const groups: SemanticRecordDto[][] = [];
       let refused = !inner;
       let room = LINKED_PAPER_MAX_ROWS;
@@ -362,11 +614,16 @@ export function linkedPaperReader({
           name: `the lines under ${name}`,
         });
       else {
+        const innerOut = leaves(lines, inner);
+        const innerShown = stageShown(innerOut, inner);
+        const kept = groups.map((group) => group.filter(stays(innerOut)));
         const lineFields = keep(
           lines.queryId,
-          [lines.relationId, block.relationId],
+          links,
           inner.columns.map(({ fieldId }) => fieldId),
-          groups.flat(),
+          [innerOut, out],
+          comparedOf(inner, innerShown),
+          kept.flat().map((row) => ({ row })),
         );
         for (const { fieldId, label } of inner.without)
           leftOut.push({
@@ -374,11 +631,15 @@ export function linkedPaperReader({
             name: `“${label}” in the lines under ${name}`,
           });
         under = {
-          columns: inner.columns.map(({ label }) => safeDocumentPdfText(label)),
-          rows: groups.map((group) =>
+          columns: headings(inner, innerShown),
+          rows: kept.map((group, at) =>
             group.map((row) =>
-              inner.columns.map(({ fieldId }) =>
-                cell(row, lineFields.get(fieldId)!),
+              cells(
+                inner,
+                innerShown,
+                lineFields,
+                [row, rows[at], headerRow],
+                row,
               ),
             ),
           ),
@@ -386,17 +647,15 @@ export function linkedPaperReader({
       }
     }
 
+    const body = rows.map((row) =>
+      cells(seen, shown, fields, [row, headerRow], row),
+    );
     let total: string[] | undefined;
     const { sum } = block;
-    if (sum && fields.has(sum.fieldId)) {
-      if (
-        currencyField &&
-        new Set(rows.map((row) => row.values[currencyField])).size > 1
-      )
-        throw new DocumentRequestError(
-          422,
-          `The records under ${name} are in more than one currency, so they cannot be added up and this paper was not made.`,
-        );
+    const at = seen.columns.findIndex(
+      ({ fieldId }) => fieldId === sum?.fieldId,
+    );
+    if (sum && at >= 0) {
       const type = fieldsById.get(sum.fieldId)?.fieldType;
       const amount = cell(
         {
@@ -408,11 +667,9 @@ export function linkedPaperReader({
           },
         },
         fields.get(sum.fieldId)!,
+        seen.columns[at]!.currency !== null,
       );
-      const at = seen.columns.findIndex(
-        ({ fieldId }) => fieldId === sum.fieldId,
-      );
-      total = seen.columns.map((_, column) =>
+      total = headings(seen, shown).map((_, column) =>
         column === at
           ? at === 0
             ? safeDocumentPdfText(`${sum.label}: ${amount}`)
@@ -426,10 +683,8 @@ export function linkedPaperReader({
       {
         kind: 'table',
         title: safeDocumentPdfText(block.label),
-        columns: seen.columns.map(({ label }) => safeDocumentPdfText(label)),
-        rows: rows.map((row) =>
-          seen.columns.map(({ fieldId }) => cell(row, fields.get(fieldId)!)),
-        ),
+        columns: headings(seen, shown),
+        rows: body,
         ...(total ? { total } : {}),
         ...(under ? { under } : {}),
       },
@@ -448,6 +703,8 @@ export function linkedPaperReader({
     const value = record.values[block.fieldId];
     if (value === undefined) throw unavailableBinding();
     printed.push(block);
+    const currency = workedCurrency(definition, block.fieldId);
+    inPaperCurrency(block.label, currency, [record], value);
     let text = EMPTY;
     if (value !== null) {
       const scale =
@@ -456,7 +713,6 @@ export function linkedPaperReader({
           ({ fieldId }) => fieldId === block.fieldId,
         )?.resultType.scale ??
         0;
-      const currency = workedCurrency(definition, block.fieldId);
       text = formatField(
         {
           values: {
@@ -470,7 +726,7 @@ export function linkedPaperReader({
           classification: 'internal',
           ...(currency === null
             ? { fieldKind: 'exactDecimalFieldType' }
-            : { fieldKind: 'moneyFieldType', currencyCode: currency }),
+            : { fieldKind: 'moneyFieldType', currencyCode: paper }),
         },
         template,
       );
@@ -496,13 +752,13 @@ export function linkedPaperReader({
         LINKED_PAPER_MAX_ROWS,
         label,
       );
-    const parents = used.find(
-      (source) =>
-        source.parentRelationId === outer && (source.path?.length ?? 1) === 1,
-    );
+    // The totals of a total name the outer records first.
+    const parents = [...known].find(([key]) =>
+      key.endsWith(` ${outer} ${target.recordId}`),
+    )?.[1];
     if (!parents) throw unavailableBinding();
     const found: SemanticRecordDto[] = [];
-    for (const { recordId } of parents.rows) {
+    for (const { recordId } of parents) {
       const rows = await read(
         queryId,
         nearest,
@@ -523,30 +779,77 @@ export function linkedPaperReader({
       block: LinkedPaperBlock,
       index: number,
       record: Pick<SemanticRecordDto, 'values'>,
-    ): Promise<readonly PdfBlock[]> =>
-      block.kind === 'linkedTable'
+    ): Promise<readonly PdfBlock[]> => {
+      headerRow = record;
+      return block.kind === 'linkedTable'
         ? linkedTable(block, index)
-        : Promise.resolve(worked(block, index, record as SemanticRecordDto)),
+        : Promise.resolve(worked(block, index, record as SemanticRecordDto));
+    },
+    /** The record's own fields and lines on such a paper. */
+    checkCurrencies: (
+      parentRelationId: string | null,
+      fieldIds: readonly string[],
+      rows: readonly Pick<SemanticRecordDto, 'values'>[],
+    ): void => {
+      if (parentRelationId === null) headerRow = rows[0];
+      for (const fieldId of fieldIds) {
+        const currency = fieldCurrency(
+          definition,
+          fieldId,
+          parentRelationId === null ? [] : [parentRelationId],
+        );
+        for (const row of rows)
+          inPaperCurrency(
+            String(fieldsById.get(fieldId)?.label ?? fieldId),
+            currency,
+            parentRelationId === null ? [row] : [row, headerRow],
+            row.values[fieldId] ?? null,
+          );
+      }
+    },
     /**
-     * Keeps the records every printed figure was added up from, so that a
-     * change of one of them is seen where a changed line is.
+     * Keeps the records every printed figure was added up from, with what was
+     * counted of each, so that a change of one of those is seen.
      */
     recordsBehindFigures: async (): Promise<void> => {
+      const kept = new Set<string>();
       for (const { fieldId, label } of printed)
         for (const one of paperPathsOf(header, fieldId)) {
-          const key = one.path.join(' ');
-          if (
-            used.some(
-              (source) =>
-                source.queryId === one.queryId &&
-                (source.path ?? [source.parentRelationId]).join(' ') === key,
-            )
-          )
-            continue;
+          const key = paperPathKey(one);
+          if (kept.has(key)) continue;
+          kept.add(key);
           const rows = await behind(one, label);
           // The figure was read a moment ago in this same snapshot.
           if (!rows) throw unavailableBinding();
-          keep(one.queryId, one.path, [], rows);
+          const { total } = one;
+          const stages = stagesOf(definition, total.lineEntityId);
+          const asked = [
+            ...Object.keys(total.filter?.fields ?? {}),
+            ...(total.window ? [total.window.fieldId] : []),
+          ];
+          const added = total.aggregandFieldId ? [total.aggregandFieldId] : [];
+          keep(
+            one.queryId,
+            one.path,
+            [],
+            one.path.map(() => null),
+            [...added, ...asked],
+            rows.map((row) => {
+              const as = countedAs(total, row, stages);
+              const fields = [
+                ...(as?.counted === false ? [] : added),
+                ...asked,
+              ];
+              // Only the stage itself may change, among those that count alike.
+              return as?.stateIds.length && stages
+                ? {
+                    row,
+                    only: fields.filter((id) => id !== stages.fieldId),
+                    stages: { fieldId: stages.fieldId, stateIds: as.stateIds },
+                  }
+                : { row, only: fields };
+            }),
+          );
         }
       if (printed.length)
         used[0] = {

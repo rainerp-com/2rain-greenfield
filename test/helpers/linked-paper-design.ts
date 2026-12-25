@@ -21,7 +21,17 @@ export function linkedPaperDesign({
   part,
   partLabel,
   line,
+  money,
+  staged,
 }: {
+  /** The parts have stages; `counted` are those the total adds up. */
+  readonly staged?: {
+    readonly marked: boolean;
+    readonly counted?: readonly string[];
+    readonly leaveOut?: readonly string[];
+  };
+  /** The parts' price is money in this currency; a plain number without it. */
+  readonly money?: 'USD' | 'CAD';
   readonly local: string;
   readonly label: string;
   readonly part: string;
@@ -49,6 +59,25 @@ export function linkedPaperDesign({
     partField,
     lineField,
   };
+  /** Stages of the parts; the owner may mark an action as one that cancels. */
+  const stages = (marked: boolean) => ({
+    kind: 'declareLifecycle',
+    entity: partEntity,
+    initial: 'Planned',
+    states: [{ label: 'Planned' }, { label: 'Loaded' }, { label: 'Cancelled' }],
+    transitions: [
+      { label: 'Load', from: 'Planned', to: 'Loaded' },
+      {
+        label: 'Cancel',
+        from: 'Planned',
+        to: 'Cancelled',
+        ...(marked && { cancels: true }),
+      },
+      // A shortcut and a way back: no stage is the first or the last by shape.
+      { label: 'Drop', from: 'Loaded', to: 'Cancelled' },
+      { label: 'Plan again', from: 'Cancelled', to: 'Planned' },
+    ],
+  });
   const type = [
     {
       kind: 'addRecordType',
@@ -56,7 +85,14 @@ export function linkedPaperDesign({
       companyOwnership: 'entityOwned',
       fields: [
         { label: 'Name', type: 'text', required: true },
-        { label: 'Discount', type: 'decimal', scale: 2, required: true },
+        money
+          ? {
+              label: 'Discount',
+              type: 'money',
+              currency: { kind: 'fixed', code: money },
+              required: true,
+            }
+          : { label: 'Discount', type: 'decimal', scale: 2, required: true },
       ],
     },
     {
@@ -84,8 +120,17 @@ export function linkedPaperDesign({
       fields: [
         { label: 'Name', type: 'text', required: true },
         { label: 'Position', type: 'number', required: true },
-        { label: 'Price', type: 'decimal', scale: 2, required: true },
+        money
+          ? {
+              label: 'Price',
+              type: 'money',
+              currency: { kind: 'fixed', code: money },
+              required: true,
+            }
+          : { label: 'Price', type: 'decimal', scale: 2, required: true },
         { label: 'Note', type: 'text', required: false },
+        // On no paper and in no total.
+        { label: 'Remark', type: 'text', required: false },
       ],
     },
     {
@@ -104,6 +149,7 @@ export function linkedPaperDesign({
         { label: 'Quantity', type: 'decimal', scale: 2, required: true },
       ],
     },
+    ...(staged ? [stages(staged.marked)] : []),
     {
       kind: 'addDerivedValue',
       schemaVersion: 'v6',
@@ -111,6 +157,7 @@ export function linkedPaperDesign({
       value: {
         kind: 'total',
         label: 'Sum of parts',
+        ...(staged?.counted && { stages: staged.counted }),
         relationId: link,
         aggregandFieldId: partField('price'),
       },
@@ -145,6 +192,7 @@ export function linkedPaperDesign({
       columns: [partField('name'), partField('note'), partField('price')],
       order: { field: partField('position'), direction: 'ascending' },
       sum: partField('price'),
+      ...(staged?.leaveOut && { leaveOutStages: staged.leaveOut }),
       lines: {
         relation: names.lines,
         columns: [lineField('what'), lineField('quantity')],
@@ -155,6 +203,7 @@ export function linkedPaperDesign({
   };
   return {
     ...names,
+    stages,
     label,
     edit,
     type,
@@ -181,4 +230,9 @@ export const HIRE = linkedPaperDesign({
   part: 'custom_delivery',
   partLabel: 'Delivery',
   line: 'Carried',
+  staged: {
+    marked: true,
+    counted: ['Planned', 'Loaded'],
+    leaveOut: ['Cancelled'],
+  },
 });

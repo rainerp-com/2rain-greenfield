@@ -47,6 +47,7 @@ import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
 import {
+  stagesOf,
   workedFiguresOf,
   workedRefusal,
 } from '../../canonical-model/src/linked-paper.js';
@@ -234,6 +235,11 @@ export interface DocumentTemplateTable {
   readonly relationId: string;
   readonly label: string;
   readonly fields: readonly DocumentTemplateChoice[];
+  /** PAPERS-LINKED-1: the stages of linked records, which may be left out. */
+  readonly stages?: readonly {
+    readonly stateId: string;
+    readonly label: string;
+  }[];
 }
 
 export interface DocumentTemplateTarget {
@@ -897,6 +903,12 @@ export function documentOffers(
     name: (childId: string) => string,
   ): DocumentTemplateTable[] => {
     const childId = String((relation.sourceEntity as Json).targetId);
+    const stages = stagesOf(
+      {
+        stateMachines: definition.stateMachines ?? [],
+      } as unknown as Parameters<typeof stagesOf>[0],
+      childId,
+    )?.states;
     return recordQueries
       .filter(
         (query) =>
@@ -908,6 +920,7 @@ export function documentOffers(
         ...queryChoices(query),
         relationId: String(relation.relationId),
         label: name(childId),
+        ...(stages && { stages }),
       }))
       .filter(({ fields }) => fields.length);
   };

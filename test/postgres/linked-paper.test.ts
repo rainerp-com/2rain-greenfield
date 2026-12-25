@@ -17,10 +17,11 @@ import {
   parseCustomizationPatch,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { draftDocumentTemplate } from '../../packages/customization/src/document-template-draft.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import { installableRelease } from '../helpers/combined-business.js';
-import { HIRE, JOB } from '../helpers/linked-paper-design.js';
+import { HIRE, JOB, paperTargets } from '../helpers/linked-paper-design.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const parsed = (patch: unknown): CustomizationPatch => {
@@ -28,6 +29,7 @@ const parsed = (patch: unknown): CustomizationPatch => {
   assert.equal(result.status, 'parsed', JSON.stringify(result));
   return (result as { patch: CustomizationPatch }).patch;
 };
+const VISIT = 'northstar.app:entity.custom_visit';
 const TYPES = parsed({
   kind: 'changeSet',
   patches: [
@@ -56,8 +58,75 @@ const TYPES = parsed({
       label: 'Job',
       required: false,
     },
+    // Visits to the job, each by a person, and what they cost it.
+    {
+      kind: 'addRecordType',
+      label: 'Visit',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Fee', type: 'decimal', scale: 2, required: true },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: VISIT,
+      target: JOB.entity,
+      label: 'Job',
+      required: false,
+    },
+    {
+      kind: 'addLink',
+      entity: VISIT,
+      target: 'northstar.app:entity.party',
+      label: 'Fitter',
+      required: false,
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: JOB.entity,
+      value: {
+        kind: 'total',
+        label: 'Fees',
+        relationId: 'northstar.app:relation.custom_visit_job',
+        aggregandFieldId: 'northstar.app:field.custom_visit_fee',
+      },
+    },
+    // Items kept on a shelf that every company shares.
+    {
+      kind: 'addRecordType',
+      label: 'Shelf',
+      companyOwnership: 'tenantShared',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLink',
+      entity: 'northstar.app:entity.item',
+      target: 'northstar.app:entity.custom_shelf',
+      label: 'Shelf',
+      required: false,
+    },
   ],
 });
+/** Fitters see the visits that are their own, and no other. */
+const FITTERS = [
+  {
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: 'fitter',
+      label: 'Fitter',
+      applicationPermissions: ['northstar.app:permission.custom_visit_read'],
+    },
+  },
+  {
+    kind: 'declareRoleReads',
+    roleKey: 'fitter',
+    entity: VISIT,
+    hiddenFields: [],
+    ownBy: 'northstar.app:relation.custom_visit_fitter',
+  },
+].map(parsed);
 const applied = applyCustomizationPatches(
   JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
   [TYPES],
@@ -92,6 +161,41 @@ const costs = JOB.paper(applied.authored, {
   },
   format: { currency: 'CAD' },
 });
+const fees = JOB.paper(applied.authored, {
+  label: 'Fee sheet',
+  documentKind: 'quote',
+  identityField: JOB.field('name'),
+  fields: [JOB.field('name')],
+  under: ['northstar.app:field.custom_job_fees'],
+  format: { currency: 'CAD' },
+});
+const shelf = draftDocumentTemplate(paperTargets(applied.authored), {
+  kind: 'addDocumentTemplateRevision',
+  entity: 'northstar.app:entity.custom_shelf',
+  templateEdit: {
+    label: 'Shelf sheet',
+    documentKind: 'workOrder',
+    identityField: 'northstar.app:field.custom_shelf_name',
+    fields: ['northstar.app:field.custom_shelf_name'],
+    linked: {
+      relation: 'northstar.app:relation.custom_item_shelf',
+      query: 'northstar.app:query.item_list',
+      label: 'On it',
+      columns: [
+        'northstar.app:field.item_name',
+        'northstar.app:field.item_standard_cost_cad',
+      ],
+      sum: 'northstar.app:field.item_standard_cost_cad',
+    },
+    format: { currency: 'CAD' },
+  },
+});
+/** The hire's paper, with no stage named: every delivery with its stage. */
+const everyStage = HIRE.paper(applied.authored, {
+  ...HIRE.edit,
+  label: 'Every delivery',
+  linked: { ...HIRE.edit.linked, leaveOutStages: [] },
+});
 /** The same job without the new choice: only its own fields. */
 const plain = JOB.paper(applied.authored, {
   label: 'Plain sheet',
@@ -112,11 +216,15 @@ test(
       const app = await startComposedApplication({
         compiledApplication: installableRelease([
           TYPES,
+          ...FITTERS,
           parsed(papers.job),
           parsed(papers.hire),
           parsed(plain),
           parsed(figureOnly),
           parsed(costs),
+          parsed(fees),
+          parsed(shelf),
+          parsed(everyStage),
         ]),
         databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
         port: 0,
@@ -129,23 +237,24 @@ test(
           surface: string,
           record: string,
           template: string,
-          more: Record<string, string> = {},
-          company = COMPANY,
+          { as = 'manager', ...more }: Record<string, string> = {},
+          company: string = COMPANY,
         ) => {
           const url = new URL('/documents', app.baseUrl);
           url.search = new URLSearchParams({
             surface: `northstar.app:surface.${surface}_detail`,
             record,
-            company,
+            ...(company && { company }),
             template,
             ...more,
           }).toString();
-          return fetch(
-            url,
-            more.mode === 'generate'
-              ? { method: 'POST', headers: { origin: app.baseUrl } }
-              : {},
-          );
+          return fetch(url, {
+            method: more.mode === 'generate' ? 'POST' : 'GET',
+            headers: {
+              origin: app.baseUrl,
+              cookie: `northstar-demo-actor=${as}`,
+            },
+          });
         };
         const pdf = async (response: Response) => {
           assert.equal(response.status, 200, await response.clone().text());
@@ -156,7 +265,7 @@ test(
           record: string,
           template: string,
           more: Record<string, string> = {},
-          company = COMPANY,
+          company: string = COMPANY,
         ) => {
           const response = await make(
             surface,
@@ -342,6 +451,53 @@ test(
         );
 
         await t.test(
+          'a cancelled delivery is left out where the owner says so, and says its stage where not',
+          async () => {
+            const hire = await sectionsOf(HIRE, [
+              ['Gate opener', '900', null],
+              ['Doors', '700', null],
+              ['Frame', '1500', null],
+              ['Posts', '2400', null],
+            ]);
+            const act = async (record: string, action: string) => {
+              const { revision } = await world.read(hire.part, record);
+              const done = await world.invoke(`${hire.part}_action_${action}`, {
+                recordId: record,
+                expectedRevision: revision,
+              });
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            };
+            await act(hire.parts[0]!, 'cancel');
+            const page = await world.read(hire.type, hire.record);
+            assert.equal(Number(page.values[HIRE.agreed]), 4570);
+            const text = documentPdfText(
+              await (
+                await made(hire.type, hire.record, papers.hire.templateId)
+              ).bytes(),
+            );
+            assert.ok(!text.includes('Gate opener'), 'a cancelled delivery');
+            assert.ok(!text.includes('Stage'), text);
+            inOrder(text, ['4,600.00', 'Agreed total: 4,570.00']);
+            const all = documentPdfText(
+              await (
+                await made(hire.type, hire.record, everyStage.templateId)
+              ).bytes(),
+            );
+            inOrder(all, [
+              'Stage',
+              'Posts',
+              '2,400.00',
+              'Planned',
+              'Gate opener',
+              '900.00',
+              'Cancelled',
+              '5,500.00',
+              'Agreed total: 4,570.00',
+            ]);
+          },
+        );
+
+        await t.test(
           'amounts in two currencies are never added up',
           async () => {
             const buy = (name: string, currency: string, cost: string) =>
@@ -370,10 +526,14 @@ test(
               mode: 'generate',
               retryKey: randomUUID(),
             });
-            assert.equal(refused.status, 422, 'two currencies in one sum');
+            assert.equal(
+              refused.status,
+              422,
+              'an amount in dollars of another country',
+            );
             assert.match(
               ((await refused.json()) as { message: string }).message,
-              /“Bought” are in more than one currency/u,
+              /“Cost” holds an amount in USD and this paper is in CAD/u,
             );
           },
         );
@@ -535,6 +695,149 @@ test(
         );
 
         await t.test(
+          'a kept paper opens only for who may see all that is on it',
+          async (one) => {
+            const buyer = await app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=buyer' } },
+              (view) => view.principalId,
+            );
+            const { tenantId, environmentId } = app.runtime.identity;
+            const at = [tenantId, environmentId, buyer];
+            const opened = (
+              surface: string,
+              record: string,
+              paper: { versionId: string; linkId: string },
+              as: string,
+              company: string = COMPANY,
+            ) =>
+              make(
+                surface,
+                record,
+                '',
+                {
+                  as,
+                  mode: 'download',
+                  version: paper.versionId,
+                  link: paper.linkId,
+                },
+                company,
+              );
+            const closed = async (response: Response) => {
+              assert.equal(response.status, 404, 'a paper that tells a figure');
+              assert.equal(
+                ((await response.json()) as { message: string }).message,
+                'This paper shows something you may not see, so it does not open for you.',
+              );
+            };
+            const party = async (name: string) =>
+              (
+                await world.create('party', {
+                  name,
+                  number: `P-${name}`,
+                  contact_summary: 'In person',
+                })
+              ).recordId;
+            const [me, colleague] = [await party('Sam'), await party('Robin')];
+            for (const [fitter, fee] of [
+              [me, '40.5'],
+              [colleague, '59.5'],
+            ] as const)
+              await world.create(
+                'custom_visit',
+                { name: 'Visit', fee },
+                { job: job.record, fitter },
+              );
+            const paper = await made(job.type, job.record, fees.templateId);
+            assert.match(
+              documentPdfText(await paper.bytes()),
+              /Fees: 100\.00/u,
+            );
+            // The buyer reads every list, and so the paper.
+            assert.equal(
+              (await opened(job.type, job.record, paper, 'buyer')).status,
+              200,
+            );
+            // Then only the visits that are their own: the page keeps the
+            // figure from them, and so does the paper somebody else made.
+            await pool.query(
+              `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+               VALUES($1,$2,$3,decode(repeat('07',32),'hex'),'Sam','attended','active') ON CONFLICT DO NOTHING`,
+              at,
+            );
+            await pool.query(
+              `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
+               VALUES($1,$2,$3,'northstar.app:entity.party',$4,$3)`,
+              [...at, me],
+            );
+            const roles = `UPDATE platform.current_policy_roles r SET role_key = $4 || r.role_id::text
+              FROM platform.current_policy_memberships m
+              WHERE (m.tenant_id,m.environment_id,m.role_id)=(r.tenant_id,r.environment_id,r.role_id)
+                AND (r.tenant_id,r.environment_id,m.principal_id)=($1,$2,$3)`;
+            await pool.query(roles, [...at, 'staff-business:fitter:']);
+            one.after(() => pool.query(roles, [...at, 'demo-']));
+            await closed(await opened(job.type, job.record, paper, 'buyer'));
+            assert.equal(
+              (await opened(job.type, job.record, paper, 'manager')).status,
+              200,
+            );
+            await pool.query(roles, [...at, 'demo-']);
+
+            // What an item costs, on a shelf's paper.
+            const { recordId: kept } = await (async () => {
+              const recordId = randomUUID();
+              const done = await world.invoke('custom_shelf_create', {
+                recordId,
+                values: { 'northstar.app:field.custom_shelf_name': 'A1' },
+              });
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+              return { recordId };
+            })();
+            const item = randomUUID();
+            const itemMade = await world.invoke('item_create', {
+              recordId: item,
+              values: {
+                'northstar.app:field.item_sku': 'BOLT-1',
+                'northstar.app:field.item_name': 'Bolt',
+                'northstar.app:field.item_base_unit': 'EA',
+                'northstar.app:field.item_standard_cost_cad': '20',
+              },
+              relations: { 'northstar.app:relation.custom_item_shelf': kept },
+            } as never);
+            assert.equal(
+              itemMade.outcome,
+              'succeeded',
+              JSON.stringify(itemMade),
+            );
+            const sheet = await made(
+              'custom_shelf',
+              kept,
+              shelf.templateId,
+              {},
+              '',
+            );
+            assert.match(documentPdfText(await sheet.bytes()), /20\.00/u);
+            assert.equal(
+              (await opened('custom_shelf', kept, sheet, 'buyer', '')).status,
+              200,
+            );
+            const costs = (revoked: string) =>
+              pool.query(
+                `UPDATE platform.current_policy_permission_grants g SET revoked_at=${revoked}
+                 FROM platform.current_policy_memberships m
+                 WHERE (m.tenant_id,m.environment_id,m.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                   AND (g.tenant_id,g.environment_id,m.principal_id)=($1,$2,$3)
+                   AND g.permission_id='northstar.app:permission.inventory_movement_read'`,
+                at,
+              );
+            assert.ok((await costs('clock_timestamp()')).rowCount);
+            one.after(() => costs('NULL'));
+            await closed(
+              await opened('custom_shelf', kept, sheet, 'buyer', ''),
+            );
+          },
+        );
+
+        await t.test(
           'more sections than a paper holds are refused in words',
           async () => {
             for (let n = 0; n < 100; n++)
@@ -554,6 +857,54 @@ test(
               ((await refused.json()) as { message: string }).message,
               /“Section” takes in 101 records and a paper shows or adds up at most 100/u,
             );
+          },
+        );
+
+        await t.test(
+          'a hundred sections with three hundred lines are made in time',
+          async () => {
+            const record = (
+              await world.create(job.type, { name: 'Bridge', discount: '-30' })
+            ).recordId;
+            await Promise.all(
+              [0, 1, 2, 3].map(async (part) => {
+                for (let n = part; n < 100; n += 4) {
+                  const { recordId } = await world.create(
+                    job.part,
+                    {
+                      name: `Part ${String(n)}`,
+                      position: String(n),
+                      price: '1',
+                    },
+                    { job: record },
+                  );
+                  for (const line of ['1', '2', '3'])
+                    await world.create(
+                      `${job.part}_lines`,
+                      {
+                        line_number: line,
+                        what: `Bolt ${line}`,
+                        quantity: '2',
+                      },
+                      { parent: recordId },
+                    );
+                }
+              }),
+            );
+            const from = performance.now();
+            const paper = await made(job.type, record, papers.job.templateId);
+            const seconds = (performance.now() - from) / 1000;
+            t.diagnostic(`100 sections, 300 lines: ${seconds.toFixed(1)} s`);
+            const text = documentPdfText(await paper.bytes());
+            inOrder(text, [
+              'Part 0',
+              'Part 99',
+              '100.00',
+              'Agreed total: 70.00',
+            ]);
+            assert.equal(text.split('Bolt 3').length - 1, 100);
+            // A request has 30 seconds.
+            assert.ok(seconds < 20, `${seconds.toFixed(1)} s`);
           },
         );
 

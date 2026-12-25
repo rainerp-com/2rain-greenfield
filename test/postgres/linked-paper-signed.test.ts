@@ -286,32 +286,135 @@ test(
         },
       );
 
+      /** Asks for a signature on a new paper of a new job. */
+      const invited = async () => {
+        const job = await arrange(JOB);
+        const invite = await request(
+          signLink.definitionId,
+          job.record,
+          await publish(job.local, job.record, signed.templateId),
+        );
+        return { ...job, invite };
+      };
+      /** The database opens no signature on a paper that is no longer true. */
+      const notSigned = async (
+        { invite }: Awaited<ReturnType<typeof invited>>,
+        why: string,
+      ) => {
+        assert.equal((await f.read(invite.handle)).rows.length, 1, 'read');
+        await assert.rejects(sign(invite), /@@REFUSAL@@/u, why);
+      };
+
       await t.test(
-        'a section changed or added before the signature refuses it',
+        'a printed or counted change before the signature refuses it, and only such a one',
         async () => {
-          for (const change of ['price', 'line', 'new'] as const) {
-            const job = await arrange(JOB);
-            const invite = await request(
-              signLink.definitionId,
-              job.record,
-              await publish(job.local, job.record, signed.templateId),
+          const priced = await invited();
+          await update(priced.part, priced.parts[0]!, { price: '1' });
+          await notSigned(priced, 'price');
+          // Put back, the paper says again what the job says.
+          await update(priced.part, priced.parts[0]!, { price: '2400' });
+          await sign(priced.invite);
+          assert.equal(await agree(priced.local, priced.record), 'succeeded');
+
+          const lined = await invited();
+          await f.world.create(
+            `${lined.part}_lines`,
+            { line_number: '2', what: 'Late', quantity: '1' },
+            { parent: lined.parts[0]! },
+          );
+          await notSigned(lined, 'line');
+
+          const grown = await invited();
+          await f.world.create(
+            grown.part,
+            { name: 'Late', position: '9', price: '5' },
+            { job: grown.record },
+          );
+          await notSigned(grown, 'new');
+
+          // A remark stands on no paper and in no total.
+          const remarked = await invited();
+          await update(remarked.part, remarked.parts[0]!, {
+            remark: 'Ask for the key',
+          });
+          await sign(remarked.invite);
+          assert.equal(
+            await agree(remarked.local, remarked.record),
+            'succeeded',
+          );
+        },
+      );
+
+      await t.test(
+        'a paper with parts left out is neither offered, nor sent, nor signed',
+        async () => {
+          const job = await arrange(JOB);
+          const target = {
+            surfaceId: id(`surface.${job.local}_detail`),
+            recordId: job.record,
+            companyId: company,
+          };
+          const asStaff = f.app.runtime.entry.run.bind(f.app.runtime.entry);
+          const make = (without?: string | null) =>
+            asStaff({}, (view) =>
+              f.app.runtime.documents!.generate!(
+                view,
+                target,
+                signed.templateId,
+                randomUUID(),
+                new AbortController().signal,
+                undefined,
+                without,
+              ),
             );
-            if (change === 'price')
-              await update(job.part, job.parts[0]!, { price: '1' });
-            else if (change === 'line')
-              await f.world.create(
-                `${job.part}_lines`,
-                { line_number: '2', what: 'Late', quantity: '1' },
-                { parent: job.parts[0]! },
-              );
-            else
-              await f.world.create(
-                job.part,
-                { name: 'Late', position: '9', price: '5' },
-                { job: job.record },
-              );
-            await assert.rejects(sign(invite), /./u, change);
-          }
+          const read = (at: string) =>
+            f.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
+              [id(`permission.${job.part}_read`)],
+            );
+          await read('clock_timestamp()');
+          const asked = await make(null).then(
+            () => assert.fail('made unasked'),
+            (error: { ask?: { without: string }; message: string }) => error,
+          );
+          // Where nobody can answer, as for an email, no paper is made.
+          await assert.rejects(make(), /Only a whole paper can be sent/u);
+          const part = await make(asked.ask!.without);
+          await read('NULL');
+          assert.match(part.fileName, / \(parts left out\)\.pdf$/u);
+          const access = () =>
+            asStaff({}, (view) =>
+              f.app.runtime.documents!.contactAccess!(view, target),
+            );
+          const offered = await access();
+          assert.deepEqual(
+            offered.commands.find(
+              ({ definitionId }) => definitionId === signLink.definitionId,
+            )!.versions,
+            [],
+            'a paper without its price is offered to send',
+          );
+          assert.match(
+            offered.notices!.join(' '),
+            /The newest PDF for “Sign the job” has parts left out/u,
+          );
+          await assert.rejects(
+            request(signLink.definitionId, job.record, part.versionId),
+            /staff may request a signature/u,
+            'a signature on a paper without its price',
+          );
+          // A whole one, made by somebody who may see it all, is.
+          const whole = await publish(job.local, job.record, signed.templateId);
+          const after = await access();
+          assert.deepEqual(
+            after.commands
+              .find(
+                ({ definitionId }) => definitionId === signLink.definitionId,
+              )!
+              .versions.map((one) => one.id),
+            [whole],
+          );
+          assert.equal(after.notices, undefined);
         },
       );
 
@@ -394,11 +497,37 @@ test(
         );
         assert.equal(await stage(stale.record), quoted);
 
+        const act = async (record: string, action: string) => {
+          const { revision } = await f.world.read('custom_delivery', record);
+          const done = await f.world.invoke(
+            `custom_delivery_action_${action}`,
+            {
+              recordId: record,
+              expectedRevision: revision,
+            },
+          );
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+        };
+        // Cancelled is not counted and not printed: the paper is wrong now.
+        const dropped = await arrange(HIRE);
+        const before = await invite(
+          dropped.record,
+          await publish(dropped.local, dropped.record, answered.templateId),
+        );
+        await act(dropped.parts[0]!, 'cancel');
+        assert.equal(
+          await approve(before).catch(() => 0),
+          0,
+          'a yes to a cancelled delivery',
+        );
+
         const hire = await arrange(HIRE);
         const good = await invite(
           hire.record,
           await publish(hire.local, hire.record, answered.templateId),
         );
+        // Loaded counts as Planned does, and the paper prints no stage.
+        await act(hire.parts[0]!, 'load');
         const { rows } = await f.read(good.handle);
         assert.ok(
           documentPdfText(rows[0]!.bytes).includes('Agreed total: 4,570.00'),

@@ -21,6 +21,9 @@ const linkedRows = {
       direction: z.enum(['ascending', 'descending']),
     })
     .optional(),
+  // The stages, by state ID, whose records the company leaves out. None named:
+  // every record is printed, with its stage beside it.
+  leaveOut: z.array(id).min(1).max(24).optional(),
 };
 export const DocumentTemplateRevisionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),

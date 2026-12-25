@@ -64,12 +64,32 @@ export interface DocumentQuerySource {
    * here or stand under one, and on records a printed figure was added up from.
    */
   readonly path?: readonly string[];
+  /**
+   * With a path: for each link the stages whose records are left out, by the
+   * stored stage of the record at that end; null where none is.
+   */
+  readonly leaveOut?: ReadonlyArray<{
+    readonly fieldId: string;
+    readonly stateIds: readonly string[];
+  } | null>;
+  /** With a path: the stored columns that a row's `was` may name. */
+  readonly compare?: readonly string[];
   /** On the header alone: the printed figures its read works out. */
   readonly worked?: readonly string[];
   readonly fields: readonly FieldSource[];
   readonly rows: ReadonlyArray<{
     readonly recordId: string;
     readonly revision: number;
+    /**
+     * With a path: what was printed or counted of this record, by stored
+     * column. Only a change of one of these makes the paper untrue.
+     */
+    readonly was?: Readonly<Record<string, string | null>>;
+    /** The stages in which it is counted, or left out, as it was. */
+    readonly stages?: {
+      readonly fieldId: string;
+      readonly stateIds: readonly string[];
+    };
   }>;
 }
 
@@ -312,6 +332,7 @@ export async function readDocumentTemplateSources(
     const output = await materializeDocumentTemplate(template, preview, read);
     return { ...output, queries: used, leftOut: [] };
   }
+  // A line of the record itself may say its own currency.
   const linked = linkedPaperReader({
     view,
     target,
@@ -327,7 +348,11 @@ export async function readDocumentTemplateSources(
   const output = await materializeDocumentTemplate(
     template,
     preview,
-    read,
+    async (queryId, parentRelationId, fieldIds) => {
+      const found = await read(queryId, parentRelationId, fieldIds);
+      linked.checkCurrencies(parentRelationId, fieldIds, found.rows);
+      return found;
+    },
     linked.block,
   );
   await linked.recordsBehindFigures();

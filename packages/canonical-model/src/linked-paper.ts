@@ -49,11 +49,13 @@ export const printsLinkedRecords = (
 
 /**
  * A set of records behind a figure: read through `queryId`, reached from the
- * printed record by `path`, nearest link last (one or two links).
+ * printed record by `path`, nearest link last (one or two links), and added up
+ * or counted by `total`.
  */
 export interface PaperPath {
   readonly queryId: string;
   readonly path: readonly [string] | readonly [string, string];
+  readonly total: CompiledRollup;
 }
 
 /** The figures a get works out on read, as its compiled query states them. */
@@ -80,6 +82,10 @@ function totalsBehind(
     : null;
 }
 
+/** Two totals over one link look at different fields, so each has its own. */
+export const paperPathKey = ({ queryId, path, total }: PaperPath): string =>
+  [queryId, ...path, total.fieldId].join(' ');
+
 /** Every set of records the figure was added up from, each once. */
 export function paperPathsOf(
   figures: WorkedFigures,
@@ -89,17 +95,18 @@ export function paperPathsOf(
   for (const total of totalsBehind(figures, fieldId) ?? []) {
     const inner = total.aggregandTotal;
     for (const one of [
-      { queryId: total.lineQueryId, path: [total.relationId] as const },
+      { queryId: total.lineQueryId, path: [total.relationId] as const, total },
       ...(inner
         ? [
             {
               queryId: inner.lineQueryId,
               path: [inner.relationId, total.relationId] as const,
+              total: inner,
             },
           ]
         : []),
     ])
-      found.set(`${one.queryId} ${one.path.join(' ')}`, one);
+      found.set(paperPathKey(one), one);
   }
   return [...found.values()];
 }
@@ -136,50 +143,94 @@ export const leftOutKey = (
     .join('/');
 
 /**
- * The field of a linked record that says in which currency its summed amount
- * is. Null when nothing needs comparing: no money, one fixed currency, or the
- * currency of the printed record itself, the same for every row. Undefined
- * when it cannot be told.
+ * In which currency an amount is. `fixed` by the design; `stored` in a field of
+ * the record `up` links away (0 is the amount's own record); null for a number
+ * that is no money. Undefined when it cannot be told along `links`.
  */
-export function sumCurrencyField(
-  definition: Parameters<typeof currencyBindingOf>[0],
-  block: Pick<LinkedTableBlock, 'relationId' | 'sum'>,
-): string | null | undefined {
-  const field = definition.fields.find(
-    ({ fieldId }) => fieldId === block.sum?.fieldId,
-  );
-  const binding = field ? currencyBindingOf(definition, field) : null;
-  if (binding === undefined) return undefined;
-  if (!binding?.startsWith('stored:')) return null;
-  const parts = binding.slice('stored:'.length).split('>');
-  if (parts.length === 1) return parts[0];
-  return parts[0] === block.relationId ? null : undefined;
+export type PaperCurrency =
+  | { readonly kind: 'fixed'; readonly code: string }
+  | { readonly kind: 'stored'; readonly fieldId: string; readonly up: number };
+
+function currencyOfBinding(
+  binding: string | null | undefined,
+  links: readonly string[],
+): PaperCurrency | null | undefined {
+  if (binding === null || binding === undefined) return binding;
+  if (binding.startsWith('fixed:'))
+    return { kind: 'fixed', code: binding.slice('fixed:'.length) };
+  if (!binding.startsWith('stored:'))
+    return /^[A-Z]{3}$/u.test(binding)
+      ? { kind: 'fixed', code: binding }
+      : undefined;
+  const via = binding.slice('stored:'.length).split('>');
+  const fieldId = via.pop()!;
+  return via.every((link, index) => links[index] === link)
+    ? { kind: 'stored', fieldId, up: via.length }
+    : undefined;
+}
+
+/** The currency of a stored field of a record `links` away from the paper's. */
+export function fieldCurrency(
+  definition: PaperDefinition,
+  fieldId: string,
+  links: readonly string[],
+): PaperCurrency | null | undefined {
+  const field = definition.fields.find((one) => one.fieldId === fieldId);
+  return field
+    ? currencyOfBinding(currencyBindingOf(definition, field), links)
+    : null;
 }
 
 const typesOf = new WeakMap<
   object,
   ReadonlyMap<string, { readonly currency: string | null }>
 >();
-/** The one fixed currency a figure is in, or null when it has none of its own. */
+/** The currency of a figure the paper's own record works out. */
 export function workedCurrency(
-  definition: Parameters<typeof bindLineTotals>[0],
+  definition: PaperDefinition,
   fieldId: string,
-): string | null {
-  const calculated =
-    definition.languageVersion === 'v6'
-      ? definition.calculatedDisplayFields?.find(
-          (one) => one.fieldId === fieldId,
-        )
-      : undefined;
-  if (calculated) return calculated.resultType.currency;
+): PaperCurrency | null | undefined {
+  const calculated = definition.calculatedDisplayFields?.find(
+    (one) => one.fieldId === fieldId,
+  );
+  if (calculated) return currencyOfBinding(calculated.resultType.currency, []);
   let types = typesOf.get(definition);
   if (!types) {
     const bound = bindLineTotals(definition);
     types = bound.status === 'bound' ? bound.binding.totalTypes : new Map();
     typesOf.set(definition, types);
   }
-  const currency = types.get(fieldId)?.currency ?? null;
-  return currency !== null && /^[A-Z]{3}$/u.test(currency) ? currency : null;
+  return currencyOfBinding(types.get(fieldId)?.currency ?? null, []);
+}
+
+/** The stages of a record type, as its design names them; null without any. */
+export function stagesOf(
+  definition: PaperDefinition,
+  entityId: string,
+): {
+  readonly fieldId: string;
+  readonly states: readonly {
+    readonly stateId: string;
+    readonly label: string;
+  }[];
+  /** Some action of the type is marked as one that cancels the record. */
+  readonly cancels: boolean;
+} | null {
+  const machine = definition.stateMachines.find(
+    (one) => one.lifecycle === 'active' && one.entity.targetId === entityId,
+  );
+  return machine
+    ? {
+        fieldId: machine.stateField.fieldId,
+        states: machine.states.map(({ stateId, label }) => ({
+          stateId,
+          label,
+        })),
+        cancels: machine.transitions.some(
+          (move) => 'meaning' in move && move.meaning === 'cancels',
+        ),
+      }
+    : null;
 }
 
 /** The figures this get works out, as the release will state them. */
@@ -245,12 +296,11 @@ export function workedRefusal(
       )
     )
       return 'the record’s page does not show it.';
-    if (
-      calculated.resultType.currency !== null &&
-      currency !== null &&
-      calculated.resultType.currency !== currency
-    )
-      return 'it is in another currency than the paper.';
+    const problem = paperCurrencyRefusal(
+      workedCurrency(definition, fieldId),
+      currency,
+    );
+    if (problem) return problem;
     return open(
       [calculated.expression.left, calculated.expression.right].flatMap(
         (operand) => (operand.kind === 'field' ? [operand.fieldId] : []),
@@ -263,9 +313,11 @@ export function workedRefusal(
   const derived = figures.derivedTotals?.find((one) => one.fieldId === fieldId);
   if (!total && !derived)
     return 'choose a total or a worked-out field that the record already shows.';
-  const own = workedCurrency(definition, fieldId);
-  if (own !== null && currency !== null && own !== currency)
-    return 'it is in another currency than the paper.';
+  const problem = paperCurrencyRefusal(
+    workedCurrency(definition, fieldId),
+    currency,
+  );
+  if (problem) return problem;
   if (countsClockedTime(figures, fieldId))
     return 'clocked time cannot be printed yet, because a paper could not tell later whether it changed.';
   if (total)
@@ -290,4 +342,17 @@ export function workedRefusal(
     if (problem) return problem;
   }
   return null;
+}
+
+/** Why an amount in this currency cannot stand on a paper in another. */
+export function paperCurrencyRefusal(
+  amount: PaperCurrency | null | undefined,
+  /** The paper's own; null while none is chosen. */
+  paper: string | null,
+): string | null {
+  if (amount === undefined)
+    return 'the currency of its amounts cannot be read with them.';
+  return amount?.kind === 'fixed' && paper !== null && amount.code !== paper
+    ? `it is in ${amount.code} and the paper is in ${paper}.`
+    : null;
 }

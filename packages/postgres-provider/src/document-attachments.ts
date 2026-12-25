@@ -91,7 +91,7 @@ import {
   type DocumentQuerySource,
   type GeneratedDocumentSource,
 } from './document-template-sources.js';
-import { leftOutSentence } from './document-linked-sources.js';
+import { leftOutSentence, PAPER_PARENT } from './document-linked-sources.js';
 import { LINKED_PAPER_MAX_ROWS } from '../../canonical-model/src/linked-paper.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import {
@@ -119,6 +119,14 @@ type DocumentRelease = {
   };
 };
 
+/** What a kept paper of linked records shows: lists, fields, no value. */
+interface PaperShows {
+  readonly queryId: string;
+  readonly path?: readonly string[];
+  readonly fieldIds: readonly string[];
+  readonly worked?: readonly string[];
+}
+
 interface GoverningRecord {
   readonly entity: Entity;
   readonly record: SemanticRecordDto;
@@ -144,6 +152,8 @@ export function documentPermissionBindings(
     })),
   ];
 }
+
+const PARTS_LEFT_OUT = ' (parts left out)';
 
 export class PostgresDocumentGateway implements DocumentGateway {
   readonly statements: PostgresCustomerStatements;
@@ -203,6 +213,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
           [record.scope, record.entity.entityId, record.recordId],
         );
         const commands = [];
+        const incomplete: string[] = [];
         const scope = [record.scope, record.entity.entityId, record.recordId];
         const authority = links.length
           ? (
@@ -222,6 +233,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
               link.definitionId,
             ],
           );
+          const newest = await c.query<{ left_out: boolean }>(
+            'SELECT platform.contact_left_out($1,$2,$3,$4) AS left_out',
+            [...scope, link.definitionId],
+          );
+          if (newest.rows[0]?.left_out)
+            incomplete.push(
+              `The newest PDF for “${link.label}” has parts left out, because whoever made it may not see them. It cannot be sent or signed. Ask somebody who may see all of it to make a new one.`,
+            );
           const grants = await c.query<{
             id: string;
             recipient: string;
@@ -259,7 +278,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         const { storage } = candidates.length
           ? await this.release(view.release.releaseId)
           : { storage: null };
-        const notices = storage
+        const held = storage
           ? await noticeOrNothing(c, () =>
               // Read as the module runtime role, as this file reads the record.
               withModuleRuntimeRole(c, () =>
@@ -275,6 +294,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
               ),
             )
           : [];
+        const notices = [...incomplete, ...held];
         return {
           commands,
           events: events.rows.map((e) => ({ ...e, at: e.at.toISOString() })),
@@ -445,6 +465,24 @@ export class PostgresDocumentGateway implements DocumentGateway {
     rootKids: readonly string[],
   ): Promise<{ bytes: Buffer; fileName: string }> {
     if (!uuid.test(outcomeId)) throw notFound();
+    // The bundle holds the paper itself, so it opens to whom the paper does.
+    await this.mayOpen(
+      view,
+      target,
+      await this.withRecord(
+        view,
+        target,
+        [DOCUMENT_PERMISSIONS.view],
+        documentDeadline(),
+        async (c, record) => {
+          const { lines } = await checkedSignatures(c, record, rootKids);
+          const signed = lines
+            .flatMap((line) => line.checked)
+            .find(({ o }) => o.outcomeId === outcomeId);
+          return signed ? this.paperShows(c, record, signed.o.versionId) : null;
+        },
+      ),
+    );
     const { failed, bundle } = await this.withRecord(
       view,
       target,
@@ -584,6 +622,17 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline = documentDeadline(),
   ): Promise<void> {
     if (!uuid.test(linkId) || !uuid.test(versionId)) throw notFound();
+    await this.mayOpen(
+      view,
+      target,
+      await this.withRecord(
+        view,
+        target,
+        [DOCUMENT_PERMISSIONS.view],
+        deadline,
+        (client, record) => this.paperShows(client, record, versionId),
+      ),
+    );
     await this.withRecord(
       view,
       target,
@@ -626,7 +675,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     retryKey: string,
     signal: AbortSignal,
     deadline = documentDeadline(signal),
-    agreedWithout: string | null = null,
+    agreedWithout?: string | null,
   ): Promise<DocumentMetadata> {
     if (!uuid.test(retryKey))
       throw new DocumentRequestError(400, 'Invalid PDF retry key.');
@@ -699,7 +748,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
     };
     const number =
       generated.issuedIdentity === null ? '' : ` ${generated.issuedIdentity}`;
-    const fileName = `${template.label.slice(0, 176 - number.length)}${number}.pdf`;
+    // Whoever picks it from the list of files reads that it is not the whole.
+    const end = `${number}${rendered.leftOut.length ? PARTS_LEFT_OUT : ''}`;
+    const fileName = `${template.label.slice(0, 176 - end.length)}${end}.pdf`;
     return this.acceptUpload(
       view,
       target,
@@ -767,7 +818,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     template: DocumentTemplateRevision,
     preview: boolean,
     deadline: DocumentDeadline,
-    agreedWithout: string | null = null,
+    /** Undefined where nobody can answer: an email sends a whole paper only. */
+    agreedWithout?: string | null,
   ) {
     const { storage, documentFields, openItems } = await this.release(
       view.release.releaseId,
@@ -816,7 +868,11 @@ export class PostgresDocumentGateway implements DocumentGateway {
     if (!preview && leftOutDigest !== null && agreedWithout !== leftOutDigest)
       throw new DocumentRequestError(
         409,
-        `${leftOutSentence(leftOut)} Nothing was made. Press Generate PDF again to make it without them.`,
+        `${leftOutSentence(leftOut)} Nothing was made. ${
+          agreedWithout === undefined
+            ? 'Only a whole paper can be sent: ask somebody who may see all of it.'
+            : 'Press Generate PDF again to make it without them. It is then for use inside the company: it cannot be sent or signed.'
+        }`,
         { without: leftOutDigest },
       );
 
@@ -861,7 +917,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       companyBrandSource: brand.companySource,
       logo: null,
     };
-    await this.withRecord(
+    const queries = await this.withRecord(
       view,
       target,
       permissions,
@@ -869,11 +925,18 @@ export class PostgresDocumentGateway implements DocumentGateway {
       async (client, record) => {
         checkSameRecord(initial, record);
         if (!preview) await this.authorizeAttach(client, view, record);
-        await this.authorizeGenerated(client, view, record, sources);
+        return this.authorizeGenerated(client, view, record, sources);
       },
       { lockSources: true },
     );
-    return { input, bytes, brandRevision: brand.revision, leftOut, ...sources };
+    return {
+      input,
+      bytes,
+      brandRevision: brand.revision,
+      leftOut,
+      ...sources,
+      queries,
+    };
   }
 
   private async authorizeGenerated(
@@ -881,7 +944,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     view: RequestRuntimeView,
     governing: GoverningRecord,
     generated: Pick<GeneratedDocumentSource, 'queries' | 'companyBrandSource'>,
-  ) {
+  ): Promise<readonly DocumentQuerySource[]> {
     const { storage, documentFields, policy } = await this.release(
       view.release.releaseId,
     );
@@ -918,15 +981,15 @@ export class PostgresDocumentGateway implements DocumentGateway {
         query.permissionId,
         ...(source.companyId ? [LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID] : []),
       ]);
-      if (source.path) {
-        if (relation)
-          await this.checkPathRecords(client, view, governing, source, {
+      if (source.path && relation)
+        return {
+          ...source,
+          rows: await this.pathRecords(client, view, governing, source, {
             entity,
             relation,
             between,
-          });
-        return;
-      }
+          }),
+        };
       const revisions = await withModuleRuntimeRole(client, async () =>
         client.query<{ id: string; revision: string }>(
           `SELECT ${identifier(entity.recordIdentity.column)} AS id,
@@ -958,7 +1021,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
         )
       )
         throw unavailableBinding();
+      return source;
     };
+    const queries: DocumentQuerySource[] = [];
     for (const source of generated.queries) {
       if (
         (source.companyId ?? 'shared') !== governing.scope ||
@@ -967,7 +1032,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
             source.rows[0]?.recordId !== governing.recordId))
       )
         throw unavailableBinding();
-      await check(source, governing.entity.entityId);
+      queries.push(await check(source, governing.entity.entityId));
     }
     const company = generated.companyBrandSource;
     if (governing.scope !== 'shared') {
@@ -983,14 +1048,16 @@ export class PostgresDocumentGateway implements DocumentGateway {
     } else if (company) {
       throw unavailableBinding();
     }
+    return queries;
   }
 
   /**
    * PAPERS-LINKED-1: the records that link here now, or stand under one that
-   * does, are exactly those the paper was made from, unchanged. A record that
-   * came, went or changed since the read refuses the paper.
+   * does, are exactly those the paper was made from, unchanged since the read.
+   * Answers them with the stored values that the paper shows or counts, which
+   * is what a signature compares later (`document_path_unchanged`, 0304).
    */
-  private async checkPathRecords(
+  private async pathRecords(
     client: PoolClient,
     view: RequestRuntimeView,
     governing: GoverningRecord,
@@ -1004,46 +1071,156 @@ export class PostgresDocumentGateway implements DocumentGateway {
         ReturnType<typeof documentSourceQuery>['relation']
       >;
     },
-  ) {
-    const live = (one: typeof entity, alias: string) =>
-      `${alias}.tenant_id = $1 AND ${alias}.environment_id = $2
+  ): Promise<DocumentQuerySource['rows']> {
+    const values: unknown[] = [
+      view.tenantId,
+      view.environmentId,
+      source.companyId,
+      governing.recordId,
+      LINKED_PAPER_MAX_ROWS + 1,
+    ];
+    const columnOf = (one: typeof entity, fieldId: string) => {
+      const column = one.columns.find(
+        ({ canonicalFieldId }) => canonicalFieldId === fieldId,
+      );
+      if (!column) throw unavailableBinding();
+      return column;
+    };
+    const live = (one: typeof entity, alias: string, hop: number) => {
+      const out = source.leaveOut?.[hop];
+      return `${alias}.tenant_id = $1 AND ${alias}.environment_id = $2
          AND ${alias}.${identifier(one.archive.archivedAtColumn)} IS NULL
-         AND ${one.legalEntity ? `${alias}.${identifier(one.legalEntity.column)} = $3::uuid` : '$3::uuid IS NULL'}`;
+         AND ${one.legalEntity ? `${alias}.${identifier(one.legalEntity.column)} = $3::uuid` : '$3::uuid IS NULL'}
+         ${out ? `AND (${alias}.${identifier(columnOf(one, out.fieldId).physicalName)} = ANY($${String(values.push(out.stateIds))}::text[])) IS NOT TRUE` : ''}`;
+    };
     const link = identifier(relation.relationColumn.physicalName);
+    const compared = (source.compare ?? []).map((fieldId, index) => {
+      const { physicalName, postgresqlType } = columnOf(entity, fieldId);
+      const column = `own.${identifier(physicalName)}`;
+      return {
+        fieldId,
+        alias: `was_${String(index)}`,
+        // The same spelling as 0304, whatever zone the session is in.
+        text: /^timestamp.*with time zone|^timestamptz/u.test(postgresqlType)
+          ? `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`
+          : `${column}::text`,
+      };
+    });
     const { rows } = await withModuleRuntimeRole(client, async () =>
-      client.query<{ id: string; revision: string }>(
+      client.query<Record<string, string | null>>(
         `SELECT own.${identifier(entity.recordIdentity.column)} AS id,
-                own.${identifier(entity.optimisticRevision.column)}::text AS revision
+                own.${identifier(entity.optimisticRevision.column)}::text AS revision,
+                own.${link}::text AS parent
+                ${compared.map(({ alias, text }) => `, ${text} AS ${alias}`).join('')}
            FROM north_star_module.${identifier(entity.physicalTableName)} own
            ${
              between
                ? `JOIN north_star_module.${identifier(between.entity.physicalTableName)} mid
              ON own.${link} = mid.${identifier(between.entity.recordIdentity.column)}
-            AND ${live(between.entity, 'mid')}
+            AND ${live(between.entity, 'mid', 1)}
             AND mid.${identifier(between.relation.relationColumn.physicalName)} = $4::uuid`
                : ''
            }
-          WHERE ${live(entity, 'own')}
+          WHERE ${live(entity, 'own', 0)}
             ${between ? '' : `AND own.${link} = $4::uuid`}
           ORDER BY own.${identifier(entity.recordIdentity.column)}
           LIMIT $5 FOR SHARE`,
-        [
-          view.tenantId,
-          view.environmentId,
-          source.companyId,
-          governing.recordId,
-          LINKED_PAPER_MAX_ROWS + 1,
-        ],
+        values,
       ),
     );
-    const now = new Map(rows.map(({ id, revision }) => [id, Number(revision)]));
-    if (
-      now.size !== source.rows.length ||
-      source.rows.some(
-        ({ recordId, revision }) => now.get(recordId) !== revision,
+    const now = new Map(rows.map((row) => [row.id, row]));
+    if (now.size !== source.rows.length) throw unavailableBinding();
+    return source.rows.map((row) => {
+      const stored = now.get(row.recordId);
+      if (!stored || Number(stored.revision) !== row.revision)
+        throw unavailableBinding();
+      const said = new Map(
+        compared.map(({ fieldId, alias }) => [fieldId, stored[alias] ?? null]),
+      ).set(PAPER_PARENT, stored.parent ?? null);
+      return {
+        ...row,
+        was: Object.fromEntries(
+          Object.keys(row.was ?? {}).map((key) => [key, said.get(key) ?? null]),
+        ),
+      };
+    });
+  }
+
+  /**
+   * PAPERS-LINKED-1: who opens a kept paper is asked what its maker was asked:
+   * the figures and fields on it, and the records behind them. A read right to
+   * a list is not enough: a person may see only their own records of it, or not
+   * what an item costs. One thing they may not see and it does not open.
+   */
+  private async mayOpen(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    shown: readonly PaperShows[] | null,
+  ): Promise<void> {
+    if (!shown) return;
+    const refuse = () =>
+      new DocumentRequestError(
+        404,
+        'This paper shows something you may not see, so it does not open for you.',
+      );
+    const companies = target.companyId ? [target.companyId] : [];
+    for (const { queryId, path, fieldIds, worked = [] } of shown) {
+      if (
+        path &&
+        (await this.queryGateway.previewOwnRecordsOnly(
+          view,
+          queryId,
+          companies,
+        ))
       )
-    )
-      throw unavailableBinding();
+        throw refuse();
+      const hidden = await this.queryGateway.previewWithheldFields(
+        view,
+        queryId,
+        companies,
+      );
+      if ([...fieldIds, ...worked].some((fieldId) => hidden.has(fieldId)))
+        throw refuse();
+      if (!worked.length) continue;
+      // The page itself answers which figures it keeps from this person.
+      const query = registeredQueryFromPinnedView(view, queryId);
+      const scope = query?.legalEntityScope;
+      const page = await this.queryGateway
+        .invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId,
+          arguments: {
+            recordId: target.recordId,
+            ...(scope && target.companyId
+              ? {
+                  [scope.operand.parameterId]:
+                    scope.cardinality === 'exactlyOne'
+                      ? target.companyId
+                      : [target.companyId],
+                }
+              : {}),
+          },
+        })
+        .catch(() => null);
+      const record = page?.records[0];
+      if (
+        record?.recordId !== target.recordId ||
+        worked.some((fieldId) => record.withheldFieldIds?.includes(fieldId))
+      )
+        throw refuse();
+    }
+  }
+
+  private async paperShows(
+    client: PoolClient,
+    record: GoverningRecord,
+    versionId: string,
+  ): Promise<readonly PaperShows[] | null> {
+    const { rows } = await client.query<{ shown: PaperShows[] | null }>(
+      'SELECT platform.document_paper_shows($1,$2,$3,$4) AS shown',
+      [record.scope, record.entity.entityId, record.recordId, versionId],
+    );
+    return rows[0]?.shown ?? null;
   }
 
   private async acceptUpload(
@@ -1458,6 +1635,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
 
 interface SignatureOutcomeRow {
   outcomeId: string;
+  versionId: string;
   kind: 'signed' | 'declined' | 'voided';
   displayName: string;
   occurredAt: string;

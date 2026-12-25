@@ -1,4 +1,9 @@
-import { printsLinkedRecords } from '../../canonical-model/src/linked-paper.js';
+import {
+  printsLinkedRecords,
+  stagesOf,
+  type PaperDefinition,
+} from '../../canonical-model/src/linked-paper.js';
+import { partlySeenFigures } from './linked-paper-words.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
 import { compiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
@@ -455,6 +460,14 @@ function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
     ).map((one) => ({ ...one, type: entityId })),
   );
 }
+
+const paperStages = (definition: DiffDefinition, entityId: string) =>
+  stagesOf(
+    {
+      stateMachines: definition.stateMachines ?? [],
+    } as unknown as PaperDefinition,
+    entityId,
+  );
 
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
@@ -1466,7 +1479,7 @@ export function renderReleaseDiff(input: {
     );
     if (printsLinkedRecords(revision))
       lines.push(
-        'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do; a customer can no longer sign or answer it once they have changed.',
+        'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do. A customer can no longer sign or answer it once something printed or added up on it has changed. After the signature the linked records can still be changed, unless “What was agreed stays” is set for them. A paper with parts left out is for use inside the company: it cannot be sent or signed.',
       );
     for (const block of revision.layout) {
       if (block.kind === 'table') {
@@ -1495,11 +1508,38 @@ export function renderReleaseDiff(input: {
               )?.targetId ?? queryId,
             ),
           );
+        const stagesOfList = (queryId: string) =>
+          paperStages(
+            to,
+            String(
+              (
+                to.queries?.find((query) => query.queryId === queryId)
+                  ?.sourceEntity as Json | undefined
+              )?.targetId ?? '',
+            ),
+          );
         const shown = ({
+          queryId,
           columns,
           order,
-        }: Pick<typeof block, 'columns' | 'order'>) =>
-          `${columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}${order ? `, in order of “${fieldLabel(to, order.fieldId)}”${order.direction === 'descending' ? ', highest or latest first' : ''}` : ''}`;
+          leaveOut,
+        }: Pick<
+          typeof block,
+          'queryId' | 'columns' | 'order' | 'leaveOut'
+        >) => {
+          const stages = stagesOfList(queryId);
+          const names = (leaveOut ?? []).map(
+            (id) =>
+              `“${stages?.states.find(({ stateId }) => stateId === id)?.label ?? id}”`,
+          );
+          return `${columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}${order ? `, in order of “${fieldLabel(to, order.fieldId)}”${order.direction === 'descending' ? ', highest or latest first' : ''}` : ''}${
+            names.length
+              ? `, without those in stage ${names.join(' or ')}`
+              : stages
+                ? `, in every stage${stages.cancels ? ', cancelled ones too' : ''}, each with its stage beside it`
+                : ''
+          }`;
+        };
         lines.push(
           `Shows table “${block.label}”: every record of ${typeOf(block.queryId)} that links here through ${block.relationId}, with ${shown(block)}.${block.sum ? ` Its last row adds up “${fieldLabel(to, block.sum.fieldId)}” as “${block.sum.label}”.` : ''}`,
           ...(block.lines
@@ -1513,6 +1553,7 @@ export function renderReleaseDiff(input: {
       }
     }
   }
+  lines.push(...partlySeenFigures(from, to));
   for (const [templateId, revision] of beforeTemplates) {
     if (!afterTemplates.has(templateId))
       lines.push(

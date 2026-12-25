@@ -3443,7 +3443,7 @@ export function documentTemplatePromptLines(
       // The columns are not repeated: each stands with its own record type.
       ...(target.linked ?? []).map(
         (table) =>
-          `  Linked records ${table.relationId} (${table.queryId})${table.lines.length ? `; under each ${table.lines.map((line) => `${line.relationId} (${line.queryId})`).join(', ')}` : ''}`,
+          `  Linked records ${table.relationId} (${table.queryId})${table.stages ? `, stages ${table.stages.map(({ label }) => JSON.stringify(label)).join(' ')}` : ''}${table.lines.length ? `; under each ${table.lines.map((line) => `${line.relationId} (${line.queryId})`).join(', ')}` : ''}`,
       ),
       ...target.templates.map((revision) => {
         const linked = (target.linkedPublications ?? []).some(
@@ -3458,7 +3458,7 @@ export function documentTemplatePromptLines(
                 : block.kind === 'worked'
                   ? `worked-out figure ${block.fieldId}`
                   : block.kind === 'linkedTable'
-                    ? `linked records ${block.relationId} [${block.columns.map((c) => c.fieldId).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map((c) => c.fieldId).join(', ')}] under each` : ''}`
+                    ? `linked records ${block.relationId} [${block.columns.map((c) => c.fieldId).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map((c) => c.fieldId).join(', ')}] under each` : ''}`
                     : `${block.kind} ${JSON.stringify(block.text)}`,
           )
           .join('; ');
