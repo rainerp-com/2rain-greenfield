@@ -1,6 +1,6 @@
 # TAKEN-LINE-1: parts on a job: a line with parts out, a part added later, two on the shelf of five, what is still to come at the end
 
-Status: BUILDING (round 2 of the review is in the code; controls and gates are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/TAKEN-LINE-1` from `packet/BATCH-270` at `50bda0f31`. PROOF-2: REPAIR S26, S30, S35, MAKE 23. No migration, permission, grant, role, account or tax rule. No question for the owner.
 
@@ -36,10 +36,16 @@ Branch `packet/TAKEN-LINE-1` from `packet/BATCH-270` at `50bda0f31`. PROOF-2: RE
 The way out is always the same: put the parts back first, then change the line. Before, lowering first and putting back afterwards also worked. A line that was below already can still be edited and raised. The refusal tells the number out and the slip's name to whoever may edit the line, as `LINE_STOCK_SLIP_WAITING` does; it tells no cost and no free stock. No other write is refused that was saved before.
 
 ## Controls
-@@CONTROLS@@
+All 16 of this packet were run red and restored in the lane, each for its declared reason: `parts-out-line-lowered`, `parts-out-line-removed`, `parts-out-calculated-line`, `added-part-not-held`, `copied-line-not-held`, `saved-line-holds-over-free`, `saved-line-holds-booked-unit`, `two-of-five-not-held`, `still-to-come-told-without-right`, `order-changed-unasked`, `order-changed-beyond-what-was-read`, `way-back-called-the-end`; new in round 2 `declined-approval-line-holds`, `unmarked-stage-locks-lines`, `copied-lines-lock-late`, `received-line-removed`. Also run: `approval-composes-decline-releases` and `approval-composes-approved-holds-again` (APPROVAL-COMPOSES-1), which now stop this packet's case too.
+- The runs corrected the evidence after the review accepted the code (tests and manifest only, no product code): `added-part-not-held` and `two-of-five-not-held` declare the further cases they stop, one declared sentence was the wrong one of two, and the case behind `copied-lines-lock-late` proved nothing at first (its preview waited for the company, and the database counts a deadlock late). It now reads what the line waits for.
+- Not run here, for GitHub: the other older controls on files this packet changed. All manifests still name live text (`validate`).
 
 ## Gates
-@@GATES@@
+- Typecheck, ESLint and Prettier on touched files, `regen-shared --check`: clean.
+- PostgreSQL, 23 files, all green: `taken-line` 8 cases, `taken-line-clicks` (Chromium), `approval-composes` 11, `hold-writers` 8, `part-for-record-sent-back` 9, `-hold`, `-pages`, `-races`, `-clicks`, `-form`, `-booked`, `-approved`, `holds-equal-figures`, `holds-without-shipment`, `holds-ordered-for-removed`, `put-back-owed`, `line-stock-hold`, `line-stock-hold-window`, `line-fill`, `line-fill-append`, `line-fill-member`, `logic-block-line-fill`; and `held-session` 6. Eleven of them (`part-for-record-hold`, `-pages`, `-races`, `-clicks`, `-form`, `-booked`, `holds-equal-figures`, `holds-without-shipment`, `put-back-owed`, `line-stock-hold`, `line-stock-hold-window`) started before the last two small code changes: how a standing receipt is read, and when a copy locks its stock.
+- Red first on the older code: the paused job's line was refused; after the declined approval 2 were held at the touch and 2 after Start, not 0 and then 2 and 3.
+- Unit and architecture tests of the touched parts: 148 of 149. The one left ("matrix lock and legacy-process waits") needs a real `docker ps`, which this sandbox does not have.
+- **Not verified:** hosted CI, the other browser journeys, any joined tree.
 
 ## For the joining lane
 The review lists what each neighbour needs (last section of `reviews/TAKEN-LINE-1.md`). New since: WAITING-STOCK-1's rule for a pending decline and `holdsForSavedLines` are the same rule; keep one `declinePending`.
@@ -57,5 +63,7 @@ The review lists what each neighbour needs (last section of `reviews/TAKEN-LINE-
 - A whole job with parts out can still be archived, as before; only its lines are kept.
 - An order line that is billed already: the question at Close does not say so. The order's own rules decide whether it can be changed.
 - Whoever may not read orders, receipts and returns reads at every Close that it is not shown, also where nothing was ordered.
+- A line added, typed or copied, in an unmarked stage while other lines are held (Paused) locks its stock after the record. Beside a slip of the same part the database can end one of the two; it is tried once more. No wrong quantity.
+- Older, not this packet's: goods that arrive for one line, or are put back, while a declined approval waits are held at once, and the approved move then holds nothing for the other lines (review, round 2).
 - A header link that changes a line's quantity locks its stock when it writes the line. The import, assistant and workflow never take anything off an order.
 - Free stock that comes for nobody is held for nobody (MAKE 24, REPAIR S32).
