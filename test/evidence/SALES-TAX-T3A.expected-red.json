@@ -295,12 +295,12 @@
         {
           "file": "test/postgres/sales-tax-returned.test.ts",
           "name": "goodwill of 40.00 used: 64.91 before tax is 74.00 with it, and Issue takes it",
-          "expected": "is left to credit"
+          "expected": "issue preview refused"
         },
         {
           "file": "test/postgres/sales-tax-returned.test.ts",
           "name": "two lines: the first whole, then what fits",
-          "expected": "is left to credit"
+          "expected": "issue preview refused"
         },
         {
           "file": "test/postgres/sales-tax-returned.test.ts",
@@ -310,7 +310,7 @@
         {
           "file": "test/postgres/sales-tax-returned.test.ts",
           "name": "where a cent does not fit, the largest amount that does, and it says so",
-          "expected": "is left to credit"
+          "expected": "issue preview refused"
         }
       ]
     },
