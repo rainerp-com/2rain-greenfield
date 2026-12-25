@@ -18,6 +18,9 @@ Migrations by order of join from 0297, a gap is not allowed. Operation readers a
 ## WAIT, until these notes say JOIN NOW
 13. PROOF-2 (tests only, last; run the scenarios again that this batch cures: tax, own numbers, credit limit, clock, approval by amount, and turn their TODAY WRONG tests into passing ones).
 While something waits: gates, shared PostgreSQL files and the joined tests below.
+## LATE HEADS: after the last piece, look once more at every lane
+`git log <joined>..origin/packet/<ID>`: take what came later by a merge of its own: tests, controls, records. If a later commit touches packages, apps or db, take it only when these notes name it.
+Known now: SALES-TAX-T3A 05256431e, BUY-FROM-LIST-1 e233cfc07 (BUILT), NUMBER-OWN-1 93f4f77e7, COUNT-BOOKS-1 e697f3bf3 (its one product line in operations-agent/src/session.ts is read and right: take it).
 ## Joined work, each with a test
 - HISTORY-1 with READ-SCOPE-1: hidden fields do not show their old or new values in "Changes": `readableOf` asks `fieldsWithheldFrom` with the company. The closed list does not catch it.
 - HISTORY-1 with CREDIT-LIMIT-2: the line of an emptied limit is made in `recordChangesRead` where `documents` is made, never in the finished list; whoever may not read the limit sees only "left out" (the function's own sentence tells the amount and asks no right).
