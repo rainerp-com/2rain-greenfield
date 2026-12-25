@@ -41,6 +41,12 @@ env:
   # TIME-ZONE-DATA-1: the pinned Node reads current IANA zone data from the
   # vendored, hash-checked ICU files (zone-data/README.md), not its built-in 2025c.
   ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/zone-data/icu
+  # BATCH-270: a download from GitHub that stands still (under 1,000 bytes a
+  # second for 60 seconds; a whole normal one takes at most 51) is given up by
+  # Git, and actions/checkout then fetches again, three attempts in all. Without
+  # a limit some stood for 11 to 24 minutes and used up their job's own time.
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '60'
   # Downloads from a retried run can see artifacts from earlier attempts.
   # Scope the artifact names as well as the run ID inside each report.
   REACHABILITY_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -60,11 +66,11 @@ jobs:
     outputs:
       dispatch_ref: ${{ steps.select.outputs.ref }}
       dispatch_head: ${{ steps.select.outputs.head }}
-      tier: ${{ steps.reuse.outputs.tier || steps.select.outputs.tier }}
-      promote: ${{ steps.select.outputs.promote }}
-      files: ${{ steps.reuse.outputs.files || steps.select.outputs.files }}
-      browser: ${{ steps.reuse.outputs.browser || steps.select.outputs.browser }}
-      reused_run: ${{ steps.reuse.outputs.reused_run }}
+      tier: ${{ steps.reuse.outputs.tier || steps.records_reuse.outputs.tier || steps.select.outputs.tier }}
+      promote: ${{ steps.records_reuse.outputs.promote || steps.select.outputs.promote }}
+      files: ${{ steps.reuse.outputs.files || steps.records_reuse.outputs.files || steps.select.outputs.files }}
+      browser: ${{ steps.reuse.outputs.browser || steps.records_reuse.outputs.browser || steps.select.outputs.browser }}
+      reused_run: ${{ steps.reuse.outputs.reused_run || steps.records_reuse.outputs.reused_run }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -83,6 +89,18 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PLAN_TIER: ${{ steps.select.outputs.tier }}
         run: node .github/scripts/main-push-reuse.mjs
+      # CI-SPEED-3: a same-repository PR whose newest commits change only
+      # regular packet records reuses the successful full dispatch of an
+      # earlier head on the same base and workflow, downgrading to quick with
+      # no files (record readers still run). Any doubt or lookup failure runs
+      # normally. Queue and main runs never take this step.
+      - id: records_reuse
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PLAN_TIER: ${{ steps.select.outputs.tier }}
+          PLAN_PROMOTE: ${{ steps.select.outputs.promote }}
+        run: node .github/scripts/pr-records-reuse.mjs
 
   promote:
     name: Run full CI on the selected commit
