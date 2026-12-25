@@ -167,6 +167,11 @@
           "file": "test/postgres/repeating-journals.test.ts",
           "name": "a change before a stop says month by month what it undoes, and waits for a second yes",
           "expected": "a stop was undone without a word"
+        },
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "a change that starts in the month of an agreed increase asks too",
+          "expected": "an increase was lost in silence"
         }
       ]
     },
@@ -238,8 +243,43 @@
         },
         {
           "file": "test/postgres/payment-run.test.ts",
+          "name": "one refused payment: none is made, and it is named",
+          "expected": "Cannot read properties of null"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a closed month pays nothing, in words",
+          "expected": "Cannot read properties of null"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a bill paid meanwhile is left out in words, and the rest needs a new yes",
+          "expected": "Cannot read properties of null"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "two people pay the same bills at one moment: one payment stands for each supplier",
+          "expected": "Cannot read properties of null"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a bill partly paid is paid for the rest; one that changed is not paid at the old figure",
+          "expected": "openItem\\.targetNotOpen"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "figures that are not the ones that were read are not paid",
+          "expected": "changed since you read it"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
           "name": "a bill of another company sent with a run is refused, and stays open",
           "expected": "the review did not leave the bill of this company open"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a full run, 10 payments of 50 bills, is read and paid within its 15 seconds; an 11th supplier is one too many",
+          "expected": "Paid 10 payments, CAD 500"
         }
       ]
     },
@@ -260,13 +300,18 @@
         },
         {
           "file": "test/postgres/payment-run.test.ts",
-          "name": "a bill of another company sent with a run is refused, and stays open",
-          "expected": "a bill of another company was read into a run"
+          "name": "two people pay the same bills at one moment: one payment stands for each supplier",
+          "expected": "Paid 2 payments, CAD 30\\.35"
         },
         {
           "file": "test/postgres/payment-run.test.ts",
           "name": "a bill partly paid is paid for the rest; one that changed is not paid at the old figure",
           "expected": "a bill that changed meanwhile was not named"
+        },
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a bill of another company sent with a run is refused, and stays open",
+          "expected": "a bill of another company was read into a run"
         }
       ]
     },

@@ -366,7 +366,7 @@ export function repeatRefusal(
     case 'repeatChanged':
       return 'Somebody changed it since you looked. Look at it again.';
     case 'repeatTwice':
-      return 'This journal is set up to repeat already. Another one makes a second draft for each month. Say yes to that below, or change the one that stands.';
+      return 'This journal is set up to repeat already. While that one runs, another one makes a second draft for each month. Say yes to that below, or change the one that stands.';
     case 'repeatMonthMade':
       return `The draft of ${monthWords(detail)} is made already, and what was made stays. Change that draft itself, and start from the month after it.`;
     case 'repeatBeforeFirst':
