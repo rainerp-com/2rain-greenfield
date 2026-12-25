@@ -347,10 +347,15 @@ test(
                     l.quantity,
                     l.minor,
                   ]),
+                  other: costPlan.other.map((l) => l.minor),
                 };
               };
               const planned = [[item, '1', '4000']];
-              assert.deepEqual(await figures(), { planned, used: [] });
+              assert.deepEqual(await figures(), {
+                planned,
+                used: [],
+                other: [],
+              });
               const order = await w.order('Tank order', [
                 { item, quantity: '1', for: job.lines[0]!, rate: '40' },
               ]);
@@ -360,15 +365,16 @@ test(
               await d.confirm(RECEIVE, await d.review(RECEIVE, arrival));
               assert.deepEqual(
                 await figures(),
-                { planned, used: planned },
+                { planned, used: planned, other: [] },
                 'a direct delivery is not planned and used once',
               );
               assert.equal(await d.cost(job.recordId), '40.00');
-              // Its freight is a cost of the job that nobody planned.
+              // Its freight is a cost of the job beside its parts, not planned.
               await freight('12', arrival);
               assert.deepEqual(await figures(), {
                 planned,
-                used: [[item, '1', '5200']],
+                used: planned,
+                other: ['1200'],
               });
               assert.equal(await d.cost(job.recordId), '52.00');
             },
