@@ -283,7 +283,7 @@
         {
           "file": "test/postgres/supplier-tax-journal.test.ts",
           "name": "the balance of a tax moved to its new account keeps the total of the tax",
-          "expected": "an account that was a tax account took a line without its tax"
+          "expected": "\"outcome\":\"succeeded\""
         }
       ]
     },

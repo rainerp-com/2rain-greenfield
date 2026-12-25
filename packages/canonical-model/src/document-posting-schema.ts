@@ -48,7 +48,10 @@ const documentPosting = z.strictObject({
   state: z.strictObject({ field: id, from: id, to: id }),
   roles: roleMap.refine((value) => Object.keys(value).length >= 1),
   options: roleMap,
-  /** SALES-TAX-T7A, the ledger's journal only: which tax a line is about, by
+});
+/** The ledger's journal, which can name the tax of a line. */
+const journalPosting = documentPosting.extend({
+  /** SALES-TAX-T7A: which tax a line is about, by
    * its name, and whether it was claimed back or is a payment. */
   handTax: z
     .strictObject({
@@ -83,16 +86,16 @@ const stockTransfer = z.strictObject({
 });
 export type StockTransferBinding = z.infer<typeof stockTransfer>;
 export const DocumentPostingBinding = z.union([
-  documentPosting,
+  journalPosting,
   stockTransfer,
-  documentPosting.extend({
+  journalPosting.extend({
     bindingVersion: z.literal(COST_OBJECT_BINDING_VERSION),
     costObject: z.strictObject({
       scope: z.enum(['header', 'line']),
       relationId: id,
     }),
   }),
-  documentPosting.extend({
+  journalPosting.extend({
     bindingVersion: z.literal(LEDGER_DIMENSION_BINDING_VERSION),
     dimensions: z
       .array(
