@@ -382,6 +382,7 @@ const suiteDefinitions = [
       'test/unit/reverse-on-surface.test.ts',
       'test/unit/rollups-nested.test.ts',
       'test/unit/sales-definition.test.ts',
+      'test/unit/sales-tax-page.test.ts',
       'test/unit/schedule-spread.test.ts',
       'test/unit/schedule-work.test.ts',
       'test/unit/search-key.test.ts',

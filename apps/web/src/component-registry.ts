@@ -54,6 +54,25 @@ import type {
 } from '../../../packages/canonical-model/src/due-again.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import {
+  accountOf,
+  claimsBack,
+  daysWords,
+  placeName,
+  stillMissing,
+  taxHref,
+  taxName,
+  TAX_PARAMETER,
+  TAX_TITLE,
+  TAX_WORDS,
+  USE_WORDS,
+  versionWords,
+  whenWords,
+  whoWords,
+  type TaxForm,
+  type TaxPage,
+  type TaxUse,
+} from './tax-settings.js';
+import {
   dueHref,
   DUE_PARAMETER,
   DUE_REFUSALS,
@@ -5591,6 +5610,384 @@ export function duePageBody(
         ? `<p role="alert" data-due-refusal="${answer.kind}">${escapeHtml(DUE_REFUSALS[answer.kind])}</p>`
         : `<p data-due-counts>Overdue: ${String(answer.counts.overdue)} · Due soon: ${String(answer.counts.soon)} · Not known: ${String(answer.counts.unknown)} · Not due yet: ${String(answer.counts.later)}</p>${answer.rows.length ? dueTable(answer.rows, links, `Worked out for ${answer.today}`) : '<p>Nothing to show here.</p>'}${dueMore(answer)}`;
   return `<section class="panel open-accounts" data-due-page><header><h1>Due</h1></header>${form}${body}</section>`;
+}
+
+/* SALES-TAX-T2: the Sales tax page. Its words are in `tax-settings.ts`. */
+type TaxMain = Extract<TaxPage, { kind: 'main' }>;
+type TaxFormPage = Extract<TaxPage, { kind: 'form' }>;
+
+const taxTable = (
+  columns: readonly string[],
+  rows: readonly (readonly string[])[],
+  mark = '',
+) =>
+  `<div class="data-table-wrap"><table class="review-pairs" role="table"${mark}><thead role="rowgroup"><tr role="row">${columns.map((name) => `<th scope="col" role="columnheader">${escapeHtml(name)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+    .map(
+      ([head, ...cells]) =>
+        `<tr role="row"><th scope="row" role="rowheader">${head!}</th>${cells.map((cell, at) => `<td role="cell" data-column-label="${escapeHtml(columns[at + 1]!)}">${cell}</td>`).join('')}</tr>`,
+    )
+    .join('')}</tbody></table></div>`;
+const taxLink = (
+  page: TaxMain,
+  form: TaxForm,
+  label: string,
+  ask: Readonly<Record<string, string>> = {},
+  about = '',
+) =>
+  `<a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId, form, ...ask }))}"${about ? ` aria-label="${escapeHtml(`${label}: ${about}`)}"` : ''}>${escapeHtml(label)}</a>`;
+
+function taxRates(page: TaxMain): string {
+  const { settings } = page;
+  const codes = settings.codes
+    .map((code) => {
+      const versions = code.versions.map((version) => [
+        escapeHtml(version.effectiveFrom),
+        escapeHtml(versionWords(settings, version)),
+        escapeHtml(
+          !version.counts
+            ? '—'
+            : version.until === null
+              ? 'until newer rates'
+              : daysWords(version.effectiveFrom, version.until)
+                  .split('up to and including ')
+                  .at(-1)!,
+        ),
+        version.counts ? 'Yes' : 'No: newer rates took its place',
+        escapeHtml(
+          `${whoWords(version.enteredBy, page.principalId)}, ${whenWords(version.enteredAt)}`,
+        ),
+      ]);
+      return `<section data-tax-code="${escapeHtml(code.code)}"><h3>${escapeHtml(code.code)} · ${escapeHtml(code.label)}${code.active ? '' : ' · not in use'}</h3>${taxTable(['From', 'Rates', 'Last day', 'Counts', 'Entered by'], versions)}<p>${taxLink(page, 'code', 'Enter the rates again', { code: code.code }, code.code)} ${taxLink(page, 'codeName', 'Name, and in use or not', { code: code.code }, code.code)}</p></section>`;
+    })
+    .join('');
+  const named = (
+    items: readonly { id: string; label: string; shown: string }[],
+    form: 'place' | 'taxName',
+    key: 'place' | 'tax',
+    none: string,
+  ) =>
+    items.length
+      ? `<ul>${items.map((one) => `<li>${escapeHtml(one.shown)} ${taxLink(page, form, 'Correct the name', { [key]: one.id }, one.shown)}</li>`).join('')}</ul>`
+      : `<p>${none}</p>`;
+  return `<section class="panel" data-tax-places><h2>Places</h2><p>A place is where a tax is charged and where a company has a tax number.</p>${named(
+    settings.places.map((one) => ({
+      id: one.placeId,
+      label: one.label,
+      shown: one.label,
+    })),
+    'place',
+    'place',
+    'No place yet.',
+  )}<p>${taxLink(page, 'place', 'Add a place')}</p></section><section class="panel" data-tax-rates><h2>Tax codes and rates</h2><p>A tax code holds one or more taxes with their rates from a day. A bill line names a code. Rates typed wrong are entered again: the rates entered last count.</p>${codes || '<p>No tax code yet.</p>'}<p>${
+    settings.places.length
+      ? taxLink(page, 'code', 'Add a tax code')
+      : 'Add a place first. Then you can add a tax code.'
+  }</p>${
+    settings.taxes.length
+      ? `<h3>Names of the taxes</h3>${named(
+          settings.taxes.map((one) => ({
+            id: one.componentId,
+            label: one.label,
+            shown: taxName(settings, one.componentId),
+          })),
+          'taxName',
+          'tax',
+          '',
+        )}`
+      : ''
+  }</section>`;
+}
+
+function taxNumbers(page: TaxMain): string {
+  const { settings } = page;
+  const rows = settings.numbers.map((one) => [
+    escapeHtml(one.registrationNumber),
+    escapeHtml(placeName(settings, one.placeId)),
+    escapeHtml(daysWords(one.effectiveFrom, one.effectiveTo)),
+    `${taxLink(page, 'numberFix', 'Correct the number', { number: one.registrationId }, one.registrationNumber)}${one.effectiveTo === null ? ` ${taxLink(page, 'numberEnd', 'Enter its last day', { number: one.registrationId }, one.registrationNumber)}` : ''}`,
+  ]);
+  return `<section class="panel" data-tax-numbers><h2>Tax numbers of ${escapeHtml(page.company.label)}</h2>${rows.length ? taxTable(['Number', 'Place', 'Counts', 'Change'], rows) : '<p>No tax number yet.</p>'}<p>${
+    settings.places.length
+      ? taxLink(page, 'number', 'Add a tax number')
+      : page.allCompanies
+        ? 'Add a place first. Then you can add a tax number.'
+        : 'There is no place yet. A person who may set up the accounts of all companies adds it first.'
+  }</p></section>`;
+}
+
+function taxAccounts(page: TaxMain): string {
+  const { settings } = page;
+  const { accounts } = settings;
+  if (!accounts)
+    return '<section class="panel" data-tax-accounts><h2>Accounts</h2><p>You may not see the accounts of this company, so “Still missing” says nothing about them.</p></section>';
+  const rows = settings.taxes.flatMap((tax) =>
+    (['collected', 'paid'] as const).map((use: TaxUse) => {
+      const now = accountOf(settings, tax.componentId, use);
+      const own = accounts.filter(
+        (one) =>
+          one.taxId === tax.componentId &&
+          one.taxUse === use &&
+          one.currency !== null,
+      );
+      const name = `${taxName(settings, tax.componentId)}, ${USE_WORDS[use]}`;
+      return [
+        escapeHtml(name),
+        [
+          now
+            ? `${now.code} ${now.label}${now.active ? '' : ' (switched off)'}`
+            : use === 'paid' && !claimsBack(settings, tax.componentId)
+              ? 'Not needed: nothing of this tax is claimed back'
+              : 'No account yet',
+          ...own.map(
+            (one) =>
+              `For bills in ${one.currency!} this one counts instead: ${one.code} ${one.label}${one.active ? '' : ' (switched off)'}`,
+          ),
+        ]
+          .map(escapeHtml)
+          .join('<br>'),
+        taxLink(
+          page,
+          'account',
+          now ? 'Choose another account' : 'Choose the account',
+          { tax: tax.componentId, use },
+          name,
+        ),
+      ];
+    }),
+  );
+  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. Choosing one is the same as “Put account”, with the same right.</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
+}
+
+const TAX_CHANGES: Readonly<Record<string, string>> = {
+  putCode: 'Tax code',
+  putPlace: 'Place',
+  nameTax: 'Name of a tax',
+  putRegistration: 'Tax number',
+  correctNumber: 'Tax number corrected',
+  starter: 'Starter',
+};
+function taxHistory(page: TaxMain): string {
+  // A person who keeps one company's numbers reads those changes only.
+  const rows = page.settings.history
+    .filter(
+      (one) =>
+        page.allCompanies ||
+        one.action === 'putRegistration' ||
+        one.action === 'correctNumber',
+    )
+    .map((one) => {
+      const details = one.details as {
+        readonly code?: string;
+        readonly label?: string;
+        readonly registrationId?: string;
+        readonly registrationNumber?: string;
+        readonly effectiveTo?: string;
+        readonly version?: { readonly effectiveFrom?: string };
+        readonly prior?: {
+          readonly label?: string;
+          readonly registrationNumber?: string;
+        };
+      };
+      const number = page.settings.numbers.find(
+        (held) => held.registrationId === details.registrationId,
+      )?.registrationNumber;
+      const before = details.prior?.label ?? details.prior?.registrationNumber;
+      const what = [
+        details.code,
+        details.label,
+        details.registrationNumber ?? number,
+        details.version?.effectiveFrom &&
+          `rates from ${details.version.effectiveFrom}`,
+        details.effectiveTo && 'last day entered',
+        before && `before: ${before}`,
+      ]
+        .filter(Boolean)
+        .join(', ');
+      return [
+        escapeHtml(TAX_CHANGES[one.action] ?? 'Change'),
+        escapeHtml(what),
+        escapeHtml(whoWords(one.by, page.principalId)),
+        escapeHtml(whenWords(one.at)),
+      ];
+    });
+  return rows.length
+    ? `<section class="panel" data-tax-history><details><summary>Changes, the newest first</summary>${taxTable(['Change', 'What', 'Who', 'When'], rows)}</details></section>`
+    : '';
+}
+
+function taxMissing(page: TaxMain): string {
+  const missing = stillMissing(page.settings, page.today);
+  const day = page.ownDay
+    ? ''
+    : `<p>The company’s own day could not be read, so this is worked out for ${escapeHtml(page.today)}, the day in UTC.</p>`;
+  return missing.length
+    ? `<section class="panel" data-tax-missing><h2>Still missing:</h2><p>Until this is entered, ${escapeHtml(page.company.label)} cannot use these codes on every bill.</p>${day}<ul>${missing.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul></section>`
+    : day && `<section class="panel">${day}</section>`;
+}
+
+const taxOptions = (
+  items: readonly { readonly id: string; readonly label: string }[],
+  chosen: string,
+  first: string,
+) =>
+  `<option value="">${escapeHtml(first)}</option>${items.map((one) => `<option value="${escapeHtml(one.id)}"${one.id === chosen ? ' selected' : ''}>${escapeHtml(one.label)}</option>`).join('')}`;
+
+function taxFormBody(page: TaxFormPage): string {
+  const { form, settings, values } = page;
+  const value = (name: string) => escapeHtml(values[name] ?? '');
+  const places = settings.places.map((one) => ({
+    id: one.placeId,
+    label: one.label,
+  }));
+  const input = (name: string, label: string, most: number, rest = '') =>
+    `<label class="tax-field">${escapeHtml(label)}<input name="${name}" maxlength="${String(most)}" value="${value(name)}" autocomplete="off"${rest}></label>`;
+  const date = (name: string, label: string) =>
+    `<label class="tax-field">${escapeHtml(label)}<input type="date" name="${name}" value="${value(name)}"></label>`;
+  const keep = (...names: string[]) =>
+    names
+      .filter((name) => values[name] !== undefined)
+      .map(
+        (name) => `<input type="hidden" name="${name}" value="${value(name)}">`,
+      )
+      .join('');
+  const radio = (
+    name: string,
+    options: readonly (readonly [string, string])[],
+  ) =>
+    options
+      .map(
+        ([id, label]) =>
+          `<label class="tax-tick"><input type="radio" name="${name}" value="${id}"${values[name] === id ? ' checked' : ''}> ${escapeHtml(label)}</label>`,
+      )
+      .join('');
+  const fields = (): { title: string; html: string } => {
+    switch (form) {
+      case 'code': {
+        const again = values.again === 'yes';
+        const rows = page.rows
+          .map((row, at) => {
+            const n = String(at);
+            const own = (name: string) => `${name}${n}`;
+            return `<fieldset class="open-accounts-form" data-tax-row="${n}"><legend>Tax ${String(at + 1)}</legend>${
+              settings.taxes.length
+                ? `<label>Tax<select name="${own('tax')}">${taxOptions(
+                    settings.taxes.map((one) => ({
+                      id: one.componentId,
+                      label: taxName(settings, one.componentId),
+                    })),
+                    row.tax,
+                    'A new tax, named here',
+                  )}</select></label>`
+                : `<input type="hidden" name="${own('tax')}" value="">`
+            }<label>Name of a new tax<input name="${own('name')}" maxlength="120" autocomplete="off" value="${escapeHtml(row.name)}"></label><label>Place of a new tax<select name="${own('place')}">${taxOptions(places, row.place, 'Choose a place')}</select></label><label>Rate in percent<input name="${own('rate')}" inputmode="decimal" maxlength="10" autocomplete="off" value="${escapeHtml(row.rate)}"></label><label>Claimed back on your bills, in percent<input name="${own('back')}" inputmode="decimal" maxlength="10" autocomplete="off" value="${escapeHtml(row.back)}"></label></fieldset>`;
+          })
+          .join('');
+        return {
+          title: again
+            ? `Enter the rates of ${values.code ?? ''} again`
+            : 'Add a tax code',
+          html: `${again ? `<p>All taxes of the code are entered together. The new rates count from the day you enter.</p>${keep('code', 'again', 'seenVersion')}` : `${input('code', 'Tax code, for example X1', 32)}${input('label', 'Name', 120)}`}${date('from', 'First day these rates count')}${rows}<label class="tax-tick"><input type="checkbox" name="untaxed" value="yes"${values.untaxed === 'yes' ? ' checked' : ''}> No tax: this code is for what is not taxed</label>${page.rows.length < 8 ? '<p><button class="secondary-action" type="submit" name="taxStep" value="more">Room for another tax</button></p>' : ''}`,
+        };
+      }
+      case 'codeName':
+        return {
+          title: `Tax code ${values.code ?? ''}`,
+          html: `${keep('code')}${input('label', 'Name', 120)}<fieldset><legend>In use</legend>${radio(
+            'active',
+            [
+              ['yes', 'Yes'],
+              ['no', 'No, a new bill with this code is refused'],
+            ],
+          )}</fieldset>`,
+        };
+      case 'place':
+        return {
+          title: values.place ? 'Correct the name of a place' : 'Add a place',
+          html: `${keep('place')}${input('label', 'Name of the place', 120)}`,
+        };
+      case 'taxName':
+        return {
+          title: 'Correct the name of a tax',
+          html: `<p>This name is printed on bills. Once a bill carries it, it stays.</p>${keep('tax')}${input('label', 'Name of the tax', 120)}`,
+        };
+      case 'number':
+        return {
+          title: 'Add a tax number',
+          html: `<label class="tax-field">Place<select name="place">${taxOptions(places, values.place ?? '', 'Choose a place')}</select></label>${input('value', 'Tax number', 64)}${date('from', 'First day it counts')}`,
+        };
+      case 'numberFix':
+        return {
+          title: 'Correct a tax number',
+          html: `${keep('number')}${input('value', 'Tax number', 64)}`,
+        };
+      case 'numberEnd':
+        return {
+          title: 'Enter the last day of a tax number',
+          html: `${keep('number')}<p>${escapeHtml(settings.numbers.find((one) => one.registrationId === values.number)?.registrationNumber ?? '')}</p>${date('last', 'Last day it counts')}`,
+        };
+      case 'account': {
+        const tax = values.tax ?? '';
+        const use = values.use === 'paid' ? 'paid' : 'collected';
+        return {
+          title: `Account for ${taxName(settings, tax)}, ${USE_WORDS[use]}`,
+          html: `${keep('tax', 'use', 'seenAccount')}<p>Accounts can be entered once the books of the company have started.</p>${input('account', 'Account code', 32)}${input('label', 'Account name', 200)}<fieldset><legend>This account</legend>${radio(
+            'there',
+            [
+              ['no', 'is new: add it to the books'],
+              [
+                'yes',
+                'is already in the books: I typed its name as it stands there',
+              ],
+            ],
+          )}</fieldset>`,
+        };
+      }
+    }
+  };
+  const { title, html } = fields();
+  return `<form method="post" action="${escapeHtml(taxHref())}" class="panel open-accounts" data-tax-form="${form}"><h2>${escapeHtml(title)}</h2><input type="hidden" name="taxForm" value="${form}"><input type="hidden" name="company" value="${escapeHtml(page.company.recordId)}"><div class="open-accounts">${html}</div><p>Nothing is entered yet: the next page shows every figure and asks you.</p><p><button class="primary-action" type="submit" name="taxStep" value="review">Look at it</button> <a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId }))}">Back without a change</a></p></form>`;
+}
+
+export function taxSettingsBody(
+  page: Exclude<TaxPage, { kind: 'denied' | 'go' }>,
+): string {
+  const heading = `<header class="surface-heading"><h1>${TAX_TITLE}</h1></header>`;
+  const picker = (
+    companies: readonly { readonly recordId: string; readonly label: string }[],
+    chosen: string,
+  ) =>
+    companies.length > 1
+      ? `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${TAX_PARAMETER}" value=""><label>Company<select name="company" required>${taxOptions(
+          companies.map((one) => ({ id: one.recordId, label: one.label })),
+          chosen,
+          'Choose a company',
+        )}</select></label><button type="submit">Show</button></form>`
+      : '';
+  if (page.kind === 'waiting')
+    return `${heading}<section class="panel" data-tax-waiting><p>${escapeHtml(TAX_WORDS.waiting)}</p><p><a class="secondary-action" href="/?customize">Open Customize</a></p></section>`;
+  if (page.kind === 'choose')
+    return `${heading}<section class="panel" data-tax-page>${picker(page.companies, '')}</section>`;
+  const alert = page.alert
+    ? `<p class="panel" role="alert">${escapeHtml(page.alert)}</p>`
+    : '';
+  if (page.kind === 'form') return `${heading}${alert}${taxFormBody(page)}`;
+  if (page.kind === 'review') {
+    const { shown } = page;
+    return `${heading}<section class="panel" data-confirmation-step data-tax-review><h2>${escapeHtml(shown.heading)}</h2><p>${escapeHtml(shown.counts)}</p>${taxTable(
+      ['What', 'Now', 'After your yes'],
+      shown.rows.map((row) => row.map(escapeHtml)),
+    )}${shown.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${shown.outOfUse.length ? `<div role="note" data-tax-out-of-use><p><strong>These rates go out of use and count on no day any more:</strong></p><ul>${shown.outOfUse.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul></div>` : ''}<form method="post" action="${escapeHtml(taxHref())}"><input type="hidden" name="company" value="${escapeHtml(page.company.recordId)}">${Object.entries(
+      shown.hidden,
+    )
+      .map(
+        ([name, value]) =>
+          `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+      )
+      .join(
+        '',
+      )}<p><button class="primary-action" type="submit" name="taxStep" value="confirm">${escapeHtml(shown.yes)}</button> <a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId }))}">No, go back</a></p></form></section>`;
+  }
+  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxHistory(page)}`;
 }
 
 /** REPAIR-EDGES-1: the records this bill or invoice was raised from. */

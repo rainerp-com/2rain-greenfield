@@ -220,6 +220,7 @@ export const reachabilityProducers = [
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/work-plan-read.test.ts',
     'test/unit/xlsx-writer.test.ts',
+    'test/unit/sales-tax-page.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',

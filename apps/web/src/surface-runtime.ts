@@ -1,3 +1,11 @@
+import {
+  OLD_TAX_CODES,
+  TAX_TITLE,
+  taxHref,
+  taxSettingsPage,
+  type TaxAccountInput,
+  type TaxSettingsScreens,
+} from './tax-settings.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
@@ -428,6 +436,7 @@ import {
   mergedNoticeHtml,
   openAccountsBody,
   duePageBody,
+  taxSettingsBody,
   recordMergeBody,
   openItemAccountsHtml,
   renderEmailForm,
@@ -1027,6 +1036,8 @@ export interface SurfaceRuntimeGateways {
   readonly stockNumbers?: StockNumbersGateway;
   /** LOT-SERIAL-2: the owner's switch, and what the item page says of it. */
   readonly stockTracking?: StockTrackingScreens;
+  /** SALES-TAX-T2: the Sales tax page; absent in the real sign-in. */
+  readonly taxSettings?: TaxSettingsScreens;
   /** SUPPLIER-CREDIT-1: "Returned, credit expected" for this record. */
   readonly creditsWaiting?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -1814,6 +1825,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           url,
         );
   const workspaceContext = pageContext ?? landingContext;
+  await loadShellMenu(view, gateways);
   // The sidebar's queue counts, read with the page's other reads (SPEED-1).
   await loadQueueCounts(
     view,
@@ -5144,9 +5156,10 @@ interface SendingToday {
   readonly own: boolean;
 }
 
-async function sendingToday(
+/** The company's day now, by its own calendar. */
+export async function sendingToday(
   view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
+  gateways: Pick<SurfaceRuntimeGateways, 'clock' | 'companyCivilDays'>,
   company: string,
 ): Promise<SendingToday> {
   const now = gateways.clock?.() ?? new Date();
@@ -15209,10 +15222,14 @@ export function renderWorkflowApprovals(
 export async function renderOpenAccounts(
   view: RuntimeViewContract.RequestRuntimeView,
   url: URL,
-  gateways: Pick<SurfaceRuntimeGateways, 'openAccounts' | 'queryGateway'>,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'openAccounts' | 'queryGateway' | 'taxSettings'
+  >,
 ): Promise<SurfaceRuntimeResponse> {
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
+  await loadShellMenu(view, gateways);
   const ask = readOpenAccountsAsk(url);
   if (!ask || !gateways.openAccounts)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
@@ -15285,6 +15302,96 @@ export async function renderOpenAccounts(
   });
 }
 
+/** The idempotency key of one yes: the same grant is always the same change. */
+const keyOfGrant = (grant: string) => {
+  const hex = createHash('sha256').update(grant).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
+/**
+ * SALES-TAX-T2: places, tax numbers, tax codes with their rates, and the
+ * account of each tax. The catalog reviews and confirms; an account goes
+ * through the application's own "Put account" with a grant for these inputs.
+ */
+export async function renderTaxSettings(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  const denied = () =>
+    renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' });
+  const selection = selectSurface(view, '/');
+  const { taxSettings: screens } = gateways;
+  if ('statusCode' in selection || !screens) return denied();
+  const mayPut = async (operationId: string, input: TaxAccountInput) =>
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      [operationId],
+      input.recordId,
+    )) === 'eligible';
+  const page = await taxSettingsPage(
+    view,
+    url,
+    {
+      screens,
+      companies: await openAccountsCompanies(view, gateways.queryGateway),
+      today: (company) => sendingToday(view, gateways, company),
+      accountReview: async (operationId, input) =>
+        (await mayPut(operationId, input))
+          ? gateways.operationMediation.renderConfirmationGrant(
+              view,
+              gateways.operationMediation.issueOrdinaryGrant(
+                view,
+                operationId,
+                { ...input },
+              ),
+            )
+          : null,
+      accountConfirm: async (operationId, input, grant) => {
+        if (!(await mayPut(operationId, input))) return false;
+        await gateways.operationMediation.resolveConfirmationGrant(view, grant);
+        const { outcome } = await gateways.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId,
+            input: { ...input },
+            confirmationGrant: grant,
+            // A second press of the same yes is the same change.
+            idempotencyKey: keyOfGrant(grant),
+          },
+          gateways.operationMediation.issueInvocation(
+            view,
+            'UI',
+            input.recordId,
+          ),
+        );
+        return outcome === 'succeeded';
+      },
+    },
+    submission,
+  );
+  if (page.kind === 'denied') return denied();
+  if (page.kind === 'go')
+    return { html: '', statusCode: 303, location: page.location };
+  await loadShellMenu(view, gateways);
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      taxSettingsBody(page),
+      null,
+      false,
+      null,
+      TAX_TITLE,
+    ),
+    statusCode: 'status' in page ? page.status : 200,
+  });
+}
+
 /** The record types something is due on, for the page's own choice. */
 const dueTypes = (view: RuntimeViewContract.RequestRuntimeView) =>
   [
@@ -15337,10 +15444,14 @@ async function dueBeforeBookingsEnd(
 export async function renderDue(
   view: RuntimeViewContract.RequestRuntimeView,
   url: URL,
-  gateways: Pick<SurfaceRuntimeGateways, 'dueAgain' | 'queryGateway'>,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'dueAgain' | 'queryGateway' | 'taxSettings'
+  >,
 ): Promise<SurfaceRuntimeResponse> {
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
+  await loadShellMenu(view, gateways);
   const ask = readDueAsk(url);
   if (!ask || !gateways.dueAgain)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
@@ -15472,9 +15583,13 @@ async function mergeChoices(
 export async function renderRecordMerge(
   view: RuntimeViewContract.RequestRuntimeView,
   url: URL,
-  gateways: Pick<SurfaceRuntimeGateways, 'recordMerges' | 'queryGateway'>,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'recordMerges' | 'queryGateway' | 'taxSettings'
+  >,
   submission: Readonly<Record<string, string>> | null,
 ): Promise<SurfaceRuntimeResponse> {
+  await loadShellMenu(view, gateways);
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
   const ask = readRecordMergeAsk(url);
@@ -15646,7 +15761,7 @@ export async function withMergedNotice(
 async function openAccountsCompanies(
   view: RuntimeViewContract.RequestRuntimeView,
   gateway: SemanticQueryGateway,
-): Promise<readonly { recordId: string; label: string }[]> {
+): Promise<readonly { recordId: string; label: string; revision: number }[]> {
   const { queryId } = COMPANY_LIST_QUERY;
   const field = (name: string) =>
     COMPANY_LIST_QUERY.sourceEntityId.replace(':entity.', ':field.') +
@@ -15658,7 +15773,7 @@ async function openAccountsCompanies(
         const label = record.values[field('name')];
         return typeof label === 'string' &&
           String(record.values[field('status')]).endsWith('_active')
-          ? [{ recordId: record.recordId, label }]
+          ? [{ recordId: record.recordId, label, revision: record.revision }]
           : [];
       },
     );
@@ -15919,6 +16034,7 @@ export async function renderStockNumberPage(
   gateways: SurfaceRuntimeGateways,
   asked: { readonly number: string; readonly itemId: string | null },
 ): Promise<SurfaceRuntimeResponse> {
+  await loadShellMenu(view, gateways);
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
   const companies = new Map(
@@ -16126,9 +16242,13 @@ function shellDocument(
   const due = dueAgainOf(view.projections.surface.payload).rules.length
     ? `<a href="${escapeHtml(dueHref({ company: workspaceContext?.selectedRecordId ?? null }))}">Due</a>`
     : '';
+  // SALES-TAX-T2: named only for a person who may open it.
+  const salesTax = loadedShellMenus.get(view)?.salesTax
+    ? `<a href="${escapeHtml(taxHref())}">${TAX_TITLE}</a>`
+    : '';
   const sidebarHtml = renderSidebarNavigation(
     view,
-    sidebarNavigation(navigation, launcher),
+    withoutUnusedList(view, sidebarNavigation(navigation, launcher)),
     surfaces,
     selected,
     workspaceContext,
@@ -16166,7 +16286,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${salesTax}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
@@ -16700,6 +16820,7 @@ async function loadPostedQueueCounts(
     binding,
     new URL(requestUrl, 'http://surface-runtime.local'),
   );
+  await loadShellMenu(view, gateways);
   await loadQueueCounts(
     view,
     selection.navigation,
@@ -16708,6 +16829,100 @@ async function loadPostedQueueCounts(
     scope.length === 1 ? scope[0]! : null,
     gateways.clock?.() ?? new Date(),
   );
+}
+
+/**
+ * SALES-TAX-T2: what this person's menu names besides the release's own tree,
+ * and which of its lists it leaves out. Asked once for each request.
+ */
+interface ShellMenu {
+  readonly salesTax: boolean;
+  /** The built-in list of one-rate tax codes, where it has no record. */
+  readonly unusedList: string | null;
+}
+const loadedShellMenus = new WeakMap<object, ShellMenu>();
+/**
+ * Lists seen with a record, by the gateway that read them. No record is ever
+ * deleted, so it stays so for as long as that gateway serves.
+ */
+const usedLists = new WeakMap<SemanticQueryGateway, Set<string>>();
+
+export async function loadShellMenu(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'taxSettings'>,
+): Promise<void> {
+  if (loadedShellMenus.has(view)) return;
+  loadedShellMenus.set(view, {
+    // A menu that cannot be worked out names nothing new and hides nothing.
+    salesTax:
+      (await gateways.taxSettings?.offered(view).catch(() => false)) ?? false,
+    // Where the new page is not offered the list is the only door, so it stays.
+    unusedList: gateways.taxSettings
+      ? await unusedTaxCodes(view, gateways.queryGateway).catch(() => null)
+      : null,
+  });
+}
+
+/** The list's surface when it has no record, archived ones included. */
+async function unusedTaxCodes(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: SemanticQueryGateway,
+): Promise<string | null> {
+  const list = readCompiledSurfaceManifest(view).surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'list' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface)?.endsWith(OLD_TAX_CODES) === true,
+  );
+  if (!list) return null;
+  const queryId = list.dataSourceQueryId;
+  const key = `${view.tenantId} ${view.environmentId} ${queryId}`;
+  if (
+    usedLists.get(gateway)?.has(key) ||
+    // Who may not read the list cannot be told that it is empty.
+    (await gateway.previewEligibility(view, queryId, null)) !== 'eligible'
+  )
+    return null;
+  const { listCoverage } = requireSharedListResult(
+    await gateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: {
+        includeArchived: true,
+        list: {
+          schemaVersion: SHARED_LIST_QUERY_VERSION,
+          cursor: null,
+          pageSize: 1,
+          search: '',
+          matchMode: 'substring',
+          sort: [],
+          relationLabels: [],
+        },
+      },
+    }),
+  );
+  if (listCoverage.totalCount === 0) return list.surfaceId;
+  usedLists.set(gateway, (usedLists.get(gateway) ?? new Set()).add(key));
+  return null;
+}
+
+/** The menu without the lists that are left out of it. */
+function withoutUnusedList(
+  view: object,
+  entries: readonly CompiledNavigationEntry[],
+): readonly CompiledNavigationEntry[] {
+  const unused = loadedShellMenus.get(view)?.unusedList ?? null;
+  if (unused === null) return entries;
+  const read = (
+    list: readonly CompiledNavigationEntry[],
+  ): CompiledNavigationEntry[] =>
+    list.flatMap((entry): CompiledNavigationEntry[] => {
+      if (entry.kind === 'navigationSurface')
+        return entry.surfaceId === unused ? [] : [entry];
+      const children = read(entry.children);
+      return children.length > 0 ? [{ ...entry, children }] : [];
+    });
+  return read(entries);
 }
 
 function queueCountsFor(

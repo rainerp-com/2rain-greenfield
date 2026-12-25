@@ -57,6 +57,7 @@ import {
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
+import { TAX_PARAMETER } from './tax-settings.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -117,6 +118,8 @@ import {
   loadStaffNames,
   renderSurfaceRuntime,
   renderDue,
+  renderTaxSettings,
+  loadShellMenu,
   renderOpenAccounts,
   renderMyTime,
   recordApprovalWarnings,
@@ -1571,6 +1574,31 @@ async function handleRequest(
       );
       return;
     }
+    // SALES-TAX-T2: one page for reading, the review and the yes.
+    if (
+      gateways?.taxSettings &&
+      url.searchParams.has(TAX_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      if (submission && !sameOriginRequest(request)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderTaxSettings(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
     if (
       gateways?.dueAgain &&
       request.method === 'GET' &&
@@ -1634,6 +1662,7 @@ async function handleRequest(
                   })
               : 'invalid';
           const waiting = await approvalGateway.worklist(view);
+          await loadShellMenu(view, gateways);
           return renderRecordApprovals(
             view,
             await nameRecordApprovals(view, gateways, waiting),
@@ -1677,11 +1706,13 @@ async function handleRequest(
       const clock = gateways.timeClock;
       const result = await entry.run(
         { headers: request.headers },
-        async (view) =>
-          renderMyTime(
+        async (view) => {
+          await loadShellMenu(view, gateways);
+          return renderMyTime(
             view,
             await clock.myTime!(view as never).catch(() => null),
-          ),
+          );
+        },
       );
       writeHtml(
         response,
@@ -1745,8 +1776,9 @@ async function handleRequest(
       }
       const result = await entry.run(
         { headers: request.headers },
-        async (view) =>
-          renderWorkflowApprovals(
+        async (view) => {
+          if (gateways) await loadShellMenu(view, gateways);
+          return renderWorkflowApprovals(
             view,
             await loadWorkflowApprovals(
               trustedContextForRequestRuntimeView(view),
@@ -1756,7 +1788,8 @@ async function handleRequest(
                 ((plan) =>
                   workflowStepReadState(view, gateways.queryGateway, plan)),
             ),
-          ),
+          );
+        },
       );
       const page = withLocalDemoIdentity(
         result,
