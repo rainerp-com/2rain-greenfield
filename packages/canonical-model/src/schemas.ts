@@ -82,6 +82,7 @@ import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
+import { monthlyBookSchemas } from './monthly-books.js';
 import { dueAgainSchemas } from './due-again-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
@@ -3691,6 +3692,8 @@ const dueAgain = dueAgainSchemas(CanonicalIdSchema);
 const changeHistory = changeHistorySchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
+// BOOKS-MONTH-1: which parts of the monthly books a company added.
+const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
 const documentEmails = documentEmailSchemas(CanonicalIdSchema);
 // POSTING-RULES-1: universal posting rules for owner-built documents.
@@ -4221,6 +4224,7 @@ const v6NormalizedShape = {
   ...dueAgain,
   ...changeHistory,
   ...companyBudget,
+  ...monthlyBooks,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
@@ -4414,6 +4418,7 @@ const v6AuthoredShape = {
   ...dueAgain,
   ...changeHistory,
   ...companyBudget,
+  ...monthlyBooks,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,

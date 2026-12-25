@@ -644,6 +644,14 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+// BOOKS-MONTH-1: the journal draft, and the same retired.
+const retiredJournal = structuredClone(base);
+declaration(
+  retiredJournal,
+  'entities',
+  'entityId',
+  id('entity.bookkeeping_draft'),
+).lifecycle = 'retired';
 // BOM-3a: a parts list whose lines may name another parts list.
 const partsLists = applied(base, [structureFixture.listChange()]) as Base;
 const retiredPartsLists = structuredClone(partsLists);
@@ -1883,6 +1891,19 @@ const cases = {
     change: isBudget,
     code: 'RETIRED_TARGET',
     subject: BUDGET,
+  },
+  // BOOKS-MONTH-1: a retired record type identifies it.
+  declareMonthlyBooks: {
+    source: base,
+    conflict: retiredJournal,
+    change: {
+      kind: 'declareMonthlyBooks',
+      part: 'repeatingJournal',
+      entity: id('entity.bookkeeping_draft'),
+      show: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.bookkeeping_draft'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

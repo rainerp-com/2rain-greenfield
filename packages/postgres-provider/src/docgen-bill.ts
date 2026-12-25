@@ -1098,7 +1098,7 @@ export async function executeBill(
         );
       // BILLED-STANDS-1: nor without the work it was started for, or beside
       // an agreed price. What it put on a draft before goes off it.
-      const beside = stop
+      const shut = stop
         ? null
         : await withModuleRuntimeRole(client, () =>
             pressStop(
@@ -1111,7 +1111,7 @@ export async function executeBill(
       // A button that names no stages bills nothing on a cancelled record, and
       // Issue refuses what it drafted before: it goes, so it holds no other.
       const held =
-        !beside &&
+        !shut &&
         (holdStates?.length ? holdStates.includes(state ?? '') : !stop);
       const fenceNow: SuppliedHeaderCell[] = fenceKeys.map((key) => ({
         entityId: source.entityId,
@@ -1614,7 +1614,7 @@ export async function executeBill(
             refusals.push(reason);
         }
       }
-      if (beside) refusals.push(beside);
+      if (shut) refusals.push(shut);
       else if (stop && (pending.length || stop.ended)) refusals.push(stopped());
       else if (pending.length && (party === null || currency === null))
         refusals.push(

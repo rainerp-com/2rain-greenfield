@@ -1,5 +1,8 @@
 import { orderedForRead } from './ordered-for-read.js';
 import { buyingOrders } from './buying-orders.js';
+import { cashFlowRead } from './cash-flow-read.js';
+import { paymentRun } from './payment-run.js';
+import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
@@ -364,6 +367,10 @@ export interface ComposedApplicationRuntime {
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
   readonly orderedFor: ReturnType<typeof orderedForRead>;
   readonly buyingOrders: ReturnType<typeof buyingOrders>;
+  /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
+  readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
+  readonly paymentRun: ReturnType<typeof paymentRun>;
+  readonly cashFlow: ReturnType<typeof cashFlowRead>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
@@ -740,6 +747,21 @@ export async function createComposedApplicationRuntime(
       orderedFor: orderedForRead(queryGateway, runtimePool),
       buyingOrders: buyingOrders(
         runtimePool,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
+      repeatingJournals: repeatingJournals(
+        runtimePool,
+        policy,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
+      cashFlow: cashFlowRead(runtimePool, queryGateway),
+      paymentRun: paymentRun(
+        runtimePool,
+        policy,
         queryGateway,
         operationGateway,
         operationMediation,
