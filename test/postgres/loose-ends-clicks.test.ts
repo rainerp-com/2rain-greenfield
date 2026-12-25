@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 200 s)
+// postgres-suite: postgres-452 (estimate 200 s)
 /**
  * LOOSE-ENDS-271 by clicking, in a real browser: a job is closed, its page
  * offers no clock and says why; the person named for it corrects its time and

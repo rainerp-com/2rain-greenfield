@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 110 s)
+// postgres-suite: postgres-487 (estimate 110 s)
 /**
  * WHOLE-SHOPS-1, the bill of its repair job alone, on PostgreSQL: a quote is
  * billed only at the stages its owner chose, and then with its own amounts.

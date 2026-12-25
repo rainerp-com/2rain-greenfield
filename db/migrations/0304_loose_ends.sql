@@ -5,7 +5,7 @@
 --    after it does; at a last stage that never comes, so it stands in nobody's way.
 -- 2. No clock starts on a record whose work is over, whether or not the owner chose stages.
 --
--- No table, no grant. Two functions nobody may call directly are new.
+-- No table, no grant. One function that nobody may call directly is new.
 
 -- Whether an entry counts as approved since then: it had ended, and nobody corrected or added it
 -- since. The same seconds as `isApproved` in docgen-time.ts. Not known since when: it counts.
@@ -153,39 +153,30 @@ DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')
   IF EXISTS (SELECT FROM north_star_internal.record_holds_among(ARRAY[record]) h WHERE (h.entity_id,h.record_id)=(entity,record))
     THEN RAISE EXCEPTION 'merge.held'; END IF; END $$;
 
--- The stage a record is in, read under a share lock, as 0303's time_stage_allows read it.
-CREATE FUNCTION north_star_internal.time_stage_of(t uuid,e uuid,storage jsonb,rule jsonb,at_record uuid) RETURNS text
-LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE spec jsonb; col text; stage text; BEGIN
-  SELECT value INTO STRICT spec FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=rule->>'entityId';
-  SELECT value->>'physicalName' INTO col FROM jsonb_array_elements(coalesce(spec->'columns','[]'))
-    WHERE value->>'canonicalFieldId'=rule->>'stateFieldId';
-  IF col IS NULL THEN
-    SELECT value->>'physicalName' INTO col FROM jsonb_array_elements(coalesce(spec->'derivedStateFields','[]'))
-      WHERE value->>'fieldId'=rule->>'stateFieldId'; END IF;
-  IF col IS NULL THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
-  EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE',
-    col,spec->>'physicalTableName') INTO stage USING t,e,at_record;
-  RETURN stage; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.time_stage_of(uuid,uuid,jsonb,jsonb,uuid) FROM PUBLIC;
-
--- 0303's body with that read, and the stages at which the work is over.
+-- 0303's body, asking besides the owner's stages where the work on the record, or on the one whose
+-- line it is, is over.
 CREATE OR REPLACE FUNCTION north_star_internal.time_stage_allows(
   t uuid,e uuid,storage jsonb,binding jsonb,link jsonb,record_key uuid,owner uuid
 ) RETURNS boolean LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE rule jsonb; at_record uuid; stage text; BEGIN
-  FOR rule IN SELECT value FROM jsonb_array_elements(coalesce(binding->'stages','[]')) LOOP
+DECLARE rule jsonb; spec jsonb; col text; at_record uuid; stage text; ended boolean; BEGIN
+  -- The stages the owner chose, then those where the work is over (LOOSE-ENDS-271): the caller reads
+  -- these from the pinned release and names them in this transaction.
+  FOR rule,ended IN SELECT value,false FROM jsonb_array_elements(coalesce(binding->'stages','[]'))
+      UNION ALL SELECT value,true FROM jsonb_array_elements(coalesce(nullif(current_setting('north_star.clock_over',true),'')::jsonb,'[]'))
+      ORDER BY 2 LOOP
     IF rule->>'entityId'=binding->>'entityId' THEN at_record := record_key;
     ELSIF rule->>'entityId'=link->>'targetEntityId' THEN at_record := owner;
     -- A rule this function cannot ask is never passed over.
     ELSE RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
-    stage := north_star_internal.time_stage_of(t,e,storage,rule,at_record);
-    IF stage IS NULL OR NOT rule->'stateIds' ? stage THEN RETURN false; END IF; END LOOP;
-  -- LOOSE-ENDS-271: nor where the work on the record, or on the one whose line it is, is over. The
-  -- caller reads those stages from the pinned release and names them in this transaction.
-  FOR rule IN SELECT value FROM jsonb_array_elements(coalesce(nullif(current_setting('north_star.clock_over',true),'')::jsonb,'[]')) LOOP
-    IF rule->>'entityId'=binding->>'entityId' THEN at_record := record_key;
-    ELSIF rule->>'entityId'=link->>'targetEntityId' THEN at_record := owner;
-    ELSE RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
-    IF rule->'stateIds' ? north_star_internal.time_stage_of(t,e,storage,rule,at_record) THEN RAISE EXCEPTION 'timeClock.recordOver'; END IF; END LOOP;
+    SELECT value INTO STRICT spec FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=rule->>'entityId';
+    SELECT value->>'physicalName' INTO col FROM jsonb_array_elements(coalesce(spec->'columns','[]'))
+      WHERE value->>'canonicalFieldId'=rule->>'stateFieldId';
+    IF col IS NULL THEN
+      SELECT value->>'physicalName' INTO col FROM jsonb_array_elements(coalesce(spec->'derivedStateFields','[]'))
+        WHERE value->>'fieldId'=rule->>'stateFieldId'; END IF;
+    IF col IS NULL THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
+    EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE',
+      col,spec->>'physicalTableName') INTO stage USING t,e,at_record;
+    IF ended AND rule->'stateIds' ? stage THEN RAISE EXCEPTION 'timeClock.recordOver';
+    ELSIF NOT ended AND (stage IS NULL OR NOT rule->'stateIds' ? stage) THEN RETURN false; END IF; END LOOP;
   RETURN true; END $$;

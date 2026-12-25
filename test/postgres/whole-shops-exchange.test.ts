@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 110 s)
+// postgres-suite: postgres-487 (estimate 110 s)
 /**
  * WHOLE-SHOPS-1, the exchange of its hire alone, on PostgreSQL: the first
  * machine comes back into stock as the other goes out.

@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "packet": "LOOSE-ENDS-271",
+  "entries": [
+    {
+      "name": "le271-clock-on-a-finished-job",
+      "claim": "The database refuses a clock where the work is over, though the owner chose no stages (silent harm: hours costed on a job that is closed).",
+      "file": "db/migrations/0304_loose_ends.sql",
+      "original": "    IF ended AND rule->'stateIds' ? stage THEN RAISE EXCEPTION 'timeClock.recordOver';",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'timeClock.recordOver';",
+      "test": {
+        "files": ["test/postgres/clock-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-over.test.ts",
+          "name": "no clock starts on a closed or a cancelled record, though nobody chose stages",
+          "expected": "a clock started on a closed job"
+        },
+        {
+          "file": "test/postgres/clock-over.test.ts",
+          "name": "nor on a line that is done, or whose record is closed",
+          "expected": "timeClock\\.recordOver"
+        },
+        {
+          "file": "test/postgres/clock-over.test.ts",
+          "name": "a clock that runs is stopped on a closed record, and the first press keeps its answer",
+          "expected": "timeClock\\.recordOver"
+        },
+        {
+          "file": "test/postgres/clock-over.test.ts",
+          "name": "closing and clocking in at one moment: the clock reads the stage the closing left",
+          "expected": "timeClock\\.recordOver"
+        }
+      ]
+    },
+    {
+      "name": "le271-clock-on-a-line-of-a-closed-job",
+      "claim": "A line is asked for the stage of the record it belongs to as well.",
+      "file": "packages/postgres-provider/src/time-clock.ts",
+      "original": "    return [entityId, ...(parent ? [parent] : [])].flatMap(",
+      "replacement": "    return [entityId, ...(parent ? [] : [])].flatMap(",
+      "test": {
+        "files": ["test/postgres/clock-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-over.test.ts",
+          "name": "nor on a line that is done, or whose record is closed",
+          "expected": "a clock started on a line of a closed job"
+        },
+        {
+          "file": "test/postgres/clock-over.test.ts",
+          "name": "closing and clocking in at one moment: the clock reads the stage the closing left",
+          "expected": "timeClock\\.recordOver"
+        }
+      ]
+    },
+    {
+      "name": "le271-merge-waits-for-ever",
+      "claim": "A merge asks only for time a button can still bill: time corrected or added after the last approval stands in nobody's way.",
+      "file": "db/migrations/0304_loose_ends.sql",
+      "original": "        AND v.cause IN ('correct','add') AND",
+      "replacement": "        AND v.cause IN ('correct','add') AND false AND",
+      "test": {
+        "files": ["test/postgres/merge-clocked-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-clocked-time.test.ts",
+          "name": "CLOCK-CLOSED-1: time corrected or added after the last stage is settled by hand, and does not stand in the way",
+          "expected": "what no button can bill blocks"
+        }
+      ]
+    },
+    {
+      "name": "le271-merge-loses-billable-time",
+      "claim": "Time the button can still bill keeps its customer from being merged away (silent harm: an hour nobody billed is lost).",
+      "file": "db/migrations/0304_loose_ends.sql",
+      "original": "            AND (NOT n.t ? 'approved' OR north_star_internal.time_approved(h,entered.since))\n",
+      "replacement": "            AND NOT n.t ? 'approved'\n",
+      "test": {
+        "files": ["test/postgres/merge-clocked-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-clocked-time.test.ts",
+          "name": "clocked time stands in the way of a merge while it can be billed, and not once it is invoiced",
+          "expected": "an hour nobody billed is lost"
+        },
+        {
+          "file": "test/postgres/merge-clocked-time.test.ts",
+          "name": "CLOCK-CLOSED-1: time corrected or added after the last stage is settled by hand, and does not stand in the way",
+          "expected": "an hour nobody billed is lost"
+        }
+      ]
+    },
+    {
+      "name": "le271-review-names-no-way-out",
+      "claim": "Before the yes the review of a correction says that no button bills it and that it is settled by hand (silent harm: 32.00 nobody asks for).",
+      "file": "apps/web/src/time-correction.ts",
+      "original": "        ...(about.approval === 'never' && act !== 'remove'",
+      "replacement": "        ...(about.approval === undefined && act !== 'remove'",
+      "test": {
+        "files": ["test/unit/time-correction-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-correction-words.test.ts",
+          "name": "the review says before the yes that nothing bills it, and the way out",
+          "expected": "cannot be approved again"
+        }
+      ]
+    },
+    {
+      "name": "le271-old-mark-up-read",
+      "claim": "A price stays hidden from whoever may read a mark-up table it was once made with (rights: with both, the cost is told).",
+      "file": "packages/runtime/src/role-reads.ts",
+      "original": "      roles.some(\n        ({ legalEntityId }) =>\n          legalEntityId === null ||",
+      "replacement": "      roles.some(\n        ({ legalEntityId }) =>\n          legalEntityId === undefined ||",
+      "test": {
+        "files": ["test/postgres/mark-up-unseen.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mark-up-unseen.test.ts",
+          "name": "his role reads it: hidden",
+          "expected": "the mark-up can be read"
+        },
+        {
+          "file": "test/postgres/mark-up-unseen.test.ts",
+          "name": "a second role alone reads it: hidden",
+          "expected": "the mark-up can be read"
+        }
+      ]
+    },
+    {
+      "name": "le271-new-record-of-somebody-else",
+      "claim": "A waiting step that makes a record for somebody else is nothing to a person who sees only their own.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "        start.relationIds.every((id) => links[id] === start.recordId))",
+      "replacement": "        start.relationIds.every((id) => links[id] !== null))",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "a waiting step that makes a record is nothing to who will not see that record",
+          "expected": "a job for somebody else is told"
+        },
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "the page of waiting steps asks it too: neither shown nor decided",
+          "expected": "another’s new job is told"
+        }
+      ]
+    },
+    {
+      "name": "le271-new-line-of-somebody-else",
+      "claim": "A waiting step that makes a line is asked whose record the line will belong to.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "          typeof id === 'string' ? id : NO_RECORD,\n        ))\n      )\n        return false;",
+      "replacement": "          typeof id === 'string' ? id : NO_RECORD,\n        ))\n      )\n        continue;",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "a waiting step that makes a record is nothing to who will not see that record",
+          "expected": "a task of somebody else’s job is told"
+        }
+      ]
+    }
+  ]
+}

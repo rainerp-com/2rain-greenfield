@@ -23,7 +23,7 @@
     {
       "name": "clock-fix-stage-of-the-record",
       "claim": "A clock on a line also asks for the stage of the record whose line it is.",
-      "file": "db/migrations/0303_clock_fix.sql",
+      "file": "db/migrations/0304_loose_ends.sql",
       "original": "    ELSIF rule->>'entityId'=link->>'targetEntityId' THEN at_record := owner;",
       "replacement": "    ELSIF rule->>'entityId'=link->>'targetEntityId' THEN CONTINUE;",
       "test": {
@@ -671,7 +671,7 @@
     {
       "name": "clock-fix-merge-asks-what-is-due",
       "claim": "A merge of two customers stops while something of invoiced time is still due, though an issued line names it.",
-      "file": "db/migrations/0303_clock_fix.sql",
+      "file": "db/migrations/0304_loose_ends.sql",
       "original": "          OR n.t IS NOT NULL AND north_star_internal.time_still_due(",
       "replacement": "          OR false AND north_star_internal.time_still_due(",
       "test": {

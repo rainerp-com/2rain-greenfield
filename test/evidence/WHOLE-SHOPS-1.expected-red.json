@@ -9,30 +9,30 @@
       "original": "      reached: now.compare(last) > 0,",
       "replacement": "      reached: now.compare(zero) > 0,",
       "test": {
-        "files": ["test/postgres/whole-shop-rental.test.ts"]
+        "files": ["test/unit/whole-shops-amounts.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/whole-shop-rental.test.ts",
-          "name": "an owner alone sets up a hire business and runs one hire, with a repair, to balanced books",
+          "file": "test/unit/whole-shops-amounts.test.ts",
+          "name": "fifteen days cost 900.00 and are not billed; the sixteenth makes 1,000.00 the cheapest",
           "expected": "billed before 28 days is cheapest"
         }
       ]
     },
     {
       "name": "ws1-exchange-stock-one-way",
-      "claim": "An exchange that does not bring the first machine back into stock is refused whole by the database, so two machines never stand out with one customer. It does not show that the stock figures of the page turn the journey red: with this break a wrong figure never appears.",
+      "claim": "An exchange that does not bring the first machine back into stock is refused whole by the database, so two machines never stand out with one customer.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
       "original": "            half('back'),\n",
       "replacement": "            null,\n",
       "test": {
-        "files": ["test/postgres/whole-shop-rental.test.ts"]
+        "files": ["test/postgres/whole-shops-exchange.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/whole-shop-rental.test.ts",
-          "name": "an owner alone sets up a hire business and runs one hire, with a repair, to balanced books",
-          "expected": "Exchange Machines: done"
+          "file": "test/postgres/whole-shops-exchange.test.ts",
+          "name": "an exchange brings the first machine back and takes the other out, never two with one customer",
+          "expected": "Exchange Machines: refused, not done"
         }
       ]
     },
@@ -43,12 +43,12 @@
       "original": "      differenceCents: String(cents - BigInt(allocated) - BigInt(reserved)),",
       "replacement": "      differenceCents: String(\n        cents === BigInt(allocated) + BigInt(reserved) ? 0n : cents,\n      ),",
       "test": {
-        "files": ["test/postgres/whole-shop-rental.test.ts"]
+        "files": ["test/unit/whole-shops-amounts.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/whole-shop-rental.test.ts",
-          "name": "an owner alone sets up a hire business and runs one hire, with a repair, to balanced books",
+          "file": "test/unit/whole-shops-amounts.test.ts",
+          "name": "back on day 33: 1,400.00 in all, less the 1,000.00 already billed",
           "expected": "the last invoice is not 1,400\\.00 less the 1,000\\.00 billed"
         }
       ]
@@ -60,12 +60,12 @@
       "original": "cents: amount.toString(),",
       "replacement": "cents: (amount / 10n).toString(),",
       "test": {
-        "files": ["test/postgres/whole-shop-appliance.test.ts"]
+        "files": ["test/postgres/whole-shops-bills.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/whole-shop-appliance.test.ts",
-          "name": "an owner alone sets up an appliance repair shop and runs one job, to balanced books",
+          "file": "test/postgres/whole-shops-bills.test.ts",
+          "name": "the invoice of an accepted quote carries the amounts of its lines",
           "expected": "the invoice is not 85\\.00 \\+ 95\\.00 \\+ 120\\.00 \\+ 0\\.00"
         }
       ]
@@ -77,12 +77,12 @@
       "original": "      const stop = billStop(r.view, generation, state);\n",
       "replacement": "      const stop = billStop(\n        r.view,\n        { ...generation, gateStateIds: undefined },\n        state,\n      );\n",
       "test": {
-        "files": ["test/postgres/whole-shop-appliance.test.ts"]
+        "files": ["test/postgres/whole-shops-bills.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/whole-shop-appliance.test.ts",
-          "name": "an owner alone sets up an appliance repair shop and runs one job, to balanced books",
+          "file": "test/postgres/whole-shops-bills.test.ts",
+          "name": "a quote nobody accepted is not billed",
           "expected": "a quote nobody accepted was billed"
         }
       ]

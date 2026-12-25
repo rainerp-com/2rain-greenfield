@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 240 s)
+// postgres-suite: postgres-487 (estimate 240 s)
 /**
  * LOOSE-ENDS-271 (PROOF-2, REPAIR S21) on PostgreSQL: no clock starts on a
  * record whose work is over, though its owner never chose stages for a clock:
