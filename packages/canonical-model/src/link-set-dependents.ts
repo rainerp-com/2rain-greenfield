@@ -516,6 +516,10 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason: 'list search, read live',
   },
 });
+  'surfaces[].list.views[].linked[].relation': {
+    class: 'emit',
+    reason: 'a saved view by a linked record, read live',
+  },
 
 /** The declaration itself; never a dependent. */
 const DECLARATION_PATH = 'relations[].relationId';

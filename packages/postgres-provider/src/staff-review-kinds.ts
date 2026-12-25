@@ -208,6 +208,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // put right after the fact.
     addBookingSlotTasks: ['corrections', 'dates'],
   },
+    // SMALL-GAPS-271: a list cut by the records its rows link to.
+    saveListView: ['link'],
 });
 
 /**
