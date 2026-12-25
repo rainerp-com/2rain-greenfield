@@ -471,8 +471,8 @@
       "name": "start-tells-where-it-came-from",
       "claim": "With the rule off, where a value came from is told only to who may read that.",
       "file": "packages/runtime/src/agreed-prices.ts",
-      "original": "      !(await mayReadSources(policy, view, rule))\n",
-      "replacement": "      !(await mayReadSources(policy, view, { ...rule, sources: [] }))\n",
+      "original": "      !(await mayReadSources(policy, view, rule, companies))\n",
+      "replacement": "      !(await mayReadSources(policy, view, { ...rule, sources: [] }, companies))\n",
       "test": {
         "files": ["test/postgres/starting-values-agreed.test.ts"]
       },
@@ -488,8 +488,8 @@
       "name": "start-card-tells-the-price",
       "claim": "The card of a request does not tell a price the reader may not see.",
       "file": "packages/postgres-provider/src/serving-gateways.ts",
-      "original": "          await fieldsWithheldFrom(policy, view, named).catch(() =>",
-      "replacement": "          await fieldsWithheldFrom(policy, view, []).catch(() =>",
+      "original": "          fieldsWithheldFrom(policy, view, named, undefined, companies),",
+      "replacement": "          fieldsWithheldFrom(policy, view, [], undefined, companies),",
       "test": {
         "files": ["test/postgres/starting-values-agreed.test.ts"]
       },

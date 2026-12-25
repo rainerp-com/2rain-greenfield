@@ -142,8 +142,8 @@
       "name": "ext-agreed-price-right-not-asked",
       "claim": "A price agreed with a customer is shown only to a person who may read the price lists.",
       "file": "packages/runtime/src/agreed-prices.ts",
-      "original": "  if (namesField(named, prices) && !(await mayReadAgreedPrices(policy, view)))",
-      "replacement": "  if (namesField(named, prices) && (await mayReadAgreedPrices(policy, view)) === null)",
+      "original": "    !(await mayReadAgreedPrices(policy, view));",
+      "replacement": "    (await mayReadAgreedPrices(policy, view)) === null;",
       "test": {
         "files": ["test/postgres/customer-own-rate.test.ts"]
       },

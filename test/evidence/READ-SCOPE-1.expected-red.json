@@ -60,8 +60,8 @@
       "name": "read-scope-company-by-company",
       "claim": "A second role lifts the restriction only in the company where both are held.",
       "file": "packages/runtime/src/role-reads.ts",
-      "original": "              .filter((_, at) => heldIn[at] === null || heldIn[at] === company)",
-      "replacement": "              .filter((_, at) => heldIn[at] !== undefined)",
+      "original": "                  (_, at) => heldIn[at] === null || heldIn[at] === company,",
+      "replacement": "                  (_, at) => heldIn[at] !== undefined,",
       "test": {
         "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "rights add up, company by company"
