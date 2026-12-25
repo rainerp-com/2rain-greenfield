@@ -18,6 +18,7 @@ Migrations by order of join from 0297, a gap is not allowed. Operation readers a
 ## WAIT, until these notes say JOIN NOW
 13. PROOF-2 (tests only, last; run the scenarios again that this batch cures: tax, own numbers, credit limit, clock, approval by amount, and turn their TODAY WRONG tests into passing ones).
 While something waits: gates, shared PostgreSQL files and the joined tests below.
+## JOIN REVIEW runs since 02:28Z on 50bda0f31 (its findings will stand here). After your joined tests push `merge(BATCH-270): all pieces joined`; the pull request opens then, and from that moment you push once only.
 ## LATE HEADS: after the last piece, look once more at every lane
 `git log <joined>..origin/packet/<ID>`: take what came later by a merge of its own: tests, controls, records. If a later commit touches packages, apps or db, take it only when these notes name it.
 Known now: SALES-TAX-T3A 05256431e, BUY-FROM-LIST-1 e233cfc07 (BUILT), NUMBER-OWN-1 93f4f77e7, COUNT-BOOKS-1 e697f3bf3 (its one product line in operations-agent/src/session.ts is read and right: take it).
