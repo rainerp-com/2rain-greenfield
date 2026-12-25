@@ -2701,12 +2701,18 @@ export async function holdSavedLine(
  * After the put-back's movements and its move to Returned: hold again, per
  * record line and place, what came back, no more than the line still needs
  * beyond what is held for it, and never more than is free.
+ *
+ * Rule C, asked under the record's row lock: after a declined approval the
+ * approved move holds for every line again, and only where the record holds
+ * nothing. So what comes in between is not held; it is put on `kept`, for it
+ * is the record's own and is given to nobody else either.
  */
 async function applyPutBackHold(
   client: PoolClient,
   relief: LineStockHoldRelief & {
     putBack: NonNullable<LineStockHoldRelief['putBack']>;
   },
+  kept: FreedStock[],
 ): Promise<readonly LineStockHoldReliefWrite[]> {
   const { cols, scope, company, hostId } = relief;
   const { target, catalog, take, binding } = relief.putBack;
@@ -2743,6 +2749,7 @@ async function applyPutBackHold(
     slipLines.filter((sl) => sl.slipState === 'taken'),
   );
   const holds = await liveHolds(client, cols, scope, company, hostId);
+  const declined = await declinePending(client, cols, scope, company, hostId);
   const written: LineStockHoldReliefWrite[] = [];
   for (const row of relief.rows) {
     const p = position.lines.find((l) => l.lineId === row.line);
@@ -2776,6 +2783,10 @@ async function applyPutBackHold(
     if (row.relief < need) need = row.relief;
     if (free < need) need = free;
     if (need <= 0n) continue;
+    if (declined) {
+      kept.push({ item: row.item, location: row.location, quantity: need });
+      continue;
+    }
     const { id, number } = await insertHold(
       client,
       cols,
@@ -3094,9 +3105,15 @@ export interface LineStockHoldReliefWrite {
 export async function applyLineStockHoldRelief(
   client: PoolClient,
   relief: LineStockHoldRelief,
+  /** What stays free for a record whose declined approval waits. */
+  kept: FreedStock[],
 ): Promise<readonly LineStockHoldReliefWrite[]> {
   if (relief.putBack)
-    return applyPutBackHold(client, { ...relief, putBack: relief.putBack });
+    return applyPutBackHold(
+      client,
+      { ...relief, putBack: relief.putBack },
+      kept,
+    );
   const { cols, scope, company, hostId } = relief;
   const written: LineStockHoldReliefWrite[] = [];
   for (const row of relief.rows) {

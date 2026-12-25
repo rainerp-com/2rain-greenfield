@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "packet": "BATCH-273",
+  "entries": [
+    {
+      "name": "b273-held-while-declined",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "While a declined approval waits, nothing that arrives or is put back is held for its record: a hold for one line would keep the approved move from holding for the others.",
+      "original": "  const declined = await declinePending(client, cols, scope, company, hostId);\n  const written",
+      "replacement": "  const declined = false as boolean;\n  const written",
+      "test": {
+        "files": ["test/postgres/batch-273-declined.test.ts"],
+        "namePattern": "^BATCH-273: what comes while a declined approval waits is held by the approved move$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-273-declined.test.ts",
+          "name": "goods ordered for one line arrive while a declined approval waits: the approved start holds every line",
+          "expected": "goods that came while a declined approval waits were held, or went to another record"
+        },
+        {
+          "file": "test/postgres/batch-273-declined.test.ts",
+          "name": "parts put back while a declined approval waits: the approved start holds every line",
+          "expected": "a part put back while a declined approval waits was held"
+        }
+      ]
+    }
+  ]
+}
