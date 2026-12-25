@@ -184,6 +184,7 @@ import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.j
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import {
+  cleanOldNumber,
   isOpenItemIssue,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
@@ -368,7 +369,6 @@ import {
   BILLS_WORDS,
   BLANK_ROWS as BLANK_BILLS,
   checkedBills,
-  clean,
   COLUMNS as BILLS_COLUMNS,
   foldedName,
   moneyWords as billMoney,
@@ -7256,7 +7256,7 @@ function renderBillsReview(
     )
     .join(
       '',
-    )}</tbody></table></div><p><strong>${escapeHtml(sum)}</strong> on ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}${typed.total ? ', the total of the old system' : ''}.</p><p>${escapeHtml(sum)} ${entry}, against opening balances, on ${read.day!}. Each bill is one entry. No sale, cost or tax is counted.</p><p role="note">${NO_TAX}</p><form method="post" data-opening-bills="enter">${billsHidden(BILLS_STEP, 'enter')}${billsHidden(BILLS_KEY, key)}${kept}${grants.map((grant, at) => billsHidden(`grant_${String(at)}`, grant)).join('')}<button class="primary-action">Confirm: bring in ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}</button></form><form method="post" data-opening-bills="change">${billsHidden(BILLS_STEP, 'change')}${kept}<button class="secondary-action">Change</button></form></section>`;
+    )}</tbody></table></div><p><strong>${escapeHtml(sum)}</strong> on ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}${typed.total ? ', the total of the old system' : ''}.</p><p>${escapeHtml(sum)} ${entry}, against opening balances, on ${read.day!}. Each bill is one entry. No sale, cost or tax is counted.</p><p>If you have a workflow that starts when such a document is new, it starts for each of these too. One that waits for it to become Open does not.</p><p role="note">${NO_TAX}</p><form method="post" data-opening-bills="enter">${billsHidden(BILLS_STEP, 'enter')}${billsHidden(BILLS_KEY, key)}${kept}${grants.map((grant, at) => billsHidden(`grant_${String(at)}`, grant)).join('')}<button class="primary-action">Confirm: bring in ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}</button></form><form method="post" data-opening-bills="change">${billsHidden(BILLS_STEP, 'change')}${kept}<button class="secondary-action">Change</button></form></section>`;
 }
 
 function renderBillsResult(
@@ -7420,30 +7420,38 @@ async function bringInBills(
   if (step !== 'read' && step !== 'enter')
     return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
 
-  const named = new Map<string, readonly string[] | null>();
+  const named = new Map<string, readonly string[] | 'withheld' | 'unread'>();
   for (const { who } of typed.rows.slice(0, MOST_BILLS)) {
     const key = foldedName(who);
-    if (!key || named.has(key) || !partyList) continue;
+    if (!key || named.has(key)) continue;
+    if (!partyList) {
+      named.set(key, 'withheld');
+      continue;
+    }
     // Every page of what the search finds: a second one of exactly this name
     // may stand on the last.
     const same: string[] = [];
     let cursor: string | null = null;
     let pages = 0;
     do {
-      const found = await recordPickerOptions(
+      const found = await recordNames(
         view,
         partyList,
         gateways.queryGateway,
         [company],
-        clean(who),
+        cleanOldNumber(who),
         cursor,
       );
-      for (const option of found?.options ?? [])
+      if (found === 'withheld' || !found) {
+        named.set(key, found ?? 'unread');
+        break;
+      }
+      for (const option of found.options)
         if (foldedName(option.label) === key) same.push(option.recordId);
-      cursor = found?.nextCursor ?? null;
+      cursor = found.nextCursor;
       pages += 1;
-      if (!found || (cursor && pages === MOST_NAME_PAGES)) {
-        named.set(key, null);
+      if (cursor && pages === MOST_NAME_PAGES) {
+        named.set(key, 'unread');
         break;
       }
     } while (cursor);
@@ -12723,13 +12731,24 @@ function labelShown(
 }
 
 async function recordPickerOptions(
+  ...asked: Parameters<typeof recordNames>
+): Promise<RecordPickerEnumeration | null> {
+  const names = await recordNames(...asked);
+  return names === 'withheld' ? null : names;
+}
+
+/** One page of the names of a list; 'withheld' when this person may see the
+ * records but not what they are called, or none at all. */
+async function recordNames(
   view: RuntimeViewContract.RequestRuntimeView,
   target: PickerListSurface,
   queryGateway: SemanticQueryGateway,
   legalEntitySelection: readonly string[],
   search = '',
   cursor: string | null = null,
-): Promise<(RecordPickerEnumeration & { nextCursor: string | null }) | null> {
+): Promise<
+  (RecordPickerEnumeration & { nextCursor: string | null }) | 'withheld' | null
+> {
   if (target.binding.query.queryType === 'aggregate') return null;
   // Labels only: a List read with per-row figures is enumerated through the
   // entity's plain list query, under that query's own company operand.
@@ -12767,7 +12786,7 @@ async function recordPickerOptions(
     if (result.outcome !== 'exact') return null;
     const shared = requireSharedListResult(result);
     const displayFieldId = target.binding.displayFieldId;
-    if (!labelShown(shared.records, displayFieldId)) return null;
+    if (!labelShown(shared.records, displayFieldId)) return 'withheld';
     const options = shared.records
       .map((record) => {
         const displayValue = displayFieldId
@@ -12794,8 +12813,8 @@ async function recordPickerOptions(
       nextCursor: shared.listCoverage.nextCursor,
       options: Object.freeze(options),
     });
-  } catch {
-    return null;
+  } catch (error) {
+    return error instanceof SemanticQueryPolicyDeniedError ? 'withheld' : null;
   }
 }
 

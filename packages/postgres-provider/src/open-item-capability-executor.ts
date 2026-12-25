@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 
 import {
+  cleanOldNumber,
   CARRY_IN_BINDING_VERSION,
   countsAsCredit,
   creditUsedFor,
@@ -650,7 +651,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
     const binding = request.definition.openItem;
     const input = request.input;
-    const args = object(input) ? input.arguments : undefined;
+    let args = object(input) ? input.arguments : undefined;
     const scope = request.readBackDefinition.legalEntityScope;
     if (
       !binding ||
@@ -691,13 +692,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         ) ||
         args.mode !== 'create' ||
         typeof args.number !== 'string' ||
-        args.number !== args.number.trim() ||
-        !args.number ||
-        args.number.length > 120 ||
         typeof args.outstanding !== 'string' ||
         !AMOUNT.test(args.outstanding)
       )
         return refused();
+      // Cleaned here for whatever door it came by: this is what is stored.
+      const number = cleanOldNumber(args.number);
+      if (!number || number.length > 120) return refused();
+      args = { ...args, number };
       source = binding.item;
       readBackEntityId = binding.item.entityId;
     } else if (binding.bindingVersion === 'openItem.void/v1') {

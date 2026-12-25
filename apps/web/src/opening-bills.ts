@@ -1,3 +1,4 @@
+import { cleanOldNumber } from '../../../packages/canonical-model/src/open-item.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -175,17 +176,6 @@ export function pastedBills(text: string): {
   return { rows, problems };
 }
 
-/**
- * Text as a person sees it: characters nobody sees are gone, and every kind of
- * space (a no-break one of a spreadsheet too), once or in a run, is one space.
- */
-export const clean = (text: string) =>
-  text
-    .normalize('NFC')
-    .replace(/[\u200B\u2060\uFEFF]/gu, '')
-    .replace(/[\s\u0085]+/gu, ' ')
-    .trim();
-
 /** The typed rows of the form, blank ones left out, then the pasted ones. Each
  * number is cleaned here, once: this is what is shown, compared and stored. */
 export function typedBills(submission: Readonly<Record<string, string>>) {
@@ -203,7 +193,7 @@ export function typedBills(submission: Readonly<Record<string, string>>) {
   return {
     rows: [...typed, ...pasted.rows].map((row) => ({
       ...row,
-      number: clean(row.number),
+      number: cleanOldNumber(row.number),
     })),
     problems: pasted.problems,
     currency: (submission.billsCurrency ?? '').trim().toUpperCase(),
@@ -215,7 +205,7 @@ export type TypedBills = ReturnType<typeof typedBills>;
 
 /** Numbers and names are compared without upper and lower case. INV-71 and
  * INV71 stay two: nothing else is guessed. */
-const foldedNumber = (number: string) => clean(number).toLowerCase();
+const foldedNumber = (number: string) => cleanOldNumber(number).toLowerCase();
 export const foldedName = foldedNumber;
 
 /** Every row checked: what stops it, by its line, or the bills themselves. */
@@ -223,9 +213,10 @@ export function checkedBills(
   typed: TypedBills,
   into: Pick<OpeningBillsInto, 'direction' | 'hasDue'>,
   read: OpeningBillsRead,
-  /** The records of a name as this person's own reads show them; null: the
-   * list could not be read to its end, so nobody knows. */
-  named: ReadonlyMap<string, readonly string[] | null>,
+  /** The records of a name as this person's own reads show them; or why nobody
+   * knows: the names are not for this person, or the list was not read to its
+   * end. */
+  named: ReadonlyMap<string, readonly string[] | 'withheld' | 'unread'>,
 ): {
   readonly problems: readonly string[];
   readonly bills: readonly OpeningBill[];
@@ -259,9 +250,13 @@ export function checkedBills(
         `Row ${String(index + 1)}${row.number ? `, ${row.number}` : ''}: ${sentence}`,
       );
     const known = named.get(foldedName(row.who));
-    const found = known ?? [];
+    const found = typeof known === 'string' ? [] : (known ?? []);
     if (!row.who) say(`${who} is missing.`);
-    else if (known === null)
+    else if (known === 'withheld')
+      say(
+        `you may not see the names of ${who.toLowerCase()}s, so nobody can be found by name. Ask someone who may see them to bring this in.`,
+      );
+    else if (known === 'unread')
       say(
         `the list was not read to its end, so there may be more than one ${who.toLowerCase()} called “${row.who}”. Try again, or give this one a name fewer others contain.`,
       );

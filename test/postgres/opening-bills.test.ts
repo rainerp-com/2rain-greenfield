@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
+import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { BILL, INVOICE, moveInWorld, NS } from '../helpers/move-in-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -24,7 +25,7 @@ test(
         const w = await moveInWorld(connection as never, pool, 'opening-bills');
         try {
           const aspen = await w.party('C-01', 'Aspen');
-          await w.party('C-02', 'Birch & Co');
+          const birch = await w.party('C-02', 'Birch & Co');
           await w.party('S-01', 'Cedar Supply');
           await w.party('S-02', 'Dogwood');
           const HEAD = ['Customer', 'Number', 'Date', 'Due', 'Open'];
@@ -242,6 +243,25 @@ test(
               const page = await w.read(INVOICE, [row(again)]);
               assert.equal(page.status, 422, 'one bill came in twice');
             }
+            // The action itself cleans it too, whoever calls it.
+            const carry = async (number: string) => {
+              const recordId = randomUUID();
+              await w.world.invoke(`${INVOICE}_create`, {
+                recordId,
+                legalEntityId: COMPANY,
+                values: {
+                  [`${NS}field.${INVOICE}_currency`]: 'CAD',
+                  [`${NS}field.${INVOICE}_document_date`]: '2025-11-01',
+                },
+                relations: { [`${NS}relation.${INVOICE}_customer`]: aspen },
+              });
+              return w.world.invoke(`${INVOICE}_action_carry_in`, {
+                recordId,
+                expectedRevision: 1,
+                arguments: { mode: 'create', number, outstanding: '5.00' },
+              });
+            };
+            await assert.rejects(carry('SP\u00a0 71'), /legacyNumberTaken/u);
             const { rows } = await pool.query(
               "SELECT FROM platform.open_item_carry_ins WHERE legacy_number='SP 71'",
             );
@@ -355,6 +375,75 @@ test(
             },
           );
 
+          await t.test('paid, the payment taken off, then voided', async () => {
+            const books = async () => (await w.net())['1100']!;
+            const before = await books();
+            const page = await w.read(INVOICE, [
+              ['Birch & Co', 'P-1', '2025-11-01', '', '20'],
+            ]);
+            assert.match(page.text, /a workflow that starts when/u);
+            assert.equal((await w.confirm(INVOICE, page)).status, 200);
+            const bill = (
+              await pool.query<{ id: string; party: string }>(
+                "SELECT record_id AS id FROM platform.open_item_carry_ins WHERE legacy_number='P-1'",
+              )
+            ).rows[0]!.id;
+            const PAID = 'custom_customer_payments';
+            const { recordId: payment } = await w.world.create(
+              PAID,
+              {
+                name: 'Paid',
+                currency: 'CAD',
+                document_date: '2026-02-01',
+                amount: '8',
+              },
+              { customer: birch },
+            );
+            const revision = async (local: string, id: string) =>
+              (await w.world.read(local, id)).revision;
+            const { postingDigest } = await previewPosting(
+              pool,
+              w.world,
+              `${PAID}_action_issue`,
+              payment,
+            );
+            await w.world.invoke(`${PAID}_action_issue`, {
+              recordId: payment,
+              expectedRevision: await revision(PAID, payment),
+              arguments: { total: '8.00', postingDigest },
+            });
+            const applicationId = randomUUID();
+            await w.world.invoke('custom_customer_payment_uses_create', {
+              recordId: payment,
+              expectedRevision: await revision(PAID, payment),
+              arguments: {
+                lines: [{ applicationId, target: bill, amount: '8.00' }],
+              },
+            });
+            const voided = async () =>
+              w.world.invoke(`${INVOICE}_action_void`, {
+                recordId: bill,
+                expectedRevision: await revision(INVOICE, bill),
+                arguments: {},
+              });
+            await assert.rejects(voided());
+            await w.world.invoke('custom_customer_payment_uses_archive', {
+              recordId: payment,
+              expectedRevision: await revision(PAID, payment),
+              arguments: { applicationIds: [applicationId] },
+            });
+            assert.equal((await voided()).outcome, 'succeeded');
+            // Only the payment is left, in the books and on the pages.
+            assert.equal(await books(), before - 800);
+            const agrees =
+              /is owed by customers in all, and the receivable account holds the same/u;
+            assert.match((await w.open(INVOICE)).text, agrees);
+            assert.match(
+              (await w.owed()).text,
+              /this total equals the ledger’s receivable account/u,
+            );
+          });
+
           await t.test('who may not issue it sees nothing of it', async () => {
             await w.withoutIssue(INVOICE, async () => {
               const list = await w.list(INVOICE);
@@ -362,6 +451,12 @@ test(
               const page = await w.open(INVOICE);
               assert.equal(page.status, 403);
               assert.doesNotMatch(page.text, /INV-71/u);
+            });
+            await w.without(`${NS}permission.party_read`, async () => {
+              const page = await w.read(INVOICE, [
+                ['Aspen', 'N-1', '2025-11-01', '', '5'],
+              ]);
+              assert.match(page.text, /may not see the names of customers/u);
             });
           });
 

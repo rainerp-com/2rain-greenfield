@@ -61,10 +61,13 @@ function unanswered(def: Row, item: Row): string[] {
     item.dueDateFieldId,
     lines?.relationId,
   ]);
-  // A stage is set by the record's own lifecycle.
+  // A stage is set by the record's own lifecycle, also where a compiled
+  // design holds the derived field without the machine naming it.
   for (const machine of rows(def, 'stateMachines')) {
     const stage = machine.stateField as Row | undefined;
     said.add(stage?.fieldId ?? stage?.targetId);
+    const [namespace, local] = String(machine.machineId).split(':');
+    said.add(`${namespace!}:derived_state_field.${local!}`);
   }
   return [
     ...rows(def, 'fields')
