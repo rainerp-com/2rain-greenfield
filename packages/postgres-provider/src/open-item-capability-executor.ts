@@ -118,7 +118,12 @@ import {
 import { readRecordLabels } from './record-labels.js';
 import { serviceUseFence } from './service-use-fence.js';
 import { lockIssueNumbers } from './issue-locks.js';
-import { DueTermsRefusal, documentDue, type DocumentDue } from './due-terms.js';
+import {
+  DueTermsRefusal,
+  documentDue,
+  dueReaders,
+  type DocumentDue,
+} from './due-terms.js';
 import { readIssuedInvoice } from './issued-invoice.js';
 import type { IssuedInvoice } from '../../runtime/src/step-actions.js';
 import {
@@ -1768,19 +1773,24 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: OpenItemIssueBinding,
     company: string,
     recordId: string,
+    /** Who said it is told to who may read that; absent: no date is named. */
+    told?: Awaited<ReturnType<typeof dueReaders>>,
   ): Promise<DocumentDue | undefined> {
     if (!binding.dueTerms) return undefined;
     try {
-      return await documentDue(client, {
-        tenantId: context.tenantId,
-        environmentId: context.environmentId,
-        storage: this.#storage.target,
-        due: binding.dueTerms,
-        documentEntityId: binding.item.entityId,
-        counterpartyRelationId: binding.item.counterpartyRelationId,
-        company,
-        documentId: recordId,
-      });
+      return await documentDue(
+        client,
+        {
+          tenantId: context.tenantId,
+          environmentId: context.environmentId,
+          storage: this.#storage.target,
+          item: binding.item,
+          due: binding.dueTerms,
+          company,
+        },
+        recordId,
+        told,
+      );
     } catch (error) {
       if (error instanceof DueTermsRefusal)
         return refusedInWords('openItem.dueDateUnknown', error.message);
@@ -2405,6 +2415,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const dueShown =
       binding.dueTerms !== undefined &&
       !authorized.withheldFieldIds?.includes(binding.dueTerms.dueDateFieldId);
+    const dueTold = await dueReaders(
+      view,
+      this.context.queryGateway,
+      this.#storage.target,
+      company,
+      binding.dueTerms,
+    );
     const review = withRecordWrite(
       this.context.pool,
       context,
@@ -2465,7 +2482,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           draft.row[unquote(item.column(binding.item.currencyFieldId))],
         );
         const scale = binding.item.scale;
-        const due = await this.#due(client, context, binding, owner, recordId);
+        const due = await this.#due(
+          client,
+          context,
+          binding,
+          owner,
+          recordId,
+          dueShown ? dueTold : undefined,
+        );
         let total = decimal(draft.total, scale);
         let detail = '';
         let columns: string[] = [];
@@ -2765,7 +2789,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             },
           },
           summary:
-            `Total ${currency} ${total}. ${due && dueShown ? `${due.words} ` : ''}${detail}`.trim(),
+            `Total ${currency} ${total}. ${due ? `${dueShown ? due.words : 'Its due date is not shown to you.'} ` : ''}${detail}`.trim(),
           money: { currency, total },
           columns,
           rows,
@@ -3487,7 +3511,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     if (due && due.date !== prepared.arguments.dueDate)
       return refusedInWords(
         'openItem.dueDateChanged',
-        `The days to pay changed since you read this: it is due ${due.date} now, not ${String(prepared.arguments.dueDate)}. Read it again, then issue it. Nothing was issued.`,
+        'The days to pay changed since you read this, so it would be due on another day. Read it again, then issue it. Nothing was issued.',
       );
     // BILLING-1 s3b: a supplied line is issued only as it was supplied, from
     // sources that have not moved (the issue fence), and exactly the issued

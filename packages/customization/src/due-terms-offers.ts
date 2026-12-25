@@ -81,6 +81,10 @@ export const partyOf = (def: Row, item: Row): string =>
     )?.targetEntity,
   );
 
+/** What the bill calls it: its customer, its supplier. */
+export const partyName = (def: Row, item: Row): string =>
+  relationLabels(def)(String(item.counterpartyRelationId));
+
 const fieldsOf = (def: Row, entityId: string, kind: string) =>
   rows(def, 'fields').filter(
     (f) =>
@@ -123,47 +127,71 @@ function madeFrom(def: Row, entityId: string): string[] {
   return [...found].filter((id) => own(id) && id !== entityId);
 }
 
-/** Every way to a record that may be asked before the customer: the record
- * types it is made from, by themselves, and the links it has. */
-export function dueOrderWays(
-  def: Row,
-  item: Row,
-): readonly {
+export interface DueOrderWay {
+  /** A record type, or the link that leads to it. */
   readonly way: string;
   readonly entityId: string;
   readonly name: string;
-}[] {
+  readonly said: string;
+  readonly above?: string;
+}
+/** Every way to a record that may be asked before the customer: what it is
+ * made from, what that belongs to by one link, and what the bill links to. */
+export function dueOrderWays(def: Row, item: Row): readonly DueOrderWay[] {
   const entityId = String(item.entityId);
+  const party = partyOf(def, item);
   const lives = new Set(
     rows(def, 'entities')
       .filter(active)
       .map((e) => String(e.entityId)),
   );
   const named = relationLabels(def);
+  const linksOf = (from: string) =>
+    rows(def, 'relations').filter(
+      (r) =>
+        active(r) &&
+        r.cardinality === 'manyToOne' &&
+        target(r.sourceEntity) === from &&
+        r.relationId !== item.counterpartyRelationId &&
+        ![entityId, from, party].includes(target(r.targetEntity)) &&
+        own(target(r.targetEntity)),
+    );
+  const made = madeFrom(def, entityId);
   return [
-    ...madeFrom(def, entityId).map((id) => ({
+    ...made.map((id) => ({
       way: id,
       entityId: id,
       name: entityLabel(def, id),
+      said: `${entityLabel(def, id)}, which it is made from`,
     })),
-    ...rows(def, 'relations')
-      .filter(
-        (r) =>
-          active(r) &&
-          r.cardinality === 'manyToOne' &&
-          r.ownership === 'reference' &&
-          target(r.sourceEntity) === entityId &&
-          r.relationId !== item.counterpartyRelationId &&
-          target(r.targetEntity) !== entityId &&
-          own(target(r.targetEntity)),
-      )
+    ...made.flatMap((id) =>
+      linksOf(id).map((r) => ({
+        way: String(r.relationId),
+        entityId: target(r.targetEntity),
+        name: named(String(r.relationId)),
+        said: `${named(String(r.relationId))} of the ${entityLabel(def, id)} it is made from`,
+        above: id,
+      })),
+    ),
+    ...linksOf(entityId)
+      .filter((r) => r.ownership === 'reference')
       .map((r) => ({
         way: String(r.relationId),
         entityId: target(r.targetEntity),
         name: named(String(r.relationId)),
+        said: `${named(String(r.relationId))}, which the ${entityLabel(def, entityId)} links to`,
       })),
   ].filter(({ entityId: id }) => lives.has(id));
 }
+
+/** The ready-made customer's own list, which says nothing here. */
+export const notRead = (def: Row, party: string): boolean =>
+  rows(def, 'fields').some(
+    (f) =>
+      active(f) &&
+      target(f.entity) === party &&
+      String(f.fieldId).endsWith(':field.party_payment_terms'),
+  );
 
 export function dueTermsOffers(def: Row): DueTermsOffer[] {
   return rows(def, 'openItems')
@@ -182,20 +210,20 @@ export function dueTermsOffers(def: Row): DueTermsOffer[] {
         {
           entityId,
           label: entityLabel(def, entityId),
-          party: entityLabel(def, party),
+          party: partyName(def, item),
           dates: dueDates(def, item).map((f) => ({
             value: String(f.fieldId),
             label: String(f.label),
           })),
           partyDays: days(party),
           orders: dueOrderWays(def, item).flatMap(
-            ({ way, entityId: id, name }) =>
+            ({ way, entityId: id, said }) =>
               [
                 ...days(id).filter(({ label }) => label !== DAYS_FIELD),
                 { value: NEW_FIELD, label: DAYS_FIELD },
               ].map(({ value, label }) => ({
                 value: `${way} ${value}`,
-                label: `${name}: “${label}”`,
+                label: `${said}: “${label}”`,
               })),
           ),
           ...(terms ? { now: dueOrderWords(terms) } : {}),
@@ -243,7 +271,7 @@ export function dueTermsSentences(from: Row, to: Row): string[] {
       ...(old
         ? []
         : [
-            `  Those issued before this keep the date they have, or none. The company's answer (${dueAnswerWords(now.company)}) is one for every company in this application. Whoever reads “${label}” reads its date, also when they may not read the days it came from.`,
+            `  Those issued before this keep the date they have, or none. ${notRead(to, now.counterparty.entityId) ? `“Payment terms”, which the ready-made ${now.counterparty.name} has already, is not read. ` : ''}The company's own answer (${dueAnswerWords(now.company)}) is one for every company in this application. Whoever reads “${label}” reads its date, also when they may not read the days it came from.`,
           ]),
     );
   }

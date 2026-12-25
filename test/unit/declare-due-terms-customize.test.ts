@@ -132,7 +132,15 @@ test('it brings its own fields, on a built-in customer too', () => {
     live,
     says(BILL, { companyDays: undefined, companyEnd: 'yes' }),
   );
-  assert.deepEqual(termsOf(both, BILL).counterparty, terms.counterparty);
+  assert.deepEqual(termsOf(both, BILL).counterparty, {
+    ...terms.counterparty,
+    name: 'Supplier',
+  });
+  assert.equal(terms.counterparty.name, 'Customer');
+  assert.match(
+    dueTermsSentences(plain, live).join(' '),
+    /“Payment terms”, which the ready-made Customer has already, is not read\./u,
+  );
   // Only Issue of that type carries it, and an older runtime refuses it.
   const revision = normalizeApplicationPackage(live);
   const bound = bindOpenItems(revision);
@@ -156,7 +164,7 @@ test('naming it again changes it, and it can be taken off', () => {
   assert.equal((more.fields as Row[]).length, fields);
   assert.match(
     dueTermsSentences(live, more).join('\n'),
-    /now gets its “Due date” when it is issued\..*else the company \(45 days\)\. Before: .*\(30 days\)\./u,
+    /now gets its “Due date” when it is issued\..*else the company \(45 days for every company here\)\. Before: .*\(30 days for every company here\)\./u,
   );
   const off = applied(more, {
     kind: 'declareDueTerms',
@@ -214,7 +222,7 @@ test('an order is asked before the customer', () => {
   assert.equal(terms.orders?.length, 1);
   assert.match(
     dueOrderWords(terms),
-    /^the date typed on the draft itself, else the .+ it is made from, else the .+, else the company \(30 days\)$/u,
+    /^the date typed on the draft itself, else the .+ it is made from, else the Customer, else the company \(30 days for every company here\)$/u,
   );
 });
 

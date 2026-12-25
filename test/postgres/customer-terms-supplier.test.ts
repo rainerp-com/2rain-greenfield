@@ -1,4 +1,4 @@
-// postgres-suite: postgres-561 (estimate 90 s)
+// postgres-suite: postgres-541 (estimate 90 s)
 /**
  * CUSTOMER-TERMS-1 on PostgreSQL, the side we owe: a supplier's bill is due
  * after the days agreed with that supplier, else the company's. The list of
@@ -76,7 +76,9 @@ test('a supplier’s bill is due after his days', { timeout: 900_000 }, () =>
       const owed = await w.visit(
         `${w.app.baseUrl}/?openAccounts=payable&company=${COMPANY}&account=${steel}`,
       );
-      assert.ok(owed.text.includes(plus(day, 14)), owed.text.slice(0, 1200));
+      // 100.00 and 25.00 stand in different ages, by their own dates.
+      assert.match(owed.text, /We owe Paper .*50\.00.* Steel .*100\.00/u);
+      assert.doesNotMatch(owed.text, /Steel 0\.00 0\.00 0\.00 125\.00/u);
 
       // Brought in from the old system: its own date, not ours.
       const list = w.listUrl('custom_office_bill', { openingBills: '1' });

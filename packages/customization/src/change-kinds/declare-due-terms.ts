@@ -47,7 +47,7 @@ export const dueTermsKind = defineChangeKind({
     code: 'CUSTOMIZE_DUE_TERMS_INVALID',
     repairable: true,
     rules: [
-      'declareDueTerms names a listed invoice or bill, and what the company gives: companyDays (a whole number from 0 to 3650, as text) or companyEnd "yes" (the last day of the next month), one of the two. partyDays and dueDateField are listed fields; orders are listed values, one for each record. It is refused when it changes nothing, and where a calculation or a starting value already fills in the due date.',
+      'declareDueTerms names a listed invoice or bill, and what the company gives: companyDays (a whole number from 0 to 3650, as text) or companyEnd "yes" (the last day of the next month), one of the two. partyDays and dueDateField are listed fields; orders are listed values, one for each record, and at most one link up from each record it is made from. It is refused when it changes nothing, and where a calculation or a starting value already fills in the due date.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -63,7 +63,7 @@ export const dueTermsKind = defineChangeKind({
   drafter: {
     input: DueTermsPatch,
     guidance:
-      'Use declareDueTerms when an invoice, or a supplier’s bill, should be due after the days that were agreed ("30 days, but one customer has 14, and this order 45", "due at the end of the next month"). When it is issued its due date is worked out from its document date. Asked in this order: a date typed on the draft, the listed `orders` it is made from, the customer or supplier, the company. `companyDays` or `companyEnd` is the company’s own answer and always needed. Leave `partyDays` out for a field “Days to pay” on the customer or supplier, made if it is not there; a yes/no “Due at the end of the next month” stands beside each. Give `orders` only when days are agreed on single orders. Naming the same record type again replaces the whole rule; `remove: "yes"` takes it off and keeps all dates. A changed number of days never moves an issued invoice. Publishing adds no permissions and issues nothing. It works out no interest and no discount.',
+      'Use declareDueTerms when an invoice, or a supplier’s bill, should be due after the days that were agreed ("30 days, but one customer has 14, and this order 45", "due at the end of the next month"). When it is issued its due date is worked out from its document date. Asked in this order: a date typed on the draft, the listed `orders` (what it is made from, then what that belongs to: the order of a delivery, the job of a section), the customer or supplier, the company. `companyDays` or `companyEnd` is the company’s own answer and always needed. Leave `partyDays` out for a field “Days to pay” on the customer or supplier, made if it is not there; a yes/no “Due at the end of the next month” stands beside each. Give `orders` only when days are agreed on single orders. Naming the same record type again replaces the whole rule; `remove: "yes"` takes it off and keeps all dates. A changed number of days never moves an issued invoice. Publishing adds no permissions and issues nothing. It works out no interest and no discount.',
     examples: [
       {
         kind: 'declareDueTerms',
@@ -79,7 +79,8 @@ export const dueTermsKind = defineChangeKind({
     fields: [
       {
         name: 'companyDays',
-        label: 'The company’s days to pay (a number)',
+        label:
+          'Days to pay when nobody else says it, for every company here (a number)',
         control: 'text',
         maxLength: 4,
       },
@@ -99,7 +100,7 @@ export const dueTermsKind = defineChangeKind({
       },
       {
         name: 'orders',
-        label: 'Also agreed on, asked before the customer or supplier',
+        label: 'Also agreed on these, asked before the customer or supplier',
         control: 'checkboxes',
         options: (offer) => offered(offer).orders,
       },

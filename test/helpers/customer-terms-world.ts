@@ -28,13 +28,35 @@ export const step = (name: string, patch: unknown): Step =>
 export const billing = () =>
   chargeChanges().map((patch, at) => step(`Billing ${String(at)}`, patch));
 
+/** What a person types on an invoice besides. */
+export const typedHeader = () =>
+  step('A tax point and a site', {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addField',
+        entity: BILLABLE.invoice,
+        field: { label: 'Tax point', type: 'date' },
+      },
+      {
+        kind: 'addLink',
+        entity: BILLABLE.invoice,
+        label: 'Site',
+        target: BILLABLE.part,
+      },
+    ],
+  });
 /** What the form of "When it is due" sends. */
 export const terms = (more: Record<string, unknown> = {}) =>
   step('When it is due', {
     kind: 'declareDueTerms',
     entity: BILLABLE.invoice,
     companyDays: '30',
-    orders: [`${CHARGE.job} new`, `${CHARGE.charge} new`],
+    orders: [
+      `${CHARGE.job} new`,
+      `${CHARGE.charge} new`,
+      `${CHARGE.chargeJob} new`,
+    ],
     ...more,
   });
 
@@ -86,10 +108,27 @@ export function office(w: ProofWorld) {
     confirm,
     value,
     due: (invoice: string) => value(INVOICE, invoice, DUE),
-    client: (name: string, values: Record<string, unknown> = {}) =>
-      w.create(CLIENT, { name, ...values }),
+    client: async (name: string, values: Record<string, unknown> = {}) => {
+      const recordId = randomUUID();
+      await w.press(`${CLIENT}_create`, {
+        recordId,
+        relations: {},
+        values: Object.fromEntries(
+          Object.entries({ name, ...values }).map(([key, one]) => [
+            `${N}field.${CLIENT}_${key}`,
+            one,
+          ]),
+        ),
+      });
+      return recordId;
+    },
     /** A job with one line, billed by its button. */
-    job: async (client: string, name: string, values = {}) => {
+    job: async (
+      client: string,
+      name: string,
+      values = {},
+      done = '2026-05-20',
+    ) => {
       const id = await w.create(
         JOB,
         { name, currency: 'CAD', ...values },
@@ -97,16 +136,24 @@ export function office(w: ProofWorld) {
       );
       await w.create(
         `${JOB}_lines`,
-        { line_number: '1', item: name, done_on: '2026-05-20', amount: '100' },
+        { line_number: '1', item: name, done_on: done, amount: '100' },
         { parent: id },
       );
       return id;
     },
     bill: async (job: string) =>
-      document(await w.press(`${JOB}_generate`, await w.onRecord(JOB, job)))
-        .documentId,
-    /** An approved charge, one of those an invoice collects. */
-    order: async (client: string, name: string, on: string, values = {}) => {
+      document(
+        await w.press(`${JOB}_invoice_generate`, await w.onRecord(JOB, job)),
+      ).documentId,
+    /** An approved charge, one of those an invoice collects: what was
+     * delivered, for the order (`job`) it belongs to. */
+    order: async (
+      client: string,
+      name: string,
+      on: string,
+      values = {},
+      job?: string,
+    ) => {
       const id = await w.create(
         ORDER,
         {
@@ -117,12 +164,12 @@ export function office(w: ProofWorld) {
           charged_on: on,
           ...values,
         },
-        { client },
+        { client, ...(job && { job }) },
       );
       await w.move(ORDER, id, 'approve');
       return id;
     },
-    invoice: (client: string, name: string) =>
+    invoice: (client: string, name: string, typed = {}, links = {}) =>
       w.create(
         INVOICE,
         {
@@ -130,8 +177,9 @@ export function office(w: ProofWorld) {
           currency: 'CAD',
           period_from: '2026-05-01',
           period_to: '2026-05-31',
+          ...typed,
         },
-        { client },
+        { client, ...links },
       ),
     collect: async (invoice: string) =>
       document(

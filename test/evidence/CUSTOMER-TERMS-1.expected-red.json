@@ -3,19 +3,92 @@
   "packet": "CUSTOMER-TERMS-1",
   "entries": [
     {
-      "name": "declare-due-terms-first-party-refused",
-      "claim": "declareDueTerms never writes onto a record type the owner did not build.",
-      "file": "packages/customization/src/apply/declare-due-terms.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "name": "ct-day-that-was-read",
+      "claim": "An invoice is issued with the due date the person read, or not at all. The mutant stores another one without a word.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "if (due && due.date !== prepared.arguments.dueDate)",
+      "replacement": "if (due && due.date === null)",
+      "test": {
+        "files": ["test/postgres/customer-terms.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-terms.test.ts",
+          "name": "60 days from 10 June move nothing issued",
+          "expected": "'succeeded'"
+        }
+      ]
+    },
+    {
+      "name": "ct-empty-is-no-answer",
+      "claim": "A customer whose days are not filled in is asked no further; the company answers. The mutant makes the empty box due the same day.",
+      "file": "packages/canonical-model/src/due-terms.ts",
+      "original": ": { status: 'none' };",
+      "replacement": ": { status: 'said', answer: { kind: 'days', days: 0 } };",
       "test": {
         "files": ["test/unit/declare-due-terms-customize.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/declare-due-terms-customize.test.ts",
-          "name": "declareDueTerms refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "name": "nothing filled in is no answer, 0 is one, and two answers are none",
+          "expected": "'said'"
+        }
+      ]
+    },
+    {
+      "name": "ct-order-above",
+      "claim": "The days of an order reach the bill of its deliveries. The mutant asks the customer instead: 17 June for 18 July.",
+      "file": "packages/postgres-provider/src/due-terms.ts",
+      "original": "if (answer) found.set(id, { answer, by });",
+      "replacement": "if (answer && !by) found.set(id, { answer, by });",
+      "test": {
+        "files": ["test/postgres/customer-terms.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-terms.test.ts",
+          "name": "two deliveries of order 77 are due 18 July",
+          "expected": "'2026-06-17'"
+        },
+        {
+          "file": "test/postgres/customer-terms.test.ts",
+          "name": "several orders: one draft for each answer",
+          "expected": "'B'"
+        }
+      ]
+    },
+    {
+      "name": "ct-differing-refused",
+      "claim": "A draft whose records say different days is not issued on one of them. The mutant takes the first.",
+      "file": "packages/postgres-provider/src/due-terms.ts",
+      "original": "if (new Set(answers.map((a) => dueAnswerKey(a.answer))).size > 1) {",
+      "replacement": "if (new Set(answers.map((a) => dueAnswerKey(a.answer))).size > 99) {",
+      "test": {
+        "files": ["test/postgres/customer-terms.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-terms.test.ts",
+          "name": "one draft whose orders say different days is not issued",
+          "expected": "'succeeded'"
+        }
+      ]
+    },
+    {
+      "name": "ct-typed-goes-along",
+      "claim": "What a person typed on the draft stands on every other draft the press makes: without its tax point it is taxed at another rate. The mutant loses it.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "typed.has(c.canonicalFieldId) && !except.includes(c.canonicalFieldId)",
+      "replacement": "c.canonicalFieldId.endsWith('_name') && !except.includes(c.canonicalFieldId)",
+      "test": {
+        "files": ["test/postgres/customer-terms.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-terms.test.ts",
+          "name": "several orders: one draft for each answer",
+          "expected": "period_to"
         }
       ]
     }

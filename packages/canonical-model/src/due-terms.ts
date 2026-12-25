@@ -6,8 +6,10 @@
  * on the bill, where every list of what is late reads it.
  *
  * One order of asking: the date typed on the draft, else the record the bill
- * is made from, else the customer (or supplier), else the company. Nothing
- * filled in is no answer; 0 is one: due the same day.
+ * is made from, else the record that one belongs to (an order's delivery, a
+ * job's section), else what the bill links to, else the customer (or
+ * supplier), else the company. Nothing filled in is no answer; 0 is one: due
+ * the same day.
  */
 import { z } from 'zod';
 
@@ -36,15 +38,20 @@ export interface DueFields {
   readonly endOfNextMonthFieldId: string;
 }
 
+/** A record asked before the customer. With neither key it is what the bill's
+ * lines bill; with both of them, never. */
+export interface DueOrderFields extends DueFields {
+  /** The bill's own link to it. */
+  readonly relationId?: string | undefined;
+  /** What the lines bill, and the link from there to it, one step up. */
+  readonly above?:
+    { readonly entityId: string; readonly relationId: string } | undefined;
+}
+
 export interface DueTerms {
   readonly company: DueSay;
   readonly counterparty: DueFields;
-  readonly orders?:
-    | readonly (DueFields & {
-        /** The bill's own link to it. Absent: the records its lines bill. */
-        readonly relationId?: string | undefined;
-      })[]
-    | undefined;
+  readonly orders?: readonly DueOrderFields[] | undefined;
 }
 
 export function dueTermsSchema(id: z.ZodType<string>): z.ZodType<DueTerms> {
@@ -64,7 +71,13 @@ export function dueTermsSchema(id: z.ZodType<string>): z.ZodType<DueTerms> {
     ]),
     counterparty: z.strictObject(fields),
     orders: z
-      .array(z.strictObject({ ...fields, relationId: id.optional() }))
+      .array(
+        z.strictObject({
+          ...fields,
+          relationId: id.optional(),
+          above: z.strictObject({ entityId: id, relationId: id }).optional(),
+        }),
+      )
       .min(1)
       .max(DUE_ORDERS_LIMIT)
       .optional(),
@@ -141,16 +154,28 @@ export const dueWhenWords = (answer: DueSay): string =>
 
 /** Who is asked, in the one order, for the form, the approver and the review. */
 export function dueOrderWords(terms: DueTerms): string {
+  const orders = terms.orders ?? [];
+  const named = (of: readonly DueOrderFields[], more: string) =>
+    of.length
+      ? [`the ${[...new Set(of.map(({ name }) => name))].join(' or ')} ${more}`]
+      : [];
   const asked = [
     'the date typed on the draft itself',
-    ...(terms.orders?.length
-      ? [
-          `the ${[...new Set(terms.orders.map(({ name }) => name))].join(' or ')} it is made from`,
-        ]
-      : []),
+    ...named(
+      orders.filter((o) => !o.relationId && !o.above),
+      'it is made from',
+    ),
+    ...named(
+      orders.filter((o) => o.above),
+      'that what it is made from belongs to',
+    ),
+    ...named(
+      orders.filter((o) => o.relationId),
+      'it links to',
+    ),
     `the ${terms.counterparty.name}`,
   ];
-  return `${asked.join(', else ')}, else the company (${dueAnswerWords(terms.company)})`;
+  return `${asked.join(', else ')}, else the company (${dueAnswerWords(terms.company)} for every company here)`;
 }
 
 /** The problem of a declaration, in the words of the form; null: it holds. */
@@ -226,20 +251,26 @@ export function dueTermsProblem(
     );
   const seen = new Set<string>();
   for (const order of terms.orders ?? []) {
-    const link =
-      order.relationId === undefined ? undefined : of.link(order.relationId);
-    const key = order.relationId ?? order.entityId;
+    const from = order.above?.entityId ?? item.entityId;
+    const relationId = order.relationId ?? order.above?.relationId;
+    const link = relationId === undefined ? undefined : of.link(relationId);
+    // One link up from each billed type: two would leave which one is asked.
+    const key = order.above
+      ? `above ${order.above.entityId}`
+      : (order.relationId ?? order.entityId);
     if (
       !says(order) ||
       order.entityId === item.entityId ||
-      order.relationId === item.counterpartyRelationId ||
+      order.above?.entityId === item.entityId ||
+      (order.above && order.relationId !== undefined) ||
+      relationId === item.counterpartyRelationId ||
       seen.has(key) ||
-      (order.relationId !== undefined &&
-        (link?.from !== item.entityId || link.to !== order.entityId))
+      (relationId !== undefined &&
+        (link?.from !== from || link.to !== order.entityId))
     )
       return no(
         order.daysFieldId,
-        'Each record asked before the customer is a live record type this one is made from or links to, named once, with a whole number and a yes/no.',
+        'Each record asked before the customer is a live record type this one is made from, the one that belongs to by one link, or one this links to; each named once, with a whole number and a yes/no.',
       );
     seen.add(key);
   }

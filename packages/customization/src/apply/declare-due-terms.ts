@@ -1,6 +1,7 @@
 import {
   DUE_DAYS_LIMIT,
   type DueFields,
+  type DueOrderFields,
   type DueTerms,
 } from '../../../canonical-model/src/due-terms.js';
 import {
@@ -14,6 +15,7 @@ import {
   dueTermsItem,
   endFields,
   entityLabel,
+  partyName,
   partyOf,
 } from '../due-terms-offers.js';
 import type { CustomField, SingleCustomizationPatch } from '../patch.js';
@@ -45,8 +47,9 @@ export function applyDueTerms(
   const store = (more: Json) => {
     authored.openItems = list(authored, 'openItems').map((entry) => {
       if (entry.entityId !== patch.entity) return entry;
-      const { dueTerms: _, ...rest } = entry;
-      return { ...rest, ...more };
+      const changed: Json = { ...entry, ...more };
+      if (!('dueTerms' in more)) delete changed.dueTerms;
+      return changed;
     });
     return null;
   };
@@ -147,12 +150,14 @@ export function applyDueTerms(
   const party = partyOf(authored, item);
   const counterparty = says(
     party,
-    entityLabel(authored, party),
+    partyName(authored, item),
     patch.partyDays,
     standing?.counterparty,
   );
   if ('status' in counterparty) return counterparty;
-  const orders: (DueFields & { relationId?: string })[] = [];
+  const orders: DueOrderFields[] = [];
+  const wayOf = (one: DueOrderFields) =>
+    one.relationId ?? one.above?.relationId ?? one.entityId;
   const ways = dueOrderWays(authored, item);
   for (const chosen of patch.orders ?? []) {
     const [way = '', field] = chosen.split(' ');
@@ -161,18 +166,29 @@ export function applyDueTerms(
       return fail(
         `Choose from the listed records ${label} is made from or links to.`,
       );
-    if (orders.some((one) => (one.relationId ?? one.entityId) === way))
+    if (orders.some((one) => wayOf(one) === way))
       return fail(`Choose one field of days for the ${found.name}.`);
+    if (
+      found.above &&
+      orders.some((one) => one.above?.entityId === found.above)
+    )
+      return fail(
+        `Choose one link from the ${entityLabel(authored, found.above)}: with two it would not be clear which one is asked.`,
+      );
     const read = says(
       found.entityId,
       found.name,
       field,
-      standing?.orders?.find((one) => (one.relationId ?? one.entityId) === way),
+      standing?.orders?.find((one) => wayOf(one) === way),
     );
     if ('status' in read) return read;
     orders.push({
       ...read,
-      ...(way === found.entityId ? {} : { relationId: way }),
+      ...(found.above
+        ? { above: { entityId: found.above, relationId: way } }
+        : way === found.entityId
+          ? {}
+          : { relationId: way }),
     });
   }
   const terms: DueTerms = {

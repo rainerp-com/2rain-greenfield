@@ -13,6 +13,7 @@ import {
   type DocumentGenerationRelationLines,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
+import { dueAnswerKey } from '../../canonical-model/src/due-terms.js';
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import {
@@ -35,7 +36,7 @@ import {
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
-import { DueTermsRefusal, dueWithDraft } from './due-terms.js';
+import { draftAnswer, dueAnswers, DueTermsRefusal } from './due-terms.js';
 import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -2105,16 +2106,21 @@ export async function executeBill(
           above,
           ...(issue.dueTerms && {
             admits: async (id: string) => {
-              const same = await dueWithDraft(client, {
+              const draft = {
                 ...tenantScope,
                 storage,
+                item,
                 due: issue.dueTerms!,
-                documentEntityId: item.entityId,
-                documentId: id,
                 company,
+              };
+              const mine = await dueAnswers(client, draft, {
                 counterpartyId: party!,
-                order: { entityId: source.entityId, recordId: sourceId },
+                billed: [{ entityId: source.entityId, recordId: sourceId }],
+                linked: [],
               }).catch(dueRefused);
+              const same =
+                (await draftAnswer(client, draft, id).catch(dueRefused)) ===
+                dueAnswerKey(mine.get(sourceId)!.answer);
               if (!same) apart = true;
               return same;
             },
