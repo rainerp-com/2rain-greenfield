@@ -1,5 +1,39 @@
 Verdict: REVISE
-dff98521289df3e5b1fc195c55dad00793afb482
+d93cba36c4df3e0bfb52c91eac0b2af7f4a9c939
+
+# Round 3
+
+The difference dff985212..d93cba36c, read only; no test or control was run. **The code is right; I ask for no further change to it.** What is missing is the proof: no repair has a control, and the record is unfinished. The lane's own status says the same ("code final; gates and controls running"), so this may only be a matter of its next commit.
+
+## Blocking
+
+**R3-1 (R2-2 of round 2, still open). No control for any repair, and the record holds two placeholders.**
+- `test/evidence/SALES-TAX-T4A.expected-red.json` is unchanged since round 1: 13 entries.
+- `docs/execution/packets/SALES-TAX-T4A.md` holds the bare words `@@CONTROLS@@` and `@@GATES@@`.
+- Repair: one control for each of these, run red and restored: the reason and the place in `lineFillGuardedFields`; `taxChoice` on the new line; `goesOnFrom`; the cleared code; `now.taxReason === null` in `edited`; `anythingDropped` in Generate charges; the frozen classes; `unusable` on a draft; a source's place in `fieldsWithMeaning`; the reason in a button's copy and in an import. Every one already has a test with a fitting message or amount. Then fill in both placeholders.
+- With only these files changed, a look at the difference is enough. No further full round is needed.
+
+## A correction to round 2
+
+I wrote that B2 was gone for changed dates. That was wrong. `replacedCharge` matches a charge only over exactly the same days, so when the end of a hire moved, the choice was still lost on Generate charges, and silently (R2-1). The test of round 2 (1,000.00 again as 1,100.00) moves the end, so by reading it could not pass on that commit. The lane found and repaired this itself.
+
+## Is each point gone
+
+- **R2-1: gone.** Generate charges writes its note when anything was dropped (`billing-generate.ts:3032`). The test goes through the press: Rent 1,000.00 set to Fee with ONLY-A is named on the page, then 140.00 is issued. Bill lines, time and collect always pass their notes on. No other door drafts a line again.
+- **Changed days: gone.** The new `goesOnFrom` (`billing-generate.ts:1963-1985`) takes the choice from the one withdrawn line of the same charge whose days overlap. With two such lines nothing is chosen, and both codes are named. Only the tax choice travels this way, never the words, and only on types with rules.
+- **Cleared fixed code: gone.** `open-item-capability-executor.ts:4515` leaves it blank and the rule answers: 600.00 with 84.00, not 0.00. Without a reason the fixed code comes back and Issue stops, as before.
+- **Freeze of an order's place: tested.** It is open while nothing posts the order, and frozen in the order type's own posted state.
+- **Smaller points:** the note now says "the tax code that stood on a line", and the sentence for steps names the place that decides the tax. A code typed over a fixed one without a reason can still be lost on a second draft; Issue then stops in words, so no money is wrong.
+
+## Did a repair break something
+
+- Nothing found. Types without rules are unchanged, and every older control on the touched files still matches once.
+- The test world's fixed code moved from BOTH to NONE, and its amounts were moved with it (400.00 with 40.00). They agree with the rules entered there.
+
+## Smaller
+
+1. Add one line to "Decided here": a choice follows its charge over overlapping days, and with two old lines it is named instead.
+2. The comment at `open-item-capability-executor.ts:4380` names `keptTaxChoice`; the function is `keepTaxChoices`.
 
 # Round 2
 
