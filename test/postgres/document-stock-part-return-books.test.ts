@@ -275,6 +275,9 @@ test(
             await archive(fresh, 'clock_timestamp()');
             await assert.rejects(
               w.post(reviewed),
+              // The slip of an archived job is not even read; the ledger's own
+              // question is proved by `job-chosen-is-still-asked`.
+              { message: 'Unavailable' },
               'new goods were booked on an archived job',
             );
           },

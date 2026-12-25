@@ -989,7 +989,10 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     // JOB-MARK-1: each record is named as this person may read it; an entry
     // without one keeps the columns it had.
     const named = new Map<string, string>();
-    for (const { costObject } of review.legs)
+    // The undo shows the latest run, not these months, so it reads no name.
+    for (const { costObject } of this.action === RECOGNITION_REVERSE
+      ? []
+      : review.legs)
       if (costObject && !named.has(costObject.recordId))
         for (const [id, label] of await readRecordLabels(
           this.service.queryGateway,
