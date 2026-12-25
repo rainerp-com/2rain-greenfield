@@ -11,7 +11,7 @@ import {
 import { orderedOnSentence } from './ordered-on-words.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
-import { chargeStagesSentence } from './charge-stages.js';
+import { chargeStagesSentence, lineStagesSentence } from './charge-stages.js';
 import {
   BY_NAME_COPIES_SENTENCE,
   BY_NAME_SENTENCE,
@@ -2980,10 +2980,12 @@ function billingBindingSentence(
   const generate =
     drafts && action(drafts.generateOperationId, 'Generate charges');
   // One Generate per record type: a binding beside one that drafts joins it.
-  const together = beside.filter(
+  // SEVERAL-UNITS-1: so do the rules of a record and those of its lines.
+  const together = (to.billingPlans ?? []).filter(
     (p) =>
       drafts &&
-      p.bindings!.drafts?.generateOperationId === drafts.generateOperationId,
+      p.id !== plan.id &&
+      p.bindings?.drafts?.generateOperationId === drafts.generateOperationId,
   );
   // The binding that made Generate is the one its action reads back.
   const generates = (to.operations as readonly Json[] | undefined)?.find(
@@ -2992,7 +2994,11 @@ function billingBindingSentence(
   const joins =
     together.length > 0 &&
     generates !== undefined &&
-    target(generates.readBack) !== b.quoteQueryId;
+    (drafts?.within
+      ? (from.operations as readonly Json[] | undefined)?.some(
+          (op) => op.operationId === drafts.generateOperationId,
+        ) === true
+      : target(generates.readBack) !== b.quoteQueryId);
   if (generate && !joins) actions.push(generate);
   const listed = (names: readonly string[]) =>
     names.length < 2
@@ -3083,16 +3089,36 @@ function billingBindingSentence(
       `The drafts of “${billedLabel}” are prepared on the day they are due already, and from then on with these charges too.`,
     );
   // BOOKED-STAGES-1: where Generate is limited to stages, its approver reads it.
+  // SEVERAL-UNITS-1: a line is drafted by the Generate of its record.
+  const within = drafts?.within;
+  const record = within
+    ? target(
+        to.relations?.find((r) => r.relationId === within.relationId)
+          ?.targetEntity,
+      )
+    : billed;
+  const recordLabel = label(to.entities, 'entityId', record);
+  if (within)
+    parts.push(
+      `“${generate!}” is on the “${recordLabel}”: one press drafts the “${recordLabel}” and all its “${billedLabel}” onto one “${label(to.entities, 'entityId', drafts!.documentEntityId)}”, and each line of it says which of the “${billedLabel}” it is for. One that was not handed over yet, or whose hand-over was taken back, is left out and named. An approval that depends on the amount sees the sum of all of them.`,
+    );
   const stages =
     generate &&
     chargeStagesSentence(
       to,
-      billed,
-      billedLabel,
+      record,
+      recordLabel,
       generate,
       generates?.precondition,
     );
   if (stages) parts.push(stages);
+  const lineStages = lineStagesSentence(
+    to,
+    billed,
+    billedLabel,
+    within?.stages?.states,
+  );
+  if (lineStages) parts.push(lineStages);
   if (beside.length) {
     const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
     parts.push(

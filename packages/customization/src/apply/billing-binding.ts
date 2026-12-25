@@ -63,6 +63,8 @@ import {
   chargeStagesPrecondition,
 } from '../charge-stages.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { BILLING_PARENT_QUERY_KEY } from '../../../canonical-model/src/billing-role-sources.js';
+import { chargedTwiceProblem } from '../../../canonical-model/src/billing-family.js';
 import { pricedByResolves } from '../../../canonical-model/src/billing-priced-by.js';
 import { linkTarget, recordComposition } from './editor.js';
 import { addField } from './field.js';
@@ -140,15 +142,20 @@ function rolesProblem(
   if (def.languageVersion !== 'v6') return 'Choose a rate plan version.';
   const resolve = (sourceId: string) =>
     resolveEngineRoleSource(def, patch.billedType, sourceId);
+  // SEVERAL-UNITS-1: who pays, and in what currency, is the record's; every
+  // other role is the line's own.
+  const payers = (role: ReturnType<typeof resolve>): boolean =>
+    role?.parentRelation?.relationId === patch.within?.relation;
   const customer = resolve(patch.roles.customer);
   const link =
     customer?.kind === 'link' &&
-    !customer.parentRelation &&
+    payers(customer) &&
     isRequiredLink(customer.relation) &&
     customer.relation.ownership !== 'parentScopedChild'
       ? customer.relation
       : undefined;
   const requiredText =
+    !patch.within &&
     customer?.kind === 'field' &&
     !customer.parentRelation &&
     customer.field.fieldType.kind === 'textFieldType' &&
@@ -166,7 +173,9 @@ function rolesProblem(
       ? resolved.field
       : undefined;
   };
-  const currency = field(patch.roles.currency);
+  const money = resolve(patch.roles.currency);
+  const currency =
+    money?.kind === 'field' && payers(money) ? money.field : undefined;
   const start = field(patch.roles.start);
   const end = field(patch.roles.end);
   if (
@@ -285,10 +294,26 @@ export function bindRatePlan(
   const update = operations.find(
     (o) => o.operationId === generated('operation', 'update'),
   );
-  const isLine = rows(authored, 'relations').some(
+  // SEVERAL-UNITS-1: a line says which record it is billed with, and is
+  // refused where the design says otherwise.
+  const owners = rows(authored, 'relations').filter(
     (r) =>
+      r.lifecycle !== 'retired' &&
       r.ownership === 'parentScopedChild' &&
       targetOf(r.sourceEntity) === patch.billedType,
+  );
+  const isLine = patch.within
+    ? owners.length !== 1 ||
+      owners[0]!.relationId !== patch.within.relation ||
+      targetOf(owners[0]!.targetEntity) !== patch.within.record ||
+      !isTenantId(patch.within.record)
+    : owners.length > 0;
+  /** The record type whose page has the one Generate, and its own read. */
+  const record = patch.within?.record ?? patch.billedType;
+  const recordGet = queries.find(
+    (q) =>
+      q.queryId === record.replace(':entity.', ':query.') + '_get' &&
+      q.lifecycle !== 'retired',
   );
   if (
     !billed ||
@@ -296,6 +321,7 @@ export function bindRatePlan(
     !isTenantId(patch.billedType) ||
     billed.companyOwnership !== 'entityOwned' ||
     isLine ||
+    !recordGet ||
     !get ||
     !read ||
     !writeGrant ||
@@ -303,6 +329,9 @@ export function bindRatePlan(
   )
     return invalid('Choose a company-owned record type you built.');
   const billedLabel = String(billed.label);
+  const recordLabel = String(
+    entities.find((e) => e.entityId === record)?.label ?? billedLabel,
+  );
 
   // 2. Timing belongs to the price: only while the version is unbound (R14,
   // checked first so the owner hears why), then one binding per record type
@@ -321,6 +350,19 @@ export function bindRatePlan(
   const alreadyBills = (label: string, planId: string) =>
     `${label} already bills under rate plan ${planId}${patch.binding === undefined ? '' : ` as "${patch.binding}"`}. Changing a binding is not available yet.`;
   const siblings: Json[] = [];
+  /** Every binding the one Generate of the record drafts, its lines' too. */
+  const together: Json[] = [];
+  const recordOf = (entityId: string | undefined) =>
+    String(
+      targetOf(
+        rows(authored, 'relations').find(
+          (r) =>
+            r.lifecycle !== 'retired' &&
+            r.ownership === 'parentScopedChild' &&
+            targetOf(r.sourceEntity) === entityId,
+        )?.targetEntity,
+      ) ?? entityId,
+    );
   let sameName: { id: string; label: string } | undefined;
   for (const other of plans) {
     if (!other.bindings) continue;
@@ -329,6 +371,7 @@ export function bindRatePlan(
     const label = bills?.label ?? billedLabel;
     if (other.id === patch.plan.id)
       return invalid(alreadyBills(label, String(other.id)));
+    if (sibling || recordOf(bills?.entityId) === record) together.push(other);
     if (!sibling) continue;
     siblings.push(other);
     if ((other.bindings as Json).quoteQueryId === named)
@@ -350,21 +393,21 @@ export function bindRatePlan(
     );
   // The record type's one Generate charges, once a binding drafts.
   let sharedGenerateId: string | undefined;
-  for (const sibling of siblings) {
+  for (const sibling of together) {
     const bindings = sibling.bindings as Json;
     const interval = bindings.agreedInterval as Json | undefined;
     const drafted = bindings.drafts as Json | undefined;
     if (interval?.customerFieldId !== patch.roles.customer)
       return invalid(
-        `Every binding on ${billedLabel} bills the same customer; choose the customer its other binding reads.`,
+        `Every binding on ${recordLabel} bills the same customer; choose the customer its other binding reads.`,
       );
     if (!drafted || !patch.drafts) continue;
     if (drafted.documentEntityId !== patch.drafts.documentType)
       return invalid(
-        `Every binding on ${billedLabel} drafts onto one invoice type; choose the one its other binding drafts onto.`,
+        `Every binding on ${recordLabel} drafts onto one invoice type; choose the one its other binding drafts onto.`,
       );
     if (sibling.currency !== plan.currency)
-      return invalid(otherCurrency(billedLabel, String(sibling.currency)));
+      return invalid(otherCurrency(recordLabel, String(sibling.currency)));
     sharedGenerateId = String(drafted.generateOperationId);
   }
 
@@ -471,6 +514,9 @@ export function bindRatePlan(
       );
     possession = { usageQueryId: usage.queryId, slotId: patch.source.slotId };
   }
+
+  /** The stages of the record that Generate is limited to. */
+  const stages = patch.within ? patch.within.stages : patch.stages;
 
   // 4. Derived IDs: recorded ones are replayed verbatim, never re-derived.
   const ids: RecordedBindingIds = patch.ids ?? deriveBindingIds(patch);
@@ -582,7 +628,15 @@ export function bindRatePlan(
     readModel: {
       capability: ref('capabilityReference', BILLING_QUOTE_CAPABILITY),
       binding: 'northstar.billing:read_model.quote',
-      queries: { evidence: ref('queryReference', String(get.queryId)) },
+      queries: {
+        evidence: ref('queryReference', String(get.queryId)),
+        ...(patch.within && {
+          [BILLING_PARENT_QUERY_KEY]: ref(
+            'queryReference',
+            String(recordGet.queryId),
+          ),
+        }),
+      },
       resultFields: {
         explanation: `${namespace}:metric.custom_${ids.stem}_billing_explanation`,
       },
@@ -681,6 +735,17 @@ export function bindRatePlan(
         ...(patch.drafts.wordsField && {
           wordsFieldId: patch.drafts.wordsField,
         }),
+        ...(patch.within && {
+          within: {
+            relationId: patch.within.relation,
+            ...(patch.stages && {
+              stages: {
+                fieldId: patch.stages.stateField,
+                states: patch.stages.states,
+              },
+            }),
+          },
+        }),
       },
     };
   }
@@ -704,7 +769,10 @@ export function bindRatePlan(
       tier: 'o1',
       confirmation: 'humanRequired',
       permission: ref('permissionReference', ids.generatePermissionId!),
-      readBack: ref('queryReference', ids.quoteQueryId),
+      readBack: ref(
+        'queryReference',
+        patch.within ? String(recordGet.queryId) : ids.quoteQueryId,
+      ),
       effect: {
         kind: 'registeredCapabilityEffect',
         schemaVersion: version,
@@ -712,8 +780,7 @@ export function bindRatePlan(
       },
     };
     delete generate.precondition;
-    if (patch.stages)
-      generate.precondition = chargeStagesPrecondition(patch.stages);
+    if (stages) generate.precondition = chargeStagesPrecondition(stages);
     workOperations.push(generate);
     // The record Task on the billed type's page: one step bound to the
     // record and its revision, as Customize adds page actions (addLink,
@@ -721,12 +788,12 @@ export function bindRatePlan(
     // is offered for exactly this Task. Its IDs follow Generate's recorded
     // operation ID, so replay never re-derives them.
     const detail = rows(work, 'surfaces').find(
-      (s) => s.surfaceId === `${namespace}:surface.${local}_detail`,
+      (s) =>
+        s.surfaceId === record.replace(':entity.', ':surface.') + '_detail',
     );
     if (!detail || detail.surfaceRole !== 'record')
       return invalid('Choose a company-owned record type you built.');
-    const actions = recordComposition(work, detail, patch.billedType)
-      .actions as Json[];
+    const actions = recordComposition(work, detail, record).actions as Json[];
     const taskId = ids.generateOperationId!.replace(':operation.', ':action.');
     if (actions.some((a) => a.actionId === taskId))
       return refusal(
@@ -735,12 +802,12 @@ export function bindRatePlan(
       );
     if (actions.length >= RECORD_ACTION_DISPLAY_LIMIT)
       return invalid(
-        `The ${billedLabel} page already shows ${String(RECORD_ACTION_DISPLAY_LIMIT)} actions; ${generateLabel} needs one more.`,
+        `The ${recordLabel} page already shows ${String(RECORD_ACTION_DISPLAY_LIMIT)} actions; ${generateLabel} needs one more.`,
       );
     actions.push({
       actionId: taskId,
       label: generateLabel,
-      description: `Draft this ${billedLabel}'s charges onto a draft ${document.label}.`,
+      description: `Draft this ${recordLabel}'s charges onto a draft ${document.label}.`,
       orderKey: nextOrder(actions),
       conditions: [],
       inputs: [],
@@ -765,18 +832,24 @@ export function bindRatePlan(
   }
   // BOOKED-STAGES-1 (review B2): the one Generate of a record type takes the
   // stages the newest binding states; one that states none leaves its limit.
-  if (patch.stages) {
-    if (
-      !patch.drafts ||
-      !chargeStagesKnown(work, patch.billedType, patch.stages)
-    )
+  // SEVERAL-UNITS-1: those are the record's; a line's own stand in its plan.
+  if (
+    patch.within &&
+    patch.stages &&
+    (!patch.drafts || !chargeStagesKnown(work, patch.billedType, patch.stages))
+  )
+    return invalid(
+      `The stages ${billedLabel} can be billed in changed since this was drafted; draft it again.`,
+    );
+  if (stages) {
+    if (!patch.drafts || !chargeStagesKnown(work, record, stages))
       return invalid(
-        `The stages ${billedLabel} can be billed in changed since this was drafted; draft it again.`,
+        `The stages ${recordLabel} can be billed in changed since this was drafted; draft it again.`,
       );
     const shared = workOperations.find(
       (o) => o.operationId === sharedGenerateId,
     );
-    const limit = chargeStagesPrecondition(patch.stages);
+    const limit = chargeStagesPrecondition(stages);
     if (shared && !isDeepStrictEqual(shared.precondition, limit)) {
       // A placed button's contract carries the condition of its operation.
       const placed = rows(work, 'surfaces')
@@ -788,7 +861,7 @@ export function bindRatePlan(
         );
       if (placed)
         return invalid(
-          `A button on ${billedLabel} runs Generate charges, which this change limits to stages. Remove that button first and place it again afterwards.`,
+          `A button on ${recordLabel} runs Generate charges, which this change limits to stages. Remove that button first and place it again afterwards.`,
         );
       shared.precondition = limit;
     }
@@ -841,6 +914,10 @@ export function bindRatePlan(
     return invalid(
       `Choose a currency field and a start and end date-time on ${billedLabel}.`,
     );
+  // SEVERAL-UNITS-1: what a line's price and another way of billing would both
+  // charge, in either order of adding them (the compiler asks the same).
+  const twiceCharged = chargedTwiceProblem(after);
+  if (twiceCharged) return invalid(twiceCharged);
   if (patch.pricedBy && !pricedByResolves(after, afterPlan, patch.billedType))
     return invalid(pricedByProblem(billedLabel));
   if (patch.drafts && document) {

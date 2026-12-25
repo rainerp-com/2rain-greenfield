@@ -18,7 +18,7 @@ import {
   draftBookableResource,
   draftBookingSlot,
 } from './booking-slot.js';
-import { chargeStagesSentence } from './charge-stages.js';
+import { chargeStagesSentence, lineStagesSentence } from './charge-stages.js';
 import { slotStockTargets } from './booking-slot-stock.js';
 import { draftBookingStates } from './booking-states.js';
 import {
@@ -327,6 +327,8 @@ export interface PriceRuleTarget {
   readonly slots: readonly BindingChoice[];
   /** PRICE-KIND-1: what the prices of a rule on it may differ by. */
   readonly pricedBy?: readonly BindingChoice[];
+  /** SEVERAL-UNITS-1: the record whose lines it bills, by its label. */
+  readonly within?: string;
   /** The rules it already carries, by rate plan. */
   readonly rules: readonly string[];
   readonly invoices: readonly {
@@ -736,6 +738,7 @@ export function priceRuleTargets(
             .filter((o) => o.reads.every((e) => readable.has(e)))
             .map((o) => ({ id: o.id, label: o.label })),
         }),
+        ...(t.within && { within: t.within.label }),
         rules: (t.bound ?? []).map((b) => b.planId).sort(),
         invoices: offered.invoices
           .filter(
@@ -1125,6 +1128,8 @@ export function draftPriceRule(
   const time = planPatch.ratePlan.components[0]!.kind === 'time';
   const wordsField =
     planPatch.ratePlan.slots.length > 1 ||
+    // SEVERAL-UNITS-1: a line's charge always says which line it is for.
+    targets.billedTypes.some((t) => t.entityId === choice.record && t.within) ||
     choice.pricedBy ||
     (time && earlyStart !== 'ask')
       ? targets.invoices.find((i) => i.entityId === invoice.target)
@@ -1169,8 +1174,10 @@ export function draftPriceRule(
     },
   });
   const rule = [...base, member];
+  // Prepared are the drafts of the record a line belongs to.
+  const prepares = member.within?.record ?? choice.record;
   const already = preparedBillsHosts(authored as Json).some(
-    (host) => host.entityId === choice.record && host.prepared,
+    (host) => host.entityId === prepares && host.prepared,
   );
   return applied(authored, [
     ...rule,
@@ -1178,7 +1185,7 @@ export function draftPriceRule(
       ? [
           {
             kind: 'declarePreparedBills',
-            entity: choice.record,
+            entity: prepares,
             prepare: 'whenDue',
           },
         ]
@@ -1480,11 +1487,13 @@ export function priceRuleSentences(
   const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
   const prices = priceRuleUnits(choice);
   const units = prices.map((unit) => PRICE_UNIT_WORDS[unit]);
+  const target = priceRuleTargets(authored, everyEntity(authored)).find(
+    (t) => t.record === choice.record,
+  );
   const slot = choice.slot
-    ? priceRuleTargets(authored, everyEntity(authored))
-        .find((t) => t.record === choice.record)
-        ?.slots.find((s) => s.id === choice.slot)?.label
+    ? target?.slots.find((s) => s.id === choice.slot)?.label
     : undefined;
+  const within = target?.within;
   const invoice =
     'newLabel' in choice.invoice
       ? choice.invoice.newLabel.trim()
@@ -1537,7 +1546,12 @@ export function priceRuleSentences(
           `The draft ${invoice} of each period is prepared when it is due: by “Prepare what is due” on the list of ${invoice}, one draft for each period and never twice. A person checks each one under “Ready to check” and issues it. Nothing is issued or sent by itself.`,
         ]
       : []),
-    `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
+    within === undefined
+      ? `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`
+      : `A person presses Generate charges on one of the ${within}. That drafts every price rule of it and of all its ${record} onto one ${invoice}, and never the same time or fee twice. Each line of the invoice says which of the ${record} it is for. Issuing the invoice is a separate step.`,
+    ...(within === undefined
+      ? []
+      : withinWords(record, within, invoice, choice)),
     ...pricedByWords(authored, choice),
     ...(units.length > 1 || choice.pricedBy
       ? [reasonSentence(authored, choice, invoice)]
@@ -1546,6 +1560,19 @@ export function priceRuleSentences(
     `This sets no price. After it is live, publish ${units.length === 1 ? 'the price' : 'all its prices together'} on one of the records${priceStages(authored, choice.record)}.`,
   ];
 }
+
+/** SEVERAL-UNITS-1: what billing several lines together means, before the yes. */
+const withinWords = (
+  record: string,
+  within: string,
+  invoice: string,
+  choice: PriceRuleChoice,
+): readonly string[] => [
+  `One of the ${record} that was not handed over yet, or whose hand-over was taken back, is left out and named; the others are billed. Anything else that is not clear stops the whole press, and names it.`,
+  `Each of the ${record} counts its days and periods from its own start.${choice.prepared ? ` Those whose periods end on the same day stand on one prepared ${invoice}; those that end on different days get one for each day.` : ''}`,
+  `An approval that depends on the amount of an ${invoice} sees the sum of all ${record} on it.`,
+  `Once one of the ${record} is on an issued ${invoice}, the customer of its record on ${within} can no longer be changed.`,
+];
 
 /** What its prices go by, by the offer's own label. */
 function pricedByWords(
@@ -1579,14 +1606,28 @@ function chargeStageWords(
   const generate = (made.operations as Json[]).find(
     (o) => o.operationId === (drafts as Json | undefined)?.generateOperationId,
   );
-  const said = chargeStagesSentence(
-    made,
-    choice.record,
-    record,
-    String(generate?.label),
-    generate?.precondition,
-  );
-  return said ? [said] : [];
+  const within = (drafts as Json | undefined)?.within as Json | undefined;
+  const held = within
+    ? (made.relations as Json[]).find((r) => r.relationId === within.relationId)
+        ?.targetEntity
+    : undefined;
+  const holder = held ? String((held as Json).targetId) : choice.record;
+  const said = [
+    chargeStagesSentence(
+      made,
+      holder,
+      held ? entityLabel(authored, holder) : record,
+      String(generate?.label),
+      generate?.precondition,
+    ),
+    lineStagesSentence(
+      made,
+      choice.record,
+      record,
+      (within?.stages as { states: string[] } | undefined)?.states,
+    ),
+  ];
+  return said.flatMap((words) => words ?? []);
 }
 
 /** A price is published from a record that can still be edited: the price's

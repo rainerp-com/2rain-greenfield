@@ -174,6 +174,14 @@ export interface RatePlanBindingTargets {
     /** BOOKED-STAGES-1: the stages its charges can be generated in, present
      * only when its bookings are limited to stages. The draft adds them. */
     readonly chargeStages?: ChargeStages;
+    /** SEVERAL-UNITS-1: it is a line, billed together with its record: the
+     * customer and the currency are the record's. The draft adds this. */
+    readonly within?: {
+      readonly record: string;
+      readonly relation: string;
+      readonly stages?: ChargeStages;
+      readonly label: string;
+    };
   }[];
   readonly invoices: readonly {
     readonly entityId: string;
@@ -222,6 +230,7 @@ function partKinds(
 export const BindRatePlanDraft = BindRatePlanSchema.omit({
   schemaVersion: true,
   stages: true,
+  within: true,
   ids: true,
 });
 export type BindRatePlanChoice = z.infer<typeof BindRatePlanDraft>;
@@ -275,11 +284,52 @@ export function ratePlanBindingTargets(
   const relations = rows(source, 'relations').filter(active);
   const fields = rows(source, 'fields').filter(active);
   const linkLabel = relationLabels(source);
-  const isLine = (id: string) =>
-    relations.some(
+  /** Record types a person can bill: built here, one company's, with a page. */
+  const billable = (e: Row | undefined): e is Row => {
+    const entityId = String(e?.entityId);
+    const [namespace] = entityId.split(':');
+    const generated = (kind: string, suffix: string) =>
+      `${namespace}:${kind}.${localOf(entityId)}_${suffix}`;
+    return (
+      active(e) &&
+      isTenantId(entityId) &&
+      e.companyOwnership === 'entityOwned' &&
+      has('queries', 'queryId', generated('query', 'get')) &&
+      has('permissions', 'permissionId', generated('permission', 'read')) &&
+      has('permissions', 'permissionId', generated('permission', 'update')) &&
+      has('operations', 'operationId', generated('operation', 'update'))
+    );
+  };
+  // SEVERAL-UNITS-1: a line is billed with the one record it belongs to.
+  /** Undefined: no line. Null: a line that cannot be billed with its record. */
+  const recordOf = (id: string) => {
+    const owners = relations.filter(
       (r) =>
         r.ownership === 'parentScopedChild' && targetOf(r.sourceEntity) === id,
     );
+    const [owner] = owners;
+    if (!owner) return undefined;
+    const record = String(targetOf(owner.targetEntity));
+    return owners.length === 1 &&
+      owner.required === true &&
+      owner.cardinality === 'manyToOne' &&
+      billable(entities.get(record)) &&
+      !relations.some(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          targetOf(r.sourceEntity) === record,
+      )
+      ? { record, relation: String(owner.relationId) }
+      : null;
+  };
+  /** One Generate drafts a record and its lines: one customer, invoice and
+   * currency for all of them. */
+  const together = (entityId: string) => {
+    const record = recordOf(entityId)?.record ?? entityId;
+    return [...billed]
+      .filter(([id]) => (recordOf(id)?.record ?? id) === record)
+      .map(([, entry]) => entry);
+  };
   const slots = bookingSetTargets(source as never);
   const trackedOf = (entityId: string) =>
     (slots.find((s) => s.entityId === entityId)?.roles ?? [])
@@ -287,24 +337,16 @@ export function ratePlanBindingTargets(
       .map((r) => ({ id: r.slotId, label: r.roleLabel }));
   const billedTypes = [...entities.values()]
     .filter((e) => {
-      const entityId = String(e.entityId);
-      const [namespace] = entityId.split(':');
-      const generated = (kind: string, suffix: string) =>
-        `${namespace}:${kind}.${localOf(entityId)}_${suffix}`;
-      return (
-        active(e) &&
-        isTenantId(entityId) &&
-        e.companyOwnership === 'entityOwned' &&
-        !isLine(entityId) &&
-        has('queries', 'queryId', generated('query', 'get')) &&
-        has('permissions', 'permissionId', generated('permission', 'read')) &&
-        has('permissions', 'permissionId', generated('permission', 'update')) &&
-        has('operations', 'operationId', generated('operation', 'update'))
-      );
+      return billable(e) && recordOf(String(e.entityId)) !== null;
     })
     .map((e) => {
       const entityId = String(e.entityId);
       const bound = billed.get(entityId);
+      const record = recordOf(entityId);
+      const family = together(entityId);
+      const customer = family.find((b) => b.customer !== undefined)?.customer;
+      const invoice = family.find((b) => b.invoice !== undefined);
+      const recordStages = record && chargeStagesFor(source, record.record);
       const chargeStages = chargeStagesFor(source, entityId);
       const pricedBy = pricedByOffers(
         source,
@@ -314,19 +356,31 @@ export function ratePlanBindingTargets(
         linkLabel,
       );
       const own = fields.filter((f) => targetOf(f.entity) === entityId);
-      const choose = (keep: (f: Row, type: Row) => boolean) =>
-        own
+      const choose = (keep: (f: Row, type: Row) => boolean, of = own) =>
+        of
           .filter((f) => keep(f, (f.fieldType ?? {}) as Row))
           .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
+      /** Who pays, in what currency: the record's, also for its lines. */
+      const payer = record?.record ?? entityId;
+      const from = (choices: readonly BindingChoice[]) =>
+        record
+          ? choices.map((c) => ({
+              ...c,
+              label: `${c.label} (of ${label(payer)})`,
+            }))
+          : choices;
+      const ofPayer = record
+        ? fields.filter((f) => targetOf(f.entity) === payer)
+        : own;
       const required = (f: Row) => f.presence === 'required';
       return {
         entityId,
         label: String(e.label),
-        customers: [
+        customers: from([
           ...relations
             .filter(
               (r) =>
-                targetOf(r.sourceEntity) === entityId &&
+                targetOf(r.sourceEntity) === payer &&
                 r.cardinality === 'manyToOne' &&
                 r.required === true &&
                 r.ownership !== 'parentScopedChild',
@@ -336,13 +390,20 @@ export function ratePlanBindingTargets(
               label: linkLabel(String(r.relationId)),
               targetEntityId: String(targetOf(r.targetEntity)),
             })),
-          ...choose((f, type) => required(f) && type.kind === 'textFieldType'),
-        ],
-        currencies: choose(
-          (f, type) =>
-            required(f) &&
-            type.kind === 'textFieldType' &&
-            type.maximumLength === 3,
+          ...(record
+            ? []
+            : choose(
+                (f, type) => required(f) && type.kind === 'textFieldType',
+              )),
+        ]),
+        currencies: from(
+          choose(
+            (f, type) =>
+              required(f) &&
+              type.kind === 'textFieldType' &&
+              type.maximumLength === 3,
+            ofPayer,
+          ),
         ),
         dateTimes: choose((_, type) => type.kind === 'dateTimeFieldType'),
         quantities: choose(
@@ -355,18 +416,21 @@ export function ratePlanBindingTargets(
         texts: choose((_, type) => type.kind === 'textFieldType'),
         slots: trackedOf(entityId),
         ...(pricedBy.length && { pricedBy }),
-        ...(bound && {
-          boundAs: [...bound.names].sort(),
-          ...(bound.customer !== undefined && {
-            boundCustomer: bound.customer,
-          }),
-          ...(bound.invoice !== undefined && {
-            boundInvoice: bound.invoice,
-            boundCurrency: bound.currency!,
-          }),
-          bound: bound.work,
+        ...(bound && { boundAs: [...bound.names].sort() }),
+        ...(customer !== undefined && { boundCustomer: customer }),
+        ...(invoice && {
+          boundInvoice: invoice.invoice!,
+          boundCurrency: invoice.currency!,
         }),
+        ...(bound && { bound: bound.work }),
         ...(chargeStages && { chargeStages }),
+        ...(record && {
+          within: {
+            ...record,
+            ...(recordStages && { stages: recordStages }),
+            label: label(record.record),
+          },
+        }),
       };
     })
     // A customer and a currency read different fields: a type whose only
@@ -690,10 +754,25 @@ export function draftRatePlanBinding(
         );
     }
   }
-  if (choice.drafts && type.chargeStages?.states.length === 0)
+  for (const [label, stages] of [
+    [type.label, type.chargeStages],
+    [type.within?.label, type.within?.stages],
+  ] as const)
+    if (choice.drafts && stages?.states.length === 0)
+      throw new Error(
+        `The bookings of ${String(label)} are limited to stages that lead to no common one, so there is no stage to bill it in. Change those limits first.`,
+      );
+  // SEVERAL-UNITS-1: several lines stand on one invoice, so each says which.
+  if (type.within && choice.drafts && choice.drafts.wordsField === undefined) {
+    const invoice = targets.invoices.find(
+      (i) => i.entityId === choice.drafts!.documentType,
+    )!;
     throw new Error(
-      `The bookings of ${type.label} are limited to stages that lead to no common one, so there is no stage to bill it in. Change those limits first.`,
+      invoice.lineTexts?.length
+        ? `Name a text field of the invoice’s lines that says which of the ${type.label} each amount is for: ${invoice.lineTexts.map((t) => t.label).join(', ')}.`
+        : `The lines of ${invoice.label} have no text that could say which of the ${type.label} an amount is for. Add an optional text field of at least ${String(BILLING_LINE_WORDS_LIMIT)} letters to them first.`,
     );
+  }
   const { quantity } = choice.roles;
   return {
     kind: 'bindRatePlan',
@@ -722,5 +801,13 @@ export function draftRatePlanBinding(
       },
     }),
     ...(choice.drafts && type.chargeStages && { stages: type.chargeStages }),
+    ...(type.within && {
+      within: {
+        record: type.within.record,
+        relation: type.within.relation,
+        ...(choice.drafts &&
+          type.within.stages && { stages: type.within.stages }),
+      },
+    }),
   } as BindRatePlan;
 }

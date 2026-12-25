@@ -16,6 +16,7 @@ import {
   pricePlan,
   slotStockTargets,
 } from '../../packages/customization/src/index.js';
+import type { PriceRuleChoice } from '../../packages/customization/src/booked-record-draft.js';
 import {
   bookingClassTargets,
   draftBookingClass,
@@ -171,25 +172,28 @@ const onlyAgreed: Step = {
     })[0],
 };
 /** The price of a unit: customer and currency are its order's. */
+export const priceOf = (
+  more: Partial<PriceRuleChoice> = {},
+): PriceRuleChoice => ({
+  record: entity(UNIT),
+  name: RULE,
+  unit: 'day',
+  also: ['week', 'fourWeek'],
+  schedule: 'end',
+  currency: 'CAD',
+  customer: relation(`${ORDER}_customer`),
+  currencyField: field(`${ORDER}_currency`),
+  start: field(`${UNIT}_starts_at`),
+  end: field(`${UNIT}_ends_at`),
+  zone: ZONE,
+  slot: SLOT,
+  early: 'actualEnd',
+  invoice: { newLabel: 'Order invoice', prefix: 'OI' },
+  ...more,
+});
 export const price: Step = {
   name: 'The price rule of a unit',
-  draft: (authored) =>
-    draftPriceRule(authored, {
-      record: entity(UNIT),
-      name: RULE,
-      unit: 'day',
-      also: ['week', 'fourWeek'],
-      schedule: 'end',
-      currency: 'CAD',
-      customer: relation(`${ORDER}_customer`),
-      currencyField: field(`${ORDER}_currency`),
-      start: field(`${UNIT}_starts_at`),
-      end: field(`${UNIT}_ends_at`),
-      zone: ZONE,
-      slot: SLOT,
-      early: 'actualEnd',
-      invoice: { newLabel: 'Order invoice', prefix: 'OI' },
-    }),
+  draft: (authored) => draftPriceRule(authored, priceOf()),
 };
 /** The same prices as a rate plan and its binding, without a form. */
 export const plan: Step = {
@@ -217,6 +221,7 @@ export const bound: Step = {
     schemaVersion: 'v6',
     plan: { id: RULE, version: '1' },
     billedType: entity(UNIT),
+    within: { record: entity(ORDER), relation: relation(`${UNIT}_parent`) },
     roles: {
       customer: relation(`${ORDER}_customer`),
       currency: field(`${ORDER}_currency`),

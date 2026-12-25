@@ -43,6 +43,7 @@ import {
   pricedOperandIds,
 } from './priced-supply.js';
 import type { LineStockBinding } from './line-stock.js';
+import { billedLineTypes, chargedTwiceProblem } from './billing-family.js';
 import { lineParent } from './block-host.js';
 import { quantityEntries } from './quantity-entry.js';
 import { withoutTrailing } from './linear-text.js';
@@ -833,7 +834,14 @@ export function documentGenerationProblem(
 ): string | null {
   if (def.languageVersion !== 'v6') return 'Choose a v6 release.';
   const v6 = def as Def;
-  const header = (entityId: string, role: string, admitted = false) => {
+  // SEVERAL-UNITS-1: `line`: a line whose price rule gives time back has the
+  // button that drafts that credit, and no other one.
+  const header = (
+    entityId: string,
+    role: string,
+    admitted = false,
+    line = false,
+  ) => {
     const entity = v6.entities.find((e) => e.entityId === entityId);
     const isLine = v6.relations.some(
       (r) =>
@@ -850,7 +858,7 @@ export function documentGenerationProblem(
         (!/:entity\.custom_/u.test(entityId) ||
           (entity as { companyOwnership?: string }).companyOwnership !==
             'entityOwned')) ||
-      isLine
+      (isLine && !line)
     )
       return `Choose a company-owned record type you built as the ${role}.`;
     return { entityId, label: entity.label };
@@ -866,6 +874,8 @@ export function documentGenerationProblem(
     decl.sourceEntityId,
     'record to raise from',
     builtInSource,
+    decl.target.kind === 'unusedTime' &&
+      billedLineTypes(v6).has(decl.sourceEntityId),
   );
   if (typeof source === 'string') return source;
   if (decl.target.kind === 'credit') {
@@ -879,11 +889,13 @@ export function documentGenerationProblem(
   if (builtInSource && decl.target.kind === 'bill')
     return `${source.label} cannot bill onto an invoice from a button; choose a record to create.`;
   if (decl.target.kind === 'bill') {
-    const problem = billProblem(v6, decl, decl.target, source);
+    const problem =
+      billProblem(v6, decl, decl.target, source) ?? chargedTwiceProblem(v6);
     return problem ?? operationProblem(def, decl, source);
   }
   if (decl.target.kind === 'collect') {
-    const problem = collectProblem(v6, decl, decl.target, source);
+    const problem =
+      collectProblem(v6, decl, decl.target, source) ?? chargedTwiceProblem(v6);
     return problem ?? operationProblem(def, decl, source);
   }
   const create = decl.target;

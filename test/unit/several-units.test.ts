@@ -1,7 +1,7 @@
 /**
  * SEVERAL-UNITS-1: what an order with a unit on each line needs and does not
- * have. RED until the build: each test states the outcome wanted and fails
- * today in the words of the refusal. The last two pass today and must stay.
+ * have. The first two were red before slice 1, in the words of the refusal;
+ * the third says what waits for slice 3.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -39,7 +39,7 @@ const accepted = (steps: readonly Step[]) => {
   return made.authored;
 };
 
-test('WANTED: the price form prices a line; customer and currency are its record’s', () => {
+test('the price form prices a line; customer and currency are its record’s', () => {
   const authored = accepted([...UNIT_STEPS, price]);
   const plans = authored.billingPlans as { bindings?: Json }[];
   const interval = plans.find((p) => p.bindings)!.bindings!
@@ -60,24 +60,25 @@ test('WANTED: the price form prices a line; customer and currency are its record
   );
 });
 
-test('WANTED: a rate plan bills the time a line’s unit was out', () => {
+test('a rate plan bills the time a line’s unit was out', () => {
   accepted([...UNIT_STEPS, plan, bound]);
 });
 
-test('WANTED: units that are stock are asked for by kind and by name', () => {
-  accepted([
-    ...NO_STOCK_STEPS,
-    ...kinds,
-    UNIT_STEPS.find((s) => !NO_STOCK_STEPS.includes(s))!,
-  ]);
-  threeInOneInitial([...UNIT_STEPS, ...kinds]);
+// Slice 3 waits for the work on lost units (ruling 6 of the independent read).
+test('until slice 3: units that are stock are not asked for by kind too', () => {
+  const stock = UNIT_STEPS.find((s) => !NO_STOCK_STEPS.includes(s))!;
+  const { failed } = compose([...NO_STOCK_STEPS, ...kinds, stock]);
+  assert.deepEqual(
+    failed.map(({ name }) => name),
+    [stock.name],
+  );
 });
 
-test('today: units that are no stock are asked for by kind and by name', () => {
+test('units that are no stock are asked for by kind and by name', () => {
   threeInOneInitial([...NO_STOCK_STEPS, ...kinds]);
 });
 
-test('today: a line books, hands over, exchanges and moves stock as its record does', () => {
+test('a line books, hands over, exchanges and moves stock as its record does', () => {
   const operations = accepted(UNIT_STEPS).operations as Json[];
   const verbs = operations.flatMap((o) => {
     const b = o.booking as Json | undefined;
