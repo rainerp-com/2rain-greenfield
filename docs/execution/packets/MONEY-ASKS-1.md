@@ -69,10 +69,10 @@ Known limits. A meter reading or a one-time fee that was let go counts as it was
 
 ## Gates in the lane, on the final code
 - PostgreSQL: 72 files green. Six of this order (void 9 tests with a clicked browser journey, deposit 8, hire 1, parts 2, time 1, rent 3) and 66 older ones about bills, holds, voids, rent, stock, emails and the bank.
-- Unit and architecture: 270 files, 3,824 tests; 19 failed in the full run. Four were this lane's and four the machine's load (compile limits); all eight passed when run again. Seven need a real Docker and did not run. Four fail the same way on the untouched base: the `SECTION-BLOCKS-s1` goldens (this lane's pages are the same bytes as the base's), `LEARN-1` S2, `merge-points-at` (`changeHistories`), `steps-that-stay` (`MODULE_STARTING_VALUE_REFUSED`).
+- Unit and architecture: 270 files, 3,824 tests; 19 failed in the full run. Six were this lane's and four the machine's load (compile limits); all ten passed when run again. Nine fail the same way on the untouched base: three that need a real Docker, two lease tests of `test-lock-observability`, the `SECTION-BLOCKS-s1` goldens (this lane's pages are the same bytes as the base's), `LEARN-1` S2, `merge-points-at` (`changeHistories`), `steps-that-stay` (`MODULE_STARTING_VALUE_REFUSED`).
 - Controls, red and restored: 18 of its own, 11 re-pointed to 0304, `builder-void-form-input`, and the 6 older ones of `BILL-CLAIM-VOID-1` and `BILL-VOID-ACCOUNT-EVIDENCE-1` that use the same page. Typecheck, eslint, prettier, `regen-shared --check`, the shard packer and `expected-red validate` (7,215 entries) are clean.
 - Company B: three digests in `company-rule-pins.json` moved, for the empty offer `heldMoneyOffers`, the kind `declareHeldMoney` and its sentences. Its release, its prompt and what its approver reads are the same bytes.
-- **Not verified:** the full CI and the seven Docker tests; anything on the live site; the crossings under "For the join", because those packets are not on this base.
+- **Not verified:** the full CI and those nine tests; anything on the live site; the crossings under "For the join", because those packets are not on this base.
 
 ## Test it yourself
 1. Bill 2 hours at 91.00 with the job's button and issue it. On the invoice press Void: it asks why, and shows the lines with 182.00. Choose "Do not bill it again" and confirm. The job says "Not to be billed", and its button bills nothing. On the voided invoice press "Bill it again" and say why. The job's button bills 182.00.
