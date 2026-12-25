@@ -1,4 +1,64 @@
 Verdict: REVISE
+a5c44862425c0c2923e22ac8a4106a58148634e5
+
+Read: the code of a5c448624 from f55ba1a51, by reading only. Nothing was run, no test and no database, so what is said below about a run is what the code says, not what was seen. The review of the design (9f6c85ed8) stands below.
+
+The core is right. The three points of the design review are closed: a line carries the button; "never made", "one stands" and "taken up again with its new day" are separate rows in one place (`followAct`); an approval on changes and a follower refuse each other in both orders. The yes does what was shown or nothing: all of it is done, then compared, and a difference undoes it. The four points below are each a small repair.
+
+## Blocking
+
+**1. Four presses change a first record and neither do anything nor say so.** The wrap knows a press by the type its action writes (`semantic-operation-gateway.ts:3906-3920`, `:3934`). These do not name it there, or lose it later:
+- **(a) A button that makes a record WITH its lines.** The press asks which first records it made by the type of the line only (`record-follows-press.ts:168-175`); the receipt is the header's, so `madeUnder` finds none (`record-follows-host.ts:279-306`). Example: "Make order" copies pump A with "Stops on" 12 June into a new order; the rule asks for the date only. No Collection, no word. A later save of the line's note makes none either, for the answer did not change. Repair: ask for the types of `lineOf` and `above` as well; `sourceIds` then finds the lines. The same place takes only the first of two records that two steps open (`withOpened(result, first)`, `:4207`).
+- **(b) "Fill lines from ...".** It writes lines and may copy a date. Its action names no type. Example: an order is filled from a standard list whose lines have a day: ten lines with dates, no Collection. Repair: its target type and record count as changed (`lineFill.targetEntity`, `input.recordId`); its page shows one fixed sentence for a refusal it does not know (`surface-runtime.ts`, the fill's catch), so it needs the words too.
+- **(c) A press that posts and moves the stage: Receive stock, Finish, Issue and Void of a type the owner built.** Example: "one Inspection when a Delivery is Received". Customize accepts it; "Receive stock" moves the stage to Received (`apply/lifecycle-receive.ts:321-350`, `document-stock.ts:661`) and nothing follows. Done as a STEP of another action the same press is seen, for a step names its type. Repair: take the header type and record from the posting's or the open item's own binding, or refuse such a stage in Customize in words.
+- **(d) The customer's own answer by link.** `platform.contact_decide` (0264:385) moves the record in the database, past every door. Example: Quote to Accepted by the customer, rule "while the Order is Accepted": no line gets its Collection, and an accepted order is locked, so nobody can give the date again to make it. Nobody of the company pressed, so nothing may be made there. Repair: refuse it in Customize in both orders, as is done for bookings, posting rules, stock and linked steps at the same door (`documents.ts:340-450`, `customerDecisionBookingRefusal`): where a link's answer enters or leaves a stage that a rule names, in the first type or the one above.
+
+**2. A rule about a record that all companies share stops every save of the first type.** The form offers, and the binder accepts, any linked type with stages (`change-kinds/declare-follower.ts:99-105`, `record-follower.ts:250-271`). The reader throws a bare error for a type without a company (`record-follows-host.ts:55-60`, called for the record above at `:127`).
+Example: Client is shared by all companies and has the stages Active and On hold. Rule: a Test follows a Repair that is Agreed while its Client is Active. It goes live, because the check before going live skips followers. From then on every new Repair, every save and every stage of one ends in an error without words.
+Smallest repair: refuse a shared type above, in words, in the binder; do not offer it. (Allowing it instead needs more: one press on the Client would reach the Repairs of the other companies, and refusal and count would tell of them.)
+
+**3. A record with more than 100 records below it can no longer be saved at all, whatever is changed.** The limit is thrown while the first records are looked up (`record-follows-host.ts:100-110`), for every press on the record above, also a plain Edit, and it counts all that are not archived: finished ones, ones without a date.
+Example: a Contract with 101 Repairs in two years, 98 of them finished; the rule names the Contract as the record above. Somebody corrects its telephone number: "One press looks at 100 at most, so nothing was saved." The Contract cannot be edited or closed any more, and there is no "some of them first".
+Smallest repair: count only those that can matter (in the stages of the rule, with a date where it asks for one, or with a follower that stands), and look below only where the press can change the answer: a stage, an archive or a restore of the record above, or an Edit where the followed date is worked out from it.
+
+**4. Rights: a follower the person may not see is told after all, with its stage and as a count.** An unseen one that would have to move or be called off takes the words of the missing right (`record-follows-press.ts:231-240`, `record-follows.ts`, `withoutRightWords`).
+Example: Ann may not read Collections. She moves the stop of pump A: "You may not change the date of a Collection, and this Line needs that for 15 June 2031." For pump B she reads "Something that belongs to this Line stays as it is; you may not see it." So she knows that A has one that is not started and B one that is. With "go on and say so" an order with ten lines gives one sentence for each hidden one: a count.
+Smallest repair: for one that is not seen, one sentence whatever its stage ("Something that belongs to this Line would have to change with it, and you may not see it. Ask somebody who may."), and one time for each press. The rest is right: own right at the door of each deed, the company of the first record, no name, no day. The control `follows-unseen-not-told` should meet this case.
+
+## Checked and good
+- **The same press again, two people:** answered as done from its receipt; the button's key and the once-store hold it to one record.
+- **Locks:** stock, press key, release, the buttons' keys, diaries, company, number series, then rows with the line before its order (`lockStepRecords`). That is ADR-0094 point 9, and the order of the steps, Return and waiting stock. Two people on two lines of one order wait for each other at the company and the order. SEVERAL-UNITS-1 now locks lines before their order too, so Generate and Issue fit.
+- **Merge:** a duplicate whose follower stands is refused before the yes, naming the type. **Import, assistant, API, automations:** refused in words, only when something would change.
+- **Hidden fields:** a field or type that this part names cannot be hidden from a role while the rule stands (`role-reads.ts` refuses what is on no list; `taken-titles.ts` for the titles).
+- **Billed, started, on another day, two made by hand:** left alone and named. Dates by hand come out as in the brief.
+- **Without the choice:** no byte, no read in the database. **60 deeds:** thrown inside the transaction, nothing half done. **Real sign-in:** closed by the list "after its own review".
+
+## To mind while building
+1. A job archived by hand, or merged into another one, no longer counts as "called off by a person": the next new day makes a new one. It is read before the yes, so nothing is silent.
+2. Two pages press without a place for the yes: a task with several steps, and "Save and place" on an order. The second says only "Placement could not be completed". The record's own page works; say so there.
+3. A plain save that loses to another person's lock is no longer tried again by itself, now that it is one of several. The page should say "try again", not "unavailable".
+4. A follower whose own rule refuses (an open booking, clocked time) stops the first record's save, with that rule's words. Allowed in this slice; for hire it will be asked for soon.
+
+## For the join
+- **Reader 234 is taken** by HELD_PRICE in BATCH-273; 235 is claimed by BATCH-273, PLAN-DATES-1 and CUSTOMER-TERMS-1. Shards 540 to 544 are taken by all of them (273 to 553, SEVERAL-UNITS-1 to 556). No migration here.
+- **`document-generation.ts` with SEVERAL-UNITS-1: a real conflict of rules, not of text.** Both gave `header()` a fourth argument `line`. There a line carries the button that gives unused time back; here every button on a line but "one record, once" is refused before that is asked. Joined carelessly, that credit button on a line is refused. Both must pass, with one test for each.
+- `semantic-operation-gateway.ts`: 273, SEVERAL-UNITS-1, CUSTOMER-TERMS-1 (other places than `invoke`; `issueInvocation` has a fifth argument here).
+- `module-runtime-interpreter.ts`: 273 and SEVERAL-UNITS-1 (also at the line fill, where point 1b is repaired), PLAN-DATES-1 (the work plan only). `serving-gateways.ts`: 271, 273, SEVERAL-UNITS-1.
+- `surface-runtime.ts`, `document-editor.ts`, `plain-refusals.ts`: 271, 273, SEVERAL-UNITS-1. Look at the confirmation page and at the removal of an order's line, which there also takes off draft invoice lines.
+- New in 273 and SEVERAL-UNITS-1: every new press that moves a stage of an owner's type or makes such a record belongs to point 1. `billed-stands.ts` changed; `billedLines` is used here.
+- `link-set-dependents.ts`: 271, PLAN-DATES-1. `normalize.ts`, `schemas.ts`, `compiler.ts`, `role-reads.ts`, `taken-titles.ts`: 271. `document-posting-engines.ts`: 271, 273, SEVERAL-UNITS-1, CUSTOMER-TERMS-1. `projections.ts`: 271, 273, SEVERAL-UNITS-1.
+- Lists that all of them touch: `reader-rungs.ts`, `staff-review-kinds.ts`, `change-kinds/index.ts`, `change-member.ts`, `patch.ts`, `render.ts`, `targets.ts`, `apply/shared.ts`, `package.json`, `ci.yml`, `run-matrix.sh`, `reachability-producers.ts`, `block-pairs.ts`, `part-pairs.json`, `staff-kind-fields.json`, the evaluation cases and the assistant's list. BATCH-272 meets it only in `staff-kind-fields.json`.
+- The files were compared by name and by their changes against f55ba1a51; no merge was tried.
+
+## Filed
+- "Doors" in the record names "a button that makes a first record"; correct it with point 1.
+- The comment above `followScope`'s locks speaks of a record "not there yet"; for a button that makes the first record no company is known then and those locks come later. The company's own lock keeps the order.
+
+---
+
+# The review of the design
+
+Verdict: REVISE
 9f6c85ed863c6595fdf4a502ae37348085e5664a
 
 Read: the design (docs/execution/packets/RECORD-FOLLOWS-1.md, "D" with its line number) against the code of f55ba1a51. By reading only; nothing was run.
