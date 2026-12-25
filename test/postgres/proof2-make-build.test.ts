@@ -32,9 +32,9 @@ test(
         },
       );
       await t.test(
-        'TODAY WRONG 28: 600.00 billed is shown less 127.00, 473.00, with the labour apart, expected a margin of 387.50',
+        '28 600.00 billed less 212.50 of cost with the labour is one margin of 387.50',
         () => {
-          assert.equal(margin, '473.00');
+          assert.equal(margin, '387.50');
         },
       );
       let fleet: string | undefined;
@@ -86,11 +86,15 @@ test(
         days.neverInvoices(w),
       );
       await t.test(
-        'TODAY WRONG 27: outside work of 102.00 on order stands without its amount on the job, expected 102.00',
+        '27 outside work of 102.00 on order stands on the job with its amount',
         async () => {
           const ordered = await days.outsideWork(w);
           assert.match(ordered, /1 EA on order/u);
-          assert.doesNotMatch(ordered, /102/u);
+          assert.match(ordered, /1 EA — 0 EA CAD 102\.00/u);
+          assert.match(
+            ordered,
+            /Suppliers still have to deliver or bill CAD 102\.00 for this record, before tax\./u,
+          );
         },
       );
       let opened: string | undefined;

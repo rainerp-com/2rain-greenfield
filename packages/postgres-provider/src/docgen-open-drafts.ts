@@ -439,6 +439,100 @@ export const lockRecordDraft = (
     recordDraftKey(...key),
   ]);
 
+/**
+ * SECTIONS-ONE-BILL-1: what is billed in shares stands on one draft for each
+ * customer, currency and kind of bill, whichever record it comes from. Two
+ * people who bill two records of one customer take this key after the records'
+ * own ones and before either looks for that draft; a list of steps takes it
+ * with its other keys (step-locks.ts).
+ */
+export const shareDraftKey = (
+  scope: readonly string[],
+  company: string,
+  documentEntityId: string,
+  counterpartyId: string,
+  currency: string,
+): string =>
+  `northstar.docgen.shares:${JSON.stringify([...scope, company, documentEntityId, counterpartyId, currency])}`;
+export const lockShareDraft = (
+  client: PoolClient,
+  ...key: Parameters<typeof shareDraftKey>
+) =>
+  client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    shareDraftKey(...key),
+  ]);
+
+/**
+ * The draft of this customer that holds a share of another record already, the
+ * oldest first; one that holds none (typed by hand, whole lines, time, a price
+ * rule) is never joined. Asked under `lockShareDraft`.
+ */
+export async function openShareDraft(
+  client: PoolClient,
+  asked: Omit<
+    Parameters<typeof openDraftsOf>[1],
+    'entityId' | 'recordId' | 'view'
+  > & { readonly view: SuppliedClaims['view'] },
+): Promise<string | undefined> {
+  const { storage, issue, company } = asked;
+  const { item } = issue;
+  const at = new LineStockStorage(storage);
+  const document = at.entity(item.entityId);
+  const { rows: drafts } = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string }>(
+      `SELECT ${at.id(document)}::text AS id FROM ${at.table(document)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${at.company(document)}=$3::uuid
+          AND ${at.relation(document, item.counterpartyRelationId)}=$4::uuid
+          AND ${at.column(document, item.currencyFieldId)}=$5
+          AND ${at.column(document, item.stateFieldId)}=$6
+          AND ${at.archived(document)} IS NULL`,
+      [
+        asked.tenantId,
+        asked.environmentId,
+        company,
+        asked.counterpartyId,
+        asked.currency,
+        item.states.draft,
+      ],
+    ),
+  );
+  if (!drafts.length) return undefined;
+  // In the order they were billed: the oldest draft first.
+  const { rows } = await client.query<{
+    line_id: string;
+    item_id: string;
+    line_revision: string;
+  }>(
+    `WITH held AS (
+       SELECT d.id, s.line_id, s.line_revision, (x->>'recordId')::uuid AS source
+         FROM unnest($2::uuid[]) d(id)
+        CROSS JOIN LATERAL platform.open_item_supplied_of(d.id) s
+        CROSS JOIN LATERAL jsonb_array_elements(s.sources) x
+        WHERE NOT s.released AND NOT s.issued AND s.legal_entity_id=$1::uuid)
+     SELECT h.line_id::text, h.id::text AS item_id, h.line_revision::text
+       FROM held h
+       JOIN platform.open_item_shares_of($1::uuid, ARRAY(SELECT DISTINCT source FROM held))
+            WITH ORDINALITY p(line_id, item_id, line_revision, share_line_id, issued, share_percent,
+              share_agreed_minor, share_minor, share_deposit_agreed_minor, share_deposit_minor,
+              currency, counterparty_now, at)
+         ON p.line_id = h.line_id AND p.share_line_id = h.source
+      ORDER BY p.at`,
+    [company, drafts.map(({ id }) => id)],
+  );
+  const states = await suppliedLineStates(
+    client,
+    storage,
+    issue,
+    asked,
+    rows.map((row) => row.line_id),
+    suppliedClaims(asked.view, rows),
+  );
+  return rows.find((row) => {
+    const now = states.get(row.line_id);
+    return now?.documentDraft && !now.documentArchived && !now.archived;
+  })?.item_id;
+}
+
 /** A whole line of a record that a bill of another type holds. */
 export interface OtherTypeClaim {
   readonly recordId: string;

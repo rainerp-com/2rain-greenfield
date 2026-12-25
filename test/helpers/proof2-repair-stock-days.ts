@@ -31,7 +31,7 @@ const lines = async (w: W, invoice: string) =>
     .sort();
 /** "Parts", "Other cost" and "Cost" of the job's own page. */
 const margin = async (w: W, id: string) =>
-  /Currency Revenue Parts Other cost Cost Margin CAD [\d,.]+ ([\d,.]+) ([\d,.]+) ([\d,.]+)/u
+  /Currency Revenue Parts Other cost Cost CAD [\d,.]+ ([\d,.]+) ([\d,.]+) ([\d,.]+)/u
     .exec(await w.recordPage(JOB, id))
     ?.slice(1) ?? ['0.00', '0.00', '0.00'];
 

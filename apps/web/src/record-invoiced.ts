@@ -112,28 +112,139 @@ export function invoicedWords(
   return {
     rows,
     notes: [
-      available?.totals
-        ? `Invoiced less cost: ${rows
-            .map(
-              ([currency, sent, , spent]) =>
-                `${currency!} ${combined([sent!], [spent!])}`,
-            )
-            .join(', ')}. ${TIME_COST_LEFT_OUT}`
-        : 'Invoiced less cost is not shown, because the cost is not shown to you.',
-      'Before tax. Voided invoices are left out; credits given later are not taken off. ' +
-        (available?.sources?.includes('document')
-          ? 'The margin counts only the invoice lines posted to this record.'
-          : 'These invoices are not in the margin.'),
+      'Before tax, with any recorded time that was invoiced. Voided invoices are left out; credits given later are not taken off.',
     ],
   };
 }
 
+/** What the one margin is worked out from; undefined is "there is none". */
+export interface MarginParts {
+  readonly posted: Posted;
+  readonly labour: SemanticRecordDto['labourCost'];
+  readonly invoiced: RecordInvoiced | undefined;
+}
 /**
- * BATCH-256: a clocked hour that was billed is in the invoiced figure, while
- * what it cost is worked out beside the books and never posted to a record.
+ * SECTIONS-ONE-BILL-1: a record that is billed, or whose time has pay rates,
+ * has one margin (`marginWords`) and its posted figures stand without one of
+ * their own. Any other record shows the posted margin, which is all there is.
  */
-const TIME_COST_LEFT_OUT =
-  'Drafts are not in it, and neither is the cost of recorded time, which is not posted. Recorded time that was invoiced is in it.';
+export const hasOneMargin = ({
+  labour,
+  invoiced,
+}: Pick<MarginParts, 'labour' | 'invoiced'>): boolean =>
+  labour !== undefined || invoiced !== undefined;
+
+const above = (one: string, two: string) =>
+  decimalUnits(one) > decimalUnits(two) ? one : two;
+
+/**
+ * What was billed: the invoices of the record, and what the books hold on it
+ * beside them. An invoice line that is posted to the record is in both, and is
+ * counted once.
+ */
+function billedIn(
+  currency: string,
+  posted: Extract<NonNullable<Posted>, { status: 'available' }>,
+  invoiced: Extract<RecordInvoiced, { status: 'ready' }> | undefined,
+): string {
+  const revenue =
+    posted.totals?.find((one) => one.currency === currency)?.revenue ?? '0';
+  if (!invoiced) return revenue;
+  const sent =
+    invoiced.totals.find((one) => one.currency === currency)?.invoiced ?? '0';
+  const income = new Set(
+    (posted.accounts ?? [])
+      .filter((one) => one.class === 'income' && one.currency === currency)
+      .map((one) => one.accountCode),
+  );
+  const of = (side: 'debit' | 'credit') =>
+    (posted.postings ?? [])
+      .filter(
+        (one) =>
+          one.source === 'document' &&
+          one.currency === currency &&
+          one.side === side &&
+          income.has(one.accountCode),
+      )
+      .map((one) => one.amount);
+  const byInvoice =
+    posted.postingsTruncated || !posted.postings
+      ? posted.sources?.includes('document')
+        ? revenue
+        : '0'
+      : combined(of('credit'), of('debit'));
+  return combined([above(sent, byInvoice), revenue], [byInvoice]);
+}
+
+/**
+ * SECTIONS-ONE-BILL-1: billed less all cost, in one figure for each currency.
+ * A part the person may not see, or an hour without a rate, leaves no margin
+ * at all: a figure without it would be wrong, and would tell the part.
+ */
+export function marginWords({ posted, labour, invoiced }: MarginParts): {
+  readonly rows: readonly (readonly string[])[];
+  readonly notes: readonly string[];
+} {
+  const none = (why: string) => ({
+    rows: [],
+    notes: [`The margin is not shown, because ${why}.`],
+  });
+  if (posted?.status !== 'available' || !posted.totals)
+    return none('the cost is not shown to you');
+  if (labour?.status === 'withheld')
+    return none('the cost of the recorded time is not shown to you');
+  if (invoiced?.status === 'withheld')
+    return none('what was invoiced is not shown to you');
+  if (labour?.missing)
+    return none(
+      `${labour.missing === 1 ? '1 time entry has' : `${String(labour.missing)} time entries have`} no pay rate on ${labour.missing === 1 ? 'its' : 'their'} work day`,
+    );
+  const { totals } = posted;
+  const currencies = [
+    ...new Set(
+      [totals, labour?.totals ?? [], invoiced?.totals ?? []].flatMap((part) =>
+        part.map(({ currency }) => currency),
+      ),
+    ),
+  ].sort();
+  const rows = currencies.map((currency) => {
+    const spent = totals.find((one) => one.currency === currency)?.cost ?? '0';
+    const time =
+      labour?.totals.find((one) => one.currency === currency)?.amount ?? '0';
+    const billed = billedIn(currency, posted, invoiced);
+    // Every cell at the decimals of the currency, as its known figures have.
+    const zero = combined([billed, spent, time], [billed, spent, time]);
+    return [
+      currency,
+      combined([billed, zero]),
+      combined([spent, zero]),
+      ...(labour ? [combined([time, zero])] : []),
+      combined([spent, time, zero]),
+      combined([billed, zero], [spent, time]),
+    ];
+  });
+  return {
+    rows,
+    notes: rows.length
+      ? [
+          'The margin is what was billed less all cost. Billed: what was invoiced from this record, and other revenue posted to it, before tax; drafts are not in it.',
+          ...(rows.length > 1
+            ? [
+                'Each currency stands on its own: currencies are not added together or converted.',
+              ]
+            : []),
+        ]
+      : [],
+  };
+}
+export const marginColumns = ({ labour }: Pick<MarginParts, 'labour'>) => [
+  'Currency',
+  'Billed',
+  'Posted cost',
+  ...(labour ? ['Labour (not posted)'] : []),
+  'All cost',
+  'Margin',
+];
 
 const LEFT_OUT: Readonly<Record<LeftOutType['reason'], string>> = {
   noCost: 'they link to this record but do not collect cost',

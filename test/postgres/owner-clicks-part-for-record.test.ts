@@ -303,8 +303,10 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
         await o.visit(one.address);
         assert.doesNotMatch(await o.text(), /held for this record/u);
         assert.deepEqual(
-          (await o.tables()).find((table) => table.caption === 'Margin')?.rows,
-          [['CAD', '0.00', '7.50', '0.00', '7.50', '-7.50']],
+          (await o.tables()).find(
+            (table) => table.caption === 'Posted to this record',
+          )?.rows,
+          [['CAD', '0.00', '7.50', '0.00', '7.50']],
         );
         clock.mark('cancelled, taken and costed');
 

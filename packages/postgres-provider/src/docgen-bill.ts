@@ -69,9 +69,11 @@ import {
   draftReads,
   heldByOtherTypes,
   lockRecordDraft,
+  lockShareDraft,
   draftWords,
   invoiceTypesOf,
   openDraftsOf,
+  openShareDraft,
   openCredits,
   type ClaimCredit,
 } from './docgen-open-drafts.js';
@@ -2001,7 +2003,7 @@ export async function executeBill(
       }
       // 4. Which draft: a live draft holding this source's rows, same
       // customer, currency and company (slice 2 has no gathering).
-      const documentId = lines.length
+      const ownDraft = lines.length
         ? ([...candidates.entries()]
             .filter(
               ([, d]) =>
@@ -2024,6 +2026,29 @@ export async function executeBill(
             currency: currency ?? '',
           })))
         : undefined;
+      // SECTIONS-ONE-BILL-1: shares of one customer, currency and kind of bill
+      // stand on one draft, whichever record they come from.
+      let joined: string | undefined;
+      if (share && lines.length && ownDraft === undefined) {
+        await lockShareDraft(
+          client,
+          scope,
+          company,
+          document.entityId,
+          party!,
+          currency!,
+        );
+        joined = await openShareDraft(client, {
+          storage,
+          issue,
+          ...tenantScope,
+          company,
+          view: r.view,
+          counterpartyId: party!,
+          currency: currency!,
+        });
+      }
+      const documentId = ownDraft ?? joined;
       // A removed draft's own line goes with it, in its own type's table.
       for (const binding of otherTypes) {
         const gone = stranded.filter(
@@ -2086,6 +2111,13 @@ export async function executeBill(
           }),
       });
       notes.push(...droppedWordsNotes(written.wordsDropped, invoiceLine));
+      if (joined !== undefined)
+        notes.push({
+          text: `Added to ${await draftWords(client, storage, issue, tenantScope, joined)}, which holds other work of this customer. Issue it when everything that belongs on it is there.`,
+          plain:
+            'Added to a draft that holds other work of this customer already.',
+          about: toldBillLines,
+        });
       notes.push(
         ...(await editedLines(
           withdraw,

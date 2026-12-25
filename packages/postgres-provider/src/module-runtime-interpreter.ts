@@ -627,6 +627,7 @@ import {
   isReviewedLinkedMove,
   stillHeldBy,
 } from '../../canonical-model/src/linked-step.js';
+import { leavesCancelled } from '../../runtime/src/bill-stages.js';
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import { carryFault } from '../../runtime/src/operation-fault.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
@@ -645,6 +646,7 @@ import {
   creditedCustomers,
   issuedSequences,
   lockStepKeys,
+  sharedDrafts,
   lockStepRecords,
   slipsTaken,
   stepLockRecords,
@@ -4592,6 +4594,16 @@ export class PostgresModuleRuntimeInterpreter
             request.view,
             request.context,
             all,
+          ),
+        ),
+        await under(() =>
+          sharedDrafts(
+            client,
+            storage,
+            request.view,
+            request.context,
+            company,
+            steps,
           ),
         ),
       );
@@ -13398,6 +13410,20 @@ async function transitionRecordState(
     values,
   );
   requireMutation(result.rowCount);
+  // SECTIONS-ONE-BILL-1: a cancelled raised record made room for another one.
+  // It comes back only while no other stands for what it was raised from.
+  if (leavesCancelled(view, entity.entityId, effect)) {
+    const raised = await client.query<{ restored: boolean }>(
+      'SELECT north_star_internal.docgen_restore_raised($1,$2) AS restored',
+      [entity.entityId, input.recordId],
+    );
+    if (raised.rows[0]?.restored !== true)
+      throw failure(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'After this record was cancelled another one was made in its place. Cancel or archive that one before taking this one up again.',
+        input.recordId,
+      );
+  }
   // X30 (X15): the single state writer's check, in this transaction (a
   // refusal rolls the UPDATE back): an approved edge moves only with a
   // decision this transaction consumed.

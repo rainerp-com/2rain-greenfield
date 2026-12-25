@@ -1,3 +1,4 @@
+import { roundHalfEvenRatio } from './fixed-asset-depreciation.js';
 import { decimalUnits, unitsDecimal } from './line-stock.js';
 
 /**
@@ -19,7 +20,15 @@ export interface OrderedForLine {
   readonly received: string;
   /** The date the order is expected on, where its design keeps one. */
   readonly expected: string | null;
+  /** SECTIONS-ONE-BILL-1: what of it the supplier still has to deliver or
+   * bill; absent where the orders keep no price. */
+  readonly open?: OrderedAmount;
 }
+/** Null: no price is on the line. A currency is null where the order has none. */
+export type OrderedAmount =
+  | { readonly currency: string | null; readonly amount: string }
+  | 'withheld'
+  | null;
 export interface RecordSupplyLine {
   readonly lineId: string;
   readonly lineNumber: number;
@@ -143,6 +152,55 @@ export interface OrderOffer {
 }
 
 const positive = (units: bigint) => (units > 0n ? units : 0n);
+
+const CENTS = decimalUnits('0.01');
+/**
+ * SECTIONS-ONE-BILL-1: the part of an order line that no issued bill charges
+ * yet, at the line's own amount, in cents rounded once, half to even. More
+ * that arrived than was ordered will be billed too; of a closed order only
+ * what arrived is. A bill line without a quantity takes its amount off.
+ */
+export function stillToPay(line: {
+  readonly status: OrderedForLine['status'];
+  readonly ordered: string;
+  readonly received: string;
+  readonly amount: string | null;
+  readonly price: string | null;
+  readonly billed: readonly {
+    readonly quantity: string | null;
+    readonly amount: string | null;
+  }[];
+}): string | null {
+  const [ordered, received] = [line.ordered, line.received].map(
+    decimalUnits,
+  ) as [bigint, bigint];
+  const due =
+    line.status === 'closed' || received > ordered ? received : ordered;
+  const counted = line.billed.reduce(
+    (sum, { quantity }) => sum + decimalUnits(quantity ?? '0'),
+    0n,
+  );
+  const open = positive(due - counted);
+  let cents: bigint;
+  if (line.amount !== null && ordered > 0n)
+    cents = roundHalfEvenRatio(
+      decimalUnits(line.amount) * open,
+      ordered * CENTS,
+    );
+  else if (line.price !== null)
+    cents = roundHalfEvenRatio(
+      decimalUnits(line.price) * open,
+      decimalUnits('1') * CENTS,
+    );
+  else return null;
+  const plain = line.billed.reduce(
+    (sum, { quantity, amount }) =>
+      quantity === null ? sum + decimalUnits(amount ?? '0') : sum,
+    0n,
+  );
+  const left = positive(cents - plain / CENTS);
+  return `${String(left / 100n)}.${String(left % 100n).padStart(2, '0')}`;
+}
 
 /** What is still to come on one order for a line, and can be for it. */
 export const comingOn = (

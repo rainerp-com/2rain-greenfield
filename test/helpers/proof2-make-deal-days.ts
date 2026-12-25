@@ -262,8 +262,9 @@ export async function workBySection(o: Office) {
     await o.move(WORK, recordId, 'cancel');
   }
   await o.move(DEAL, deal.id, 'back_to_quote');
-  // The press does not work again: a cancelled work order still counts.
+  // The press works again, once (SECTIONS-ONE-BILL-1).
   await o.move(DEAL, deal.id, 'agree');
+  await o.makeWork(north!.id);
   assert.match(
     await refused(o.makeWork(north!.id)),
     /this record already raised one/u,
@@ -280,7 +281,7 @@ export async function onePress(o: Office) {
   assert.equal(said.filter((one) => one === 'done').length, 1, String(said));
   assert.match(
     await refused(o.makeWorks(deal.id)),
-    /there is nothing to make/u,
+    /there is nothing to make\. Nothing is made for Work Notes: there are no lines to copy\./u,
   );
   const counts: [string, number][] = [];
   for (const { recordId, values } of await o.worksOf('Work '))
@@ -495,7 +496,10 @@ export async function oneInvoice(o: Office) {
   const drafts = new Set<string>();
   for (const one of deal.sections)
     drafts.add((await o.billUpTo(one, '100')).documentId);
-  return drafts.size;
+  const [draft] = drafts;
+  const total = await o.drafted(draft!);
+  assert.equal(await o.balance(await o.issue(draft!)), total);
+  return { drafts: drafts.size, total };
 }
 
 /** 38 and 39: what stops a cancelled work order and the way back to a quote. */

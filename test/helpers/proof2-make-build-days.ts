@@ -221,13 +221,22 @@ export async function costAndMargin(w: Workshop) {
   await w.payRate(job.id, '38', day(40));
   await w.outside(job.id, '98');
   await billed(w, job.id, '600');
-  const labour =
-    /Labour \(not posted\) Margin after labour CAD 85\.50 -212\.50/u;
+  const one = (figures: string) =>
+    new RegExp(
+      `Currency Billed Posted cost Labour \\(not posted\\) All cost Margin CAD ${figures.replaceAll('.', '\\.')} `,
+      'u',
+    );
+  const whole = one('600.00 127.00 85.50 212.50 387.50');
   const page = await moneyOf(w, job.id);
-  assert.match(page, labour);
+  assert.match(page, whole);
+  assert.equal(
+    page.match(/Margin/gu)?.length,
+    1,
+    'more than one margin stands on the page',
+  );
   // Another rate from tomorrow changes nothing.
   await w.payRate(job.id, '40', day(-1));
-  assert.match(await moneyOf(w, job.id), labour);
+  assert.match(await moneyOf(w, job.id), whole);
   // Undo: one clamp back, then all of them.
   await w.putBack(slip, ['1']);
   assert.equal((await net())['5000'], '21.75');
@@ -235,9 +244,9 @@ export async function costAndMargin(w: Workshop) {
   assert.equal((await net())['5000'], undefined);
   assert.match(
     await moneyOf(w, job.id),
-    /Margin after labour CAD 85\.50 -183\.50/u,
+    one('600.00 98.00 85.50 183.50 416.50'),
   );
-  return /Invoiced less cost: CAD ([\d,.]+\d)/u.exec(page)?.[1];
+  return / 212\.50 ([\d,.]+\d) /u.exec(page)?.[1];
 }
 /** 36: a work order of 130.00 in parts is closed: nothing is billed by it. */
 export async function neverInvoices(w: Workshop) {
@@ -281,7 +290,7 @@ export async function outsideWork(w: Workshop) {
   const bill = await w.outside(job.id, '98');
   assert.match(
     await moneyOf(w, job.id),
-    /CAD 0\.00 0\.00 98\.00 98\.00 -98\.00/u,
+    /Cost CAD 0\.00 0\.00 98\.00 98\.00 /u,
   );
   assert.deepEqual(await net(), { '2000': '-98.00', '6000': '98.00' });
   // Undo: the bill void, nothing of it is left on the work order.
@@ -293,7 +302,7 @@ export async function outsideWork(w: Workshop) {
     'succeeded',
   );
   assert.deepEqual(await net(), {});
-  assert.match(await moneyOf(w, job.id), /CAD 0\.00 0\.00 0\.00 0\.00 0\.00/u);
+  assert.match(await moneyOf(w, job.id), /Cost CAD 0\.00 0\.00 0\.00 0\.00 /u);
   return ordered;
 }
 

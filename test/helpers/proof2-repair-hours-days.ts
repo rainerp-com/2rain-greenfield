@@ -22,10 +22,10 @@ const costs = async (w: W, id: string) => {
   const page = await w.recordPage(JOB, id);
   return {
     parts:
-      /Currency Revenue Parts Other cost Cost Margin CAD [\d,.]+ ([\d,.]+)/u.exec(
+      /Currency Revenue Parts Other cost Cost CAD [\d,.]+ ([\d,.]+)/u.exec(
         page,
       )?.[1] ?? '0.00',
-    labour: /Margin after labour CAD ([\d,.]+)/u.exec(page)?.[1] ?? '0.00',
+    labour: /Labour \(not posted\) CAD ([\d,.]+)/u.exec(page)?.[1] ?? '0.00',
   };
 };
 

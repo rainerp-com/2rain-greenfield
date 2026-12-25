@@ -43,8 +43,12 @@ test('by name first, then all of them, then the missing ones', async () => {
     kind: 'preview',
     summary:
       'Confirm makes 3 records, one for each linked record below: all of them, or none when one is refused. A linked record that has one already is left out.',
-    columns: ['Made for'],
-    rows: [['Doors'], ['Floor'], ['Roof']],
+    columns: ['Made for', 'Lines copied'],
+    rows: [
+      ['Doors', '1'],
+      ['Floor', '1'],
+      ['Roof', '1'],
+    ],
   });
   const made = await w.said(w.pressOn('project', id));
   assert.equal(made.raised.length, 3);
@@ -82,7 +86,7 @@ test('the phase’s own button and the project’s press: one job, either way', 
     jobs.map(({ name, steps }) => [name, steps]),
     [
       ['B1', 1],
-      ['B2', 0],
+      ['B2', 1],
     ],
   );
   for (const phase of phases)
@@ -107,7 +111,7 @@ test('taken away, it is made once more; the first cannot come back beside it', a
   const { id, phases } = await w.project('Shed', ['S1']);
   await w.pressOn('project', id);
   const [first] = await w.jobs(phases);
-  await w.archive('job', first!.id);
+  await w.dropRequest(first!.id, 'job');
   await w.pressOn('phase', phases[0]!);
   assert.notEqual(
     await w.refusal(w.archive('job', first!.id, true)),
@@ -243,7 +247,7 @@ test('one of another company is counted, never named, and gets none', async () =
   );
   const shown = await w.review(id);
   assert.ok(shown?.kind === 'preview');
-  assert.deepEqual(shown.rows, [['T1']]);
+  assert.deepEqual(shown.rows, [['T1', '1']]);
   assert.match(
     shown.summary,
     /1 more you may not see: nothing is made for it\.$/u,

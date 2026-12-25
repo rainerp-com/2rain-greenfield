@@ -79,6 +79,37 @@ const movesOf = (view: View, entityId: string) =>
   );
 
 /**
+ * SECTIONS-ONE-BILL-1: the stages in which a record of this type is cancelled
+ * for good, by the same marks. The database reads them by the same rule
+ * (`docgen_raised_over`, 0304).
+ */
+export function cancelledStagesOf(
+  view: View,
+  entityId: string,
+): readonly string[] {
+  const surfaces = (view.projections.surface.payload as Json | null)?.surfaces;
+  const moves = movesOf(view, entityId);
+  return [...new Set(moves.map(({ to }) => to))].filter((state) =>
+    isCancelledEnd(state, moves, hasStageMeaning(surfaces, state, 'blocked')),
+  );
+}
+
+/** SECTIONS-ONE-BILL-1: this move takes a record up again that was cancelled,
+ * in a design where the stage it leaves was an end before. */
+export function leavesCancelled(
+  view: View,
+  entityId: string,
+  { fromStateId }: { readonly fromStateId: string },
+): boolean {
+  const surfaces = (view.projections.surface.payload as Json | null)?.surfaces;
+  return isCancelledEnd(
+    fromStateId,
+    movesOf(view, entityId).filter(({ from }) => from !== fromStateId),
+    hasStageMeaning(surfaces, fromStateId, 'blocked'),
+  );
+}
+
+/**
  * BILL-LINES-STAGE-1: whether this button bills a record that is in this
  * stage, and the words when it does not; `null` when it does. The page, its
  * confirmation, the press (by page, assistant or direct request) and the

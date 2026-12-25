@@ -78,6 +78,8 @@ export interface SupplyWords {
     readonly cells: readonly string[];
   }[];
   readonly notes: readonly string[];
+  /** The orders keep a price: the last column is shown. */
+  readonly amounts?: boolean;
 }
 export const SUPPLY_COLUMNS = [
   'Line',
@@ -85,7 +87,49 @@ export const SUPPLY_COLUMNS = [
   'Ordered',
   'Expected on',
   'Received',
+  'Still to deliver or bill',
 ] as const;
+/** SECTIONS-ONE-BILL-1: an amount, or why there is none. */
+const openCell = (open: OrderedForLine['open']) =>
+  open === undefined || open === null
+    ? '—'
+    : open === 'withheld'
+      ? 'Not shown to you'
+      : money(open);
+const money = (one: {
+  readonly currency: string | null;
+  readonly amount: string;
+}) =>
+  `${one.currency ? `${one.currency} ` : ''}${one.amount.replace(/\B(?=(?:\d{3})+(?=\.))/gu, ',')}`;
+
+/** What suppliers still have to deliver or bill, one sum for each currency. An
+ * order that is not sent yet is not in it; one amount that is kept from the
+ * person leaves no sum. */
+function openNotes(orders: readonly OrderedForLine[]): string[] {
+  const sent = orders.filter(
+    ({ status, open }) =>
+      (status === 'open' || status === 'closed') && open !== undefined,
+  );
+  if (!sent.length || sent.some(({ open }) => open === 'withheld')) return [];
+  const sums = new Map<string | null, bigint>();
+  for (const { open } of sent)
+    if (open && open !== 'withheld')
+      sums.set(
+        open.currency,
+        (sums.get(open.currency) ?? 0n) + decimalUnits(open.amount),
+      );
+  const said = [...sums]
+    .filter(([, units]) => units > 0n)
+    .map(([currency, units]) => {
+      const [whole, cents = ''] = unitsDecimal(units).split('.');
+      return money({ currency, amount: `${whole!}.${cents.padEnd(2, '0')}` });
+    });
+  return said.length
+    ? [
+        `Suppliers still have to deliver or bill ${said.join(' and ')} for this record, before tax. An order that is not sent yet is not in it, and neither is a bill that names no line of the order.`,
+      ]
+    : [];
+}
 
 /** A quantity with its line's unit. */
 export const count = (line: Pick<RecordSupplyLine, 'unit'>, quantity: string) =>
@@ -171,6 +215,8 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
         'What came and what is still to order is not shown to you, because you may not see what went back to the supplier.',
       ],
     };
+  const orders = supply.lines.flatMap((line) => line.orders);
+  const amounts = orders.some(({ open }) => open !== undefined);
   const rows = supply.lines.flatMap((line) =>
     line.orders.map((order) => ({
       line: named(line),
@@ -179,6 +225,7 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
         `${count(line, order.ordered)}${STATUS[order.status]}`,
         order.expected ?? '—',
         count(line, order.received),
+        ...(amounts ? [openCell(order.open)] : []),
       ],
     })),
   );
@@ -191,7 +238,10 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
         ]),
     ...comingNotes(line),
   ]);
-  return rows.length || notes.length ? { rows, notes } : null;
+  notes.unshift(...openNotes(orders));
+  return rows.length || notes.length
+    ? { rows, notes, ...(amounts && { amounts }) }
+    : null;
 }
 
 /** What an order's page says of one line that was bought for a record. */

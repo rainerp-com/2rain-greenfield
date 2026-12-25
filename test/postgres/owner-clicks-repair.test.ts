@@ -443,8 +443,9 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         const panels = await o.tables();
         t.diagnostic('job on screen: ' + JSON.stringify(panels));
         assert.deepEqual(
-          panels.find((table) => table.caption === 'Margin')?.rows,
-          [['CAD', '0.00', '7.50', '0.00', '7.50', '-7.50']],
+          panels.find((table) => table.caption === 'Posted to this record')
+            ?.rows,
+          [['CAD', '0.00', '7.50', '0.00', '7.50']],
           'the job does not show CAD 7.50 of parts as its cost',
         );
         assert.match(

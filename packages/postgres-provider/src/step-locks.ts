@@ -22,7 +22,7 @@ import {
   dueAgainOf,
   dueRulesBehind,
 } from '../../canonical-model/src/due-again.js';
-import { recordDraftKey } from './docgen-open-drafts.js';
+import { recordDraftKey, shareDraftKey } from './docgen-open-drafts.js';
 import { linkableBooking } from '../../canonical-model/src/linked-step.js';
 import { stepFamily } from '../../canonical-model/src/step-catalog.js';
 import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
@@ -249,6 +249,69 @@ export async function creditedCustomers(
 }
 
 /**
+ * SECTIONS-ONE-BILL-1: the keys of the drafts that steps which bill in shares
+ * may join (`lockShareDraft`): their customer and currency are the record's.
+ * Under the module role.
+ */
+export async function sharedDrafts(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  scope: Scope,
+  company: string,
+  steps: readonly ListedStep[],
+): Promise<readonly string[]> {
+  const keys: string[] = [];
+  for (const { compiled, reviewed } of steps) {
+    const generation = generationsOf(view).find(
+      ({ operationId }) => operationId === compiled.operationId,
+    );
+    const target = generation?.target;
+    if (
+      target?.kind !== 'bill' ||
+      target.lines.kind !== 'relation' ||
+      !target.lines.share
+    )
+      continue;
+    const entity = storage.entities.find(
+      ({ entityId }) => entityId === generation!.sourceEntityId,
+    );
+    const customer = storage.relations.find(
+      ({ relationId }) => relationId === target.counterpartyRelationId,
+    )?.relationColumn.physicalName;
+    const { currency } = target;
+    const stored =
+      'fieldId' in currency
+        ? entity?.columns.find((c) => c.canonicalFieldId === currency.fieldId)
+            ?.physicalName
+        : undefined;
+    if (!entity || !customer || ('fieldId' in currency && !stored)) continue;
+    const { rows } = await client.query<{
+      customer: string | null;
+      currency: string | null;
+    }>(
+      `SELECT ${identifier(customer)}::text AS customer,
+              ${stored ? `${identifier(stored)}::text` : 'NULL::text'} AS currency
+         FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+      [scope.tenantId, scope.environmentId, reviewed.targetRecordId],
+    );
+    const code = 'code' in currency ? currency.code : rows[0]?.currency;
+    if (rows[0]?.customer && code)
+      keys.push(
+        shareDraftKey(
+          [scope.tenantId, scope.environmentId],
+          company,
+          target.documentEntityId,
+          rows[0].customer,
+          code,
+        ),
+      );
+  }
+  return keys;
+}
+
+/**
  * Before the rows: the engines' keys, then the booked units' diaries (which
  * Hand over and Return lock before their records), then, for a list that makes
  * a record, its company (`lockCompany`) and the sequences, in the order every
@@ -264,6 +327,8 @@ export async function lockStepKeys(
   lockCompany: () => Promise<unknown>,
   /** STEPS-2: whose turn Issue takes (`creditedCustomers`). */
   customers: readonly string[] = [],
+  /** The drafts that shares are billed onto (`sharedDrafts`). */
+  drafts: readonly string[] = [],
 ): Promise<void> {
   const { engines, sequences, creates } = stepKeyTexts(
     generationsOf(view),
@@ -284,6 +349,7 @@ export async function lockStepKeys(
   };
   const turns = [
     ...engines,
+    ...drafts,
     ...customers.map((id) => counterpartyLockText(scope, company, id)),
   ].sort();
   await take(turns);

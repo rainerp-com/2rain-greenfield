@@ -328,14 +328,14 @@ export async function arranged(
       expectedRevision: await revision(local, recordId),
     });
   /** Takes a request away, its lines first, as its page asks. */
-  const dropRequest = async (id: string) => {
+  const dropRequest = async (id: string, type = 'supply_request') => {
     const { rows } = await pool.query<{ id: string }>(
-      `SELECT record_id::text AS id FROM ${table('supply_request_lines')}
-        WHERE tenant_id=$1 AND ${link('supply_request_lines_parent')}=$2 AND archived_at IS NULL`,
+      `SELECT record_id::text AS id FROM ${table(`${type}_lines`)}
+        WHERE tenant_id=$1 AND ${link(`${type}_lines_parent`)}=$2 AND archived_at IS NULL`,
       [scope[0], id],
     );
-    for (const line of rows) await archive('supply_request_lines', line.id);
-    await archive('supply_request', id);
+    for (const line of rows) await archive(`${type}_lines`, line.id);
+    await archive(type, id);
   };
   /** Takes a draft invoice away, its lines first, as its page asks. */
   const dropInvoice = async (id: string) => {
@@ -511,17 +511,29 @@ export async function arranged(
     }
   };
   /** So many more phases like this one, written at once. */
+  /** So many phases more like this one, each with its task. */
   const copyPhase = async (id: string, times: number) => {
-    const { rows } = await pool.query<{ name: string }>(
-      `SELECT quote_ident(attname) AS name FROM pg_attribute
-        WHERE attrelid='${table('phase')}'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
-    );
-    const names = rows.map(({ name }) => name);
-    await pool.query(
+    const columns = async (type: string) =>
+      (
+        await pool.query<{ name: string }>(
+          `SELECT quote_ident(attname) AS name FROM pg_attribute
+            WHERE attrelid='${table(type)}'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+        )
+      ).rows.map(({ name }) => name);
+    const names = await columns('phase');
+    const { rows: made } = await pool.query<{ id: string }>(
       `INSERT INTO ${table('phase')} (${names.join(',')})
        SELECT ${names.map((name) => (name === 'record_id' ? 'gen_random_uuid()' : name === col('phase_name') ? "'N ' || lpad((n + 1)::text, 2, '0')" : name)).join(',')}
-         FROM ${table('phase')} p, generate_series(1, $2::int) n WHERE p.record_id=$1`,
+         FROM ${table('phase')} p, generate_series(1, $2::int) n WHERE p.record_id=$1 RETURNING record_id::text AS id`,
       [id, times],
+    );
+    const parent = link('phase_lines_parent');
+    const cells = await columns('phase_lines');
+    await pool.query(
+      `INSERT INTO ${table('phase_lines')} (${cells.join(',')})
+       SELECT ${cells.map((name) => (name === 'record_id' ? 'gen_random_uuid()' : name === parent ? 'x.id' : name)).join(',')}
+         FROM ${table('phase_lines')} l, unnest($2::uuid[]) x(id) WHERE l.${parent}=$1`,
+      [id, made.map((one) => one.id)],
     );
   };
   /**
@@ -649,6 +661,7 @@ export async function arranged(
             `${NS}derived_state_field.machine.custom_phase`,
           ),
           stateIds: [`${NS}state.custom_phase_approved`],
+          over: { column: undefined, stateIds: [] },
         } as unknown as LinkedMaking,
         [scope[0]!, scope[1]!],
         projectId,

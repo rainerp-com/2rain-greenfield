@@ -60,9 +60,12 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
       },
     );
     await t.test(
-      'TODAY WRONG 33: three sections billed in shares stand on three drafts, expected one',
+      '33 three sections billed in shares stand on one draft of 4,600.00',
       async () => {
-        assert.equal(await days.oneInvoice(o), 3);
+        assert.deepEqual(await days.oneInvoice(o), {
+          drafts: 1,
+          total: '4600.00',
+        });
       },
     );
     await t.test(
@@ -110,12 +113,11 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
       days.workBySection(o),
     );
     await t.test(
-      'TODAY WRONG 11: one press makes three work orders without tasks, expected two with 2 and 1',
+      '11 one press makes two work orders with 2 and 1 tasks, and none for the section without any',
       async () => {
         assert.deepEqual(await days.onePress(o), [
-          ['Work North', 0],
-          ['Work Notes', 0],
-          ['Work South', 0],
+          ['Work North', 2],
+          ['Work South', 1],
         ]);
       },
     );

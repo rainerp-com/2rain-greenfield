@@ -208,7 +208,9 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
           await o.visit(address);
           const panels = await o.tables();
           t.diagnostic('job on screen: ' + JSON.stringify(panels));
-          return panels.find((table) => table.caption === 'Margin')?.rows;
+          return panels.find(
+            (table) => table.caption === 'Posted to this record',
+          )?.rows;
         };
 
         // Before: a job with parts taken, and one still waiting.

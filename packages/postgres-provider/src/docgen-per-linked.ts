@@ -8,11 +8,13 @@ import {
 } from '../../canonical-model/src/document-generation.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { cancelledStagesOf } from '../../runtime/src/bill-stages.js';
 import { sourceStateFieldId } from './docgen-bill.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 /**
@@ -37,12 +39,50 @@ export interface LinkedMaking {
   readonly backLink: string;
   readonly state: string;
   readonly stateIds: readonly string[];
+  /** SECTIONS-ONE-BILL-1: the new type's cancelled ends (`overStates`). */
+  readonly over: OverStates;
 }
+
+const stateColumn = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entity: Entity,
+): string | undefined => {
+  const field = sourceStateFieldId(
+    view.projections.operation.payload,
+    entity.entityId,
+  );
+  const name =
+    entity.columns.find((c) => c.canonicalFieldId === field)?.physicalName ??
+    entity.derivedStateFields.find((d) => d.fieldId === field)?.physicalName;
+  return name && identifier(name);
+};
+
+/**
+ * SECTIONS-ONE-BILL-1: a raised record that was cancelled for good no longer
+ * stands for what it was raised from: another one can be made. The stages are
+ * the ones no action leaves and the owner marked as cancelled (`bill-stages`);
+ * the database asks the same of the live release before it lets a row go
+ * (0304), so a stage that is only called "Cancelled" frees nothing.
+ */
+export interface OverStates {
+  readonly column: string | undefined;
+  readonly stateIds: readonly string[];
+}
+export const overStates = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entity: Entity,
+): OverStates => ({
+  column: stateColumn(view, entity),
+  stateIds: cancelledStagesOf(view, entity.entityId),
+});
+/** SQL: the record of `alias` still stands. `stateIds` go in as `param`. */
+export const standsSql = (over: OverStates, alias: string, param: string) =>
+  `${alias}.archived_at IS NULL AND ${over.column ? `coalesce(${alias}.${over.column}::text, '')` : `''`} <> ALL(${param}::text[])`;
 
 /** The tables and columns one such button reads; undefined for any other. */
 export function linkedMaking(
   storage: StorageTargetPayloadV1,
-  operationPayload: unknown,
+  view: Pick<RequestRuntimeView, 'projections'>,
   { target }: DocumentGenerationDeclaration,
   unbound: () => Error,
 ): LinkedMaking | undefined {
@@ -60,23 +100,40 @@ export function linkedMaking(
   };
   const link = relation(relationId);
   const entity = entityOf(link.sourceEntityId);
-  const stateField = sourceStateFieldId(operationPayload, entity.entityId);
-  const state =
-    entity.columns.find((c) => c.canonicalFieldId === stateField)
-      ?.physicalName ??
-    entity.derivedStateFields.find((d) => d.fieldId === stateField)
-      ?.physicalName;
+  const state = stateColumn(view, entity);
   if (!state) throw unbound();
+  const created = entityOf(target.entityId);
   return {
     entity,
-    created: entityOf(target.entityId),
+    created,
+    over: overStates(view, created),
     link: identifier(link.relationColumn.physicalName),
     backLink: identifier(
       relation(target.backLinkRelationId).relationColumn.physicalName,
     ),
-    state: identifier(state),
+    state,
     stateIds,
   };
+}
+
+/** Those of these raised records that still stand. */
+export async function standingOf(
+  client: PoolClient,
+  created: Entity,
+  over: OverStates,
+  at: readonly [tenant: string, environment: string],
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (!ids.length) return new Set();
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string }>(
+      `SELECT c.record_id::text AS id FROM ${fulfillmentTable(created)} c
+        WHERE c.tenant_id=$1 AND c.environment_id=$2
+          AND c.record_id = ANY($3::uuid[]) AND ${standsSql(over, 'c', '$4')}`,
+      [...at, [...ids], [...over.stateIds]],
+    ),
+  );
+  return new Set(rows.map(({ id }) => id));
 }
 
 /** One row of the once-store (0274): what a raised record answers for. */
@@ -155,7 +212,7 @@ export async function linkedRows(
   cells: readonly string[],
   only?: readonly string[],
 ): Promise<readonly LinkedRow[]> {
-  const { entity, created, link, backLink, state, stateIds } = making;
+  const { entity, created, link, backLink, state, stateIds, over } = making;
   return (
     await client.query<LinkedRow>(
       `SELECT l.record_id::text AS id, l.revision::text AS revision,
@@ -165,14 +222,14 @@ export async function linkedRows(
         WHERE l.tenant_id=$1 AND l.environment_id=$2
           AND ${
             only
-              ? '$3::uuid IS NOT NULL AND l.record_id = ANY($5::uuid[])'
+              ? '$3::uuid IS NOT NULL AND l.record_id = ANY($5::uuid[]) AND $6::text[] IS NOT NULL'
               : `l.${link}=$3::uuid AND l.archived_at IS NULL AND l.${state}::text = ANY($5::text[])
           AND NOT EXISTS (SELECT FROM ${fulfillmentTable(created)} c
             WHERE (c.tenant_id, c.environment_id) = (l.tenant_id, l.environment_id)
-              AND c.${backLink} = l.record_id AND c.archived_at IS NULL)`
+              AND c.${backLink} = l.record_id AND ${standsSql(over, 'c', '$6')})`
           }
         ORDER BY l.record_id LIMIT ${String(DOCGEN_PER_LINKED_READ_CAP + 1)}`,
-      [...at, sourceId, company, [...(only ?? stateIds)]],
+      [...at, sourceId, company, [...(only ?? stateIds)], [...over.stateIds]],
     )
   ).rows;
 }
@@ -209,10 +266,14 @@ export interface LinkedPlan<Row> {
   readonly planned: readonly (Row & { readonly label: string })[];
   /** How many more this person may not see; nothing is made for them. */
   readonly unseen: number;
+  /** By name: their own button would copy nothing (SECTIONS-ONE-BILL-1). */
+  readonly leftOut: readonly string[];
 }
 
 /** What the person may see of them, by name; or why nothing is made. */
-export async function planLinked<Row extends LinkedRow>(
+export async function planLinked<
+  Row extends LinkedRow & { readonly empty?: boolean | undefined },
+>(
   queries: SemanticQueryGateway,
   view: RequestRuntimeView,
   button: string,
@@ -233,18 +294,28 @@ export async function planLinked<Row extends LinkedRow>(
     own.map(({ id }) => id),
     company,
   );
-  const planned = own
+  const seen = own
     .map((row) => ({ ...row, label: labels.get(row.id) ?? UNOPENABLE_RECORD }))
     .filter(({ label }) => label !== UNOPENABLE_RECORD)
     .sort((a, b) => a.label.localeCompare(b.label) || (a.id < b.id ? -1 : 1));
-  const unseen = rows.length - planned.length;
+  const planned = seen.filter(({ empty }) => !empty);
+  const leftOut = seen.filter(({ empty }) => empty).map(({ label }) => label);
+  // Nothing would be made for an empty one, so nobody else sees more of it.
+  const ids = new Set(seen.map(({ id }) => id));
+  const unseen = rows.filter(
+    (row) => !ids.has(row.id) && !(row.own && row.empty),
+  ).length;
+  if (!planned.length && !unseen)
+    return {
+      refusal: `${button}: there is nothing to make. ${leftOutWords(leftOut).join(' ')}`,
+    };
   if (!planned.length)
     return {
       refusal: `${button}: nothing was made. ${unseen === 1 ? 'There is 1 linked record' : `There are ${String(unseen)} linked records`} without one that you may not see. Ask somebody who may.`,
     };
   return planned.length > DOCGEN_PER_LINKED_CAP
     ? tooMany(button, String(planned.length))
-    : { planned, unseen };
+    : { planned, unseen, leftOut };
 }
 
 /** Asked of what was READ: a longer list would leave some out unsaid. */
@@ -265,5 +336,23 @@ export const unseenWords = (unseen: number): readonly string[] =>
   unseen
     ? [
         `${String(unseen)} more you may not see: nothing is made for ${unseen === 1 ? 'it' : 'them'}.`,
+      ]
+    : [];
+
+const NAMED = 10;
+/** SECTIONS-ONE-BILL-1: beside the review and the result. */
+export const leftOutWords = (names: readonly string[]): readonly string[] =>
+  names.length
+    ? [
+        `Nothing is made for ${names.slice(0, NAMED).join(', ')}${names.length > NAMED ? ` and ${String(names.length - NAMED)} more` : ''}: there are no lines to copy.`,
+      ]
+    : [];
+/** Own buttons whose lines go into another table than the first one's. */
+export const notCopiedWords = (
+  buttons: readonly string[],
+): readonly string[] =>
+  buttons.length
+    ? [
+        `This press does not copy what ${buttons.map((one) => `“${one}”`).join(' and ')} would.`,
       ]
     : [];

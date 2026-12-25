@@ -91,8 +91,12 @@ import {
   unitNumberNote,
 } from './booked-stock.js';
 import {
+  hasOneMargin,
   invoicedWords,
   linkedFiguresWords,
+  marginColumns,
+  marginWords,
+  type MarginParts,
   type RaisedFromRecords,
 } from './record-invoiced.js';
 import type { LinkedFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
@@ -6400,7 +6404,14 @@ export function renderSupply(context: SurfaceComponentContext): string {
       : '';
   return `<section class="panel" data-ordered-for="${supply.status}"><h2>Ordered for this record</h2>${
     rows.length
-      ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${SUPPLY_COLUMNS.map((column) => `<th scope="col" role="columnheader">${column}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.join('')}</tbody></table></div>`
+      ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${SUPPLY_COLUMNS.slice(
+          0,
+          words.amounts ? undefined : -1,
+        )
+          .map((column) => `<th scope="col" role="columnheader">${column}</th>`)
+          .join(
+            '',
+          )}</tr></thead><tbody role="rowgroup">${rows.join('')}</tbody></table></div>`
       : ''
   }${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${letGo ? `<p>${letGo}</p>` : ''}${
     form
@@ -6536,7 +6547,7 @@ export function renderInvoiced(context: SurfaceComponentContext): string {
     (words.rows.length
       ? htmlTable(
           'Invoiced from this record',
-          ['Currency', 'Invoiced', 'In draft', 'Cost'],
+          ['Currency', 'Invoiced', 'In draft', 'Posted cost'],
           words.rows.map((row) => [...row]),
         )
       : '') +
@@ -6589,7 +6600,13 @@ export function renderLinkedFigures(context: SurfaceComponentContext): string {
     (words.rows.length
       ? htmlTable(
           'This record and the records linked to it',
-          ['From', 'Currency', 'Invoiced', 'Cost', 'Invoiced less cost'],
+          [
+            'From',
+            'Currency',
+            'Invoiced',
+            'Posted cost',
+            'Invoiced less posted cost',
+          ],
           words.rows.map((row) => [...row]),
         )
       : '') +
@@ -6602,9 +6619,17 @@ function renderCostObjectProfitAndLoss(
   record: SemanticRecordDto | undefined,
   invoiced = '',
   linked = '',
+  billed?: RecordInvoiced,
 ): string {
   const report = record?.costObjectProfitAndLoss;
   if (!report) return '';
+  // SECTIONS-ONE-BILL-1: one margin on the page, never one for each source.
+  const parts = {
+    posted: report,
+    labour: record.labourCost,
+    invoiced: billed,
+  };
+  const one = hasOneMargin(parts);
   const body =
     report.status === 'withheld'
       ? '<p>Breakdown unavailable.</p>'
@@ -6629,7 +6654,7 @@ function renderCostObjectProfitAndLoss(
               .join('') +
             '</tbody></table>'
           : '<p>No attributed journal lines.</p>') +
-        renderRecordProfitability(report);
+        renderRecordProfitability(report, one);
   return (
     '<section class="panel"><h2>Profit and loss</h2>' +
     body +
@@ -6642,34 +6667,31 @@ function renderCostObjectProfitAndLoss(
       : '') +
     invoiced +
     renderLabourCost(record) +
+    (one ? renderOneMargin(parts) : '') +
     linked +
     '</section>'
   );
 }
 
-/** Exact `a - b` of two plain decimal strings (no exponent). */
-function decimalMinus(a: string, b: string): string {
-  const parse = (v: string) => {
-    const negative = v.startsWith('-');
-    const [whole = '0', fraction = ''] = v.replace(/^[-+]/u, '').split('.');
-    return { negative, whole, fraction };
-  };
-  const x = parse(a);
-  const y = parse(b);
-  const scale = Math.max(x.fraction.length, y.fraction.length);
-  const big = (p: ReturnType<typeof parse>) =>
-    (p.negative ? -1n : 1n) * BigInt(p.whole + p.fraction.padEnd(scale, '0'));
-  const diff = big(x) - big(y);
-  const digits = (diff < 0n ? -diff : diff).toString().padStart(scale + 1, '0');
+/** SECTIONS-ONE-BILL-1: billed less all cost, and why there is none. */
+function renderOneMargin(parts: MarginParts): string {
+  const { rows, notes } = marginWords(parts);
   return (
-    (diff < 0n ? '-' : '') +
-    digits.slice(0, digits.length - scale) +
-    (scale > 0 ? '.' + digits.slice(-scale) : '')
+    '<div data-one-margin>' +
+    (rows.length
+      ? htmlTable(
+          'Margin',
+          marginColumns(parts),
+          rows.map((row) => [...row]),
+        )
+      : '') +
+    notes.map((note) => '<p>' + escapeHtml(note) + '</p>').join('') +
+    '</div>'
   );
 }
 
-// LABOUR-COST-2: two lines behind the pay-rate permission, beside the posted
-// margin, which is the same for everyone. The server sends figures only when
+// LABOUR-COST-2: labour behind the pay-rate permission, beside the posted
+// figures, which are the same for everyone. The server sends figures only when
 // the viewer may read the rate of every entry on the record; otherwise it
 // sends no number at all and the panel says so.
 export function renderLabourCost(
@@ -6679,27 +6701,24 @@ export function renderLabourCost(
   if (!labour) return '';
   if (labour.status !== 'shown')
     return '<p class="labour-cost">Labour cost is not shown to you.</p>';
-  const report = record.costObjectProfitAndLoss;
-  const totals =
-    report?.status === 'available' ? (report.totals ?? undefined) : undefined;
-  const complete = labour.missing === 0;
-  const missing = complete
-    ? ''
-    : '<p class="labour-cost-missing">' +
-      escapeHtml(
-        labour.missing === 1
-          ? '1 time entry on this record has no pay rate on its work day: labour leaves it out, and margin after labour is not shown.'
-          : String(labour.missing) +
-              ' time entries on this record have no pay rate on their work day: labour leaves them out, and margin after labour is not shown.',
-      ) +
-      '</p>';
+  const missing =
+    labour.missing === 0
+      ? ''
+      : '<p class="labour-cost-missing">' +
+        escapeHtml(
+          labour.missing === 1
+            ? '1 time entry on this record has no pay rate on its work day: labour leaves it out, and the margin is not shown.'
+            : String(labour.missing) +
+                ' time entries on this record have no pay rate on their work day: labour leaves them out, and the margin is not shown.',
+        ) +
+        '</p>';
   const running = labour.running
     ? '<p class="labour-cost-running">' +
       escapeHtml(
         labour.running === 1
-          ? '1 clock is still running on this record: its time is not in labour or margin after labour yet.'
+          ? '1 clock is still running on this record: its time is not in labour or in the margin yet.'
           : String(labour.running) +
-              ' clocks are still running on this record: their time is not in labour or margin after labour yet.',
+              ' clocks are still running on this record: their time is not in labour or in the margin yet.',
       ) +
       '</p>'
     : '';
@@ -6713,33 +6732,15 @@ export function renderLabourCost(
       running +
       '</div>'
     );
-  // A currency with a posted margin and no labour keeps its row, so the
-  // posted margin never drops out beside a figure in another currency.
-  const shown = [
-    ...labour.totals,
-    ...(totals ?? [])
-      .filter((m) => !labour.totals.some((t) => t.currency === m.currency))
-      .map((m) => ({ currency: m.currency, amount: null })),
-  ].sort((a, b) => (a.currency < b.currency ? -1 : 1));
   return (
     '<div class="labour-cost">' +
     htmlTable(
       'Labour',
-      ['Currency', 'Labour (not posted)', 'Margin after labour'],
-      shown.map((t) => {
-        const margin = totals?.find((m) => m.currency === t.currency)?.margin;
-        return [
-          t.currency,
-          t.amount ?? 'None',
-          complete && totals
-            ? decimalMinus(margin ?? '0', t.amount ?? '0')
-            : 'Not shown',
-        ];
-      }),
+      ['Currency', 'Labour (not posted)'],
+      [...labour.totals]
+        .sort((a, b) => (a.currency < b.currency ? -1 : 1))
+        .map((one) => [one.currency, one.amount]),
     ) +
-    (shown.length > 1
-      ? '<p>Each currency stands on its own: currencies are not added together or converted.</p>'
-      : '') +
     missing +
     running +
     '</div>'
@@ -6782,6 +6783,8 @@ export function profitabilityCoverage(
   sources: AvailableProfitAndLoss['sources'],
   partsNotIncluded?: number,
   putBacksWaiting = 0,
+  /** What the words are about: these figures' own margin, or the figures. */
+  subject: 'Margin' | 'What is posted here' = 'Margin',
 ): string {
   // COST-OBJECT-SOURCES-1: say what the margin counts, and what it does not.
   const counted = [
@@ -6832,8 +6835,8 @@ export function profitabilityCoverage(
       : '';
   return (
     (counted.length === 1
-      ? 'Margin counts manual journals only. '
-      : 'Margin counts ' + list(counted) + '. ') +
+      ? subject + ' counts manual journals only. '
+      : subject + ' counts ' + list(counted) + '. ') +
     'Not in it: ' +
     list(missing) +
     ' for this record (time is not posted to the ledger).' +
@@ -6846,7 +6849,10 @@ export function profitabilityCoverage(
 // posted lines behind them. The server withholds all of it unless it ties.
 export function renderRecordProfitability(
   report: AvailableProfitAndLoss,
+  /** The page has one margin of its own (`marginWords`): none is shown here. */
+  one = false,
 ): string {
+  const subject = one ? 'What is posted here' : 'Margin';
   const { totals, accounts, postings } = report;
   // COST-OBJECT-SOURCES-1: nothing posted, but parts were taken for the
   // record without a cost here: say so instead of an empty panel.
@@ -6858,6 +6864,7 @@ export function renderRecordProfitability(
           report.sources,
           report.partsNotIncluded,
           report.putBacksWaiting,
+          subject,
         ),
       ) +
       '</p>'
@@ -6871,29 +6878,34 @@ export function renderRecordProfitability(
         report.sources,
         report.partsNotIncluded,
         report.putBacksWaiting,
+        subject,
       ),
     ) +
     '</p>' +
     // COST-OBJECT-SOURCES-1: parts and other cost when the server splits
     // cost (0202); the older read keeps its four columns.
-    (totals.every((t) => t.parts !== undefined && t.otherCost !== undefined)
-      ? htmlTable(
-          'Margin',
-          ['Currency', 'Revenue', 'Parts', 'Other cost', 'Cost', 'Margin'],
-          totals.map((t) => [
-            t.currency,
-            t.revenue,
-            t.parts!,
-            t.otherCost!,
-            t.cost,
-            t.margin,
-          ]),
-        )
-      : htmlTable(
-          'Margin',
-          ['Currency', 'Revenue', 'Cost', 'Margin'],
-          totals.map((t) => [t.currency, t.revenue, t.cost, t.margin]),
-        )) +
+    (() => {
+      const split = totals.every(
+        (t) => t.parts !== undefined && t.otherCost !== undefined,
+      );
+      return htmlTable(
+        one ? 'Posted to this record' : 'Margin',
+        [
+          'Currency',
+          'Revenue',
+          ...(split ? ['Parts', 'Other cost'] : []),
+          'Cost',
+          ...(one ? [] : ['Margin']),
+        ],
+        totals.map((t) => [
+          t.currency,
+          t.revenue,
+          ...(split ? [t.parts!, t.otherCost!] : []),
+          t.cost,
+          ...(one ? [] : [t.margin]),
+        ]),
+      );
+    })() +
     htmlTable(
       'Revenue and cost by account',
       ['Type', 'Account group', 'Account', 'Currency', 'Amount'],
@@ -7088,6 +7100,7 @@ function renderSections(context: SurfaceComponentContext): string {
           context.data.composition?.record ?? context.data.records[0],
           renderInvoiced(context),
           renderLinkedFigures(context),
+          context.data.invoiced,
         ) +
         renderRecordChanges(context)
       : '';

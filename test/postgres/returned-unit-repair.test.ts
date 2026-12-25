@@ -111,8 +111,10 @@ test('a unit that is not usable is repaired, and the repair lets it go when its 
     // The cost stands on the repair; finished work takes no more lines.
     await o.visit(job);
     assert.deepEqual(
-      (await o.tables()).find((table) => table.caption === 'Margin')?.rows,
-      [['CAD', '0.00', '5.00', '0.00', '5.00', '-5.00']],
+      (await o.tables()).find(
+        (table) => table.caption === 'Posted to this record',
+      )?.rows,
+      [['CAD', '0.00', '5.00', '0.00', '5.00']],
     );
     assert.ok(!(await o.offers('Edit')), 'a finished repair can be edited');
   });

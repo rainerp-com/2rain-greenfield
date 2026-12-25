@@ -218,8 +218,10 @@ test(
       assert.match(await o.text(), /Take from stock complete\./u);
       await o.visit(job);
       assert.deepEqual(
-        (await o.tables()).find((table) => table.caption === 'Margin')?.rows,
-        [['CAD', '0.00', '60.00', '0.00', '60.00', '-60.00']],
+        (await o.tables()).find(
+          (table) => table.caption === 'Posted to this record',
+        )?.rows,
+        [['CAD', '0.00', '60.00', '0.00', '60.00']],
         'the job does not show CAD 60.00 of parts as its cost',
       );
       await task(o, 'Clock in as Pilot owner');
