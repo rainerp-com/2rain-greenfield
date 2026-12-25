@@ -390,6 +390,7 @@ const suiteDefinitions = [
       'test/unit/record-import-task.test.ts',
       'test/unit/record-invoiced-words.test.ts',
       'test/unit/record-move-after.test.ts',
+      'test/unit/record-pairs-customize.test.ts',
       'test/unit/record-profitability-web.test.ts',
       'test/unit/record-read-query.test.ts',
       'test/unit/record-stays.test.ts',

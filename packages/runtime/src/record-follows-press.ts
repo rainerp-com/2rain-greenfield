@@ -438,7 +438,10 @@ async function heldByFollowers<V, R extends FollowResult>(
   run: Run,
 ): Promise<void> {
   if (!source.gone || !entry.lineOf) return;
-  const standing = (await doors.host.followers(view, entry, source)).filter(
+  // RECORD-FOLLOWS-2: whatever names the line holds it, not only what this
+  // rule's own button made: the removal lets go of that link as a whole.
+  const whole: BoundFollower = { ...entry, apart: undefined };
+  const standing = (await doors.host.followers(view, whole, source)).filter(
     ({ calledOff }) => !calledOff,
   );
   if (!standing.length) return;

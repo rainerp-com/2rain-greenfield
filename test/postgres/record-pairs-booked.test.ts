@@ -1,4 +1,4 @@
-// postgres-suite: postgres-001 (estimate 150 s)
+// postgres-suite: postgres-596 (estimate 150 s)
 /**
  * RECORD-FOLLOWS-2 on a database: the end of a booking is the date that is
  * followed. "Change dates" moves the booking, the order's own dates and the job
@@ -22,7 +22,7 @@ import {
   RENTAL,
   typed,
 } from '../helpers/hire-correct-world.js';
-import { act, id } from '../helpers/record-follows-fixture.js';
+import { act } from '../helpers/record-follows-fixture.js';
 import { pressFollowed } from '../helpers/press-followed.js';
 
 const DATES = 'unit_change_dates';
@@ -60,12 +60,17 @@ test('the end of a booking is followed', { timeout: 900_000 }, async (t) => {
     await (prices ??= w.publishPrices());
     const make = await w.setting(code);
     const unit = (await make.unit(`Loader ${code}`)).recordId;
-    const rental = await w.agreedRental(
-      make,
+    const { recordId: rental } = await make.rental(
       `Rental ${code}`,
       at(from),
       at(until),
     );
+    const agree = act(RENTAL.replace('custom_', ''), 'agree');
+    await w.approved(RENTAL, rental, 'agree');
+    await pressFollowed(w.world.runtime, agree, {
+      recordId: rental,
+      expectedRevision: await w.revision(rental),
+    });
     const booked = await w.book(rental, unit, at(from), at(until));
     return { make, unit, rental, booked };
   };
@@ -93,7 +98,10 @@ test('the end of a booking is followed', { timeout: 900_000 }, async (t) => {
           `out planned ${day(10)}`,
           `back planned ${day(12)}`,
         ]);
-        const confirm = { taskStage: 'confirm', preparedId: preparedId(review) };
+        const confirm = {
+          taskStage: 'confirm',
+          preparedId: preparedId(review),
+        };
         const done = await page.post(DATES, confirm);
         assert.match(done, /data-task-result/u, done);
         assert.match(done, /Ride \(Back\) “Rental P1” moves from/u);
@@ -136,7 +144,8 @@ test('the end of a booking is followed', { timeout: 900_000 }, async (t) => {
         await assert.rejects(
           press(),
           (error: unknown) =>
-            error instanceof RecordFollowsReview && error.sentences.length === 1,
+            error instanceof RecordFollowsReview &&
+            error.sentences.length === 1,
         );
         await assert.rejects(
           press('AGENT'),
@@ -158,12 +167,17 @@ test('the end of a booking is followed', { timeout: 900_000 }, async (t) => {
         const [, back] = await rides(rental);
         await pressFollowed(w.world.runtime, act(JOB, 'start'), {
           recordId: back!.recordId,
-          expectedRevision: (await w.world.read(`custom_${JOB}`, back!.recordId))
-            .revision,
+          expectedRevision: (
+            await w.world.read(`custom_${JOB}`, back!.recordId)
+          ).revision,
         });
         const page = pageOf(w.world, RENTAL, rental);
         const review = await page.post(DATES, typed(at(30), at(34)));
-        assert.match(review, /is started already, so it stays as it is/u, review);
+        assert.match(
+          review,
+          /is started already, so it stays as it is/u,
+          review,
+        );
         const done = await page.post(DATES, {
           taskStage: 'confirm',
           preparedId: preparedId(review),
@@ -186,7 +200,9 @@ test('the end of a booking is followed', { timeout: 900_000 }, async (t) => {
           page: pageOf(w.world, RENTAL, rental),
         }));
         const reviews = await Promise.all(
-          [a!, b!].map(({ page, end }) => page.post(DATES, typed(at(40), at(end)))),
+          [a!, b!].map(({ page, end }) =>
+            page.post(DATES, typed(at(40), at(end))),
+          ),
         );
         await Promise.all(
           [a!, b!].map(({ page }, n) =>
@@ -205,7 +221,6 @@ test('the end of a booking is followed', { timeout: 900_000 }, async (t) => {
         ]);
       },
     );
-    assert.ok(id('field', `${JOB}_day`));
   } finally {
     await w.close();
   }

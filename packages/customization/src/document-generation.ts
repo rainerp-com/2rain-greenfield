@@ -218,6 +218,9 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       /** Required on a tenant target; X5-DOCGEN-3b: optional on a built-in one. */
       backLink: id.optional(),
       header: map,
+      /** RECORD-FOLLOWS-2: copies of a date with a time: into a date its day,
+       * into another date with a time the time as well. */
+      moments: map.min(1).optional(),
       lines: z
         .strictObject({
           from: id,
@@ -405,7 +408,8 @@ export function deriveGenerationIds(
     });
   const first = ids(generationStem(patch));
   if (!taken(first.operationId)) return first;
-  if (generationLineTable(patch.target)) return ids(generationStem(patch, true));
+  if (generationLineTable(patch.target))
+    return ids(generationStem(patch, true));
   // RECORD-FOLLOWS-2: named after the choice it writes.
   const mark = patch.target.kind === 'create' && patch.target.mark;
   return mark

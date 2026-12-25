@@ -73,9 +73,7 @@ function sentence(def: Row, one: BoundFollower): string {
       ? `the ${named('entities', 'entityId', one.aboveEntityId).slice(1, -1)} it links to by “${relationLabels(def)(above.relationId)}” is ${stages(above.stateIds)}`
       : '',
   ].filter(Boolean);
-  const [their, given] = [date?.to, date?.from].map(
-    (id) => id && field(id),
-  );
+  const [their, given] = [date?.to, date?.from].map((id) => id && field(id));
   return [
     `Each ${source} has one ${made} that follows it, while it ${when.join(' and ')}. When a person’s press makes that so, the press also makes the ${made}, as “${one.buttonLabel}” does.`,
     posts(def, [one.sourceEntityId, one.aboveEntityId])

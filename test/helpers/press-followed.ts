@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -18,11 +21,23 @@ export const pressFollowed = (
   input: ImmutableJsonValue,
 ): Promise<readonly string[]> =>
   runtime.entry.run(MANAGER, async (view) => {
+    const confirmed = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).some(
+      (op) =>
+        op.operationId === operationId && op.confirmation === 'humanRequired',
+    );
     const request = () => ({
       schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
       operationId,
       input,
-      confirmationGrant: null,
+      confirmationGrant: confirmed
+        ? runtime.operationMediation.issueOrdinaryGrant(
+            view,
+            operationId,
+            input,
+          )
+        : null,
       idempotencyKey: randomUUID(),
     });
     const ui = (follows?: string) =>

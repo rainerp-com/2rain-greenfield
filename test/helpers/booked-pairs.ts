@@ -29,6 +29,7 @@ const rule = (madeBy: string, from: string): Json => ({
   madeBy,
   dateFrom: id('field', `${ORDER}_${from}`),
   dateTo: id('field', `${JOB}_day`),
+  stages: [id('state', `${ORDER}_agreed`)],
   callOff: [act(JOB, 'call_off')],
   takeUp: act(JOB, 'plan_again'),
 });
@@ -55,6 +56,7 @@ export const bookedPairs = (): CustomizationPatch[] =>
       [`${ORDER}_starts_at`, `${JOB}_day`],
       {},
       'order',
+      true,
     ),
     button(
       'Plan ride back',
@@ -69,6 +71,7 @@ export const bookedPairs = (): CustomizationPatch[] =>
         },
       },
       'order',
+      true,
     ),
     rule(made(), 'starts_at'),
     rule(made(`_as_custom_${JOB}_direction_back`), 'ends_at'),

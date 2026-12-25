@@ -25,7 +25,8 @@ export async function jobsOf(
     .map(({ row }) => {
       const cells = Object.values(row).map(String);
       const after = (part: string) =>
-        cells.find((v) => v.startsWith(id(part, `${type}_`)))
+        cells
+          .find((v) => v.startsWith(id(part, `${type}_`)))
           ?.split('_')
           .slice(2)
           .join('_');

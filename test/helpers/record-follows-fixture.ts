@@ -75,6 +75,8 @@ export const button = (
   day?: readonly [from: string, to: string],
   extra: Json = {},
   back = source,
+  /** The first date has a time. */
+  timed = false,
 ): Json => ({
   kind: 'declareDocumentGeneration',
   schemaVersion: 'v6',
@@ -89,8 +91,13 @@ export const button = (
         from: id('field', `${source}_name`),
         to: id('field', `${target}_name`),
       },
-      ...(day ? [{ from: id('field', day[0]), to: id('field', day[1]) }] : []),
+      ...(day && !timed
+        ? [{ from: id('field', day[0]), to: id('field', day[1]) }]
+        : []),
     ],
+    ...(day && timed
+      ? { moments: [{ from: id('field', day[0]), to: id('field', day[1]) }] }
+      : {}),
     repeat: 'once',
     ...extra,
   },

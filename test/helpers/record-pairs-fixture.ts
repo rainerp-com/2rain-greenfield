@@ -14,6 +14,7 @@ import {
   followsAuthored,
   id,
   life,
+  LINE,
   link,
   type,
   type Json,
@@ -32,11 +33,19 @@ const pairOf = (
   second: readonly [label: string, from: string],
   to: string,
   [field, one, two]: readonly [field: string, one: string, two: string],
+  timed = false,
+  back = source,
 ): Json[] => [
-  button(first[0], source, target, [first[1], to]),
-  button(second[0], source, target, [second[1], to], {
-    mark: { field: id('field', field), option: two, first: one },
-  }),
+  button(first[0], source, target, [first[1], to], {}, back, timed),
+  button(
+    second[0],
+    source,
+    target,
+    [second[1], to],
+    { mark: { field: id('field', field), option: two, first: one } },
+    back,
+    timed,
+  ),
 ];
 export const madeBy = (source: string, target: string, option?: string) =>
   id(
@@ -109,6 +118,26 @@ export const pairTypes = (): Json[] => [
   link('exchange', 'Order', 'order'),
   ...job('Job', [date('Day')]),
   link('job', 'Order', 'order'),
+  // A thing on the order has days of its own.
+  {
+    kind: 'addLineTable',
+    entity: id('entity', 'order'),
+    label: 'Line',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      date('Goes out'),
+      date('Comes back'),
+    ],
+  },
+  // It is still changed after it is confirmed.
+  {
+    kind: 'extendLifecycle',
+    entity: id('entity', 'order'),
+    states: [],
+    transitions: [],
+    editableIn: ['Confirmed'],
+  },
+  link('job', 'Line', LINE),
   link('job', 'Exchange', 'exchange'),
   type('Visit', []),
   moment('visit', 'Picked up'),
@@ -147,6 +176,18 @@ export const pairChain = (): Json[] => [
   follower('exchange', 'job', undefined, 'exchange_day', 'job_day'),
   follower('exchange', 'job', 'back', 'exchange_day', 'job_day'),
   ...pairOf(
+    LINE,
+    'job',
+    ['Plan delivery', `${LINE}_goes_out`],
+    ['Plan collection', `${LINE}_comes_back`],
+    'job_day',
+    ['job_direction', OUT, BACK],
+    false,
+    'line',
+  ),
+  follower(LINE, 'job', undefined, `${LINE}_goes_out`, 'job_day'),
+  follower(LINE, 'job', 'back', `${LINE}_comes_back`, 'job_day'),
+  ...pairOf(
     'visit',
     'trip',
     ['Plan pick-up', 'visit_picked_up'],
@@ -157,6 +198,7 @@ export const pairChain = (): Json[] => [
       choice('trip_direction', 'out'),
       choice('trip_direction', 'back'),
     ],
+    true,
   ),
   follower('visit', 'trip', undefined, 'visit_picked_up', 'trip_at'),
   follower('visit', 'trip', 'back', 'visit_brought_back', 'trip_at'),

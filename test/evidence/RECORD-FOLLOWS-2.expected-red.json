@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "packet": "RECORD-FOLLOWS-2",
+  "entries": [
+    {
+      "name": "pairs-booking-leaves-nothing-behind",
+      "claim": "A booking whose end changes never leaves the record that follows it on the old day without a word: the change of dates is itself the press that is looked at before and after.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "            postedType(definition) ??\n            datedOwner(view, definition));",
+      "replacement": "            postedType(definition));",
+      "test": { "files": ["test/postgres/record-pairs-booked.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/record-pairs-booked.test.ts",
+          "name": "without the yes, or by an assistant, neither the booking nor anything else moves",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

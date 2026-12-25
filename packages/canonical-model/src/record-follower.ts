@@ -66,7 +66,7 @@ export interface BoundFollower extends RecordFollower {
   readonly aboveEntityId?: string;
   /** RECORD-FOLLOWS-2: its button writes a choice, so another rule may make
    * the same type: only what this very button made follows. */
-  readonly apart?: true;
+  readonly apart?: true | undefined;
   /** The date it follows has a time: its day counts, or the time as well. */
   readonly moment?: 'day' | 'time';
   /** The date it follows is worked out from something else than its own
@@ -579,7 +579,9 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
     updateOperationId: update,
     ...(mark ? { apart: true as const } : {}),
     ...(date && isMoment(def, date.from)
-      ? { moment: isMoment(def, date.to) ? ('time' as const) : ('day' as const) }
+      ? {
+          moment: isMoment(def, date.to) ? ('time' as const) : ('day' as const),
+        }
       : {}),
     ...(parent
       ? {

@@ -844,19 +844,19 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           `SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11${attempt ? ',$12,$13' : ''})`,
           [
             verifiedGrantId,
-          request.context.tenantId,
-          request.context.environmentId,
-          request.context.principalId,
-          human,
-          request.view.release.releaseId,
-          request.view.pointer.fence,
-          request.definition.operationId,
-          request.idempotencyKey,
-          command,
-          request.channel,
-          ...(attempt ? [attempt.mode, attempt.attemptId] : []),
-        ],
-      );
+            request.context.tenantId,
+            request.context.environmentId,
+            request.context.principalId,
+            human,
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            request.definition.operationId,
+            request.idempotencyKey,
+            command,
+            request.channel,
+            ...(attempt ? [attempt.mode, attempt.attemptId] : []),
+          ],
+        );
     }
     const bookingActor = {
       ...actor.actor,

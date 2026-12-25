@@ -1,4 +1,4 @@
-// postgres-suite: postgres-001 (estimate 120 s)
+// postgres-suite: postgres-595 (estimate 120 s)
 /**
  * RECORD-FOLLOWS-2 on a database: two rules on one record type. Order A goes
  * out on 3 June and comes back on 10 June: one Job Out and one Job Back stand
@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { id, followsRelease } from '../helpers/record-follows-fixture.js';
+import { RecordFollowsRefusal } from '../../packages/runtime/src/record-follows.js';
+import { followsRelease, id, LINE } from '../helpers/record-follows-fixture.js';
 import { followsWorld } from '../helpers/record-follows-world.js';
 import { BACK, OUT, pairChain } from '../helpers/record-pairs-fixture.js';
 import { jobsOf, told } from '../helpers/record-pairs-world.js';
@@ -177,6 +178,57 @@ test('one list of jobs for both ways: each follows its own rule', async (t) => {
           `back planned ${J10}`,
         ]);
       });
+
+      await t.test(
+        'L: each thing on an order has a pair of its own; taken off, both go with it, and one typed by hand holds it',
+        async () => {
+          const { recordId } = await w.add('order', { name: 'L' });
+          const add = (name: string, number: string) =>
+            w.add(
+              LINE,
+              { line_number: number, name, goes_out: J3, comes_back: J10 },
+              { parent: recordId },
+            );
+          const [one, two] = [await add('L1', '1'), await add('L2', '2')];
+          assert.equal(one.read.length, 2);
+          await w.edit(LINE, two.recordId, { comes_back: J12 });
+          assert.deepEqual(told(await jobsOf(w, one.recordId)), [
+            `out planned ${J3}`,
+            `back planned ${J10}`,
+          ]);
+          assert.deepEqual(told(await jobsOf(w, two.recordId)), [
+            `out planned ${J3}`,
+            `back planned ${J12}`,
+          ]);
+          const remove = async (line: string) =>
+            w.press(id('operation', `${LINE}_archive`), {
+              recordId: line,
+              expectedRevision: (await w.stored(LINE, line)).revision,
+            });
+          const gone = await remove(one.recordId);
+          assert.equal(gone.read.length, 2);
+          assert.deepEqual(told(await jobsOf(w, one.recordId)), [
+            `out not_needed ${J3}`,
+            `back not_needed ${J10}`,
+          ]);
+          await w.add(
+            'job',
+            { name: 'By hand', day: '2031-06-20' },
+            { line: two.recordId },
+          );
+          await assert.rejects(
+            remove(two.recordId),
+            (error: unknown) =>
+              error instanceof RecordFollowsRefusal &&
+              error.sentence.includes('stays, so the Line is not removed'),
+          );
+          assert.deepEqual(told(await jobsOf(w, two.recordId)), [
+            `out planned ${J3}`,
+            `back planned ${J12}`,
+            'undefined planned 2031-06-20',
+          ]);
+        },
+      );
 
       await t.test(
         'V: a visit at an hour: the trip gets it, moves by the hour, and stays where somebody planned it',

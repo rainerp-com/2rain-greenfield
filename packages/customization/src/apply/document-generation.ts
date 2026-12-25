@@ -175,6 +175,17 @@ function buildGeneration(
     deriveGenerationIds(patch, (id) =>
       operations.some((o) => o.operationId === id),
     );
+  if (target.kind === 'create') {
+    const timed = rows(authored, 'fields').find(
+      (field) =>
+        (field.fieldType as Json | undefined)?.kind === 'dateTimeFieldType' &&
+        target.header.some(({ from }) => from === field.fieldId),
+    );
+    if (timed && !builtInTarget)
+      return invalid(
+        `${String(timed.label)} has a time. List it among the dates that are copied with a time.`,
+      );
+  }
   const beside = besideProblem(authored, patch, made, {
     source: sourceLabel,
     created: String(created.label),
@@ -272,7 +283,7 @@ function buildGeneration(
           admission?.stamp?.length && { stampFieldIds: admission.stamp }),
         ...(!builtInTarget &&
           target.stamp && { stampFieldIds: [target.stamp] }),
-        header: target.header,
+        header: [...target.header, ...(target.moments ?? [])],
         ...(target.lines && {
           lines: {
             fromRelationId: target.lines.from,

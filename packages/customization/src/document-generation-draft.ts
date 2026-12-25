@@ -96,6 +96,8 @@ export interface GenerationChoice {
   readonly label: string;
   /** An amount in a stored currency: that currency is copied as well. */
   readonly withCurrency?: { readonly from: string; readonly to: string };
+  /** RECORD-FOLLOWS-2: a date with a time, copied as such or as its day. */
+  readonly timed?: true;
 }
 
 /** One field or link of the new record and what it may be copied from. */
@@ -254,6 +256,13 @@ export function documentGenerationTargets(
   const relations = rows(source, 'relations').filter(active);
   const fields = rows(source, 'fields').filter(active);
   const linkLabel = relationLabels(source);
+  const timed = new Set(
+    fields
+      .filter(
+        (f) => (f.fieldType as Row | undefined)?.kind === 'dateTimeFieldType',
+      )
+      .map((f) => String(f.fieldId)),
+  );
   const lineTablesOf = (headerId: string) =>
     relations.filter(
       (r) =>
@@ -375,6 +384,7 @@ export function documentGenerationTargets(
                   label: `${candidate.label} of the ${label(holder)}`,
                 }),
                 ...(currency && { withCurrency: currency }),
+                ...(timed.has(candidate.id) && { timed: true as const }),
               },
             ];
           }),
@@ -837,6 +847,11 @@ function documentGenerationMember(
   target: DocumentGenerationTarget,
   choice: DocumentGenerationChoice,
 ): DeclareDocumentGeneration {
+  const isTimed = ({ from, to }: { from: string; to: string }) =>
+    target.header
+      .find((copy) => copy.to === to)
+      ?.from.some((one) => one.id === from && one.timed) === true;
+  const moments = choice.copy.filter(isTimed);
   return DeclareDocumentGenerationSchema.parse({
     kind: 'declareDocumentGeneration',
     schemaVersion: 'v6',
@@ -848,7 +863,8 @@ function documentGenerationMember(
       entity: target.entity,
       // A built-in document has no link back (`builtIn`).
       ...(choice.backLink && { backLink: choice.backLink }),
-      header: choice.copy,
+      header: choice.copy.filter((pair) => !isTimed(pair)),
+      ...(moments.length && { moments }),
       ...(choice.copyLines && {
         lines: {
           from: choice.copyLines.from,
@@ -1085,7 +1101,7 @@ export function documentGenerationSentence(
       ...(lines?.short ?? []).flatMap((i) => i.numbers),
     ].find((n) => n.id === id)?.label ?? id;
   const parts = [
-    ...copied(target.header, t.header),
+    ...copied(target.header, [...t.header, ...(t.moments ?? [])]),
     ...(lines
       ? [
           short
