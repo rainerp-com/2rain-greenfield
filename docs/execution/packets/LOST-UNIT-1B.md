@@ -21,10 +21,11 @@ New steps, for every design (Customize, assistant, page): end the booking of wha
 - A list's own line may be written in a stage a person cannot edit in: the guard yields to that one line, in that one press.
 - "Lost on" keeps its date after an undo. Later bookings keep unit, hours and stage and are marked on their page.
 - Where Generate charges is limited to stages, the stage of an action that generates them joins; taking the step off removes it.
-- No minimum term, time or amount of a price rule runs past a loss (settled 20); the page says so before the yes.
-- One of several booked units lost: a price by its hand-over stops; one by the dates of the record goes on until the last is lost, and the page says so.
+- No minimum of the period a loss falls in is charged, nor a later one (settled 20, 22); the page says so before the yes. One of a month that ended before stays owed.
+- Rent billed in advance is owed up to the loss, split as its rule splits a started period; what is invoiced past it is named with number and amount, also for an exchanged unit.
+- One of several booked units lost: a price by its hand-over stops; one by the dates of the record goes on while another is out or to come, and then ends with the last of them. The page says which.
 - That moment is the one the person read, also when they confirm a little later.
-- An undo refuses when the press did more than the steps of today's design.
+- An undo compares today's steps with those of the release of the press, and refuses where one that ran is gone.
 - A price of 0.00 bills nothing; the rent is invoiced alone. No price refuses and says where to fill it in.
 
 ## Shared code that changed, and why
@@ -46,8 +47,10 @@ New steps, for every design (Customize, assistant, page): end the booking of wha
 - The money held for a hire: the page says it stays held; no test holds money and then reports a loss.
 - Generate takes its coverage lock after the list locked its rows. Two people at once can read "try again"; nothing is half done (one race tested).
 - That a unit cannot be booked rests on the owner's stage Lost being one that blocks booking; the engine has no guard of its own beside the mark.
-- No test here has a taxed invoice: the replacement line takes the code its "bill lines" setting names, as every billed line does.
-- A second company, and a change of the told over-billing between reading and yes, are bound in the code and not tested.
+- Taxed invoices: the form offers "bill lines" on no taxed invoice today, so this action cannot be composed on one. Nothing is billed without its tax; the replacement line has no tax case to test.
+- A rule that gives unused time back: its amount past a loss is named like any other; read in the code, not tested. So is a change of that amount between reading and yes.
+- Another company is tested by its scope only: no second company holds records here.
+- Where the time and the losses would stand on two draft invoices the press refuses and says what to do; no ordinary case was found that reaches it.
 - The page names the step and the record a person may not do, and that somebody who may do every step must; it names no role.
 - Full CI, and the suites not listed under Gates.
 

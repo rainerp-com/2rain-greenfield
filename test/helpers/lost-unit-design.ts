@@ -333,7 +333,7 @@ export const LOST_DATES_STEPS: readonly Step[] = [
       ? {
           name: step.name,
           draft: (authored: Parameters<Step['draft']>[0]) =>
-            draftPriceRule(authored, weekly),
+            draftPriceRule(authored, { ...weekly, also: [] }),
         }
       : step,
   ),
@@ -358,5 +358,45 @@ export const LOST_DATES_STEPS: readonly Step[] = [
       ),
   },
 ];
+/** As the bare one, with a rent of 900.00 for thirty days, billed in advance by
+ * the hand-over; one that comes back keeps the time that was paid. */
+export const LOST_AHEAD_STEPS: readonly Step[] = LOST_BARE_STEPS.map((step) =>
+  step.name === 'Time rates'
+    ? {
+        name: step.name,
+        draft: (authored: Parameters<Step['draft']>[0]) => {
+          const rule = structuredClone(
+            draftPriceRule(authored, {
+              ...weekly,
+              name: 'Rent ahead',
+              unit: 'atStart',
+              also: [],
+              schedule: 'end',
+              slot: LOST_SLOT,
+              early: 'actualEnd',
+            }),
+          ) as unknown as { patches: Row[] };
+          const part = (kind: string) =>
+            rule.patches.find((one) => one.kind === kind)!;
+          const ratePlan = part('addRatePlanVersion').ratePlan as {
+            schedule: Row;
+            components: Row[];
+          };
+          const thirty = { kind: 'fixedDays', days: 30 };
+          ratePlan.schedule = thirty;
+          const [rent] = ratePlan.components;
+          rent!.occurrence = {
+            kind: 'recurring',
+            cadence: thirty,
+            fixedFeeDuringPause: 'continue',
+          };
+          part('bindRatePlan').timing = {
+            [String(rent!.id)]: { when: 'advance', earlyEnd: 'keepPaidPeriod' },
+          };
+          return rule as unknown as CustomizationPatch;
+        },
+      }
+    : step,
+);
 export const composeLost = (steps = LOST_STEPS) => composeSteps(steps);
 export type { CustomizationPatch };

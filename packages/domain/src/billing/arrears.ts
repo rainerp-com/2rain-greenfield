@@ -203,7 +203,7 @@ export function dueAdvanceCycles(
           ).owed.map((o) => ({
             componentId: c.id,
             start: iso(o.start),
-            end: iso(o.term ? o.end : o.fullEnd),
+            end: iso(o.term || evidence.noMinimum ? o.end : o.fullEnd),
           }))
         : [],
   );

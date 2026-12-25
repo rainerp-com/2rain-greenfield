@@ -26,12 +26,12 @@ import {
   op,
 } from './booking-edges-world.js';
 import { enrolBuilderBooks, withReceiptBooks } from './builder-stock-books.js';
-import { at } from './hire-correct-world.js';
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import { seedInventoryValuation } from './inventory-valuation-fixture.js';
 import { composeLost } from './lost-unit-design.js';
 import { TYPES } from './three-in-one-setup.js';
 import {
+  LOST_AHEAD_STEPS,
   LOST_BARE_STEPS,
   LOST_DATES_STEPS,
   LOST_STEPS,
@@ -43,25 +43,40 @@ const as = (actor: string) => ({
 });
 export const REPORT = op(`${RENTAL}_action_report_lost`);
 export const UNDO = op(`${RENTAL}_action_undo_report_lost`);
-export { at };
+/** A wall time some days from today, as the company counts its days: another
+ * day than elsewhere for some hours of each. */
+export const at = (days: number, time = '09:00') => {
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Edmonton',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const day = new Date(Date.parse(`${today}T00:00Z`) + days * 86_400_000);
+  return `${day.toISOString().slice(0, 10)}T${time}`;
+};
 
 export interface LostOptions {
   /** `LOST_BARE_STEPS`, in a company that keeps no stock in its books. */
   readonly bare?: true;
   /** With it: `LOST_DATES_STEPS`. */
   readonly dates?: true;
+  /** With it: `LOST_AHEAD_STEPS`. */
+  readonly ahead?: true;
   /** Without the step of the undo: the owner adds it on the page. */
   readonly undoLeft?: true;
 }
 export function lostRelease(options: LostOptions = {}) {
   const company = composeLost(
-    options.dates
-      ? LOST_DATES_STEPS
-      : options.bare
-        ? LOST_BARE_STEPS
-        : options.undoLeft
-          ? LOST_STEPS.slice(0, -1)
-          : LOST_STEPS,
+    options.ahead
+      ? LOST_AHEAD_STEPS
+      : options.dates
+        ? LOST_DATES_STEPS
+        : options.bare
+          ? LOST_BARE_STEPS
+          : options.undoLeft
+            ? LOST_STEPS.slice(0, -1)
+            : LOST_STEPS,
   );
   return {
     company,
@@ -238,12 +253,14 @@ export async function lostOver(
             planDigest: compileRatePlan(plan as never).digest,
             effectiveFrom: '2020-01-01T00:00:00.000Z',
             values: plan.id.startsWith('Time')
-              ? {
-                  day: '100.00',
-                  week: '400.00',
-                  ...(!options.bare && { hour: '25.00', month: '1000.00' }),
-                }
-              : { price: '25.00' },
+              ? options.dates
+                ? { price: '100.00' }
+                : {
+                    day: '100.00',
+                    week: '400.00',
+                    ...(!options.bare && { hour: '25.00', month: '1000.00' }),
+                  }
+              : { price: plan.id === 'Rent ahead' ? '900.00' : '25.00' },
           }),
         },
       });
@@ -265,13 +282,14 @@ export async function lostOver(
     );
     return `north_star_module.${pg.escapeIdentifier(rows[0]!.name)}`;
   };
-  const booking = async (rental: string) =>
+  /** The booking of an order in one of its roles, the live one first. */
+  const booking = async (rental: string, role = 'unit') =>
     (
       await admin.query<{ id: string; state: string; revision: number }>(
         `SELECT f.booking_id::text AS id,f.state,f.revision FROM platform.booking_commitments f
            JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
-          WHERE o.record_id=$1 ORDER BY f.state='cancelled',upper(f.agreed_interval) DESC LIMIT 1`,
-        [rental],
+          WHERE o.record_id=$1 AND f.slot_id=$2 ORDER BY f.state='cancelled',upper(f.agreed_interval) DESC LIMIT 1`,
+        [rental, `${NS}:slot.${RENTAL}_${role}`],
       )
     ).rows[0]!;
   const press = async (
@@ -357,8 +375,9 @@ export async function lostOver(
     currency = 'CAD',
     /** Another booking of the unit, made before this one went out. */
     next?: { readonly rental: string; readonly from: number; until: number },
+    wall = '09:00',
   ) => {
-    const [starts, ends] = [at(-daysAgo), at(until)];
+    const [starts, ends] = [at(-daysAgo, wall), at(until, wall)];
     const rental = await w.agreedRental(
       {
         ...make,
@@ -395,6 +414,7 @@ export async function lostOver(
     recordId: string,
     given?: Record<string, ImmutableJsonValue>,
     actor = 'manager',
+    company: string = COMPANY,
   ) =>
     world.runtime.entry.run(as(actor), (view) =>
       world.runtime.operationGateway.prepareMoveReview(
@@ -402,7 +422,7 @@ export async function lostOver(
         world.runtime.operationMediation.issueInvocation(view, 'UI'),
         operationId,
         recordId,
-        COMPANY,
+        company,
         given,
       ),
     );
@@ -495,7 +515,12 @@ export async function lostOver(
       patch: { [`${NS}:field.${TYPES.invoice}_document_date`]: day(0) },
     });
   /** A second unit booked by the order, in its role of a spare. */
-  const spare = async (rental: string, unitId: string, ends: number) => {
+  const spare = async (
+    rental: string,
+    unitId: string,
+    start: string,
+    end: string,
+  ) => {
     const pressed = async (verb: string, args: Record<string, unknown>) =>
       (
         await world.invoke(`${RENTAL}_spare_${verb}`, {
@@ -507,12 +532,22 @@ export async function lostOver(
     const held = await pressed('hold', {
       resourceId: unitId,
       quantity: '1',
-      interval: { kind: 'time', start: at(1), end: at(ends) },
+      interval: { kind: 'time', start, end },
     });
     await pressed('confirm', {
       bookingId: held.bookingId,
       bookingRevision: held.revision,
     });
+    /** It goes out, or comes back, at a wall time that is past. */
+    return async (verb: 'start' | 'return', civil: string) => {
+      const b = await booking(rental, 'spare');
+      await pressed(verb, {
+        bookingId: b.id,
+        bookingRevision: b.revision,
+        reason: 'Written down late.',
+        effectiveAt: await instant(civil),
+      });
+    };
   };
   /** Which units the live bookings of a record have that are lost. */
   const marked = async (recordId: string) => {
@@ -694,6 +729,7 @@ export async function lostOver(
       ),
     exchange,
     daysBack,
+    instant,
     spare,
     date,
     live,

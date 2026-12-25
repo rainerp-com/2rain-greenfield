@@ -1172,6 +1172,7 @@ export async function reviewChargeBinding(
           ))
         ? { id: recordId, booked: null, out: false, exchanged: false }
         : null;
+  const lostThere = first.evidence.noMinimum === true;
   const correction = await afterCorrections();
   /** What was credited for a hand-over that was taken back is charged again with
    * the one that stands. A goodwill credit among it cannot be told apart, so the
@@ -1266,7 +1267,9 @@ export async function reviewChargeBinding(
       said.push(words);
     // CREDIT-AHEAD-1: time paid ahead is no more than the rule asks while it
     // goes on, and what it gives back afterwards it says itself.
-    const own = givesBack && (corrected.out || draftsAll(balance));
+    // LOST-UNIT-1B: what is billed past a loss is said with its invoice.
+    const own =
+      givesBack && !lostThere && (corrected.out || draftsAll(balance));
     if (kind === 'tooMuch' && !own) named(standing);
     return {
       tooMuch: kind === 'tooMuch' && !own ? words : undefined,

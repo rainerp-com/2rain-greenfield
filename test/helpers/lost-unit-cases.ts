@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import { stepRequestKey } from '../../packages/runtime/src/step-actions.js';
 import { TYPES } from './three-in-one-setup.js';
 import { REPORT, UNDO, at, type LostWorld } from './lost-unit-world.js';
 
@@ -17,6 +18,14 @@ export interface LostCase {
 }
 const ids = (rows: readonly { readonly id: string }[]) =>
   new Set<unknown>(rows.map(({ id }) => id));
+/** What invoices charge beside a delivery, 25.00, and a unit, 11,300.00. */
+const rentOf = (
+  bills: readonly { readonly lines: readonly { readonly amount: string }[] }[],
+) =>
+  bills
+    .flatMap(({ lines }) => lines.map(({ amount }) => Number(amount)))
+    .filter((amount) => amount !== 25 && amount !== 11300)
+    .reduce((sum, amount) => sum + amount, 0);
 /** Refused, and nothing at all happened. */
 async function refused(
   w: LostWorld,
@@ -367,6 +376,11 @@ export const LOST_CASES: readonly LostCase[] = [
           assert.equal(await w.state(TYPES.rental, rental), 'lost');
         });
       await w.undo(rental);
+      // Nor for a person who works in another company than the hire's.
+      const elsewhere = await w
+        .review(REPORT, rental, w.lostOn(w.day(-3)), 'manager', randomUUID())
+        .catch((error: Error) => error);
+      assert.ok(elsewhere instanceof Error || !elsewhere.grant);
     },
   },
 ];
@@ -491,19 +505,60 @@ export const LOST_BARE_CASES: readonly LostCase[] = [
       const rental = await w.out('Hire 16', await w.unit('Loader 16'), 10);
       const key = randomUUID();
       await w.report(rental, w.day(-3), key);
-      // FIXTURE: as if the owner had put another step in the place of one since.
+      // FIXTURE: as if the owner had changed the steps since: the press is of a
+      // release whose list ended with a step that today's does not have.
       const client = await w.admin.connect();
+      const older = randomUUID();
+      const copied = (table: string, more = '') =>
+        `INSERT INTO platform.${table} SELECT (jsonb_populate_record(l,to_jsonb(l)||jsonb_build_object('release_id',$2::text)${more})).*
+           FROM platform.${table} l WHERE l.release_id=$1`;
+      const now = (
+        await client.query<{ id: string }>(
+          'SELECT release_id::text AS id FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
+          [key],
+        )
+      ).rows[0]!.id;
       await client.query('BEGIN');
       await client.query('SET LOCAL session_replication_role=replica');
-      const { rowCount } = await client.query(
-        `UPDATE platform.semantic_operation_receipts SET idempotency_key=
-             CASE WHEN action_id LIKE '%_customer_invoices_generate' THEN gen_random_uuid() ELSE idempotency_key END
-          WHERE xmin=(SELECT xmin FROM platform.semantic_operation_receipts WHERE idempotency_key=$1)`,
-        [key],
+      const last = `northstar.app:linkedstep.${TYPES.rental}_report_lost.7`;
+      const then = `${last}_then`;
+      const made = await client.query<{ hash: string }>(
+        `INSERT INTO platform.release_artifact_blobs SELECT (jsonb_populate_record(b,to_jsonb(b)||jsonb_build_object('content_hash',n.hash,'canonical_bytes',n.bytes::text,'byte_length',octet_length(n.bytes)))).*
+           FROM platform.tenant_release_chunk_links c JOIN platform.release_artifact_blobs b ON b.content_hash=c.chunk_hash AND b.artifact_kind='projectionChunk'
+           JOIN platform.tenant_release_projection_links p USING (tenant_id,environment_id,release_id,projection_instance_id)
+           CROSS JOIN LATERAL (SELECT convert_to(replace(convert_from(b.canonical_bytes,'UTF8'),$2::text,$3::text),'UTF8') AS bytes) x
+           CROSS JOIN LATERAL (SELECT x.bytes,encode(sha256(x.bytes),'hex') AS hash) n
+          WHERE c.release_id=$1 AND p.projection_family_id='northstar.compiler:projection-family.operation-catalog' RETURNING content_hash AS hash`,
+        [now, `"${last}"`, `"${then}"`],
       );
+      assert.equal(made.rows.length, 1);
+      await client.query(copied('tenant_release_projection_links'), [
+        now,
+        older,
+      ]);
+      await client.query(
+        copied(
+          'tenant_release_chunk_links',
+          "||jsonb_build_object('chunk_hash',$3::text)",
+        ),
+        [now, older, made.rows[0]!.hash],
+      );
+      for (const table of [
+        'semantic_operation_receipts',
+        'trust_business_change_documents',
+      ])
+        await client.query(
+          `UPDATE platform.${table} SET release_id=$2 WHERE action_id=$3 AND change_document_id=
+             (SELECT change_document_id FROM platform.semantic_operation_receipts WHERE idempotency_key=$1)`,
+          [key, older, REPORT],
+        );
+      const { rowCount } = await client.query(
+        'UPDATE platform.semantic_operation_receipts SET idempotency_key=$2 WHERE idempotency_key=$1',
+        [stepRequestKey(key, last), stepRequestKey(key, then)],
+      );
+      assert.equal(rowCount, 1);
       await client.query('COMMIT');
       client.release();
-      assert.ok(rowCount! > 5, 'the press and its steps are one commit');
       await refused(w, UNDO, rental, /changed in Customize since it was/u);
     },
   },
@@ -528,6 +583,25 @@ export const LOST_BARE_CASES: readonly LostCase[] = [
       assert.equal(await w.state(TYPES.unit, second), 'lost');
       await w.undo(rental);
       assert.equal((await w.booking(rental)).state, 'inUse');
+    },
+  },
+  {
+    name: 'an exchanged unit: what is billed past the loss is named with its amount',
+    async run(w) {
+      const rental = await w.out('Hire 17', await w.unit('Loader 17'), 10);
+      await w.exchange(rental, await w.unit('Loader 18'), 9);
+      const known = ids(await w.bills());
+      await w.generate(rental);
+      await w.generate(rental);
+      const week = (await w.bills(known)).find(({ lines }) =>
+        lines.some(({ amount }) => Number(amount) === 400),
+      )!;
+      await w.date(week.id);
+      await w.post(TYPES.invoice, week.id);
+      const number = await w.numberOf(TYPES.invoice, week.id);
+      const said = w.said(await w.report(rental, w.day(-8)));
+      assert.match(said, new RegExp(number, 'u'));
+      assert.match(said, /That is CAD 100\.00 too much/u);
     },
   },
   {
@@ -604,7 +678,7 @@ export const LOST_DATES_CASES: readonly LostCase[] = [
         (await w.bills(known))
           .flatMap(({ lines }) => lines.map(({ amount }) => Number(amount)))
           .sort((a, b) => a - b),
-        [25, 100, 400, 11300],
+        [25, 100, 700, 11300],
       );
       const later = ids(await w.bills());
       await w.generate(rental);
@@ -619,7 +693,7 @@ export const LOST_DATES_CASES: readonly LostCase[] = [
       await w.generate(rental);
       await w.generate(rental);
       const early = (await w.bills(known)).find(({ lines }) =>
-        lines.some(({ amount }) => Number(amount) === 400),
+        lines.some(({ amount }) => Number(amount) === 700),
       )!;
       await w.date(early.id);
       await w.post(TYPES.invoice, early.id);
@@ -628,13 +702,14 @@ export const LOST_DATES_CASES: readonly LostCase[] = [
       const said = w.said(reviewed);
       assert.ok(reviewed.grant, said);
       assert.match(said, new RegExp(number, 'u'));
-      assert.match(said, /100\.00/u);
+      // Out for two days and fifteen hours: three days, 300.00, not 700.00.
+      assert.match(said, /That is CAD 400\.00 too much/u);
       await w.confirm(REPORT, reviewed);
       assert.deepEqual(
         (await w.bills(known))
           .flatMap(({ lines }) => lines.map(({ amount }) => Number(amount)))
           .sort((a, b) => a - b),
-        [25, 400, 11300],
+        [25, 700, 11300],
       );
     },
   },
@@ -642,7 +717,7 @@ export const LOST_DATES_CASES: readonly LostCase[] = [
     name: 'one of two units is lost: the time by the dates of the order goes on, and the page says so',
     async run(w) {
       const rental = await w.out('Hire 3', await w.unit('Loader 3'), 10);
-      await w.spare(rental, await w.unit('Loader 4'), 5);
+      await w.spare(rental, await w.unit('Loader 4'), at(1), at(5));
       const known = ids(await w.bills());
       const reviewed = await w.report(rental, w.day(-8));
       assert.match(w.said(reviewed), /goes on with it/u);
@@ -651,8 +726,99 @@ export const LOST_DATES_CASES: readonly LostCase[] = [
         (await w.bills(known))
           .flatMap(({ lines }) => lines.map(({ amount }) => Number(amount)))
           .sort((a, b) => a - b),
-        [25, 400, 11300],
+        [25, 700, 11300],
       );
+      await w.undo(rental);
+    },
+  },
+  ...(
+    [
+      ['before the loss', -9, 500],
+      ['after the loss', -4, 800],
+    ] as const
+  ).map(([when, back, rent]) => ({
+    name: `the other unit came back ${when}: the time by the dates of the order ends with the last of both`,
+    async run(w: LostWorld) {
+      // Agreed for ten days at 100.00, twelve days ago; lost on the fifth.
+      const starts = at(-12, '00:00');
+      const rental = await w.agreedRental(
+        w.make,
+        `Hire back ${when}`,
+        starts,
+        at(-2, '00:00'),
+      );
+      const [first, second] = [
+        await w.unit(`Loader ${when}`),
+        await w.unit(`Spare ${when}`),
+      ];
+      const move = await w.daysBack(13, async () => {
+        await w.book(rental, first, starts, at(-2, '00:00'));
+        return w.spare(rental, second, starts, at(-2, '00:00'));
+      });
+      await w.moveUnit(rental, 'start', await w.instant(starts));
+      await move('start', starts);
+      await move('return', at(back, '00:00'));
+      const known = ids(await w.bills());
+      const reviewed = await w.report(rental, w.day(-8));
+      assert.doesNotMatch(w.said(reviewed), /goes on with it/u);
+      if (rent > 500)
+        assert.match(
+          w.said(reviewed),
+          new RegExp(`came back on ${w.day(back)}`, 'u'),
+        );
+      assert.equal(rentOf(await w.bills(known)), rent);
+      await w.undo(rental);
+    },
+  })),
+];
+
+/** On `LOST_AHEAD_STEPS`: 900.00 for thirty days, billed in advance. */
+export const LOST_AHEAD_CASES: readonly LostCase[] = [
+  {
+    name: 'rent billed in advance: lost on day ten, 300.00 is owed',
+    async run(w) {
+      const rental = await w.out(
+        'Hire 1',
+        await w.unit('Loader 1'),
+        10,
+        20,
+        'CAD',
+        undefined,
+        '00:00',
+      );
+      const known = ids(await w.bills());
+      await w.report(rental, w.day(-1));
+      // Within a cent an hour, where the clocks change in those thirty days.
+      assert.ok(Math.abs(rentOf(await w.bills(known)) - 300) < 1);
+      await w.undo(rental);
+    },
+  },
+  {
+    name: 'rent billed in advance and invoiced: the 600.00 past the loss is named, and nothing is netted',
+    async run(w) {
+      const rental = await w.out(
+        'Hire 2',
+        await w.unit('Loader 2'),
+        29,
+        1,
+        'CAD',
+        undefined,
+        '00:00',
+      );
+      const known = ids(await w.bills());
+      await w.generate(rental);
+      const [ahead] = await w.bills(known);
+      assert.equal(rentOf([ahead!]), 900);
+      await w.date(ahead!.id);
+      await w.post(TYPES.invoice, ahead!.id);
+      const number = await w.numberOf(TYPES.invoice, ahead!.id);
+      const reviewed = await w.review(REPORT, rental, w.lostOn(w.day(-20)));
+      const said = w.said(reviewed);
+      assert.ok(reviewed.grant, said);
+      assert.match(said, new RegExp(number, 'u'));
+      assert.match(said, /That is CAD (?:600\.\d\d|599\.\d\d) too much/u);
+      await w.confirm(REPORT, reviewed);
+      assert.equal(rentOf(await w.bills(known)), 900);
       await w.undo(rental);
     },
   },

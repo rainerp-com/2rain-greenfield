@@ -1930,7 +1930,8 @@ function calculate(
             c,
             occurrenceId('fee', iso(o.fullStart)),
             o.start,
-            o.term ? o.end : o.fullEnd,
+            // A loss ends the period of the line too: nothing of it is ahead.
+            o.term || e.noMinimum ? o.end : o.fullEnd,
             decimal(t.values[c.amount]!).times(fraction).times(units),
             [
               {

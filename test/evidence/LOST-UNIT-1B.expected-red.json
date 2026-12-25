@@ -384,8 +384,8 @@
       "name": "lu1b-one-of-two-stops-both",
       "claim": "Where one of two booked units is lost, a price by the dates of the record goes on.",
       "file": "packages/postgres-provider/src/billing-quote.ts",
-      "original": "losses.every(({ alone }) => alone)",
-      "replacement": "losses.length > 0",
+      "original": "  if (losses.some(({ othersUntil }) => othersUntil === 'infinity')) return;\n",
+      "replacement": "  if (losses.some(({ othersUntil }) => othersUntil === 'infinity'))\n    return new Date(losses[0]!.until).toISOString();\n",
       "test": {
         "files": ["test/postgres/lost-unit-dates.test.ts"],
         "namePattern": "^(?:one of two units is lost: the time by the dates of the order goes on, and the page says so)$"
@@ -395,6 +395,114 @@
           "file": "test/postgres/lost-unit-dates.test.ts",
           "name": "one of two units is lost: the time by the dates of the order goes on, and the page says so",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-other-unit-back-forgotten",
+      "claim": "Where the other unit of an order came back, its time by the dates ends with the last of both.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "    [until, ...(othersUntil ? [othersUntil] : [])].map",
+      "replacement": "    [until].map",
+      "test": {
+        "files": ["test/postgres/lost-unit-dates.test.ts"],
+        "namePattern": "^(?:the other unit came back after the loss: the time by the dates of the order ends with the last of both)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-dates.test.ts",
+          "name": "the other unit came back after the loss: the time by the dates of the order ends with the last of both",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-other-unit-back-counted-as-out",
+      "claim": "A unit that came back before the loss does not go on: the time ends with the loss.",
+      "file": "db/migrations/0294_lost_unit.sql",
+      "original": "  SELECT max(CASE WHEN x.state='returned' THEN (SELECT",
+      "replacement": "  SELECT max(CASE WHEN x.state='returned' THEN 'infinity' WHEN x.state='returned' THEN (SELECT",
+      "test": {
+        "files": ["test/postgres/lost-unit-dates.test.ts"],
+        "namePattern": "^(?:the other unit came back before the loss: the time by the dates of the order ends with the last of both)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-dates.test.ts",
+          "name": "the other unit came back before the loss: the time by the dates of the order ends with the last of both",
+          "expected": "was expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-paid-ahead-runs-past-a-loss",
+      "claim": "Rent billed in advance is owed up to the loss, split as its rule splits a started period.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "      evidence.agreedEnd = evidence.serviceEnd;\n    refuse",
+      "replacement": "      evidence.agreedEnd ??= evidence.serviceEnd;\n    refuse",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^(?:LOST-UNIT-1B: rent billed in advance stops at a loss, split as its rule splits a started period)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "LOST-UNIT-1B: rent billed in advance stops at a loss, split as its rule splits a started period",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-ahead-invoiced-unsaid",
+      "claim": "What an invoice bills in advance past the loss is named with its number and amount.",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "      evidence.agreedEnd = evidence.serviceEnd;\n    refuse",
+      "replacement": "      evidence.agreedEnd ??= evidence.serviceEnd;\n    refuse",
+      "test": {
+        "files": ["test/postgres/lost-unit-ahead.test.ts"],
+        "namePattern": "^(?:rent billed in advance and invoiced: the 600\\.00 past the loss is named, and nothing is netted)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-ahead.test.ts",
+          "name": "rent billed in advance and invoiced: the 600.00 past the loss is named, and nothing is netted",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-ended-month-minimum-dropped",
+      "claim": "A minimum of a month that ended before the loss stays owed.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      (term || c.minimumScope !== 'perPricingWindow' || w.fullEnd > serviceEnd)",
+      "replacement": "      (term || c.minimumScope || w.fullEnd > serviceEnd)",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^(?:LOST-UNIT-1B: a minimum of a month that ended before the loss stays owed)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "LOST-UNIT-1B: a minimum of a month that ended before the loss stays owed",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-exchanged-amount-unsaid",
+      "claim": "Rent billed past the loss of an exchanged unit is named with its amount.",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "        lost.exchanged &&\n        plan.bindings?.pricedBy?.item?.source.kind === 'booked',",
+      "replacement": "        lost.exchanged,",
+      "test": {
+        "files": ["test/postgres/lost-unit-bare.test.ts"],
+        "namePattern": "^(?:an exchanged unit: what is billed past the loss is named with its amount)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-bare.test.ts",
+          "name": "an exchanged unit: what is billed past the loss is named with its amount",
+          "expected": "The input did not match"
         }
       ]
     },
@@ -418,10 +526,10 @@
     },
     {
       "name": "lu1b-minimum-of-the-price-kept",
-      "claim": "No minimum of a price itself runs past a loss.",
+      "claim": "No minimum of the period the loss falls in is charged.",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "e.noMinimum ? withoutMinimum(plan) : plan.components",
-      "replacement": "plan.components",
+      "original": "      e.noMinimum &&\n      serviceEnd !== null &&",
+      "replacement": "      !e.noMinimum &&\n      serviceEnd !== null &&",
       "test": {
         "files": ["test/integration/billing-rules.test.ts"],
         "namePattern": "^(?:LOST-UNIT-1B: no minimum of a rule runs past a loss)$"
@@ -492,8 +600,8 @@
       "name": "lu1b-changed-steps-unseen",
       "claim": "An undo is refused where the press did more than the steps of today.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "  if (rows.some(({ action, key }) => !known",
-      "replacement": "  if (rows.length > 99 && rows.some(({ action, key }) => !known",
+      "original": "  if (!pressed || ran.length)",
+      "replacement": "  if (!pressed)",
       "test": {
         "files": ["test/postgres/lost-unit-bare.test.ts"],
         "namePattern": "^(?:an undo refuses when the press did more than the steps of today)$"
@@ -502,7 +610,7 @@
         {
           "file": "test/postgres/lost-unit-bare.test.ts",
           "name": "an undo refuses when the press did more than the steps of today",
-          "expected": "The input did not match"
+          "expected": "undefined"
         }
       ]
     },

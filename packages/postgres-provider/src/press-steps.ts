@@ -64,8 +64,8 @@ export interface LossFacts {
   readonly now: string;
   readonly loss: {
     readonly bookingId: string;
-    /** Nothing else of the record goes on. */
-    readonly alone: boolean;
+    /** `BookingLost.othersUntil`. */
+    readonly othersUntil: string | null;
     readonly bookingRevision: number;
     readonly lost: boolean;
     readonly unit: { readonly entityId: string; readonly recordId: string };
@@ -293,16 +293,20 @@ async function endLost(
       booking: loss.bookingId,
       unit: loss.unit,
       later: bookedLater,
-      alone: loss.alone,
+      othersUntil: loss.othersUntil,
     }),
     moment: at,
     notes: [
       `${namedRecord(loss.unit)} is out since ${out}. The booking ends on ${day}, and time is charged until ${day === today && civil(at, loss.zone) === day ? `${hour(at, loss.zone)} of that day, now` : 'the end of that day, 24:00'}.`,
-      ...(loss.alone
-        ? []
-        : [
-            'Something else of this record goes on: a price that counts by the dates of the record goes on with it. If it is less from now on, change the price or the dates.',
-          ]),
+      ...(loss.othersUntil === 'infinity'
+        ? [
+            'Something else of this record is out or still to come: a price that counts by the dates of the record goes on with it. If it is less from now on, change the price or the dates.',
+          ]
+        : loss.othersUntil && Date.parse(loss.othersUntil) > Date.parse(at)
+          ? [
+              `Something else of this record came back on ${civil(loss.othersUntil, loss.zone)}: a price that counts by the dates of the record is charged until then.`,
+            ]
+          : []),
       ...(later.length
         ? [
             `It is booked for later: ${later.join('; ')}. ${later.length === 1 ? 'That booking keeps' : 'Those bookings keep'} its hours and stage and ${later.length === 1 ? 'is' : 'are'} marked as needing another one.`,
@@ -720,8 +724,13 @@ export async function takeBackPlan(
       ? action.effect.linkedSteps
       : undefined) ?? [];
   const press = (
-    await client.query<{ key: string; principal: string; at: Date }>(
-      `SELECT r.idempotency_key::text AS key, r.principal_id::text AS principal, d.recorded_at AS at
+    await client.query<{
+      key: string;
+      principal: string;
+      release: string;
+      at: Date;
+    }>(
+      `SELECT r.idempotency_key::text AS key, r.principal_id::text AS principal, r.release_id::text AS release, d.recorded_at AS at
          FROM platform.trust_business_change_documents d
          JOIN platform.semantic_operation_receipts r
            ON (r.tenant_id,r.environment_id,r.principal_id,r.release_id,r.release_content_hash,r.action_id,r.change_document_id)
@@ -1031,31 +1040,44 @@ export async function takeBackPlan(
 /** The steps of today are those of the press: whatever else it did, by a step
  * the owner took out or changed since, would stay and nobody would be told. */
 async function refuseOtherSteps(
-  { client, scope }: PressStepRead,
-  press: { readonly key: string; readonly principal: string },
+  { client, scope, view }: PressStepRead,
+  press: {
+    readonly key: string;
+    readonly principal: string;
+    readonly release: string;
+  },
   operationId: string,
   steps: readonly CompiledLinkedStep[],
 ): Promise<void> {
-  const { rows } = await client.query<{ action: string; key: string }>(
-    `SELECT r.action_id AS action, r.idempotency_key::text AS key
-       FROM platform.semantic_operation_receipts own
-       JOIN platform.semantic_operation_receipts r USING (tenant_id,environment_id,principal_id)
-      WHERE (own.tenant_id,own.environment_id,own.principal_id,own.action_id,own.idempotency_key)=($1,$2,$3,$4,$5)
-        AND r.xmin=own.xmin AND r.idempotency_key<>own.idempotency_key`,
+  if (press.release === view.release.releaseId) return;
+  // The list as it was, from the release the action was pressed in, and which
+  // of its steps left a receipt.
+  const { rows } = await client.query<{
+    steps: readonly Pick<CompiledLinkedStep, 'stepId' | 'operationId'>[] | null;
+  }>('SELECT north_star_internal.pressed_steps($1,$2) AS steps', [
+    press.release,
+    operationId,
+  ]);
+  const pressed = rows[0]?.steps;
+  const known = new Set(
+    steps.map((step) => `${step.operationId} ${step.stepId}`),
+  );
+  const others = (pressed ?? []).filter(
+    (step) => !known.has(`${step.operationId} ${step.stepId}`),
+  );
+  const { rows: ran } = await client.query(
+    `SELECT 1 FROM platform.semantic_operation_receipts
+      WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)
+        AND (action_id,idempotency_key::text) IN (SELECT * FROM unnest($4::text[],$5::text[])) LIMIT 1`,
     [
       scope.tenantId,
       scope.environmentId,
       press.principal,
-      operationId,
-      press.key,
+      others.map((step) => step.operationId),
+      others.map((step) => stepRequestKey(press.key, step.stepId)),
     ],
   );
-  const known = new Set(
-    steps.map(
-      (step) => `${step.operationId} ${stepRequestKey(press.key, step.stepId)}`,
-    ),
-  );
-  if (rows.some(({ action, key }) => !known.has(`${action} ${key}`)))
+  if (!pressed || ran.length)
     stop(
       'The steps of that action were changed in Customize since it was pressed, so it cannot be taken back in one press. Undo each part by hand.',
     );

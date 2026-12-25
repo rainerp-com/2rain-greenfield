@@ -709,16 +709,19 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
       AND NOT north_star_internal.booking_lost(b)
 $$;
 
--- Whether nothing else of the record goes on, or came back as agreed: the last booking of each of its
--- roles is lost as well. Then only does the record's own time end with the loss.
-CREATE FUNCTION north_star_internal.booking_loss_alone(f platform.booking_commitments) RETURNS boolean
+-- Until when the other bookings of the record had what they booked: the last one that came back, or was
+-- lost, or that nobody hands over and is past; 'infinity' while one is out or still to come; null without
+-- another. The record's own time ends with the last of them and of the loss.
+CREATE FUNCTION north_star_internal.booking_others_until(f platform.booking_commitments) RETURNS timestamptz
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT NOT EXISTS (SELECT FROM (SELECT DISTINCT ON (x.slot_id) x AS one FROM platform.booking_commitments x
-      WHERE (x.tenant_id,x.environment_id,x.owner_key)=(f.tenant_id,f.environment_id,f.owner_key) AND x.parent_id IS NULL
-        AND x.binding->>'operation' IS DISTINCT FROM 'recordOutage'
-        AND (x.state IN ('confirmed','inUse','returned') OR x.state='hold' AND x.deadline>north_star_internal.booking_now())
-      ORDER BY x.slot_id,x.state='returned',lower(x.agreed_interval) DESC,x.booking_id) last
-    WHERE (last.one).booking_id<>f.booking_id AND NOT north_star_internal.booking_lost(last.one))
+  SELECT max(CASE WHEN x.state='returned' THEN (SELECT max(ev.effective_end) FROM north_star_internal.booking_current_evidence(x) ev
+          WHERE ev.evidence_kind='use' AND NOT ev.voided)
+      WHEN x.state='inUse' OR upper(x.agreed_interval)>north_star_internal.booking_now() THEN 'infinity'
+      WHEN x.state='confirmed' AND x.fulfilment_mode<>'tracked' THEN upper(x.agreed_interval) END)
+    FROM platform.booking_commitments x
+    WHERE (x.tenant_id,x.environment_id,x.owner_key)=(f.tenant_id,f.environment_id,f.owner_key) AND x.parent_id IS NULL
+      AND x.booking_id<>f.booking_id AND x.binding->>'operation' IS DISTINCT FROM 'recordOutage'
+      AND (x.state IN ('confirmed','inUse','returned') OR x.state='hold' AND x.deadline>north_star_internal.booking_now())
 $$;
 
 -- The roles of this record whose last booking ended because its unit was lost, for its page and for
@@ -727,7 +730,7 @@ CREATE FUNCTION north_star_internal.booking_owner_losses(own platform.booking_ow
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
   SELECT jsonb_agg(jsonb_build_object('slotId',b.slot_id,'bookingId',b.booking_id,'resourceId',d.record_id,
       'agreed',jsonb_build_object('start',lower(b.agreed_interval),'end',upper(b.agreed_interval)),
-      'since',u.since,'until',u.until,'exchanged',u.legs>1,'alone',north_star_internal.booking_loss_alone(b)) ORDER BY b.slot_id)
+      'since',u.since,'until',u.until,'exchanged',u.legs>1,'othersUntil',north_star_internal.booking_others_until(b)) ORDER BY b.slot_id)
     FROM jsonb_array_elements(north_star_internal.booking_projection(own.tenant_id,own.environment_id,r,'operationCatalogPayload')->'operations') op
     CROSS JOIN LATERAL (SELECT f.* FROM platform.booking_commitments f WHERE (f.tenant_id,f.environment_id,f.owner_key,f.slot_id)=
         (own.tenant_id,own.environment_id,own.owner_key,op#>>'{booking,slotId}') AND f.parent_id IS NULL AND f.state IN ('inUse','returned')
@@ -789,7 +792,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
   SELECT jsonb_build_object('bookingId',f.booking_id,'bookingRevision',f.revision,'lost',north_star_internal.booking_lost(f),
       'unit',jsonb_build_object('entityId',d.entity_id,'recordId',d.record_id),'since',u.effective_start,'until',u.effective_end,
       'evidenceId',u.evidence_id,'evidenceRevision',u.revision,'zone',f.calendar->>'zone',
-      'stands',north_star_internal.booking_stock_stands(t,e,f.booking_id,f.resource_key),'alone',north_star_internal.booking_loss_alone(f),
+      'stands',north_star_internal.booking_stock_stands(t,e,f.booking_id,f.resource_key),'othersUntil',north_star_internal.booking_others_until(f),
       'later',(SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('start',lower(n.agreed_interval),'end',upper(n.agreed_interval),
           'by',CASE WHEN EXISTS (SELECT FROM platform.current_policy_memberships m
               JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
@@ -910,13 +913,24 @@ DECLARE
   RETURN answer;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
 
+-- The steps an action had in the release it was pressed in, for the action that takes that press back.
+CREATE FUNCTION north_star_internal.pressed_steps(released uuid,operation_id text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT jsonb_agg(jsonb_build_object('stepId',step->>'stepId','operationId',step->>'operationId'))
+    FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.operation-catalog')->'operations') op
+    CROSS JOIN LATERAL jsonb_array_elements(op#>'{effect,linkedSteps}') step
+    WHERE op->>'operationId'=operation_id AND jsonb_typeof(op#>'{effect,linkedSteps}')='array'
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.pressed_steps(uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.pressed_steps(uuid,text) TO north_star_runtime;
+
 REVOKE ALL ON FUNCTION north_star_internal.booking_records_losses(uuid,uuid,uuid,text),
   north_star_internal.booking_loss_event(platform.booking_history),
   north_star_internal.booking_lost(platform.booking_commitments),
   north_star_internal.booking_unit_lost(uuid),
   north_star_internal.booking_stock_stands(uuid,uuid,uuid,uuid),
   north_star_internal.booking_owner_losses(platform.booking_owner_cursors,uuid),
-  north_star_internal.booking_loss_alone(platform.booking_commitments),
+  north_star_internal.booking_others_until(platform.booking_commitments),
   north_star_internal.booking_loss_facts(uuid,uuid,jsonb,uuid) FROM PUBLIC;
 
 -- 0293 whole: what this packet adds stays closed for a signed-in owner until a review of its own

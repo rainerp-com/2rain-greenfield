@@ -125,7 +125,11 @@ export async function correctedUse(
     (lost && {
       agreed: lost.agreed,
       returned: lost.until,
-      exchanged: lost.exchanged,
+      // One use, whichever unit it went on with: only a price that differs by
+      // the unit cannot be told from an invoice line.
+      exchanged:
+        lost.exchanged &&
+        plan.bindings?.pricedBy?.item?.source.kind === 'booked',
     });
   const iso = (instant: string) => new Date(instant).toISOString();
   return {

@@ -1206,19 +1206,18 @@ function droppedMinimum(
     ...use,
     snapshot: { ...use.snapshot, asOf: '9999-01-01T00:00:00.000Z' },
   };
-  const price = ({ noMinimum, ...of }: BillingQuoteEvidence) => {
+  const price = (of: BillingQuoteEvidence) => {
     const whole: { until: string; cents?: string } = { until: evidence.asOf };
-    reviewArrearsCharges(
-      plan,
-      { ...of, ...(noMinimum && { noMinimum }) },
-      structuredClone(over),
-      { whole },
-    );
+    reviewArrearsCharges(plan, of, structuredClone(over), { whole });
     return BigInt(whole.cents ?? '0');
   };
+  const lost = structuredClone(evidence);
+  const charged = price(lost);
   const bound = structuredClone(evidence);
   delete bound.noMinimum;
-  return price(bound) > price(structuredClone(evidence));
+  // Only the minimums differ: both end the agreed time with the loss.
+  if (lost.agreedEnd !== undefined) bound.agreedEnd = lost.agreedEnd;
+  return price(bound) > charged;
 }
 
 /** What is billed for a record under one plan, and at which prices. */
@@ -1302,18 +1301,16 @@ function startOfIssued(
     : undefined;
 }
 
-/** LOST-UNIT-1B: when all that a record has booked is lost; undefined while
- * something of it goes on, or came back as agreed. */
+/** LOST-UNIT-1B: when a record of which something is lost had the last of what
+ * it booked; undefined without a loss, or while something of it goes on. */
 function endOfLosses(
   losses: Awaited<ReturnType<typeof bookingLosses>>,
 ): string | undefined {
-  const until = losses.every(({ alone }) => alone)
-    ? losses
-        .map((one) => one.until)
-        .sort()
-        .at(-1)
-    : undefined;
-  return until && new Date(until).toISOString();
+  if (losses.some(({ othersUntil }) => othersUntil === 'infinity')) return;
+  const ends = losses.flatMap(({ until, othersUntil }) =>
+    [until, ...(othersUntil ? [othersUntil] : [])].map((at) => Date.parse(at)),
+  );
+  return ends.length ? new Date(Math.max(...ends)).toISOString() : undefined;
 }
 
 /** LOST-UNIT-1B: a use that ended because the booked one was lost ends its
