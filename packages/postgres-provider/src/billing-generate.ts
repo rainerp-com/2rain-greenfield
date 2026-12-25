@@ -90,6 +90,7 @@ import {
   type RegisteredQueryDefinition,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { readsOnce } from './charge-page.js';
 import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
@@ -2915,11 +2916,14 @@ function generateExecutor(
             };
           };
           const reviews: Awaited<ReturnType<typeof reviewMember>>[] = [];
+          const once = readsOnce();
           at = 0;
           for (const m of members) {
             const stored = all.slice(at, (at += m.bindings.length));
             try {
-              const review = await reviewMember(m, stored);
+              const review = await (together
+                ? once(() => reviewMember(m, stored))
+                : reviewMember(m, stored));
               reviews.push(review);
               // Not due yet, and why: it is not out, and is named like the rest.
               if (

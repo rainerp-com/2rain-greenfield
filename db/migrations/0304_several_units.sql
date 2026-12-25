@@ -9,6 +9,8 @@
 -- 3. staff_member_closed_part (0302's text) and staff_part_waits (0303's), each its last: a price
 --    on a line stays closed for a signed-in owner until its own review. STAFF_PARTS_CLOSED and
 --    `onNoForm` in staff-review-kinds.ts hold the same.
+-- 4. booking_projection (0091) and booking_usage_owner (0291), each its last text, read the released
+--    design once where they read it twice: a record with sixty units asks for each of them.
 -- No table, no grant beyond the one of the new read. CREATE OR REPLACE keeps the others.
 CREATE FUNCTION platform.billing_used_units(released uuid, company uuid, generate text, billed uuid[])
 RETURNS TABLE (record uuid, unit_type text, unit uuid)
@@ -147,3 +149,50 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     -- LINK-DAYS-1: a customer link that stays open for days.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && @.maximumLifetimeHours > 24)')
 $$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.booking_projection(t uuid,e uuid,r uuid,payload_kind text)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  -- OFFSET 0 keeps the text from being read again for each mention of `doc`.
+  SELECT (SELECT doc FROM (SELECT convert_from(b.canonical_bytes,'UTF8')::jsonb AS doc FROM platform.tenant_release_chunk_links c
+    JOIN platform.tenant_release_projection_links p USING (tenant_id,environment_id,release_id,projection_instance_id)
+    JOIN platform.release_artifact_blobs b ON b.content_hash=c.chunk_hash
+      AND b.artifact_kind='projectionChunk'
+    WHERE (c.tenant_id,c.environment_id,c.release_id)=(t,e,r)
+      AND p.projection_family_id=CASE payload_kind WHEN 'queryCatalogPayload' THEN 'northstar.compiler:projection-family.query-catalog'
+        WHEN 'storageTargetPayload' THEN 'northstar.compiler:projection-family.storage-target'
+        WHEN 'operationCatalogPayload' THEN 'northstar.compiler:projection-family.operation-catalog' END OFFSET 0) payload
+    WHERE doc->>'kind'=payload_kind)
+$$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.booking_usage_owner(r uuid,fence_number bigint,qid text,id uuid)
+RETURNS platform.booking_owner_cursors LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  principal uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
+  catalog jsonb; usage_query jsonb; owner_query jsonb; owner_row platform.booking_owner_cursors; company uuid; BEGIN
+  IF principal IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers
+    WHERE (tenant_id,environment_id,release_id,fence)=(t,e,r,fence_number)) THEN RAISE EXCEPTION 'booking.staleRelease'; END IF;
+  catalog:=north_star_internal.booking_projection(t,e,r,'queryCatalogPayload');
+  SELECT value INTO STRICT usage_query FROM jsonb_array_elements(catalog->'queries') WHERE value->>'queryId'=qid AND value->>'lifecycle'='active'
+    AND value->>'queryType'='get' AND value->>'tier'='q2' AND value->'readModel'->'capability'->>'targetId'='northstar.booking:capability.owner_usage'
+    AND value->'readModel'->>'binding'='northstar.booking:protocol.owner_usage_v1';
+  SELECT value INTO STRICT owner_query FROM jsonb_array_elements(catalog->'queries') WHERE
+    value->>'queryId'=usage_query#>>'{readModel,queries,owner,targetId}' AND value->>'lifecycle'='active' AND value->>'queryType'='get'
+    AND value->>'tier'='q0' AND value->>'sourceEntityId'=usage_query->>'sourceEntityId' AND NOT (value ? 'readModel')
+    AND value->>'permissionId'<>usage_query->>'permissionId';
+  company:=north_star_internal.booking_endpoint(t,e,north_star_internal.booking_projection(t,e,r,'storageTargetPayload'),owner_query->>'sourceEntityId',id,false);
+  IF nullif(current_setting('north_star.standing_authority_id',true),'') IS NOT NULL THEN
+    IF NOT north_star_internal.billing_has_grant(company,owner_query->>'permissionId',owner_query->>'sourceEntityId')
+      OR NOT north_star_internal.billing_has_grant(company,usage_query->>'permissionId',owner_query->>'sourceEntityId')
+      THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
+  ELSE
+    PERFORM north_star_internal.booking_require_permission(t,e,principal,company,owner_query->>'permissionId',owner_query->>'sourceEntityId');
+    PERFORM north_star_internal.booking_require_permission(t,e,principal,company,usage_query->>'permissionId',owner_query->>'sourceEntityId'); END IF;
+  SELECT * INTO owner_row FROM platform.booking_owner_cursors WHERE (tenant_id,environment_id,entity_id,record_id)=(t,e,owner_query->>'sourceEntityId',id);
+  IF FOUND THEN
+    IF owner_row.company_id IS DISTINCT FROM company THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
+  ELSE
+    owner_row.tenant_id:=t; owner_row.environment_id:=e; owner_row.entity_id:=owner_query->>'sourceEntityId';
+    owner_row.company_id:=company; owner_row.record_id:=id; owner_row.cursor_value:=0; END IF;
+  RETURN owner_row;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
