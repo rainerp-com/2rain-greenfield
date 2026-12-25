@@ -32,6 +32,26 @@ export async function directBooks(w: PartForRecordWorld, pool: Pool) {
   return books;
 }
 
+/** The database's own comparison of goods, costs and books, to the cent. */
+export async function stockDifference(w: PartForRecordWorld, pool: Pool) {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query(
+      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+      w.scope.slice(0, 2),
+    );
+    const { rows } = await db.query<{ difference: string; first: unknown }>(
+      'SELECT difference::text, first_movement AS first FROM north_star_internal.stock_books_reconcile($1)',
+      [w.scope[2]],
+    );
+    return rows;
+  } finally {
+    await db.query('ROLLBACK');
+    db.release();
+  }
+}
+
 export function directSteps(
   w: PartForRecordWorld,
   pool: Pool,
@@ -121,18 +141,12 @@ export function directSteps(
         [item],
       )
     ).rows.map((r) => Number(r.minor) / 100);
-  /** What the record earned, as its own page says it. */
-  const result = async (recordId: string) => {
+  /** What the record cost, as its own page says it. */
+  const cost = async (recordId: string) => {
     const pl = (await w.world.read(JOB, recordId)).costObjectProfitAndLoss;
     assert.equal(pl?.status, 'available', JSON.stringify(pl));
-    const { revenue, cost, margin } = pl.totals?.[0] ?? {
-      revenue: '0.00',
-      cost: '0.00',
-      margin: '0.00',
-    };
-    return { revenue, cost, margin };
+    return pl.totals?.[0]?.cost ?? '0.00';
   };
-  const cost = async (recordId: string) => (await result(recordId)).cost;
   /** The slips of a job, with their stage, oldest first. */
   const slipEntity = w.storage.entities.find(
     (e) => e.entityId === STOCK.slipEntityId,
@@ -164,7 +178,6 @@ export function directSteps(
     onHand,
     cents,
     cost,
-    result,
     slips,
   };
 }

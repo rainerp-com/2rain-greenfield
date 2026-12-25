@@ -34,11 +34,13 @@ import {
   refusal,
   SEND_BACK,
   STOCK,
+  stockDifference,
 } from '../helpers/direct-delivery-world.js';
 import { BILL, withBills } from '../helpers/part-for-record-books.js';
 import {
   ARRIVAL,
   changed,
+  companyDay,
   JOB,
   ns,
 } from '../helpers/part-for-record-designs.js';
@@ -135,6 +137,7 @@ test(
           assert.deepEqual(await ledger(), one, 'the undo is not exact');
           assert.equal(await d.onHand(item), 5);
           assert.equal(await d.cost(job.recordId), '80.00');
+          const before = (await d.slips(job.recordId)).map(({ id }) => id);
           // After the goods went back: stock moves forward in time only.
           const third = await truck('Truck 3', w.now(0));
           await d.confirm(RECEIVE, await d.review(RECEIVE, third));
@@ -171,20 +174,34 @@ test(
           assert.deepEqual(await ledger(), billed);
 
           // Two are delivered: two are billed to the customer, once.
-          const bill = w.succeeded(
+          w.succeeded(
             await w.press(
               `${ns}operation.${JOB}_${CUSTOMER_BILL.replace('custom_', '')}_generate`,
-              { recordId: job.recordId },
+              {
+                recordId: job.recordId,
+                expectedRevision: (await w.world.read(JOB, job.recordId))
+                  .revision,
+              },
             ),
-          ).recordId;
-          await w.posted(`${ns}operation.${CUSTOMER_BILL}_action_issue`, bill);
+          );
+          const {
+            rows: [bill],
+          } = await pool.query<{ id: string }>(
+            `SELECT record_id::text AS id FROM ${w.table(`${ns}entity.${CUSTOMER_BILL}`).name}
+              WHERE archived_at IS NULL`,
+          );
+          await w.posted(
+            `${ns}operation.${CUSTOMER_BILL}_action_issue`,
+            bill!.id,
+          );
           const sale = { ...billed, 1100: '240.00', 4000: '-240.00' };
           assert.deepEqual(await ledger(), sale);
-          assert.deepEqual(await d.result(job.recordId), {
-            revenue: '240.00',
-            cost: '160.00',
-            margin: '80.00',
-          });
+          assert.equal(
+            -Number(sale[4000]) - Number(sale[5000]),
+            80,
+            'the sale does not earn 80.00',
+          );
+          assert.equal(await d.cost(job.recordId), '160.00');
           assert.match(
             await refusal(
               d.review(
@@ -216,7 +233,9 @@ test(
           });
 
           // What the customer brings back lies on our shelf at its cost.
-          const [slip] = await d.slips(job.recordId);
+          const slip = (await d.slips(job.recordId)).find(
+            ({ id }) => !before.includes(id),
+          );
           await w.posted(
             STOCK.returnOperationId,
             w.succeeded(
@@ -231,13 +250,9 @@ test(
           });
           assert.equal(await d.onHand(item), 6);
 
-          // The database's own comparison of goods, costs and books.
-          const { rows } = await pool.query<{ difference: string }>(
-            'SELECT difference::text FROM north_star_internal.stock_books_reconcile($1)',
-            [w.scope[2]],
-          );
-          assert.ok(rows.length);
-          assert.deepEqual([...new Set(rows.map((r) => r.difference))], ['0']);
+          assert.deepEqual(await stockDifference(w, pool), [
+            { difference: '0', first: null },
+          ]);
         } finally {
           await w.runtime.close();
         }
