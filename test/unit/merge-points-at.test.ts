@@ -79,6 +79,8 @@ const HISTORY: Answers = {
     open_item_target_sources stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
+  'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
+    words('cost_plans'),
   'what happened to a booking, a link, a clock or a record; nobody acts on it again':
     words(`
     booking_class_membership_changes booking_history booking_use_revisions
