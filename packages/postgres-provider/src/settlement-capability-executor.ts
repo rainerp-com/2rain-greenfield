@@ -368,6 +368,12 @@ function unquote(identifier: string): string {
   return identifier.slice(1, -1);
 }
 
+/** An order's id is unique only in the company it belongs to. */
+const orderKey = (company: unknown, id: unknown) =>
+  `${String(company)}/${String(id)}`;
+const orderKeyOf = (b: Binding, order: Row) =>
+  orderKey(order[b.order.legalEntity!.column], order.record_id);
+
 /**
  * The cents an order totals -- its live lines' amounts and taxes, and its
  * charges with theirs -- or `null` when any of them cannot be stated.
@@ -391,15 +397,18 @@ export async function settlementOrderTotals(
     [...scope, orders.map((order) => String(order.record_id))],
   );
   const byOrder = new Map<string, Row[]>();
-  for (const line of lines.rows)
-    byOrder.set(line.order_id, [...(byOrder.get(line.order_id) ?? []), line]);
+  for (const line of lines.rows) {
+    // A line belongs to the order of its own company.
+    const key = orderKey(line[b.orderLine.legalEntity!.column], line.order_id);
+    byOrder.set(key, [...(byOrder.get(key) ?? []), line]);
+  }
   for (const order of orders) {
     const orderField = (name: string) =>
       order[unquote(column(b.order, `${spec.entities.order}_${name}`))];
     totals.set(
-      String(order.record_id),
+      orderKeyOf(b, order),
       orderTotalCents(
-        (byOrder.get(String(order.record_id)) ?? []).map((line) => ({
+        (byOrder.get(orderKeyOf(b, order)) ?? []).map((line) => ({
           quantity: line[lineField('ordered_quantity')],
           unitPrice: line[lineField('unit_price')],
           discountPercent: line[lineField('discount_percent')],
@@ -495,14 +504,19 @@ export async function settlementExposure(
     orders.rows,
   );
   const documentOrder = relation(b, b.document, spec.relations.documentOrder);
-  const invoiced = await client.query<{ order_id: string; total: string }>(
+  const invoiced = await client.query<{
+    order_id: string;
+    company: string;
+    total: string;
+  }>(
     `SELECT ${documentOrder}::text AS order_id,
+              ${quote(b.document.legalEntity!.column)}::text AS company,
               sum(${documentField('total')})::text AS total
          FROM ${table(b.document)}
         WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
           AND ${documentOrder} = ANY($3::uuid[])
           AND ${documentField('state')} IN ($4,$5,$6)
-        GROUP BY 1`,
+        GROUP BY 1, 2`,
     [
       ...scope,
       orders.rows.map((order) => String(order.record_id)),
@@ -512,14 +526,17 @@ export async function settlementExposure(
     ],
   );
   const invoicedByOrder = new Map(
-    invoiced.rows.map((row) => [row.order_id, cents(row.total) ?? 0n]),
+    // An invoice takes something off the order of its own company only.
+    invoiced.rows.map((row) => [
+      orderKey(row.company, row.order_id),
+      cents(row.total) ?? 0n,
+    ]),
   );
   let onOrder = 0n;
   for (const order of orders.rows) {
-    const total = totals.get(String(order.record_id));
+    const total = totals.get(orderKeyOf(b, order));
     if (total === null || total === undefined) return null;
-    const remaining =
-      total - (invoicedByOrder.get(String(order.record_id)) ?? 0n);
+    const remaining = total - (invoicedByOrder.get(orderKeyOf(b, order)) ?? 0n);
     if (remaining > 0n) onOrder += remaining;
   }
   return { open: owed, onOrder, companies };
@@ -1760,7 +1777,7 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
             this.#scope(request),
             [order],
           )
-        ).get(prepared.recordId);
+        ).get(orderKeyOf(b, order));
         const exposure = await this.#exposure(
           client,
           request,

@@ -177,7 +177,7 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
               DROP TRIGGER credit_test_fails ON platform.credit_limit_starts;
               DROP FUNCTION public.credit_test_fails()`);
             assert.deepEqual(await standing(old), before);
-            assert.deepEqual(await history(old), []);
+            const nothingYet = await history(old);
             // And one more between the yes and the going live.
             const last = await client('Last', '0');
             // Another company's storage change has the customers' table. The
@@ -227,6 +227,11 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
             assert.deepEqual(live.notes, [
               'Customers whose credit limit of 0 became empty, which means no limit: 4.',
             ]);
+            // Asked when the going live had failed, and told here: the rule is
+            // live and the last customer stands, so a wrong line is this
+            // test's red alone.
+            const fresh = await client('New', '0');
+            assert.deepEqual(nothingYet, []);
             // Its revision goes up: a page opened before cannot write its 0 back.
             assert.deepEqual(await standing(old), {
               limit: null,
@@ -262,7 +267,7 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
             );
             assert.equal(told.leftOut, false);
             assert.deepEqual(
-              await history(await client('New', '0')),
+              await history(fresh),
               [],
               'one who was not touched',
             );
