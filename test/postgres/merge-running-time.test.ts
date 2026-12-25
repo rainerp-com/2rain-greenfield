@@ -579,6 +579,48 @@ const issuedContract = async (who: string) => {
     (await (await invoices!).credit(who, billed, amount, day(0))).issue();
   return { on, invoice: billed.invoice, credit };
 };
+/**
+ * BILLED-STANDS-1: a contract with an issued invoice is not cancelled any more.
+ * One that was cancelled before that rule still stands so, and its customer is
+ * still owed what it was: the refusal first, then FIXTURE: its stage as the
+ * older release left it.
+ */
+const cancelledBefore = async (on: Awaited<ReturnType<typeof hire>>) => {
+  await assert.rejects(
+    on.act('cancel_contract'),
+    /issued hire invoice HI-\d+ stands on this record .*Nothing was changed/u,
+    'a contract with an issued invoice was cancelled',
+  );
+  const { rows } = await pool.query<{ name: string; state: string }>(
+    `SELECT e->>'physicalTableName' AS name, coalesce(
+        (SELECT c->>'physicalName' FROM jsonb_array_elements(e->'columns') c
+          WHERE c->'defaultValue'->>'value' LIKE $2),
+        e->'derivedStateFields'->0->>'physicalName') AS state
+       FROM platform.active_release_pointers p,
+            jsonb_array_elements(platform.document_storage(p.tenant_id,p.environment_id)->'entities') e
+      WHERE e->>'entityId'=$1`,
+    [`${NS}entity.${on.local}`, `${NS}state.${on.local}\\_%`],
+  );
+  const [table, state] = [rows[0]!.name, rows[0]!.state].map((name) =>
+    pg.escapeIdentifier(name),
+  );
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query('SET LOCAL session_replication_role = replica');
+    const written = await db.query(
+      `UPDATE north_star_module.${table!} SET ${state!}=$1, revision=revision+1 WHERE record_id=$2`,
+      [`${NS}state.${on.local}_cancelled`, on.recordId],
+    );
+    assert.equal(written.rowCount, 1);
+    await db.query('COMMIT');
+  } catch (error) {
+    await db.query('ROLLBACK');
+    throw error;
+  } finally {
+    db.release();
+  }
+};
 const whyOf = async (one: string, other: string, record: string) =>
   (await inTheWay(one, other)).find((held) => held.record === record)?.why;
 
@@ -587,7 +629,7 @@ test('a contract that was billed too much and then cancelled still has to be cre
   const { on, invoice } = await issuedContract(old);
   // Back after 10 days: 1,000.00 is due of the 2,800.00 issued.
   await on.back(-30);
-  await on.act('cancel_contract');
+  await cancelledBefore(on);
   assert.deepEqual(
     await whyOf(old, kept, on.recordId),
     [['overBilled']],
@@ -617,7 +659,8 @@ test('a contract that was billed too much is finished once the credit is given, 
     const { on, credit } = await issuedContract(old);
     // Back after 10 days: 1,000.00 is due of the 2,800.00 issued.
     await on.back(-30);
-    await on.act(end);
+    if (end === 'close') await on.act(end);
+    else await cancelledBefore(on);
     const why = () => whyOf(old, kept, on.recordId);
     assert.deepEqual(await why(), [['overBilled']]);
     await credit('1000');
@@ -639,7 +682,7 @@ test('a cancelled contract that was billed what it owes, and one never billed, a
   const [old, kept] = [await party('Aspen'), await party('Aspen Ltd')];
   const { on } = await issuedContract(old);
   await on.back(-12);
-  await on.act('cancel_contract');
+  await cancelledBefore(on);
   assert.equal(
     await whyOf(old, kept, on.recordId),
     undefined,
