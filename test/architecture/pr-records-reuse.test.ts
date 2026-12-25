@@ -688,6 +688,16 @@ test('a cancelled, failed, quick, reused or partly skipped source never reuses',
       ? { ...job, conclusion: 'skipped' }
       : job,
   );
+  assert.throws(
+    () =>
+      executedFull(
+        run,
+        mergePrev,
+        jobsFor(mergePrev),
+        WORKFLOW.replace('Executed-file', 'Run-file'),
+      ),
+    /no full reachability job/u,
+  );
   assert.equal(
     executedFull(run, mergePrev, reusedJobs, WORKFLOW),
     false,
@@ -861,31 +871,347 @@ test('reuse only downgrades to quick with no files, and the record readers still
     ci,
     /promote: \$\{\{ steps\.records_reuse\.outputs\.promote \|\| steps\.select\.outputs\.promote \}\}/u,
   );
-  for (const job of [
-    'quality',
-    'unit',
-    'unit-walkthroughs',
-    'node-suites',
-    'architecture',
-    'security',
-  ]) {
-    const block = ci.match(
-      new RegExp(`\\n  ${job}:\\n[\\s\\S]*?\\n    if: ([^\\n]+)`, 'u'),
-    );
-    assert.equal(
-      block?.[1],
-      "needs.select.outputs.promote == 'false'",
+  // The jobs a reused head still runs, by the conditions ci.yml has today.
+  const { readCiJobs, runsOnQuick } = await loadJobs();
+  const running = readCiJobs(ci).filter(runsOnQuick);
+  for (const job of [...QUICK_JOBS])
+    assert.ok(
+      running.some(({ id }) => id === job),
       `${job} does not run on a reused head`,
     );
-  }
+  assert.deepEqual(
+    running.map(({ id }) => id),
+    ['select', ...QUICK_JOBS],
+  );
   // The quality job is where the record tier line is checked on the new head.
   const quality = ci.slice(ci.indexOf('\n  quality:'), ci.indexOf('\n  unit:'));
-  assert.match(quality, /node scripts\/check-record-ci-tier\.mjs/u);
+  assert.match(
+    quality,
+    /if: \$\{\{ !cancelled\(\) && steps\.build\.outcome == 'success' \}\}\n {8}run: node scripts\/check-record-ci-tier\.mjs\n/u,
+    'the record tier line is checked on every tier',
+  );
+  const architecture = running.find(({ id }) => id === 'architecture')!;
+  assert.match(architecture.body, /run: corepack pnpm test:architecture$/mu);
+  for (const { id, body } of [
+    architecture,
+    running.find((job) => job.id === 'quality')!,
+  ])
+    assert.doesNotMatch(
+      body,
+      /^ {8}if: .*(?:tier|reused_run|files)/mu,
+      `${id} has a step that a reused head skips`,
+    );
+  // Reuse selects no files. That loses nothing only while a changed packet
+  // record selects none: no document reader may be mapped to it.
+  const { selectPaths } = (await import(
+    pathToFileURL(resolve('.github/scripts/ci-selection.mjs')).href
+  )) as { selectPaths: (changes: object[]) => object };
+  assert.deepEqual(
+    selectPaths([{ path: record, status: 'M' }]),
+    { tier: 'quick', files: [] },
+    'a packet record selects files that a reused head would not run',
+  );
   const selectJob = ci.slice(
     ci.indexOf('\n  select:'),
     ci.indexOf('\n  promote:'),
   );
   assert.doesNotMatch(selectJob, /: write\b/u, 'the lookup token is read-only');
+});
+
+// Condition 5: the roll-up and the gate judge a reused head as a quick run in
+// which every record reader succeeded and only full-only jobs were skipped.
+test('the roll-up and the gate refuse a reused head on which anything else was left out', async () => {
+  const { readCiJobs, runsOnQuick } = await loadJobs();
+  const all = readCiJobs(readFileSync('.github/workflows/ci.yml', 'utf8'));
+  const judges = ['fail-fast', 'reachability', 'ci-gate'];
+  const judged = all.filter(({ id }) => !judges.includes(id));
+  // Every other job is one the roll-up waits for, so none is left out unseen.
+  const rollUp = all.find(({ id }) => id === 'reachability')!;
+  assert.deepEqual(
+    [...rollUp.body.matchAll(/^ {6}- ([a-z][a-z0-9-]*)$/gmu)]
+      .map((match) => match[1])
+      .sort(),
+    judged.map(({ id }) => id).sort(),
+  );
+  const outputs = { tier: 'quick', promote: 'false', files: '[]' };
+  const results = (changes: Record<string, string | undefined> = {}) => {
+    const jobs = Object.fromEntries(
+      judged.map((job) => [
+        job.id,
+        {
+          result: runsOnQuick(job) ? 'success' : 'skipped',
+          outputs: job.id === 'select' ? outputs : {},
+        },
+      ]),
+    );
+    for (const [id, result] of Object.entries(changes))
+      if (result) jobs[id] = { ...jobs[id]!, result };
+      else delete jobs[id];
+    return jobs;
+  };
+  const accepted = (jobs: object) =>
+    new Promise<boolean>((done) => {
+      spawn(
+        process.execPath,
+        ['--import', 'tsx', '.github/scripts/check-ci-results.mjs'],
+        {
+          env: { ...process.env, CI_JOB_RESULTS: JSON.stringify(jobs) },
+          stdio: 'ignore',
+        },
+      ).on('close', (code) => done(code === 0));
+    });
+  assert.equal(await accepted(results()), true, 'a reused head is refused');
+  const cases: [string, Record<string, string | undefined>][] = [
+    ...[...QUICK_JOBS].flatMap((id): typeof cases => [
+      [`${id} skipped`, { [id]: 'skipped' }],
+      [`${id} cancelled`, { [id]: 'cancelled' }],
+      [`${id} missing`, { [id]: undefined }],
+    ]),
+    ['postgres-b missing', { 'postgres-b': undefined }],
+    ['an unclassified job', { 'new-job': 'skipped' }],
+  ];
+  // Two processes at a time: each loads the producer list.
+  while (cases.length)
+    await Promise.all(
+      cases
+        .splice(0, 2)
+        .map(async ([label, changes]) =>
+          assert.equal(
+            await accepted(results(changes)),
+            false,
+            `${label} passed the roll-up`,
+          ),
+        ),
+    );
+  const { passesGate } = (await import(
+    pathToFileURL(resolve('.github/scripts/ci-gate.mjs')).href
+  )) as {
+    passesGate: (event: string, ref: string, jobs: object) => boolean;
+  };
+  const gate = (reachability: string, event = 'pull_request', ref = 'pr') =>
+    passesGate(event, ref, {
+      select: { result: 'success', outputs },
+      promote: { result: 'skipped' },
+      reachability: { result: reachability },
+    });
+  assert.equal(gate('success'), true);
+  for (const result of ['failure', 'skipped', 'cancelled'])
+    assert.equal(gate(result), false, `gate passed a ${result} roll-up`);
+  assert.equal(
+    gate('success', 'merge_group', 'refs/heads/gh-readonly-queue/main/pr-7'),
+    false,
+    'a queue run passed without the full tier',
+  );
+});
+
+// PR 371 as GitHub recorded it, decided against this repository's own history
+// (the architecture job checks out all of it). The merge commit on main joins
+// the same base and head as the pull request's merge commit did.
+test('PR 371: the real run list, job names and history give the decision a person would', async (t) => {
+  type Recorded = {
+    number: number;
+    base: string;
+    head: string;
+    mergedAs: string;
+    runs: {
+      run: { id: number; head_sha: string };
+      mergeCommit: { sha: string; tree: string; parents: string[] };
+      jobs: {
+        total: number;
+        success: string[];
+        skipped: string[];
+        postgresShards: number[];
+      };
+    }[];
+  };
+  const pr = JSON.parse(
+    readFileSync('test/fixtures/ci-speed-3/pr-371.json', 'utf8'),
+  ) as Recorded;
+  const [earlier, last] = pr.runs as [Recorded['runs'][0], Recorded['runs'][0]];
+  const jobsOf = ({ jobs }: Recorded['runs'][0]): Job[] => [
+    ...jobs.success.map((name) => ({ name, conclusion: 'success' })),
+    ...jobs.skipped.map((name) => ({ name, conclusion: 'skipped' })),
+    ...jobs.postgresShards.map((n) => ({
+      name: `PostgreSQL schema and isolation (shard ${n})`,
+      conclusion: 'success',
+    })),
+  ];
+  assert.equal(jobsOf(last).length, last.jobs.total);
+  // A clone that borrows this repository's objects; new ones stay in it.
+  const dir = mkdtempSync(join(tmpdir(), 'ci-speed-3-pr371-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  execFileSync('git', ['clone', '-qns', process.cwd(), dir]);
+  const { decide, runGit, executedFull } = await load();
+  const git = runGit(dir);
+  const recordedJobs = Object.fromEntries(
+    pr.runs.map((entry) => [entry.run.id, jobsOf(entry)]),
+  );
+  const paged = (path: string) => {
+    const match = /^actions\/runs\/(\d+)\/.*&page=(\d+)$/u.exec(path);
+    if (!match) return null;
+    const page = Number(match[2]);
+    return {
+      jobs: recordedJobs[match[1]!]!.slice((page - 1) * 100, page * 100),
+    };
+  };
+  const answers = recorded({
+    runs: Object.fromEntries(pr.runs.map(({ run }) => [run.head_sha, [run]])),
+    commits: Object.fromEntries(
+      pr.runs.map(({ mergeCommit }) => [mergeCommit.sha, mergeCommit]),
+    ),
+  });
+  const decideFor = (head: string, merge: string) => {
+    git('update-ref', '--no-deref', 'HEAD', merge);
+    return decide({
+      env: {
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_REF: `refs/pull/${pr.number}/merge`,
+        GITHUB_REPOSITORY: REPO,
+      },
+      event: {
+        pull_request: {
+          number: pr.number,
+          head: { sha: head, repo: { full_name: REPO } },
+          base: { sha: pr.base },
+        },
+      },
+      plan: { tier: 'full', promote: 'true' },
+      git,
+      get: async (path: string) => paged(path) ?? (await answers(path)),
+    });
+  };
+  // What happened: three records-only commits, but on top of merges and test
+  // changes made after the earlier full run. The second full run was needed.
+  const actual = await decideFor(pr.head, pr.mergedAs);
+  assert.deepEqual(actual, {
+    reuse: false,
+    reason: 'no full run of an earlier head on this base',
+  });
+  const between = git(
+    'diff',
+    '--name-only',
+    earlier.run.head_sha,
+    pr.head,
+  ).split('\n');
+  assert.ok(between.includes('test/postgres/customer-link-days.test.ts'));
+  // One more commit that changes only a record reuses the last full run.
+  const env = ['-c', 'user.name=Fixture', '-c', 'user.email=f@example.invalid'];
+  git('read-tree', pr.head);
+  const blob = git('rev-parse', `${pr.head}:AGENTS.md`).trim();
+  git(
+    'update-index',
+    '--add',
+    '--cacheinfo',
+    `100644,${blob},docs/execution/packets/CI-SPEED-3-NEXT.md`,
+  );
+  const tree = git('write-tree').trim();
+  const next = git(
+    ...env,
+    'commit-tree',
+    tree,
+    '-p',
+    pr.head,
+    '-m',
+    'record',
+  ).trim();
+  const merged = git('merge-tree', '--write-tree', pr.base, next).trim();
+  const nextMerge = git(
+    ...env,
+    'commit-tree',
+    merged,
+    '-p',
+    pr.base,
+    '-p',
+    next,
+    '-m',
+    'merge',
+  ).trim();
+  const reused = await decideFor(next, nextMerge);
+  assert.equal(reused.reuse, true, reused.reason);
+  assert.equal(reused.runId, last.run.id);
+  assert.equal(reused.previousHead, pr.head);
+  // The real job list minus any one job, or with the canceller's old name.
+  const workflow = git('show', `${pr.head}:.github/workflows/ci.yml`);
+  const jobs = jobsOf(last);
+  const full = (list: Job[]) =>
+    executedFull(last.run, last.mergeCommit.sha, list, workflow);
+  assert.equal(full(jobs), true);
+  const removable = [
+    ...last.jobs.success,
+    ...last.jobs.skipped,
+    'PostgreSQL schema and isolation (shard 1)',
+  ];
+  for (const name of removable)
+    assert.equal(
+      full(jobs.filter((job) => job.name !== name)),
+      false,
+      `a run without ${name} qualified`,
+    );
+  assert.equal(
+    full(
+      jobs.map((job) =>
+        job.name === 'Cancel the run when types or build are broken'
+          ? { ...job, name: 'Cancel the run after a quality failure' }
+          : job,
+      ),
+    ),
+    false,
+    'a renamed job qualified',
+  );
+});
+
+test("the expected jobs are today's ci.yml, and an unknown shape throws", async () => {
+  const { fullRunJobs, readCiJobs } = await loadJobs();
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const sha = 'a'.repeat(40);
+  const expected = fullRunJobs(ci, sha);
+  // Compared with the sources the workflow is generated from, not with itself.
+  const shards = ciShardJobs(readGeneralShards(process.cwd()));
+  for (const { job, shards: numbers } of shards)
+    assert.deepEqual(
+      readCiJobs(ci)
+        .find(({ id }) => id === job)
+        ?.matrix?.values.map(Number)
+        .sort((a, b) => a - b),
+      [...numbers].sort((a, b) => a - b),
+      job,
+    );
+  const jobs = new Set(readCiJobs(ci).map(({ id }) => id));
+  for (const { ciJob } of reachabilityProducers)
+    assert.ok(jobs.has(ciJob), ciJob);
+  assert.deepEqual(
+    [...expected].filter(([, wanted]) => wanted !== 'success'),
+    [
+      ['Run full CI on the selected commit', 'skipped'],
+      ['Cancel the run when types or build are broken', 'skipped'],
+    ],
+  );
+  assert.equal(
+    expected.get(`Executed-file reachability (full ${sha})`),
+    'success',
+  );
+  const edits: [string, string, string][] = [
+    ['condition', "if: needs.select.outputs.promote == 'false'\n", 'if: x\n'],
+    ['matrix', 'shard:\n', 'include:\n'],
+    ['name', 'name: Browser\n', 'name: Browser ${{ inputs.kind }}\n'],
+    ['quoted name', 'name: Browser\n', "name: 'Browser'\n"],
+    ['no name', '    name: Browser\n', ''],
+    ['same name', 'name: Browser\n', 'name: CI gate\n'],
+    [
+      'called workflow',
+      'name: Browser\n',
+      'name: Browser\n    uses: ./x.yml\n',
+    ],
+    ['job line', '  browser:\n', '  browser: {}\n'],
+  ];
+  assert.equal(fullRunJobs(WORKFLOW, sha).size, 9);
+  for (const [label, from, to] of edits) {
+    assert.ok(WORKFLOW.includes(from), label);
+    assert.throws(
+      () => fullRunJobs(WORKFLOW.replace(from, to), sha),
+      `an unknown ${label} was guessed`,
+    );
+  }
 });
 
 // Condition 6: no test outside the quick jobs reads packet records, so a
@@ -960,7 +1286,20 @@ function codeOf(path: string) {
   return code;
 }
 
-test('no full-only test reads packet records', () => {
+test('no full-only test reads packet records', async () => {
+  // The scope is today's ci.yml: a job that is not quick there is full-only,
+  // and its own commands may not name the records either.
+  const { readCiJobs, runsOnQuick } = await loadJobs();
+  const fullOnly = readCiJobs(
+    readFileSync('.github/workflows/ci.yml', 'utf8'),
+  ).filter((job) => !runsOnQuick(job));
+  for (const prefix of ['postgres', 'browser', 'performance', 'observability'])
+    assert.ok(
+      fullOnly.some(({ id }) => id.startsWith(prefix)),
+      `${prefix} is no longer a full-only job`,
+    );
+  for (const { id, body } of fullOnly)
+    assert.doesNotMatch(body, /docs\/|packets/u, `${id} names the records`);
   const fullOnlyArgv = new Set(
     reachabilityProducers
       .filter((producer) => !QUICK_JOBS.has(producer.ciJob))
@@ -983,6 +1322,17 @@ test('no full-only test reads packet records', () => {
   )
     .split('\0')
     .filter((path) => /\.(?:[cm]?[jt]sx?|sh)$/u.test(path));
+  // Every file a full-only producer names (all PostgreSQL shards, the browser
+  // specs, the performance budget) is in the scan, wherever it lives.
+  const scanned = new Set(tracked);
+  const named = [...fullOnlyArgv].filter((path) =>
+    /\.(?:test|spec)\.ts$/u.test(path),
+  );
+  assert.ok(named.length > 400, `producers name ${named.length} files`);
+  assert.deepEqual(
+    named.filter((path) => !scanned.has(path)),
+    [],
+  );
   const isQuick = (path: string) =>
     QUICK_DIRECTORIES.some((directory) => path.startsWith(directory)) &&
     !fullOnlyArgv.has(path);
