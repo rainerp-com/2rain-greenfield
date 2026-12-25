@@ -82,6 +82,26 @@ import {
   dueWords,
   type DueAsk,
 } from './due-again.js';
+import {
+  boundCompanyBudget,
+  type BoundCompanyBudget,
+} from '../../../packages/canonical-model/src/company-budget.js';
+import type {
+  ChartPoint,
+  ReportChart,
+} from '../../../packages/runtime/src/report-chart.js';
+import {
+  barsAt,
+  LINE_BOX,
+  lineAt,
+  namedPoints,
+} from './report-chart-geometry.js';
+import {
+  budgetPasteHref,
+  MOST_PASTED_LETTERS,
+  type BudgetPasteAsk,
+  type PastedBudget,
+} from './budget-paste.js';
 import type { RecordChanges } from '../../../packages/canonical-model/src/change-history.js';
 import { CHANGES_PARAMETER, changeWords } from './record-changes.js';
 import { slotExchangeSentence } from '../../../packages/customization/src/booking-slot-exchange.js';
@@ -1502,9 +1522,18 @@ function renderListTitle(context: SurfaceComponentContext): string {
     )
     .join('');
 
+  // BUDGET-CHARTS-1: only on the list of the type a company calls its budget.
+  const pasteLink =
+    create &&
+    context.legalEntitySelection?.length === 1 &&
+    boundCompanyBudget(context.view.projections.surface.payload)?.entityId ===
+      surfaceSourceEntityId(context.view, context.surface)
+      ? `<a data-budget-paste-link href="${escapeHtml(budgetPasteHref({ company: context.legalEntitySelection[0]! }))}">Paste rows</a>`
+      : '';
+
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${pasteLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context),
     'surface-title-slot',
   );
@@ -5819,6 +5848,109 @@ function unnumberedNote(context: SurfaceComponentContext): string {
       ? context.legalEntitySelection[0]!
       : null;
   return `<p><a data-give-numbers-link href="${escapeHtml(giveNumbersHref({ entityId, company }))}">Give ${offer.count === 1 ? 'a number to the 1 record' : `numbers to the ${String(offer.count)} records`} without one</a></p>`;
+}
+
+/** BUDGET-CHARTS-1: what stands on "Paste rows", from the text to the yes. */
+export type BudgetPasteState =
+  | { readonly kind: 'notAllowed' }
+  | { readonly kind: 'start' }
+  | {
+      readonly kind: 'read';
+      readonly text: string;
+      readonly pasted: PastedBudget;
+      readonly problems: readonly string[];
+      readonly changed?: true;
+    }
+  | {
+      readonly kind: 'added';
+      readonly text: string;
+      readonly pasted: PastedBudget;
+      readonly added: number;
+      readonly stopped?: string;
+    };
+export function budgetPasteBody(
+  ask: BudgetPasteAsk,
+  budget: Pick<BoundCompanyBudget, 'label' | 'currencyCode'>,
+  companyName: string,
+  state: BudgetPasteState,
+  carried: {
+    readonly key: string;
+    readonly releaseId: string;
+    readonly style: string;
+  },
+  listHref: string | null,
+): { readonly title: string; readonly html: string } {
+  const h = escapeHtml;
+  const title = 'Paste rows';
+  const page = (html: string) => ({
+    title,
+    html: `<header><h1>${title}</h1></header><p>Budget “${h(budget.label)}” of ${h(companyName)}, in ${h(budget.currencyCode)}.</p>${html}${listHref ? `<p><a href="${h(listHref)}">Back to the list</a></p>` : ''}`,
+  });
+  if (state.kind === 'notAllowed')
+    return page(
+      '<p role="alert" data-budget-refused>You need the right to read all rows of this budget and to add one. Ask an owner of the business.</p>',
+    );
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${h(value)}">`;
+  const kept =
+    hidden('budgetKey', carried.key) +
+    hidden('budgetRelease', carried.releaseId);
+  const text = state.kind === 'start' ? '' : state.text;
+  const askStyle = state.kind === 'read' && state.pasted.askStyle;
+  const styles = [
+    ['dot', '1,234.50 (a point before the cents)'],
+    ['comma', '1.234,50 (a comma before the cents)'],
+  ] as const;
+  const style =
+    askStyle || carried.style
+      ? `<label>How the numbers are written <select name="budgetStyle"><option value="">Choose…</option>${styles.map(([value, label]) => `<option value="${value}"${carried.style === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>`
+      : '';
+  const form = `<form method="post" action="${h(budgetPasteHref(ask))}" data-budget-paste>${kept}<label>Rows copied from a spreadsheet <textarea name="budgetText" rows="12" required maxlength="${String(MOST_PASTED_LETTERS)}">${h(text)}</textarea></label><p>Either three columns: account code, month and amount. Or the account code in the first column and one column for each month, with the months as headings. Write a month as 2027-04 or April 2027.</p>${style}<button type="submit" name="budgetStep" value="check"${state.kind === 'read' && !state.problems.length && !askStyle ? ' class="secondary-action"' : ' class="primary-action"'}>Check the rows</button></form>`;
+  if (state.kind === 'start') return page(form);
+  const rows = state.pasted.rows;
+  const amounts = (count: number) =>
+    `${String(count)} ${count === 1 ? 'amount' : 'amounts'}`;
+  const table = rows.length
+    ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><caption>What was read</caption><thead role="rowgroup"><tr role="row">${['Line', 'Account code', 'Month', `Amount (${h(budget.currencyCode)})`].map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+        .map(
+          (row) =>
+            `<tr role="row" data-budget-row><td role="cell" data-column-label="Line">${String(row.line)}</td><td role="cell" data-column-label="Account code">${h(row.account)}</td><td role="cell" data-column-label="Month">${h(row.month)}</td><td role="cell" data-column-label="Amount">${h(row.amount)}</td></tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '';
+  const addForm = (button: string) =>
+    `<form method="post" action="${h(budgetPasteHref(ask))}" data-budget-add>${kept}${hidden('budgetText', text)}${hidden('budgetStyle', carried.style)}<button type="submit" class="primary-action" name="budgetStep" value="add">${button}</button></form>`;
+  if (state.kind === 'added') {
+    const left = rows.length - state.added;
+    return page(
+      `<p role="status" data-budget-added="${String(state.added)}">${amounts(state.added)} ${state.added === 1 ? 'is' : 'are'} in the budget now.</p>` +
+        (left
+          ? `<p role="alert" data-budget-left="${String(left)}">${state.stopped ? h(state.stopped) : 'That is as many as one press takes.'} ${amounts(left)} ${left === 1 ? 'is' : 'are'} not added yet. What was added stays, and is not added twice.</p>${addForm('Go on')}`
+          : ''),
+    );
+  }
+  const notes = state.pasted.notes
+    .map((note) => `<p data-budget-note>${h(note)}</p>`)
+    .join('');
+  const changed = state.changed
+    ? '<p role="alert" data-budget-changed>The application was changed since you opened this page, so nothing was added. Read the rows again.</p>'
+    : '';
+  if (askStyle)
+    return page(
+      `<p role="alert" data-budget-style>These numbers can be read two ways: “1,200” may be 1200.00 or 1.20. Say how they are written.</p>${form}`,
+    );
+  if (state.problems.length)
+    return page(
+      `${changed}<section role="alert" data-budget-problems><p>Nothing was added. Correct this first:</p><ul>${state.problems
+        .slice(0, 20)
+        .map((problem) => `<li>${h(problem)}</li>`)
+        .join(
+          '',
+        )}</ul>${state.problems.length > 20 ? `<p>And ${String(state.problems.length - 20)} more.</p>` : ''}</section>${notes}${form}`,
+    );
+  return page(
+    `${changed}${notes}<p>Nothing is added yet. Compare the rows with your spreadsheet. An account code the company does not have is named on the income statement and left out of its budget.</p>${table}${addForm(`Add ${amounts(rows.length)}`)}<h2>Something wrong?</h2>${form}`,
+  );
 }
 
 /** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
@@ -10458,6 +10590,51 @@ function mergeAlikeHtml(
   ].join('');
 }
 
+/** BUDGET-CHARTS-1: a report's chart, above the table with the same figures.
+ * One ink, and every bar has its name and figure as text. */
+function reportChartHtml(chart: ReportChart, table: string): string {
+  const h = escapeHtml;
+  const figureOf = (point: ChartPoint) =>
+    point.value === null
+      ? 'No value'
+      : point.value + (point.unit ? ` ${point.unit}` : '');
+  const parts = chart.parts.map((part) => {
+    const title =
+      chart.measure + (part.partition ? ` · ${part.partition}` : '');
+    const notes = part.notes.map((n) => `<p>${h(n)}</p>`).join('');
+    const figure = (html: string) =>
+      `<figure class="report-chart" data-report-chart="${chart.shape}"><figcaption>${h(title)}</figcaption>${html}${notes}</figure>`;
+    if (chart.shape === 'bars') {
+      const at = barsAt(part.points);
+      return figure(
+        `<ul>${part.points
+          .map((point, i) => {
+            const bar = at[i];
+            return `<li data-chart-bar><span>${h(point.label)}</span><span>${h(figureOf(point))}</span><svg aria-hidden="true" focusable="false">${bar ? `<rect x="${String(bar.x)}%" y="0" width="${String(bar.width)}%" height="100%" rx="2"/>` : ''}</svg></li>`;
+          })
+          .join('')}</ul>`,
+      );
+    }
+    const { dots, pieces, stops, zero } = lineAt(part.points);
+    const { width, height } = LINE_BOX;
+    const named = namedPoints(part.points);
+    return figure(
+      `<svg viewBox="0 0 ${String(width)} ${String(height)}" role="img" aria-label="${h(`${title}: ${named.map(([name, p]) => `${name} ${p.label} ${figureOf(p)}`).join(', ')}`)}"><line class="report-chart-zero" x1="0" x2="${String(width)}" y1="${String(zero)}" y2="${String(zero)}"/>${pieces.map((p) => `<polyline points="${p}"/>`).join('')}${dots
+        .map((dot, i) =>
+          dot
+            ? `<circle data-chart-point cx="${String(dot.x)}" cy="${String(dot.y)}" r="4"><title>${h(`${part.points[i]!.label}: ${figureOf(part.points[i]!)}`)}</title></circle>`
+            : '',
+        )
+        .join(
+          '',
+        )}</svg><p>The level line is zero.${stops ? ' Where the line stops, there is nothing for that time.' : ''}</p><dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${h(p.label)}: ${h(figureOf(p))}</dd></div>`).join('')}</dl>`,
+    );
+  });
+  return parts.length
+    ? `<div class="report-with-chart"><div>${parts.join('')}</div><div>${table}</div></div>`
+    : table;
+}
+
 export function groupedReportHtml(
   report: RegisteredReport,
   url: URL,
@@ -10646,7 +10823,7 @@ export function groupedReportHtml(
     ' · Read at ' +
     escapeHtml(answer.horizon.readInstant) +
     '</p>' +
-    table +
+    (answer.chart ? reportChartHtml(answer.chart, table) : table) +
     (answer.groups.length ? '' : '<p>No matching records</p>') +
     (answer.next
       ? '<a rel="next" href="' + href(next) + '">Next page</a>'
@@ -10764,7 +10941,7 @@ function recordInquiryContent(
   const tables = report.tables
     .map(
       (t) =>
-        `<table><caption>${escapeHtml(t.label)}</caption><thead><tr>${t.columns.map((c) => '<th scope="col">' + escapeHtml(c) + '</th>').join('')}</tr></thead><tbody>${t.rows
+        `${t.pairs ? '<div class="data-table-wrap"><table class="review-pairs">' : '<table>'}<caption>${escapeHtml(t.label)}</caption><thead><tr>${t.columns.map((c) => '<th scope="col">' + escapeHtml(c) + '</th>').join('')}</tr></thead><tbody>${t.rows
           .map(
             (r) =>
               '<tr>' +
@@ -10777,7 +10954,9 @@ function recordInquiryContent(
                       ? inquiryUrl(url, r.drill.queryId, r.drill.parameters)
                       : null;
                   return (
-                    '<td>' +
+                    (t.pairs
+                      ? `<td data-column-label="${escapeHtml(t.columns[i] ?? '')}">`
+                      : '<td>') +
                     (link
                       ? `<a href="${escapeHtml(link.pathname + link.search)}">${escapeHtml(c)}</a>`
                       : escapeHtml(c)) +
@@ -10787,7 +10966,7 @@ function recordInquiryContent(
                 .join('') +
               '</tr>',
           )
-          .join('')}</tbody></table>`,
+          .join('')}</tbody></table>${t.pairs ? '</div>' : ''}`,
     )
     .join('');
   const next = report.next

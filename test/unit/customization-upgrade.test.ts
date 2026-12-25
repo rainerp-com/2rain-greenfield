@@ -1,4 +1,9 @@
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
+import {
+  BUDGET,
+  budgetType,
+  isBudget,
+} from '../helpers/company-budget-fixture.js';
 import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
   DUE,
@@ -654,6 +659,11 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+// BUDGET-CHARTS-1: the owner's own budget rows, before they are named.
+const budgetRows = applied(base, [budgetType()]) as Base;
+const retiredBudgetRows = structuredClone(budgetRows);
+declaration(retiredBudgetRows, 'entities', 'entityId', BUDGET).lifecycle =
+  'retired';
 // SEND-MAIL-1: a quote with its customer and PDF, before it is sent by email.
 const quotes = applied(base, quoteTypes()) as Base;
 const retiredQuotes = structuredClone(quotes);
@@ -1865,6 +1875,14 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // BUDGET-CHARTS-1: a retired record type identifies it.
+  declareBudget: {
+    source: budgetRows,
+    conflict: retiredBudgetRows,
+    change: isBudget,
+    code: 'RETIRED_TARGET',
+    subject: BUDGET,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

@@ -10,6 +10,10 @@ import {
   CHANGE_HISTORY_OPERATION_READER,
   declaresChangeHistory,
 } from './change-history.js';
+import {
+  COMPANY_BUDGET_OPERATION_READER,
+  companyBudgetOf,
+} from './company-budget.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import {
   OWN_NUMBERING_OPERATION_READER,
@@ -562,6 +566,8 @@ export function postingOperationReaderFloors(
   // HISTORY-1: a runtime below this rung shows no list of changes.
   if (declaresChangeHistory(revision))
     declared.push(CHANGE_HISTORY_OPERATION_READER);
+  // BUDGET-CHARTS-1: a runtime below this rung shows no budget.
+  if (companyBudgetOf(revision)) declared.push(COMPANY_BUDGET_OPERATION_READER);
   // NUMBER-OWN-1: a runtime below this rung would count all companies as one.
   if (declaresOwnNumbering(revision))
     declared.push(OWN_NUMBERING_OPERATION_READER);

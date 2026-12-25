@@ -48,6 +48,12 @@ import {
   visitCalendar,
 } from '../helpers/role-reads-fixture.js';
 import {
+  BUDGET,
+  budgetField,
+  budgetType,
+  isBudget,
+} from '../helpers/company-budget-fixture.js';
+import {
   COMES_FROM,
   LOOKED_UP,
   PERCENT,
@@ -608,4 +614,28 @@ test('a price shown on the own records of one role is not shown on everybody’s
   assert.equal(shows('clerk'), false);
   assert.equal(shows('clerk', 'foreman'), true);
   assert.equal(shows(), false);
+});
+
+test('a budget: an amount may be hidden from a role, its own rows alone may not stand beside it', () => {
+  const amount = budgetType();
+  // An amount a role must fill in cannot be hidden from it.
+  (amount.fields as { required?: boolean }[])[2]!.required = false;
+  const hidden = shop(amount, isBudget, {
+    ...hide('custom_budget_row', budgetField('amount')),
+  });
+  assert.equal(hidden.said, null);
+  const planner = {
+    kind: 'addLink',
+    entity: BUDGET,
+    label: 'Planner',
+    target: entity('party'),
+    required: false,
+  };
+  const own = {
+    ...hide('custom_budget_row'),
+    ownBy: relation('custom_budget_row_planner'),
+  };
+  assert.equal(shop(amount, planner, own).said, null);
+  // In either order: a part of a budget would read as all of it.
+  assert.ok(shop(amount, planner, isBudget, own).said);
 });

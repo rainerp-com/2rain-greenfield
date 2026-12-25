@@ -2331,6 +2331,39 @@ part(
   'declareChangeHistory',
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
 );
+// BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
+part(
+  'view.budget',
+  'The income statement shows a budget',
+  ['addRecordType', 'declareBudget'],
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Budget row',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Account', type: 'text', required: true },
+          { label: 'Month', type: 'date', required: true },
+          {
+            label: 'Amount',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'CAD' },
+            required: true,
+          },
+        ],
+      },
+      {
+        kind: 'declareBudget',
+        entity: entity('custom_budget_row'),
+        account: 'northstar.app:field.custom_budget_row_account',
+        month: 'northstar.app:field.custom_budget_row_month',
+        amount: 'northstar.app:field.custom_budget_row_amount',
+      },
+    ],
+  },
+);
 part('view.arrange', 'The order list is arranged', 'arrangeLayout', {
   kind: 'arrangeLayout',
   surface: listOf(ORDER),

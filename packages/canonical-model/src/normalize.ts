@@ -707,6 +707,9 @@ function normalizeParsed(
           }))
           .sort((left, right) => compareCodeUnits(left.id, right.id)),
       }),
+    // BUDGET-CHARTS-1: emitted only when declared; omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.companyBudget && { companyBudget: authored.companyBudget }),
     // HISTORY-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.changeHistories && {

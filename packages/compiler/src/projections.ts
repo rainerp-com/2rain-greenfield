@@ -6,6 +6,7 @@ import {
   pricedValues,
   startingValues,
 } from '../../canonical-model/src/starting-value-schema.js';
+import { bindCompanyBudget } from '../../canonical-model/src/company-budget.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
   bindDocumentEmails,
@@ -201,6 +202,10 @@ import {
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
+import {
+  declaresReportChart,
+  REPORT_CHART_SURFACE_READER,
+} from '../../canonical-model/src/report-chart.js';
 import {
   billingReleaseTerms,
   RUNNING_CHARGE_SURFACE_READER,
@@ -833,6 +838,7 @@ export function lowerBaseProjectionPayloads(
       surfaces.some((s) => s.report?.body.version === 'grouped-report/v4')
         ? REPORT_PIVOT_SURFACE_READER
         : 0,
+      declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1221,6 +1227,15 @@ export function lowerBaseProjectionPayloads(
       ...(surface.payload as object),
       dueAgain: bindDueAgain(verificationPackageRevision),
     };
+  }
+  // BUDGET-CHARTS-1: the type a company calls its budget rides the surface
+  // manifest; the operation catalog's floor asks for a runtime that reads it.
+  const companyBudget = bindCompanyBudget(verificationPackageRevision);
+  if (companyBudget) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = { ...(surface.payload as object), companyBudget };
   }
   // HISTORY-1: the types whose page lists its changes, with every name the
   // list can need; the operation catalog's floor asks for a runtime that reads it.

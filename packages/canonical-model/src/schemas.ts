@@ -80,6 +80,8 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
+import { companyBudgetSchemas } from './company-budget.js';
+import { reportChartSchema } from './report-chart.js';
 import { dueAgainSchemas } from './due-again-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
@@ -2516,10 +2518,12 @@ const reportOutputs = z
     z.discriminatedUnion('kind', [
       z.strictObject({ kind: z.literal('table') }),
       z.strictObject({ kind: z.literal('csv') }),
+      // BUDGET-CHARTS-1: drawn from the groups the table shows.
+      reportChartSchema(CanonicalIdSchema),
     ]),
   )
   .min(1)
-  .max(2);
+  .max(3);
 // Slice 1 choices. A v1 body keeps exactly this shape and its bytes.
 const ReportChoicesV1Schema = z.strictObject({
   dimensions: z
@@ -3685,6 +3689,8 @@ const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 const dueAgain = dueAgainSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = changeHistorySchemas(CanonicalIdSchema);
+// BUDGET-CHARTS-1: the owner-built type a company calls its budget.
+const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
 const documentEmails = documentEmailSchemas(CanonicalIdSchema);
 // POSTING-RULES-1: universal posting rules for owner-built documents.
@@ -4214,6 +4220,7 @@ const v6NormalizedShape = {
   ...documentGenerations,
   ...dueAgain,
   ...changeHistory,
+  ...companyBudget,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
@@ -4406,6 +4413,7 @@ const v6AuthoredShape = {
   ...documentGenerations,
   ...dueAgain,
   ...changeHistory,
+  ...companyBudget,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
