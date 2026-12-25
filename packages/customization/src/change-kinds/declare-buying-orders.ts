@@ -25,7 +25,9 @@ export const BuyingOrdersPatch = z.strictObject({
   ordering: z.enum(['fromList', 'no']),
   supplier: draftId.optional(),
   price: draftId.optional(),
-  amount: draftId.optional(),
+  // Not `amount`: in an approval that is an object, and a key that is an ID
+  // here and an object there invites the assistant to send text for it.
+  lineAmount: draftId.optional(),
   expected: draftId.optional(),
 });
 
@@ -70,7 +72,7 @@ export const buyingOrdersKind = defineChangeKind({
   drafter: {
     input: BuyingOrdersPatch,
     guidance:
-      'Use declareBuyingOrders when an owner wants to make purchase orders from the list of what must be bought: tick items, read one draft order for each supplier, change it and confirm. ordering fromList adds it for a listed record type; ordering no takes it off again. supplier is the link of the order to who sells; price is the price of one on the lines, amount the line total in money, expected a date of the order or its lines: name them when the listed record type has them. What is on order or stands on a draft is never proposed again. It makes drafts only when a person confirms; it sends, receives and posts nothing and adds no permission. The lines of the record type must count as on order first (declareItemFlow, direction supply).',
+      'Use declareBuyingOrders when an owner wants to make purchase orders from the list of what must be bought: tick items, read one draft order for each supplier, change it and confirm. ordering fromList adds it for a listed record type; ordering no takes it off again. supplier is the link of the order to who sells; price is the price of one on the lines, lineAmount the line total in money, expected a date of the order or its lines: name them when the listed record type has them. What is on order or stands on a draft is never proposed again. It makes drafts only when a person confirms; it sends, receives and posts nothing and adds no permission. The lines of the record type must count as on order first (declareItemFlow, direction supply).',
     examples: [
       {
         kind: 'declareBuyingOrders',
@@ -109,7 +111,7 @@ export const buyingOrdersKind = defineChangeKind({
         options: pick('prices'),
       },
       {
-        name: 'amount',
+        name: 'lineAmount',
         label: 'Amount of the line (quantity times price)',
         control: 'select',
         options: pick('amounts'),

@@ -22,7 +22,7 @@
     },
     {
       "name": "proof2-finish-undone-while-out",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "claim": "Stock: a finished unit that is out on hire is not taken out of stock again by undoing its finish; the undo would take somebody else's from the shelf (MAKE 2).",
       "original": "THEN RAISE EXCEPTION 'stockFinish.movedSince'; END IF;",
       "replacement": "THEN NULL; END IF;",
