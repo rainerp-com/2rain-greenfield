@@ -24,6 +24,7 @@ import {
 } from './open-item-posting.js';
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
+import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
@@ -626,7 +627,30 @@ export const DeclareDocumentTaxSchema = z.strictObject({
     .describe(
       'Add optional "Exemption reason" and "Exempt components" text fields on each line.',
     ),
+  lineCodes: z
+    .array(
+      z.strictObject({
+        maker: z
+          .string()
+          .min(1)
+          .max(600)
+          .describe('A listed charge or button that drafts lines, by its key.'),
+        code: z
+          .string()
+          .regex(TAX_CODE_PATTERN)
+          .describe('The tax catalog code the person named for its lines.'),
+      }),
+    )
+    .min(1)
+    .max(64)
+    .optional()
+    .describe(
+      'The tax code of each listed charge or button that already drafts lines of this type. Leave out every one whose code the person did not name; its lines are then stopped at Issue until somebody types one.',
+    ),
 });
+export type DocumentTaxLineCode = NonNullable<
+  z.infer<typeof DeclareDocumentTaxSchema>['lineCodes']
+>[number];
 
 // P2P-1: declare how an issued document's lines match the order line each
 // names and, for goods, the delivery line it consumes. The member names

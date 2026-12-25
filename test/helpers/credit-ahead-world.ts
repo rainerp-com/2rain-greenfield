@@ -65,7 +65,7 @@ async function storedAt(pool: Hires['pool'], relationId: string) {
   };
 }
 /** One stored link of these records (null: of every live one), by record. */
-async function storedLinks(
+export async function storedLinks(
   pool: Hires['pool'],
   relationId: string,
   records: readonly string[] | null,

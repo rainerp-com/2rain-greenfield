@@ -23,6 +23,7 @@ import {
   type OpenItemTypeBinding,
   type TARGET_ISSUE_BINDING_VERSION,
 } from '../../canonical-model/src/open-item.js';
+import { docgenLineNumberFieldId } from '../../canonical-model/src/document-generation.js';
 import {
   lineExemptions,
   TAX_CODE_PATTERN,
@@ -106,6 +107,7 @@ import type { IssuedInvoice } from '../../runtime/src/step-actions.js';
 import {
   editsSinceClaim,
   lineWordFields,
+  lineNameExpression,
   namesOfLines,
   describedFields,
   fieldsMoved,
@@ -216,6 +218,9 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
     'A credit line takes back a quantity of zero or less. Enter how much comes back, or leave the quantity blank to credit an amount only.',
   creditInvoiceAccounts:
     'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
+  // SALES-TAX-T3A: a release from before tax was turned on, put back.
+  creditInvoiceTaxed:
+    'The invoice was issued with sales tax, and this kind of credit has none now, so it would not give the tax back. Turn sales tax on for the invoice and its credits again in Customize, or correct the invoice with a journal entry.',
   creditInvoiceNotPosted:
     'The invoice has no entry in the books to take back. It may have been issued before the books started, so correct it with a journal entry instead.',
 };
@@ -380,6 +385,44 @@ function refused(reason: string = INVALID): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
+}
+
+/** By line number; one without a number, or with a text for one, comes last. */
+export function byLineNumber(
+  a: { readonly number?: string | null; readonly record_id: string },
+  b: { readonly number?: string | null; readonly record_id: string },
+): number {
+  const at = (number: string | null | undefined) =>
+    number?.trim() && Number.isFinite(Number(number))
+      ? Number(number)
+      : Number.MAX_VALUE;
+  return (
+    at(a.number) - at(b.number) || a.record_id.localeCompare(b.record_id, 'en')
+  );
+}
+
+/** SALES-TAX-T3A: the lines Issue stops at, each by what it says, else by its
+ * number, and what to do. */
+export function linesWithoutTaxCode(
+  blank: readonly {
+    readonly name?: string | null | undefined;
+    readonly number?: string | null | undefined;
+  }[],
+  of: number,
+): string {
+  const named = blank.map(({ name, number }) =>
+    name ? `“${name}”` : number ? `line ${number}` : null,
+  );
+  const said = named.filter((one): one is string => one !== null).slice(0, 5);
+  const more = blank.length - said.length;
+  const which = said.length
+    ? said.join(', ') +
+      (more ? ` and ${String(more)} more ${more === 1 ? 'line' : 'lines'}` : '')
+    : of === 1
+      ? 'Its line'
+      : `${String(blank.length)} of its ${String(of)} lines`;
+  const text = `${which} ${blank.length === 1 ? 'has' : 'have'} no tax code. Type a tax code on ${blank.length === 1 ? 'that line' : 'each of them'}, then issue it again. Nothing was issued.`;
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** HIRE-RIGHT-1: a refusal that keeps its key and says why beside it. */
@@ -1642,7 +1685,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
 
   async #draftAmounts(
     client: PoolClient,
-    context: IssueReviewRequest['context'],
+    { context, view }: Pick<IssueReviewRequest, 'context' | 'view'>,
     binding: OpenItemIssueBinding,
     item: ItemStorage,
     recordId: string,
@@ -1661,6 +1704,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         fieldId === undefined
           ? 'NULL'
           : `${this.#storage.column(lineEntity, fieldId)}::text`;
+      const lineNumber = lineEntity.columns.find(
+        (c) =>
+          tax &&
+          c.canonicalFieldId === docgenLineNumberFieldId(lineEntity.entityId),
+      )?.canonicalFieldId;
       const lines = await client.query<{
         record_id: string;
         revision: string;
@@ -1668,9 +1716,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         tax_code: string | null;
         exemption_reason: string | null;
         exempt_components: string | null;
+        name: string | null;
+        number: string | null;
       }>(
-        `SELECT record_id::text, revision::text, ${item.lines.amount}::text AS amount,
-                  ${tax ? lineText(tax.lineTaxCodeFieldId) : 'NULL'} AS tax_code,
+        `SELECT record_id::text, revision::text, ${tax ? lineNameExpression(view, lineEntity) : 'NULL'} AS name,
+                  ${lineText(lineNumber)} AS number, ${item.lines.amount}::text AS amount,
+                  ${lineText(tax?.lineTaxCodeFieldId)} AS tax_code,
                   ${lineText(tax?.lineExemptionReasonFieldId)} AS exemption_reason,
                   ${lineText(tax?.lineExemptComponentsFieldId)} AS exempt_components
              FROM ${item.lines.table}
@@ -1705,11 +1756,22 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         total += amount;
       }
       // TAX-2: every line names its code from its STORED field; a blank
-      // code refuses by name and is never taxed as nothing.
-      if (tax)
+      // code refuses by name and is never taxed as nothing. SALES-TAX-T3A: a
+      // credit of invoice lines names none, the database reads the invoice's.
+      const blank = tax?.fromInvoice
+        ? []
+        : lines.rows
+            .filter((line) => tax && !line.tax_code?.trim())
+            // As a person counts them; the rows come in the order of their IDs.
+            .sort(byLineNumber);
+      if (blank.length)
+        return refusedInWords(
+          'openItem.lineTaxCodeMissing',
+          linesWithoutTaxCode(blank, lines.rows.length),
+        );
+      if (tax && !tax.fromInvoice)
         taxLines = lines.rows.map((line) => {
           const code = (line.tax_code ?? '').trim();
-          if (code === '') return refused('openItem.lineTaxCodeMissing');
           const exemption = lineExemptions(
             line.record_id,
             line.exemption_reason,
@@ -2203,7 +2265,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (Number(row.revision) !== authorized.revision) return undefined;
           return this.#draftAmounts(
             client,
-            context,
+            request,
             binding,
             item,
             recordId,
@@ -2263,6 +2325,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   label: string;
                   roleId: string;
                   qualifier: string | null;
+                  /** SALES-TAX-T3A: what the tax of this leg is called. */
+                  taxName?: string;
                   side: 'D' | 'C';
                   amount: string;
                   /** JOB-PROFITABILITY-2: the record a line names. */
@@ -2358,7 +2422,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return [
               leg.code + ' ' + leg.label,
               leg.roleId.split('.').at(-1)!.replaceAll('_', ' '),
-              leg.qualifier ??
+              leg.taxName ??
+                leg.qualifier ??
                 (leg.costObject ? 'Record ' + leg.costObject.recordId : ''),
               leg.side === 'D' ? amount : '',
               leg.side === 'C' ? amount : '',
@@ -3117,7 +3182,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.notDraft');
       return this.#draftAmounts(
         client,
-        request.context,
+        request,
         binding,
         item,
         prepared.recordId,
@@ -4301,8 +4366,8 @@ export interface SuppliedDraft {
  * The classification cells one supplied line writes, in a fixed order for a
  * binding: the role when the posting has a line role field (one of its
  * allowed roles, else `openItem.supplyRoleInvalid`), the tax code when the
- * type is taxed (non-blank, in the catalog grammar, never trimmed, else
- * `openItem.supplyTaxCodeMissing`). A role or code the type cannot store
+ * type is taxed (in the catalog grammar, never trimmed, else
+ * `openItem.supplyTaxCodeMissing`; blank where the charge names none). A role or code the type cannot store
  * refuses (`supplyRoleUnbound`, `supplyTaxCodeUnbound`): it is never dropped,
  * so a component's role is never booked to the default. Exemptions are not
  * supplied: an exempt component takes an exempt code.
@@ -4310,8 +4375,8 @@ export interface SuppliedDraft {
 export function suppliedLineCells(
   issue: OpenItemIssueBinding,
   line: Pick<SuppliedLine, 'roleId' | 'taxCode'>,
-): readonly { readonly fieldId: string; readonly value: string }[] {
-  const cells: { fieldId: string; value: string }[] = [];
+): readonly { readonly fieldId: string; readonly value: string | null }[] {
+  const cells: { fieldId: string; value: string | null }[] = [];
   const role = issue.item.posting?.counterRole;
   if (role?.lineRoleFieldId !== undefined) {
     if (line.roleId === undefined || !role.allowedRoleIds.includes(line.roleId))
@@ -4319,10 +4384,15 @@ export function suppliedLineCells(
     cells.push({ fieldId: role.lineRoleFieldId, value: line.roleId });
   } else if (line.roleId !== undefined)
     return refused('openItem.supplyRoleUnbound');
-  if (issue.tax) {
-    if (line.taxCode === undefined || !TAX_CODE_PATTERN.test(line.taxCode))
+  if (issue.tax && !issue.tax.fromInvoice) {
+    // SALES-TAX-T3A: a charge that names none leaves the cell blank, which
+    // Issue refuses by the line's name; a wrong one is never written.
+    if (line.taxCode !== undefined && !TAX_CODE_PATTERN.test(line.taxCode))
       return refused('openItem.supplyTaxCodeMissing');
-    cells.push({ fieldId: issue.tax.lineTaxCodeFieldId, value: line.taxCode });
+    cells.push({
+      fieldId: issue.tax.lineTaxCodeFieldId!,
+      value: line.taxCode ?? null,
+    });
   } else if (line.taxCode !== undefined)
     return refused('openItem.supplyTaxCodeUnbound');
   return cells;

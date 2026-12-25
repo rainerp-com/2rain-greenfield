@@ -330,23 +330,6 @@ const WORDS: readonly (readonly [
       'The lines of this bill choose their account. Say which account each price is posted to, among those the bill allows.',
   ],
   [
-    /every component on a taxed document names a tax code/u,
-    () =>
-      'This bill has sales tax, and the price does not say which tax code its charges take. Name one for each price where you are asked, or bill it onto a record type without sales tax.',
-  ],
-  [
-    /^(.+) is taxed; choose a tax code(?: for (.+))?\.$/u,
-    ({ definition, subject }, found) => {
-      const button = rows(definition, 'documentGenerations').find(
-        (g) => g.operationId === subject,
-      );
-      const what = found![2]
-        ? `what it collects from ${found![2]}`
-        : 'the lines this button drafts';
-      return `${found![1]!} has sales tax, and nothing says which tax code ${button ? `“${String(button.label)}” gives its lines` : `goes on ${what}`}. Name a tax code where the form asks for one. Where it does not, bill onto a record type without sales tax, or enter these lines on ${found![1]!} by hand.`;
-    },
-  ],
-  [
     'Choose an invoice type: a receivable with lines.',
     ({ definition, subject }) => {
       const button = rows(definition, 'documentGenerations').find(
@@ -361,7 +344,7 @@ const WORDS: readonly (readonly [
         (g) => (g.target as Row | undefined)?.kind === 'credit',
       );
       return taxed && credits
-        ? `${type(target!.documentEntityId)} would have sales tax, and “${String(credits.label)}” takes back single lines of it: how their tax is taken back is not decided. Keep ${type(target!.documentEntityId)} without sales tax, or take that button and its credit notes off first.`
+        ? `${type(target!.documentEntityId)} would have sales tax, and “${String(credits.label)}” takes back single lines of it, so its credit notes need sales tax too. Use the form “Sales tax” in Customize, which turns both on in one change.`
         : undefined;
     },
   ],
@@ -386,9 +369,9 @@ const WORDS: readonly (readonly [
       `This price is charged from hand-over to return, counted in ${found![2]!}, and that booking of ${found![1]!} records neither or counts in another unit. Choose one that records both, or a price by the agreed dates.`,
   ],
   [
-    /^An invoice with sales tax cannot be credited line by line/u,
+    /^An invoice and a credit that takes back its lines have sales tax together or not at all/u,
     () =>
-      'These credit notes take back lines of a bill, and a bill with sales tax cannot be credited line by line: how its tax is taken back is not decided. Keep the bill without sales tax, or use credit notes that go against one account.',
+      'These credit notes take back lines of this invoice, so sales tax goes on both or on neither. Use the form “Sales tax” in Customize, which turns both on in one change.',
   ],
   [
     /^“(.+)” waits for the signature “(.+)”, so it must lead to a state where the record can no longer be edited\.$/u,

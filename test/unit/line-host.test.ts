@@ -229,6 +229,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     218,
     219,
     CUSTOMER_LINK_DAYS_SURFACE_READER,
+    224,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

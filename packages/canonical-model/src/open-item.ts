@@ -1710,14 +1710,17 @@ export function bindOpenItems(
         'A credit takes back invoice lines on the one account the invoice’s lines go to. Lines that choose their account, name a job, or are recognized over time cannot be credited this way.',
       );
     if (
-      siblings.documentTaxes?.some(
-        (tax) =>
-          tax.entityId === invoice.entityId || tax.entityId === own.entityId,
-      )
+      [invoice, own].filter((type) =>
+        siblings.documentTaxes?.some((tax) => tax.entityId === type.entityId),
+      ).length === 1
     )
       return reject(
-        'An invoice with sales tax cannot be credited line by line: how its tax is taken back has not been decided.',
+        'An invoice and a credit that takes back its lines have sales tax together or not at all: add it to both in one change.',
       );
+    issuers.set(own.entityId, {
+      ...issuers.get(own.entityId)!,
+      takesInvoiceLines: true,
+    });
     const live = (binding: OpenItemTypeBinding) => [
       binding.states.open,
       binding.states.partiallySettled,
@@ -2506,10 +2509,9 @@ export function draftLinesProblem(
       };
     const code = entry?.taxCode;
     if (codeFieldId !== undefined) {
-      if (!code)
-        return {
-          message: 'every component on a taxed document names a tax code',
-        };
+      // SALES-TAX-T3A: a charge may name none. Its lines are drafted without
+      // one, and Issue stops at each such line by name.
+      if (!code) continue;
       if ('code' in code && !TAX_CODE_PATTERN.test(code.code))
         return { message: 'a literal tax code is a catalog code' };
       if ('fieldId' in code) {

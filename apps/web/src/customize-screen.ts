@@ -359,6 +359,7 @@ interface CustomizationTargets {
   readonly shareBilling?: ServiceTargets['shareBilling'];
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
+  readonly salesTax?: ServiceTargets['salesTax'];
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
@@ -569,6 +570,14 @@ import {
 } from '../../../packages/customization/src/bill-stage-words.js';
 import type { BillStage } from '../../../packages/canonical-model/src/bill-stages.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
+import {
+  draftSalesTax,
+  salesTaxSentences,
+} from '../../../packages/customization/src/document-tax-draft.js';
+import {
+  salesTaxForms,
+  salesTaxSubmission,
+} from './customize-sales-tax-form.js';
 import {
   draftButtonWords,
   wordedButtonKey,
@@ -1349,6 +1358,21 @@ export async function renderCustomizeScreen(
             `<section class="panel" aria-label="What the moves mean preview">${moveKindSentences(
               targets.find((t) => t.entity === entity)!,
               member.meanings,
+            )
+              .map((line) => `<p>${escapeHtml(line)}</p>`)
+              .join('')}</section>`,
+          );
+        }
+        // SALES-TAX-T3A: an invoice and its credits, in one change.
+        if (submission.kind === 'declareDocumentTax') {
+          const targets = (await loadTargets()).salesTax ?? [];
+          const choice = salesTaxSubmission(submission);
+          const patch = draftSalesTax(targets, choice);
+          return drafted(
+            await service.draft(patch, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Sales tax preview">${salesTaxSentences(
+              targets.find((t) => t.invoice === choice.invoice)!,
+              choice,
             )
               .map((line) => `<p>${escapeHtml(line)}</p>`)
               .join('')}</section>`,
@@ -2908,6 +2932,7 @@ function overviewGroups(
       title: 'Documents and reports',
       content: [
         ratePlanForms(targets.ratePlanBindings),
+        salesTaxForms(targets.salesTax ?? []),
         documentFieldForm(targets),
         signatureSlotForms(targets),
         consentChangeForms(targets),
@@ -4760,6 +4785,8 @@ function describe(patch: PatchSummary): string {
       return 'Posting rule: a named step posts to the books (its debit and credit lines are listed in the change)';
     case 'endPostingRule':
       return 'Ends a posting rule (its reverse step still reverses what it posted)';
+    case 'declareDocumentTax':
+      return 'Sales tax on a document';
     case 'bindRatePlan':
       return 'Rate plan binding (prices and Generate charges)';
     case 'declareLineStock':

@@ -218,7 +218,10 @@ import {
 } from './document-posting.js';
 import { PERMISSION_BY_NAME_OPERATION_READER } from './permission-by-name.js';
 import { SHARED_NAMES_OPERATION_READER } from './shared-names.js';
-import { DOCUMENT_TAX_OPERATION_READER } from './document-tax.js';
+import {
+  DOCUMENT_TAX_CREDIT_OPERATION_READER,
+  DOCUMENT_TAX_OPERATION_READER,
+} from './document-tax.js';
 import {
   CUSTOMER_DECISION_SURFACE_READER,
   CUSTOMER_LINK_DAYS_SURFACE_READER,
@@ -590,6 +593,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   LOCKED_STAGE_OPERATION_READER,
   KEPT_RECORDS_OPERATION_READER,
   PARTS_SETTLED_OPERATION_READER,
+  DOCUMENT_TAX_CREDIT_OPERATION_READER,
 });
 
 /** query-catalog reader rungs. */

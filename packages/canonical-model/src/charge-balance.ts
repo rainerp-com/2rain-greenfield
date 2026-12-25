@@ -34,6 +34,9 @@ export interface ChargeBalance {
     readonly number: string;
     readonly cents: string;
   }[];
+  /** SALES-TAX-T3A: those invoices bear sales tax. What was used on them holds
+   * tax and the lines do not, so neither is taken off the other. */
+  readonly taxed?: true;
   /** BATCH-268: credits on those lines that a person drafted and nobody issued
    * yet. They take nothing off what stands; they are not asked for again. */
   readonly drafted?: readonly {
@@ -108,7 +111,8 @@ export function creditWords(
     invoices,
     loose,
     drafted = [],
-  }: Pick<ChargeBalance, 'invoices' | 'loose' | 'drafted'>,
+    taxed,
+  }: Pick<ChargeBalance, 'invoices' | 'loose' | 'drafted' | 'taxed'>,
   currency: string,
 ): string {
   const { money, listed } = wordsIn(currency);
@@ -116,7 +120,7 @@ export function creditWords(
     const on = sum(drafted);
     const said = `${drafted.length === 1 ? 'A credit' : 'Credits'} for ${money(on)} ${drafted.length === 1 ? 'is' : 'are'} drafted, not issued yet`;
     if (on < cents)
-      return `${said}; ${creditWords(cents - on, { invoices, loose }, currency)}`;
+      return `${said}; ${creditWords(cents - on, { invoices, loose, ...(taxed && { taxed }) }, currency)}`;
     return (
       said +
       (on > cents
@@ -128,9 +132,12 @@ export function creditWords(
     );
   }
   const on = standingOn(invoices);
-  if (!loose.length) return `give a credit for ${money(cents)} on ${on}.`;
+  if (!loose.length)
+    return `give a credit for ${money(cents)}${taxed ? ' before sales tax' : ''} on ${on}.`;
   const rest = cents - sum(loose);
   const [was, names] = loose.length === 1 ? ['was', 'names'] : ['were', 'name'];
+  if (taxed)
+    return `${money(cents)} before sales tax is to be credited on ${on}. ${listed(loose)}, sales tax included, ${was} used there already and ${names} no line. If that was for this, credit only what is left beside it: compare them with the tax on both.`;
   return `${listed(loose)} ${was} used on ${on} already and ${names} no line. If that was for this, ${rest > 0n ? `give a credit for the rest, ${money(rest)}, on ${on}` : 'nothing is left to credit'}; if it was for something else, that much is to be credited too.`;
 }
 

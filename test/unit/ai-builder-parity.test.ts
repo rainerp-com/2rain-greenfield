@@ -1216,6 +1216,12 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   },
   // MOVE-KIND-1: "What a move means" drafts an extendLifecycle meaning;
   // the drafter proposes the same member with the same labels.
+  // SALES-TAX-T3A: the form makes one member for the invoice and one for each
+  // credit; the drafter emits the same members in one change set.
+  'screen declareDocumentTax': {
+    kind: 'declareDocumentTax',
+    status: { member: true },
+  },
   'screen declareMoveKinds': {
     kind: 'extendLifecycle',
     status: measured(async () => {
@@ -1569,7 +1575,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareItemFlow',
   'addUploadCategory',
   'extendLifecycle',
-  'declareDocumentTax',
   'addPresentationRevision',
   'addCalendarResourceRowsRevision',
   'declareBookingSet',

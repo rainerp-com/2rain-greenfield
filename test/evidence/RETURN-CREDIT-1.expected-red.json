@@ -137,8 +137,8 @@
       "name": "return-credit-over-the-invoice",
       "file": "packages/postgres-provider/src/return-credit-plan.ts",
       "claim": "All credits of an invoice together, typed ones too, never take more than it billed.",
-      "original": "const taken = l.cents < room ? l.cents : room;",
-      "replacement": "const taken = room > 0n ? l.cents : 0n;",
+      "original": "const taken = l.cents < most ? l.cents : most;",
+      "replacement": "const taken = most > 0n ? l.cents : 0n;",
       "test": {
         "files": ["test/postgres/return-credit-edges.test.ts"],
         "namePattern": "^what came back is credited where it was billed, and never twice$"

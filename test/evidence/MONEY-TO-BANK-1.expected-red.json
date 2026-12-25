@@ -94,7 +94,7 @@
     },
     {
       "name": "mtb-reviewed-account-swapped",
-      "file": "db/migrations/0102_ledger_cost_objects.sql",
+      "file": "db/migrations/0297_document_tax_credits.sql",
       "claim": "What was reviewed for one account posts to that account only: without the confirmed digest a confirmation reviewed for 1010 would post CAD 12.00 to 1000.",
       "original": "  IF g.input#>>'{arguments,postingDigest}' IS DISTINCT FROM plan->>'postingDigest' THEN RAISE EXCEPTION 'openItemPost.previewChanged'; END IF;\n",
       "replacement": "",

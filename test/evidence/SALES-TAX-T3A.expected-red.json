@@ -1,0 +1,396 @@
+{
+  "version": 1,
+  "packet": "SALES-TAX-T3A",
+  "entries": [
+    {
+      "name": "t3a-credit-rounded-alone",
+      "claim": "The parts of a credited invoice give back exactly its tax: each is what is owed for all of them so far, less what was given back.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "round(before.unrounded + g.unrounded, doc_scale) - before.tax",
+      "replacement": "round(g.unrounded, doc_scale)",
+      "test": {
+        "files": ["test/postgres/sales-tax-credit-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-credit-parts.test.ts",
+          "name": "three thirds give back 10.00 and 4.00",
+          "expected": "three parts of an invoice do not give back exactly its tax"
+        },
+        {
+          "file": "test/postgres/sales-tax-credit-parts.test.ts",
+          "name": "a tax given back beyond its share is not taken back again",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/sales-tax-credit-parts.test.ts",
+          "name": "a hundred and fifty orders of parts and voids end at the tax of the invoice",
+          "expected": "round"
+        }
+      ]
+    },
+    {
+      "name": "t3a-credit-below-zero",
+      "claim": "A credit never takes back tax that an earlier one gave: the least it gives is nothing.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "greatest(round(before.unrounded + g.unrounded, doc_scale) - before.tax, round(0::numeric, doc_scale))",
+      "replacement": "(round(before.unrounded + g.unrounded, doc_scale) - before.tax)",
+      "test": {
+        "files": ["test/postgres/sales-tax-credit-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-credit-parts.test.ts",
+          "name": "a tax given back beyond its share is not taken back again",
+          "expected": "document_tax_assessments_tax_total_check"
+        }
+      ]
+    },
+    {
+      "name": "t3a-credit-at-todays-rate",
+      "claim": "A credit is reckoned at the rate the invoice was issued with, never at the newest one.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "THEN (l->>'base')::numeric * p.rate_percent * 0.01 ELSE 0 END)::text)\n        ORDER BY l->>'lineId', p.component_id), '[]') INTO parts",
+      "replacement": "THEN (l->>'base')::numeric * (SELECT v.rate_percent FROM platform.tax_catalog_version_components v\n          WHERE (v.tenant_id, v.environment_id, v.code_id, v.component_id) = (t, e, (l->>'codeId')::uuid, p.component_id)\n          ORDER BY v.version DESC LIMIT 1) * 0.01 ELSE 0 END)::text)\n        ORDER BY l->>'lineId', p.component_id), '[]') INTO parts",
+      "test": {
+        "files": ["test/postgres/sales-tax-credit-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-credit-parts.test.ts",
+          "name": "a rate entered since, for the same day even, changes no credit",
+          "expected": "a credit gave back tax at another rate than the invoice bore"
+        },
+        {
+          "file": "test/postgres/sales-tax-credit-parts.test.ts",
+          "name": "what was not taxed gives nothing back",
+          "expected": "a credit gave back a tax that was never charged"
+        },
+        {
+          "file": "test/postgres/sales-tax-credit-parts.test.ts",
+          "name": "a hundred and fifty orders of parts and voids end at the tax of the invoice",
+          "expected": "round"
+        }
+      ]
+    },
+    {
+      "name": "t3a-credit-of-an-exempt-line",
+      "claim": "What an invoice did not tax, its credit does not give back.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "(CASE WHEN p.exemption_scope IS NULL THEN (l->>'base')::numeric * p.rate_percent * 0.01 ELSE 0 END)",
+      "replacement": "((l->>'base')::numeric * p.rate_percent * 0.01)",
+      "test": {
+        "files": ["test/postgres/sales-tax-credit-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-credit-parts.test.ts",
+          "name": "what was not taxed gives nothing back",
+          "expected": "document_tax_exempt_zero"
+        }
+      ]
+    },
+    {
+      "name": "t3a-credit-counts-a-voided-one",
+      "claim": "A voided credit gives nothing back any more, so its share can be given again.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "          AND a.record_id <> own AND NOT EXISTS (SELECT FROM platform.document_tax_withdrawals w\n            WHERE (w.tenant_id, w.environment_id, w.assessment_id) = (t, e, a.assessment_id))) before",
+      "replacement": "          AND a.record_id <> own) before",
+      "test": {
+        "files": ["test/postgres/sales-tax-credit-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-credit-parts.test.ts",
+          "name": "a hundred and fifty orders of parts and voids end at the tax of the invoice",
+          "expected": "round"
+        }
+      ]
+    },
+    {
+      "name": "t3a-own-tax-not-counted",
+      "claim": "A credit counts against what the invoice billed with its own tax.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": " + (SELECT coalesce(sum((c->>'tax')::numeric), 0) FROM jsonb_array_elements(components) c)\n    INTO own",
+      "replacement": "\n    INTO own",
+      "test": {
+        "files": ["test/postgres/sales-tax-amounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-amounts.test.ts",
+          "name": "a credit with its tax and every other credit together never pass the invoice",
+          "expected": "the tax of a credit is not counted against the invoice"
+        }
+      ]
+    },
+    {
+      "name": "t3a-given-tax-not-counted",
+      "claim": "An earlier line credit counts against the invoice with the tax it gave back.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "+coalesce((SELECT a.tax_total FROM platform.document_tax_assessments a\n          WHERE (a.tenant_id,a.environment_id,a.document_entity_id,a.record_id)=($1,$2,$5,h.record_id)),0))::text",
+      "replacement": "+0)::text",
+      "test": {
+        "files": ["test/postgres/sales-tax-amounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-amounts.test.ts",
+          "name": "a credit with its tax and every other credit together never pass the invoice",
+          "expected": "the tax an earlier credit gave back is not counted"
+        }
+      ]
+    },
+    {
+      "name": "t3a-tax-read-by-a-stranger",
+      "claim": "The tax of an invoice is read only by who may read the invoice.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "IF NOT FOUND OR NOT north_star_internal.ledger_may(a.company_id, reading->>'permissionId', reading->>'sourceEntityId') THEN",
+      "replacement": "IF NOT FOUND THEN",
+      "test": {
+        "files": ["test/postgres/sales-tax-amounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-amounts.test.ts",
+          "name": "who may not read the invoice reads nothing of its tax",
+          "expected": "a stranger read the tax of an invoice"
+        }
+      ]
+    },
+    {
+      "name": "t3a-credit-after-a-rollback",
+      "claim": "A taxed invoice is never credited by a release that would keep its tax.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "    RAISE EXCEPTION 'openItemPost.creditInvoiceTaxed'; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/sales-tax-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it",
+          "expected": "a taxed invoice was credited and its tax kept"
+        }
+      ]
+    },
+    {
+      "name": "t3a-typed-code-drafted-away",
+      "claim": "A tax code a person typed where the charge names none is kept by the next Generate.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "              classify(line.componentId).taxCode !== undefined &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/sales-tax-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the generated draft asks too; a code typed on its line is taken, and Generate charges leaves it",
+          "expected": "the typed code is drafted away again"
+        },
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it",
+          "expected": "A required template value or source record is unavailable"
+        }
+      ]
+    },
+    {
+      "name": "t3a-named-code-changed",
+      "claim": "A tax code that a charge names is not changed on its line without a word.",
+      "file": "packages/postgres-provider/src/supplied-line-words.ts",
+      "original": "        return first?.blank.includes(code);",
+      "replacement": "        return first !== undefined;",
+      "test": {
+        "files": ["test/postgres/sales-tax-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-form.test.ts",
+          "name": "a charge with a code drafts, issues and prints with both taxes",
+          "expected": "a tax code the charge named was changed without a word"
+        }
+      ]
+    },
+    {
+      "name": "t3a-lines-in-order-of-ids",
+      "claim": "Issue names the lines without a tax code as a person counts them, whatever their IDs.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "            .sort(byLineNumber);",
+      "replacement": "            .sort(() => 0);",
+      "test": {
+        "files": ["test/postgres/sales-tax-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the draft typed by hand asks for a code and names its lines",
+          "expected": "not as a person counts them"
+        }
+      ]
+    },
+    {
+      "name": "t3a-blank-code-issued",
+      "claim": "A line without a tax code stops Issue and is named; it is never taxed as nothing.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      if (blank.length)\n",
+      "replacement": "      if (blank.length < 0)\n",
+      "test": {
+        "files": ["test/postgres/sales-tax-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the draft typed by hand asks for a code and names its lines",
+          "expected": "not as a person counts them"
+        },
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the generated draft asks too; a code typed on its line is taken, and Generate charges leaves it",
+          "expected": "a drafted line without a tax code was not stopped at Issue"
+        },
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it",
+          "expected": "A required template value or source record is unavailable"
+        }
+      ]
+    },
+    {
+      "name": "t3a-old-bill-not-voided",
+      "claim": "A bill issued before tax was turned on is voided after it, without tax, though its type bears tax by now.",
+      "file": "db/migrations/0081_document_tax.sql",
+      "original": "  IF NOT FOUND THEN RETURN false; END IF;\n  INSERT INTO platform.document_tax_withdrawals",
+      "replacement": "  IF NOT FOUND AND EXISTS (SELECT FROM platform.document_tax_assessments a\n    WHERE (a.tenant_id, a.environment_id, a.document_entity_id) = (t, e, entity)) THEN RAISE EXCEPTION 'tax.assessmentInvalid'; END IF;\n  IF chosen IS NULL THEN RETURN false; END IF;\n  INSERT INTO platform.document_tax_withdrawals",
+      "test": {
+        "files": ["test/postgres/sales-tax-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "a bill issued before tax is voided after it: its own two lines, and no tax",
+          "expected": "a bill issued before tax could not be voided"
+        }
+      ]
+    },
+    {
+      "name": "t3a-printed-by-the-release",
+      "claim": "A bill issued with tax prints it also after a release without tax was put back.",
+      "file": "packages/postgres-provider/src/document-tax-print.ts",
+      "original": "        issue.item.entityId === template.entityId &&",
+      "replacement": "        issue.item.entityId === template.entityId &&\n        issue.tax !== undefined &&",
+      "test": {
+        "files": ["test/postgres/sales-tax-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-live.test.ts",
+          "name": "the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it",
+          "expected": "an issued bill lost its tax on paper"
+        }
+      ]
+    },
+    {
+      "name": "t3a-room-without-tax",
+      "claim": "The credit of returned goods never drafts more than fits with its tax.",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "original": "taxed ? taxed.amounts[at]! : room",
+      "replacement": "taxed ? room : room",
+      "test": {
+        "files": ["test/postgres/sales-tax-returned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-returned.test.ts",
+          "name": "goodwill of 40.00 used: 64.91 before tax is 74.00 with it, and Issue takes it",
+          "expected": "issue preview refused"
+        },
+        {
+          "file": "test/postgres/sales-tax-returned.test.ts",
+          "name": "two lines: the first whole, then what fits",
+          "expected": "issue preview refused"
+        },
+        {
+          "file": "test/postgres/sales-tax-returned.test.ts",
+          "name": "a line credit of 57.00 with tax and goodwill of 57.00: nothing is left, and nothing is drafted",
+          "expected": "the tax of a line credit is left out of what is left"
+        },
+        {
+          "file": "test/postgres/sales-tax-returned.test.ts",
+          "name": "where a cent does not fit, the largest amount that does, and it says so",
+          "expected": "issue preview refused"
+        }
+      ]
+    },
+    {
+      "name": "t3a-room-forgets-given-tax",
+      "claim": "What is left of a taxed invoice counts the tax its line credits gave back.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "SELECT room - coalesce(sum(a.tax_total), 0) INTO room",
+      "replacement": "SELECT room - 0 * coalesce(sum(a.tax_total), 0) INTO room",
+      "test": {
+        "files": ["test/postgres/sales-tax-returned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-returned.test.ts",
+          "name": "a line credit of 57.00 with tax and goodwill of 57.00: nothing is left, and nothing is drafted",
+          "expected": "the tax of a line credit is left out of what is left"
+        }
+      ]
+    },
+    {
+      "name": "t3a-credit-currency",
+      "claim": "A taxed invoice in another currency gives back its tax in that currency.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "(invoice.currency_code, invoice.scale, invoice.direction",
+      "replacement": "('CAD'::text, invoice.scale, invoice.direction",
+      "test": {
+        "files": ["test/postgres/sales-tax-amounts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-amounts.test.ts",
+          "name": "an invoice in another currency is taxed and credited in it",
+          "expected": "a credit in another currency gives back no tax"
+        }
+      ]
+    },
+    {
+      "name": "t3a-taxed-less-untaxed",
+      "claim": "A corrected return never names a difference of an amount with tax and one without.",
+      "file": "packages/canonical-model/src/charge-balance.ts",
+      "original": "  if (taxed)\n",
+      "replacement": "  if (!taxed && taxed)\n",
+      "test": {
+        "files": ["test/unit/batch-268-join.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-268-join.test.ts",
+          "name": "SALES-TAX-T3A: a credit with tax is not taken off an amount before tax",
+          "expected": "a difference of an amount with tax and one without is named"
+        }
+      ]
+    },
+    {
+      "name": "t3a-corrected-tax-not-seen",
+      "claim": "Whether an invoice bears tax is read from its stored total and lines.",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "...(standing.some((row) => row.taxed) && { taxed: true as const }),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/sales-tax-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-corrected.test.ts",
+          "name": "a corrected return on a taxed invoice: an amount before tax and a credit with tax are never taken off each other",
+          "expected": "a credit with tax is taken off an amount without it"
+        }
+      ]
+    }
+  ]
+}

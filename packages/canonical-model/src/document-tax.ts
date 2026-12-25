@@ -21,17 +21,24 @@ import type { DocumentTaxDeclaration } from './document-tax-schema.js';
  * The binder refuses by name what the assessment could not keep safe: a type
  * with no issuing role or no lines, no document date to fall back to, a
  * second entry for one type, a money scale above the catalog's 6 places, a
- * line code that is not a required text field, half an exemption pair, a
+ * line code that is not a text field, half an exemption pair, a
  * tax point that is not a date, a credit-side type with no declared tax point
  * (a credit reverses at the original's rate), and a tax total that a generic
  * write could set or that is not an optional exact decimal at the item's
- * scale. Omission emits nothing, so a release without the key keeps the bytes
+ * scale. SALES-TAX-T3A: a credit that takes back invoice lines declares none of
+ * these but its total, because every rate comes from the invoice's own evidence. Omission emits nothing, so a release without the key keeps the bytes
  * the preceding compiler produced.
  */
 // Operation catalog reader 14 reads an issue binding's tax block (TAX-2).
 // Assigned by the orchestrator (NUMBER-RESERVATIONS.md; 12 and 13 belong to
 // packets not yet merged); it claims every reader below.
 export const DOCUMENT_TAX_OPERATION_READER = 14;
+/**
+ * SALES-TAX-T3A: a taxed credit that takes back invoice lines. A runtime below
+ * this rung would ask its lines for a code, so a release declaring one is
+ * refused below it.
+ */
+export const DOCUMENT_TAX_CREDIT_OPERATION_READER = 224;
 export const DOCUMENT_TAX_BINDING_VERSION = 'documentTax/v1' as const;
 /** The largest money scale the tax catalog computes at (0081: scale 0-6). */
 export const DOCUMENT_TAX_MAXIMUM_SCALE = 6;
@@ -58,7 +65,9 @@ export const DocumentTaxBinding = z.strictObject({
   documentDateFieldId: id,
   taxPointFieldId: id.optional(),
   taxTotalFieldId: id,
-  lineTaxCodeFieldId: id,
+  lineTaxCodeFieldId: id.optional(),
+  /** The tax is that of the invoice lines this credit takes back. */
+  fromInvoice: z.literal(true).optional(),
   lineExemptionReasonFieldId: id.optional(),
   lineExemptComponentsFieldId: id.optional(),
 });
@@ -74,6 +83,8 @@ export interface DocumentTaxIssuer {
   readonly roleFieldIds: readonly string[];
   readonly lineEntityId?: string | undefined;
   readonly scale: number;
+  /** A credit whose lines each name the invoice line they take back. */
+  readonly takesInvoiceLines?: boolean | undefined;
 }
 
 export type DocumentTaxesBinding =
@@ -113,6 +124,16 @@ export function declaresDocumentTaxes(
   revision: VersionedNormalizedApplicationPackage,
 ): boolean {
   return documentTaxDeclarationsOf(revision).length > 0;
+}
+
+/** True when a taxed credit takes its tax from the invoice it names. */
+export function declaresTaxedLineCredit(definition: unknown): boolean {
+  return (
+    hasDocumentTaxes(definition) &&
+    (definition as { documentTaxes: readonly object[] }).documentTaxes.some(
+      (tax) => !('lineTaxCodeFieldId' in tax) || !tax.lineTaxCodeFieldId,
+    )
+  );
 }
 
 /** True when an untyped normalized definition carries the key. */
@@ -187,15 +208,26 @@ export function bindDocumentTaxes(
         subject,
         `A taxed document's money scale is at most ${String(DOCUMENT_TAX_MAXIMUM_SCALE)} places.`,
       );
-    const code = fieldOf(issuer.lineEntityId, declaration.lineTaxCodeFieldId);
+    const fromInvoice = issuer.takesInvoiceLines === true;
     if (
-      !code ||
-      code.fieldType.kind !== 'textFieldType' ||
-      code.presence !== 'required'
+      fromInvoice &&
+      (declaration.lineTaxCodeFieldId !== undefined ||
+        declaration.taxPointFieldId !== undefined ||
+        declaration.lineExemptionReasonFieldId !== undefined ||
+        declaration.lineExemptComponentsFieldId !== undefined)
     )
       return refuse(
-        declaration.lineTaxCodeFieldId,
-        'The line tax code is a required text field of the line type, holding a catalog code.',
+        subject,
+        'A credit that takes back invoice lines gives back the tax those lines were issued with; it declares no tax code, tax point or exemption of its own.',
+      );
+    if (
+      !fromInvoice &&
+      fieldOf(issuer.lineEntityId, declaration.lineTaxCodeFieldId)?.fieldType
+        .kind !== 'textFieldType'
+    )
+      return refuse(
+        declaration.lineTaxCodeFieldId ?? subject,
+        'The line tax code is a text field of the line type, holding a catalog code.',
       );
     const reason = declaration.lineExemptionReasonFieldId;
     const exempt = declaration.lineExemptComponentsFieldId;
@@ -225,7 +257,11 @@ export function bindDocumentTaxes(
         declaration.taxPointFieldId,
         'The tax point is a date field of the document.',
       );
-    if (issuer.side === 'credit' && declaration.taxPointFieldId === undefined)
+    if (
+      issuer.side === 'credit' &&
+      !fromInvoice &&
+      declaration.taxPointFieldId === undefined
+    )
       return refuse(
         subject,
         "A credit-side taxed document declares its tax point: the original document's, so a credit reverses at the rate the original bore.",
@@ -267,7 +303,9 @@ export function bindDocumentTaxes(
         ? { taxPointFieldId: declaration.taxPointFieldId }
         : {}),
       taxTotalFieldId: declaration.taxTotalFieldId,
-      lineTaxCodeFieldId: declaration.lineTaxCodeFieldId,
+      ...(fromInvoice
+        ? { fromInvoice: true as const }
+        : { lineTaxCodeFieldId: declaration.lineTaxCodeFieldId! }),
       ...(reason !== undefined && exempt !== undefined
         ? {
             lineExemptionReasonFieldId: reason,

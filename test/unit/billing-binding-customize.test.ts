@@ -562,12 +562,6 @@ const REFUSALS: readonly {
     message: 'a tax code needs a taxed document type',
   },
   {
-    row: 'R10 no tax code on a taxed invoice',
-    base: taxedBase,
-    members: [member()],
-    message: 'every component on a taxed document names a tax code',
-  },
-  {
     row: 'R12 an owner-required field Generate cannot fill',
     base: () =>
       withField(unboundBase(), NOTE, {
@@ -627,6 +621,11 @@ for (const refusal of REFUSALS)
     assert.equal(result.message, refusal.message);
     assert.equal(result.patchIndex, refusal.members.length - 1);
   });
+
+test('SALES-TAX-T3A: a charge without a tax code binds onto a taxed invoice', () => {
+  const result = bind(taxedBase(), member());
+  assert.equal(result.status, 'applied', JSON.stringify(result));
+});
 
 test('refuses R16 author-supplied IDs; R18 (slice 1b) now parses booking possession', () => {
   const recorded = customization.preparePatchForRecording(parse(member()));

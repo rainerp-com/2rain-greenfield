@@ -76,6 +76,11 @@ import {
 } from './document-company-brand.js';
 import { renderDocumentPdf } from './document-pdf.js';
 import {
+  printsTax,
+  readPrintedTax,
+  withPrintedTax,
+} from './document-tax-print.js';
+import {
   documentQueryDigest,
   documentSourceField,
   documentSourceQuery,
@@ -784,8 +789,23 @@ export class PostgresDocumentGateway implements DocumentGateway {
     ).catch((error) => documentDatabaseError(error, deadline));
     if (inputs.record.revision !== initial.revision) throw unavailableBinding();
 
+    // SALES-TAX-T3A: what is printed of the tax was stored at Issue and never
+    // changes, so the revision checked again below covers it too.
+    const taxes = printsTax(view, template)
+      ? await this.withRecord(
+          view,
+          target,
+          permissions,
+          deadline,
+          async (client, record) => {
+            checkSameRecord(initial, record);
+            return readPrintedTax(client, view, template, target.recordId);
+          },
+        )
+      : [];
     const input = {
       ...inputs.input,
+      blocks: withPrintedTax(inputs.input.blocks, taxes, template.format),
       name: safeDocumentPdfText(brand.displayName),
       ink: brand.ink,
       accent: brand.accent,

@@ -1609,8 +1609,8 @@ export function openDocument(
   ];
 }
 
-/** CREDIT-PART-1: the one income account an untaxed invoice's lines go to and
- * their line type; undefined where a line by line credit is not offered. */
+/** CREDIT-PART-1: the one income account an invoice's lines go to and
+ * their line type, and whether the invoice has sales tax; undefined where a line by line credit is not offered. */
 function lineCreditOf(
   op: Extract<
     OpenItemOperationBinding,
@@ -1622,19 +1622,22 @@ function lineCreditOf(
   return direction === 'receivable' &&
     lines &&
     role?.allowedRoleIds.length === 1 &&
-    !op.tax &&
     !role.lineRoleFieldId &&
     !role.stockLineFieldId &&
     !role.stockLines &&
     !role.costObjectLink &&
     !role.recognition
-    ? { role: role.defaultRoleId, lines: lines.entityId }
+    ? {
+        role: role.defaultRoleId,
+        lines: lines.entityId,
+        ...(op.tax && { taxed: true as const }),
+      }
     : undefined;
 }
 
 /** PAIRS-FIX-1: why a credit of an invoice's own lines is not offered. */
 export const LINE_CREDIT_LEFT_OUT =
-  'Line by line, a credit takes back chosen lines of one invoice, never more than was billed. It is not possible for an invoice with sales tax, or whose lines choose their own account, name a job or are recognized over months. Credit such an invoice against one account instead, where it is offered.';
+  'Line by line, a credit takes back chosen lines of one invoice, never more than was billed. It is not possible for an invoice whose lines choose their own account, name a job or are recognized over months. Credit such an invoice against one account instead, where it is offered.';
 
 /** Both the document and its counterparty must be readable. Direction
  * and counterparty are taken from the bound debit, never from form data. */
@@ -1655,7 +1658,7 @@ export function staffSettlementTargets(
     stock: boolean;
     recognized: boolean;
     /** CREDIT-PART-1: what a credit of its own lines would reverse. */
-    lineCredit?: { role: string; lines: string };
+    lineCredit?: { role: string; lines: string; taxed?: true };
     /** SUPPLIER-CREDIT-1: the return whose goods this bill type billed. */
     goods?: { entity: string; lines: string };
   }[] = [];
@@ -1841,6 +1844,10 @@ export function draftSettlement(
           : undefined,
         goods,
       ),
+      // SALES-TAX-T3A: a credit of a taxed invoice's lines gives its tax back.
+      ...(byLine && target.lineCredit!.taxed
+        ? [{ kind: 'declareDocumentTax', schemaVersion: 'v6', entity }]
+        : []),
       ...applicationDocument(
         application,
         receipt.applicationLabel.trim(),

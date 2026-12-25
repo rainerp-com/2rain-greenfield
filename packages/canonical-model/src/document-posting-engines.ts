@@ -32,6 +32,10 @@ import {
   declaresKeptRecords,
   KEPT_RECORDS_OPERATION_READER,
 } from './kept-records.js';
+import {
+  declaresTaxedLineCredit,
+  DOCUMENT_TAX_CREDIT_OPERATION_READER,
+} from './document-tax.js';
 import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
 import { declaresOpenedRecords } from './opened-record.js';
 import {
@@ -479,6 +483,10 @@ export function postingOperationReaderFloors(
   // CREDIT-PART-1: a runtime below this rung would credit past the invoice.
   if (declaresCreditLines(revision))
     declared.push(CREDIT_LINES_OPERATION_READER);
+  // SALES-TAX-T3A: a runtime below this rung would ask the lines of a taxed
+  // credit for a code of their own.
+  if (declaresTaxedLineCredit(revision))
+    declared.push(DOCUMENT_TAX_CREDIT_OPERATION_READER);
   // SUPPLIER-CREDIT-1: a runtime below this rung would credit goods sent back
   // without taking anything off what waits for them.
   if (declaresReturnedGoods(revision))
