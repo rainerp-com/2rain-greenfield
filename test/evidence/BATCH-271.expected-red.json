@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BATCH-271",
+  "entries": [
+    {
+      "name": "b271-robot-behind-an-expired-yes",
+      "claim": "A yes to an expired lot is a person's: the table itself refuses a robot, whatever writes to it.",
+      "file": "db/migrations/0306_shop_stock.sql",
+      "original": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.stock_expired_yes\n  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is refused in every column that records a person or their yes",
+          "expected": "stock_expired_yes\\.principal_id"
+        }
+      ]
+    }
+  ]
+}

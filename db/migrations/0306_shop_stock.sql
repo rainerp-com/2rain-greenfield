@@ -56,6 +56,13 @@ DO $$ DECLARE one text; BEGIN
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC,north_star_runtime',one);
     EXECUTE format('CREATE TRIGGER row_kept BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.%I
       FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.stock_part_row_kept()',one); END LOOP; END $$;
+-- A switch, a date and a yes are a person's: no robot stands behind one (0245).
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.stock_part_switches
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.stock_lot_dates
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.stock_expired_yes
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 
 -- Opened here by name.
 CREATE FUNCTION north_star_internal.stock_part_open(named text) RETURNS boolean
