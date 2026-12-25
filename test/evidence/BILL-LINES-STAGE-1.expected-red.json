@@ -281,7 +281,7 @@
         {
           "file": "test/postgres/taken-stages.test.ts",
           "name": "a cancelled order bills no slip, and every place says what is lost",
-          "expected": "0 !== 1"
+          "expected": "regular expression /Removed Seal kit on Order 3 from its open invoice"
         }
       ]
     },

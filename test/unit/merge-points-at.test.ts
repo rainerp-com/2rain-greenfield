@@ -356,9 +356,6 @@ const DESIGN: Readonly<Record<string, string>> = {
   mapPlacements: 'an address stays with the record it is of',
   meterReadings:
     'asked: readings newer than those of the one that stays, `dueLeftBehind`',
-  firstPages: 'rules: names lists, reports and buttons; no record',
-  stepDeadlines:
-    'rules: names a stage, a date and a type of closed days; a late record is read, never kept',
   companyBudget:
     'rules: names the type of the budget rows; a row names an account by its code',
   changeHistories:

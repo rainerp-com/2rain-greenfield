@@ -225,6 +225,8 @@ const NEVER_A_STEP = {
   MODULE_NAMED_RECORD_MERGED: 'a step names no record',
   MODULE_MERGE_STOCK_MOVED: 'a step restores nothing',
   ORDERED_FOR_EXTRA: 'a step writes no line',
+  // DROP-SHIP-1.
+  MODULE_DIRECT_ORDER_REFUSED: 'a step writes no line',
   MODULE_ARCHIVE_BOOKED: 'a step archives nothing',
   MODULE_MOVE_APPROVAL_NOT_NEEDED:
     'only whoever asks for an approval is told it, and a step asks for none',

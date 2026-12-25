@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, the posting kernel, one migration (`0306_shop_stock.sql`, the join renumbers). No permission, role, ledger role, account, tax rule, change kind or reader rung. No STOP. No pin of customer B moved. Fits any trade that keeps stock: repair, food, building supplies, hire.
+Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, the posting kernel, one migration (`0304_shop_stock.sql`, the join renumbers). No permission, role, ledger role, account, tax rule, change kind or reader rung. No STOP. No pin of customer B moved. Fits any trade that keeps stock: repair, food, building supplies, hire.
 
 ## What a person sees
 - **Stock typed in late.** Same limit (7 days), same code. The page and the assistant say the day typed, the last day possible and the way out: that day with the real day in the note, or a stock count. A day whose books are closed is never named. A slip prepared too long ago is told to be discarded and prepared again.
@@ -22,7 +22,7 @@ Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: s
 - Undo: dates and switches change back. The yes and the history are kept; the four tables take no update or delete.
 
 ## Where
-`0306_shop_stock.sql`; `stock-lot-expiry.ts` (asked by the posting after `enforceTrackedUnits`), `lot-expiry-screens.ts`, `pick-list-read.ts`, `sayLateStock` in the kernel, `lateStockSentence` in the runtime; `SharedLots` in `apps/web/src/stock-numbers.ts`; `daily-stock.ts` decides the pages, `surface-composition.ts` draws them.
+`0304_shop_stock.sql`; `stock-lot-expiry.ts` (asked by the posting after `enforceTrackedUnits`), `lot-expiry-screens.ts`, `pick-list-read.ts`, `sayLateStock` in the kernel, `lateStockSentence` in the runtime; `SharedLots` in `apps/web/src/stock-numbers.ts`; `daily-stock.ts` decides the pages, `surface-composition.ts` draws them.
 
 ## Review
 - Round 1, REVISE: one lot was filled in for every line; a slip was asked about on the day it was prepared; the list said "nothing" where it did not know. All three and the eight smaller points repaired. Round 2, ACCEPT at `82af8f99a`.
