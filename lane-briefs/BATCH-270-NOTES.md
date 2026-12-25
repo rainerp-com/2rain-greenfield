@@ -20,6 +20,11 @@ Migrations by order of join from 0297, a gap is not allowed. Operation readers a
     **Correct one statement at the join:** HIRE S10 was NOT settled by the owner; it is the reasoning of HIRE-RIGHT-1 (a part week by the time used, 425.00; a plan with a day price of 50.00 charges 450.00). In PROOF-2-list.md (head and row S10) and PROOF-2.md write "differs by design, the owner has not been asked yet" instead of "settled otherwise by the owner". It stays counted apart.
     The two REPAIR S33 tests only type 120.00 and place no order: write that in the row; it is mended with the cure.
 While something waits: gates, shared PostgreSQL files and the joined tests below.
+## JOIN REVIEW, round 2: ACCEPT at b07ff7aaa. One repair more in this batch, before `merge(BATCH-270): all pieces joined`
+- **B2b** settlement-capability-executor.ts:1736-1754, Confirm of the built-in sales order: it says by how much the limit is passed ("by 400.00 CAD"), so who sees only own records works out a colleague's 4,800.00. Leave the amount out for who sees only own records of a type that counts, by the same question B2 uses, not a second one; the limit still refuses, who sees all keeps the words. Red test first, one control.
+- If cheap: B1 gets a test on a link of a LINE, and the signed-bundle check uses a real ID (minor points of the review). What does not fit goes into the record under Limits.
+Everything below is done and accepted.
+
 ## JOIN REVIEW of 50bda0f31: REVISE, nothing lost, three crossings to repair (all binding; whole text: origin/claude/review-BATCH-270:reviews/BATCH-270.md)
 Repair these FIRST, each red test first, each with one expected-red control, each its own commit and push:
 - **B1** record-changes-read.ts `readableOf`: a record read by a tick (Customer, Item, Location, and its lines) shows in "Changes" only the links in `sharedRecordRelationIds`; every other link is "left out", also when the person may read the linked type.
