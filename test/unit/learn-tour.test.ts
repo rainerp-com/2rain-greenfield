@@ -210,7 +210,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MAKE-STOCK-1: + Preview finished goods, on Add to a record type.
     // SEND-MAIL-1 adds five: Send by email, Change it and Read and approve
     // here; Review the email and Yes, send it below. No declared Task has them.
-    '<button type="submit">': 38,
+    // MONEY-ASKS-1: + Review bill it again, on a voided invoice's page.
+    '<button type="submit">': 39,
     '<button class="primary-action" type="submit">': 2,
     // SIGNIN-CARE-1: Review the reversal, on a posted journal; it opens the
     // review and saves nothing.
@@ -292,7 +293,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MONEY-TO-BANK-1: + Review, after picking the cash account.
     // REPEAT-BILL-1: + Issue, on the review of the ticked invoices.
     // PREPAID-SPREAD-1: + Review the rest, after picking a cost to end early.
-    '<button class="primary-action" type="submit">': 7,
+    // MONEY-ASKS-1: + Bill it again, on that review.
+    '<button class="primary-action" type="submit">': 8,
     // REPEAT-BILL-1: the presses of "Ready to check"; no step of a declared
     // Task, so no tour names them.
     '<button type="submit" class="secondary-action" name="checkPress" value="': 1,
