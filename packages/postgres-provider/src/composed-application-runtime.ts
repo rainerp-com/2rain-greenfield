@@ -3,6 +3,7 @@ import { buyingOrders } from './buying-orders.js';
 import { cashFlowRead } from './cash-flow-read.js';
 import { paymentRun } from './payment-run.js';
 import { repeatingJournals } from './repeating-journals.js';
+import { openingBills } from './opening-bills.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
@@ -371,6 +372,7 @@ export interface ComposedApplicationRuntime {
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
   readonly paymentRun: ReturnType<typeof paymentRun>;
   readonly cashFlow: ReturnType<typeof cashFlowRead>;
+  readonly openingBills: ReturnType<typeof openingBills>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
@@ -763,6 +765,11 @@ export async function createComposedApplicationRuntime(
         runtimePool,
         policy,
         queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
+      openingBills: openingBills(
+        runtimePool,
         operationGateway,
         operationMediation,
       ),

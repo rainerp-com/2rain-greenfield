@@ -28,6 +28,7 @@ import type { BookingSetTarget } from './booking-set.js';
 import type { BudgetOffer } from './change-kinds/declare-budget.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
+import type { OpeningBillsOffer } from './apply/opening-bills.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
 import type { TimeCorrectionsOffer } from './change-kinds/declare-time-corrections.js';
 import type { DayClockOffer } from './change-kinds/declare-day-clock.js';
@@ -415,6 +416,7 @@ export interface CustomizationTargets {
   readonly budgetOffers?: readonly BudgetOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
+  readonly openingBillsOffers?: readonly OpeningBillsOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
   readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly clockStagesOffers?: readonly ClockStagesOffer[];

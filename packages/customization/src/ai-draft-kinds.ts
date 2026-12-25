@@ -682,12 +682,6 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'BOM-5 lands the member applied by hand (the typed change through the Customize service; the Customize screen has no form for it and only names it in the change list); its form and the choice draft over listed record types with lines, their Item links, number fields and lifecycle states come with the planner that reads flows, so the model never names an ID it was not offered (design §8).',
   },
-  declareOpenItemCarryIn: {
-    since: '2026-12-11',
-    owner: 'OO-2b',
-    reason:
-      'OO-2a lands the carry-in declaration through Customize; OO-2b adds the executor and the capability-children entry (the assistant prepares, a person confirms), and with it the choice draft over listed posted open-item types and their money fields, so the model never names an ID it was not offered (OPENING-OPEN-ITEMS design read amendment 11).',
-  },
   addTimeEntries: {
     since: '2026-12-08',
     owner: 'TIME-CLOCK slice 3',

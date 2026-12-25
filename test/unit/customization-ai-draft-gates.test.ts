@@ -169,6 +169,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_BUYING_ORDERS_INVALID: false,
   // BOOKS-MONTH-1: another listed pair, or the other choice, can be right.
   CUSTOMIZE_MONTHLY_BOOKS_INVALID: true,
+  CUSTOMIZE_OPEN_BILLS_INVALID: false,
   CUSTOMIZE_OPENED_STAGES_CONFLICT: false,
 };
 

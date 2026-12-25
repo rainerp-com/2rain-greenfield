@@ -1199,7 +1199,6 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',
-  'declareOpenItemCarryIn',
   'declareCustomerLink',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',

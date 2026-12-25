@@ -404,6 +404,7 @@ export async function startComposedApplication(
           paymentRun: runtime.paymentRun,
           cashFlow: runtime.cashFlow,
         }),
+        openingBills: runtime.openingBills,
         whoHas: runtime.whoHas,
         stockTracking: runtime.stockTracking,
         dailyStock: runtime.dailyStock as never,

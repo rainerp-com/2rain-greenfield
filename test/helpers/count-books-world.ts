@@ -29,6 +29,7 @@ export type Step = {
 export async function openStockDifferences(
   pool: World['pool'],
   opened = true,
+  kind = 'stockDifferences',
 ): Promise<void> {
   const { rows } = await pool.query<{ t: string; e: string }>(
     'SELECT tenant_id AS t,environment_id AS e FROM platform.active_release_pointers LIMIT 1',
@@ -43,7 +44,7 @@ export async function openStockDifferences(
     { tenantId: t, environmentId: e } as never,
     opened,
     {
-      kinds: ['stockDifferences'],
+      kinds: [kind],
       ruling: 'test ruling: the owner on counts in the books',
     },
   );

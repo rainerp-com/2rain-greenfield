@@ -230,6 +230,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and COUNT-BOOKS-1, no part of a design at all: whether a count, scrap or
  * damage may post into the books, asked by the posting itself (migration 0299):
  *   stockDifferences
+ * and MOVE-IN-1, asked by the posting too (migration 0311): opening stock at its
+ * cost against opening balance equity:
+ *   openingStock
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
@@ -245,6 +248,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'pricedBy',
   'fillGaps',
   'stockDifferences',
+  'openingStock',
   'approvalAmount',
   'roleChoices',
   'lotExpiry',
