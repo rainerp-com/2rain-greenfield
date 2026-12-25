@@ -201,8 +201,8 @@
       "name": "t4a-rules-of-all-companies",
       "claim": "The page shows the rules of one company only.",
       "file": "db/migrations/0304_tax_rules.sql",
-      "original": "WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)); END $$;",
-      "replacement": "WHERE (r.tenant_id, r.environment_id) = (t, e)); END $$;",
+      "original": "WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company));",
+      "replacement": "WHERE (r.tenant_id, r.environment_id) = (t, e));",
       "test": {
         "files": ["test/postgres/tax-rules-entry.test.ts"]
       },
