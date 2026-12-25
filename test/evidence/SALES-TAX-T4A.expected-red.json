@@ -509,8 +509,13 @@
         },
         {
           "file": "test/postgres/sales-tax-rules.test.ts",
+          "name": "a fixed code that a person cleared, with a reason, is not put back when the line is drafted again: 84.00, not 0.00",
+          "expected": "it does not say what kind of line it is"
+        },
+        {
+          "file": "test/postgres/sales-tax-rules.test.ts",
           "name": "SALES-TAX-T4A: the tax code of each line by the rules of the company, and why",
-          "expected": "1 subtest failed"
+          "expected": "2 subtests failed"
         }
       ]
     },
