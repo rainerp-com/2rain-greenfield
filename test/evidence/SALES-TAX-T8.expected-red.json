@@ -409,8 +409,8 @@
       "name": "t8-longest-that-works",
       "claim": "The longest period that is named really works.",
       "file": "db/migrations/0305_tax_report.sql",
-      "original": "WHERE f.lines<=most AND f.documents<=most;",
-      "replacement": "WHERE f.lines<=2*most AND f.documents<=most;",
+      "original": "WHERE f.lines>most OR f.assessed>most",
+      "replacement": "WHERE f.lines>2*most OR f.assessed>2*most",
       "test": {
         "files": ["test/postgres/tax-report-size.test.ts"]
       },
@@ -419,6 +419,11 @@
           "file": "test/postgres/tax-report-size.test.ts",
           "name": "20,000 bills: no figure, and the longest period that works is named and works",
           "expected": "a part of the bills was shown as the whole"
+        },
+        {
+          "file": "test/postgres/tax-report-size.test.ts",
+          "name": "money received does not shorten the longest period that is named",
+          "expected": "the longest period is cut short"
         }
       ]
     },
@@ -575,6 +580,96 @@
           "file": "test/unit/tax-report-page.test.ts",
           "name": "the page is composed in the local demo and not in the real sign-in",
           "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "t8-longest-without-receipts",
+      "claim": "Money received does not shorten the longest period that is named.",
+      "file": "db/migrations/0305_tax_report.sql",
+      "original": "(r.role_id='northstar.ledger:role.deferred_revenue' OR r.role_class IN ('income','expense'))",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/tax-report-size.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report-size.test.ts",
+          "name": "money received does not shorten the longest period that is named",
+          "expected": "the longest period is cut short"
+        }
+      ]
+    },
+    {
+      "name": "t8-right-of-one-company",
+      "claim": "The right in one company does not open the report of another.",
+      "file": "db/migrations/0305_tax_report.sql",
+      "original": "SELECT platform.ledger_report_access(company,released,pinned_fence,epoch)\n    AND",
+      "replacement": "SELECT EXISTS (SELECT FROM platform.ledger_companies c WHERE platform.ledger_report_access(c.company_id,released,pinned_fence,epoch))\n    AND",
+      "test": {
+        "files": ["test/postgres/tax-report-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "\"Read posted books\" opens the report of its company, and no other",
+          "expected": "the right in one company opened the report of another"
+        }
+      ]
+    },
+    {
+      "name": "t8-asks-the-accountant",
+      "claim": "A bill older than the books brings a question for the accountant, never an instruction to report.",
+      "file": "apps/web/src/tax-report.ts",
+      "original": "Ask your accountant whether their tax was already reported and whether the opening entry already holds it.",
+      "replacement": "Report their tax from the bills themselves.",
+      "test": {
+        "files": ["test/unit/tax-report-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "a bill older than the books: page, print and file ask the accountant, and none says what to report",
+          "expected": "without the question for the accountant"
+        }
+      ]
+    },
+    {
+      "name": "t8-file-warns",
+      "claim": "The file says not to use figures that do not agree.",
+      "file": "apps/web/src/tax-report.ts",
+      "original": "        [TIE_WARNING],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/tax-report-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "the file says not to use figures that do not agree, as the page and the print do",
+          "expected": "not to be used"
+        },
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "the file holds every figure and every sentence that the page holds",
+          "expected": "the file leaves out what the page holds"
+        }
+      ]
+    },
+    {
+      "name": "t8-current-month",
+      "claim": "Only the month of today is called the current month.",
+      "file": "apps/web/src/tax-report.ts",
+      "original": "through === null ? 'current month'",
+      "replacement": "through !== '' ? 'current month'",
+      "test": {
+        "files": ["test/unit/tax-report-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "only the month of today is called the current month",
+          "expected": "another month is called the current month"
         }
       ]
     }

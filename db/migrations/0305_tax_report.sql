@@ -260,17 +260,43 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'rows',(SELECT coalesce(jsonb_agg(jsonb_build_object('day',day,'entry',entry_number::text,'origin',origin,'void',coalesce(reason_code='openItem.void',false),
         'source',record_id IS NOT NULL,'type',visible->>'source_type_id','record',visible->>'record_id','amount',trim_scale(amount)::text) ORDER BY n),'[]') FROM named))) END END INTO answer;
   IF answer->>'kind' <> 'narrow' THEN RETURN answer; END IF;
-  -- Too much: the last day up to which the same first day fits, if there is one.
-  SELECT max(f.day) INTO longest FROM (
-    SELECT c.day,sum(c.lines) OVER (ORDER BY c.day) AS lines,sum(c.documents) OVER (ORDER BY c.day) AS documents FROM (
-      SELECT x.accounting_date AS day,count(l.entry_id) AS lines,
-        count(DISTINCT x.entry_id) FILTER (WHERE x.entry_kind='posting' AND x.reason_code IN ('openItem.issue','openItem.void')) AS documents
-        FROM platform.ledger_entries x LEFT JOIN (platform.ledger_lines l JOIN platform.ledger_accounts a
-            ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(l.tenant_id,l.environment_id,l.company_id,l.account_id)
-            AND a.kind_role_id IN ('northstar.ledger:role.tax_payable','northstar.ledger:role.tax_recoverable'))
-          ON (l.tenant_id,l.environment_id,l.entry_id)=(x.tenant_id,x.environment_id,x.entry_id)
-        WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day GROUP BY 1) c) f
-    WHERE f.lines<=most AND f.documents<=most;
+  -- Too much: the day before the first one that no longer fits, if there is one.
+  -- Counted as the limit above counts; what it does not count (money received, a
+  -- supplier's bill without tax) never shortens the period.
+  SELECT CASE WHEN min(f.day)>since_day THEN min(f.day)-1 END INTO longest FROM (
+    SELECT c.day,sum(sum(c.lines)) OVER w AS lines,sum(sum(c.assessed)) OVER w AS assessed,sum(sum(c.taxes)) OVER w AS taxes,sum(sum(c.bare)) OVER w AS bare FROM (
+      SELECT x.accounting_date AS day,count(*) AS lines,0::bigint AS assessed,0::bigint AS taxes,0::bigint AS bare
+        FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,company_id,entry_id,currency_code)
+        JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+        WHERE a.kind_role_id IN ('northstar.ledger:role.tax_payable','northstar.ledger:role.tax_recoverable')
+          AND (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day GROUP BY 1
+      UNION ALL
+      SELECT d.day,0,count(*),sum((SELECT count(*) FROM platform.document_tax_component_totals k
+          WHERE (k.tenant_id,k.environment_id,k.assessment_id)=(t,e,d.assessment_id))),0 FROM (
+        SELECT x.accounting_date AS day,s.assessment_id FROM platform.ledger_entries x JOIN platform.document_tax_assessments s
+            ON (s.tenant_id,s.environment_id,s.document_entity_id,s.record_id,s.company_id,s.currency_code)
+              =(x.tenant_id,x.environment_id,x.source_type_id,x.record_id,x.company_id,x.currency_code)
+          WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day
+            AND x.reason_code IN ('openItem.issue','openItem.void') AND x.entry_kind='posting'
+        UNION ALL
+        SELECT s.tax_point,s.assessment_id FROM platform.document_tax_assessments s
+          WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,company) AND s.tax_point BETWEEN since_day AND through_day
+            AND NOT EXISTS (SELECT FROM platform.ledger_entries i
+              WHERE (i.tenant_id,i.environment_id,i.company_id,i.source_type_id,i.record_id,i.currency_code)
+                =(t,e,company,s.document_entity_id,s.record_id,s.currency_code) AND i.reason_code='openItem.issue' AND i.entry_kind='posting')) d GROUP BY 1
+      UNION ALL
+      SELECT x.accounting_date,0,0,0,count(*) FROM platform.ledger_entries x
+        WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day
+          AND x.reason_code IN ('openItem.issue','openItem.void') AND x.entry_kind='posting'
+          AND EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_core_roles r ON r.role_id=l.role_id
+            WHERE (l.tenant_id,l.environment_id,l.entry_id)=(t,e,x.entry_id)
+              AND (r.role_id='northstar.ledger:role.deferred_revenue' OR r.role_class IN ('income','expense')))
+          AND EXISTS (SELECT FROM platform.ledger_lines l WHERE (l.tenant_id,l.environment_id,l.entry_id)=(t,e,x.entry_id)
+            AND l.role_id='northstar.ledger:role.receivable')
+          AND NOT EXISTS (SELECT FROM platform.document_tax_assessments s JOIN platform.document_tax_lines k USING (tenant_id,environment_id,assessment_id)
+            WHERE (s.tenant_id,s.environment_id,s.document_entity_id,s.record_id)=(t,e,x.source_type_id,x.record_id)) GROUP BY 1) c
+      GROUP BY c.day WINDOW w AS (ORDER BY c.day)) f
+    WHERE f.lines>most OR f.assessed>most OR f.taxes>3*most OR f.bare>most;
   RETURN jsonb_build_object('kind','narrow','from',since_day,'longest',longest);
 -- No calendar resolves a void's day: the report is unavailable, never a part.
 EXCEPTION WHEN raise_exception THEN

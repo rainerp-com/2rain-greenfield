@@ -811,7 +811,11 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
+<<<<<<< HEAD
 const CLASSIFIED = 2166;
+=======
+const CLASSIFIED = 2143;
+>>>>>>> 2442574cb
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix

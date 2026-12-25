@@ -180,11 +180,13 @@ import {
 } from './open-accounts.js';
 import {
   bareNote,
+  TIE_WARNING,
   brokenSentence,
   earlyNote,
   leftOverSentence,
   madeAt,
   narrowSentence,
+  openedNote,
   originWords,
   TAX_ACCOUNT_COLUMNS,
   TAX_COLUMNS,
@@ -10379,7 +10381,7 @@ function taxTieHtml(report: TaxReport, links: TaxReportLinks): string {
       ? '<p role="status" data-tax-tie="agrees">The tax of these bills agrees with the tax accounts in the books.</p>'
       : '<p role="status" data-tax-tie="empty">No tax account moved in this period.</p>';
   const more = report.brokenCount - report.broken.length;
-  return `<section class="print-section" role="alert" data-tax-tie="differs"><h2>Does not agree with the books</h2><p>Do not use these figures before this is cleared up. Ask whoever keeps the books.</p><ul>${report.accounts
+  return `<section class="print-section" role="alert" data-tax-tie="differs"><h2>Does not agree with the books</h2><p>${TIE_WARNING}</p><ul>${report.accounts
     .filter((row) => !zeroAmount(row.difference))
     .map(
       (row) =>
@@ -10398,7 +10400,7 @@ function taxTieHtml(report: TaxReport, links: TaxReportLinks): string {
     )}${more > 0 ? `<li>And ${String(more)} more.</li>` : ''}</ul></section>`;
 }
 
-/** Bills older than the books: named once, with what can be done. */
+/** Bills older than the books: named once, with what to ask the accountant. */
 function taxEarlyHtml(report: TaxReport, links: TaxReportLinks): string {
   if (!report.earlyCount) return '';
   const more = report.earlyCount - report.early.length;
@@ -10564,7 +10566,7 @@ export function taxReportBody(
   const facts = `${escapeHtml(company)}${company ? ' · ' : ''}${escapeHtml(from)} to ${escapeHtml(through)} · ${escapeHtml(report.meta.zone)}`;
   const guidance = `${taxCountingHtml()}<p>${escapeHtml(madeAt(report))}. Nothing is filed from here.</p>`;
   const opened = report.meta.opened
-    ? '<p data-tax-opened>This is the current month. Choose other days for another period.</p>'
+    ? `<p data-tax-opened>${openedNote(ask.through)}</p>`
     : '';
   if (print)
     return {
