@@ -2,7 +2,7 @@
 
 Status: BUILDING (seven pieces joined; the others wait for their reviews)
 CI tier: pending full
-Branch `packet/BATCH-271` from `packet/BATCH-270` `8622e48a0`; batch 270 merged up to `30ee0b805`. Integrator lane: no new feature. Pieces still in review are tried on `packet/BATCH-271-try`, which is never merged.
+Branch `packet/BATCH-271` from `packet/BATCH-270` `8622e48a0`; batch 270 merged up to `7d5a73a14`. Integrator lane: no new feature. Pieces still in review are tried on `packet/BATCH-271-try`, which is never merged.
 
 ## Pieces
 | Piece | Joined | Migration | For the owner |
@@ -22,7 +22,7 @@ Readers: 227 (budget, operation), 228 (chart, surface; monthly books, operation)
 - **SECTIONS-ONE-BILL-1 with PROOF-2's cured scenarios** (batch 270). `proof2-cured.ts` read "Margin after labour", which is gone; it reads the labour figure itself. Expected amounts unchanged.
 - **LOOSE-ENDS-271 with PROOF-2.** REPAIR S21 needs no choice of the owner any more for a cancelled or closed job.
 - **PROOF-2's list:** five rows up (HIRE S23, MAKE 11, 27, 28, 33): 49 whole, 44 with a gap, 23 wrong, 9 cannot be set up, 1 by design.
-- **`staff_member_closed_part`** (0305) starts from 0302 and adds two rows. Every other restated function was compared with its last text; only the pieces' own lines differ.
+- **`staff_member_closed_part`** (0305) starts from 0302 and adds two rows. `staff-review-kinds.test.ts` reads the last text in the stream and compares it with every closed part, both ways, so a later text that drops a row is red. Every other restated function was compared with its last text; only the pieces' own lines differ.
 - **Company B's words** moved once more than each lane's own pin, because LOOSE-ENDS-271's sentence and BUDGET-CHARTS-1's and SECTIONS-ONE-BILL-1's stand together. Its release is the same bytes.
 
 - **MOVE-IN-1 with SHOP-STOCK-1:** `inventory-posting-service.ts`. Opening stock skips the day limit, and so the late sentence too. Opening stock is not one of WAITING-STOCK-1's arrivals.
@@ -57,7 +57,6 @@ New: all of `HIRE-FAULTS-2` (7), `BUDGET-CHARTS-1` (38), `SHOP-STOCK-1` (28), `L
 ## Open
 - **SHOP-STOCK-1 changed product code after its acceptance** (`b75889182`): the caller now names the operations that bring stock in, and the database no longer checks that they do. Not joined: the notes ask for a repair first.
 - The assistant's guide to labour cost (`declare-labour-cost.ts`) still says "Margin after labour".
-- `proof2-finish-undone-while-out` points at 0288: batch 270 repairs it (its point 12).
 - Owed at the end: `part-pairs` and the database picture again (both are current for six pieces), the fresh-tenant picture, the shard map, the full gates.
 
 ## Test it yourself
