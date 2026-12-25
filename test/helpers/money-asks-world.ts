@@ -129,7 +129,20 @@ export const MONEY_STEPS: readonly Step[] = [
   held('Deposits held', 'D', JOB),
 ];
 
-/** The same, where a job also hands over a unit that comes back. */
+/** The same, and the company says that a deposit is a part of the price. */
+export const PRICE_STEPS: readonly Step[] = [
+  ...MONEY_STEPS,
+  {
+    name: 'A deposit is a part of the price',
+    draft: () => ({
+      kind: 'declareHeldMoney',
+      entity: entity(HELD),
+      partOfPrice: true,
+    }),
+  },
+];
+
+/** The first, where a job also hands over a unit that comes back. */
 export const HIRE_STEPS: readonly Step[] = [
   ...MONEY_STEPS,
   {

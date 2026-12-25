@@ -15,7 +15,7 @@ import { voidAnswerWords } from '../../apps/web/src/void-asks.js';
 import { balanceWords } from '../../packages/canonical-model/src/charge-balance.js';
 import {
   nothingToCredit,
-  overOnLetGo,
+  waivedCounts,
 } from '../../packages/canonical-model/src/let-go.js';
 import {
   BillAgainArguments,
@@ -38,6 +38,7 @@ import {
   HIRE_STEPS,
   JOB,
   MONEY_STEPS,
+  PRICE_STEPS,
   PAYMENT,
 } from '../helpers/money-asks-world.js';
 import { entity, field, relation, type Json } from '../helpers/proof-names.js';
@@ -179,15 +180,23 @@ test('without an agreed amount, or with work whose sum is open or taxed, nothing
   );
 });
 
-test('where something is handed over that comes back, the money may be a security', () => {
-  const hire = released(HIRE_STEPS);
-  const plan = heldWorthPlan(
-    view(undefined, hire.payloads),
-    hire.storage,
-    entity(HELD),
-  )!;
-  assert.equal(plan.unknown, 'comesBack');
-  assert.ok(plan.priced.length, 'the hire has an agreed price all the same');
+test('held money is a part of the price only where the company says so', () => {
+  const of = (steps: typeof MONEY_STEPS) => {
+    const one = released(steps);
+    return heldWorthPlan(
+      view(undefined, one.payloads),
+      one.storage,
+      entity(HELD),
+    )!;
+  };
+  // Never worked out from what else the design has: a unit that comes back.
+  const hire = of(HIRE_STEPS);
+  assert.deepEqual([hire.unknown, hire.partOfPrice], [null, false]);
+  assert.equal(
+    heldWorthPlan(view(), storage, entity(HELD))!.partOfPrice,
+    false,
+  );
+  assert.equal(of(PRICE_STEPS).partOfPrice, true);
 });
 
 test('“Bill it again” is derived for a customer invoice alone, under the right of its Void', () => {
@@ -306,18 +315,70 @@ test('the page: each line, their sum, and whoever may not read them is told so',
   );
 });
 
-test('what is too much falls on lines that were let go only from the newest back', () => {
-  const lines = (...all: readonly (readonly [number, boolean])[]) =>
-    all.map(([cents, letGo]) => ({ cents: BigInt(cents), letGo }));
-  const free = (over: number, of: ReturnType<typeof lines>) =>
-    Number(overOnLetGo(BigInt(over), of));
-  // Month 1 let go, month 2 invoiced: 300.00 less comes off month 2.
-  assert.equal(free(30_000, lines([60_000, true], [60_000, false])), 0);
-  assert.equal(free(90_000, lines([60_000, true], [60_000, false])), 30_000);
-  // The other way round, all of it is nobody's to give.
-  assert.equal(free(30_000, lines([60_000, false], [60_000, true])), 30_000);
-  assert.equal(free(90_000, lines([60_000, false], [60_000, true])), 60_000);
-  assert.equal(free(-5, lines([60_000, true])), 0);
+test('a line that was let go counts for what its own days cost now, and never for more', () => {
+  const day = (n: number) =>
+    new Date(Date.UTC(2026, 4, 4) + n * 86_400_000).toISOString();
+  const line = (
+    lineId: string,
+    from: number,
+    to: number,
+    cents: number,
+    waived = false,
+  ) => ({
+    lineId,
+    componentId: 'time',
+    occurrence: '["time","b"]',
+    periodStart: day(from),
+    periodEnd: day(to),
+    cents: String(cents),
+    waived,
+  });
+  /** 30.00 a day, but for the days that are down. */
+  const owed =
+    (...down: readonly number[]) =>
+    (_: string, __: string, through: number) => {
+      let sum = 0n;
+      for (let n = 0; Date.parse(day(n)) < through; n += 1)
+        if (!down.includes(n)) sum += 3_000n;
+      return sum;
+    };
+  const through = Date.parse(day(14));
+  const counts = (
+    lines: ReturnType<typeof line>[],
+    cost: Parameters<typeof waivedCounts>[1],
+    goesOn = false,
+    until = through,
+  ) => Object.fromEntries(waivedCounts(lines, cost, until, goesOn));
+  const week1 = line('w', 0, 7, 21_000, true);
+  const week2 = line('l', 7, 14, 21_000);
+  assert.deepEqual(counts([week1, week2], owed()), { w: 21_000n });
+  assert.deepEqual(counts([week1, week2], owed(2, 3)), { w: 15_000n });
+  // A dearer day is not the waived line's to pay for.
+  assert.deepEqual(counts([line('w', 0, 7, 9_000, true)], owed()), {
+    w: 9_000n,
+  });
+  // The hire ended before it began, or runs on ahead of what was billed.
+  const ends = Date.parse(day(5));
+  assert.deepEqual(
+    counts([line('w', 7, 14, 21_000, true)], owed(), false, ends),
+    { w: 0n },
+  );
+  assert.deepEqual(
+    counts([line('w', 0, 28, 84_000, true)], owed(2), true, ends),
+    { w: 84_000n },
+  );
+  // Another line for some of the same days takes its part first.
+  assert.deepEqual(counts([week1, line('l', 2, 4, 1_000)], owed(2, 3)), {
+    w: 14_000n,
+  });
+  // One that bills other days too, or a price that is gone: nobody can tell.
+  assert.deepEqual(counts([week1, line('l', 0, 14, 1_000)], owed()), {
+    w: null,
+  });
+  assert.deepEqual(
+    counts([week1], () => null),
+    { w: null },
+  );
   assert.equal(
     nothingToCredit([
       { on: '2026-05-04', by: 'Ana' },

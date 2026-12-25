@@ -1698,8 +1698,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       : undefined;
   }
 
-  /** Refuses a hold above what its record is worth, in this person's words;
-   * what the review says of one that is not. Asked as the module's role. */
+  /** What a review says of a hold beside what its record bills, in this
+   * person's words; refused above it where the design says that the money is a
+   * part of the price. `above`: every figure, to be written down with a hold
+   * that goes above it. Asked as the module's role. */
   async #withinWorth(
     client: PoolClient,
     scope: { readonly tenantId: string; readonly environmentId: string },
@@ -1711,7 +1713,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       readonly amount: string;
     },
     lock: boolean,
-  ): Promise<string | null> {
+  ): Promise<{ readonly said: string; readonly above: string | null } | null> {
     if (!plan) return null;
     const answer = await heldWorth(
       client,
@@ -1731,7 +1733,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         'openItem.holdAboveWorth',
         sayFor([answer.refused], told)[0]!.text,
       );
-    return sayFor([answer.said], told)[0]!.text;
+    return {
+      said: sayFor([answer.said], told)[0]!.text,
+      above: answer.above ? answer.said.text : null,
+    };
   }
 
   /** Refused unless the item's stored applied equals its ledger's live sum. */
@@ -2633,7 +2638,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               false,
             ),
           );
-          if (said) detail += ` ${said}`;
+          if (said) detail += ` ${said.said}`;
         }
         return {
           input: {
@@ -3087,6 +3092,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const target = this.#storage.item(binding.issue.item);
     const source = this.#storage.item(binding.apply.source);
     const sourceStates = binding.apply.source.states;
+    /** MONEY-ASKS-1: the figures of a hold above what its record bills. */
+    let above: string | null | undefined;
     await withModuleRuntimeRole(client, async () => {
       const counterparty = await this.#counterparty(
         client,
@@ -3145,18 +3152,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       if (available < total) return refused('openItem.exceedsBalance');
       // MONEY-ASKS-1: the last lock before the books: of two holds for one
       // record, the second counts the first.
-      await this.#withinWorth(
-        client,
-        request.context,
-        this.#heldWorthPlan(request.view, binding),
-        told,
-        {
-          holdId: prepared.recordId,
-          currency,
-          amount: decimal(total, scale),
-        },
-        true,
-      );
+      above = (
+        await this.#withinWorth(
+          client,
+          request.context,
+          this.#heldWorthPlan(request.view, binding),
+          told,
+          {
+            holdId: prepared.recordId,
+            currency,
+            amount: decimal(total, scale),
+          },
+          true,
+        )
+      )?.above;
     });
     // The target always posts: a plan that would write no entry (books not
     // started, or a zero total) refuses, and the plan must be the one the
@@ -3240,6 +3249,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         ...applied.metadata,
         source: end.recordId,
         sourceRevision: String(applied.revision),
+        ...(above && { heldAboveWorth: above }),
       },
     };
   }

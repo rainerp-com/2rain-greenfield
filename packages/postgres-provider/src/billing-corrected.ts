@@ -16,10 +16,7 @@ import {
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import type { ChargeBalance } from '../../canonical-model/src/charge-balance.js';
-import {
-  overOnLetGo,
-  type LetGoLine,
-} from '../../canonical-model/src/let-go.js';
+import type { LetGoLine } from '../../canonical-model/src/let-go.js';
 import type { SurfaceComposition } from '../../canonical-model/src/schemas.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -354,6 +351,7 @@ export async function standingOf(
 }
 
 interface NetLine {
+  readonly lineId?: string;
   readonly componentId: string;
   /** Without what the charges bill again (`own`). */
   readonly cents: string;
@@ -361,37 +359,28 @@ interface NetLine {
   /** MONEY-ASKS-1: kept as billed on a voided invoice. */
   readonly letGo?: LetGoLine | undefined;
 }
-/** The issued lines as the charges count them, the oldest first. */
+/** The issued lines as the charges count them. */
 export const notBilledAgain = (
   lines: readonly {
     readonly lineId: string;
     readonly componentId: string;
     readonly cents: string;
-    readonly periodStart: string;
   }[],
   credits: LineCredits,
   letGo: LetGoLines,
 ): readonly NetLine[] =>
-  oldestFirst(lines).map(({ lineId, componentId, cents }) => {
+  lines.map(({ lineId, componentId, cents }) => {
     const { own, other } = credits.get(lineId) ?? { own: 0n, other: 0n };
     return {
+      lineId,
       componentId,
       cents: String(BigInt(cents) - own),
       other,
       letGo: letGo.get(lineId),
     };
   });
-/** As the credits for unused time lay them, the other way round. */
-export const oldestFirst = <
-  Line extends { readonly lineId: string; readonly periodStart: string },
->(
-  lines: readonly Line[],
-): readonly Line[] =>
-  lines.toSorted(
-    (a, b) =>
-      Date.parse(a.periodStart) - Date.parse(b.periodStart) ||
-      (a.lineId < b.lineId ? -1 : 1),
-  );
+const WAIVED_UNTOLD_WHY =
+  'some of it was billed on an invoice that was voided and is not to be billed, and what those days cost now cannot be told.';
 
 /** What one rule is owed for the booking that stands, from what stands of it
  * and what its use costs. */
@@ -407,6 +396,8 @@ export async function chargeBalance(
   price: () => Promise<{
     readonly cents: string;
     readonly parts: Readonly<Record<string, string>>;
+    /** What the lines that were let go count as billed under that price. */
+    readonly waived?: ReadonlyMap<string, bigint | null>;
   }>,
 ): Promise<ChargeBalance> {
   const { exchanged, givesBack, ...rest } = told;
@@ -422,40 +413,34 @@ export async function chargeBalance(
       'the booked one was exchanged for another, and an invoice line does not say for which it was.',
     );
   try {
-    const { cents, parts } = await price();
+    const { cents, parts, waived } = await price();
     const issued = new Map<string, bigint>();
-    for (const line of lines)
+    // MONEY-ASKS-1: a line that was let go is settled for what its own days
+    // cost now, and nothing above that is anybody's to give back.
+    const free: LetGoLine[] = [];
+    let letGo = 0n;
+    for (const line of lines) {
+      let billed = BigInt(line.cents);
+      if (line.letGo) {
+        const counts = waived?.get(line.lineId ?? '');
+        if (counts === null) return unknown(WAIVED_UNTOLD_WHY);
+        if (counts !== undefined && counts < billed) billed = counts;
+        letGo += billed;
+        free.push(line.letGo);
+      }
       issued.set(
         line.componentId,
-        (issued.get(line.componentId) ?? 0n) + BigInt(line.cents),
+        (issued.get(line.componentId) ?? 0n) + billed,
       );
+    }
     // A charge bills what a part of its rule costs above its own lines.
     let next = 0n;
     // Its own draft gives back what is above, less what other credits gave.
     let above = -lines.reduce((sum, { other }) => sum + other, 0n);
-    // MONEY-ASKS-1: what was let go is settled, but for what of it is above
-    // the cost now: that is nobody's to give back.
-    const free = lines.flatMap(({ letGo }) => letGo ?? []);
-    let letGo = lines.reduce(
-      (sum, line) => (line.letGo ? sum + BigInt(line.cents) : sum),
-      0n,
-    );
     for (const part of new Set([...Object.keys(parts), ...issued.keys()])) {
       const more = BigInt(parts[part] ?? '0') - (issued.get(part) ?? 0n);
       if (more > 0n) next += more;
-      else {
-        const settled = overOnLetGo(
-          -more,
-          lines
-            .filter((line) => line.componentId === part)
-            .map((line) => ({
-              cents: BigInt(line.cents),
-              letGo: !!line.letGo,
-            })),
-        );
-        letGo -= settled;
-        above -= more + settled;
-      }
+      else above -= more;
     }
     return {
       ...known,

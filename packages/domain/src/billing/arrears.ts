@@ -38,6 +38,10 @@ import {
   type TimeSoFar,
 } from '../../../canonical-model/src/billing-cover.js';
 import {
+  waivedCounts,
+  type RentLine,
+} from '../../../canonical-model/src/let-go.js';
+import {
   advanceComponentIds,
   type BilledStart,
 } from '../../../canonical-model/src/billing-charge-set.js';
@@ -382,6 +386,10 @@ export function reviewArrearsCharges(
     /** PAUSE-RENT-1: the same with its pauses counted as use, only when it has
      * any: whether taking them off changes the price is asked, never guessed. */
     owedUnpaused?: OwedThrough | undefined;
+    /** MONEY-ASKS-1: the live lines, some of them let go by a void: what each
+     * of those counts as billed is left here. Without `whole` nothing else is
+     * reviewed. */
+    waived?: WaivedAsk | undefined;
   },
 ) {
   // The protocol shape is enforced where it is consumed, so any provider's
@@ -425,6 +433,16 @@ export function reviewArrearsCharges(
     evidence.termPins = [...movedTermPins(plan, evidence, options.billedFrom)];
   if (options?.soFar === 'asked')
     options.soFar = timeSoFar(plan, structuredClone(evidence), use);
+  if (options?.waived) {
+    options.waived.counted = waivedNow(
+      plan,
+      structuredClone(evidence),
+      use,
+      options.waived.lines,
+      options.whole?.until,
+    );
+    if (!options.whole) return { status: 'notDue' as const };
+  }
   if (options?.whole) {
     Object.assign(
       options.whole,
@@ -499,6 +517,36 @@ const untilNow = (
       evidence.serviceEnd,
     )),
 });
+export interface WaivedAsk {
+  readonly lines: readonly RentLine[];
+  counted?: ReadonlyMap<string, bigint | null>;
+}
+/** MONEY-ASKS-1: by the running total that says which days a line is for. */
+function waivedNow(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+  lines: readonly RentLine[],
+  /** The whole service as it is planned, or absent: until the review. */
+  until?: string,
+) {
+  const end = evidence.serviceEnd;
+  const asOf =
+    until && instant(until) > instant(evidence.asOf) ? until : evidence.asOf;
+  const through = Math.min(
+    instant(asOf),
+    end === null ? Infinity : instant(end),
+  );
+  const begun = through > instant(evidence.anchor) && !isIdle(use);
+  return waivedCounts(
+    lines,
+    begun
+      ? owedThrough(plan, untilNow(plan, { ...evidence, asOf }, use))
+      : () => 0n,
+    through,
+    begun && (end === null || instant(end) > through),
+  );
+}
 /** HIRE-CORRECT-1: the whole service in one quote, by the calculation that
  * bills it. */
 function wholePrice(

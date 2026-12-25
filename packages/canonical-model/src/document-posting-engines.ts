@@ -87,9 +87,11 @@ import {
   CREDIT_QUANTITY_OPERATION_READER,
   declaresCreditLines,
   declaresDocumentSending,
+  declaresHeldPrice,
   declaresCreditQuantity,
   declaresTargetIssue,
   DOCUMENT_SENDING_OPERATION_READER,
+  HELD_PRICE_OPERATION_READER,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
   openItemPostingReaderFloors,
@@ -556,6 +558,8 @@ export function postingOperationReaderFloors(
   // MARK-SENT-1: a runtime below this rung cannot read the declared choice.
   if (declaresDocumentSending(revision))
     declared.push(DOCUMENT_SENDING_OPERATION_READER);
+  // MONEY-ASKS-1: nor that held money is a part of the price.
+  if (declaresHeldPrice(revision)) declared.push(HELD_PRICE_OPERATION_READER);
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);

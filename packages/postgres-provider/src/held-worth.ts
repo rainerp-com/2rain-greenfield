@@ -1,16 +1,19 @@
 /**
- * MONEY-ASKS-1: money held for a record is at most what that record is worth.
+ * MONEY-ASKS-1: money held for a record beside what that record bills.
  *
- * What a record is worth is only what its release bills at an agreed amount:
- * the lines a "Bill lines" button puts on a customer's invoice, whole or in
- * shares, of the record itself and of the live records linked to it. Nothing
- * else is guessed to be a price: a plain number may be hours, and a money
- * field may be a cost. Where part of the work is billed by time, by what was
- * taken or by a price rule, nobody knows the sum yet; where the invoice adds
- * sales tax, a deposit may rightly be more than the amounts before it. And
- * where something is handed over that comes back, a hired unit or lent goods,
- * the money may be a security for it and no payment towards the price: a hold
- * itself does not say which. Then nothing is compared, and the review says so.
+ * What a record bills is only what its release bills at an agreed amount: the
+ * lines a "Bill lines" button puts on a customer's invoice, whole or in shares,
+ * of the record itself and of the live records linked to it. Nothing else is
+ * guessed to be a price: a plain number may be hours, and a money field may be
+ * a cost. Where part of the work is billed by time, by what was taken or by a
+ * price rule, nobody knows the sum yet, and an invoice that adds sales tax comes
+ * to more than the lines. Then nothing is compared, and the review says so.
+ *
+ * Whether the money is a part of that price or a security is never guessed
+ * either. Where the company's design says that this kind of held money is a
+ * part of the price (`heldAs`), more than the price is refused. Without that
+ * word both figures are shown before a person says yes, nothing is refused, and
+ * what went above the price is written down with the hold.
  *
  * Money that was held for the record and is used on a bill of it since counts
  * as held: it is a part of the price that the customer paid ahead.
@@ -51,8 +54,6 @@ const GenerationsSchema =
 
 /** Why nothing is compared, as the review says it. */
 const UNKNOWN = {
-  comesBack:
-    'something is handed over with it that comes back, and the money may be a security for that',
   noAmount: 'it has no amount that is billed as agreed',
   open: 'part of it is billed by time, by what was taken or by a price rule, and that sum is not known yet',
   tax: 'its invoices add sales tax, which no amount on the record has yet, and a deposit may be with it',
@@ -82,6 +83,8 @@ export interface HeldWorthPlan {
   readonly heldForEntityId: string;
   readonly linkRelationId: string;
   readonly unknown: Unknown | null;
+  /** The design says this money is a part of the price. */
+  readonly partOfPrice: boolean;
   readonly priced: readonly Priced[];
   /** The hold types of this record type, each with its "Held for". */
   readonly holds: readonly {
@@ -132,13 +135,10 @@ export function heldWorthPlan(
       ? []
       : GenerationsSchema.parse(surface.documentGenerations);
   const catalog = parsePinnedOperationCatalog(operation);
-  const comesBack = returningOwners(view, catalog);
   const priced: Priced[] = [];
-  let returns = false;
   let open = false;
   let taxed = false;
   const from = (sourceEntityId: string, link: string | null) => {
-    const before = priced.length;
     for (const { sourceEntityId: source, target } of generations) {
       if (target.kind === 'collect') {
         open ||= target.sources.some(
@@ -182,16 +182,6 @@ export function heldWorthPlan(
         registeredSemanticQueryFromPinnedView(view, bindings.quoteQueryId)
           ?.sourceEntityId === sourceEntityId,
     );
-    // The record that is held for, and each that counts towards its worth.
-    if (link === null || priced.length > before)
-      returns ||=
-        comesBack.has(sourceEntityId) ||
-        storage.relations.some(
-          (one) =>
-            one.targetEntityId === sourceEntityId &&
-            one.relationId.endsWith('_parent') &&
-            comesBack.has(one.sourceEntityId),
-        );
   };
   from(heldForEntityId, null);
   for (const relation of storage.relations)
@@ -200,7 +190,7 @@ export function heldWorthPlan(
       relation.sourceEntityId !== heldForEntityId
     )
       from(relation.sourceEntityId, relation.relationId);
-  const holds = catalog.flatMap((one) => {
+  const all = catalog.flatMap((one) => {
     const binding = 'openItem' in one ? one.openItem : undefined;
     if (!isOpenItemTargetIssue(binding) || !holdsMoney(binding)) return [];
     const { item } = binding.issue;
@@ -214,6 +204,7 @@ export function heldWorthPlan(
             totalFieldId: item.totalFieldId,
             stateFieldId: item.stateFieldId,
             currencyFieldId: item.currencyFieldId,
+            partOfPrice: item.heldAs === 'partOfPrice',
             live: [
               item.states.open,
               item.states.partiallySettled,
@@ -223,6 +214,11 @@ export function heldWorthPlan(
         ]
       : [];
   });
+  const partOfPrice = all.some(
+    (one) => one.entityId === holdEntityId && one.partOfPrice,
+  );
+  // Against the price only what is a part of it counts, never a security.
+  const holds = partOfPrice ? all.filter((one) => one.partOfPrice) : all;
   const paid = new Set(
     catalog.flatMap((one) => {
       const binding = 'openItem' in one ? one.openItem : undefined;
@@ -249,15 +245,8 @@ export function heldWorthPlan(
   return {
     heldForEntityId,
     linkRelationId,
-    unknown: returns
-      ? 'comesBack'
-      : open
-        ? 'open'
-        : !priced.length
-          ? 'noAmount'
-          : taxed
-            ? 'tax'
-            : null,
+    unknown: open ? 'open' : !priced.length ? 'noAmount' : taxed ? 'tax' : null,
+    partOfPrice,
     uses,
     priced,
     holds: holds.filter(
@@ -271,34 +260,6 @@ export function heldWorthPlan(
       ]),
     ],
   };
-}
-
-/** The record types from which something is handed over that comes back: a
- * booked unit with its Return, or goods lent. */
-function returningOwners(
-  view: View,
-  catalog: ReturnType<typeof parsePinnedOperationCatalog>,
-): ReadonlySet<string> {
-  const owners = new Set<string>();
-  for (const one of catalog) {
-    if (one.lifecycle !== 'active') continue;
-    const booking = 'booking' in one ? one.booking : undefined;
-    if (
-      booking &&
-      'operation' in booking &&
-      booking.operation === 'return' &&
-      'ownerEntity' in booking
-    )
-      owners.add(booking.ownerEntity);
-    const custody = 'custody' in one ? one.custody : undefined;
-    if (custody?.action === 'return')
-      for (const queryId of [custody.recordQueryId, custody.parent?.queryId]) {
-        const of =
-          queryId && registeredSemanticQueryFromPinnedView(view, queryId);
-        if (of) owners.add(of.sourceEntityId);
-      }
-  }
-  return owners;
 }
 
 const SCALE = 18;
@@ -334,9 +295,12 @@ export interface HeldWorthAnswer {
   readonly refused: PressSentence | null;
   /** What the review says when it may. */
   readonly said: PressSentence;
+  /** It goes above the price, which the design does not forbid. */
+  readonly above: boolean;
 }
 
-/** May so much be held for the record this draft names? Read as the module's
+/** What the record this draft names bills, beside what is held for it with
+ * this, and whether that is refused. Read as the module's
  * own role, inside the caller's transaction. */
 export async function heldWorth(
   client: PoolClient,
@@ -375,7 +339,11 @@ export async function heldWorth(
   if (!target) return null;
   const notCompared = (why: Unknown): HeldWorthAnswer => {
     const said = `This amount is not compared with what that record is worth: ${UNKNOWN[why]}.`;
-    return { refused: null, said: { text: said, plain: said, about: [] } };
+    return {
+      refused: null,
+      said: { text: said, plain: said, about: [] },
+      above: false,
+    };
   };
   if (plan.unknown) return notCompared(plan.unknown);
   if (ask.lock)
@@ -509,6 +477,17 @@ export async function heldWorth(
     (used
       ? `${held ? ' and' : ', and'} ${money(used)} that was held for it is used on its bills`
       : '');
+  if (now > possible && !plan.partOfPrice)
+    return {
+      refused: null,
+      said: {
+        text: `${bills}${already}. With this ${money(held + used + now)} is held for it, ${money(now - possible)} more than it bills. If that is not meant, change the amount first.`,
+        plain:
+          'With this, more is held for that record than it bills. You may not read all of those amounts; ask someone who may.',
+        about,
+      },
+      above: true,
+    };
   if (now > possible)
     return {
       refused: {
@@ -523,14 +502,20 @@ export async function heldWorth(
         about,
       },
       said: { text: '', plain: '', about: [] },
+      above: true,
     };
   return {
     refused: null,
     said: {
-      text: `${bills}${already}. After this at most ${money(possible - now)} more can be held for it.`,
+      text:
+        `${bills}${already}. ` +
+        (plan.partOfPrice
+          ? `After this at most ${money(possible - now)} more can be held for it.`
+          : `With this ${money(held + used + now)} is held for it.`),
       plain:
         'This is within what the record it is held for is worth; you may not read all of those amounts.',
       about,
     },
+    above: false,
   };
 }

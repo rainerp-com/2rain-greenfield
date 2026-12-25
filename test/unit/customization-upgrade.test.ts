@@ -52,6 +52,8 @@ import {
   BookingSlotPatch,
   slotRevision,
 } from '../../packages/customization/src/booking-slot.js';
+import { HELD, MONEY_STEPS } from '../helpers/money-asks-world.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as postingRuleFixture from '../helpers/posting-rule-fixture.js';
@@ -762,6 +764,15 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_work_day'),
+).lifecycle = 'retired';
+// MONEY-ASKS-1: a company that holds deposits, and the same with them retired.
+const withHeldMoney = composeSteps(MONEY_STEPS).authored as unknown as Base;
+const retiredHeldMoney = structuredClone(withHeldMoney);
+declaration(
+  retiredHeldMoney,
+  'entities',
+  'entityId',
+  id(`entity.${HELD}`),
 ).lifecycle = 'retired';
 // WORK-LOG slice 1: the block replays over the same retired-type destination.
 const workLogBlock = customization.draftWorkLog(repairOrders as never, {
@@ -1865,6 +1876,18 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // MONEY-ASKS-1: a retired kind of held money identifies it.
+  declareHeldMoney: {
+    source: withHeldMoney,
+    conflict: retiredHeldMoney,
+    change: {
+      kind: 'declareHeldMoney',
+      entity: id(`entity.${HELD}`),
+      partOfPrice: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id(`entity.${HELD}`),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

@@ -129,18 +129,18 @@
     },
     {
       "name": "security-taken-for-a-payment",
-      "claim": "500.00 of security for a tent hired out at 300.00 is not refused as if it were a payment.",
+      "claim": "Where the company does not say that held money is a part of the price, 300.00 held for a repair of 150.00 is never refused.",
       "file": "packages/postgres-provider/src/held-worth.ts",
-      "original": "      owners.add(booking.ownerEntity);\n",
-      "replacement": "      void booking.ownerEntity;\n",
+      "original": "  if (now > possible && !plan.partOfPrice)\n",
+      "replacement": "  if (now > possible && !plan)\n",
       "test": {
-        "files": ["test/unit/money-asks.test.ts"]
+        "files": ["test/postgres/money-asks-hire.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/money-asks.test.ts",
-          "name": "where something is handed over that comes back, the money may be a security",
-          "expected": "comesBack"
+          "file": "test/postgres/money-asks-hire.test.ts",
+          "name": "held money above the price, where the design does not forbid it",
+          "expected": "can be held for it"
         }
       ]
     },
@@ -284,19 +284,29 @@
       ]
     },
     {
-      "name": "waived-before-invoiced",
-      "claim": "What is too much comes off the newest line first, so an invoice that stands is credited before nothing is.",
+      "name": "waived-days-cost-what-they-cost-now",
+      "claim": "Rent that was let go counts as billed for at most what its own days cost now, so down time in it is given back on no bill.",
       "file": "packages/canonical-model/src/let-go.ts",
-      "original": "of lines.toReversed())",
-      "replacement": "of lines)",
+      "original": "    return cost < 0n ? 0n : cost < billed ? cost : billed;\n",
+      "replacement": "    return billed;\n",
       "test": {
-        "files": ["test/unit/money-asks.test.ts"]
+        "files": ["test/postgres/money-asks-let-go-rent.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/money-asks.test.ts",
-          "name": "what is too much falls on lines that were let go only from the newest back",
-          "expected": "30000 !== 0"
+          "file": "test/postgres/money-asks-let-go-rent.test.ts",
+          "name": "rent corrected after \"do not bill it again\"",
+          "expected": "too much"
+        },
+        {
+          "file": "test/postgres/money-asks-let-go-rent.test.ts",
+          "name": "rent billed ahead, let go, and back early",
+          "expected": "waived rent is given back"
+        },
+        {
+          "file": "test/postgres/money-asks-let-go-rent.test.ts",
+          "name": "down time inside a week that was let go is given back on no bill and no credit",
+          "expected": "smaller by it"
         }
       ]
     },
@@ -314,6 +324,23 @@
           "file": "test/postgres/money-asks-deposit.test.ts",
           "name": "work that a void left as not to be billed is worth nothing for a deposit",
           "expected": "waived work was worth a deposit"
+        }
+      ]
+    },
+    {
+      "name": "above-the-price-unsaid",
+      "claim": "A hold above what its record bills is written down with both figures.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        ...(above && { heldAboveWorth: above }),\n",
+      "replacement": "        ...(above && {}),\n",
+      "test": {
+        "files": ["test/postgres/money-asks-hire.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-hire.test.ts",
+          "name": "held money above the price, where the design does not forbid it",
+          "expected": "nothing was written down"
         }
       ]
     }

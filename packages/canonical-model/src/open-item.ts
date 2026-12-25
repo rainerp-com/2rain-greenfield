@@ -119,6 +119,23 @@ export function declaresDocumentSending(definition: unknown): boolean {
   );
 }
 
+/**
+ * MONEY-ASKS-1: money that is said to be a part of the price. A runtime below
+ * this rung does not know the key and would refuse the catalog.
+ */
+export const HELD_PRICE_OPERATION_READER = 227;
+
+/** True when any kind of held money is said to be a part of the price. */
+export function declaresHeldPrice(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItems) &&
+    definition.openItems.some(
+      (item) => isRecord(item) && item.heldAs !== undefined,
+    )
+  );
+}
+
 /** True when any open-item posting rule carries its lines' record link. */
 export function declaresLineCostObject(definition: unknown): boolean {
   return (
@@ -492,6 +509,7 @@ const itemBinding = z.strictObject({
   }),
   scale: z.int().min(0).max(18),
   sending: z.enum(['marked', 'notMarked']).optional(),
+  heldAs: z.literal('partOfPrice').optional(),
 });
 export type OpenItemTypeBinding = z.infer<typeof itemBinding>;
 
@@ -1604,6 +1622,7 @@ export function bindOpenItems(
       },
       scale: scale!,
       ...(item.sending === undefined ? {} : { sending: item.sending }),
+      ...(item.heldAs === undefined ? {} : { heldAs: item.heldAs }),
     };
     bound.set(item.entityId, binding);
     // OO-2a: the original gross is written only by the carry-in.

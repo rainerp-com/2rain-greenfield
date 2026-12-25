@@ -99,15 +99,18 @@ import {
   creditWords,
   draftsAll,
 } from '../../canonical-model/src/charge-balance.js';
-import { overOnLetGo } from '../../canonical-model/src/let-go.js';
-import { letGoLines, type LetGoLines } from './let-go.js';
+import {
+  WAIVED_UNTOLD,
+  type LetGoLine,
+} from '../../canonical-model/src/let-go.js';
+import { letGoLines } from './let-go.js';
+import type { WaivedAsk } from '../../domain/src/billing/arrears.js';
 import {
   chargeBalance,
   correctedUse,
   datesCorrected,
   handMark,
   notBilledAgain,
-  oldestFirst,
   standingOf,
   type Standing,
 } from './billing-corrected.js';
@@ -1140,14 +1143,60 @@ export async function reviewChargeBinding(
       };
     }),
   };
-  const coverage: BillingCoverage = {
+  const pinned: BillingCoverage = {
     ...kept,
     termPins: usablePins(kept, current, first.evidence.tables),
   };
+  const customerId = first.evidence.customerId;
+  /** MONEY-ASKS-1: which issued lines a void left as not to be billed. They
+   * count as billed for what their own days cost now, never for more: that is
+   * nobody's to give back, on no bill and on no credit. */
+  const issuedNow = stored.lines.filter((l) => l.issued && !l.released);
+  const letGo = issuedNow.length
+    ? await o.onClient((client) =>
+        letGoLines(
+          client,
+          issuedNow.map((l) => l.lineId),
+        ),
+      )
+    : new Map<string, LetGoLine>();
+  const waived = letGo.size
+    ? {
+        lines: liveCoverage(pinned, current).live.map((line) => ({
+          ...line,
+          waived: letGo.has(line.lineId),
+        })),
+        counted: undefined as ReadonlyMap<string, bigint | null> | undefined,
+      }
+    : undefined;
+  if (waived)
+    await billingServiceReview(
+      o.pool,
+      reviewRequest,
+      coverageEvidence(pinned, current, first.evidence.anchor, customerId),
+      issuedFrom,
+      undefined,
+      waived as WaivedAsk,
+    );
+  const countsAs = (line: BillingCoverageLine) => {
+    const now = waived?.counted?.get(line.lineId);
+    return now === undefined || now === null || now >= BigInt(line.cents)
+      ? line.cents
+      : String(now);
+  };
+  const coverage: BillingCoverage = waived
+    ? {
+        ...pinned,
+        lines: pinned.lines.map((line) => ({ ...line, cents: countsAs(line) })),
+      }
+    : pinned;
+  const untold = [...(waived?.counted?.values() ?? [])].includes(null);
+  const waivedLess = pinned.lines.flatMap((line) =>
+    countsAs(line) === line.cents ? [] : (letGo.get(line.lineId) ?? []),
+  );
   // Before any "nothing due": BATCH-251L B1.
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
     throw versionUnknown(plan.id);
-  const customerId = first.evidence.customerId;
   const storedIds = new Set(stored.lines.map((line) => line.lineId));
   const digest = billingPlanDigest(plan);
   const presses: ReadonlySet<string> = new Set(
@@ -1169,19 +1218,6 @@ export async function reviewChargeBinding(
           ))
         ? { id: recordId, booked: null, out: false, exchanged: false }
         : null;
-  /** MONEY-ASKS-1: which issued lines a void left as not to be billed. They
-   * are billed for every charge, and nothing for what is too much. Asked only
-   * where something is. */
-  let asked: Promise<LetGoLines> | undefined;
-  const letGo = () =>
-    (asked ??= o.onClient((client) =>
-      letGoLines(
-        client,
-        stored.lines.flatMap((l) =>
-          l.issued && !l.released ? [l.lineId] : [],
-        ),
-      ),
-    ));
   const correction = await afterCorrections();
   /** What was credited for a hand-over that was taken back is charged again with
    * the one that stands. A goodwill credit among it cannot be told apart, so the
@@ -1257,7 +1293,7 @@ export async function reviewChargeBinding(
       notBilledAgain(
         stored.lines.filter((l) => l.issued && !l.released),
         credits,
-        await letGo(),
+        letGo,
       ),
       () =>
         billingPlannedPrice(o.pool, reviewRequest, {
@@ -1321,68 +1357,45 @@ export async function reviewChargeBinding(
           ),
         ),
       );
-    /** What of too much falls on lines that were let go: nobody's to give. */
-    const free = async (
-      over: string,
-      of: (line: BillingCoverageLine) => boolean = () => true,
-    ) => {
-      const kept = await letGo();
-      return overOnLetGo(
-        BigInt(over),
-        oldestFirst(
-          liveCoverage(coverage, current).live.filter(
-            (line) => line.issued && of(line),
-          ),
-        ).map((line) => ({
-          cents: BigInt(line.cents),
-          letGo: kept.has(line.lineId),
-        })),
-      );
-    };
-    const notTime = (line: BillingCoverageLine) =>
-      periodKind(line.occurrence) !== 'time';
     // While time goes on the next bills still take all of it off, so a credit
     // changes nothing there; once it has ended, a credit is what settles it.
     const tooMuch =
       overBilled && !overBilled.goesOn
-        ? stillTooMuch(
-            overBilled,
-            (await credited(() => true)) + (await free(overBilled.cents)),
-          )
+        ? stillTooMuch(overBilled, await credited(() => true))
         : overBilled?.ended
           ? endedStillTooMuch(
               overBilled,
-              (await credited(notTime)) +
-                (await free(overBilled.ended, notTime)),
+              await credited((line) => periodKind(line.occurrence) !== 'time'),
             )
           : overBilled;
     // BATCH-260: the same for a rule that does not say it itself: a line that
     // is too high is settled by the credits given for it.
     // CREDIT-AHEAD-1: a rule that gives time back is never refused for it.
     const unused = ahead && unusedTimeOf(reviewed.evidence, due, stored.lines);
-    const laid =
+    const back =
       unused &&
       unusedTimeCredits(
         unused.over,
-        aheadLines(liveCoverage(coverage, current).live, stored.lines, ahead!),
+        aheadLines(
+          liveCoverage(coverage, current).live.filter(
+            (line) => !letGo.has(line.lineId),
+          ),
+          stored.lines,
+          ahead!,
+        ),
       );
-    const kept = laid?.credits.length ? await letGo() : undefined;
-    const back = laid && {
-      ...laid,
-      credits: laid.credits.filter(({ lineId }) => !kept?.has(lineId)),
-      letGo: laid.credits.flatMap(({ lineId }) => kept?.get(lineId) ?? []),
-    };
     const over =
       overBilled || unused ? [] : tooHighAtTheEnd(reviewed.evidence, due);
     let settled = unused !== undefined || over.length > 0;
-    for (const line of over) {
-      const same = ({ componentId, occurrence }: BillingCoverageLine) =>
-        componentId === line.componentId && occurrence === line.occurrence;
+    for (const line of over)
       settled &&=
         -BigInt(line.differenceCents) <=
-        (await credited(same)) +
-          (await free(String(-BigInt(line.differenceCents)), same));
-    }
+        (await credited(
+          ({ componentId, occurrence }) =>
+            componentId === line.componentId && occurrence === line.occurrence,
+        ));
+    // MONEY-ASKS-1: its amounts cannot be told, so none is refused or named.
+    if (untold) settled = true;
     // HIRE-CORRECT-1: what a correction made too much is said with its amount
     // (`tooMuch`), and stops nothing that is still to bill.
     if (
@@ -1481,7 +1494,7 @@ export async function reviewChargeBinding(
       // After a correction one sum says what is too much, and what is owed; a
       // rule that gives time back says what it gives (CREDIT-AHEAD-1).
       overBilled:
-        correction.tooMuch ??
+        (untold ? WAIVED_UNTOLD : correction.tooMuch) ??
         (tooMuch && !corrected
           ? (paused ? overBilledByPauseWords : overBilledWords)(
               tooMuch,
@@ -1493,7 +1506,11 @@ export async function reviewChargeBinding(
                 ...unused!,
               })
             : undefined),
-      unused: unused && { ...unused, ...back! },
+      unused: unused && !untold ? { ...unused, ...back! } : undefined,
+      /** MONEY-ASKS-1: lines that were let go whose days cost less now, and
+       * whether what they cost can be told. */
+      waivedLess,
+      untold,
       byHand: correction.said.join(' ') || undefined,
       creditDrafts: correction.creditDrafts,
       chargedAgain: chargedAgain(set.status === 'draft' ? set.lines : []),
