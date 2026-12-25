@@ -178,21 +178,23 @@ export async function movedAfter(
   const queryId = ownerBookingsQuery(view, owner.entityId);
   if (!queryId) return false;
   await client.query('SAVEPOINT linked_step_moved');
+  let usage: unknown;
   try {
     const { rows } = await client.query<{ usage: unknown }>(
       'SELECT platform.booking_owner_live($1,$2,$3,$4) AS usage',
       [view.release.releaseId, view.pointer.fence, queryId, owner.recordId],
     );
-    const { stock } = BookingOwnerLiveSchema.parse(rows[0]!.usage);
-    const steps = stock?.find((s) => s.bookingId === bookingId)?.steps ?? [];
-    return steps.some((step) => Date.parse(step.at) > Date.parse(at));
+    usage = rows[0]!.usage;
   } catch (error) {
+    // Any other error keeps its own identity: nothing is released over it.
     if ((error as { code?: unknown }).code !== 'P0001') throw error;
     await client.query('ROLLBACK TO SAVEPOINT linked_step_moved');
-    return false;
-  } finally {
-    await client.query('RELEASE SAVEPOINT linked_step_moved');
   }
+  await client.query('RELEASE SAVEPOINT linked_step_moved');
+  if (usage === undefined) return false;
+  const { stock } = BookingOwnerLiveSchema.parse(usage);
+  const steps = stock?.find((s) => s.bookingId === bookingId)?.steps ?? [];
+  return steps.some((step) => Date.parse(step.at) > Date.parse(at));
 }
 
 /**
