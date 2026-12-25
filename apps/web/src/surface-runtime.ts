@@ -74,14 +74,18 @@ import {
 } from './due-again.js';
 import {
   FIRST_PAGE_PARAMETER,
-  firstPageParts,
   firstPagesFor,
   rememberFirstPage,
   rememberedFirstPage,
   type HeldRolesPageGateway,
 } from './first-page.js';
 import { lateHref, type LatePageGateway } from './step-late.js';
-import { declaresFirstPages } from '../../../packages/canonical-model/src/first-page.js';
+import {
+  declaresFirstPages,
+  firstPagePartKey,
+  type FirstPage,
+  type FirstPagePart,
+} from '../../../packages/canonical-model/src/first-page.js';
 import { declaresStepDeadlines } from '../../../packages/canonical-model/src/step-deadline.js';
 import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
@@ -335,6 +339,7 @@ import { documentEditor } from './document-editor.js';
 import {
   companyParameterFor,
   launcherMetrics,
+  type FirstPageShown,
   launcherDigest,
   firstListRecord,
   launcherTiles,
@@ -16695,6 +16700,202 @@ export async function renderLate(
           ? 404
           : 503,
   });
+}
+
+interface FirstPageGateways {
+  readonly queryGateway: SemanticQueryGateway;
+  readonly operationGateway: Pick<
+    SemanticOperationGateway,
+    'previewTaskEligibility'
+  >;
+  readonly stepLate?: LatePageGateway;
+}
+
+/** One part as this person meets it, or null when it is not theirs to see. */
+async function shownPart(
+  view: RuntimeViewContract.RequestRuntimeView,
+  part: FirstPagePart,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+  gateways: FirstPageGateways,
+  now: Date,
+): Promise<FirstPageShown | null> {
+  const key = firstPagePartKey(part);
+  if (part.kind === 'late') {
+    if (!company || !gateways.stepLate) return null;
+    const answer = await gateways.stepLate.read(view as never, { company });
+    return answer.kind === 'unavailable' || answer.kind === 'undeclared'
+      ? null
+      : { kind: 'late', key, href: lateHref(company), answer };
+  }
+  const surface = surfaces.find((one) => one.surfaceId === part.surface);
+  if (!surface) return null;
+  const { queryGateway } = gateways;
+  const links = {
+    view,
+    ...(company && { legalEntitySelection: [company] }),
+  };
+  if (part.kind === 'report') {
+    if (
+      !surface.report ||
+      !company ||
+      !(await queryGateway.previewReport(
+        view,
+        reportQueryId(surface.report.reportId),
+        company,
+      ))
+    )
+      return null;
+    return {
+      kind: 'report',
+      key,
+      label: surface.label,
+      href: `/?${new URLSearchParams({ surface: surface.surfaceId, collectionCompany: company }).toString()}`,
+    };
+  }
+  const binding = readCompiledSurfaceDataBinding(view, surface);
+  if (part.kind === 'create') {
+    const operation = binding.operations.find((one) => one.intent === 'create');
+    if (
+      !operation ||
+      !surfaceSupportsRuntimeIntent(view, surface, surfaces, 'create') ||
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible'
+    )
+      return null;
+    return {
+      kind: 'create',
+      key,
+      label: `New ${entityLabel(surface).toLowerCase()}`,
+      href: surfaceHref(surface, undefined, false, links),
+    };
+  }
+  const { list } = surface;
+  if (!list) return null;
+  // A figure or a view that rests on a value this person may not see would say
+  // something of it, if only that it is there.
+  const withheld = await queryGateway.previewWithheldFields(
+    view,
+    binding.query.queryId,
+    company ? [company] : [],
+  );
+  const shown = list.views.find((one) => one.viewId === part.view);
+  if (
+    (part.kind === 'card' &&
+      part.sumField !== undefined &&
+      withheld.has(part.sumField)) ||
+    shown?.filters.some(({ field }) => withheld.has(field)) ||
+    (shown?.before && withheld.has(shown.before.field))
+  )
+    return null;
+  const name = shown ? `${surface.label}, ${shown.label}` : surface.label;
+  if (part.kind === 'card') {
+    const sum =
+      part.sumField === undefined
+        ? null
+        : (list.columns.find((column) => column.field === part.sumField)
+            ?.label ?? 'Sum');
+    const [card] = await launcherMetrics(
+      view,
+      [
+        {
+          metricId: key,
+          label: sum === null ? name : `${sum}: ${name}`,
+          surface: part.surface,
+          ...(part.view && { view: part.view }),
+          ...(part.sumField && { sumField: part.sumField }),
+        },
+      ] as never,
+      surfaces,
+      company,
+      queryGateway,
+      now,
+    );
+    return card
+      ? {
+          kind: 'card',
+          key,
+          label: card.label,
+          href: card.href,
+          value: card.value,
+        }
+      : null;
+  }
+  const page = findRelatedSurface(view, surface, surfaces, 'record');
+  const [tile] = await launcherTiles(
+    view,
+    {
+      kind: 'surfaceLauncher',
+      schemaVersion: 'v6',
+      tiles: [
+        {
+          tileId: key,
+          label: name,
+          description: '',
+          orderKey: 0,
+          surface: part.surface,
+          ...(part.view && { view: part.view }),
+          ...(page && { preview: { recordSurface: page.surfaceId } }),
+        },
+      ],
+    } as never,
+    surfaces,
+    company,
+    queryGateway,
+    now,
+    null,
+    true,
+    true,
+  );
+  if (!tile) return null;
+  const { preview } = tile;
+  return {
+    kind: 'list',
+    key,
+    tile: preview
+      ? {
+          ...tile,
+          preview: {
+            ...preview,
+            list: {
+              ...preview.list,
+              columns: preview.list.columns.filter(
+                (column) => !withheld.has(column.field),
+              ),
+            },
+          },
+        }
+      : tile,
+  };
+}
+
+/** The parts of a page, in the company's order, without those that are not
+ * this person's to see. One at a time: each read takes a connection. */
+async function firstPageParts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  page: FirstPage,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+  gateways: FirstPageGateways,
+  now: Date,
+): Promise<readonly FirstPageShown[]> {
+  const found: FirstPageShown[] = [];
+  for (const part of page.parts) {
+    // A part that fails is left out; it never takes the page with it.
+    const shown = await shownPart(
+      view,
+      part,
+      surfaces,
+      company,
+      gateways,
+      now,
+    ).catch(() => null);
+    if (shown) found.push(shown);
+  }
+  return found;
 }
 
 /**

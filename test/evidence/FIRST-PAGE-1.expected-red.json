@@ -174,9 +174,9 @@
     {
       "name": "first-page-part-asks-its-right",
       "claim": "A button to make a record is not on the page of whoever may not make it.",
-      "file": "apps/web/src/first-page.ts",
-      "original": ")) !== 'eligible'\n    )",
-      "replacement": ")) === undefined\n    )",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": ")) !== 'eligible'\n    )\n      return null;\n    return {\n      kind: 'create',",
+      "replacement": ")) === undefined\n    )\n      return null;\n    return {\n      kind: 'create',",
       "test": {
         "files": ["test/postgres/first-page-clicks.test.ts"],
         "namePattern": "a right taken away"

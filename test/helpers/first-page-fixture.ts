@@ -101,6 +101,9 @@ export const helperReads = {
   roleKey: HELPER,
   entity: entity(JOB),
   hiddenFields: [PROMISED],
+  // Its own jobs too: beside a role that sees all of them, a technician kept to
+  // their own would lose the date as well (role-reads.ts, fieldsHiddenFromRoles).
+  ownBy: relation(`${JOB}_technician`),
 };
 
 export const deadline = (local: string, stage: string, more: Row) => ({

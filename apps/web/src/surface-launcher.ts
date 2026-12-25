@@ -5,6 +5,7 @@ import type {
   SurfaceLauncher,
   SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
+import type { LateAnswer } from '../../../packages/canonical-model/src/step-deadline.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -91,6 +92,30 @@ export interface LauncherRenderData {
     readonly outcome: ScanOutcomeCode;
   } | null;
 }
+
+/** FIRST-PAGE-1: one part of a role's page, as this person meets it. */
+export type FirstPageShown =
+  | {
+      readonly kind: 'card';
+      readonly key: string;
+      readonly label: string;
+      readonly href: string;
+      /** Null: it could not be read just now. */
+      readonly value: string | null;
+    }
+  | { readonly kind: 'list'; readonly key: string; readonly tile: LauncherTile }
+  | {
+      readonly kind: 'report' | 'create';
+      readonly key: string;
+      readonly label: string;
+      readonly href: string;
+    }
+  | {
+      readonly kind: 'late';
+      readonly key: string;
+      readonly href: string;
+      readonly answer: LateAnswer;
+    };
 
 export async function launcherMetrics(
   view: RuntimeViewContract.RequestRuntimeView,

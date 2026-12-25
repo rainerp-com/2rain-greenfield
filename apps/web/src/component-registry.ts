@@ -59,7 +59,6 @@ import type {
   LateAnswer,
   LateRow,
 } from '../../../packages/canonical-model/src/step-deadline.js';
-import type { FirstPageShown } from './first-page.js';
 import { LATE_PARAMETER, LATE_REFUSALS, lateWords } from './step-late.js';
 import {
   accountOf,
@@ -313,6 +312,7 @@ import {
   renderLauncherTiles,
   type LauncherRenderData,
   renderQueuePreview,
+  type FirstPageShown,
 } from './surface-launcher.js';
 import {
   columnNameWithheld,
