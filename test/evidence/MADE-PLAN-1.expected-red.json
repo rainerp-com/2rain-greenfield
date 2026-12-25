@@ -9,9 +9,7 @@
       "original": "      onTheWay +\n      drafted -\n",
       "replacement": "      onTheWay -\n",
       "test": {
-        "files": [
-          "test/unit/made-plan.test.ts"
-        ]
+        "files": ["test/unit/made-plan.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "      exactUnits(item.usable) +\n      onTheWay +\n",
       "replacement": "      onTheWay +\n",
       "test": {
-        "files": [
-          "test/unit/made-plan.test.ts"
-        ]
+        "files": ["test/unit/made-plan.test.ts"]
       },
       "kills": [
         {
@@ -67,9 +63,7 @@
       "original": "      onTheWay +\n      drafted -\n",
       "replacement": "      drafted -\n",
       "test": {
-        "files": [
-          "test/unit/made-plan.test.ts"
-        ]
+        "files": ["test/unit/made-plan.test.ts"]
       },
       "kills": [
         {
@@ -86,9 +80,7 @@
       "original": "null : before(day, item.leadDays);",
       "replacement": "null : before(day, 0);",
       "test": {
-        "files": [
-          "test/unit/made-plan.test.ts"
-        ]
+        "files": ["test/unit/made-plan.test.ts"]
       },
       "kills": [
         {
@@ -110,9 +102,7 @@
       "original": "  return chosen.length > 1\n",
       "replacement": "  return chosen.length > 99\n",
       "test": {
-        "files": [
-          "test/unit/made-plan.test.ts"
-        ]
+        "files": ["test/unit/made-plan.test.ts"]
       },
       "kills": [
         {
@@ -129,9 +119,7 @@
       "original": "? `d.${billed.state}::text = ANY(${parameter(billed.states)}::text[])`",
       "replacement": "? `${parameter(billed.states)}::text[] IS NOT NULL`",
       "test": {
-        "files": [
-          "test/postgres/made-totals.test.ts"
-        ]
+        "files": ["test/postgres/made-totals.test.ts"]
       },
       "kills": [
         {
@@ -148,9 +136,7 @@
       "original": "        if (!allowed) break;\n        const read = await authorizeDependentRead(",
       "replacement": "        if (allowed) break;\n        const read = await authorizeDependentRead(",
       "test": {
-        "files": [
-          "test/postgres/made-totals.test.ts"
-        ]
+        "files": ["test/postgres/made-totals.test.ts"]
       },
       "kills": [
         {
@@ -167,9 +153,7 @@
       "original": "credited: count ? 0n : await plan.billed.credited(client, company, ids),",
       "replacement": "credited: count || ids.length ? 0n : 0n,",
       "test": {
-        "files": [
-          "test/postgres/made-totals-credited.test.ts"
-        ]
+        "files": ["test/postgres/made-totals-credited.test.ts"]
       },
       "kills": [
         {
@@ -186,9 +170,7 @@
       "original": "  IF NOT north_star_internal.stock_cost_right(c,released) THEN",
       "replacement": "  IF false AND NOT north_star_internal.stock_cost_right(c,released) THEN",
       "test": {
-        "files": [
-          "test/postgres/cost-plan.test.ts"
-        ]
+        "files": ["test/postgres/cost-plan.test.ts"]
       },
       "kills": [
         {
@@ -205,25 +187,23 @@
       "original": "AND a.split='gathered' AND x.entry_number",
       "replacement": "AND a.split='none' AND x.entry_number",
       "test": {
-        "files": [
-          "test/postgres/cost-plan.test.ts"
-        ]
+        "files": ["test/postgres/cost-plan.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/cost-plan.test.ts",
           "name": "goods put into stock keep what they cost here",
-          "expected": "?"
+          "expected": "-4625"
         },
         {
           "file": "test/postgres/cost-plan.test.ts",
           "name": "opened again at other prices: still 12.25 more than the first plan",
-          "expected": "?"
+          "expected": "did not match"
         },
         {
           "file": "test/postgres/cost-plan.test.ts",
           "name": "what the job makes is in neither figure: 400.00 and 400.00",
-          "expected": "?"
+          "expected": "did not match"
         }
       ]
     },
@@ -234,15 +214,18 @@
       "original": "  IF standards ? cur THEN one",
       "replacement": "  IF false AND standards ? cur THEN one",
       "test": {
-        "files": [
-          "test/postgres/cost-plan.test.ts"
-        ]
+        "files": ["test/postgres/cost-plan.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/cost-plan.test.ts",
-          "name": "MADE-PLAN-1: the plan of a job’s cost is kept when it opens and never moves",
-          "expected": "?"
+          "name": "opened: 24.00 and 20.00 are kept, and the work by its name",
+          "expected": "'average'"
+        },
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "opened again at other prices: still 12.25 more than the first plan",
+          "expected": "did not match"
         }
       ]
     },
@@ -253,9 +236,7 @@
       "original": "${live(storage, 'h', `${storage.company(h)} = $1::uuid`)}\n                AND h.${storage.archived(h)} IS NULL\n                AND ${state}",
       "replacement": "${live(storage, 'h', `${storage.company(h)} IS NOT DISTINCT FROM coalesce(h.${storage.company(h)}, $1::uuid)`)}\n                AND h.${storage.archived(h)} IS NULL\n                AND ${state}",
       "test": {
-        "files": [
-          "test/postgres/made-plan-edges.test.ts"
-        ]
+        "files": ["test/postgres/made-plan-edges.test.ts"]
       },
       "kills": [
         {
@@ -282,9 +263,7 @@
       "original": "(SELECT f.finished FROM north_star",
       "replacement": "(SELECT 0 * f.finished FROM north_star",
       "test": {
-        "files": [
-          "test/postgres/made-plan-edges.test.ts"
-        ]
+        "files": ["test/postgres/made-plan-edges.test.ts"]
       },
       "kills": [
         {
@@ -316,15 +295,13 @@
       "original": "          'eligible' ||\n        // Of a part",
       "replacement": "          'eligible' &&\n        // Of a part",
       "test": {
-        "files": [
-          "test/postgres/made-plan-edges.test.ts"
-        ]
+        "files": ["test/postgres/made-plan-edges.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/made-plan-edges.test.ts",
           "name": "one kind of record not to be read: no plan, and it says so",
-          "expected": "?"
+          "expected": "200 !== 403"
         }
       ]
     },
@@ -335,9 +312,7 @@
       "original": "${made ? made(itemId) : ''}`;",
       "replacement": "${made ? '' : ''}`;",
       "test": {
-        "files": [
-          "test/postgres/made-plan.test.ts"
-        ]
+        "files": ["test/postgres/made-plan.test.ts"]
       },
       "kills": [
         {
@@ -354,15 +329,13 @@
       "original": "'plan',plans->0,'later',plans-0,",
       "replacement": "'plan',plans->-1,'later','[]'::jsonb,",
       "test": {
-        "files": [
-          "test/postgres/cost-plan.test.ts"
-        ]
+        "files": ["test/postgres/cost-plan.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/cost-plan.test.ts",
           "name": "opened again at other prices: still 12.25 more than the first plan",
-          "expected": "?"
+          "expected": "the first plan gave way"
         }
       ]
     },
@@ -373,15 +346,23 @@
       "original": "CASE WHEN NOT n.stocked THEN",
       "replacement": "CASE WHEN false AND NOT n.stocked THEN",
       "test": {
-        "files": [
-          "test/postgres/cost-plan.test.ts"
-        ]
+        "files": ["test/postgres/cost-plan.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/cost-plan.test.ts",
-          "name": "MADE-PLAN-1: the plan of a job’s cost is kept when it opens and never moves",
-          "expected": "?"
+          "name": "opened: 24.00 and 20.00 are kept, and the work by its name",
+          "expected": "'6'"
+        },
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "what it cost stands beside it, with the difference",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "opened again at other prices: still 12.25 more than the first plan",
+          "expected": "did not match"
         }
       ]
     },
@@ -392,15 +373,13 @@
       "original": "WHERE (l->>'item')::uuid<>ALL(kinds)",
       "replacement": "WHERE true OR (l->>'item')::uuid<>ALL(kinds)",
       "test": {
-        "files": [
-          "test/postgres/cost-plan.test.ts"
-        ]
+        "files": ["test/postgres/cost-plan.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/cost-plan.test.ts",
           "name": "what the job makes is in neither figure: 400.00 and 400.00",
-          "expected": "?"
+          "expected": "the plan holds what the job makes"
         }
       ]
     },
@@ -411,15 +390,13 @@
       "original": "coalesce(north_star_internal.inventory_merged_into(t,e,plan,item->>'entityId',i),i)",
       "replacement": "coalesce(i,north_star_internal.inventory_merged_into(t,e,plan,item->>'entityId',i))",
       "test": {
-        "files": [
-          "test/postgres/cost-plan.test.ts"
-        ]
+        "files": ["test/postgres/cost-plan.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/cost-plan.test.ts",
           "name": "an item merged into another is one row with it",
-          "expected": "?"
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -430,9 +407,7 @@
       "original": "WHEN n.measure IS NOT NULL THEN",
       "replacement": "WHEN false AND n.measure IS NOT NULL THEN",
       "test": {
-        "files": [
-          "test/postgres/made-plan-yard.test.ts"
-        ]
+        "files": ["test/postgres/made-plan-yard.test.ts"]
       },
       "kills": [
         {
@@ -449,9 +424,7 @@
       "original": "plan.draft === undefined ? [] : [plan.draft]",
       "replacement": "plan.draft === undefined ? [] : [plan.draft].slice(1)",
       "test": {
-        "files": [
-          "test/postgres/made-plan-yard.test.ts"
-        ]
+        "files": ["test/postgres/made-plan-yard.test.ts"]
       },
       "kills": [
         {
@@ -478,9 +451,7 @@
       "original": "        (await queries.previewOwnRecordsOnly(view, queryId, [company]))",
       "replacement": "        ![queryId, company].length",
       "test": {
-        "files": [
-          "test/unit/declare-made-plan-customize.test.ts"
-        ]
+        "files": ["test/unit/declare-made-plan-customize.test.ts"]
       },
       "kills": [
         {
@@ -497,9 +468,7 @@
       "original": "      AND north_star_internal.supply_key_record(s.supply_key)=record::text\n",
       "replacement": "      AND record IS NOT NULL\n",
       "test": {
-        "files": [
-          "test/postgres/made-totals.test.ts"
-        ]
+        "files": ["test/postgres/made-totals.test.ts"]
       },
       "kills": [
         {
@@ -521,15 +490,13 @@
       "original": "MADE_TOTAL_RECORDS = 50_000",
       "replacement": "MADE_TOTAL_RECORDS = 5_000",
       "test": {
-        "files": [
-          "test/postgres/made-totals-many.test.ts"
-        ]
+        "files": ["test/postgres/made-totals-many.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/made-totals-many.test.ts",
           "name": "5,201 lines of one order among 50,000 of others: read by the order, and quickly",
-          "expected": "?"
+          "expected": "0 !== 1120"
         }
       ]
     },
@@ -540,15 +507,13 @@
       "original": "  if (read!.others !== '0') return 'otherCurrency';\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/made-totals-many.test.ts"
-        ]
+        "files": ["test/postgres/made-totals-many.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/made-totals-many.test.ts",
           "name": "an invoice in another currency: the record opens, and both totals say why",
-          "expected": "?"
+          "expected": "'600.00' !== null"
         }
       ]
     },
@@ -559,9 +524,7 @@
       "original": "    addDerivedValue: ['kind=made'],\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ]
+        "files": ["test/unit/staff-review-kinds.test.ts"]
       },
       "kills": [
         {
@@ -583,9 +546,7 @@
       "original": "('addBookingSlotTasks','$.**.dates'),\n      ('addDerivedValue','$.**.kind ? (@ == \"made\")')",
       "replacement": "('addBookingSlotTasks','$.**.dates')",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ]
+        "files": ["test/unit/staff-review-kinds.test.ts"]
       },
       "kills": [
         {
