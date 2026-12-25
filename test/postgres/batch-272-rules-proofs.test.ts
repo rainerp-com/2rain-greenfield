@@ -157,7 +157,12 @@ test(
             assert.match(text, /Tax A 10 % 1,?100\.00 110\.00/u);
             const page = words(await tax.page(INVOICE, held.invoice));
             assert.match(page, /As it was when the invoice was issued/u);
-            assert.match(page, /BOTH Rent, Place 1, rule from 2020-01-01/u);
+            assert.match(
+              page,
+              /BOTH Tax A 10 %, Tax B 4 % \(not charged: Paper 4471\)\. Rent, Place 1, rule from 2020-01-01/u,
+              'the page says that a tax was charged that was not',
+            );
+            assert.match(page, /ONLY-A Tax A 10 %\. Fee, Place 1/u);
           },
         );
 

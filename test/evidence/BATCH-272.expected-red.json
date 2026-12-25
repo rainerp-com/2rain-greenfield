@@ -74,6 +74,23 @@
           "expected": "income or costs over months are taken inside a set"
         }
       ]
+    },
+    {
+      "name": "b272-untaxed-line-shown-as-taxed",
+      "claim": "The page of an issued invoice says which tax of a line's code was not charged, and why.",
+      "file": "db/migrations/0308_tax_rules.sql",
+      "original": "CASE WHEN x.exemption_scope IS NULL THEN '{}'::jsonb ELSE",
+      "replacement": "CASE WHEN true THEN '{}'::jsonb ELSE",
+      "test": {
+        "files": ["test/postgres/batch-272-rules-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-rules-proofs.test.ts",
+          "name": "the paper says why tax B is missing, and the page keeps the reason of the rule beside it",
+          "expected": "the page says that a tax was charged that was not"
+        }
+      ]
     }
   ]
 }

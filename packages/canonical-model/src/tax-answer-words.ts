@@ -109,7 +109,12 @@ export interface TaxReasons {
   readonly issued: boolean;
   readonly lines: readonly (Omit<TaxAnswer, 'number'> & {
     readonly number: string | null;
-    readonly taxes: readonly { readonly name: string; readonly rate: string }[];
+    readonly taxes: readonly {
+      readonly name: string;
+      readonly rate: string;
+      /** On an issued bill: why this line was not charged it (SALES-TAX-T5). */
+      readonly notCharged?: string | undefined;
+    }[];
     /** Why Issue would refuse the code itself, on a draft. */
     readonly unusable?: 'unknown' | 'retired' | 'noRate' | null | undefined;
   })[];
@@ -136,7 +141,7 @@ export function taxReasonRows(
       const taxes = line.unusable
         ? UNUSABLE[line.unusable]
         : line.taxes.length
-          ? `${line.taxes.map((tax) => `${tax.name} ${tax.rate} %`).join(', ')}. `
+          ? `${line.taxes.map((tax) => `${tax.name} ${tax.rate} %${tax.notCharged === undefined ? '' : ` (not charged: ${tax.notCharged})`}`).join(', ')}. `
           : line.code === null
             ? ''
             : 'No tax. ';

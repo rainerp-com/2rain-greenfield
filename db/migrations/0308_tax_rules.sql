@@ -417,7 +417,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     IF NOT north_star_internal.ledger_may(company, reading->>'permissionId', entity) THEN RETURN NULL; END IF;
     SELECT jsonb_agg(jsonb_build_object('lineId', r.line_id, 'number', r.line_number, 'kind', r.kind, 'place', r.place, 'code', c.code,
         'ruleFrom', r.rule_from::text, 'ruleCode', r.rule_code, 'reason', r.reason,
-        'taxes', (SELECT coalesce(jsonb_agg(jsonb_build_object('name', k.label, 'rate', trim_scale(x.rate_percent)::text) ORDER BY k.label, k.component_id), '[]')
+        -- BATCH-272: a tax this line was not charged says why, as the paper does.
+        'taxes', (SELECT coalesce(jsonb_agg(jsonb_build_object('name', k.label, 'rate', trim_scale(x.rate_percent)::text)
+              || CASE WHEN x.exemption_scope IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('notCharged', x.exemption_reason) END ORDER BY k.label, k.component_id), '[]')
           FROM platform.document_tax_line_components x JOIN platform.tax_components k USING (tenant_id, environment_id, component_id)
           WHERE (x.tenant_id, x.environment_id, x.assessment_id, x.line_id) = (t, e, assessed, r.line_id))) ORDER BY r.line_id) INTO lines
       FROM platform.document_tax_line_rules r JOIN platform.document_tax_lines d USING (tenant_id, environment_id, assessment_id, line_id)
