@@ -33,6 +33,7 @@ import {
 } from '@north-star/compiler';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
+  LINE_STOCK_DELIVERED_WITH,
   LINE_STOCK_DRAFT_CAPABILITY,
   LINE_STOCK_PUT_BACK_KEYS,
   LINE_STOCK_QUANTITIES,
@@ -115,8 +116,6 @@ export class LineStockDraftRefusal extends Error {
     this.name = 'LineStockDraftRefusal';
   }
 }
-/** DROP-SHIP-1: the arrival whose goods a slip takes to the customer. */
-const DELIVERED_WITH = 'deliveredWith';
 const ONLY_WITH_ITS_ARRIVAL =
   'Goods leave straight for the customer only with the arrival that brings them. Receive that arrival instead.';
 const refuse = (message: string): never => {
@@ -1274,7 +1273,7 @@ function draftExecutor(
         (key) =>
           key !== 'recordId' &&
           !(take
-            ? key === LINE_STOCK_QUANTITIES || key === DELIVERED_WITH
+            ? key === LINE_STOCK_QUANTITIES || key === LINE_STOCK_DELIVERED_WITH
             : parts && LINE_STOCK_PUT_BACK_KEYS.includes(key)),
       ) ||
       typeof (input as { recordId?: unknown }).recordId !== 'string'
@@ -1446,7 +1445,7 @@ function draftExecutor(
       );
       const quantities = quantitiesOf(r.input);
       const deliveredWith = (r.input as Record<string, unknown>)[
-        DELIVERED_WITH
+        LINE_STOCK_DELIVERED_WITH
       ];
       if (
         deliveredWith !== undefined &&

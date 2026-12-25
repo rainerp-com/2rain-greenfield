@@ -69,6 +69,9 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // OWNER-DISTRIBUTION-1: a receipt or slip dated before stock of the item
   // that already moved at a cost. One fixed sentence, naming no record.
   'INVENTORY_DOCUMENT_COST_ORDER',
+  // DROP-SHIP-1: why a delivery to the customer cannot be recorded or taken
+  // back. It names the customer's record only to who may do both halves.
+  'INVENTORY_DELIVERY_REFUSED',
   'INVENTORY_STOCK_ACTION_NOT_ENABLED',
   // RETURN-PART-1: more put back than is out. The two quantities it names are
   // the one the person typed and what is out on the slip they are putting back.
@@ -183,7 +186,9 @@ export function plainRefusalSentence(error: unknown): string | null {
   // PART-FOR-JOB-1: asked once, in one fixed sentence that tells no figure.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
-    code === 'ORDERED_FOR_EXTRA'
+    (code === 'ORDERED_FOR_EXTRA' ||
+      // DROP-SHIP-1: one address on an order; two fixed sentences.
+      code === 'MODULE_DIRECT_ORDER_REFUSED')
   )
     return message;
   if (

@@ -277,8 +277,8 @@ export function orderedForRead(
         storage,
         scopeOf(view),
         company,
-        lines.flatMap(({ item, location, owed, fromStock }) =>
-          fromStock && item && location && owed !== '0'
+        lines.flatMap(({ item, location, owed, fromStock, direct }) =>
+          fromStock && !direct && item && location && owed !== '0'
             ? [{ item, location }]
             : [],
         ),
@@ -378,7 +378,7 @@ export function orderedForRead(
       lines.map((line) => ({
         ...line,
         shelf:
-          line.item && line.location
+          line.item && line.location && !line.direct
             ? lineStockHoldIdentityKey(line.item, line.location)
             : null,
       })),
@@ -397,6 +397,7 @@ export function orderedForRead(
         owed: line.owed,
         held: line.holds ? line.held : null,
         toOrder: toOrder[k]!,
+        ...(line.direct && { direct: true as const }),
         followed: line.followed,
         letGo: letGoIds(view, bound, line),
         orders: line.orders.map(({ orderLineId: _line, ...order }) => {
@@ -405,6 +406,34 @@ export function orderedForRead(
         }),
       })),
     };
+  };
+
+  /** DROP-SHIP-1: where the customer wants it, by the person's own read. */
+  const addressOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    { binding, on }: OrderedForBound,
+    recordId: string,
+  ): Promise<string | null> => {
+    const queryId = getOf(binding.host.entity);
+    const scope = registeredSemanticQueryFromPinnedView(
+      view,
+      queryId,
+    )?.legalEntityScope;
+    const read = await queries.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: {
+        recordId,
+        includeArchived: false,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+      },
+    });
+    const [row] = read.records;
+    return row ? readable(row, on.direct!.address.from) : null;
   };
 
   const boundsFor = async (view: RequestRuntimeView) => {
@@ -464,13 +493,18 @@ export function orderedForRead(
         const hosts = await hostsOf(view, company, storage, bound, [
           record.recordId,
         ]);
+        const open = standsOpen(hosts.get(record.recordId), bound);
         const offered =
-          standsOpen(hosts.get(record.recordId), bound) &&
-          supply.lines.some((line) => line.toOrder !== '0');
+          open &&
+          supply.lines.some((line) => !line.direct && line.toOrder !== '0');
+        const deliverable =
+          open &&
+          supply.lines.some((line) => line.direct && line.toOrder !== '0');
         return {
           orderEntityId,
           status: 'ready',
           offered,
+          ...(deliverable && { deliverable: true as const }),
           shelfRead: supply.shelfRead,
           lines: supply.lines,
           drafts: offered
@@ -487,7 +521,10 @@ export function orderedForRead(
       view: RequestRuntimeView,
       company: string,
       orderEntityId: string,
-      record: RecordKey,
+      record: RecordKey & {
+        /** DROP-SHIP-1: only what the supplier delivers, with the address. */
+        readonly deliver?: true;
+      },
     ): Promise<OrderOffer | null> {
       if (!mayOrderFor(view)) return null;
       const { storage, bounds } = await boundsFor(view);
@@ -514,7 +551,12 @@ export function orderedForRead(
       const { order, on } = bound;
       const lines = supply.lines.flatMap((line, k): OfferedOrderLine[] => {
         const { item } = supply.facts[k]!;
-        if (line.toOrder === '0' || !item) return [];
+        if (
+          line.toOrder === '0' ||
+          !item ||
+          (line.direct ?? false) !== (record.deliver ?? false)
+        )
+          return [];
         return [
           {
             lineNumber: line.lineNumber,
@@ -533,13 +575,20 @@ export function orderedForRead(
       const places = new Set(
         supply.facts.flatMap(({ location }) => location ?? []),
       );
+      const address =
+        record.deliver && on.direct
+          ? await addressOf(view, company, bound, record.recordId)
+          : null;
       return {
         record: host.name,
+        ...(record.deliver && { delivers: address ? 'filled' : 'empty' }),
         lines,
-        header:
-          order.place?.on === 'header' && places.size === 1
+        header: {
+          ...(order.place?.on === 'header' && places.size === 1
             ? { [order.place.relation]: [...places][0]! }
-            : {},
+            : {}),
+          ...(address && { [on.direct!.address.to]: address }),
+        },
       };
     },
 
@@ -828,10 +877,13 @@ export function orderedForRead(
     /** The person may read what the line still needs. */
     full: boolean,
   ): OrderLinePurpose['says'] {
-    if (host.archived || fact.archived) return { kind: 'over', state: null };
+    const over = fact.direct ? { direct: true as const } : {};
+    if (host.archived || fact.archived)
+      return { kind: 'over', state: null, ...over };
     if (!on.arrivalStates.includes(String(host.state)))
       return {
         kind: 'over',
+        ...over,
         state: stateLabel(
           view,
           hostStateField(view, binding) ?? '',
@@ -859,6 +911,14 @@ export function orderedForRead(
             coming: unitsDecimal(coming + comingBeside(fact, orderLineId)),
           }
         : { kind: 'notStocked', needs: null, coming: null };
+    if (fact.direct)
+      return {
+        kind: 'delivered',
+        needs: full ? fact.owed : null,
+        coming: full
+          ? unitsDecimal(coming + comingBeside(fact, orderLineId))
+          : null,
+      };
     if (fact.followed) return { kind: 'followed' };
     if (fact.location === null) return { kind: 'noPlace' };
     if (!full) return { kind: 'upTo' };

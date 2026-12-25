@@ -34,6 +34,8 @@ export interface RecordSupplyLine {
   readonly held: string | null;
   /** Still to take and neither held, free on the shelf nor ordered. */
   readonly toOrder: string;
+  /** DROP-SHIP-1: the supplier delivers it to the customer. */
+  readonly direct?: true;
   /** Followed by lot or serial number: nothing is held by itself. */
   readonly followed: boolean;
   /** The holds a person may let go here; empty where a move does it. */
@@ -53,6 +55,8 @@ export type RecordSupply = {
   readonly orderEntityId: string;
   /** An order can be made for this record now. */
   readonly offered: boolean;
+  /** DROP-SHIP-1: and one that the supplier delivers to the customer. */
+  readonly deliverable?: true;
 } & (
   | { readonly status: 'withheld' }
   | {
@@ -89,6 +93,13 @@ export interface OrderLinePurpose {
   readonly says:
     /** All that still comes on it is held for the line. */
     | { readonly kind: 'waits' }
+    /** DROP-SHIP-1: the supplier delivers it to the customer. Both figures
+     * null when the person may not read what the line still needs. */
+    | {
+        readonly kind: 'delivered';
+        readonly needs: string | null;
+        readonly coming: string | null;
+      }
     /** Everything on it came, or the order is closed: nothing more comes. */
     | { readonly kind: 'done' }
     /** The person may not read what the line still needs. */
@@ -116,7 +127,12 @@ export interface OrderLinePurpose {
       }
     | { readonly kind: 'hidden' }
     /** The need is gone: the record is at `state`, or its line was removed. */
-    | { readonly kind: 'over'; readonly state: string | null }
+    | {
+        readonly kind: 'over';
+        readonly state: string | null;
+        /** DROP-SHIP-1: it would have gone to the customer. */
+        readonly direct?: true;
+      }
     /** The line still needs less than comes: what is above is free stock. */
     | { readonly kind: 'less'; readonly needs: string }
     | { readonly kind: 'otherItem' }
@@ -138,7 +154,10 @@ export interface OrderOffer {
   /** The record's own name, for the notice above the form. */
   readonly record: string;
   readonly lines: readonly OfferedOrderLine[];
-  /** Links of the order itself that follow from the record (its place). */
+  /** DROP-SHIP-1: the supplier delivers it; whether an address was there. */
+  readonly delivers?: 'filled' | 'empty';
+  /** Links and fields of the order itself that follow from the record: its
+   * place, and where the supplier delivers. */
   readonly header: Readonly<Record<string, string>>;
 }
 

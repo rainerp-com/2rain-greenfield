@@ -81,23 +81,38 @@ const rows = (value: unknown, key: string): Row[] => {
 /** The argument that says the person read both halves. */
 export const PAIRED_ARGUMENT = 'bothHalves';
 
-/** Whether this operation can be such a press in this release. Without it
- * nothing is asked, read or changed. */
-export function mayBePaired(catalog: unknown, operationId: string): boolean {
+/**
+ * The confirmations the other half of this press runs through, when it can be
+ * one in this release; empty otherwise, and then nothing is asked, read or
+ * changed. Who may not press them is told no name of the customer's record.
+ */
+export function otherHalves(
+  catalog: unknown,
+  operationId: string,
+): readonly string[] {
   const operations = rows(catalog, 'operations');
-  const receives = operations.flatMap((o) => {
-    const direct = (
+  const receiveOf = (o: Row): unknown =>
+    (
       ((o.lineStock as Row | undefined)?.host as Row | undefined)?.orderedOn as
         Row | undefined
-    )?.direct as Row | undefined;
-    return direct ? [direct.receive] : [];
-  });
-  if (!receives.length) return false;
-  if (receives.includes(operationId)) return true;
+    )?.direct
+      ? ((((o.lineStock as Row).host as Row).orderedOn as Row).direct as Row)
+          .receive
+      : undefined;
   const posting = operations.find((o) => o.operationId === operationId)
     ?.documentPosting as Row | undefined;
-  return (
-    posting?.effect === 'sendBack' &&
-    receives.includes(posting.receiveOperation)
-  );
+  const taking = posting?.effect === 'sendBack';
+  const receive = taking ? posting.receiveOperation : operationId;
+  return operations.flatMap((o) => {
+    if (o.lifecycle === 'retired' || receiveOf(o) !== receive) return [];
+    const stock = o.lineStock as Row;
+    return [
+      String(o.operationId),
+      String(
+        taking
+          ? (stock.return as Row).returnOperation
+          : (stock.slip as Row).issueOperation,
+      ),
+    ];
+  });
 }

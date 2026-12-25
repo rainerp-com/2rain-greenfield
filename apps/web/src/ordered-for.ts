@@ -27,6 +27,10 @@ interface RecordKey {
   readonly entityId: string;
   readonly recordId: string;
 }
+/** DROP-SHIP-1: `deliver`: the order the supplier takes to the customer. */
+interface OrderForKey extends RecordKey {
+  readonly deliver?: true;
+}
 export interface OrderedForGateway {
   readonly forRecord: (
     view: RequestRuntimeView,
@@ -42,7 +46,7 @@ export interface OrderedForGateway {
     view: RequestRuntimeView,
     company: string,
     orderEntityId: string,
-    record: RecordKey,
+    record: OrderForKey,
   ) => Promise<OrderOffer | null>;
   /** What a form will order beyond what is still to order. */
   readonly beyond: (
@@ -58,11 +62,19 @@ export interface OrderedForGateway {
 
 /** The query of an order's form that starts with a record's short lines. */
 export const ORDER_FOR = 'orderFor';
-export const orderForValue = ({ entityId, recordId }: RecordKey) =>
-  `${entityId}~${recordId}`;
-export function readOrderFor(value: string | null): RecordKey | null {
-  const match = /^([^~]{1,180})~([0-9a-f-]{36})$/u.exec(value ?? '');
-  return match ? { entityId: match[1]!, recordId: match[2]! } : null;
+export const orderForValue = (
+  { entityId, recordId }: RecordKey,
+  deliver = false,
+) => `${entityId}~${recordId}${deliver ? '~deliver' : ''}`;
+export function readOrderFor(value: string | null): OrderForKey | null {
+  const match = /^([^~]{1,180})~([0-9a-f-]{36})(~deliver)?$/u.exec(value ?? '');
+  return match
+    ? {
+        entityId: match[1]!,
+        recordId: match[2]!,
+        ...(match[3] && { deliver: true }),
+      }
+    : null;
 }
 
 const named = (line: {
@@ -116,6 +128,15 @@ function comingNotes(line: RecordSupplyLine): string[] {
   );
   const coming = line.orders.reduce((sum, order) => sum + comingOn(order), 0n);
   if (coming === 0n) return notes;
+  if (line.direct)
+    return [
+      ...notes,
+      `${named(line)}: the supplier delivers ${count(line, unitsDecimal(coming))} straight to the customer. When you receive it, it counts as taken at once; nothing is put in stock.${
+        coming > stillNeeded({ owed: line.owed, held: '0' })
+          ? ` The line still needs ${count(line, line.owed)}, so more is ordered than it can take.`
+          : ''
+      }`,
+    ];
   if (!line.fromStock)
     return [
       ...notes,
@@ -186,9 +207,13 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
     ...heldNotes(line),
     ...(line.toOrder === '0'
       ? []
-      : [
-          `${named(line)}: ${count(line, line.toOrder)} still to order${supply.shelfRead || !line.fromStock ? '' : ' at most; what is free in stock is not shown to you'}.`,
-        ]),
+      : line.direct
+        ? [
+            `${named(line)}: ${count(line, line.toOrder)} still to order; the supplier delivers it to the customer.`,
+          ]
+        : [
+            `${named(line)}: ${count(line, line.toOrder)} still to order${supply.shelfRead || !line.fromStock ? '' : ' at most; what is free in stock is not shown to you'}.`,
+          ]),
     ...comingNotes(line),
   ]);
   return rows.length || notes.length ? { rows, notes } : null;
@@ -202,10 +227,18 @@ export function purposeWords(line: OrderLinePurpose): string {
   switch (line.says.kind) {
     case 'waits':
       return 'What arrives is held for it.';
+    case 'delivered':
+      return `The supplier delivers it straight to the customer; nothing is put in stock.${
+        line.says.needs !== null &&
+        line.says.coming !== null &&
+        decimalUnits(line.says.coming) > decimalUnits(line.says.needs)
+          ? ` That line still needs ${line.says.needs}, and ${line.says.coming} are coming: receive no more than it needs, or raise it.`
+          : ''
+      }`;
     case 'hidden':
       return 'For a record you cannot open.';
     case 'over':
-      return `No longer needed there: ${line.says.state === null ? 'the record or its line was removed' : `the record is ${line.says.state}`}. ${free}`;
+      return `No longer needed there: ${line.says.state === null ? 'the record or its line was removed' : `the record is ${line.says.state}`}. ${line.says.direct ? 'The supplier was to deliver it to the customer, so it cannot be received like this: open that record again, or take the line off this order.' : free}`;
     case 'less':
       return line.says.needs === '0'
         ? 'It needs no more. What arrives is free stock.'
@@ -247,6 +280,8 @@ export const ORDER_FOR_UNREAD =
 /** Above the order's form that starts with a record's lines. */
 export function offerNotice(offer: OrderOffer): string {
   const lines = offer.lines.length;
+  if (offer.delivers && lines)
+    return `${String(lines)} ${lines === 1 ? 'line is' : 'lines are'} filled in for ${offer.record}: what the supplier delivers straight to the customer and is not ordered yet. ${offer.delivers === 'filled' ? 'The address was filled in from the record; check it.' : 'The record has no address you can see: fill in where to deliver.'} Put nothing else on this order. Nothing is ordered until you save.`;
   return lines
     ? `${String(lines)} ${lines === 1 ? 'line is' : 'lines are'} filled in for ${offer.record}: what it still needs and is neither held, free in stock nor ordered yet. Check them, choose the rest and save. Nothing is ordered until you do.`
     : `Nothing of ${offer.record} is short now: everything it needs is held, free in stock or already ordered. No line was filled in.`;

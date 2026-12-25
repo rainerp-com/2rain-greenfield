@@ -3203,7 +3203,13 @@ function recordAdditionTerms(
   additions: RecordAdditions,
 ): string {
   const type = `<strong>${escapeHtml(offers.label)}</strong>`;
-  const { invoice, goodsBack, finishedGoods } = additions;
+  const { invoice, goodsBack, finishedGoods, direct } = additions;
+  if (direct) {
+    const chosen = offers.direct?.choices.find(
+      (c) => c.address === direct.address,
+    );
+    return `<p>${escapeHtml(chosen?.sentence ?? '')}</p><p>Nothing already stored on a record of ${type} changes when this goes live.</p>`;
+  }
   if (finishedGoods) {
     const made = escapeHtml(finishedGoods.label);
     const undone = escapeHtml(finishedGoods.undoLabel);
@@ -3333,6 +3339,9 @@ function recordAdditionForm(
       ? ['a drafted credit for billed goods that came back']
       : []),
     ...(order?.state === 'present' ? ['ordering for its lines'] : []),
+    ...(offers.direct?.state === 'present'
+      ? ['delivery by the supplier to the customer']
+      : []),
     ...(bill.state === 'present' ? ['billing of its lines'] : []),
     ...(goods?.state === 'present' ? ['goods that can go back'] : []),
     ...(making?.state === 'present'
@@ -3431,6 +3440,7 @@ function recordAdditionForm(
     (boxes.some((offer) => offer.state === 'offered')
       ? '<button type="submit">Preview additions</button></form>'
       : '</div>') +
+    directForm(base, offers, given?.direct) +
     goodsBackForm(base, offers, given?.goodsBack) +
     finishedGoodsForm(base, offers, given?.finishedGoods)
   );
@@ -3461,6 +3471,31 @@ function finishedGoodsForm(
     `<label>Record of finished goods<input name="previewAddFinished" maxlength="80" required value="${escapeHtml(given?.label ?? 'Finished goods')}"></label>` +
     `<label>Record of goods taken out again<input name="previewAddFinishUndone" maxlength="80" required value="${escapeHtml(given?.undoLabel ?? 'Finish undone')}"></label>` +
     '<button type="submit">Preview finished goods</button></form>'
+  );
+}
+
+/** DROP-SHIP-1: a change of its own, so a form of its own. */
+function directForm(
+  base: string,
+  offers: RecordAdditionOffers,
+  given: RecordAdditions['direct'],
+): string {
+  const { direct } = offers;
+  if (!direct || direct.state === 'present') return '';
+  const title = 'The supplier delivers to the customer';
+  if (direct.state !== 'offered')
+    return `<p data-addition-unavailable><strong>${title}:</strong> not possible yet. ${escapeHtml(direct.why ?? '')}</p>`;
+  return (
+    `<h3>${title}</h3><p>A line can say that the supplier delivers it straight to the customer: cost and delivery are then recorded together, and nothing goes through your stock.</p>` +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
+    '<label>The address to deliver to is in<select name="previewAddDirect" required><option value="">Choose a field</option>' +
+    direct.choices
+      .map(
+        (c) =>
+          `<option value="${escapeHtml(c.address)}"${c.address === given?.address ? ' selected' : ''}>${escapeHtml(c.label)}</option>`,
+      )
+      .join('') +
+    '</select></label><button type="submit">Preview delivery by the supplier</button></form>'
   );
 }
 
@@ -3524,6 +3559,7 @@ function recordAdditionControls(
       previewAddPartReturns: additions.partReturns && 'yes',
       previewAddReturnCredit: additions.returnCredit && 'yes',
       previewAddOrderedOn: additions.orderedOn?.recordType,
+      previewAddDirect: additions.direct?.address,
       previewAddGoodsBack: additions.goodsBack?.label,
       previewAddGoodsAgain: additions.goodsBack?.againLabel,
       previewAddFinished: additions.finishedGoods?.label,
@@ -6370,17 +6406,20 @@ export function renderSupply(context: SurfaceComponentContext): string {
     ({ line, order, cells }) =>
       `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th><td role="cell" data-column-label="Order">${order && page ? `<a href="${escapeHtml(surfaceHref(page, order.recordId, false, context))}">${escapeHtml(order.name)}</a>` : escapeHtml(order?.name ?? '')}</td>${cells.map((cell, k) => `<td role="cell" data-column-label="${SUPPLY_COLUMNS[k + 2]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
   );
-  const form = supply.offered
-    ? context.surfaces?.find(
-        (surface) =>
-          surface.lifecycle === 'active' &&
-          surface.surfaceRole === 'form' &&
-          surface.documentEditor &&
-          surfaceSourceEntityId(context.view, surface) === supply.orderEntityId,
-      )
-    : undefined;
-  const link = (recordId: string | undefined, label: string) =>
-    `<a class="secondary-action" href="${escapeHtml(`${surfaceHref(form!, recordId, false, context)}&${ORDER_FOR}=${encodeURIComponent(orderForValue(record))}`)}">${escapeHtml(label)}</a>`;
+  const delivers = supply.status === 'ready' && supply.deliverable === true;
+  const form =
+    supply.offered || delivers
+      ? context.surfaces?.find(
+          (surface) =>
+            surface.lifecycle === 'active' &&
+            surface.surfaceRole === 'form' &&
+            surface.documentEditor &&
+            surfaceSourceEntityId(context.view, surface) ===
+              supply.orderEntityId,
+        )
+      : undefined;
+  const link = (recordId: string | undefined, label: string, deliver = false) =>
+    `<a class="secondary-action" href="${escapeHtml(`${surfaceHref(form!, recordId, false, context)}&${ORDER_FOR}=${encodeURIComponent(orderForValue(record, deliver))}`)}">${escapeHtml(label)}</a>`;
   const drafts = supply.status === 'ready' ? supply.drafts : [];
   // A hold is let go on its own page, by the Release that is there already.
   const holdPage = recordPageOf(
@@ -6403,7 +6442,11 @@ export function renderSupply(context: SurfaceComponentContext): string {
       ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${SUPPLY_COLUMNS.map((column) => `<th scope="col" role="columnheader">${column}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.join('')}</tbody></table></div>`
       : ''
   }${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${letGo ? `<p>${letGo}</p>` : ''}${
-    form
+    form && delivers
+      ? `<p>${link(undefined, 'Order for delivery to the customer', true)}</p>`
+      : ''
+  }${
+    form && supply.offered
       ? `<p>${link(undefined, 'Order for this')}</p>${drafts.length ? `<p>Or add it to an order that is still a draft: ${drafts.map((draft) => link(draft.recordId, draft.name)).join(' ')}</p>` : ''}`
       : ''
   }</section>`;

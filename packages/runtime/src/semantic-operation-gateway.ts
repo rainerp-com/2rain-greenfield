@@ -69,6 +69,7 @@ import { DocumentPostingBinding } from '../../canonical-model/src/document-posti
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   LINE_STOCK_PUT_BACK_KEYS,
+  LINE_STOCK_DELIVERED_WITH,
   LINE_STOCK_QUANTITIES,
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
@@ -215,7 +216,7 @@ import {
 } from './step-actions.js';
 import { canonicalize } from '@north-star/canonical-model';
 import {
-  mayBePaired,
+  otherHalves,
   PAIRED_ARGUMENT,
   pairedReview,
   type PairedPress,
@@ -868,6 +869,8 @@ export interface SemanticOperationExecutor {
     readonly operationId: string;
     readonly recordId: string;
     readonly company: string;
+    /** Whether a refusal may name the customer's record and item. */
+    readonly named: boolean;
     readonly open?: { readonly idempotencyKey: string };
   }): Promise<PairedPress | 'done' | null>;
   /** STEPS-1 (c): what the engine action pressed under this key just drafted. */
@@ -4794,8 +4797,10 @@ export class SemanticOperationGateway {
     recordId: string,
     company: string,
   ): Promise<PairedPress | null> {
-    if (!mayBePaired(view.projections.operation.payload, operationId))
-      return null;
+    const others = otherHalves(view.projections.operation.payload, operationId);
+    if (!others.length) return null;
+    const named =
+      (await this.previewTaskEligibility(view, others, company)) === 'eligible';
     if (!this.executor?.readPairedPress)
       throw new NoSuchRegisteredOperationError(operationId, view);
     const found = await this.executor.readPairedPress({
@@ -4804,7 +4809,11 @@ export class SemanticOperationGateway {
       operationId,
       recordId,
       company,
+      named,
     });
+    // Whoever may do one half only is refused, before a figure is worked out.
+    if (found && !named)
+      throw new SemanticOperationPolicyDeniedError(others[0]!, view);
     return found === 'done' ? null : found;
   }
 
@@ -4815,7 +4824,8 @@ export class SemanticOperationGateway {
     requestInput: unknown,
   ): Promise<PairedAsked | null> {
     if (
-      !mayBePaired(view.projections.operation.payload, definition.operationId)
+      !otherHalves(view.projections.operation.payload, definition.operationId)
+        .length
     )
       return null;
     const request = parseSemanticOperationRequest(requestInput);
@@ -4885,6 +4895,7 @@ export class SemanticOperationGateway {
       operationId,
       recordId,
       company,
+      named: true,
       open: { idempotencyKey },
     });
     const invoke = (
@@ -6101,8 +6112,13 @@ function assertClosedOperationArguments(
   const admitted = new Set(contract.closedArgumentKeys);
   // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
   // name what to take per line. Its executor checks every entry.
-  if ('lineStock' in definition && definition.lineStock)
+  if ('lineStock' in definition && definition.lineStock) {
     admitted.add(LINE_STOCK_QUANTITIES);
+    // DROP-SHIP-1: only inside the press that receives this arrival; its
+    // executor asks the database whether it is.
+    if (definition.lineStock.host.orderedOn?.direct)
+      admitted.add(LINE_STOCK_DELIVERED_WITH);
+  }
   // COUNT-BOOKS-1: the figures read before a count or adjustment is posted,
   // and the costs stated for goods found. Its executor checks every entry.
   if (postsStockDifference(definition)) admitted.add(STOCK_DIFFERENCE_INPUT);

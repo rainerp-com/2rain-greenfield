@@ -24,7 +24,9 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { PairedPress } from '../../runtime/src/paired-press.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { orderedForBounds } from './ordered-for-facts.js';
 import {
+  cameOnOrderLineSql,
   frozenLineStockBindings,
   lineStockMachines,
   LineStockStorage,
@@ -83,6 +85,8 @@ const operationsOf = (catalog: unknown): readonly Operation[] =>
 const rolesOf = (catalog: unknown, operationId: string) =>
   operationsOf(catalog).find((o) => o.operationId === operationId)!
     .documentPosting!.roles!;
+/** What stands for a record that this person may not be told about. */
+const UNNAMED = 'the customer’s record';
 const fieldOf = (entityId: string, suffix: string) =>
   `${entityId.replace(':entity.', ':field.')}_${suffix}`;
 
@@ -152,6 +156,8 @@ export async function readDelivery(
   receiveOperationId: string,
   arrivalId: string,
   company: string,
+  /** Whether the person may know the customer's record and what it asks for. */
+  named = true,
 ): Promise<Delivery | null> {
   const storage = new LineStockStorage(target);
   for (const bound of directBounds(catalog)) {
@@ -231,7 +237,9 @@ export async function readDelivery(
     const posted = rows[0]!.state === read.takenState;
     const at = (row: (typeof rows)[number]) => `Line ${row.number}`;
     const [first] = going;
-    const name = first!.host_name ?? 'the record';
+    const name = (named && first!.host_name) || UNNAMED;
+    const skuOf = (row: (typeof rows)[number], other: string) =>
+      (named && row.sku) || other;
     if (!posted) {
       const other = rows.find(
         (row) => row.direct !== true || row.host !== first!.host,
@@ -248,14 +256,14 @@ export async function readDelivery(
       const other2 = going.find((row) => row.host_item !== row.item);
       if (other2)
         return refuseDelivery(
-          `${at(other2)} brings ${other2.sku ?? 'an item'}, and line ${other2.host_line_number ?? ''} of ${name} asks for another item. Nothing was received.`,
+          `${at(other2)} brings ${skuOf(other2, 'an item')}, and line ${other2.host_line_number ?? ''} of ${name} asks for another item. Nothing was received.`,
         );
       const numbered = going.find(
         (row) => tracking !== null && tracking.modeOf(row.tracking) !== 'none',
       );
       if (numbered)
         return refuseDelivery(
-          `${at(numbered)}: ${numbered.sku ?? 'its item'} is followed by lot or serial number, and such goods cannot go straight to the customer yet. Take “Supplier delivers it” off line ${numbered.host_line_number ?? ''} of ${name} and receive them into stock. Nothing was received.`,
+          `${at(numbered)}: ${skuOf(numbered, 'its item')} is followed by lot or serial number, and such goods cannot go straight to the customer yet. Take “Supplier delivers it” off line ${numbered.host_line_number ?? ''} of ${name} and receive them into stock. Nothing was received.`,
         );
     }
     return {
@@ -312,6 +320,7 @@ async function requireNeeded(
   catalog: unknown,
   { bound, hostId, hostName, lines }: Delivery,
   company: string,
+  named: boolean,
 ): Promise<void> {
   const { binding, take, on } = bound;
   if (
@@ -359,7 +368,7 @@ async function requireNeeded(
     const line = own.find((l) => l.id === lineId);
     if (line && !line.stocked)
       return refuseDelivery(
-        `Line ${line.number} of ${hostName}: ${line.sku ?? 'its item'} is not kept in stock, so no delivery is recorded for it here. Take “Supplier delivers it” off that line. Nothing was received.`,
+        `Line ${line.number} of ${hostName}: ${(named && line.sku) || 'its item'} is not kept in stock, so no delivery is recorded for it here. Take “Supplier delivers it” off that line. Nothing was received.`,
       );
     const needs =
       status?.kind === 'toDeliver' ? decimalUnits(status.quantity) : 0n;
@@ -476,10 +485,11 @@ export async function readPairedPress(
     readonly operationId: string;
     readonly recordId: string;
     readonly company: string;
+    readonly named: boolean;
   },
 ): Promise<PairedPlan | null> {
   const catalog = view.projections.operation.payload;
-  const { operationId, recordId, company } = asked;
+  const { operationId, recordId, company, named } = asked;
   const delivery = await readDelivery(
     client,
     target,
@@ -487,11 +497,12 @@ export async function readPairedPress(
     operationId,
     recordId,
     company,
+    named,
   );
   if (delivery) {
     const { bound, hostId, lines } = delivery;
     if (delivery.arrivalState !== bound.read.takenState)
-      await requireNeeded(client, target, catalog, delivery, company);
+      await requireNeeded(client, target, catalog, delivery, company, named);
     return {
       press: {
         kind: 'deliver',
@@ -534,10 +545,11 @@ async function readTakenBack(
     readonly operationId: string;
     readonly recordId: string;
     readonly company: string;
+    readonly named: boolean;
   },
 ): Promise<PairedPlan | null> {
   const catalog = view.projections.operation.payload;
-  const { operationId, recordId, company } = asked;
+  const { operationId, recordId, company, named } = asked;
   const storage = new LineStockStorage(target);
   for (const bound of directBounds(catalog)) {
     const { read, binding, sendBack } = bound;
@@ -583,7 +595,7 @@ async function readTakenBack(
     // The customer brought all of it back: it lies on our shelf and goes back
     // to the supplier as any received goods do.
     if (slips.every((s) => out(s) <= 0n)) return null;
-    const name = slips[0]!.host_name ?? 'the record';
+    const name = (named && slips[0]!.host_name) || UNNAMED;
     if (slips.some((s) => out(s) !== decimalUnits(s.quantity)))
       return refuseDelivery(
         `Part of what this delivery brought to ${name} came back already, so the delivery cannot be taken back as a whole. Put the rest back on its slip first; then these goods go back to the supplier from your stock. Nothing was changed.`,
@@ -733,4 +745,141 @@ export async function openPairedPress(
     items: now.stock.map(({ item }) => item),
   });
   return now.press;
+}
+
+export const DIRECT_ORDER_REFUSED = 'MODULE_DIRECT_ORDER_REFUSED';
+export const DIRECT_ORDER_SENTENCES = {
+  /** One address: said on every way an order's line, or a mark, is saved. */
+  mixed:
+    'An order that the supplier delivers to the customer has one address, so all its lines are for one customer’s record and marked “Supplier delivers it” there. Put the other lines on an order of their own. This line was not saved.',
+  mark: 'This line is on an order that has not come yet, and that order says where the supplier delivers. Take the line off that order first, then change “Supplier delivers it”. This line was not saved.',
+} as const;
+
+interface DirectWrite {
+  readonly view: RequestRuntimeView;
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly patch: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Before a customer's line is written: whether its mark "Supplier delivers it"
+ * changes while an order still brings something for it. The order lines name
+ * the line, and the save of one of them locks it too (`lockOrderedForLine`).
+ */
+export async function markKept(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  { view, entityId, recordId, patch }: DirectWrite,
+): Promise<string | null> {
+  for (const bound of directBounds(view.projections.operation.payload)) {
+    const { binding, direct, read, on } = bound;
+    if (
+      binding.host.lineEntity !== entityId ||
+      !Object.hasOwn(patch, direct.field)
+    )
+      continue;
+    const storage = new LineStockStorage(target);
+    const line = storage.entity(entityId);
+    const orderLine = storage.entity(read.hostLineEntityId);
+    const { rows } = await client.query<{ company: string }>(
+      `SELECT ${storage.company(line)}::text AS company FROM ${storage.table(line)}
+        WHERE ${storage.id(line)} = $1
+          AND COALESCE(${storage.column(line, direct.field)}, false) IS DISTINCT FROM $2::boolean
+          FOR NO KEY UPDATE`,
+      [recordId, patch[direct.field] === true],
+    );
+    const company = rows[0]?.company;
+    if (company === undefined) continue;
+    const values: unknown[] = [recordId, company];
+    const waits = await client.query(
+      `SELECT 1 FROM ${storage.table(orderLine)} ol
+        WHERE ol.${storage.relation(orderLine, on.relation)} = $1
+          AND ol.${storage.company(orderLine)} = $2::uuid
+          AND ol.${storage.archived(orderLine)} IS NULL
+          AND ${liveOrderSql(storage, view, target, bound, 'ol')}
+          AND ol.${storage.column(orderLine, read.hostQuantityFieldId)} > ${cameOnOrderLineSql(
+            storage,
+            read,
+            `ol.${storage.id(orderLine)}`,
+            '$2::uuid',
+            (value) => `$${String(values.push(value))}`,
+          )}
+        LIMIT 1`,
+      values,
+    );
+    if (waits.rowCount) return DIRECT_ORDER_SENTENCES.mark;
+  }
+  return null;
+}
+
+/** The order of `line` stands where it can still bring something. */
+function liveOrderSql(
+  storage: LineStockStorage,
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  { read, on }: Bound,
+  line: string,
+): string {
+  const orderLine = storage.entity(read.hostLineEntityId);
+  const header = storage.entity(read.hostEntityId);
+  const shape = orderedForBounds(view, target).find(
+    (b) => b.on.relation === on.relation,
+  )?.order;
+  const ended = (shape?.endedStates ?? [])
+    .map((state) => `'${state.replaceAll("'", "''")}'`)
+    .join(',');
+  return `EXISTS (SELECT 1 FROM ${storage.table(header)} o
+            WHERE o.${storage.id(header)} = ${line}.${storage.relation(orderLine, read.hostParentRelationId)}
+              AND o.${storage.company(header)} = ${line}.${storage.company(orderLine)}
+              AND o.${storage.archived(header)} IS NULL
+              ${shape && ended ? `AND o.${storage.column(header, shape.stateField)} NOT IN (${ended})` : ''})`;
+}
+
+/**
+ * After an order's line or a customer's line was written, in its transaction:
+ * every live order this touches carries lines for one customer's record only
+ * once one of them is delivered by the supplier. The order's row is locked, so
+ * two people who add a line each wait for one another.
+ */
+export async function directOrderMixed(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  { view, entityId, recordId }: DirectWrite,
+): Promise<string | null> {
+  for (const bound of directBounds(view.projections.operation.payload)) {
+    const { binding, direct, read, on } = bound;
+    const ordering = read.hostLineEntityId === entityId;
+    if (!ordering && binding.host.lineEntity !== entityId) continue;
+    const storage = new LineStockStorage(target);
+    const orderLine = storage.entity(read.hostLineEntityId);
+    const header = storage.entity(read.hostEntityId);
+    const line = storage.entity(binding.host.lineEntity);
+    const touched = await client.query<{ id: string }>(
+      `SELECT o.${storage.id(header)}::text AS id FROM ${storage.table(header)} o
+        WHERE o.${storage.id(header)} IN (SELECT ol.${storage.relation(orderLine, read.hostParentRelationId)}
+          FROM ${storage.table(orderLine)} ol
+          WHERE ol.${ordering ? storage.id(orderLine) : storage.relation(orderLine, on.relation)} = $1
+            AND ol.${storage.archived(orderLine)} IS NULL
+            AND ${liveOrderSql(storage, view, target, bound, 'ol')})
+        ORDER BY 1 FOR NO KEY UPDATE`,
+      [recordId],
+    );
+    if (!touched.rows.length) continue;
+    const { rows } = await client.query(
+      `SELECT 1 FROM ${storage.table(orderLine)} ol
+         LEFT JOIN ${storage.table(line)} l
+           ON l.${storage.id(line)} = ol.${storage.relation(orderLine, on.relation)}
+          AND l.${storage.company(line)} = ol.${storage.company(orderLine)}
+        WHERE ol.${storage.relation(orderLine, read.hostParentRelationId)} = ANY($1::uuid[])
+          AND ol.${storage.archived(orderLine)} IS NULL
+        GROUP BY ol.${storage.relation(orderLine, read.hostParentRelationId)}
+       HAVING bool_or(COALESCE(l.${storage.column(line, direct.field)}, false))
+          AND (NOT bool_and(COALESCE(l.${storage.column(line, direct.field)}, false))
+            OR count(DISTINCT l.${storage.relation(line, binding.host.lines)}) > 1)`,
+      [touched.rows.map(({ id }) => id)],
+    );
+    if (rows.length) return DIRECT_ORDER_SENTENCES.mixed;
+  }
+  return null;
 }

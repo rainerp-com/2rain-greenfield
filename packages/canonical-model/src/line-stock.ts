@@ -1867,6 +1867,8 @@ export function limitedSlipQuantity(
 /** TAKE-QUANTITY-1: the Take step's one optional input beside the record:
  * `[{lineId, quantity}]`. A runtime input, never part of a release. */
 export const LINE_STOCK_QUANTITIES = 'quantities';
+/** DROP-SHIP-1: the arrival whose goods leave on this slip as they come. */
+export const LINE_STOCK_DELIVERED_WITH = 'deliveredWith';
 /**
  * RETURN-PART-2: the Put back step's inputs beside the record and
  * `quantities` (which then name lines of the slip): whether what comes back is
@@ -2170,6 +2172,8 @@ export interface LineStockFigure {
   /** Ordered less what is out and what is not sent again; below zero, that
    * much is to put back. */
   readonly owed: string;
+  /** DROP-SHIP-1: the supplier delivers the line; Take never takes it. */
+  readonly direct?: true;
   /** What Take prepares unless a person types another quantity. */
   readonly next: string;
   readonly limit: string | null;
@@ -2324,6 +2328,7 @@ export function lineStockFigures(
               ? p.status.quantity
               : (limitedSlipQuantity(p.status.quantity, line.limit) ?? '0'),
         limit: line.limit,
+        ...(line.direct && { direct: true as const }),
       },
     ];
   });

@@ -547,9 +547,12 @@ async function editorResponse(
     const links = new Set<string>(
       (definition.headerRelations ?? []).map((field) => field.fieldId),
     );
+    const headed = new Set<string>(
+      definition.headerFields.map((field) => field.fieldId),
+    );
     if (!draft.header.record)
       for (const [id, value] of Object.entries(offer.header))
-        if (links.has(id)) draft.header.values[id] = value;
+        if (links.has(id) || headed.has(id)) draft.header.values[id] = value;
     const filled = [];
     for (const line of offer.lines) {
       const start = await newRow(definition.lineFields);

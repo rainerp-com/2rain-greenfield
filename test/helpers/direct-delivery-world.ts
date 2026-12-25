@@ -1,0 +1,155 @@
+/**
+ * DROP-SHIP-1: the steps a person takes in a business whose supplier can
+ * deliver straight to the customer, over the world of PART-FOR-JOB-1.
+ */
+import assert from 'node:assert/strict';
+import type { Pool } from 'pg';
+import { deriveLineStockIds } from '../../packages/customization/src/index.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { DIRECT, SITE } from './direct-delivery-designs.js';
+import { partForRecordBooks } from './part-for-record-books.js';
+import {
+  ARRIVAL,
+  entity,
+  field,
+  JOB,
+  ns,
+  SENT,
+} from './part-for-record-designs.js';
+import type { PartForRecordWorld } from './part-for-record-world.js';
+
+export const RECEIVE = `${ns}operation.${ARRIVAL}_action_receive_stock`;
+export const SEND_BACK = `${ns}operation.${SENT}_action_move_goods`;
+export const STOCK = deriveLineStockIds(entity(`${JOB}_lines`));
+
+/** The books of the company, with goods that can go back in them. */
+export async function directBooks(w: PartForRecordWorld, pool: Pool) {
+  const books = await partForRecordBooks(w, pool);
+  await books.books.enable(STOCK.returnOperationId);
+  await books.books.enable(SEND_BACK);
+  return books;
+}
+
+export function directSteps(w: PartForRecordWorld, pool: Pool) {
+  /** A job whose lines (item, needed, delivered by the supplier) are open. */
+  const job = async (
+    name: string,
+    parts: readonly (readonly [string, string, boolean])[],
+    open = true,
+  ) => {
+    const made = await w.job(
+      name,
+      parts.map(([item, needed]) => [item, needed] as const),
+      true,
+    );
+    await change(JOB, made.recordId, { [SITE]: '12 Sample Road' });
+    for (const [k, [, , direct]] of parts.entries())
+      if (direct)
+        await change(`${JOB}_lines`, made.lines[k]!, { [DIRECT]: true });
+    if (open) await w.move(JOB, made.recordId, 'open');
+    return made;
+  };
+  const change = async (
+    type: string,
+    recordId: string,
+    patch: Readonly<Record<string, ImmutableJsonValue>>,
+  ) =>
+    w.world.invoke(`${type}_update`, {
+      recordId,
+      expectedRevision: (await w.world.read(type, recordId)).revision,
+      patch,
+    });
+  /** What the person reads before the yes, and the yes itself. */
+  const review = (operationId: string, recordId: string) =>
+    w.runtime.entry.run(w.manager, (view) =>
+      w.runtime.operationGateway.prepareIssueConfirmation(
+        view,
+        operationId,
+        recordId,
+        COMPANY,
+      ),
+    );
+  const confirm = (
+    operationId: string,
+    reviewed: Awaited<ReturnType<typeof review>>,
+    idempotencyKey: string = crypto.randomUUID(),
+  ) =>
+    w.runtime.entry.run(w.manager, (view) =>
+      w.runtime.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input: reviewed.review.input,
+          confirmationGrant: reviewed.grant,
+          idempotencyKey,
+        },
+        w.runtime.operationMediation.issueInvocation(view, 'UI'),
+      ),
+    );
+  const movement = w.table(entity('inventory_movement'));
+  const at = (name: string) =>
+    movement.column(field(`inventory_movement_${name}`));
+  /** Every movement of an item, in book order, and what then lies anywhere. */
+  const moved = async (item: string) =>
+    (
+      await pool.query<{ delta: string; at: Date }>(
+        `SELECT trim_scale(${at('quantity_delta')})::text AS delta, ${at('effective_at')} AS at
+           FROM ${movement.name} WHERE ${at('item_id')}::text = $1
+          ORDER BY ${at('effective_at')}, ${at('recorded_at')}`,
+        [item],
+      )
+    ).rows;
+  const onHand = async (item: string) =>
+    (await moved(item)).reduce((sum, m) => sum + Number(m.delta), 0);
+  /** Frozen cents of each movement of an item, in the order they were booked. */
+  const cents = async (item: string) =>
+    (
+      await pool.query<{ minor: string }>(
+        `SELECT k.minor_delta::text AS minor FROM platform.inventory_movement_facts m
+           JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+          WHERE m.item_id = $1 ORDER BY m.recorded_at`,
+        [item],
+      )
+    ).rows.map((r) => Number(r.minor) / 100);
+  const cost = async (recordId: string) => {
+    const pl = (await w.world.read(JOB, recordId)).costObjectProfitAndLoss as
+      | {
+          status?: string;
+          totals?: readonly { cost: string; revenue?: string }[];
+        }
+      | undefined;
+    assert.equal(pl?.status, 'available', JSON.stringify(pl));
+    return pl.totals?.[0]?.cost ?? '0.00';
+  };
+  /** The slips of a job, with their stage, oldest first. */
+  const slipEntity = w.storage.entities.find(
+    (e) => e.entityId === STOCK.slipEntityId,
+  )!;
+  const forJob = w.storage.relations.find(
+    (r) =>
+      r.sourceEntityId === STOCK.slipEntityId &&
+      r.targetEntityId === entity(JOB),
+  )!.relationColumn.physicalName;
+  const stage = slipEntity.derivedStateFields[0]!.physicalName;
+  const slips = async (jobId: string) =>
+    (
+      await pool.query<{ id: string; state: string }>(
+        `SELECT record_id::text AS id, regexp_replace(${stage}, '^.*_', '') AS state
+           FROM north_star_module.${slipEntity.physicalTableName}
+          WHERE ${forJob} = $1 ORDER BY 1`,
+        [jobId],
+      )
+    ).rows;
+  return { job, change, review, confirm, moved, onHand, cents, cost, slips };
+}
+
+export const refusal = async (work: Promise<unknown>) => {
+  try {
+    return JSON.stringify(await work);
+  } catch (error) {
+    return String((error as Error).message);
+  }
+};

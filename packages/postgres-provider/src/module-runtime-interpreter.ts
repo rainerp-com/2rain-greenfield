@@ -80,7 +80,13 @@ import {
   ORDERED_FOR_EXTRA,
   ORDERED_FOR_EXTRA_SENTENCE,
 } from './ordered-for-asked.js';
-import { openPairedPress, readPairedPress } from './direct-delivery.js';
+import {
+  DIRECT_ORDER_REFUSED,
+  directOrderMixed,
+  markKept,
+  openPairedPress,
+  readPairedPress,
+} from './direct-delivery.js';
 import type { PairedPress } from '../../runtime/src/paired-press.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import { FOLLOW_UP_OPEN, openFollowUpOfNew } from './due-follow-up.js';
@@ -11917,6 +11923,18 @@ async function executeMutationOnClient(
       : null;
   const orderedFor =
     ordering && (await lockOrderedForLine(client, storage, ordering));
+  // DROP-SHIP-1: an order that delivers to the customer keeps one address.
+  const delivering = {
+    view: request.view,
+    entityId: entity.entityId,
+    recordId: input.recordId,
+    patch: input.patch,
+  };
+  const kept =
+    definition.effect.kind === 'createRecordEffect'
+      ? null
+      : await markKept(client, storage, delivering);
+  if (kept) throw failure(DIRECT_ORDER_REFUSED, kept, definition.operationId);
   // EVERY-LINKED-1: what was open on a finished record already is not trapped.
   const outside =
     definition.effect.kind === 'createRecordEffect'
@@ -12082,6 +12100,8 @@ async function executeMutationOnClient(
     );
   if (definition.effect.kind !== 'createRecordEffect')
     await settleHeldLine(client, storage, entity, request, input);
+  const mixed = await directOrderMixed(client, storage, delivering);
+  if (mixed) throw failure(DIRECT_ORDER_REFUSED, mixed, definition.operationId);
   if (
     orderedFor &&
     (await asksOrderedBeyond(
