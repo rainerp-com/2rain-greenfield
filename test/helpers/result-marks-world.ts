@@ -26,6 +26,8 @@ export const SHOP = `${NS}entity.custom_shop`;
 export const JOURNAL = `${NS}entity.bookkeeping_draft`;
 export const POST_JOURNAL = `${NS}operation.bookkeeping_draft_post`;
 const link = (name: string) => `${NS}relation.custom_${name}`;
+export const DEPARTMENT = `${NS}entity.custom_department`;
+export const BILL_DEPARTMENT = link('fee_note_department');
 /** The links a paper gives its shop by. */
 export const BILL_SHOP = link('fee_note_shop');
 export const LINE_SHOP = link('fee_note_lines_shop');
@@ -77,6 +79,23 @@ export function markedDesign(papers: Papers, plain = false) {
       { kind: 'addLink', entity: NOTE, label: 'Shop', target: SHOP },
       { kind: 'addLink', entity: NOTE_LINES, label: 'Shop', target: SHOP },
       { kind: 'addLink', entity: CREDIT, label: 'Shop', target: SHOP },
+      // A list every company shares, for a second kind on the bills.
+      ...(papers === 'bill'
+        ? [
+            {
+              kind: 'addRecordType',
+              label: 'Department',
+              companyOwnership: 'tenantShared',
+              fields: [{ type: 'text', label: 'Name' }],
+            },
+            {
+              kind: 'addLink',
+              entity: NOTE,
+              label: 'Department',
+              target: DEPARTMENT,
+            },
+          ]
+        : []),
       ...(papers === 'lines'
         ? [
             {
@@ -139,6 +158,16 @@ export function markedDesign(papers: Papers, plain = false) {
         JOURNAL,
       ],
     }),
+    ...(papers === 'bill'
+      ? [
+          CustomizationPatchSchema.parse({
+            kind: 'declareResultMark',
+            entity: DEPARTMENT,
+            name: 'Department',
+            sources: [BILL_DEPARTMENT],
+          }),
+        ]
+      : []),
   ]);
   assert.ok(applied.status === 'applied', JSON.stringify(applied));
   return { authored: applied.authored, bindings: made.bindings };
@@ -186,6 +215,16 @@ async function marks(w: World) {
       recordId,
       legalEntityId: owner,
       values: { [`${NS}field.custom_shop_name`]: name },
+      relations: {},
+    });
+    return recordId;
+  };
+  /** A department belongs to no company: every company shares the list. */
+  const department = async (name: string) => {
+    const recordId = randomUUID();
+    await invoke('custom_department_create', {
+      recordId,
+      values: { [`${NS}field.custom_department_name`]: name },
       relations: {},
     });
     return recordId;
@@ -359,6 +398,7 @@ async function marks(w: World) {
   return {
     table,
     shop,
+    department,
     byShop,
     journal,
     relink,

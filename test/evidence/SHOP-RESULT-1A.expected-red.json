@@ -24,6 +24,11 @@
         },
         {
           "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "a department all companies share stands beside the shop",
+          "expected": "the review does not show both kinds"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
           "name": "a job and a shop stand on one line together",
           "expected": "the shop lost its cost beside a job"
         },
@@ -125,6 +130,11 @@
         "files": ["test/postgres/result-marks-bill.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "a department all companies share stands beside the shop",
+          "expected": "ledger\\.dimensionUnavailable"
+        },
         {
           "file": "test/postgres/result-marks-bill.test.ts",
           "name": "who may see the list of shops and who may not post the same bill to North",

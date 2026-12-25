@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { REVERSE, RUN } from '../helpers/job-months-world.js';
 import {
+  BILL_DEPARTMENT,
   BILL_SHOP,
   CREDIT_SHOP,
   LINE_SHOP,
@@ -97,6 +98,43 @@ test(
           assert.deepEqual(await w.byShop(owner, { North, South }), {
             '-': 1_200,
           });
+        },
+      );
+
+      await t.test(
+        'a department all companies share stands beside the shop',
+        async () => {
+          const owner = await w.company();
+          const North = await w.shop(owner, 'North');
+          const service = await w.department('Service');
+          const bill = await w.document(
+            'fee_note',
+            owner,
+            DAY,
+            [{ amount: '25' }, { amount: '500', role: 'fixed_asset' }],
+            undefined,
+            undefined,
+            { [BILL_SHOP]: North, [BILL_DEPARTMENT]: service },
+          );
+          const review = await bill.review();
+          assert.deepEqual(review.columns.slice(-2), ['Department', 'Shop']);
+          assert.deepEqual(
+            review.rows.map((row) => row.slice(-2)),
+            [
+              ['Service', 'North'],
+              ['', ''],
+              ['', ''],
+            ],
+            'the review does not show both kinds',
+          );
+          await w.withoutShopRead(() => bill.issue('525'));
+          assert.deepEqual(await w.byShop(owner, { North }), { North: 2_500 });
+          const { rows } = await w.pool.query<{ kinds: string }>(
+            `SELECT string_agg(m->>'dimensionId',' ' ORDER BY n) AS kinds FROM platform.ledger_dimension_sets s
+               CROSS JOIN LATERAL jsonb_array_elements(s.members) WITH ORDINALITY x(m,n) WHERE s.company_id=$1 GROUP BY s.set_id`,
+            [owner],
+          );
+          assert.deepEqual(rows, [{ kinds: 'department shop' }]);
         },
       );
 

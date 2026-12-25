@@ -286,17 +286,17 @@ test('three kinds are the most, in all releases of the app together', () => {
       name: label,
       sources: [JOURNAL],
     });
-  const labels = ['Department', 'Place', 'Region'];
+  const labels = ['Office', 'Place', 'Region'];
   const full = applied(
     design(),
     ...labels.map(list),
     member({ sources: [JOURNAL] }),
-    kind('Department'),
+    kind('Office'),
     kind('Place'),
   );
   assert.deepEqual(
     (journal(full).dimensions as Json[]).map((d) => d.dimensionId),
-    ['costObject', 'department', 'place', 'shop'],
+    ['costObject', 'office', 'place', 'shop'],
   );
   assert.match(refused(full, kind('Region')), /There are three kinds already/u);
   assert.equal(
