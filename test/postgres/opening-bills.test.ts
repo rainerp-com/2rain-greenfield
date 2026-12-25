@@ -1,0 +1,261 @@
+// postgres-suite: postgres-487 (estimate 150 s)
+/**
+ * MOVE-IN-1 on PostgreSQL, through the pages: what customers still owe and what
+ * is still owed to suppliers comes over from the old system, once. The figures
+ * are the brief's: 1,200.00 and 300.00 owed by customers, 450.00 to a supplier.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { COMPANY } from '../agent/agent-world.js';
+import { BILL, INVOICE, moveInWorld, NS } from '../helpers/move-in-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+test(
+  'open bills of customers and suppliers come over at the start day, once',
+  { timeout: 900_000 },
+  async (t) =>
+    withEphemeralPostgres(
+      'opening-bills',
+      async ({ connection, pool }) => {
+        const w = await moveInWorld(connection as never, pool, 'opening-bills');
+        try {
+          const aspen = await w.party('C-01', 'Aspen');
+          await w.party('C-02', 'Birch & Co');
+          await w.party('S-01', 'Cedar Supply');
+          await w.party('S-02', 'Dogwood');
+          const HEAD = ['Customer', 'Number', 'Date', 'Due', 'Open'];
+          const TWO = [
+            HEAD,
+            ['Aspen', 'INV-71', '2025-11-20', '2025-12-20', '1,200.00'],
+            ['birch  & co', 'INV-82', '2026-01-10', '', '300'],
+          ];
+
+          await t.test('before the books start the page says so', async () => {
+            const list = await w.list(INVOICE);
+            assert.match(list.text, /Open bills at the start day/u);
+            const page = await w.open(INVOICE);
+            assert.equal(page.status, 200, page.text.slice(-600));
+            assert.match(page.text, /books of this company have not started/u);
+            const pressed = await w.read(INVOICE, TWO);
+            assert.match(pressed.text, /have not started/u);
+          });
+          await w.books();
+
+          await t.test('every row that cannot be read is named', async () => {
+            const said = async (row: string[], words: RegExp) => {
+              const page = await w.read(INVOICE, [HEAD, row]);
+              assert.equal(page.status, 422, page.text.slice(0, 900));
+              assert.match(page.text, words);
+              assert.match(page.text, /Nothing was entered/u);
+            };
+            const good = ['Aspen', 'X-1', '2025-11-20', '', '5.00'];
+            const but = (at: number, value: string) =>
+              good.map((v, i) => (i === at ? value : v));
+            await said(but(0, 'Asp'), /no customer is called “Asp”/u);
+            await said(but(1, ''), /its number is missing/u);
+            await said(but(2, '03/04/2025'), /“03\/04\/2025” is not a day/u);
+            await said(but(2, '2026-01-15'), /your books start on 2026-01-15/u);
+            await said(but(3, '2025-11-01'), /due date is before its date/u);
+            await said(but(4, '1.200'), /“1\.200” cannot be read/u);
+            await said(but(4, '0.00'), /nothing is left to pay on it/u);
+            await said(but(4, 'USD 5'), /“USD 5” cannot be read/u);
+            const twice = await w.read(INVOICE, [HEAD, good, good]);
+            assert.match(
+              twice.text,
+              /Row 2, X-1: this number is there already/u,
+            );
+            const four = await w.read(INVOICE, [good.slice(0, 4)]);
+            assert.match(four.text, /Pasted line 1 has 4 columns, not five/u);
+            assert.deepEqual(await w.net(), {});
+          });
+
+          await t.test(
+            'a sum that is not the old total enters nothing',
+            async () => {
+              const page = await w.read(INVOICE, TWO, {
+                billsTotal: '1510.00',
+              });
+              assert.equal(page.status, 422);
+              assert.match(
+                page.text,
+                /add up to 1,500\.00, and the total of the old system is 1,510\.00: 10\.00 is missing/u,
+              );
+            },
+          );
+
+          const review = await w.read(INVOICE, TWO, { billsTotal: '1,500.00' });
+          await t.test('read, then confirmed: two open invoices', async () => {
+            assert.equal(review.status, 200, review.text.slice(0, 900));
+            assert.match(
+              review.text,
+              /CAD 1,500\.00 on 2 bills, the total of the old system/u,
+            );
+            assert.match(
+              review.text,
+              /CAD 1,500\.00 comes onto what customers owe, against opening balances, on 2026-01-14/u,
+            );
+            assert.match(
+              review.text,
+              /Tax inside an open bill is not worked out/u,
+            );
+            assert.deepEqual(
+              await w.net(),
+              {},
+              'reading alone booked something',
+            );
+            const done = await w.confirm(INVOICE, review);
+            assert.equal(done.status, 200, done.text.slice(0, 1200));
+            assert.match(done.text, /Brought in: 2 bills/u);
+            assert.deepEqual(await w.net(), { 1100: 150000, 3900: -150000 });
+            const { rows } = await pool.query<{ e: string }>(
+              `SELECT entry_kind||' '||reason_code||' '||accounting_date AS e FROM platform.ledger_entries WHERE company_id=$1`,
+              [COMPANY],
+            );
+            assert.deepEqual(
+              rows.map((r) => r.e),
+              Array(2).fill('opening openItem.carryIn 2026-01-14'),
+            );
+            assert.match(
+              done.text,
+              /On 2026-01-14, CAD 1500\.00 is owed by customers in all, and the receivable account holds the same/u,
+            );
+          });
+
+          await t.test('sent again, and typed again: nothing new', async () => {
+            const again = await w.confirm(INVOICE, review);
+            assert.equal(again.status, 200, again.text.slice(0, 1200));
+            const typed = await w.read(INVOICE, [
+              ['Birch & Co', 'inv-71 ', '2025-11-20', '', '1200'],
+            ]);
+            assert.equal(typed.status, 422);
+            assert.match(typed.text, /number is there already/u);
+            assert.deepEqual(await w.net(), { 1100: 150000, 3900: -150000 });
+          });
+
+          await t.test(
+            'two people at one moment: one of them is told',
+            async () => {
+              const row = [['Aspen', 'INV-90', '2026-01-02', '', '40.00']];
+              const [one, two] = [
+                await w.read(INVOICE, row),
+                await w.read(INVOICE, row),
+              ];
+              const answers = await Promise.all([
+                w.confirm(INVOICE, one),
+                w.confirm(INVOICE, two),
+              ]);
+              assert.deepEqual(answers.map((a) => a.status).sort(), [200, 422]);
+              assert.match(
+                answers.find((a) => a.status === 422)!.text,
+                /number is there already/u,
+              );
+              assert.equal((await w.net())['1100'], 154000);
+            },
+          );
+
+          await t.test('nothing is booked that nobody read', async () => {
+            const page = await w.read(INVOICE, [
+              ['Aspen', 'INV-91', '2026-01-02', '', '10.00'],
+            ]);
+            const changed = await w.confirm(INVOICE, page, {
+              bill_0_amount: '10000.00',
+            });
+            assert.equal(changed.status, 422);
+            const without = await w.confirm(INVOICE, page, { grant_0: '' });
+            assert.equal(without.status, 422);
+            assert.equal((await w.net())['1100'], 154000);
+          });
+
+          await t.test(
+            'a wrong one is voided and its number is free',
+            async () => {
+              const { rows } = await pool.query<{ id: string }>(
+                "SELECT record_id AS id FROM platform.open_item_carry_ins WHERE legacy_number='INV-90'",
+              );
+              const recordId = rows[0]!.id;
+              const { revision } = await w.world.read(INVOICE, recordId);
+              const voided = await w.world.invoke(`${INVOICE}_action_void`, {
+                recordId,
+                expectedRevision: revision,
+                arguments: {},
+              });
+              assert.equal(voided.outcome, 'succeeded');
+              assert.deepEqual(await w.net(), { 1100: 150000, 3900: -150000 });
+              const page = await w.read(INVOICE, [
+                ['Aspen', 'INV-90', '2026-01-02', '', '45.00'],
+              ]);
+              assert.equal(page.status, 200, page.text.slice(0, 900));
+              const { status } = await w.confirm(INVOICE, page);
+              assert.equal(status, 200);
+              assert.equal((await w.net())['1100'], 154500);
+            },
+          );
+
+          await t.test(
+            'suppliers: the other way round, a number for each',
+            async () => {
+              const page = await w.read(
+                BILL,
+                [
+                  [
+                    'Cedar Supply',
+                    '1001',
+                    '2025-12-01',
+                    '2026-01-30',
+                    '450.00',
+                  ],
+                  ['Dogwood', '1001', '2025-12-05', '', '20'],
+                ],
+                { billsTotal: '470' },
+              );
+              assert.equal(page.status, 200, page.text.slice(0, 900));
+              const done = await w.confirm(BILL, page);
+              assert.equal(done.status, 200, done.text.slice(0, 1200));
+              assert.match(
+                done.text,
+                /CAD 470\.00 is owed to suppliers in all, and the payable account holds the same/u,
+              );
+              assert.deepEqual(await w.net(), {
+                1100: 154500,
+                2000: -47000,
+                3900: -154500 + 47000,
+              });
+            },
+          );
+
+          await t.test('who may not issue it sees nothing of it', async () => {
+            const page = await w.open(INVOICE, 'viewer');
+            assert.ok(page.status >= 400, String(page.status));
+            assert.doesNotMatch(page.text, /INV-71/u);
+          });
+
+          await t.test('another company has none of it', async () => {
+            const second = randomUUID();
+            await w.world.invoke('legal_entity_create', {
+              recordId: second,
+              relations: {},
+              values: {
+                [`${NS}field.legal_entity_name`]: 'Second company',
+                [`${NS}field.legal_entity_code`]: 'MI2',
+                [`${NS}field.legal_entity_is_default`]: false,
+                [`${NS}field.legal_entity_status`]: `${NS}option.legal_entity_status_active`,
+              },
+            });
+            await w.books(second);
+            const page = await w.open(INVOICE, undefined, second);
+            assert.equal(page.status, 200, page.text.slice(0, 600));
+            assert.match(page.text, /Brought in so far Nothing yet/u);
+            assert.deepEqual(await w.net(second), {});
+          });
+          assert.ok(aspen);
+        } finally {
+          await w.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    ),
+);

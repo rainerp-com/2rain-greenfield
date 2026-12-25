@@ -362,6 +362,20 @@ import {
 } from './ready-to-bill.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
 import {
+  BILLS_STEP,
+  BILLS_WORDS,
+  broughtInPanel,
+  checkedBills,
+  foldedName,
+  MOST_BILLS,
+  OPENING_BILLS,
+  renderBillsForm,
+  renderBillsResult,
+  renderBillsReview,
+  typedBills,
+  type OpeningBillsGateway,
+} from './opening-bills.js';
+import {
   basisOf,
   BUY_KEY,
   BUY_STEP,
@@ -1106,6 +1120,8 @@ export interface SurfaceRuntimeGateways {
   readonly orderedFor?: OrderedForGateway;
   /** BUY-FROM-LIST-1: draft orders made from the Buying worklist. */
   readonly buyingOrders?: BuyingOrdersGateway;
+  /** MOVE-IN-1: open bills brought in at the start day. */
+  readonly openingBills?: OpeningBillsGateway;
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -2674,6 +2690,16 @@ async function renderSurfaceRuntimeWithDataInContext(
       url,
       workspaceContext,
     );
+  if (declaredList && url.searchParams.get(OPENING_BILLS) === '1')
+    return bringInBills(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+      null,
+    );
   if (declaredList && url.searchParams.get(ORDER_FROM_LIST) === '1')
     return orderFromList(
       view,
@@ -2804,6 +2830,20 @@ async function renderSurfaceRuntimeWithDataInContext(
         data = {
           ...data,
           orderFromList: orderFromListPath(
+            view,
+            selection.selected,
+            legalEntitySelection,
+          ),
+        };
+      if (
+        data.status === 'READY' &&
+        legalEntitySelection.length === 1 &&
+        selection.selected.surfaceRole === 'list' &&
+        (await gateways.openingBills?.into(view, binding.query.sourceEntityId))
+      )
+        data = {
+          ...data,
+          openingBills: openingBillsPath(
             view,
             selection.selected,
             legalEntitySelection,
@@ -7083,6 +7123,230 @@ const orderFromListPath = (
 ) =>
   `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${ORDER_FROM_LIST}=1`;
 
+const openingBillsPath = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  legalEntitySelection: readonly string[],
+) =>
+  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${OPENING_BILLS}=1`;
+
+/**
+ * MOVE-IN-1: the steps of "Open bills at the start day": type or paste, read,
+ * confirm. Every step reads again what is there, with the person's own rights;
+ * each bill's yes is the page's own confirmation of its number and amount.
+ */
+async function bringInBills(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission | null,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const gateway = gateways.openingBills;
+  const { sourceEntityId } = binding.query;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const into =
+    gateway && selected.surfaceRole === 'list' && companies.length === 1
+      ? await gateway.into(view, sourceEntityId)
+      : null;
+  if (!gateway || !into)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const company = companies[0]!;
+  const context = { view, legalEntitySelection: [company] };
+  const shell = (body: string, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      body,
+      workspaceContext,
+    ),
+  });
+  if (
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      into.operationIds,
+      company,
+    )) !== 'eligible'
+  )
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const page = surfaces.find(
+    (s) =>
+      s.surfaceRole === 'record' &&
+      s.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, s) === sourceEntityId,
+  );
+  const links = {
+    list: surfaceHref(selected, undefined, false, context),
+    again: openingBillsPath(view, selected, [company]),
+    bill: (recordId: string) =>
+      page ? surfaceHref(page, recordId, false, context) : null,
+  };
+  const partyList = pickerListSurfaceFor(
+    view,
+    surfaces.filter((s) => s.lifecycle === 'active'),
+    into.partyEntityId,
+  );
+  const read = await gateway.read(view, company, sourceEntityId);
+  if (read === 'withheld')
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  /** What is there now, with what the ledger holds of the same day. */
+  const soFar = async (now: typeof read) => {
+    const names = new Map<string, string>();
+    for (const id of new Set(now.bills.flatMap((b) => b.partyId ?? []))) {
+      const name = await recordDisplayName(
+        view,
+        surfaces,
+        gateways,
+        into.partyEntityId,
+        id,
+        company,
+      );
+      if (name) names.set(id, name);
+    }
+    const asked =
+      now.bills.length && now.day && gateways.openAccounts
+        ? await gateways.openAccounts.read(view as never, {
+            direction: into.direction,
+            company,
+            day: now.day,
+          })
+        : null;
+    const { owed, account } = BILLS_WORDS[into.direction];
+    const agrees =
+      asked?.kind === 'accounts' && asked.ledger?.kind === 'compared'
+        ? asked.ledger.rows.map((row) =>
+            row.difference !== null && openingZero(row.difference)
+              ? `On ${asked.day}, ${row.currency ?? ''} ${row.listed} is ${owed} in all, and ${account} holds the same.`
+              : `On ${asked.day}, ${row.currency ?? ''} ${row.listed} is ${owed} in all, but ${account} holds ${row.ledger ?? 'nothing it can compare'}. Open “${OPEN_ACCOUNTS_WORDS[into.direction].title}” for that day to see why.`,
+          )
+        : now.bills.length
+          ? [
+              `It was not compared with ${account}: that needs the right to read the books.`,
+            ]
+          : [];
+    return broughtInPanel(now, into, names, links, agrees);
+  };
+  const typed = submission ? typedBills(submission) : null;
+  const form = async (problems: readonly string[] = []) =>
+    shell(
+      renderBillsForm(
+        selected.label,
+        into,
+        read,
+        links,
+        await soFar(read),
+        typed,
+        problems,
+      ),
+      problems.length ? 422 : 200,
+    );
+  const step = submission?.[BILLS_STEP];
+  if (!submission || !typed || step === 'change' || !read.start || !read.open)
+    return form();
+  if (step !== 'read' && step !== 'enter')
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+
+  const named = new Map<string, readonly string[]>();
+  for (const { who } of typed.rows.slice(0, MOST_BILLS)) {
+    const key = foldedName(who);
+    if (!key || named.has(key) || !partyList) continue;
+    const found = await recordPickerOptions(
+      view,
+      partyList,
+      gateways.queryGateway,
+      [company],
+      who,
+    );
+    named.set(
+      key,
+      (found?.options ?? [])
+        .filter((option) => foldedName(option.label) === key)
+        .map((option) => option.recordId),
+    );
+  }
+  // Sent once more: what this very form made must not stand in its own way.
+  const own = new Set(
+    step === 'enter'
+      ? await gateway.made(view, typed.key, typed.rows.length)
+      : [],
+  );
+  const checked = checkedBills(
+    typed,
+    into,
+    { ...read, bills: read.bills.filter((b) => !own.has(b.recordId)) },
+    named,
+  );
+  if (checked.problems.length) return form(checked.problems);
+  if (step === 'read') {
+    const key = randomUUID();
+    return shell(
+      renderBillsReview(
+        selected.label,
+        into,
+        read,
+        typed,
+        checked,
+        key,
+        await gateway.confirmations(view, sourceEntityId, key, checked.bills),
+      ),
+    );
+  }
+  if (!UUID_PATTERN.test(typed.key))
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const results = await gateway.enter(
+    view,
+    company,
+    sourceEntityId,
+    typed.key,
+    checked.bills.map((bill, at) => ({
+      ...bill,
+      grant: submission[`grant_${String(at)}`] ?? '',
+    })),
+  );
+  const now = await gateway.read(view, company, sourceEntityId);
+  return shell(
+    renderBillsResult(
+      selected.label,
+      typed,
+      results.map((result) =>
+        result.status === 'entered'
+          ? result
+          : uncertainFailure(result.error)
+            ? { status: 'unknown' as const }
+            : {
+                status: 'refused' as const,
+                said:
+                  plainRefusalSentence(result.error) ??
+                  (typeof (result.error as { sentence?: unknown }).sentence ===
+                  'string'
+                    ? (result.error as { sentence: string }).sentence
+                    : (into.operationIds
+                        .map(
+                          (id) =>
+                            validationRefusalForOperation(
+                              view,
+                              id,
+                              result.error,
+                            )?.message,
+                        )
+                        .find(Boolean) ??
+                      'Something changed since you read it. Read it again.')),
+              },
+      ),
+      links,
+      now === 'withheld' ? '' : await soFar(now),
+    ),
+    results.every((r) => r.status === 'entered') ? 200 : 422,
+  );
+}
+const openingZero = (amount: string) => /^-?0(?:\.0+)?$/u.test(amount);
+
 /** Every row a List's view keeps, up to a bound, with that List's figures. */
 async function listViewRows(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -8771,6 +9035,28 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       selection.selected,
       new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, BILLS_STEP)) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    return bringInBills(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      await loadWorkspaceContextBar(
+        view,
+        selection,
+        binding,
+        gateways.queryGateway,
+        legalEntitySelectionForSurface(binding, url),
+        url,
+        entry,
+      ),
       submission,
     );
   }
@@ -11410,6 +11696,9 @@ function renderSelectedSurface(
     (data.status === 'READY' && data.linksToSend
       ? `<p><a class="secondary-action" href="${escapeHtml(data.linksToSend.href)}">${LINKS_TO_SEND_TITLE} (${String(data.linksToSend.count)})</a></p>`
       : '') +
+    (data.status === 'READY' && data.openingBills
+      ? `<p><a class="secondary-action" href="${escapeHtml(data.openingBills)}">Open bills at the start day</a></p>`
+      : '') +
     (data.status === 'READY' && data.orderFromList
       ? `<p><a class="secondary-action" href="${escapeHtml(data.orderFromList)}">Order from this list</a></p>`
       : '');
@@ -12251,6 +12540,7 @@ async function recordPickerOptions(
   target: PickerListSurface,
   queryGateway: SemanticQueryGateway,
   legalEntitySelection: readonly string[],
+  search = '',
 ): Promise<RecordPickerEnumeration | null> {
   if (target.binding.query.queryType === 'aggregate') return null;
   // Labels only: a List read with per-row figures is enumerated through the
@@ -12274,7 +12564,7 @@ async function recordPickerOptions(
             pageSize: query.maximumResultCount,
             relationLabels: [],
             schemaVersion: SHARED_LIST_QUERY_VERSION,
-            search: '',
+            search,
             sort: [],
           },
           ...(scope

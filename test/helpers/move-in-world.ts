@@ -1,0 +1,204 @@
+/**
+ * MOVE-IN-1: a business that buys, stocks and sells (the shipped starter) and
+ * whose owner added "Open bills at the start day" to its customer invoices and
+ * its supplier bills. The words of the trade are this test's only.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
+import {
+  composeSteps,
+  entity,
+  initialOf,
+  STEPS,
+} from './three-in-one-setup.js';
+
+export const NS = 'northstar.app:';
+export const INVOICE = 'custom_customer_invoices';
+export const BILL = 'custom_supplier_bills';
+export const START = '2026-01-15';
+export const DAY_BEFORE = '2026-01-14';
+
+const openBills = (local: string) => ({
+  name: `Open bills on ${local}`,
+  draft: () => ({ kind: 'declareOpenItemCarryIn', entity: entity(local) }),
+});
+export const MOVE_IN_STEPS = [
+  ...STEPS.slice(0, DISTRIBUTION_STARTER.steps.length),
+  openBills(INVOICE),
+  openBills(BILL),
+];
+let made: ReturnType<typeof composeSteps> | undefined;
+export const moveInDesign = () => (made ??= composeSteps(MOVE_IN_STEPS));
+
+const plain = (html: string) =>
+  html
+    .replace(/<(?:style|script)[\s\S]*?<\/(?:style|script)>/gu, ' ')
+    .replace(/<[^>]+>/gu, ' ')
+    .replaceAll('&amp;', '&')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replace(/\s+/gu, ' ');
+const attribute = (tag: string, name: string) =>
+  new RegExp(` ${name}="([^"]*)"`, 'u')
+    .exec(tag)?.[1]
+    ?.replaceAll('&quot;', '"')
+    .replaceAll('&amp;', '&');
+/** What the form of one step would send, unchanged. */
+const formOf = (html: string, step: string) => {
+  const form =
+    new RegExp(
+      `<form[^>]*data-opening-bills="${step}"[\\s\\S]*?</form>`,
+      'u',
+    ).exec(html)?.[0] ?? '';
+  return Object.fromEntries(
+    [...form.matchAll(/<input[^>]*>/gu)].flatMap(([tag]) => {
+      const name = attribute(tag, 'name');
+      return name ? [[name, attribute(tag, 'value') ?? '']] : [];
+    }),
+  );
+};
+export interface BillsPage {
+  readonly status: number;
+  readonly html: string;
+  readonly text: string;
+}
+
+export async function moveInWorld(
+  connection: Readonly<Record<string, unknown>>,
+  pool: Pool,
+  tenantSlug: string,
+) {
+  const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+  const app = await startComposedApplication({
+    compiledApplication: initialOf(moveInDesign()).compiled,
+    port: 0,
+    tenantSlug,
+    databaseUrl,
+  });
+  const world = worldOver(app.runtime, tenantSlug, databaseUrl, tenantSlug);
+  const { rows } = await pool.query<{ t: string; e: string }>(
+    'SELECT tenant_id AS t,environment_id AS e FROM platform.active_release_pointers LIMIT 1',
+  );
+  const scope = [rows[0]!.t, rows[0]!.e] as const;
+  const party = async (number: string, name: string) => {
+    const recordId = randomUUID();
+    const result = await world.invoke('party_create', {
+      recordId,
+      relations: {},
+      values: {
+        [`${NS}field.party_number`]: number,
+        [`${NS}field.party_name`]: name,
+      },
+    });
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    return recordId;
+  };
+  const books = async (company: string = COMPANY, start = START) => {
+    await pool.query(
+      `INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (tenant_id,environment_id,company_id) DO UPDATE SET books_start=EXCLUDED.books_start`,
+      [...scope, company, start],
+    );
+    await pool.query(
+      'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+      [...scope, company],
+    );
+    for (const [code, kind] of [
+      ['1000', 'cash'],
+      ['1100', 'receivable'],
+      ['2000', 'payable'],
+      ['3900', 'opening_balance'],
+      ['4000', 'revenue'],
+    ] as const)
+      await pool.query(
+        'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
+        [...scope, company, code, `northstar.ledger:role.${kind}`],
+      );
+  };
+  const url = (local: string, open = true, company: string = COMPANY) => {
+    const at = new URL('/', app.baseUrl);
+    at.searchParams.set('surface', `${NS}surface.${local}_list`);
+    at.searchParams.set(
+      `${NS}parameter.${local}_list_legal_entity_scope`,
+      company,
+    );
+    if (open) at.searchParams.set('openingBills', '1');
+    return at;
+  };
+  const answer = async (
+    at: URL,
+    body?: Record<string, string>,
+    actor = 'manager',
+  ): Promise<BillsPage> => {
+    const response = await fetch(at, {
+      headers: {
+        cookie: `northstar-demo-actor=${actor}`,
+        ...(body && { origin: at.origin }),
+      },
+      ...(body && {
+        method: 'POST',
+        redirect: 'manual' as const,
+        body: new URLSearchParams(body),
+      }),
+    });
+    const html = await response.text();
+    const main = /<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html;
+    return { status: response.status, html: main, text: plain(main) };
+  };
+  /** One account's debits less credits, in cents. */
+  const net = async (company: string = COMPANY) =>
+    Object.fromEntries(
+      (
+        await pool.query<{ code: string; net: string }>(
+          `SELECT a.account_code AS code,sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS net
+             FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+            WHERE l.company_id=$1 GROUP BY 1 HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)<>0`,
+          [company],
+        )
+      ).rows.map((r) => [r.code, Number(r.net)]),
+    );
+  return {
+    app,
+    world,
+    pool,
+    scope,
+    party,
+    books,
+    net,
+    list: (local: string, actor?: string) =>
+      answer(url(local, false), undefined, actor),
+    open: (local: string, actor?: string, company?: string) =>
+      answer(url(local, true, company), undefined, actor),
+    /** Paste rows and press Read. */
+    read: (
+      local: string,
+      rows: readonly (readonly string[])[],
+      more: Readonly<Record<string, string>> = {},
+      actor?: string,
+    ) =>
+      answer(
+        url(local),
+        {
+          billsStep: 'read',
+          billsCurrency: 'CAD',
+          billsTotal: '',
+          billsPasted: rows.map((r) => r.join('\t')).join('\r\n'),
+          ...more,
+        },
+        actor,
+      ),
+    /** Press Confirm on what a review shows. */
+    confirm: (
+      local: string,
+      review: BillsPage,
+      change: Readonly<Record<string, string>> = {},
+      actor?: string,
+    ) =>
+      answer(url(local), { ...formOf(review.html, 'enter'), ...change }, actor),
+    close: () => app.close(),
+  };
+}

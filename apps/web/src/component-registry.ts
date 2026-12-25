@@ -809,6 +809,7 @@ export type SurfaceDataRenderState =
       /** LINK-DAYS-1: customer links a published change ended. */
       readonly linksToSend?: { readonly count: number; readonly href: string };
       /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
+      readonly openingBills?: string;
       readonly orderFromList?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */

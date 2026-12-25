@@ -7,8 +7,9 @@
 --   Only before anything else moved: another movement of the item anywhere in the company refuses it. The same
 --   item counted at two places is two openings, each at its own cost.
 --   Undone by the count's own reversal, while no other movement of its items followed: the exact mirror, same day.
--- Closed until the installer opens it by its own word, `openingStock`. No role, permission or table grant. The two
--- new functions of the application login ask the document's own permission, or tell only a day.
+-- Closed until the installer opens it by its own word, `openingStock`. No role, permission or table grant. Of the
+-- three new functions of the application login two ask the document's own permission and one tells only a day.
+-- `opening_bills_read` serves the page of open bills, whose posting is 0155's.
 
 CREATE FUNCTION north_star_internal.stock_opening_open(t uuid,e uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -779,10 +780,29 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   EXCEPTION WHEN SQLSTATE 'P8304' THEN GET STACKED DIAGNOSTICS costs=PG_EXCEPTION_DETAIL; END;
   RETURN answer||costs; END $$;
 
+-- The open bills one record type was brought in with, and the day they are booked on, for a person who may read
+-- that record type in this company (as stock_difference_read asks it); null for anybody else.
+CREATE FUNCTION platform.opening_bills_read(released uuid,expected_fence bigint,read_query text,c uuid,entity text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); books platform.ledger_companies; BEGIN
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id,p.release_id,p.fence)=(t,e,released,expected_fence))
+    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog')->'queries') q
+      WHERE q->>'queryId'=read_query AND north_star_internal.stock_route_permitted(released,
+        jsonb_build_object('readBackQueryId',read_query,'permissionId',q->>'permissionId','stockBinding',jsonb_build_object('familyId',entity)),c)) THEN RETURN NULL; END IF;
+  SELECT * INTO books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
+  RETURN jsonb_build_object('start',books.books_start,'day',books.books_start-1,
+    'open',coalesce(books.cutover_sealed_at IS NULL AND books.books_start-1<=north_star_internal.ledger_business_day(c,clock_timestamp())
+      AND (books.closed_through IS NULL OR books.closed_through<books.books_start-1),false),
+    'bills',coalesce((SELECT jsonb_agg(jsonb_build_object('recordId',i.record_id,'number',i.legacy_number,
+        'date',i.document_date,'currency',i.currency_code,
+        'amount',trim_scale(i.outstanding::numeric/('1'||repeat('0',y.minor_unit))::numeric)::text) ORDER BY i.document_date,i.legacy_folded,i.record_id)
+      FROM platform.open_item_carry_ins i JOIN platform.ledger_currencies y ON y.currency_code=i.currency_code
+      WHERE (i.tenant_id,i.environment_id,i.company_id,i.entity_id)=(t,e,c,entity) AND i.released_at IS NULL),'[]')); END $$;
+
 REVOKE ALL ON FUNCTION north_star_internal.stock_opening_open(uuid,uuid),north_star_internal.stock_opening_account(uuid),
   north_star_internal.stock_opening_booked(uuid,uuid),north_star_internal.stock_opening_instant(uuid),
   north_star_internal.stock_opening_day(uuid,timestamptz),north_star_internal.stock_opening_alone(uuid,uuid,boolean),
   north_star_internal.stock_opening_value(uuid,uuid,jsonb),platform.stock_opening_at(uuid,uuid),
-  platform.stock_opening_preview(uuid,bigint,text,uuid,text,jsonb,jsonb) FROM PUBLIC;
+  platform.stock_opening_preview(uuid,bigint,text,uuid,text,jsonb,jsonb),platform.opening_bills_read(uuid,bigint,text,uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.stock_opening_at(uuid,uuid),
-  platform.stock_opening_preview(uuid,bigint,text,uuid,text,jsonb,jsonb) TO north_star_runtime;
+  platform.stock_opening_preview(uuid,bigint,text,uuid,text,jsonb,jsonb),platform.opening_bills_read(uuid,bigint,text,uuid,text) TO north_star_runtime;

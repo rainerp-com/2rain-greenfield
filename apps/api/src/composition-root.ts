@@ -397,6 +397,7 @@ export async function startComposedApplication(
         linkedFigures: runtime.linkedFigures,
         orderedFor: runtime.orderedFor,
         buyingOrders: runtime.buyingOrders,
+        openingBills: runtime.openingBills,
         whoHas: runtime.whoHas,
         stockTracking: runtime.stockTracking,
         // SALES-TAX-T2: the local demo only; closed in the real sign-in.
