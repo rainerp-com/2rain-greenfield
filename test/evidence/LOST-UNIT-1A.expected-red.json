@@ -26,7 +26,7 @@
         {
           "file": "test/postgres/loss-report-dates.test.ts",
           "name": "lost before the agreed start: reported, with no rent",
-          "expected": "'500\\.00'"
+          "expected": "'400\\.00'"
         }
       ]
     },
