@@ -1,6 +1,6 @@
 # CLOCK-FIX-1 — correct clocked time, where a clock may start, and a clock for the whole day
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/CLOCK-FIX-1` from `origin/main` `28e63b0b0`. Critical: hours are billed and costed.
 Trades that use it: repair shops, fabrication, service calls, deliveries. No trade word is in the code.
 
@@ -40,13 +40,17 @@ The question was who may correct another person's time. **Yes to option A, by na
 - **Nothing shared changes:** the shipped application, customers A and B of `company-rule`, and two apps that already clock, cost and bill time (`time-billing-fixture`, `line-host-fixture`) compile to the same bytes on `origin/main` and here. `company-rule-pins.json`: both texts printed and compared; new are only three empty offers, the three kinds and their names.
 
 ## Controls
-37, all prefixed `clock-fix-`: 5 on the stages and the reader, 8 on the right, 14 on the money, 7 on what cannot be recorded, 3 on the day. All 37 run red here for their declared words and restored. The official runner ran 10 (units and two on the database); the other database ones ran in groups, each breaking another test of the file, to save hours; the official runner has not run those one by one. Two older ones follow moved code (`block-pairs-new-kind-unanswered`, `htb-hours-billed-twice`). GitHub should run these, and the 28 re-pointed ones.
+37, all prefixed `clock-fix-`; every one went red here for its declared words. The repository's runner ran 9 (the seven unit ones, `stage-asked`, `stage-of-the-record`), each restored. The other 28 need a database and ran in groups on copies of the tree, each breaking another test of the file, to save hours. Run before round 2, with text that has not changed since: `issue-compares-time`, `removed-counts-nowhere`, `no-overlap`, `closed-month`, `only-this-record`, `page-asks-the-right` and the ones on two presses, two people, the assistant and two days or jobs. Two older ones follow moved code (`block-pairs-new-kind-unanswered`, run red; `htb-hours-billed-twice`, not run). GitHub should run all of these and the 28 re-pointed ones.
 
 ## Gates
-@@GATES@@
+PostgreSQL 16, Node 22.22.2, the machine's Chromium; passed/failed, on the code of round 2.
+- **PostgreSQL:** `clock-corrections` 14/0, `clock-stages` 7/0, `clock-fix-clicks` 1/0 (three changes made live on their Customize forms, a day, a job, a correction, a right taken away, a closed job, a rollback), `time-clock` 30/0, `time-billing` 12/0, `time-billing-invoice-type` 1/0, `labour-cost` 10/0, `merge-clocked-time` 2/0, `credit-ahead-press` 10/0, `-issue` 1/0, `-amounts` 9/0, `-by-hand` 7/0. Before round 2: `line-host` 11/0, `line-host-clicks` 1/0, `workflow-happened-clock` 6/0, `time-totals` 15/0.
+- **Unit parts 1 to 5:** 984/0, 1075/0, 967/0, 1215/0, 1076/2; the two (the list of page buttons, the anchors for a new kind) are cured and run again, 14/0. Pair list 851/0: no new combination is refused. Walkthroughs 493/1; the one (the replay case of the day clock) is cured and run again. Compiler 237/0, agent 110/0, integration 476/0.
+- **Architecture** 423/6: the six need a real Docker or a user other than root, as in BATCH-268.
+- Typecheck, eslint, prettier, `regen-shared --check`, `check:schema`, expected-red `validate`: green. Form and assistant give the same change for all three kinds (unit, scripted model).
 
 ## Not verified
-@@NOT@@
+Full CI; the join with main, which moved on (RUN-FASTER-1) after this branch was cut; every other PostgreSQL file; the compile-perf, locale and contracts suites; no real model was called. That a company's zone changes between looking at Add time and the yes is built, not tested. Speed of the extra check at Issue was not measured. An older program refusing the release was tested by its reader floor, not by running an old build.
 
 ## Limits
 - Time can be added only for days on which the person's sign-in was already linked to their worker.
