@@ -55,6 +55,15 @@ const WORDS: Readonly<Record<string, (detail: string) => string>> =
       'Check the tax code: a short code in capital letters and digits, a name, and a start day.',
     'tax.invalidComponent': () =>
       'Check the taxes: each needs a name, a place, a rate and the share claimed back, both from 0 to 100.',
+    'tax.proofOverlap': () =>
+      'This customer already has a proof for this tax on some of these days. End that one first.',
+    'tax.proofNotOpen': () =>
+      'This proof already ends on that day or before it, or it is no longer there.',
+    'tax.customerUnavailable': () =>
+      'This customer is not in the list of this company any more.',
+    'tax.taxUnknown': () => 'This tax is not in the list. Enter it first.',
+    'tax.invalidProof': () =>
+      'Check the proof: a customer, a tax, the number or paper in one line of 200 signs at most, a first day, and a last day that is not before it if there is one.',
     'tax.invalidPlace': () => 'Enter a name for the place.',
     'tax.invalidRegistration': () =>
       'Check the tax number: a number, a place and a first day, and a last day after it if there is one.',

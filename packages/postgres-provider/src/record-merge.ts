@@ -105,6 +105,7 @@ export type MergeGuard =
   | 'contactAccount'
   | 'connection'
   | 'agreedPrices'
+  | 'taxProof'
   | 'fixedAsset'
   | 'held'
   | 'stockRight'
@@ -317,6 +318,20 @@ async function databaseGuard(
   }
 }
 
+/** SALES-TAX-T5: a proof stays with its customer, so the next bill of the
+ * record that stays would bear the tax without a word. */
+async function proofGuard(
+  client: PoolClient,
+  entityId: string,
+  recordId: string,
+): Promise<readonly MergeGuard[]> {
+  const { rows } = await client.query<{ stands: boolean }>(
+    'SELECT north_star_internal.tax_proof_stands($1,$2) AS stands',
+    [entityId, recordId],
+  );
+  return rows[0]!.stands ? ['taxProof'] : [];
+}
+
 /**
  * What the booking engine, the clock, the customer links, clocked time and a
  * supplier's credit still hold on records that are finished by their stage,
@@ -517,6 +532,7 @@ async function readPlan(
     guards: judged
       ? [
           ...(await databaseGuard(client, entity.entityId, pair.duplicateId)),
+          ...(await proofGuard(client, entity.entityId, pair.duplicateId)),
           ...stock!.guards,
           ...(due.length ? (['dueHistory'] as const) : []),
         ]
