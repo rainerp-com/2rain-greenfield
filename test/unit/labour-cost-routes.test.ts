@@ -63,7 +63,7 @@ test('the panel says labour is not shown when the server withholds it', () => {
   );
 });
 
-test('labour (not posted) and margin after labour, from the posted margin', () => {
+test('labour (not posted) stands without a margin of its own', () => {
   const html = renderLabourCost(
     record({
       costObjectProfitAndLoss: posted,
@@ -78,12 +78,12 @@ test('labour (not posted) and margin after labour, from the posted margin', () =
   );
   assert.match(
     html,
-    /<th>Labour \(not posted\)<\/th><th>Margin after labour<\/th>/u,
+    /<th>Labour \(not posted\)<\/th><\/tr>.*<td>CAD<\/td><td>70\.25<\/td><\/tr>/u,
   );
-  assert.match(html, /<td>CAD<\/td><td>70\.25<\/td><td>309\.75<\/td>/u);
+  assert.doesNotMatch(html, /margin|309\.75/iu);
 });
 
-test('a missing rate is stated with a count and margin after labour is not shown', () => {
+test('a missing rate is stated with a count, and that the margin is not shown', () => {
   const html = renderLabourCost(
     record({
       costObjectProfitAndLoss: posted,
@@ -96,10 +96,10 @@ test('a missing rate is stated with a count and margin after labour is not shown
       },
     }),
   );
-  assert.match(html, /<td>30\.00<\/td><td>Not shown<\/td>/u);
+  assert.match(html, /<td>30\.00<\/td><\/tr>/u);
   assert.match(
     html,
-    /2 time entries on this record have no pay rate on their work day: labour leaves them out, and margin after labour is not shown\./u,
+    /2 time entries on this record have no pay rate on their work day: labour leaves them out, and the margin is not shown\./u,
   );
 });
 
@@ -138,38 +138,22 @@ test('a calculated value cannot read pay rates or labour', () => {
     );
 });
 
-test('each currency keeps its own margin after labour, at its own decimals', () => {
-  const html = renderLabourCost(
-    record({
-      costObjectProfitAndLoss: {
-        ...posted,
-        totals: [
-          {
-            currency: 'CAD',
-            revenue: '500.00',
-            cost: '120.00',
-            margin: '380.00',
-          },
-          { currency: 'JPY', revenue: '900', cost: '100', margin: '800' },
-        ],
-      } as unknown as typeof posted,
-      labourCost: {
-        status: 'shown',
-        entries: 2,
-        missing: 0,
-        running: 1,
-        totals: [
-          { currency: 'JPY', amount: '1200', entries: 1 },
-          { currency: 'USD', amount: '30.00', entries: 1 },
-        ],
-      },
-    }),
+test('a clock that still runs is said beside labour', () => {
+  assert.match(
+    renderLabourCost(
+      record({
+        costObjectProfitAndLoss: posted,
+        labourCost: {
+          status: 'shown',
+          entries: 1,
+          missing: 0,
+          running: 1,
+          totals: [{ currency: 'JPY', amount: '1200', entries: 1 }],
+        },
+      }),
+    ),
+    /1 clock is still running on this record: its time is not in labour or in the margin yet\./u,
   );
-  assert.match(html, /<td>CAD<\/td><td>None<\/td><td>380\.00<\/td>/u);
-  assert.match(html, /<td>JPY<\/td><td>1200<\/td><td>-400<\/td>/u);
-  assert.match(html, /<td>USD<\/td><td>30\.00<\/td><td>-30\.00<\/td>/u);
-  assert.match(html, /currencies are not added together or converted/u);
-  assert.match(html, /1 clock is still running on this record/u);
 });
 
 test('a mistyped pay rate is refused in its own words, never with the typed value', () => {

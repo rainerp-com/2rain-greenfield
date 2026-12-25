@@ -43,8 +43,11 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { billingPlansIn } from './billing-quote.js';
+import { storageOf } from './charge-so-far.js';
+import { LineStockStorage } from './line-stock-guard.js';
 import { inBatches } from './line-stock-position-read.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { moduleRead } from './stock-numbers-read.js';
 
 /** More than a page can read whole is withheld, never summed in part. */
 const MAXIMUM_ROWS = 1000;
@@ -72,6 +75,24 @@ export interface InvoiceLinks {
     company: string,
     record: RecordKey,
   ): Promise<readonly SuppliedLine[]>;
+  /**
+   * SECTIONS-ONE-BILL-1: the live, issued credit lines that take back one of
+   * these invoice lines, and which of all of them name the record as the one
+   * they are for (their cost link). IDs only.
+   */
+  creditsOf(
+    view: RequestRuntimeView,
+    company: string,
+    record: RecordKey,
+    lines: readonly SuppliedLine[],
+  ): Promise<{
+    readonly credits: readonly (SuppliedLine & {
+      readonly entityId: string;
+      /** The invoice line it takes back. */
+      readonly of: string;
+    })[];
+    readonly forRecord: ReadonlySet<string>;
+  }>;
   /** The records an invoice's live lines were drafted from. */
   sourcesOf(
     view: RequestRuntimeView,
@@ -133,6 +154,61 @@ export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
             )
           ).rows,
       ),
+    creditsOf: async (view, company, record, lines) => {
+      const storage = await storageOf(pool, view);
+      const at = new LineStockStorage(storage);
+      const ids = lines.map(({ lineId }) => lineId);
+      const forRecord = new Set<string>();
+      const credits: (SuppliedLine & { entityId: string; of: string })[] = [];
+      const named = async (item: OpenItemTypeBinding, asked: string[]) => {
+        const link = item.posting?.counterRole.costObjectLink;
+        const relation = storage.relations.find((r) => r.relationId === link);
+        if (!link || relation?.targetEntityId !== record.entityId) return;
+        const line = at.entity(item.lines!.entityId);
+        const { rows } = await moduleRead(pool, view, (client) =>
+          client.query<{ id: string }>(
+            `SELECT ${at.id(line)}::text AS id FROM ${at.table(line)}
+              WHERE ${at.id(line)} = ANY($1::uuid[]) AND ${at.company(line)} = $2::uuid
+                AND ${at.relation(line, link)} = $3::uuid`,
+            [asked, company, record.recordId],
+          ),
+        );
+        for (const { id } of rows) forRecord.add(id);
+      };
+      for (const item of itemTypes(view)) {
+        if (!item.lines) continue;
+        if (item.credits) {
+          const line = at.entity(item.lines.entityId);
+          const head = at.entity(item.entityId);
+          const of = at.relation(line, item.credits.lineRelationId);
+          const parent = at.relation(line, item.lines.relationId);
+          const { rows } = await moduleRead(pool, view, (client) =>
+            client.query<{ line: string; item: string; of: string }>(
+              `SELECT l.${at.id(line)}::text AS line, h.${at.id(head)}::text AS item, l.${of}::text AS of
+                 FROM ${at.table(line)} l
+                 JOIN ${at.table(head)} h ON h.${at.id(head)} = l.${parent} AND h.${at.company(head)} = l.${at.company(line)}
+                WHERE l.${of} = ANY($1::uuid[]) AND l.${at.company(line)} = $2::uuid
+                  AND l.${at.archived(line)} IS NULL AND h.${at.archived(head)} IS NULL
+                  AND h.${at.column(head, item.stateFieldId)}::text <> ALL($3::text[])`,
+              [ids, company, [item.states.draft, item.states.void]],
+            ),
+          );
+          credits.push(
+            ...rows.map((row) => ({
+              entityId: item.entityId,
+              lineId: row.line,
+              itemId: row.item,
+              of: row.of,
+            })),
+          );
+          await named(
+            item,
+            rows.map((row) => row.line),
+          );
+        } else if (isInvoice(item)) await named(item, ids);
+      }
+      return { credits, forRecord };
+    },
     // A bill keeps its source header beside each line (`header_fence`); a
     // supplier that keeps none names the record itself as its first source.
     sourcesOf: (view, itemId) =>
@@ -399,10 +475,69 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
           : null;
       const itemIds = [...new Set(supplied.map((line) => line.itemId))];
       if (itemIds.length > MAXIMUM_INVOICES) return unavailable();
+      const taken = await links.creditsOf(view, company, record, supplied);
+      // Every credited line, by its credit note, read whole or not at all; a
+      // credit this person may not read leaves the sum unknown, never lower.
+      const creditTypes = every.filter(
+        (item) =>
+          item.credits && billed.has(item.credits.invoice.entityId as string),
+      );
+      const mayCredits = await (async () => {
+        const asked = new Set([
+          ...creditTypes,
+          ...taken.credits.map((one) =>
+            every.find((item) => item.entityId === one.entityId)!,
+          ),
+        ]);
+        for (const item of asked)
+          if (
+            !(await may(getOf(item.entityId))) ||
+            !(await may(listOf(item.lines!.entityId)))
+          )
+            return false;
+        return true;
+      })();
+      const creditedOf = new Map<string, { units: bigint; booked: bigint }>();
+      const creditIds = new Set(taken.credits.map((c) => c.itemId));
+      if (creditIds.size > MAXIMUM_INVOICES) return unavailable();
+      if (mayCredits)
+        for (const itemId of creditIds) {
+          const mine = taken.credits.filter((c) => c.itemId === itemId);
+          const item = every.find((x) => x.entityId === mine[0]!.entityId)!;
+          const rows = new Map(
+            (
+              await readLines(
+                queries,
+                view,
+                company,
+                item.lines!.entityId,
+                item.lines!.relationId,
+                itemId,
+              )
+            ).map((row) => [row.recordId, row]),
+          );
+          for (const one of mine) {
+            const row = rows.get(one.lineId) ?? unavailable();
+            const units = decimalUnits(
+              cell(row, item.lines!.amountFieldId) ?? unavailable(),
+            );
+            const sum = creditedOf.get(one.of) ?? { units: 0n, booked: 0n };
+            creditedOf.set(one.of, {
+              units: sum.units + units,
+              booked:
+                sum.booked + (taken.forRecord.has(one.lineId) ? units : 0n),
+            });
+          }
+        }
       const invoices: (Extract<
         RecordInvoiced,
         { status: 'ready' }
-      >['invoices'][number] & { units: bigint; scale: number })[] = [];
+      >['invoices'][number] & {
+        units: bigint;
+        scale: number;
+        credited: bigint;
+        booked: bigint;
+      })[] = [];
       for (const itemId of itemIds) {
         let found: [OpenItemTypeBinding, SemanticRecordDto] | null = null;
         for (const item of types) {
@@ -442,11 +577,18 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
         // An issued line cannot leave its invoice; a drafted one can.
         if (issued && mine.length !== wanted.size) return unavailable();
         if (!mine.length) continue;
-        let units = 0n;
-        for (const line of mine)
-          units += decimalUnits(
+        let [units, credited, booked] = [0n, 0n, 0n];
+        for (const line of mine) {
+          const amount = decimalUnits(
             cell(line, item.lines.amountFieldId) ?? unavailable(),
           );
+          const back = creditedOf.get(line.recordId);
+          units += amount;
+          credited += back?.units ?? 0n;
+          booked +=
+            (taken.forRecord.has(line.recordId) ? amount : 0n) -
+            (back?.booked ?? 0n);
+        }
         invoices.push({
           entityId: item.entityId,
           recordId: itemId,
@@ -456,6 +598,8 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
           issued,
           units,
           scale: item.scale,
+          credited,
+          booked,
         });
       }
       const currencies = [...new Set(invoices.map((i) => i.currency))].sort();
@@ -471,7 +615,18 @@ export function recordInvoicedRead(queries: Queries, links: InvoiceLinks) {
                 .reduce((total, i) => total + i.units, 0n),
               scale,
             );
-          return { currency, invoiced: sum(true), draft: sum(false) };
+          const issued = (of: 'credited' | 'booked') =>
+            money(
+              own.reduce((total, i) => total + (i.issued ? i[of] : 0n), 0n),
+              scale,
+            );
+          return {
+            currency,
+            invoiced: sum(true),
+            draft: sum(false),
+            credited: mayCredits ? issued('credited') : null,
+            booked: issued('booked'),
+          };
         }),
         invoices: invoices.map(
           ({ entityId, recordId, number, currency, amount, issued }) => ({

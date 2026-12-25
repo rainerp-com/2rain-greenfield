@@ -19,6 +19,7 @@ import {
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { LineStockStorage } from './line-stock-guard.js';
+import { recordsAbove } from './record-above.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   suppliedClaims,
@@ -438,6 +439,177 @@ export const lockRecordDraft = (
   client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
     recordDraftKey(...key),
   ]);
+
+/**
+ * SECTIONS-ONE-BILL-1: what is billed in shares of records that belong to one
+ * and the same record (the sections of one job, `record-above.ts`) stands on
+ * one draft for each customer, currency and kind of bill. Two people who bill
+ * two of those records take this key after the records' own ones and before
+ * either looks for that draft; a list of steps takes it with its other keys
+ * (step-locks.ts). `above` names that record.
+ */
+export const shareDraftKey = (
+  scope: readonly string[],
+  company: string,
+  documentEntityId: string,
+  counterpartyId: string,
+  currency: string,
+  above: string,
+): string =>
+  `northstar.docgen.shares:${JSON.stringify([...scope, company, documentEntityId, counterpartyId, currency, above])}`;
+export const lockShareDraft = (
+  client: PoolClient,
+  ...key: Parameters<typeof shareDraftKey>
+) =>
+  client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    shareDraftKey(...key),
+  ]);
+
+/** One live share on a draft, and the record it was billed from. */
+export interface DraftShare {
+  readonly line_id: string;
+  readonly item_id: string;
+  readonly line_revision: string;
+  readonly entity_id: string;
+  readonly record_id: string;
+  readonly minor: string;
+}
+/**
+ * The shares that stand on these drafts now, in the order they were billed. A
+ * bill line keeps the record it was billed from beside it (its header fence).
+ */
+export async function sharesOnDrafts(
+  client: PoolClient,
+  asked: Scope & {
+    readonly storage: StorageTargetPayloadV1;
+    readonly issue: OpenItemIssueBinding;
+    readonly view: SuppliedClaims['view'];
+    readonly company: string;
+  },
+  drafts: readonly string[],
+): Promise<readonly DraftShare[]> {
+  if (!drafts.length) return [];
+  const { rows } = await client.query<DraftShare>(
+    `WITH held AS (
+       SELECT d.id, s.line_id, s.line_revision, (x->>'recordId')::uuid AS source,
+              f.header_fence->0->>'entityId' AS entity_id, f.header_fence->0->>'recordId' AS record_id
+         FROM unnest($2::uuid[]) d(id)
+        CROSS JOIN LATERAL platform.open_item_supplied_of(d.id) s
+         JOIN LATERAL platform.open_item_supplied_fences(d.id) f ON f.line_id = s.line_id
+        CROSS JOIN LATERAL jsonb_array_elements(s.sources) x
+        WHERE NOT s.released AND NOT s.issued AND s.legal_entity_id=$1::uuid)
+     SELECT h.line_id::text, h.id::text AS item_id, h.line_revision::text, h.entity_id, h.record_id, p.share_minor::text AS minor
+       FROM held h
+       JOIN platform.open_item_shares_of($1::uuid, ARRAY(SELECT DISTINCT source FROM held))
+            WITH ORDINALITY p(line_id, item_id, line_revision, share_line_id, issued, share_percent,
+              share_agreed_minor, share_minor, share_deposit_agreed_minor, share_deposit_minor,
+              currency, counterparty_now, at)
+         ON p.line_id = h.line_id AND p.share_line_id = h.source
+      ORDER BY p.at`,
+    [asked.company, [...drafts]],
+  );
+  const states = await suppliedLineStates(
+    client,
+    asked.storage,
+    asked.issue,
+    asked,
+    rows.map((row) => row.line_id),
+    suppliedClaims(asked.view, rows),
+  );
+  return rows.filter((row) => {
+    const now = states.get(row.line_id);
+    return now?.documentDraft && !now.documentArchived && !now.archived;
+  });
+}
+
+/**
+ * The draft of this customer that bills shares of records which ALL belong to
+ * the same one, the oldest first. One that holds no share (typed by hand,
+ * whole lines, time, a price rule), or one of another job too, is never
+ * joined. Asked under `lockShareDraft`.
+ */
+export async function openShareDraft(
+  client: PoolClient,
+  asked: Parameters<typeof sharesOnDrafts>[1] & {
+    readonly counterpartyId: string;
+    readonly currency: string;
+    /** What the pressed record belongs to (`recordsAbove`). */
+    readonly above: string;
+  },
+): Promise<string | undefined> {
+  const { storage, company } = asked;
+  const { item } = asked.issue;
+  const at = new LineStockStorage(storage);
+  const document = at.entity(item.entityId);
+  const { rows: drafts } = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string }>(
+      `SELECT ${at.id(document)}::text AS id FROM ${at.table(document)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${at.company(document)}=$3::uuid
+          AND ${at.relation(document, item.counterpartyRelationId)}=$4::uuid
+          AND ${at.column(document, item.currencyFieldId)}=$5
+          AND ${at.column(document, item.stateFieldId)}=$6
+          AND ${at.archived(document)} IS NULL`,
+      [
+        asked.tenantId,
+        asked.environmentId,
+        company,
+        asked.counterpartyId,
+        asked.currency,
+        item.states.draft,
+      ],
+    ),
+  );
+  const shares = await sharesOnDrafts(
+    client,
+    asked,
+    drafts.map(({ id }) => id),
+  );
+  const together = new Set<string>();
+  for (const entityId of new Set(shares.map((row) => row.entity_id)))
+    for (const [recordId, above] of await withModuleRuntimeRole(client, () =>
+      recordsAbove(
+        client,
+        storage,
+        asked.view,
+        asked,
+        entityId,
+        shares
+          .filter((row) => row.entity_id === entityId)
+          .map((row) => row.record_id),
+        billLinkOf(asked.view, entityId, item.entityId),
+      ),
+    ))
+      if (above === asked.above) together.add(recordId);
+  return shares
+    .map((row) => row.item_id)
+    .find((id) =>
+      shares.every((row) => row.item_id !== id || together.has(row.record_id)),
+    );
+}
+
+/** The link to the customer by which this type is billed onto that kind. */
+const billLinkOf = (
+  view: SuppliedClaims['view'],
+  entityId: string,
+  documentEntityId: string,
+): string | undefined =>
+  (
+    view.projections.surface.payload as {
+      readonly documentGenerations?: readonly {
+        readonly sourceEntityId?: string;
+        readonly target?: {
+          readonly kind?: string;
+          readonly documentEntityId?: string;
+          readonly counterpartyRelationId?: string;
+        };
+      }[];
+    }
+  ).documentGenerations?.find(
+    ({ sourceEntityId, target }) =>
+      sourceEntityId === entityId &&
+      target?.kind === 'bill' &&
+      target.documentEntityId === documentEntityId,
+  )?.target?.counterpartyRelationId;
 
 /** A whole line of a record that a bill of another type holds. */
 export interface OtherTypeClaim {

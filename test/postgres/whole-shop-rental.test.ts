@@ -330,8 +330,10 @@ test(
         assert.match(await o.text(), /Take from stock complete\./u);
         await o.visit(repair);
         assert.deepEqual(
-          (await o.tables()).find((table) => table.caption === 'Margin')?.rows,
-          [['CAD', '0.00', '37.00', '0.00', '37.00', '-37.00']],
+          (await o.tables()).find(
+            (table) => table.caption === 'Posted to this record',
+          )?.rows,
+          [['CAD', '0.00', '37.00', '0.00', '37.00']],
           'the repair does not show CAD 37.00 of parts as its cost',
         );
         await clocked('Hose tightened, checked again: green.');

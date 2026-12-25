@@ -6,8 +6,8 @@
       "name": "batch-256-billed-time-said-left-out",
       "file": "apps/web/src/record-invoiced.ts",
       "claim": "Wrong amount read as right: invoiced time is in the invoiced figure, so a page that says recorded time is not in it would have the owner add that time a second time.",
-      "original": "'Drafts are not in it, and neither is the cost of recorded time, which is not posted. Recorded time that was invoiced is in it.'",
-      "replacement": "'Drafts and time recorded are not in it.'",
+      "original": "'Before tax, with any recorded time that was invoiced. Voided",
+      "replacement": "'Before tax. Voided",
       "test": {
         "files": ["test/unit/record-invoiced-words.test.ts"],
         "namePattern": "."
@@ -16,7 +16,7 @@
         {
           "file": "test/unit/record-invoiced-words.test.ts",
           "name": "BATCH-256: a page says the cost of recorded time is left out, and that invoiced time is not",
-          "expected": "the page does not say which part of recorded time is left out"
+          "expected": "the page does not say that invoiced time is in the figure"
         }
       ]
     },

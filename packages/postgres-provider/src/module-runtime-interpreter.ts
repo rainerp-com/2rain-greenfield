@@ -645,6 +645,7 @@ import {
   creditedCustomers,
   issuedSequences,
   lockStepKeys,
+  sharedDrafts,
   lockStepRecords,
   slipsTaken,
   stepLockRecords,
@@ -4592,6 +4593,16 @@ export class PostgresModuleRuntimeInterpreter
             request.view,
             request.context,
             all,
+          ),
+        ),
+        await under(() =>
+          sharedDrafts(
+            client,
+            storage,
+            request.view,
+            request.context,
+            company,
+            steps,
           ),
         ),
       );

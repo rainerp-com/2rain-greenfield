@@ -317,7 +317,7 @@ test(
           t.diagnostic(sent);
           assert.match(
             sent,
-            /Invoiced from this record Currency Invoiced In draft Cost CAD 165\.00 0\.00 0\.00 .*These invoices are not in the margin\. .*CB-000001 · CAD 165\.00$/u,
+            /Invoiced from this record Currency Invoiced In draft Posted cost CAD 165\.00 0\.00 0\.00 .*CB-000001 · CAD 165\.00$/u,
             'the issued invoice is not shown beside the cost',
           );
           const linked = await page(BILL, invoice);
@@ -343,6 +343,8 @@ test(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
               (view) =>
                 recordInvoicedRead(app.runtime.queryGateway, {
+                  creditsOf: () =>
+                    Promise.resolve({ credits: [], forRecord: new Set() }),
                   linesOf: () =>
                     Promise.resolve(
                       lineIds.map((lineId) => ({ lineId, itemId: invoice })),
@@ -361,7 +363,15 @@ test(
           const part = await linkedTo([small.recordId]);
           assert.deepEqual(
             part?.status === 'ready' && part.totals,
-            [{ currency: 'CAD', invoiced: '45.00', draft: '0.00' }],
+            [
+              {
+                currency: 'CAD',
+                invoiced: '45.00',
+                draft: '0.00',
+                credited: '0.00',
+                booked: '0.00',
+              },
+            ],
             'another line of the invoice is counted on this record',
           );
 
@@ -548,13 +558,22 @@ test(
               },
               {
                 linesOf: (_, ...asked) => links.linesOf(view, ...asked),
+                creditsOf: (_, ...asked) => links.creditsOf(view, ...asked),
                 sourcesOf: (_, itemId) => links.sourcesOf(view, itemId),
               },
             )(without, COMPANY, earlyJob);
           });
           assert.deepEqual(
             retired?.status === 'ready' && retired.totals,
-            [{ currency: 'CAD', invoiced: '165.00', draft: '0.00' }],
+            [
+              {
+                currency: 'CAD',
+                invoiced: '165.00',
+                draft: '0.00',
+                credited: '0.00',
+                booked: '0.00',
+              },
+            ],
             'an invoice of a retired button is not counted',
           );
 
@@ -579,6 +598,8 @@ test(
               },
               {
                 linesOf: () => Promise.resolve([]),
+                creditsOf: () =>
+                  Promise.resolve({ credits: [], forRecord: new Set() }),
                 sourcesOf: () =>
                   Promise.resolve([
                     firstJob,

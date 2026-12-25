@@ -75,6 +75,18 @@ export interface RecordStateMove {
 
 type Catalog = ReturnType<typeof parsePinnedOperationCatalog>;
 
+/** A button of the release makes records of this type. */
+const madeByAButton = (view: RequestRuntimeView, entityId: string): boolean =>
+  (
+    view.projections.surface.payload as {
+      readonly documentGenerations?: readonly {
+        readonly target?: { kind?: string; entityId?: string };
+      }[];
+    } | null
+  )?.documentGenerations?.some(
+    ({ target }) => target?.kind === 'create' && target.entityId === entityId,
+  ) === true;
+
 /** The gateway reuses a frozen payload's parse, so this is cheap per call. */
 function catalogOf(view: RequestRuntimeView): Catalog {
   return parsePinnedOperationCatalog(view.projections.operation.payload);
@@ -191,6 +203,21 @@ export async function assertRecordStateMove(
   // HAS-NOW-1: and it does not finish while it still has something, whichever
   // block handed it over. One question, after the owner's own booking rule.
   await requireNothingOut(client, view, writer, move);
+  // SECTIONS-ONE-BILL-1: a cancelled record that a button made can have made
+  // room for another one. Whatever today's design calls the stage it leaves,
+  // the store is asked: it comes back only while no other stands in its place.
+  if (madeByAButton(view, move.entityId)) {
+    const raised = await client.query<{ restored: boolean }>(
+      'SELECT north_star_internal.docgen_restore_raised($1,$2) AS restored',
+      [move.entityId, move.recordId],
+    );
+    if (raised.rows[0]?.restored !== true)
+      refused(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'After this record was cancelled another one was made in its place. Cancel or archive that one before taking this one up again.',
+        writer.operationId,
+      );
+  }
   // BILLED-CHARGE-1: and what an issued invoice bills stays billable.
   const billed = await billedStageRefusal(
     client,

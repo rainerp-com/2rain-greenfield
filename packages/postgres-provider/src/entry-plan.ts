@@ -49,6 +49,7 @@ import { postingRuleWriteOf } from './posting-rule-step.js';
 import {
   generationsOf,
   lockConflict,
+  sharedDraftOf,
   type ListedStep,
   type Scope,
   type StepLockRecord,
@@ -306,6 +307,16 @@ export async function lockOpenDrafts(
     drafts.set(type, [
       ...(drafts.get(type) ?? []),
       ...rows.map(({ item_id }) => item_id),
+      // SECTIONS-ONE-BILL-1: and the one its shares may join.
+      ...(await sharedDraftOf(
+        client,
+        storage,
+        view,
+        scope,
+        company,
+        generation,
+        reviewed.targetRecordId,
+      )),
     ]);
   }
   const sources: StepLockRecord[] = [];

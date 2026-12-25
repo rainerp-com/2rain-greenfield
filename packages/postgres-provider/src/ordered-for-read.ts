@@ -57,6 +57,7 @@ import {
   lineStockHoldLetsGo,
 } from './line-stock-hold.js';
 import { lineStockMachines, LineStockStorage } from './line-stock-guard.js';
+import { stillToPayOf } from './ordered-for-amount.js';
 import { extraAsked, extraKey, type ExtraAsked } from './ordered-for-asked.js';
 import {
   comingBeside,
@@ -353,6 +354,8 @@ export function orderedForRead(
     bound: OrderedForBound,
     bounds: readonly OrderedForBound[],
     hostId: string,
+    /** Only a record's page tells what is still to pay. */
+    withAmounts = false,
   ) => {
     if (
       !(await mayRead(view, company, [
@@ -384,6 +387,18 @@ export function orderedForRead(
       })),
       free ?? new Map<string, string>(),
     );
+    const toPay =
+      withAmounts && returnsRead
+        ? await stillToPayOf(
+            pool,
+            queries,
+            view,
+            company,
+            storage,
+            bound.order,
+            lines.flatMap(({ orders }) => orders),
+          )
+        : undefined;
     return {
       returnsRead,
       shelfRead: free !== null,
@@ -399,9 +414,9 @@ export function orderedForRead(
         toOrder: toOrder[k]!,
         followed: line.followed,
         letGo: letGoIds(view, bound, line),
-        orders: line.orders.map(({ orderLineId: _line, ...order }) => {
-          void _line;
-          return order;
+        orders: line.orders.map(({ orderLineId, ...order }) => {
+          const open = toPay?.get(orderLineId);
+          return { ...order, ...(open !== undefined && { open }) };
         }),
       })),
     };
@@ -439,6 +454,7 @@ export function orderedForRead(
           bound,
           bounds,
           record.recordId,
+          true,
         );
         if (!supply) return withheld;
         // BATCH-260: no figure that needs the returns, and nothing offered on

@@ -542,6 +542,9 @@ export async function draftName(
     /** What was drafted, in cents, without tax. */
     readonly cents: bigint;
     readonly taxed: boolean;
+    /** SECTIONS-ONE-BILL-1: other records will be billed onto it too, so an
+     * amount in its name would soon be untrue. */
+    readonly grows?: boolean;
     readonly instant: string;
   },
 ): Promise<{ readonly fieldId: string; readonly value: string } | null> {
@@ -573,7 +576,10 @@ export async function draftName(
     text ? cutAtWord(text.replace(/\s+/gu, ' ').trim(), NAME_CHARACTERS) : '';
   const digits = asked.cents.toString().padStart(3, '0');
   const amount = `${asked.currency} ${digits.slice(0, -2)}.${digits.slice(-2)}${asked.taxed ? ' plus tax' : ''}`;
-  const value = [short(named), `${amount} on ${day}`]
+  const value = [
+    short(named),
+    asked.grows ? `Draft of ${day}` : `${amount} on ${day}`,
+  ]
     .filter((part) => part !== '')
     .join(' · ');
   return value.length <= textLength(document, title)

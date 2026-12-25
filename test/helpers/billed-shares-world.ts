@@ -97,7 +97,8 @@ export async function sharesWorld(
   const project = async (
     name: string,
     phases: readonly Phase[],
-    of = client,
+    /** Its own unless named: shares of one customer share a draft. */
+    of?: string,
   ) => {
     const id = await made('custom_project_create', {
       legalEntityId: COMPANY,
@@ -105,7 +106,7 @@ export async function sharesWorld(
         [f('project_name')]: name,
         [f('project_currency')]: 'CAD',
       },
-      relations: { [CLIENT]: of },
+      relations: { [CLIENT]: of ?? (await customer(`For ${name}`)) },
     });
     const lines: string[] = [];
     for (const [phase, agreed, deposit] of phases)

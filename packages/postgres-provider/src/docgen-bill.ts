@@ -69,9 +69,12 @@ import {
   draftReads,
   heldByOtherTypes,
   lockRecordDraft,
+  lockShareDraft,
   draftWords,
   invoiceTypesOf,
   openDraftsOf,
+  openShareDraft,
+  sharesOnDrafts,
   openCredits,
   type ClaimCredit,
 } from './docgen-open-drafts.js';
@@ -83,6 +86,7 @@ import {
   auditFieldId,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { recordsAbove } from './record-above.js';
 import { mergedInto } from './record-merge-state.js';
 import {
   recordSuppliedLines,
@@ -116,6 +120,7 @@ import {
 } from './docgen-taken.js';
 import { handTypedBills } from './docgen-hand-typed.js';
 import {
+  centsText,
   changedLineSentence,
   comparedAmounts,
   type BillCredit,
@@ -2001,7 +2006,7 @@ export async function executeBill(
       }
       // 4. Which draft: a live draft holding this source's rows, same
       // customer, currency and company (slice 2 has no gathering).
-      const documentId = lines.length
+      const ownDraft = lines.length
         ? ([...candidates.entries()]
             .filter(
               ([, d]) =>
@@ -2024,6 +2029,47 @@ export async function executeBill(
             currency: currency ?? '',
           })))
         : undefined;
+      // SECTIONS-ONE-BILL-1: shares of records that belong to one and the same
+      // record stand on one draft; two jobs of one customer keep two.
+      let joined: string | undefined;
+      const above =
+        share && lines.length && ownDraft === undefined
+          ? (
+              await withModuleRuntimeRole(client, () =>
+                recordsAbove(
+                  client,
+                  storage,
+                  r.view,
+                  tenantScope,
+                  source.entityId,
+                  [sourceId],
+                  bill.counterpartyRelationId,
+                ),
+              )
+            ).get(sourceId)
+          : undefined;
+      if (above !== undefined) {
+        await lockShareDraft(
+          client,
+          scope,
+          company,
+          document.entityId,
+          party!,
+          currency!,
+          above,
+        );
+        joined = await openShareDraft(client, {
+          storage,
+          issue,
+          ...tenantScope,
+          company,
+          view: r.view,
+          counterpartyId: party!,
+          currency: currency!,
+          above,
+        });
+      }
+      const documentId = ownDraft ?? joined;
       // A removed draft's own line goes with it, in its own type's table.
       for (const binding of otherTypes) {
         const gone = stranded.filter(
@@ -2081,11 +2127,29 @@ export async function executeBill(
               currency: currency!,
               cents: lines.reduce((sum, l) => sum + BigInt(l.cents), 0n),
               taxed: issue.tax !== undefined,
+              grows: above !== undefined,
               instant: ctx.currentInstant(),
             }),
           }),
       });
       notes.push(...droppedWordsNotes(written.wordsDropped, invoiceLine));
+      // What else stands on the draft is issued with it, also by a list.
+      const beside = share
+        ? (
+            await sharesOnDrafts(
+              client,
+              { storage, issue, ...tenantScope, company, view: r.view },
+              written.documentId ? [written.documentId] : [],
+            )
+          ).filter((row) => row.record_id !== sourceId)
+        : [];
+      if (beside.length)
+        notes.push({
+          text: `It stands on ${await draftWords(client, storage, issue, tenantScope, written.documentId!)}. ${currency!} ${centsText(beside.reduce((sum, row) => sum + BigInt(row.minor), 0n))} of that bills other records that belong together with ${recordName}: whoever issues it issues that too.`,
+          plain:
+            'It stands on a draft that also bills other records which belong together with this one: whoever issues it issues that too.',
+          about: toldBillLines,
+        });
       notes.push(
         ...(await editedLines(
           withdraw,
