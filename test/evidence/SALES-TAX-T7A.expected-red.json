@@ -64,7 +64,7 @@
         {
           "file": "test/postgres/supplier-tax-cost.test.ts",
           "name": "no tax number for the place: nothing claimed, all of it cost",
-          "expected": "TODO"
+          "expected": "tax was claimed without a tax number"
         }
       ]
     },
@@ -81,7 +81,12 @@
         {
           "file": "test/postgres/supplier-tax-cost.test.ts",
           "name": "a printed tax that is not claimed is cost to the cent, over many lines too",
-          "expected": "TODO"
+          "expected": "openItemPost\\.unbalanced"
+        },
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "a tax claimed by half keeps its share of the printed figure",
+          "expected": "openItemPost\\.unbalanced"
         }
       ]
     },

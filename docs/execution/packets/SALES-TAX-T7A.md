@@ -24,7 +24,7 @@ One table (`ledger_hand_tax_lines`), one column (`computed_tax`), ten new functi
 ## For the other lanes and the join
 - **T8:** `document_tax_component_totals.tax` and `.recoverable` are the final figures, printed ones included; `computed_tax` is ours, only where one was typed. By hand: `ledger_lines.qualifier` is the tax, `ledger_hand_tax_lines.tax_use` is `claimedBack` or `payment`; a scheduled reversal mirrors the qualifier and means what the entry in `reverses_entry_id` meant.
 - **T4A** may restate `open_item_post_preview`, `open_item_assess_tax` and `open_item_post` too: join by hand, never one side whole.
-- 34 older controls moved to 0304 with their functions. `supplier-credit-taxed` guarded "never with tax"; it now guards "together or not at all".
+- 37 older controls moved to 0304 with their functions. `supplier-credit-taxed` guarded "never with tax"; it now guards "together or not at all".
 
 ## Decisions, one line each
 - The limit is part of the change another person approves, not a setting on a page.
