@@ -101,7 +101,7 @@ export type MoveApprovalDecisionOutcome =
   | 'nextStep'
   /** An earlier step no longer counts: it is replaced first. */
   | 'earlierStep'
-  /** This person already had a part in an earlier step. */
+  /** This person already had a part in another step (0294). */
   | 'sameDecider'
   /** The amount being approved may not be read by this person. */
   | 'amountReadRequired'
@@ -479,7 +479,8 @@ export class PostgresMoveApprovalService {
           decided_by_name: string | null;
           lapsed: RecordApprovalRequest['lapsed'] | null;
           only_to_say: boolean | null;
-          decided_before: boolean | null;
+          instead: RecordApprovalRequest['viewerInstead'] | null;
+          gave_more: boolean | null;
         }>(
           'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint)',
           [
@@ -553,10 +554,14 @@ export class PostgresMoveApprovalService {
             onlyToSay: row.only_to_say === true,
             // OWNER-APPROVER-1: what the lists say about who decides.
             ...(row.viewer_basis && row.viewer_basis !== 'selfRefused'
-              ? row.decided_before
-                ? { viewerDecidedBefore: true as const }
+              ? row.instead
+                ? {
+                    viewerDecidedBefore: true as const,
+                    viewerInstead: row.instead,
+                  }
                 : { viewerMayDecide: true as const }
               : {}),
+            ...(row.gave_more ? { gaveMoreSteps: true as const } : {}),
             ...(row.decided_as === 'sole-owner'
               ? { soleOwnerDecision: { departures: row.departures ?? [] } }
               : {}),
@@ -1633,11 +1638,11 @@ export class PostgresMoveApprovalService {
         )
           return refused('earlierStep');
         const [role] = approverArguments(target.approval, step);
-        const before = await client.query<{ before: boolean }>(
-          'SELECT north_star_internal.move_approval_caller_decided_before($1::uuid, $2) AS before',
-          [input.approvalId, role],
+        const other = await client.query<{ refused: boolean }>(
+          'SELECT north_star_internal.move_approval_caller_refused($1::uuid, $2::text[], $3) AS refused',
+          [input.approvalId, narrowing.excluded, role],
         );
-        if (before.rows[0]?.before !== false) return refused('sameDecider');
+        if (other.rows[0]?.refused !== false) return refused('sameDecider');
         const next = bindingOf(step + 1);
         if (next) {
           await client.query(

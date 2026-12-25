@@ -182,5 +182,8 @@ Orchestrator ruling, 2026-12-21, under the owner's 2026-12-20 decision
   order; every step is a request of its own under the rules above. The person who
   asked decides none of them, with the sole-owner exception read per step: at the
   owner's own step it is for an only owner, since nobody else could give it. One
-  person's yes counts for one step; the owner may add the owner's own.
+  person gives one step. The owner may give a second one only when no other active
+  person could give that step, or the one the owner already gave, at that moment,
+  decided in the database under the lock; the history then says that one person
+  gave both. A yes that stands in the way is given again by the other person.
 - No permission or grant is added or widened.

@@ -291,9 +291,9 @@ import {
 import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
-  APPROVAL_DECIDED_BEFORE_SENTENCE,
   approvalAmountSentence,
   approvalFormOffered,
+  approvalOtherStepSentence,
   APPROVAL_READ_CHANGE_SENTENCE,
   approvalReadSentence,
   type RecordApprovalGateway,
@@ -9031,8 +9031,7 @@ export function recordApprovalForm(
       : request.linkedSteps?.some(({ access }) => access === 'policy'));
   // APPROVE-BY-AMOUNT-1: why this person cannot say yes to the amount.
   const amountRefusal =
-    approvalAmountSentence(request) ??
-    (request.viewerDecidedBefore ? APPROVAL_DECIDED_BEFORE_SENTENCE : null);
+    approvalAmountSentence(request) ?? approvalOtherStepSentence(request);
   const buttons = `${
     amountRefusal && !request.valuesHidden
       ? `<p data-approval-amount-refused>${h(amountRefusal)}</p>`

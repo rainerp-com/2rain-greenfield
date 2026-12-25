@@ -73,8 +73,15 @@ export interface RecordApprovalRequest {
    * now; `unavailable`: reading it failed, which concerns this request only.
    */
   readonly amountUnread?: 'missing' | 'unavailable';
-  /** The reader could decide it, but had a part in an earlier step. */
+  /** The reader could decide it, but had a part in another step of it. */
   readonly viewerDecidedBefore?: true;
+  /** Then: the step somebody else gives in their place, and who could now. */
+  readonly viewerInstead?: {
+    readonly step: number;
+    readonly names: readonly string[];
+  };
+  /** One person gave this step and another of the same approval. */
+  readonly gaveMoreSteps?: true;
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
   readonly decidedBy: string | null;
   readonly decisionReason: string | null;
@@ -118,8 +125,9 @@ export interface RecordApprovalRequest {
    * under the named approver. `release`: the design changed since, so it can
    * only be asked for again. `another`: the owner decided alone and someone
    * else holds the right, or is in the named role, now. `decider`: its decider may no longer approve.
+   * `step`: its decider is the only one for another step, and someone else can give this one.
    */
-  readonly lapsed?: 'release' | 'another' | 'decider';
+  readonly lapsed?: 'release' | 'another' | 'decider' | 'step';
 }
 
 /**
@@ -133,6 +141,7 @@ export function approvalDeciderSentence(
     | 'companyName'
     | 'decidedBy'
     | 'decidedByName'
+    | 'gaveMoreSteps'
     | 'lapsed'
     | 'requestedBy'
     | 'soleOwnerDecision'
@@ -140,7 +149,15 @@ export function approvalDeciderSentence(
     | 'viewerMayDecide'
   >,
 ): string | null {
-  const given = soleOwnerSentence(request);
+  const given =
+    [
+      soleOwnerSentence(request),
+      request.gaveMoreSteps
+        ? `One person gave more than one step of this approval: ${request.decidedByName ?? 'the same person'}. Nobody else could give them then.`
+        : null,
+    ]
+      .filter((said) => said !== null)
+      .join(' ') || null;
   if (request.lapsed) {
     const why = {
       release:
@@ -151,6 +168,7 @@ export function approvalDeciderSentence(
           ? 'someone else is in the role that approves now, so the owner alone is not enough.'
           : 'someone else holds the right to approve now, so the owner alone is not enough.',
       decider: `${request.decidedByName ?? 'the person who approved it'} may no longer approve it.`,
+      step: `one person gives one step, and only ${request.decidedByName ?? 'the person who gave it'} can give another step of this.`,
     }[request.lapsed];
     const next = whoDecides(request, 'replace it');
     return `${given ? `${given} ` : ''}This approval no longer counts: ${why}${next ? ` ${next}` : ''}`;
@@ -211,6 +229,32 @@ function whoDecides(
 }
 
 /**
+ * What decides whether an action still waits for a yes: the newest request that
+ * is open, of one action's requests for a record, oldest first. A yes to one
+ * step is not the yes to the action once any later step was declined.
+ */
+export function openApproval<
+  R extends Pick<RecordApprovalRequest, 'amountStep' | 'status'>,
+>(own: readonly R[]): R | undefined {
+  return own.findLast(
+    ({ status, amountStep }, at) =>
+      status === 'PENDING' ||
+      (status === 'APPROVED' &&
+        !(
+          amountStep &&
+          amountStep.step < amountStep.of &&
+          own
+            .slice(at + 1)
+            .some(
+              (later) =>
+                later.status === 'DECLINED' &&
+                (later.amountStep?.step ?? 0) > amountStep.step,
+            )
+        )),
+  );
+}
+
+/**
  * OWNER-APPROVER-1 (B1): whether the record page offers this viewer the
  * decision form: a waiting request, or an approval that no longer counts and
  * can be replaced. Never an approval that stands.
@@ -221,13 +265,14 @@ export function approvalFormOffered(
     'lapsed' | 'status' | 'viewerDecidedBefore' | 'viewerMayDecide'
   >,
 ): boolean {
-  // Whoever had a part in an earlier step may still say no to this one.
+  // Whoever had a part in another step may still say no to this one.
   if (request.viewerDecidedBefore) return request.status === 'PENDING';
   return (
     request.viewerMayDecide === true &&
     (request.status === 'PENDING' ||
       request.lapsed === 'another' ||
-      request.lapsed === 'decider')
+      request.lapsed === 'decider' ||
+      request.lapsed === 'step')
   );
 }
 
@@ -326,8 +371,28 @@ export function approvalAmountSentence(
       : APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE;
   return request.status === 'PENDING' ? `${why} You can decline it.` : why;
 }
+/** One person gives one step (0294): said after a press that was refused. */
 export const APPROVAL_DECIDED_BEFORE_SENTENCE =
-  'You asked for or approved an earlier step of this, so somebody else decides this one.';
+  'One person gives one step, and you asked for or approved another step of this. Somebody else gives this one, or gives the other step in your place; the request says who can.';
+
+/** The same on the request itself, with who can give which step. */
+export function approvalOtherStepSentence(
+  request: Pick<
+    RecordApprovalRequest,
+    'amountStep' | 'viewerDecidedBefore' | 'viewerInstead'
+  >,
+): string | null {
+  if (!request.viewerDecidedBefore) return null;
+  const { step, names } = request.viewerInstead ?? { step: 0, names: [] };
+  const who = names.join(' or ');
+  if (who && step !== request.amountStep?.step)
+    return `One person gives one step, and you already approved step ${String(step)} of this. ${who} can give step ${String(step)} in your place, under Record approvals; then you can approve this one.`;
+  return `One person gives one step, and you asked for or approved another step of this. ${
+    who
+      ? `${who} can approve this one.`
+      : 'Nobody else can approve this one now: the owner gives somebody else the role it needs.'
+  }`;
+}
 
 /**
  * BATCH-250A (LABOUR-COST-1 review M2, ruling): whoever may not read a record

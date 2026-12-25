@@ -107,37 +107,114 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_step(platform.record_move_approvals) FROM PUBLIC;
 
--- One person's yes counts for one step, and whoever asked for an earlier one does
--- not decide a later one. The owner may add the owner's own.
-CREATE FUNCTION north_star_internal.move_approval_decided_before(
-  p_target platform.record_move_approvals, p_principal uuid, p_role text
+-- Another step of the same approval: the same record, version, action and release.
+CREATE FUNCTION north_star_internal.move_approval_other_step(
+  p_other platform.record_move_approvals, p_target platform.record_move_approvals
+) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT (p_other.tenant_id, p_other.environment_id, p_other.record_type, p_other.record_id,
+          p_other.operation_id, p_other.release_id, p_other.pointer_fence, p_other.image_digest)
+       = (p_target.tenant_id, p_target.environment_id, p_target.record_type, p_target.record_id,
+          p_target.operation_id, p_target.release_id, p_target.pointer_fence, p_target.image_digest)
+     AND p_other.legal_entity_id IS NOT DISTINCT FROM p_target.legal_entity_id
+     AND p_other.approval_kind = 'move'
+     AND p_other.staged_input ? 'approvalStep' AND p_target.staged_input ? 'approvalStep'
+     AND north_star_internal.move_approval_step(p_other) <> north_star_internal.move_approval_step(p_target)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_other_step(platform.record_move_approvals, platform.record_move_approvals) FROM PUBLIC;
+
+-- Who else could give this step now: another active person (0236's reading of it)
+-- who qualifies for it and had no part in another step. NULL: nobody.
+CREATE FUNCTION north_star_internal.move_approval_step_free(
+  p_target platform.record_move_approvals, p_person uuid, p_excluded text[], p_role text
+) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_agg(p.display_name ORDER BY p.display_name, p.principal_id)
+    FROM north_star_internal.move_approval_other_people(p_person, p_target.decider_permission_id,
+           p_target.decider_resource_id, p_target.legal_entity_id, p_excluded) p
+   WHERE coalesce(north_star_internal.move_approval_qualifies(p.principal_id, p_target, p_excluded, p_role),
+           'selfRefused') <> 'selfRefused'
+     AND NOT EXISTS (SELECT FROM platform.record_move_approvals o
+       WHERE north_star_internal.move_approval_other_step(o, p_target) AND o.status = 'APPROVED'
+         AND p.principal_id IN (o.decided_by, o.requested_by))
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_step_free(platform.record_move_approvals, uuid, text[], text) FROM PUBLIC;
+
+-- A yes that is in the way: its giver is the only one who could give another step
+-- that is still open, and somebody else could give this one. It is replaced by them.
+CREATE FUNCTION north_star_internal.move_approval_gives_way(
+  p_target platform.record_move_approvals, p_excluded text[], p_role text
 ) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT north_star_internal.move_approval_step(p_target) > 1 AND p_role IS DISTINCT FROM '@owner' AND EXISTS (
-    SELECT FROM platform.record_move_approvals earlier
-     WHERE (earlier.tenant_id, earlier.environment_id, earlier.record_type, earlier.record_id,
-            earlier.operation_id, earlier.release_id, earlier.pointer_fence, earlier.image_digest)
-         = (p_target.tenant_id, p_target.environment_id, p_target.record_type, p_target.record_id,
-            p_target.operation_id, p_target.release_id, p_target.pointer_fence, p_target.image_digest)
-       AND earlier.legal_entity_id IS NOT DISTINCT FROM p_target.legal_entity_id
-       AND earlier.approval_kind = 'move' AND earlier.status = 'APPROVED'
-       AND north_star_internal.move_approval_step(earlier) < north_star_internal.move_approval_step(p_target)
-       AND p_principal IN (earlier.decided_by, earlier.requested_by))
+  SELECT CASE WHEN p_target.status = 'APPROVED' AND p_target.staged_input ? 'approvalStep' THEN
+    EXISTS (SELECT FROM platform.record_move_approvals o
+      WHERE north_star_internal.move_approval_other_step(o, p_target)
+        AND (o.status = 'PENDING' OR (o.status = 'APPROVED' AND coalesce(north_star_internal.move_approval_qualifies(
+              o.decided_by, o, p_excluded, o.approver_role_key), 'selfRefused') = 'selfRefused'))
+        AND coalesce(north_star_internal.move_approval_qualifies(
+              p_target.decided_by, o, p_excluded, o.approver_role_key), 'selfRefused') <> 'selfRefused'
+        AND north_star_internal.move_approval_step_free(o, p_target.decided_by, p_excluded, o.approver_role_key) IS NULL)
+    AND north_star_internal.move_approval_step_free(p_target, p_target.decided_by, p_excluded, p_role) IS NOT NULL
+  ELSE false END
 $$;
-REVOKE ALL ON FUNCTION north_star_internal.move_approval_decided_before(platform.record_move_approvals, uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_gives_way(platform.record_move_approvals, text[], text) FROM PUBLIC;
 
--- The caller's own answer to it, for the decision they just made (their basis is
--- on the row; a sole owner is asked for every step there is nobody else for).
-CREATE FUNCTION north_star_internal.move_approval_caller_decided_before(p_approval uuid, p_role text) RETURNS boolean
+-- One person gives one step; whoever asked for another step gives none either. The
+-- owner may give a second one only when no other active person could give it, or
+-- the one the owner already gave, now. NULL: this person may give it. Otherwise the
+-- step somebody else gives instead, and who could.
+CREATE FUNCTION north_star_internal.move_approval_instead(
+  p_target platform.record_move_approvals, p_person uuid, p_excluded text[], p_role text
+) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  here integer := north_star_internal.move_approval_step(p_target);
+  names jsonb;
+  given platform.record_move_approvals; BEGIN
+  IF p_target.staged_input ? 'approvalStep' IS NOT TRUE THEN RETURN NULL; END IF;
+  IF NOT EXISTS (SELECT FROM platform.record_move_approvals o
+       WHERE north_star_internal.move_approval_other_step(o, p_target) AND o.status = 'APPROVED'
+         AND p_person IN (o.decided_by, o.requested_by))
+     AND NOT (p_target.decided_by IS NOT DISTINCT FROM p_person
+       AND north_star_internal.move_approval_gives_way(p_target, p_excluded, p_role)) THEN
+    RETURN NULL; END IF;
+  names := north_star_internal.move_approval_step_free(p_target, p_person, p_excluded, p_role);
+  IF names IS NOT NULL THEN RETURN jsonb_build_object('step', here, 'names', names); END IF;
+  FOR given IN SELECT o.* FROM platform.record_move_approvals o
+       WHERE north_star_internal.move_approval_other_step(o, p_target) AND o.status = 'APPROVED'
+         AND o.decided_by = p_person ORDER BY north_star_internal.move_approval_step(o) LOOP
+    names := north_star_internal.move_approval_step_free(given, p_person, p_excluded, given.approver_role_key);
+    IF names IS NOT NULL THEN
+      RETURN jsonb_build_object('step', north_star_internal.move_approval_step(given), 'names', names); END IF; END LOOP;
+  IF platform.staff_has_role(north_star_internal.trusted_tenant_id(),
+       north_star_internal.trusted_environment_id(), p_person, 'staff-owner') THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('step', here, 'names', '[]'::jsonb); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_instead(platform.record_move_approvals, uuid, text[], text) FROM PUBLIC;
+
+-- 0222: whether a yes still counts; also not while it is in the way of another step.
+CREATE OR REPLACE FUNCTION north_star_internal.move_approval_stands(
+  p_target platform.record_move_approvals, p_excluded text[], p_role text
+) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN p_role IS NULL THEN north_star_internal.move_approval_holds(
+      p_target.decided_by, p_target.decider_permission_id, p_target.decider_resource_id,
+      p_target.legal_entity_id, p_excluded)
+    ELSE coalesce(north_star_internal.move_approval_qualifies(
+      p_target.decided_by, p_target, p_excluded, p_role), 'selfRefused') <> 'selfRefused'
+      AND NOT north_star_internal.move_approval_gives_way(p_target, p_excluded, p_role) END
+$$;
+
+-- The rule above for the decision the caller just made, in its own transaction:
+-- the policy epoch, the staff accounts and the request are locked by it.
+CREATE FUNCTION north_star_internal.move_approval_caller_refused(p_approval uuid, p_excluded text[], p_role text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.record_move_approvals a
    WHERE (a.tenant_id, a.environment_id, a.approval_id) = (
            north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), p_approval)
      AND a.decided_by = nullif(current_setting('north_star.principal_id', true), '')::uuid
-     AND a.decided_as IS DISTINCT FROM 'sole-owner'
-     AND north_star_internal.move_approval_decided_before(a, a.decided_by, p_role))
+     AND north_star_internal.move_approval_instead(a, a.decided_by, p_excluded, p_role) IS NOT NULL)
 $$;
-REVOKE ALL ON FUNCTION north_star_internal.move_approval_caller_decided_before(uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_caller_refused(uuid, text[], text) FROM PUBLIC;
 
 -- After a yes: the next step's request, for the person who asked, bound to the
 -- same record, version, action and release. Only whoever just gave that yes
@@ -170,12 +247,12 @@ DECLARE
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_next_step(uuid, jsonb, text, text) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION
-  north_star_internal.move_approval_caller_decided_before(uuid, text),
+  north_star_internal.move_approval_caller_refused(uuid, text[], text),
   north_star_internal.move_approval_next_step(uuid, jsonb, text, text)
   TO north_star_runtime, north_star_module_runtime;
 
--- 0236's worklist: a binding for each step, and whether the viewer gave an
--- earlier step its yes. Same grant.
+-- 0236's worklist: a binding for each step, who gives a step in place of a viewer
+-- who had a part in another, and whether one person gave several. Same grant.
 DROP FUNCTION north_star_internal.move_approval_worklist(jsonb, uuid, uuid, uuid, bigint);
 CREATE FUNCTION north_star_internal.move_approval_worklist(p_bindings jsonb, p_record uuid, p_company uuid, p_release uuid, p_fence bigint)
 RETURNS TABLE (
@@ -183,7 +260,7 @@ RETURNS TABLE (
   operation_id text, staged_input jsonb, requested_by uuid,
   approval_status text, decided_by uuid, decision_reason text, target_id uuid,
   viewer_basis text, decided_as text, departures jsonb, approver_label text, deciders jsonb, blocked jsonb,
-  requested_by_name text, decided_by_name text, lapsed text, only_to_say boolean, decided_before boolean
+  requested_by_name text, decided_by_name text, lapsed text, only_to_say boolean, instead jsonb, gave_more boolean
 )
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT a.approval_id, a.approval_kind, a.record_id, a.record_type, a.legal_entity_id,
@@ -199,7 +276,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
            WHERE (s.tenant_id, s.environment_id, s.principal_id) = (a.tenant_id, a.environment_id, a.requested_by)),
          (SELECT s.display_name FROM platform.staff_accounts s
            WHERE (s.tenant_id, s.environment_id, s.principal_id) = (a.tenant_id, a.environment_id, a.decided_by)),
-         void.why, watch.owner AND stuck.blocked IS NOT NULL, same.person
+         void.why, watch.owner AND stuck.blocked IS NOT NULL, other.instead,
+         a.status IN ('APPROVED', 'CONSUMED') AND EXISTS (SELECT FROM platform.record_move_approvals o
+           WHERE north_star_internal.move_approval_other_step(o, a)
+             AND o.status IN ('APPROVED', 'CONSUMED') AND o.decided_by = a.decided_by)
     FROM platform.record_move_approvals AS a
     JOIN jsonb_to_recordset(p_bindings) AS binding(
       operation text, record_type text, permission text, resource text, excluded text[],
@@ -212,8 +292,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     CROSS JOIN LATERAL (SELECT north_star_internal.move_approval_qualifies(
       nullif(current_setting('north_star.principal_id', true), '')::uuid, a, binding.excluded,
       binding.approver_role) AS basis) AS viewer
-    CROSS JOIN LATERAL (SELECT viewer.basis IS DISTINCT FROM 'sole-owner' AND north_star_internal.move_approval_decided_before(
-      a, nullif(current_setting('north_star.principal_id', true), '')::uuid, binding.approver_role) AS person) AS same
+    CROSS JOIN LATERAL (SELECT CASE WHEN a.status IN ('PENDING', 'APPROVED') AND viewer.basis <> 'selfRefused' THEN
+      north_star_internal.move_approval_instead(a, nullif(current_setting('north_star.principal_id', true), '')::uuid,
+        binding.excluded, binding.approver_role) END AS instead) AS other
     CROSS JOIN LATERAL (SELECT CASE
       WHEN a.approval_kind <> 'move' OR a.status <> 'APPROVED' OR binding.approver_role IS NULL THEN NULL
       WHEN (a.release_id, a.pointer_fence) IS DISTINCT FROM (p_release, p_fence) THEN 'release'
@@ -224,6 +305,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         AND ((binding.approver_role <> '@owner' AND EXISTS (SELECT FROM north_star_internal.move_approval_other_people(a.decided_by, a.decider_permission_id,
           a.decider_resource_id, a.legal_entity_id, binding.excluded)))
           OR north_star_internal.move_approval_role_standing(a.decided_by, a.legal_entity_id, binding.approver_role)) THEN 'another'
+      WHEN coalesce(north_star_internal.move_approval_qualifies(a.decided_by, a, binding.excluded,
+        binding.approver_role), 'selfRefused') <> 'selfRefused' THEN 'step'
       ELSE 'decider' END AS why) AS void
     CROSS JOIN LATERAL (SELECT a.status = 'PENDING' AND binding.approver_role IS NOT NULL AND viewer.basis IS NULL
       AND a.requested_by IS DISTINCT FROM nullif(current_setting('north_star.principal_id', true), '')::uuid
@@ -231,21 +314,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         nullif(current_setting('north_star.principal_id', true), '')::uuid, 'staff-owner') AS owner) AS watch
     CROSS JOIN LATERAL (SELECT (a.status = 'PENDING' AND binding.approver_role IS NOT NULL
       AND (p_record IS NOT NULL OR viewer.basis = 'selfRefused' OR watch.owner))
-      OR (p_record IS NOT NULL AND void.why IN ('another', 'decider')) AS wanted) AS w
+      OR (p_record IS NOT NULL AND void.why IN ('another', 'decider', 'step')) AS wanted) AS w
     LEFT JOIN LATERAL (SELECT 'Owner' AS label WHERE w.wanted AND binding.approver_role = '@owner' UNION ALL SELECT c.label
         FROM north_star_internal.staff_role_catalog(a.tenant_id, a.environment_id) c
        WHERE w.wanted AND c.role_key = binding.approver_role LIMIT 1) AS named ON true
     CROSS JOIN LATERAL (
       SELECT coalesce(jsonb_agg(s.display_name ORDER BY s.display_name, s.principal_id)
-               FILTER (WHERE s.principal_id IS NOT NULL), '[]'::jsonb) AS names,
+               FILTER (WHERE s.principal_id IS NOT NULL AND mine.instead IS NULL), '[]'::jsonb) AS names,
              count(*) = 0 AS nobody
         FROM (SELECT DISTINCT m.principal_id FROM platform.current_policy_memberships m
                WHERE (m.tenant_id, m.environment_id) = (a.tenant_id, a.environment_id) AND m.revoked_at IS NULL) AS p
         LEFT JOIN platform.staff_accounts s
           ON (s.tenant_id, s.environment_id, s.principal_id) = (a.tenant_id, a.environment_id, p.principal_id)
+        CROSS JOIN LATERAL (SELECT CASE WHEN w.wanted THEN north_star_internal.move_approval_instead(
+          a, p.principal_id, binding.excluded, binding.approver_role) END AS instead) AS mine
        WHERE w.wanted AND coalesce(north_star_internal.move_approval_qualifies(p.principal_id, a, binding.excluded,
                binding.approver_role), 'selfRefused') <> 'selfRefused'
-         AND NOT north_star_internal.move_approval_decided_before(a, p.principal_id, binding.approver_role)) AS can
+         -- Whoever can give it once somebody else gave the other step is not nobody.
+         AND (mine.instead IS NULL OR (mine.instead->>'step')::integer <> north_star_internal.move_approval_step(a))) AS can
     CROSS JOIN LATERAL (SELECT CASE WHEN w.wanted AND can.nobody THEN
       north_star_internal.move_approval_blocked(a, binding.approver_role) END AS blocked) AS stuck
    WHERE (a.tenant_id, a.environment_id) = (

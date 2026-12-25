@@ -30,6 +30,9 @@ test(
         pool,
         scope,
         leoIs,
+        nowIs,
+        alsoHolds,
+        publish,
         widen,
         waiting,
         said,
@@ -151,6 +154,86 @@ test(
         );
 
         await t.test(
+          'an owner who is also a lead gives one yes while another lead is there, and both without one',
+          async () => {
+            await alsoHolds('owner', 'lead', async () => {
+              const asked = await claim('12000');
+              const first = await ask(asked);
+              assert.equal(await decide(owner, first), 'nextStep');
+              const [second] = await waiting(asked);
+              assert.equal(
+                await decide(owner, second!.id),
+                'sameDecider',
+                'APPROVE-BY-AMOUNT-1 one person: the owner gave both yeses while another lead could give one',
+              );
+              assert.equal(await press(asked), REQUIRED);
+              // The words name the way out: a lead gives the first step.
+              const own = (await history(asked, owner)).find(
+                ({ approvalId }) => approvalId === second!.id,
+              );
+              assert.equal(own?.viewerDecidedBefore, true);
+              assert.deepEqual(own?.viewerInstead, {
+                step: 1,
+                names: ['Lea Lead', 'Leo Lead'],
+              });
+              const theirs = (await history(asked, people.lea)).find(
+                ({ approvalId }) => approvalId === first,
+              );
+              assert.equal(theirs?.lapsed, 'step');
+              assert.equal(theirs?.viewerMayDecide, true);
+              // The owner does not renew the yes that is in the way.
+              assert.equal(await decide(owner, first), 'sameDecider');
+              assert.equal(await decide(people.lea, first), 'nextStep');
+              assert.equal(await decide(owner, second!.id), 'decided');
+              assert.equal(await press(asked), 'succeeded');
+
+              await nowIs('lea', 'Admin');
+              await nowIs('leo', 'Admin');
+              const alone = await claim('12000');
+              assert.equal(await decide(owner, await ask(alone)), 'nextStep');
+              const [last] = await waiting(alone);
+              assert.equal(
+                await decide(owner, last!.id),
+                'decided',
+                'APPROVE-BY-AMOUNT-1 one person: nobody else could give a step, and the owner was refused',
+              );
+              assert.equal(await press(alone), 'succeeded');
+              assert.deepEqual(
+                (await history(alone, owner)).map(
+                  ({ gaveMoreSteps }) => gaveMoreSteps,
+                ),
+                [true, true],
+                'the history does not say that one person gave both steps',
+              );
+              await nowIs('lea', 'Lead');
+              await nowIs('leo', 'Lead');
+            });
+          },
+        );
+
+        await t.test(
+          'whoever gave a later step does not replace an earlier one that lapsed',
+          async () => {
+            const asked = await note('3000');
+            const first = await ask(asked);
+            assert.equal(await decide(people.leo, first), 'nextStep');
+            const [second] = await waiting(asked);
+            assert.equal(await decide(people.dan, second!.id), 'decided');
+            await leoIs('Admin');
+            await nowIs('dan', 'Lead');
+            assert.equal(
+              await decide(people.dan, first),
+              'sameDecider',
+              'APPROVE-BY-AMOUNT-1 one person: the person of the second step replaced the first',
+            );
+            assert.equal(await decide(people.lea, first), 'nextStep');
+            await nowIs('dan', 'Admin');
+            await leoIs('Lead');
+            assert.equal(await press(asked), 'succeeded');
+          },
+        );
+
+        await t.test(
           'with a second owner, nobody gives the owner’s step to their own request',
           async () => {
             const olga = await account('Olga Owner');
@@ -162,18 +245,67 @@ test(
                       WHERE (tenant_id,environment_id,role_key)=($1,$2,'staff-owner') AND revoked_at IS NULL`,
               [...scope, olga],
             );
-            const asked = await claim('12000');
-            assert.equal(
-              await decide(people.lea, await ask(asked, owner)),
-              'nextStep',
-            );
-            const [second] = await waiting(asked);
-            assert.equal(
-              await decide(owner, second!.id),
-              'selfRefused',
-              'APPROVE-BY-AMOUNT-1 two owners: the owner approved their own request while another owner could',
-            );
-            assert.equal(await decide(person(olga), second!.id), 'decided');
+            try {
+              const asked = await claim('12000');
+              assert.equal(
+                await decide(people.lea, await ask(asked, owner)),
+                'nextStep',
+              );
+              const [second] = await waiting(asked);
+              assert.equal(
+                await decide(owner, second!.id),
+                'selfRefused',
+                'APPROVE-BY-AMOUNT-1 two owners: the owner approved their own request while another owner could',
+              );
+              assert.equal(await decide(person(olga), second!.id), 'decided');
+            } finally {
+              await pool.query(
+                `UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp()
+                WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)`,
+                [...scope, olga],
+              );
+            }
+          },
+        );
+
+        await t.test(
+          'the owner, then an Admin: one person who is the only one of both gives both',
+          async () => {
+            await publish([
+              {
+                kind: 'requireApproval',
+                entity: 'northstar.app:entity.custom_note',
+                action: 'Sign',
+                amount: { fieldId: 'northstar.app:field.custom_note_amount' },
+                steps: [
+                  { above: '1000.00', approver: { kind: 'owner' } },
+                  {
+                    above: '2000.00',
+                    approver: { kind: 'role', roleKey: 'admin' },
+                  },
+                ],
+              },
+            ]);
+            await alsoHolds('owner', 'admin', async () => {
+              const asked = await note('3000');
+              assert.equal(await decide(owner, await ask(asked)), 'nextStep');
+              const [second] = await waiting(asked);
+              assert.equal(await decide(owner, second!.id), 'sameDecider');
+              assert.deepEqual(
+                (await history(asked, owner)).find(
+                  ({ approvalId }) => approvalId === second!.id,
+                )?.viewerInstead,
+                { step: 2, names: ['Ada Admin', 'Dan Admin', 'Dee Admin'] },
+              );
+              for (const who of ['ada', 'dan', 'dee'] as const)
+                await nowIs(who, 'Lead');
+              assert.equal(
+                await decide(owner, second!.id),
+                'decided',
+                'APPROVE-BY-AMOUNT-1 dead end: nobody can give the second step',
+              );
+              assert.equal(await press(asked), 'succeeded');
+            });
           },
         );
       },

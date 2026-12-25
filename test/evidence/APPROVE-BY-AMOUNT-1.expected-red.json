@@ -181,6 +181,24 @@
           "expected": "APPROVE-BY-AMOUNT-1 long: one order stopped the whole list"
         }
       ]
+    },
+    {
+      "name": "aba-one-person-one-step",
+      "claim": "An owner who gave another step does not give the owner’s step too while another active person could give one of them (wrong amount goes through on one person’s word).",
+      "file": "db/migrations/0294_approve_by_amount.sql",
+      "original": "  IF p_target.staged_input ? 'approvalStep' IS NOT TRUE THEN RETURN NULL; END IF;",
+      "replacement": "  IF p_target.staged_input ? 'approvalStep' IS NOT TRUE OR p_role = '@owner' THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/approve-by-amount-people.test.ts"],
+        "namePattern": "who may approve an amount"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approve-by-amount-people.test.ts",
+          "name": "an owner who is also a lead gives one yes while another lead is there, and both without one",
+          "expected": "APPROVE-BY-AMOUNT-1 one person: the owner gave both yeses while another lead could give one"
+        }
+      ]
     }
   ]
 }

@@ -3335,9 +3335,12 @@ function engineActionsFrom(
 export const NAMED_APPROVER_WAITS =
   "Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place.";
 
+/** One person, one step (0294): the form and the reviewer read the same words. */
+export const ONE_PERSON_ONE_STEP_WORDS =
+  'One person gives one step. The owner may give a second one only when no other active person could give that step, or the one the owner already gave, at that moment; the history then says that one person gave both.';
+
 /** APPROVE-BY-AMOUNT-1: what the author and the reviewer read about amounts. */
-export const APPROVAL_BY_AMOUNT_WORDS =
-  'The amount is what the record adds up to when the action is pressed; an amount below zero counts by its size, and a record whose amount cannot be worked out waits. A change of the record after a yes asks again; a change made after the action itself does not, so say separately where the record may still be edited. Whoever may not see the amount cannot approve it. The person who asks does not approve, except that an only owner may give the owner’s own approval.';
+export const APPROVAL_BY_AMOUNT_WORDS = `The amount is what the record adds up to when the action is pressed; an amount below zero counts by its size, and a record whose amount cannot be worked out waits. A change of the record after a yes asks again; a change made after the action itself does not, so say separately where the record may still be edited. Whoever may not see the amount cannot approve it. The person who asks does not approve, except that an only owner may give the owner’s own approval. ${ONE_PERSON_ONE_STEP_WORDS}`;
 
 /**
  * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval

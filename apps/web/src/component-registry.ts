@@ -325,6 +325,7 @@ import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
   OWNER_BUILT_BESIDE_BOX,
+  ONE_PERSON_ONE_STEP_WORDS,
   SHARED_NAMES_LABEL,
 } from '@north-star/customization';
 import {
@@ -2476,6 +2477,7 @@ function approvalLimits(screen: StaffApprovalScreen): string {
   return (
     `<fieldset data-approval-amounts><legend>By amount (optional)</legend>` +
     '<p>Leave this empty when the same person approves every amount. Otherwise choose the amount and, for each limit, who approves above it. Up to the first limit, and exactly at it, nobody approves. Each next approver is asked after the one before.</p>' +
+    `<p>${escapeHtml(ONE_PERSON_ONE_STEP_WORDS)}</p>` +
     '<label>Amount<select name="previewApprovalAmount">' +
     option('', 'The same for every amount', !chosen) +
     offered
