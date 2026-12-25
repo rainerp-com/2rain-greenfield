@@ -173,7 +173,7 @@ export function clockRules() {
     /Correcting your own time is not available yet\./u,
   );
 }
-/** S2 g, h: no credit "line by line" where there is tax, or two accounts. */
+/** S2 h: no credit "line by line" where there are two accounts. */
 export function noLineCredit() {
   const offer = (steps: readonly Step[]) =>
     draftSettlement(composeSteps(steps).authored, 'Credit notes', {
@@ -210,7 +210,7 @@ export function noLineCredit() {
   assert.equal(offer([accounts]), null);
   assert.match(
     LINE_CREDIT_LEFT_OUT,
-    /not possible for an invoice with sales tax, or whose lines choose their own account/u,
+    /not possible for an invoice whose lines choose their own account/u,
   );
 }
 /** S37, S38: what billing and Void do not take. */

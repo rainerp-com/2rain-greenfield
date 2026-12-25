@@ -10,7 +10,8 @@ Branch `packet/PROOF-2` from `origin/main` 28e63b0b0. Tests and lists only: no p
 - **Slice:** one row for each of the 126 scenarios in `docs/execution/packets/PROOF-2-list.md`: passes, fails (expected and got) or cannot be set up (the refusal word for word).
 
 ## Round 2 (reviews/PROOF-2.md, REVISE at dca89dc4b)
-Tests and lists only again. No expected amount was changed. The head of the list counts each scenario once: 42 whole, 38 with a gap, 32 wrong today, 13 cannot be set up, 1 settled otherwise by the owner (HIRE S10: 425.00, the scenario says 450.00).
+Tests and lists only again. No expected amount was changed. The head of the list counts each scenario once: 42 whole, 38 with a gap, 32 wrong today, 13 cannot be set up, and 1 that differs by design, the owner has not been asked yet (HIRE S10: 425.00, the scenario says 450.00).
+**At the join of batch 270** the pieces that cure them moved eight rows up: 46 whole, 42 with a gap, 28 wrong today, 9 cannot be set up, 1 by design. What stands below is the state before the join; the list is the newer one.
 1. Now wrong today, each with a TODAY WRONG test: REPAIR S13 (214.00 billed beside an agreed 150.00, 364.00 owed), MAKE 31 (a section billed again, 3,200.00, after its only work order is cancelled), REPAIR S33 (0.00 before the other shop has billed, expected 120.00; no note of 12.00 less). HIRE S29 says that a lost pump stays in stock, 2/1 for 2/0; a stock write-off of its own is refused too (`INVENTORY_STOCK_BOOKED`). MAKE 2's 551.00 in cost of goods sold has a test of its own.
 2. Run now, with the bill buttons really pressed: REPAIR S12 passes with a mark the owner adds; REPAIR S7, a job without a customer is not billed and costs 37.50.
 3. The rows say what a person types and the program does not work out (HIRE S32, S33, REPAIR S14, S33, MAKE 1), and which parts were not run.
@@ -41,7 +42,7 @@ Tests and lists only again. No expected amount was changed. The head of the list
 - One company per file and one more set of records per scenario, as PROOF-1.
 - Corrections run in the week just passed: stock is never corrected at a moment to come, nor recorded more than 7 days back.
 - S38 of HIRE is no fault: after a whole credit the page says to bill 270.00 by hand and which code to write on the line.
-- S10 of HIRE keeps 425.00, the settled answer of the program's owner; it counts apart.
+- S10 of HIRE keeps 425.00, by the reasoning of HIRE-RIGHT-1; it differs by design, the owner has not been asked yet, and it counts apart.
 
 ## Set up by the test, not by an owner
 The clocks of bookings and of time. In MAKE and REPAIR: the changes compiled as the installed application, two staff rows so that a person can clock, the stock set-up right of the demo's manager, and in REPAIR S15 the tax codes and the tax account, which have no page. The demo records stock for its first company only, so REPAIR S41 compares books, invoice, jobs and holds, not stock.
