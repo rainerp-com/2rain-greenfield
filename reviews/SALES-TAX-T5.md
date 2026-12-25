@@ -1,5 +1,54 @@
-Verdict: REVISE
-1f5d09b07a549e14e3cb654669ba927ced4d4409
+Verdict: ACCEPT
+ce5e751ba1e2e20f322c3096ba34015683c0ed0e
+
+# Round 2 (the difference since 1f5d09b07)
+
+Reading only: no test, control or page was run. All three blocking points are answered and no new wrong amount was found. The record is still open, as agreed; what must change in it is listed below. `M` is `db/migrations/0304_tax_customer_proofs.sql`.
+
+## What round 1 asked
+
+| Point | State | Where |
+|---|---|---|
+| B1, a sign the paper cannot print | done | `tax-settings.ts:911`: "№ 4471", the long hyphen and "ł" are refused by name, "Nº 4471" is taken. Control `t5-sign-the-paper-lacks`. The table itself still takes such a sign, but nothing except this form writes it. |
+| B2, a typed credit keeps its codes | done, as ruled | M, `tax_party_exemptions`: only side `debit` gives an exemption; review, assessment and post all use it. The review says "This customer has a proof for Tax B from 2026-01-01: “Paper 9”. ... type a code without it." (`tax-proofs.ts:71`). The draft page says nothing on a credit. The case in `document-tax-issue.test.ts` is 11.32 again. Controls `t5-credit-keeps-its-codes`, `t5-credit-is-told`. |
+| B3, a control for the call in the post | done | `t5-the-post-asks` removes the `PERFORM`; the new test changes the reason between assessment and post and expects no entry. |
+| Ruling: a caller's exemption without a proof | done | M, `tax_require_proofs`: the post refuses a `party` exemption that no proof gives with exactly that reason, also on supplier bills and typed credits. A caller who repeats a real proof is refused as a duplicate (0296). |
+| 1, the reason changes at the same total | done | M, `tax_plan_with_proofs`: the proofs are in the digest, in preview and post alike. A bill without a proof keeps its plan and digest byte for byte. Control `t5-other-reason-asked-again`. Not on a type without posting, see below. |
+| 2, search | done | It says when there are more customers, and finds archived ones. The form for a new proof still offers only live ones. |
+| 3, merge | done | Free from the day after the last day, by the company's own calendar; the sentence says so. |
+| 4, lock order | done | M, `tax_put_proof`: proof lock, then customer. |
+| 5, 6, 7 | done | The form says that a proof covers everything sold; the history says "taken back from its first day"; a person without the right to read the bill gets nothing, with a control. A proof entered while a merge is confirmed is still without a test; by reading it is right. |
+
+**Tests and controls.** 27 controls, each text exactly once, each named test exists; 305 controls on files of this lane match once. One was removed, `t5-proof-of-the-caller`: its refusal moved to the post, and `t5-books-ask-again` now covers it with two tests. No other test asks for less. No new role, right or reader. RULE J: nothing is refused on a guess.
+
+## Smaller, not blocking
+
+1. **A typed credit is silent about a proof that has ended** (`tax-proofs.ts:91`, only those that count). Paper 4471 is valid to 31 January. The January invoice of 100.00 was issued at 110.00. In February a credit is typed with code BOTH and no tax date: 114.00, and no word of the proof. The amount follows your ruling, but here the warning is worth most: 4.00 too much. Drop the filter for a credit and add "until 2026-01-31" to the sentence.
+2. **A type without posting has no post.** There the reason can change unseen at the same total, and an exemption from a caller would not be refused. No page or assistant can send one: the program sends only what is typed on the lines. Write it under Limits.
+3. **The record, when it is filled in:** "A credit with codes typed on it ... takes the proof of the tax date" is no longer true; the order of the locks is now the other way round; there is one more new function; the digest belongs in the list of what `open_item_post` and `open_item_post_preview` got; the five `@@` places.
+
+## Crossings for batch 272
+
+By reading, `packet/BATCH-272-try2` (cb3b81794) holds the code of this lane as it stands here; only the last control lines and the tour list (ce5e751ba) are missing. `packet/BATCH-272` (11fd989a5) has T7A, T8, JOB-MARK-1 and T4A, not T5.
+
+1. **Number.** T4A is 0308 there, so T5 becomes 0309 or later. It must come after both T7A and T4A, because its file holds the last text of the six shared functions. Take the file of try2, not this lane's. Its controls and comments that say 0304 or 0305 move with it. After the move, look for controls of T4A and T7A that sit in a text that T5's file replaces; on try2 I found none.
+2. **`open_item_post_preview`, `open_item_post`:** `tax_plan_with_proofs` goes around the plan in both. T7A's `printedTax` is added outside it, in the preview only, so that both digests agree. Try2 is right.
+3. **`open_item_assess_tax`:** `tax_issue_exemptions` before both ways on. Try2 is right.
+4. **T4A with T5, the main one.** The rule answers BOTH, the proof takes tax B away. It works because both sides read the answered codes: in the database T4A's wrapper `open_item_post_facts`, in the program `billProofs` after `#byTaxRules`. If the second order is lost, the blank code finds no proof: the review says nothing of it, and on a type without posting it shows 114.00, which is then refused at every yes because the bill is 110.00. A rule cannot stand on a credit (compile refuses it), so B2 has no crossing with T4A.
+5. **T8** counts what was issued: `exemption_scope='party'`, the base under "without this tax". A typed credit of 114.00 against a 110.00 invoice gives back 4.00 of tax B there, which is what was booked.
+6. **JOB-MARK-1** restates the outer `platform.open_item_post`, the plan of the months and the writer of entries. Nothing of T5 is in them.
+7. **Snapshot:** made again, never merged.
+
+**The test that proves it** is `test/postgres/batch-272-rules-proofs.test.ts` on try2. Two lines without a typed code, 1,000.00 (rule: BOTH) and 100.00 (rule: ONLY-A), customer with a proof for tax B:
+- review and bill 1,210.00: tax A 110.00, tax B 0.00 with 1,000.00 not taxed; entry 1,210.00 = 1,100.00 + 110.00; the kept rules still say BOTH and ONLY-A;
+- the same bill for another customer 1,250.00; the credit after rule and proof have changed 1,210.00; the report ties.
+
+It must be joined together with T5. Two cases are worth adding: the same on a type **without** posting, where the program's order decides the reviewed amount (100.00: review and bill 110.00, not 114.00), and the paper, which should show the reason of the rule and "Tax B: not charged on 1,000.00. Paper 4471" together.
+
+## Not verified
+Nothing was run. The new controls have not been seen red by me. CI is pending.
+
+# Round 1 (at 1f5d09b07, verdict then: REVISE)
 
 SALES-TAX-T5, full review against base b07ff7aaa. Reading only: no test, control or page was run. The core is right: one database function answers for the review, the assessment and the post; an issued bill keeps its own reason; a credit that names invoice lines follows its invoice. Two things block, both small. A third is the unfinished record. `M` is `db/migrations/0304_tax_customer_proofs.sql`.
 
