@@ -307,9 +307,9 @@
     {
       "name": "count-books-late-cost-undo",
       "claim": "Goods that only changed place did not leave, so a later cost can be taken back. The mutant says they left.",
-      "file": "db/migrations/0299_stock_differences.sql",
-      "original": "SELECT CASE WHEN m.effect NOT IN ('count','correction','adjustment') THEN m.quantity_delta ELSE",
-      "replacement": "SELECT CASE WHEN true THEN m.quantity_delta ELSE",
+      "file": "db/migrations/0304_direct_delivery.sql",
+      "original": "    WHEN m.effect NOT IN ('count','correction','adjustment') THEN m.quantity_delta ELSE (SELECT",
+      "replacement": "    WHEN true THEN m.quantity_delta ELSE (SELECT",
       "test": {
         "files": ["test/postgres/count-books-costs.test.ts"]
       },

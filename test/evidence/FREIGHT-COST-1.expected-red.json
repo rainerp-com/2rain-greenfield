@@ -5,9 +5,9 @@
     {
       "name": "late-cost-goods-gone",
       "claim": "The part of a late cost that belongs to goods already gone goes to cost of sales, not into stock.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
-      "original": "part:=div(stays[own]*(-q),held[own]); stays[own]:=stays[own]-part;",
-      "replacement": "part:=0; stays[own]:=stays[own]-part;",
+      "file": "db/migrations/0304_direct_delivery.sql",
+      "original": "ELSE div(stays[own]*(-q),held[own]) END; stays[own]:=stays[own]-part;",
+      "replacement": "ELSE 0 END; stays[own]:=stays[own]-part;",
       "test": {
         "files": ["test/postgres/stock-cost-additions.test.ts"]
       },
@@ -32,7 +32,7 @@
     {
       "name": "late-cost-return-brings-back",
       "claim": "Goods that came back before the cost was added carry their part in stock again.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0304_direct_delivery.sql",
       "original": "restored[at]:=restored[at]+part; stays[own]:=stays[own]+part;",
       "replacement": "restored[at]:=restored[at]+part;",
       "test": {
@@ -614,7 +614,7 @@
     {
       "name": "late-cost-rest-is-gone",
       "claim": "A cost added after every unit left does not stand on goods that are not there.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0304_direct_delivery.sql",
       "original": "IF held[own]=0 AND stays[own]>0 THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -702,7 +702,7 @@
     {
       "name": "late-cost-follows-a-merge",
       "claim": "A cost of a merged part follows its goods into the part that stayed.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0304_direct_delivery.sql",
       "original": "      IF at IS NOT NULL THEN stays[own]:=stays[own]+moved[at]; END IF;\n",
       "replacement": "",
       "test": {

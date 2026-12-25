@@ -17,8 +17,9 @@
 --    this very transaction, the same item at the same place, each line of it once. A slip that
 --    names an arrival of an earlier transaction is refused: its goods lie in stock. 0299's
 --    function keeps its text and its privileges under another name.
---    stock_cost_trace and stock_cost_undo_plan (0261): a cost added later follows the same rule. Of
---    freight on such an arrival all goes with the delivery; of freight on other goods nothing does.
+--    stock_cost_trace (0261) and stock_left_with (0299): a cost added later follows the same rule. Of
+--    freight on such an arrival all goes with the delivery; of freight on other goods nothing does,
+--    and a delivery is no reason why that freight cannot be undone.
 -- 4. north_star_internal.staff_part_waits: 0303's text, and this part of a design stays closed in the
 --    signed-in Builder until a deployment opens it by its name, directDelivery (0289).
 -- 5. platform.stock_books_claims: one claim for each stock posting of a transaction, and no longer
@@ -189,55 +190,17 @@ DECLARE quantum constant numeric:=1000000000000000000; fine constant numeric:=('
     'gone',coalesce((SELECT jsonb_agg(jsonb_build_object('movement',i,'part',(t-r)::text))
     FROM unnest(ids,took,restored) x(i,t,r) WHERE t-r>0),'[]')); END $$;
 
--- 0261's body whole, but for the same goods.
-CREATE OR REPLACE FUNCTION north_star_internal.stock_cost_undo_plan(c uuid,entity text,record uuid,addition uuid) RETURNS jsonb
-LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  a platform.stock_cost_additions; books platform.ledger_companies; undone date; plan jsonb; BEGIN
-  SELECT * INTO a FROM platform.stock_cost_additions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.addition_id,x.source_entity_id,x.source_record_id)=
-    (t,e,c,addition,entity,record) AND x.undoes IS NULL;
-  IF NOT FOUND THEN RAISE EXCEPTION 'stockCost.additionUnavailable'; END IF;
-  IF NOT north_star_internal.stock_cost_standing(c,addition) THEN RAISE EXCEPTION 'stockCost.alreadyUndone'; END IF;
-  -- Merged into another part since: the cents went along, and nothing brings them back.
-  IF EXISTS (SELECT FROM platform.stock_cost_shares s JOIN platform.inventory_movement_facts m
-        ON (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(s.tenant_id,s.environment_id,s.company_id,s.item_id)
-      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition) AND s.stocked_minor<>0
-        AND m.effect='mergeOut' AND (m.effective_at,m.recorded_at)>(s.effective_at,s.recorded_at)) THEN
-    RAISE EXCEPTION 'stockCost.mergedSince'; END IF;
-  -- Cents that went into stock leave only while no stock of that item left after them. A delivery
-  -- straight to a customer took its own arrival's cents and none of these.
-  IF EXISTS (SELECT FROM platform.stock_cost_shares s JOIN platform.inventory_movement_facts m
-        ON (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(s.tenant_id,s.environment_id,s.company_id,s.item_id)
-      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition) AND s.stocked_minor<>0
-        AND m.effect NOT IN ('transferIn','transferOut') AND m.reversal_of_movement_id IS NULL AND m.quantity_delta<0
-        AND (m.effective_at,m.recorded_at)>(s.effective_at,s.recorded_at)
-        AND m.movement_id NOT IN (SELECT d.movement_id FROM north_star_internal.stock_delivered_with(c,ARRAY[s.item_id]) d)
-        AND coalesce((SELECT sum(r.quantity_delta) FROM platform.inventory_movement_facts r
-          WHERE (r.tenant_id,r.environment_id,r.company_id,r.reversal_of_movement_id)=(t,e,c,m.movement_id)),0)<-m.quantity_delta) THEN
-    RAISE EXCEPTION 'stockCost.stockLeftSince'; END IF;
-  -- What came back since but waits for the books is not in the stock account yet.
-  IF north_star_internal.stock_cost_waiting(c,ARRAY(SELECT s.item_id FROM platform.stock_cost_shares s
-      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition))) THEN RAISE EXCEPTION 'stockCost.notBooked'; END IF;
-  -- On the day of the cost; when stock went out with it and came back since, on the day it was all
-  -- back in the books: before that day the stock account needs those cents.
-  SELECT greatest(a.accounting_date,max(b.day)) INTO undone FROM platform.stock_cost_shares s
-    CROSS JOIN LATERAL north_star_internal.stock_cost_booked(c,s.item_id) b
-    WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition) AND s.stocked_minor<>0
-      AND b.reverses IS NOT NULL AND (b.effective_at,b.recorded_at)>(s.effective_at,s.recorded_at);
-  -- Goods sent back to the supplier since left at their own cost, so on some day the rest may have been
-  -- worth less than these cents, even when goods or another cost that came later hide it now.
-  IF EXISTS (SELECT FROM (SELECT s.item_id,sum(s.stocked_minor) AS added FROM platform.stock_cost_shares s
-        WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition) AND s.stocked_minor<>0 GROUP BY s.item_id) z
-      WHERE north_star_internal.stock_cost_lowest(c,z.item_id,undone)<z.added) THEN
-    RAISE EXCEPTION 'stockCost.undoLeavesLess'; END IF;
-  SELECT * INTO STRICT books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
-  IF books.closed_through IS NOT NULL AND undone<=books.closed_through THEN
-    RAISE EXCEPTION 'stockCost.closed: % %',undone,books.closed_through; END IF;
-  plan:=jsonb_build_object('addition',addition,'entry',a.entry_id,'currency',a.currency_code,'scale',a.minor_scale,'amount',a.amount_minor::text,
-    'date',undone,'stocked',(SELECT sum(s.stocked_minor)::text FROM platform.stock_cost_shares s
-      WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,addition)));
-  -- The stocked part is a cost: it follows from the addition, so the digest need not carry it to somebody it is withheld from.
-  RETURN plan||jsonb_build_object('digest',encode(sha256(convert_to((plan-'stocked')::text,'UTF8')),'hex')); END $$;
+-- 0299's body whole, but for the same goods: a delivery took nothing out of what lay here, so an added
+-- cost, or finished goods, can still be undone after it. All lines of a slip name an arrival, or none.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_left_with(m platform.inventory_movement_facts) RETURNS numeric
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT CASE WHEN m.effect='issue' AND EXISTS (SELECT FROM platform.inventory_document_grants g
+      WHERE (g.tenant_id,g.environment_id,g.company_id,g.transaction_id)=(m.tenant_id,m.environment_id,m.company_id,m.transaction_id)
+        AND jsonb_path_exists(g.reviewed,'$.lines[*].deliveredWith')) THEN 0
+    WHEN m.effect NOT IN ('count','correction','adjustment') THEN m.quantity_delta ELSE (SELECT sum(x.quantity_delta)
+    FROM platform.inventory_movement_facts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id,x.item_id)=
+      (m.tenant_id,m.environment_id,m.company_id,m.transaction_id,m.item_id)) END
+$$;
 
 -- 0303's body whole, with the supplier's delivery to the customer among the parts opened by name.
 -- CREATE OR REPLACE keeps the grants.
