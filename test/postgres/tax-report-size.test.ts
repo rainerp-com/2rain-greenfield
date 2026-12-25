@@ -151,6 +151,7 @@ test('SALES-TAX-T8: many bills', { timeout: 900_000 }, async (t) => {
             assert.equal(
               (await timed({ through: '2026-02-20' })).answer.kind,
               'narrow',
+              'a part of the bills was shown as the whole',
             );
             t.diagnostic(`its longest period read in ${String(works.took)} ms`);
           },

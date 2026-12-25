@@ -16,6 +16,11 @@
           "file": "test/postgres/tax-report.test.ts",
           "name": "an invoice of 113.99 and a supplier bill of 57.00: A 10.00, 5.00, 5.00; B 4.00, 0.00",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "half of a tax claimed, a rate of 0 and an exempt line each stand where the page says",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -196,6 +201,63 @@
           "file": "test/postgres/tax-report.test.ts",
           "name": "a tie that fails is named, each bill by itself, never netted",
           "expected": "what does not tie is not named"
+        }
+      ]
+    },
+    {
+      "name": "t8-one-company",
+      "claim": "No line of another company is added.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day\n        AND a.kind_role_id",
+      "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.accounting_date BETWEEN since_day AND through_day\n        AND a.kind_role_id",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "2.00 entered by hand stands apart and still ties; so does tax brought over",
+          "expected": "an entry by hand counts as tax collected"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "half of a tax claimed, a rate of 0 and an exempt line each stand where the page says",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "one account for both taxes ties at 14.00",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a bill from before the account changed ties on the account it used",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "two currencies are never added",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a sale without one tax, or without any, is a sale without it; a credit is a minus",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a voided bill stays in its own period and comes back as a minus on the day of the void",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a tie that fails is named, each bill by itself, never netted",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a bill older than the books is named once, apart, and is no fault",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
