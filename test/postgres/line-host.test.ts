@@ -30,11 +30,11 @@ import {
 } from '../helpers/line-host-fixture.js';
 import {
   ENTRIES_PERMISSION,
-  memberships,
   outcome,
   timeWorld,
   type TimeWorld,
 } from '../helpers/time-clock-world.js';
+import { withoutPermission } from '../helpers/without-permission.js';
 import { GET, GET_SCOPE } from '../helpers/time-totals-fixture.js';
 
 const { escapeIdentifier } = pg;
@@ -146,47 +146,6 @@ const runningRows = (w: TimeWorld, recordId: string) =>
         )
       ).rows,
   );
-
-/** Moves the person to a role with every demo grant except `permission`. */
-async function without(
-  w: TimeWorld,
-  who: TimeWorld['ben'],
-  permission: string,
-) {
-  const role = randomUUID();
-  await w.admin.query(
-    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)`,
-    [w.tenant, w.environment, role, `line-host-${role}`],
-  );
-  await w.admin.query(
-    `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-       SELECT g.tenant_id,g.environment_id,$3,g.permission_id,g.resource_id
-         FROM platform.current_policy_permission_grants g
-         JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
-        WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$4) AND m.revoked_at IS NULL AND g.revoked_at IS NULL
-          AND g.permission_id <> $5
-       ON CONFLICT DO NOTHING`,
-    [w.tenant, w.environment, role, who.principal, permission],
-  );
-  await w.admin.query(
-    `UPDATE platform.current_policy_memberships SET revoked_at=statement_timestamp()
-      WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL`,
-    [w.tenant, w.environment, who.principal],
-  );
-  await w.admin.query(
-    `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
-       VALUES($1,$2,gen_random_uuid(),$3,$4,NULL)`,
-    [w.tenant, w.environment, who.principal, role],
-  );
-  return async () => {
-    await w.admin.query(
-      `UPDATE platform.current_policy_memberships SET revoked_at=statement_timestamp()
-        WHERE (tenant_id,environment_id,principal_id,role_id)=($1,$2,$3,$4) AND revoked_at IS NULL`,
-      [w.tenant, w.environment, who.principal, role],
-    );
-    await memberships(w, who, [null]);
-  };
-}
 
 const revisionOf = (w: TimeWorld, local: string, recordId: string) =>
   w.run('manager', async (view) => {
@@ -303,7 +262,7 @@ test('SMALL-GAPS-271: hours that still run are said beside the total, of the lin
     [TASK_HOURS]: half,
   });
   assert.equal(await running('manager', TASK, grind), undefined);
-  const restore = await without(w, w.ben, ENTRIES_PERMISSION(TASK));
+  const restore = await withoutPermission(w, w.ben, ENTRIES_PERMISSION(TASK));
   try {
     for (const [local, recordId] of [
       [JOB, job],
@@ -340,7 +299,7 @@ async function hiddenWithout(permission: string) {
   await clocked(at, JOB, job, 60);
   await clocked(at, TASK, await task(w, job, 'Paint the frame'), 30);
   const none = await w.record(JOB, 'J-HIDDEN-EMPTY');
-  const restore = await without(w, w.ben, permission);
+  const restore = await withoutPermission(w, w.ben, permission);
   try {
     const shown = await read(w, 'buyer', JOB, job);
     assert.ok(
@@ -418,7 +377,7 @@ test('who removes a line reads that its hours leave the record, and it does; wit
     ]),
     [true, false],
   );
-  const restore = await without(w, w.ben, ENTRIES_PERMISSION(TASK));
+  const restore = await withoutPermission(w, w.ben, ENTRIES_PERMISSION(TASK));
   try {
     const hidden = await words('buyer', line);
     assert.match(hidden!, /^You may not see the time of this line\./u);

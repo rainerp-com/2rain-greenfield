@@ -4033,8 +4033,67 @@ async function authorizeSharedListProjection(
       }),
     );
   }
+  // SMALL-GAPS-271: which rows answer tells the stage or choice of the record
+  // they link to, so it takes the full right to that record type's own list,
+  // for a field this person is shown there. A link to a record that is not
+  // their own is told nothing about (`ownOf`), as its name is not.
+  const linkedTargets: Record<
+    string,
+    { readonly targetEntityId: string } & ReturnType<typeof ownOf>
+  > = {};
+  for (const linked of [
+    ...(query.linkedFilters ?? []),
+    ...(query.viewCounts ?? []).flatMap((count) => count.linkedFilters ?? []),
+  ]) {
+    const target = listed(view, linked.queryId);
+    if (
+      !target ||
+      target.lifecycle !== 'active' ||
+      target.tier !== 'q0' ||
+      target.queryType !== 'list' ||
+      !target.selections.some(({ fieldId }) => fieldId === linked.fieldId)
+    )
+      throw new SharedListContractError(
+        'LIST_FIELD_NOT_AUTHORIZED',
+        'a condition on a linked record reads a field its own list shows',
+        linked.fieldId,
+      );
+    if (Object.hasOwn(linkedTargets, linked.queryId)) continue;
+    const decision = await authorizeCurrentPolicy(
+      currentPolicy,
+      view,
+      target.permissionId,
+      Object.freeze({
+        arguments: Object.freeze({
+          fieldId: linked.fieldId,
+          relationId: linked.relationId,
+          ...(scope && target.legalEntityScope !== undefined
+            ? { [scope.parameterId]: Object.freeze([...scope.members]) }
+            : {}),
+        }),
+        kind: 'registeredSemanticListRelationPolicyInput',
+        queryId: target.queryId,
+        requestId: view.requestId,
+        schemaVersion: QUERY_POLICY_INPUT_VERSION,
+      }),
+    );
+    if (decision.decision === 'DENY') {
+      await recordDenied(target.queryId, decision.policyVersion);
+      throw new SemanticQueryPolicyDeniedError(target.queryId, view);
+    }
+    const predicateReceipt = inspectPredicateForExecution(target.filter);
+    observePredicateReceiptSafely(observePredicateReceipt, predicateReceipt);
+    if (predicateReceipt.outcome !== 'accepted') return null;
+    linkedTargets[linked.queryId] = Object.freeze({
+      targetEntityId: target.sourceEntityId,
+      ...ownOf(target.sourceEntityId),
+    });
+  }
   return Object.freeze({
     query,
+    ...(Object.keys(linkedTargets).length
+      ? { linkedTargets: Object.freeze(linkedTargets) }
+      : {}),
     relationLabels: Object.freeze(relationLabels),
     ...(query.referenceLabels
       ? { referenceLabels: Object.freeze(referenceLabels) }

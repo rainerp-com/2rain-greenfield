@@ -476,6 +476,13 @@ interface CustomizationTargets {
         readonly status: boolean;
         readonly options: readonly { value: string; label: string }[];
       }[];
+      readonly linked?: readonly {
+        readonly link: string;
+        readonly linkLabel: string;
+        readonly field: string;
+        readonly label: string;
+        readonly options: readonly { value: string; label: string }[];
+      }[];
       readonly mine?: readonly {
         readonly field: string;
         readonly label: string;
@@ -4101,12 +4108,43 @@ async function savedViewForm(
         `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
     )
     .join(' ');
+  // SMALL-GAPS-271: by the stage or a choice of the records its links name.
+  const linked = (view.linked ?? [])
+    .map((choice, index) => {
+      const key = `${choice.link}|${choice.field}`;
+      const id = `saved-view-linked-${index}`;
+      return `<fieldset class="panel"><legend>${escapeHtml(`${choice.linkLabel}: ${choice.label}`)}</legend><label for="${id}">Show</label> <select id="${id}" name="view_linked:${escapeHtml(key)}"><option value="only">only these</option><option value="except">all but these</option></select> ${choice.options.map((option) => `<label><input type="checkbox" name="view_linked_value:${escapeHtml(`${key}|${option.value}`)}" value="on"> ${escapeHtml(option.label)}</label>`).join(' ')}</fieldset>`;
+    })
+    .join('');
   // RUNNING-CHARGE-2: a record type a price rule bills can show each row's
   // charge so far.
   const charge = view.chargeSoFar
     ? `<fieldset class="panel"><legend>Charge so far</legend><label for="saved-view-charge"><input type="checkbox" id="saved-view-charge" name="view_charge" value="on"> Show the charge so far (before tax) on each row</label><p class="muted">Each row shows what is already on an invoice, drafts included, and what Generate charges would still draft, for people allowed to see the prices and the invoices. It is shown only, never posted. This list then shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page.</p></fieldset>`
     : '';
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+}
+
+/** One condition on a linked record, when a value of it was ticked. */
+function linkedFromForm(
+  form: CustomizeScreenSubmission,
+  key: string,
+  shows: unknown,
+) {
+  const [link = '', field = ''] = key.split('|');
+  const ticked = `view_linked_value:${key}|`;
+  const values = Object.keys(form)
+    .filter((name) => name.startsWith(ticked) && form[name] === 'on')
+    .map((name) => name.slice(ticked.length));
+  return values.length
+    ? [
+        {
+          field,
+          link,
+          values,
+          ...(shows === 'except' && { except: true as const }),
+        },
+      ]
+    : [];
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -4516,6 +4554,12 @@ export function patchFromForm(
         filters: Object.entries(form).flatMap<
           | { field: string; value: string }
           | { field: string; viewer: 'linkedRecord' }
+          | {
+              field: string;
+              link: string;
+              values: string[];
+              except?: true;
+            }
         >(([key, value]) =>
           key.startsWith('view_filter:') && value
             ? [{ field: key.slice('view_filter:'.length), value }]
@@ -4526,7 +4570,9 @@ export function patchFromForm(
                     viewer: 'linkedRecord' as const,
                   },
                 ]
-              : [],
+              : key.startsWith('view_linked:')
+                ? linkedFromForm(form, key.slice('view_linked:'.length), value)
+                : [],
         ),
         ...(form.view_charge === 'on' && { chargeSoFar: true }),
       };

@@ -208,7 +208,11 @@ import {
   linkTarget,
   listColumnId,
 } from './apply.js';
-import { draftingQuotes } from './apply/list-view.js';
+import {
+  draftingQuotes,
+  linkedViewChoices,
+  type LinkedViewChoice,
+} from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
 /**
@@ -626,6 +630,8 @@ export interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      /** SMALL-GAPS-271: stages and choices of the records its links name. */
+      readonly linked?: readonly LinkedViewChoice[];
       /** RUNNING-CHARGE-2: a price rule bills this record type onto an
        * invoice, so a view can show each row's charge so far. */
       readonly chargeSoFar?: true;
@@ -1692,6 +1698,11 @@ export function customizationTargets(definition: {
           ? [{ field: String(column.field), label: String(column.label) }]
           : [];
       });
+      const linked = linkedViewChoices(
+        definition as unknown as Json,
+        String(entity),
+        (declaredColumns ?? []) as Json[],
+      );
       const charged =
         draftingQuotes(definition as unknown as Json, String(entity)).length >
         0;
@@ -1708,6 +1719,7 @@ export function customizationTargets(definition: {
                 filters,
                 choices,
                 mine,
+                ...(linked.length && { linked }),
                 ...(charged && { chargeSoFar: true as const }),
               },
             }

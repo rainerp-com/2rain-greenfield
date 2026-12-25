@@ -50,7 +50,7 @@ const WITHHELD: readonly RegExp[] = [
   /^queries\[\]\.selections\[\]\.field\.targetId$/u,
   // A page, its columns, saved lists and forms.
   /^surfaces\[\]\.list\.columns\[\]\.field$/u,
-  /^surfaces\[\]\.list\.views\[\]\.(?:filters|before)\[\]\.field$/u,
+  /^surfaces\[\]\.list\.views\[\]\.(?:filters|before|linked)\[\]\.field$/u,
   /^surfaces\[\]\.form\.fields\[\]\.fieldId$/u,
   /^surfaces\[\]\.composition\.fields\[\]\.field$/u,
   /^surfaces\[\]\.composition\.children\[\]\.columns\[\]\.field$/u,

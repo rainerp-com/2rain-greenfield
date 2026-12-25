@@ -72,6 +72,11 @@ import {
   WORK_LOG_SURFACE_READER,
 } from '../../canonical-model/src/work-log.js';
 import {
+  LINKED_VIEW_SURFACE_READER,
+  readsLinkedRecords,
+  surfacesReadLinkedRecords,
+} from '../../canonical-model/src/linked-view-filter.js';
+import {
   BUYING_ORDER_SURFACE_READER,
   buyingOrdersDeclared,
 } from '../../canonical-model/src/buying-orders.js';
@@ -2448,6 +2453,10 @@ function surfaceManifestPayload(
     )
       ? ITEM_FLOW_SURFACE_READER
       : 0,
+    // SMALL-GAPS-271: an older reader refuses the view's new key.
+    surfacesReadLinkedRecords(original.surfaces)
+      ? LINKED_VIEW_SURFACE_READER
+      : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
@@ -3413,6 +3422,8 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
         // catalog compares literal filters only, so it is not offered there.
         views: list.views
           .filter((view) => !isViewerBoundView(view))
+          // SMALL-GAPS-271: nor one that reads the records its rows link to.
+          .filter((view) => !readsLinkedRecords(view))
           .map((view) => ({
             fieldFilters: view.filters.map((filter) => ({
               fieldId: filter.field,

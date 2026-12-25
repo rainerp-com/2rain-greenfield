@@ -1,4 +1,7 @@
-import { isViewerBoundView } from '@north-star/canonical-model';
+import {
+  isViewerBoundView,
+  readsLinkedRecords,
+} from '@north-star/canonical-model';
 import { CivilCalendar } from '../../../packages/canonical-model/src/civil-calendar.js';
 import { readCalendarSelection } from '../../../packages/runtime/src/calendar-read.js';
 import {
@@ -244,7 +247,8 @@ async function resourceRowSlots(
       saved.band ||
       saved.supply ||
       saved.before ||
-      isViewerBoundView(saved))
+      isViewerBoundView(saved) ||
+      readsLinkedRecords(saved))
   )
     throw new Error('Open this saved view on the List.');
   const filters = Object.fromEntries(

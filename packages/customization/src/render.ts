@@ -9,6 +9,12 @@ import {
   type RuleOfStep,
 } from '../../canonical-model/src/merged-steps.js';
 import { orderedOnSentence } from './ordered-on-words.js';
+import {
+  linkedFilterMeaning,
+  linkedFilterWords,
+  type LinkedViewFilter,
+} from '../../canonical-model/src/linked-view-filter.js';
+import { linkedViewChoices } from './apply/list-view.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
 import { chargeStagesSentence } from './charge-stages.js';
@@ -2600,6 +2606,34 @@ export function renderReleaseDiff(input: {
             viewerOperandLabel(value) !== undefined
               ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
               : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
+          );
+        }
+        // SMALL-GAPS-271: by the records its rows link to.
+        for (const linked of (view.linked ?? []) as LinkedViewFilter[]) {
+          const choice = linkedViewChoices(
+            to as unknown as Json,
+            String(
+              (
+                (to as unknown as { relations: Json[] }).relations.find(
+                  (relation) => relation.relationId === linked.relation,
+                )?.sourceEntity as Json
+              ).targetId,
+            ),
+            list!.columns as Json[],
+          ).find(
+            (one) => one.link === linked.relation && one.field === linked.field,
+          )!;
+          lines.push(
+            `  It ${linkedFilterWords(
+              choice.linkLabel,
+              choice.label,
+              linked.values.map(
+                (value) =>
+                  choice.options.find((option) => option.value === value)!
+                    .label,
+              ),
+              linked.except === true,
+            )}. ${linkedFilterMeaning(choice.linkLabel, linked.except === true)}`,
           );
         }
       }

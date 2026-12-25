@@ -20,6 +20,7 @@ import {
   buyingOrdersOf,
   type BuyingOrdersDeclaration,
 } from './buying-orders.js';
+import { linkedViewProblem } from './linked-view-filter.js';
 import { searchChildProblem } from './picker-eligibility.js';
 import { BILLING_QUOTE_CAPABILITY } from './billing.js';
 import { readsRollups } from './line-totals.js';
@@ -674,6 +675,22 @@ export function validateSurfaceLists(
       );
       for (const filter of view.filters)
         filterable(filter.field, filter.value, view.viewId);
+      for (const linked of view.linked ?? []) {
+        const problem = linkedViewProblem(
+          model,
+          String(query.sourceEntity.targetId),
+          list.columns,
+          linked,
+        );
+        if (problem) fail(view.viewId, problem);
+      }
+      unique(
+        (view.linked ?? []).map((l) => `${l.relation} ${l.field}`),
+        view.viewId,
+        'conditions on a linked record',
+      );
+      if (view.linked && !view.layout)
+        fail(view.viewId, 'only a saved view reads a linked record');
       if (view.layout) {
         if (view.open || view.before || view.band || view.supply)
           fail(

@@ -26,6 +26,7 @@ import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
+import { MAXIMUM_LINKED_VALUES } from '../../canonical-model/src/linked-view-filter.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
@@ -575,6 +576,17 @@ const saveListView = z.strictObject({
         z.strictObject({
           field: canonicalId,
           viewer: z.literal('linkedRecord'),
+        }),
+        // SMALL-GAPS-271: the stage or a choice of the record a link names;
+        // `except` leaves those rows out, without it only they are kept.
+        z.strictObject({
+          field: canonicalId,
+          link: canonicalId,
+          values: z
+            .array(z.string().min(1).max(240))
+            .min(1)
+            .max(MAXIMUM_LINKED_VALUES),
+          except: z.literal(true).optional(),
         }),
       ]),
     )

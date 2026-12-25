@@ -81,6 +81,10 @@ import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { dueAgainSchemas } from './due-again-schema.js';
+import {
+  MAXIMUM_LINKED_FILTERS,
+  MAXIMUM_LINKED_VALUES,
+} from './linked-view-filter.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -2271,6 +2275,22 @@ export const SurfaceListSchema = z.strictObject({
         label: LabelSchema,
         orderKey: boundedOrderKey,
         filters: z.array(listFieldValue).max(3),
+        /** SMALL-GAPS-271: by the stage or a choice of a linked record. */
+        linked: z
+          .array(
+            z.strictObject({
+              relation: CanonicalIdSchema,
+              field: CanonicalIdSchema,
+              values: z
+                .array(CanonicalIdSchema)
+                .min(1)
+                .max(MAXIMUM_LINKED_VALUES),
+              except: z.literal(true).optional(),
+            }),
+          )
+          .min(1)
+          .max(MAXIMUM_LINKED_FILTERS)
+          .optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({

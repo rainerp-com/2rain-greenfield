@@ -68,6 +68,7 @@ interface Page {
     readonly views: readonly {
       readonly filters: unknown;
       readonly before?: unknown;
+      readonly linked?: unknown;
       readonly layout?: { readonly columns: readonly string[] } | undefined;
     }[];
   };
@@ -87,8 +88,8 @@ export function surfaceWithoutFields<T extends Page>(
   // hidden field, and an action that changes one, go whole.
   const whole = (value: unknown) => !namesField(value, hidden);
   const views = list?.views.filter(
-    ({ filters, before, layout }) =>
-      whole([filters, before ?? null]) &&
+    ({ filters, before, layout, linked }) =>
+      whole([filters, before ?? null, linked ?? null]) &&
       (!layout || layout.columns.some((column) => !dropped.has(column))),
   );
   return Object.freeze({

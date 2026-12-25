@@ -1,3 +1,4 @@
+import { presentedField } from './field-value-format.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import { startsAsNote } from './starting-value-words.js';
 import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
@@ -230,6 +231,7 @@ import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   isViewerBoundView,
+  linkedFilterWords,
   isViewerOperand,
   SavedDateTimeSchema,
   formatRecordZone,
@@ -1667,6 +1669,26 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           present: (record, fieldId, value) =>
             figureBandLabel(context.surface.list!, fieldId, value) ??
             displayFieldValue(context.view, record, fieldId, value),
+          linkedWords: (link, { field, values, except }) => {
+            const read = presentedField(context.view, field);
+            return linkedFilterWords(
+              link,
+              field.includes(':derived_state_field.')
+                ? 'Status'
+                : (readCompiledSurfaceManifest(context.view)
+                    .surfaces.flatMap((surface) => surface.list?.columns ?? [])
+                    .find((column) => column.field === field)?.label ??
+                    identifierLabel(field.split('.').at(-1)!, false)),
+              values.map(
+                (value) =>
+                  (read?.kind === 'enumFieldType'
+                    ? read.options.find((option) => option.optionId === value)
+                    : undefined
+                  )?.label ?? 'a value this application no longer has',
+              ),
+              except === true,
+            );
+          },
           ...(data.declaredList.labelsWithheld
             ? { labelsWithheld: data.declaredList.labelsWithheld }
             : {}),
@@ -9113,6 +9135,11 @@ export interface DeclaredListRenderInput {
   /** The request's instant: overdue dates are judged against its day. */
   readonly now: Date;
   readonly present: FieldPresenter;
+  /** SMALL-GAPS-271: what a view keeps by the records its rows link to. */
+  readonly linkedWords?: (
+    link: string,
+    linked: NonNullable<SurfaceList['views'][number]['linked']>[number],
+  ) => string;
   /** The label queries current policy withheld (SHARED-LISTS-2). */
   readonly labelsWithheld?: ReadonlySet<string>;
   /** The progress query current policy withheld; its figures read "—". */
@@ -9211,6 +9238,24 @@ function withheldNamesNote(
     readonly state: DeclaredListState;
   },
 ): string {
+  const cut = refused
+    ? (list.views.find((saved) => saved.viewId === refused.state.viewId)
+        ?.linked ?? [])
+    : [];
+  if (cut.length)
+    return `<p class="muted" data-view-linked-withheld>${escapeHtml(
+      `This view chooses its rows by ${[
+        ...new Set(
+          cut.map(
+            ({ relation }) =>
+              list.columns.find((column) => column.field === relation)?.label ??
+              'a linked record',
+          ),
+        ),
+      ].join(
+        ' and ',
+      )}, which you may not see, so it cannot be shown to you. Another view of this list may be open to you.`,
+    )}</p>`;
   const names = withheld
     ? orderedColumns(list)
         .filter((column) => columnNameWithheld(column, withheld))
@@ -9355,6 +9400,19 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       )}</span>`;
     })
     .join(' ');
+  // SMALL-GAPS-271: and one that reads the records its rows link to.
+  const linkedPins = (activeView?.linked ?? [])
+    .map((linked) => {
+      const link =
+        list.columns.find((column) => column.field === linked.relation)
+          ?.label ?? 'linked record';
+      return input.linkedWords
+        ? `<span class="muted" data-view-linked>${escapeHtml(
+            `This view ${input.linkedWords(link, linked)}.`,
+          )}</span>`
+        : '';
+    })
+    .join(' ');
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
   const viewerNotice =
@@ -9446,8 +9504,12 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     (change) => `/?${declaredListParameters(state, base, change).toString()}`,
   );
   const notes =
-    viewerNotice || pinnedFilters || undeclaredPins || sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${sendingFilter}</div>`
+    viewerNotice ||
+    linkedPins ||
+    pinnedFilters ||
+    undeclaredPins ||
+    sendingFilter
+      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${sendingFilter}</div>`
       : '';
   const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(

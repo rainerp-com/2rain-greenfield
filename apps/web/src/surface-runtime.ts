@@ -331,6 +331,7 @@ import {
 import {
   declaredListArguments,
   needsWithheldName,
+  declaredLinkedFilters,
   declaredViewerFilters,
   declaredViewFilters,
   declaredListCsv,
@@ -423,8 +424,8 @@ import { reading } from '../../../packages/canonical-model/src/billing-refusals.
 import {
   RUNNING_CHARGE_PAGE_LIMIT,
   type SurfaceList,
-} from '../../../packages/canonical-model/src/index.js';
   runningBeside,
+} from '../../../packages/canonical-model/src/index.js';
 import {
   moveRefusalOf,
   validationRefusalForOperation,
@@ -4818,6 +4819,9 @@ async function declaredListData(
           filters: declaredViewFilters(list, state, candidate, true),
           ...(declaredViewerFilters(candidate).length > 0
             ? { viewerFilters: declaredViewerFilters(candidate) }
+            : {}),
+          ...(candidate.linked
+            ? { linkedFilters: declaredLinkedFilters(list, candidate) }
             : {}),
         }));
         const args = argumentsFor(

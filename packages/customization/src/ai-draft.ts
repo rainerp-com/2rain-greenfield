@@ -1210,6 +1210,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             ...(list.savedView.mine ?? []).map(
               (link) => `  Mine link ${link.field} "${link.label}"`,
             ),
+            ...(list.savedView.linked ?? []).map(
+              (choice) =>
+                `  Linked ${choice.link} "${choice.linkLabel}" ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
+            ),
             ...(list.savedView.chargeSoFar
               ? ['  Charge so far: available']
               : []),
