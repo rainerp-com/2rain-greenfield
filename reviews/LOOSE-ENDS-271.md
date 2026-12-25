@@ -1,6 +1,18 @@
 Verdict: REVISE
-0acd4b73e391bde0d85c21ac4c6b0d15b40596eb
+719bce40fc5deccd2591f7fca21d728762dc0e4e
 
+# Round 2, at 719bce40f
+By reading only. **There is no repair to judge yet.** Since 0acd4b73e one commit was added and it changes the record alone (`git diff 0acd4b73e 719bce40f`: 1 file, docs/execution/packets/LOOSE-ENDS-271.md). Its "code final" is the end of the lane's FIRST round: it was written before the lane had the note of round 1. The tip 40e3190c3 only merges that note in; it changes no file either.
+- **B1 is open, unchanged.** `overStagesOf` is the same text: a neutral or "Needs attention" last stage counts as over as soon as another stage is marked, and the engine's moves are not counted. 0:30 at Ready for pick-up (32.00) is still refused. No test of a type marked in part, no control against the guess.
+- The new record writes the guess down as the rule ("any other last stage not marked in progress, if the type's stages carry marks at all") and tells the owner twice to "mark the stage as in progress". Customize cannot do that to an existing stage.
+- The smaller points 1 to 4 below are open. Point 5 is half done: the record has limits now; results of controls and gates are still placeholders (`@@CONTROLS@@`, `@@GATES@@`).
+- The record counts eleven older controls that follow, then names twelve. Twelve is right: eleven to 0304, one in `role-reads.ts`.
+
+**Correction to my round 1.** I wrote to leave the owner's own choice as it is. The note to the lane is right instead: one meaning for both. `stagesOf` too treats a neutral last stage as over, so Customize never offers Ready; an owner who limits the clock to New and In repair could not add Ready, although the database would take it. Repair `stageIsOver` once, used by both, with the engine's moves.
+
+**For round 3,** what must be seen: Ready (neutral, and "Needs attention") takes a clock and is offered; Closed (Success) and Cancelled (Blocked, or reached only by cancelling) refuse, also for a line; a Ready stage left only by "Receive stock" takes a clock; the first stage is never closed by a cancelling action; a control that turns red when the guess returns.
+
+# Round 1, at 0acd4b73e
 By reading only: no test, control or compile was run. Base 50bda0f31, the lane's seven commits. One blocking point (RULE J). The other repairs are sound.
 
 # Blocking
@@ -16,7 +28,7 @@ The last commit frees a type only if NONE of its stages carries a mark. As soon 
 - "No action leads on from Ready" is untrue while that button stands on the page.
 - Customize offers Ready as a stage for the clock. An owner who ticked exactly Ready is refused by the database all the same.
 
-**Smallest repair,** in `overStagesOf` only (leave the owner's own choice as it is):
+**Smallest repair,** in `overStagesOf` (and, see round 2, the same meaning for the owner's choice):
 - Over means: `stageCancels(...)`, or nothing leads on AND the stage is marked `success`. The `marked` test then goes.
 - "Nothing leads on" also counts the engine's moves of that type, for both halves.
 - The designs our own builder makes (Closed = Success, Cancelled = Blocked) stay cured, so S21 stays cured.
@@ -53,7 +65,7 @@ Correct the record's sentence about the way out, and say there that an unmarked 
 
 **Short controls.** Same broken line, each text found once, same reason. The two price tests give 900.00 and 1,000.00, and 1,400.00 - 1,000.00 = 400.00, by hand. What is lost: nothing now shows that the two whole shops themselves notice the slip. That is a fair price; say so in the record. The re-pointed older controls keep their mutation, and none is left on the replaced bodies of 0303.
 
-**Company B.** The release is unchanged to the byte. New for everybody: one sentence for the approver of a shown price (the pin `words`), and the words of the clock's stages.
+**Company B.** The release is unchanged to the byte. New for everybody: one sentence for the approver of a shown price, and the words of the clock's stages. (Corrected in round 2: the pin `words` that moved is the assistant's guide to the clock's stages, not the approver's sentence.)
 
 # Smaller points
 1. `surface-composition.ts`, `correctedRecordWords`: a stage that is not known (hidden or empty) becomes null, and then "This Job cannot be approved again" is said as a fact. Not known: keep "billed only once it is approved again".
