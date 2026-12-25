@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import console from 'node:console';
+import { fullRunJobs } from './ci-job-names.mjs';
 import { isQueueRun } from './ci-selection.mjs';
 import {
   readAttemptJobs,
@@ -24,12 +25,6 @@ const WALK_LIMIT = 50;
 const COMMIT_LOOKUP_LIMIT = 30;
 // Every page of a dispatch listing is read; a longer listing is a doubt.
 const LISTING_PAGE_LIMIT = 10;
-// The only jobs a successful full dispatch skips (promotion and the fail-fast
-// canceller). A reused run skips the full-only jobs, so it can never qualify.
-const SKIPPED_IN_FULL = new Set([
-  'Run full CI on the selected commit',
-  'Cancel the run after a quality, unit, unit-walkthroughs, node-suites, language-coverage or architecture failure',
-]);
 
 export const runGit =
   (cwd) =>
@@ -52,6 +47,7 @@ export function eligibleEvent({ eventName, ref, repository, event, plan }) {
     return 'pull request from another repository';
   if (!SHA.test(pr.head?.sha ?? '') || !SHA.test(pr.base?.sha ?? ''))
     return 'no exact head and base SHA';
+  if (!Number.isInteger(pr.number)) return 'no pull request number';
   if (plan?.tier !== 'full' || plan?.promote !== 'true')
     return `plan is ${plan?.tier}/${plan?.promote}, not a promoted full run`;
   return null;
@@ -123,56 +119,76 @@ function execFileSyncStatus(git, ...args) {
 const fullTitle = (run) =>
   /^CI full · ([0-9a-f]{40})$/u.exec(run?.display_title ?? run?.name ?? '');
 
-// Condition 4: a completed, successful full dispatch whose own reachability
-// job for that merge commit succeeded and whose every other job ran.
-export function executedFull(run, mergeSha, jobs) {
+// Condition 4: a completed, successful full dispatch, green at its first
+// attempt (a re-run hides the red attempt before it), that shows exactly the
+// jobs its own ci.yml gives a full run: `workflow` is that file's text. A job
+// that is missing, new, renamed, repeated, skipped or red refuses. A run that
+// reused skips the full-only jobs, so it can never qualify.
+export function executedFull(run, mergeSha, jobs, workflow) {
   if (
     run?.event !== 'workflow_dispatch' ||
     run.status !== 'completed' ||
     run.conclusion !== 'success' ||
+    run.run_attempt !== 1 ||
     fullTitle(run)?.[1] !== mergeSha ||
-    !Number.isInteger(run.id) ||
-    !jobs?.length
+    !Number.isInteger(run.id)
   )
     return false;
+  const expected = fullRunJobs(workflow, mergeSha);
   if (
-    !jobs.some(
-      (job) =>
-        job.name === `Executed-file reachability (full ${mergeSha})` &&
-        job.conclusion === 'success',
-    )
+    expected.get(`Executed-file reachability (full ${mergeSha})`) !== 'success'
   )
-    return false;
-  return jobs.every(
-    (job) =>
-      job.conclusion === 'success' ||
-      (job.conclusion === 'skipped' && SKIPPED_IN_FULL.has(job.name)),
+    throw new Error('ci.yml has no full reachability job');
+  const shown = new Map(jobs.map((job) => [job.name, job.conclusion]));
+  return (
+    shown.size === jobs.length &&
+    shown.size === expected.size &&
+    [...expected].every(([name, wanted]) => shown.get(name) === wanted)
   );
 }
 
 // Conditions 2-4 and 7. `git` runs in the checkout of the new merge commit;
 // `get` answers paths under /repos/<owner>/<repo>/ and throws on any error.
-export async function lookupPrReuse({ git, get, head, baseSha }) {
+export async function lookupPrReuse({ git, get, head, baseSha, number }) {
   const workflow = git('rev-parse', 'HEAD:.github/workflows/ci.yml').trim();
   const candidates = candidateHeads(git, head);
   if (!candidates.length)
     return { reuse: false, reason: 'the newest commit is not records-only' };
-  // Every page, so a red run of the same code on a later page still refuses.
-  const listed = async (sha) => {
+  const workflowText = git('show', 'HEAD:.github/workflows/ci.yml');
+  // Every page and every status, so a red run of the same code on a later page
+  // still refuses, and so does one that has not finished. A listing that shows
+  // fewer runs than it counts is a doubt.
+  const listed = async (query) => {
     const runs = [];
     for (let page = 1; ; page++) {
       if (page > LISTING_PAGE_LIMIT)
         throw new Error(`more than ${LISTING_PAGE_LIMIT} pages of runs`);
       const result = await get(
-        `actions/workflows/ci.yml/runs?head_sha=${sha}&event=workflow_dispatch&status=completed&per_page=100&page=${page}`,
+        `actions/workflows/ci.yml/runs?${query}&per_page=100&page=${page}`,
       );
       if (!Array.isArray(result?.workflow_runs))
         throw new Error('unreadable run listing');
       runs.push(...result.workflow_runs);
-      if (result.workflow_runs.length < 100) return runs;
+      if (result.workflow_runs.length < 100) {
+        if (runs.length !== result.total_count)
+          throw new Error('incomplete run listing');
+        return runs;
+      }
     }
   };
-  const fromBase = await listed(baseSha);
+  const dispatched = (sha) => listed(`head_sha=${sha}&event=workflow_dispatch`);
+  // The merge queue tests the same code under a branch that names this pull
+  // request and base. A red or cancelled entry is not outvoted either.
+  const queueBranch = `gh-readonly-queue/main/pr-${number}-${baseSha}`;
+  for (const run of await listed(
+    `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
+  ))
+    if (run?.head_branch !== queueBranch || run.conclusion !== 'success')
+      return {
+        reuse: false,
+        reason: `queue run ${run?.id} of this pull request on this base did not succeed`,
+      };
+  const fromBase = await dispatched(baseSha);
   const commits = new Map();
   const mergeCommit = async (mergeSha) => {
     if (!commits.has(mergeSha)) {
@@ -195,9 +211,12 @@ export async function lookupPrReuse({ git, get, head, baseSha }) {
   // only name them as parents. Any conflict or git error throws (run normally).
   const mergedTree = (candidate) =>
     git('merge-tree', '--write-tree', baseSha, candidate).trim();
+  // Every head on the walk holds the same code, so every full run of any of
+  // them counts: a red, cancelled or partial one is not outvoted.
+  let source = null;
   for (const candidate of candidates) {
     const bound = [];
-    for (const run of [...(await listed(candidate)), ...fromBase]) {
+    for (const run of [...(await dispatched(candidate)), ...fromBase]) {
       const mergeSha = fullTitle(run)?.[1];
       if (
         run?.event !== 'workflow_dispatch' ||
@@ -215,7 +234,6 @@ export async function lookupPrReuse({ git, get, head, baseSha }) {
         bound.push({ run, mergeSha, tree });
     }
     if (!bound.length) continue;
-    // A red, cancelled or partial full run of the same code is not outvoted.
     const expectedTree = mergedTree(candidate);
     for (const { run, mergeSha, tree } of bound) {
       if (tree !== expectedTree)
@@ -234,29 +252,30 @@ export async function lookupPrReuse({ git, get, head, baseSha }) {
         run.status === 'completed' && run.conclusion === 'success'
           ? await readAttemptJobs(run, (path) => get(`actions/${path}`))
           : [];
-      if (!executedFull(run, mergeSha, jobs))
+      if (!executedFull(run, mergeSha, jobs, workflowText))
         return {
           reuse: false,
           reason: `full run ${run.id} for ${candidate} did not succeed in full`,
         };
     }
-    if (!recordsOnlyRange(git, candidate, head))
-      return {
-        reuse: false,
-        reason: `${candidate}..${head} is not records-only`,
-      };
-    const [{ run, mergeSha }] = bound;
-    return {
-      reuse: true,
-      runId: run.id,
-      url: run.html_url ?? null,
-      previousHead: candidate,
-      mergeSha,
-    };
+    source ??= { candidate, ...bound[0] };
   }
+  if (!source)
+    return {
+      reuse: false,
+      reason: 'no full run of an earlier head on this base',
+    };
+  if (!recordsOnlyRange(git, source.candidate, head))
+    return {
+      reuse: false,
+      reason: `${source.candidate}..${head} is not records-only`,
+    };
   return {
-    reuse: false,
-    reason: 'no full run of an earlier head on this base',
+    reuse: true,
+    runId: source.run.id,
+    url: source.run.html_url ?? null,
+    previousHead: source.candidate,
+    mergeSha: source.mergeSha,
   };
 }
 
@@ -294,6 +313,7 @@ export async function decide({ env, event: given, plan, git, get }) {
       get,
       head: pr.head.sha,
       baseSha: pr.base.sha,
+      number: pr.number,
     });
   } catch (error) {
     return { reuse: false, reason: `lookup failed (${error.message})` };

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   chmodSync,
   mkdirSync,
@@ -16,6 +16,10 @@ import { pathToFileURL } from 'node:url';
 import test, { type TestContext } from 'node:test';
 import ts from 'typescript';
 
+import {
+  ciShardJobs,
+  readGeneralShards,
+} from '../../scripts/postgres-shards.mjs';
 import { reachabilityProducers } from '../helpers/reachability-producers.js';
 
 // CI-SPEED-3: a pull request whose newest commits change only packet records
@@ -33,8 +37,28 @@ type Decision = {
 type Module = {
   decide: (input: object) => Promise<Decision>;
   runGit: (cwd: string) => Git;
-  executedFull: (run: object, sha: string, jobs: object[]) => boolean;
+  executedFull: (
+    run: object,
+    sha: string,
+    jobs: object[],
+    workflow: string,
+  ) => boolean;
 };
+type CiJob = {
+  id: string;
+  name: string;
+  condition?: string;
+  matrix: { key: string; values: string[] } | null;
+  body: string;
+};
+const loadJobs = async () =>
+  (await import(
+    pathToFileURL(resolve('.github/scripts/ci-job-names.mjs')).href
+  )) as {
+    readCiJobs: (workflow: string) => CiJob[];
+    runsOnQuick: (job: CiJob) => boolean;
+    fullRunJobs: (workflow: string, sha: string) => Map<string, string>;
+  };
 const load = async () =>
   (await import(
     pathToFileURL(resolve('.github/scripts/pr-records-reuse.mjs')).href
@@ -46,6 +70,42 @@ const loadShared = async () =>
 
 const REPO = 'owner/repo';
 const record = 'docs/execution/packets/LANE-1.md';
+// The shapes today's ci.yml uses, small: a plain job, a matrix, a full-only
+// job, promotion, the canceller and the roll-up.
+const WORKFLOW = `name: CI
+jobs:
+  select:
+    name: Select CI tier and covered tests
+  promote:
+    name: Run full CI on the selected commit
+    if: needs.select.outputs.promote == 'true'
+  quality:
+    name: Clean install, quality, and build
+    if: needs.select.outputs.promote == 'false'
+  fail-fast:
+    if: always() && needs.quality.result == 'failure' && needs.quality.outputs.broken == 'true'
+    name: Cancel the run when types or build are broken
+  postgres:
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL (shard \${{ matrix.shard }})
+    strategy:
+      matrix:
+        # longest first
+        shard:
+          [
+            2,
+            1,
+          ]
+  browser:
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Browser
+  reachability:
+    name: Executed-file reachability (\${{ needs.select.outputs.tier }} \${{ inputs.merge_sha || github.sha }})
+    if: \${{ !cancelled() && needs.select.outputs.promote != 'true' }}
+  ci-gate:
+    name: CI gate
+    if: always()
+`;
 
 function world(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'ci-speed-3-'));
@@ -72,7 +132,7 @@ function world(t: TestContext) {
   raw('config', 'user.email', 'fixture@example.invalid');
   raw('config', 'core.fileMode', 'true');
   const base = commit('base', () => {
-    write('.github/workflows/ci.yml', 'name: CI\n');
+    write('.github/workflows/ci.yml', WORKFLOW);
     write('src/a.ts', 'export const a = 1;\n');
     write(record, '# LANE-1\nCI tier: pending full\n');
   });
@@ -93,10 +153,11 @@ const jobsFor = (merge: string, overrides: Job[] = []): Job[] => [
   { name: 'Select CI tier and covered tests', conclusion: 'success' },
   { name: 'Clean install, quality, and build', conclusion: 'success' },
   { name: 'PostgreSQL (shard 1)', conclusion: 'success' },
+  { name: 'PostgreSQL (shard 2)', conclusion: 'success' },
   { name: 'Browser', conclusion: 'success' },
   { name: 'Run full CI on the selected commit', conclusion: 'skipped' },
   {
-    name: 'Cancel the run after a quality, unit, unit-walkthroughs, node-suites, language-coverage or architecture failure',
+    name: 'Cancel the run when types or build are broken',
     conclusion: 'skipped',
   },
   { name: `Executed-file reachability (full ${merge})`, conclusion: 'success' },
@@ -116,31 +177,45 @@ const fullRun = (merge: string, headSha: string, changes: object = {}) => ({
   ...changes,
 });
 
-// Recorded answers: run listings by head SHA (in pages of 100), merge commits
-// by SHA (parents and tree) and the jobs of attempt 1. Anything else is an
+const PR = 7;
+const queueRun = (base: string, changes: object = {}) => ({
+  id: 77,
+  run_attempt: 1,
+  event: 'merge_group',
+  status: 'completed',
+  conclusion: 'success',
+  head_branch: `gh-readonly-queue/main/pr-${PR}-${base}`,
+  ...changes,
+});
+
+// Recorded answers: run listings by head SHA (in pages of 100), queue runs by
+// branch, merge commits by SHA (parents and tree) and the jobs of any attempt. Anything else is an
 // error, as an HTTP failure would be.
 type CommitAnswer = { parents: string[]; tree: string };
 function recorded({
   runs = {},
+  queue = {},
   commits = {},
   jobs = {},
 }: {
+  queue?: Record<string, object[]>;
   runs?: Record<string, object[]>;
   commits?: Record<string, CommitAnswer | 'gone'>;
   jobs?: Record<number, object[]>;
 }) {
   return async (path: string) => {
     let match =
-      /^actions\/workflows\/ci\.yml\/runs\?head_sha=([0-9a-f]{40})&event=workflow_dispatch&status=completed&per_page=100&page=([1-9]\d*)$/u.exec(
+      /^actions\/workflows\/ci\.yml\/runs\?(?:head_sha=([0-9a-f]{40})&event=workflow_dispatch|branch=([^&]+)&event=merge_group)&per_page=100&page=([1-9]\d*)$/u.exec(
         path,
       );
     if (match) {
-      const page = Number(match[2]);
+      const page = Number(match[3]);
+      const all =
+        (match[1] ? runs[match[1]] : queue[decodeURIComponent(match[2]!)]) ??
+        [];
       return {
-        workflow_runs: (runs[match[1]!] ?? []).slice(
-          (page - 1) * 100,
-          page * 100,
-        ),
+        total_count: all.length,
+        workflow_runs: all.slice((page - 1) * 100, page * 100),
       };
     }
     match = /^git\/commits\/([0-9a-f]{40})$/u.exec(path);
@@ -154,7 +229,7 @@ function recorded({
       };
     }
     match =
-      /^actions\/runs\/(\d+)\/attempts\/1\/jobs\?per_page=100&page=1$/u.exec(
+      /^actions\/runs\/(\d+)\/attempts\/\d+\/jobs\?per_page=100&page=1$/u.exec(
         path,
       );
     if (match && jobs[Number(match[1])])
@@ -198,6 +273,7 @@ async function decideAt(
     event: {
       ...(inputs ? { inputs } : {}),
       pull_request: {
+        number: PR,
         head: { sha: head, repo: { full_name: fork ? 'fork/repo' : REPO } },
         base: { sha: base },
       },
@@ -394,7 +470,7 @@ test('a spoofed title from another branch or another ci.yml never reuses', async
   // A run listed under P whose head is some other branch commit.
   w.raw('checkout', '-q', '-b', 'spoof', w.base);
   const spoof = w.commit('spoof ci', () =>
-    w.write('.github/workflows/ci.yml', 'name: CI\njobs: {}\n'),
+    w.write('.github/workflows/ci.yml', `${WORKFLOW}# spoof\n`),
   );
   w.raw('checkout', '-q', 'packet/LANE-1');
   const listed = await decideAt(w, {
@@ -451,7 +527,7 @@ test('a spoofed title from another branch or another ci.yml never reuses', async
   // workflow, even though its title and merge parents match.
   w.raw('checkout', '-q', '-B', 'packet/LANE-1', w.previous);
   const p2 = w.commit('workflow', () =>
-    w.write('.github/workflows/ci.yml', 'name: CI\n# packet edit\n'),
+    w.write('.github/workflows/ci.yml', `${WORKFLOW}# packet edit\n`),
   );
   const m2 = w.merge(w.base, p2);
   w.raw('checkout', '-q', 'packet/LANE-1');
@@ -485,9 +561,40 @@ test('a cancelled, failed, quick, reused or partly skipped source never reuses',
     [
       'partly skipped',
       {},
-      jobsFor(mergePrev, [
-        { name: 'PostgreSQL (shard 2)', conclusion: 'skipped' },
-      ]),
+      jobsFor(mergePrev).map((job) =>
+        job.name === 'PostgreSQL (shard 2)'
+          ? { ...job, conclusion: 'skipped' }
+          : job,
+      ),
+    ],
+    [
+      'missing shard',
+      {},
+      jobsFor(mergePrev).filter((job) => job.name !== 'PostgreSQL (shard 2)'),
+    ],
+    [
+      'unknown job',
+      {},
+      jobsFor(mergePrev, [{ name: 'New checks', conclusion: 'success' }]),
+    ],
+    [
+      'renamed job',
+      {},
+      jobsFor(mergePrev).map((job) =>
+        job.name === 'Browser' ? { ...job, name: 'Browser runner' } : job,
+      ),
+    ],
+    [
+      'repeated job',
+      {},
+      jobsFor(mergePrev, [{ name: 'Browser', conclusion: 'success' }]),
+    ],
+    // The red attempt before a green re-run is not outvoted by it.
+    ['re-run', { run_attempt: 2 }, jobsFor(mergePrev)],
+    [
+      'unfinished',
+      { status: 'in_progress', conclusion: null },
+      jobsFor(mergePrev),
     ],
     [
       'without full reachability',
@@ -525,6 +632,55 @@ test('a cancelled, failed, quick, reused or partly skipped source never reuses',
     }),
   });
   assert.equal(outvoted.reuse, false, 'red run outvoted');
+  // A red run of an earlier head of the same code is not outvoted by a green
+  // one of a nearer head (the records-only head between them).
+  w.raw('checkout', '-q', '-f', 'packet/LANE-1');
+  const mergeHead = w.merge(w.base, head);
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const next = recordEdit(w, 'CI tier: full z\n');
+  const chain = (conclusion: string) => ({
+    runs: {
+      [w.previous]: [{ ...run, conclusion }],
+      [head]: [fullRun(mergeHead, head, { id: 43 })],
+    },
+    commits: {
+      [mergePrev]: w.answerFor(mergePrev),
+      [mergeHead]: w.answerFor(mergeHead),
+    },
+    jobs: { 41: jobsFor(mergePrev), 43: jobsFor(mergeHead) },
+  });
+  const nearer = await decideAt(w, {
+    head: next,
+    get: recorded(chain('success')),
+  });
+  assert.equal(nearer.runId, 43, nearer.reason);
+  const older = await decideAt(w, {
+    head: next,
+    get: recorded(chain('failure')),
+  });
+  assert.equal(older.reuse, false, 'red run of an earlier head outvoted');
+  // Nor is a red, cancelled or unfinished merge queue run of this pull request
+  // on this base; a queue run on another base says nothing about this one.
+  const queueBranch = `gh-readonly-queue/main/pr-${PR}-${w.base}`;
+  for (const [label, changes, reuse] of [
+    ['green', {}, true],
+    ['failed', { conclusion: 'failure' }, false],
+    ['cancelled', { conclusion: 'cancelled' }, false],
+    ['unfinished', { status: 'in_progress', conclusion: null }, false],
+  ] as const) {
+    const decision = await decideAt(w, {
+      head,
+      get: recorded({
+        ...answers,
+        queue: { [queueBranch]: [queueRun(w.base, changes)] },
+      }),
+    });
+    assert.equal(
+      decision.reuse,
+      reuse,
+      `${label} queue run: ${decision.reason ?? 'reused'}`,
+    );
+  }
   // A run that reused skipped every full-only job, so it can never qualify.
   const { executedFull } = await load();
   const reusedJobs = jobsFor(mergePrev).map((job) =>
@@ -533,7 +689,7 @@ test('a cancelled, failed, quick, reused or partly skipped source never reuses',
       : job,
   );
   assert.equal(
-    executedFull(run, mergePrev, reusedJobs),
+    executedFull(run, mergePrev, reusedJobs, WORKFLOW),
     false,
     'reused run qualified',
   );
@@ -562,6 +718,16 @@ test('an unreadable merge commit or any lookup error runs normally', async (t) =
   });
   assert.equal(listingDown.reuse, false, 'lookup error reused');
   assert.match(listingDown.reason ?? '', /HTTP 502/u);
+  // A listing that shows fewer runs than it counts may hide a red one.
+  const short = await decideAt(w, {
+    head,
+    get: async (path) => {
+      const answer = await recorded(answers)(path);
+      return path.includes('/runs?') ? { ...answer, total_count: 9 } : answer;
+    },
+  });
+  assert.equal(short.reuse, false, 'short listing reused');
+  assert.match(short.reason ?? '', /incomplete run listing/u);
 });
 
 test('a source whose merge commit does not hold the real merge of base and P never reuses', async (t) => {
