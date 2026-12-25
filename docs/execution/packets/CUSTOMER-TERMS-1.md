@@ -42,10 +42,14 @@ No permission is added. A person who may issue but may not read the customer's d
 Design read, REVISE at 69326ce4f, three points, all built: the order one link up; the list and its approver; what was typed goes along to the other drafts. Of "To mind" all are done.
 
 ## Controls (`test/evidence/CUSTOMER-TERMS-1.expected-red.json`)
-@@CONTROLS@@
+Each red for the declared reason and restored here: `ct-day-that-was-read`, `ct-empty-is-no-answer`, `ct-order-above`, `ct-differing-refused`, `ct-typed-goes-along`. None for company separation: a bill's claims and links cannot name another company's record, so no such harm can be shown; the read asks for the bill's company besides.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
-@@GATES@@
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`, shard packing, boundaries, app release, expected-red validate (7,676 entries): clean.
+- PostgreSQL, own: customer-terms 9 of 9, -supplier 1/1, -steps 2/2, -sections 1/1. Neighbours: still running, counts follow.
+- Unit, architecture, compiler, integration: the 225 files that name what was touched. Still running, counts follow.
+- Customer B (`company-rule-pins.json` moved, both texts compared): release, prompt and approver's text are the same bytes; new are one empty offer list, the schema and one line of words of the kind, and its name in the list of `changeSet`.
+- NOT run: GitHub CI, the other unit files, browser specs, `check:language-coverage` (it asks for the token of a full run; the five new obligations are decided in `decisions/CUSTOMER-TERMS-1.json`).
 
 ## Left out, one line each
 - Interest, a discount for early payment, how often is billed, the credit limit, sending.
