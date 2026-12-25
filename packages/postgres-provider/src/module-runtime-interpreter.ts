@@ -18,6 +18,7 @@ import {
   type MarkUpRow,
   type StartingValue,
 } from '../../canonical-model/src/starting-value.js';
+import { passOn } from './waiting-stock.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
@@ -9818,7 +9819,7 @@ async function prepareMutationBody(
   // CUSTOM-RESERVATION-SOURCE-1: a declared hold move holds the record's
   // open lines (or refuses), a release or reopen move releases them, and a
   // line or archive write waits for the hold's release. Same transaction.
-  await applyLineStockHold(
+  const letGo = await applyLineStockHold(
     client,
     storage,
     request.view.projections.operation.payload,
@@ -9838,6 +9839,12 @@ async function prepareMutationBody(
     request.context,
     (code, message) => failure(code, message, request.definition.operationId),
   );
+  // WAITING-STOCK-1: what this move let go is held for the next in line.
+  for (const one of letGo)
+    await passOn(
+      { client, target: storage, view: request.view, scope: request.context },
+      one,
+    );
   // X5-DOCGEN slice 2 (A7): a billed line with a declared lock cannot be
   // updated or archived while it is on an invoice (or an issued one).
   await requireNotInvoiced(
@@ -11841,16 +11848,23 @@ async function settleHeldLine(
 ): Promise<void> {
   const lines = request.view.projections.operation.payload;
   if (!holdsArrivalsFor(lines, entity.entityId)) return;
-  await settleArrivedHolds(
+  const company =
+    input.editCompany ??
+    writerCompany(entity, input) ??
+    (await readRecordCompany(client, entity, input.recordId));
+  const freed = await settleArrivedHolds(
     client,
     storage,
     lines,
     entity.entityId,
     input.recordId,
     request.context,
-    input.editCompany ??
-      writerCompany(entity, input) ??
-      (await readRecordCompany(client, entity, input.recordId)),
+    company,
+  );
+  // WAITING-STOCK-1: what it gave up is held for the next in line.
+  await passOn(
+    { client, target: storage, view: request.view, scope: request.context },
+    { company, freed, by: { lineId: input.recordId } },
   );
 }
 
@@ -22255,7 +22269,7 @@ export const MODULE_RUNTIME_READ_ROLE: SnapshotRoleSwitch = Object.freeze({
  * is checked as `withModuleRuntimeRole` checks it. A decision that refuses
  * (throws) leaves the role as it found it too.
  */
-async function asTrustedRuntimeLogin<T>(
+export async function asTrustedRuntimeLogin<T>(
   client: PoolClient,
   read: () => Promise<T>,
 ): Promise<T> {

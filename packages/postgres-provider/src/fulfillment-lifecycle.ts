@@ -36,6 +36,7 @@ import {
 } from '../../compiler/src/index.js';
 import { lineStockHoldLetGo } from './line-stock-hold.js';
 import { recordTransitions } from './record-creation-occurrences.js';
+import { passOn } from './waiting-stock.js';
 import { acquireStockIdentityLocks } from './stock-serializer.js';
 import {
   auditFieldId,
@@ -641,6 +642,33 @@ async function release(
       ],
     ),
   );
+  // WAITING-STOCK-1: it is held for the line that waits longest, under the
+  // stock key taken first of all; the line that lets go does not get it back.
+  const heldFor =
+    reservation[
+      fulfillmentColumn(binding.reservation, 'reservation_held_for_line')
+    ];
+  if (prepared.itemId && prepared.locationId)
+    await passOn(
+      {
+        client,
+        target: context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+          .payload as StorageTargetPayloadV1,
+        view: request.view,
+        scope: request.context,
+      },
+      {
+        company: prepared.legalEntityId,
+        freed: [
+          {
+            item: prepared.itemId,
+            location: prepared.locationId,
+            quantity: remaining,
+          },
+        ],
+        by: hold && typeof heldFor === 'string' ? { lineId: heldFor } : {},
+      },
+    );
   return transition(prepared, Number(updated.rows[0]!.revision), before, after);
 }
 

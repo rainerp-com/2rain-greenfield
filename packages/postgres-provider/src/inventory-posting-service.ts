@@ -58,6 +58,11 @@ import { writerConnection } from './record-writer-transaction.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import { ExchangeMoveRefused } from './record-holds.js';
 import {
+  holdForWaiting,
+  leftForWaiting,
+  waitingHosts,
+} from './waiting-stock.js';
+import {
   applyLineStockHoldRelief,
   lineStockHoldIdentityKey,
   lineStockHoldReadBackColumns,
@@ -2590,14 +2595,45 @@ export class PostgresInventoryPostingService {
       enforceForwardDate(posting.postingRole, businessPeriod, recordedPeriod);
       // The record whose stock a slip or put-back moves, before the item rows:
       // the order a unit's hand-over takes them in (UNIT-STOCK-1).
+      // WAITING-STOCK-1: what comes in or back is held for the lines that wait
+      // for it, below; their records are locked with these, in one order. What
+      // is set aside is nobody's.
+      const freeing =
+        isDocumentPosting(posting) &&
+        ['receive', 'takeBack', 'return'].includes(
+          posting.binding.block.effect,
+        ) &&
+        this.#binding.holds
+          ? {
+              at: {
+                client,
+                target: this.registration.storageTarget,
+                view: posting.binding.view,
+                scope: context,
+                company: posting.request.company,
+              },
+              stock: posting.request.image.lines
+                .filter((line) => !line.returnPlace)
+                .map((line) => ({
+                  item: line.itemId,
+                  location: line.locationId,
+                  quantity: fulfillmentQuantity(line.quantity),
+                })),
+            }
+          : null;
+      const waiting = freeing
+        ? await waitingHosts(freeing.at, freeing.stock)
+        : [];
+      let hosts: ReadonlySet<string> = new Set();
       if (isDocumentPosting(posting) && this.#binding.holds)
-        await lockLineStockHost(
+        hosts = await lockLineStockHost(
           client,
           this.registration.storageTarget,
           posting.binding.view.projections.operation.payload,
           posting.request.operationId,
           posting.request.company,
           posting.request.image.original?.record ?? posting.request.recordId,
+          posting.binding.block.effect === 'return' ? waiting : [],
         );
       // PART-FOR-JOB-1: and the records a receipt brings something in for, or
       // whose goods go back to the supplier or come in from there again. The
@@ -2618,6 +2654,7 @@ export class PostgresInventoryPostingService {
             incoming.request.operationId,
             incoming.request.company,
             incoming.request.image.lines.map((line) => line.id),
+            waiting,
           )
         : null;
       if (isDocumentPosting(posting))
@@ -3140,14 +3177,42 @@ export class PostgresInventoryPostingService {
           ? await closeReturnedLines(client, closing)
           : [])
           coverage.observed(closeReturnedLines, written);
-        for (const relief of holdReliefs)
+        const kept: LineStockHoldReliefWrite[] = [];
+        for (const relief of holdReliefs) {
+          const prior = await priorHoldRows(
+            client,
+            this.#binding,
+            context,
+            relief,
+          );
+          const written = await applyLineStockHoldRelief(client, relief);
+          kept.push(...written);
+          await verifyLineStockHoldRelief(
+            client,
+            this.#binding,
+            context,
+            relief,
+            prior,
+            written,
+            coverage,
+          );
+        }
+        // WAITING-STOCK-1: the rest, for the lines that wait longest.
+        for (const { relief, written } of freeing
+          ? await holdForWaiting(
+              freeing.at,
+              leftForWaiting(freeing.stock, kept),
+              awaiting ?? hosts,
+              r.recordId,
+            )
+          : [])
           await verifyLineStockHoldRelief(
             client,
             this.#binding,
             context,
             relief,
             await priorHoldRows(client, this.#binding, context, relief),
-            await applyLineStockHoldRelief(client, relief),
+            written,
             coverage,
           );
         await verifyDocumentCompanions(
