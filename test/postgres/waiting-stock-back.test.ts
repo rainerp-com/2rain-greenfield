@@ -1,3 +1,4 @@
+// postgres-suite: postgres-489 (estimate 170 s)
 /**
  * WAITING-STOCK-1 on PostgreSQL, in a business whose records hold stock when
  * they are opened: a put-back serves its own record first; another company's

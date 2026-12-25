@@ -1,3 +1,4 @@
+// postgres-suite: postgres-491 (estimate 200 s)
 /**
  * WAITING-STOCK-1 in Chromium: a person confirms an arrival that names no
  * record. Its page says for whom what came is held, with a link; the record's

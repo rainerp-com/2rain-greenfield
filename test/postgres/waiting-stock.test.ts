@@ -1,3 +1,4 @@
+// postgres-suite: postgres-487 (estimate 200 s)
 /**
  * WAITING-STOCK-1 on PostgreSQL: stock that becomes free goes to the line that
  * waits longest for it, in the transaction that frees it. Every figure was

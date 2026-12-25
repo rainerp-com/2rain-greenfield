@@ -1,11 +1,5 @@
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
-import {
-  entity,
-  JOB,
-  ns,
-  relation,
-  type Json,
-} from './part-for-record-designs.js';
+import { entity, JOB } from './part-for-record-designs.js';
 import type { PartForRecordWorld } from './part-for-record-world.js';
 
 const STOCK = deriveLineStockIds(entity(`${JOB}_lines`));

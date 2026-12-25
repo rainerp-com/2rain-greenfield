@@ -1,3 +1,4 @@
+// postgres-suite: postgres-490 (estimate 260 s)
 /**
  * WAITING-STOCK-1 on PostgreSQL: where units of an item are kept for booking,
  * what comes in is given to nobody by itself. A unit is recorded and booked

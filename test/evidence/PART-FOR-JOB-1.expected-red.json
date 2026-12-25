@@ -188,8 +188,8 @@
       "name": "arrival-record-lock",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
       "claim": "A receipt and a cancellation of the record run one after the other: without the record's lock a part would stay held for a job cancelled at the same moment.",
-      "original": "      `SELECT 1 FROM ${storage.table(host)}\n        WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid\n        FOR UPDATE`,\n      [hostId, company],\n    );\n  }\n  return locked;",
-      "replacement": "      `SELECT 1 FROM ${storage.table(host)}\n        WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid`,\n      [hostId, company],\n    );\n  }\n  return locked;",
+      "original": "        WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid\n        FOR UPDATE`,\n      [recordId, company],",
+      "replacement": "        WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid`,\n      [recordId, company],",
       "test": {
         "files": ["test/postgres/part-for-record-hold.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: what arrives for a line is held for it and let go with the need$"
