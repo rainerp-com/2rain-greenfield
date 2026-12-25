@@ -58,6 +58,7 @@ import { buildBookingCommand } from './booking-capability-executor.js';
 import { CustodyBookingRefused } from './document-stock-custody.js';
 import {
   attestStepStock,
+  movedAfter,
   postStepStock,
   readStepStock,
   reviewedStock,
@@ -1120,6 +1121,26 @@ async function reviewBookingStep(
         line: { ...line, outcome: 'refused', engineCode: error.reason },
       };
     }
+    if (
+      outcome === 'handOver' &&
+      stated &&
+      stock?.subject.leg !== null &&
+      stock &&
+      (await movedAfter(
+        client,
+        request.view,
+        { entityId: base.targetEntityId, recordId: a.target },
+        booking.bookingId,
+        stated.at,
+      ))
+    )
+      return {
+        line: {
+          ...line,
+          outcome: 'refused',
+          engineCode: 'booking.outBeforeTakenBack',
+        },
+      };
     const shown = stock && stockToShow(target, stock);
     if (stock && !shown) return { line: { ...line, outcome: 'refused' } };
     Object.assign(line, { stock: shown });
