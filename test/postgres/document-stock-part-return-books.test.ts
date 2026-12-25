@@ -221,26 +221,62 @@ test(
         });
 
         await t.test(
-          'the record of an archived job takes no new cost line',
+          'part comes back from an archived job, at the same cents and on that job',
           async () => {
-            const slip = await p.slipOf('2', [['2', '5']]);
-            const archive = (value: string) =>
+            // JOB-MARK-1: 4 of 10 parts at 40.00, 160.00 of 400.00. The mark is
+            // copied from the entry the goods went out with, as a whole return's
+            // always was, so an archive in between does not decide.
+            const own = await w.createHeader();
+            const item = await p.newItem();
+            await p.receive(item, [['10', '40']]);
+            const drafted = await w.draft('10', undefined, false, item, own);
+            await w.post(await w.review(drafted.id));
+            const slip = { id: drafted.id, line: drafted.line, item };
+            const archive = (id: string, value: string) =>
               pool.query(
                 `UPDATE ${w.table(w.f.block.header.entity)} SET archived_at=${value} WHERE record_id=$1`,
-                [job],
+                [id],
               );
-            const reviewed = await p.reviewBack(slip, [
-              { line: slip.line, quantity: '1' },
-            ]);
-            await archive('clock_timestamp()');
-            try {
-              await assert.rejects(p.confirm(reviewed), {
-                code: 'INVENTORY_STOCK_ACCOUNTING_REFUSED',
-              });
-            } finally {
-              await archive('NULL');
-            }
-            assert.deepEqual(await p.returns(slip), []);
+            const cost = async () =>
+              (
+                await pool.query<{ net: string }>(
+                  `SELECT coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END),0)::text AS net
+                     FROM platform.ledger_lines l JOIN platform.ledger_dimension_sets s USING (tenant_id,environment_id,company_id)
+                    WHERE s.set_id=l.dimension_set_id AND s.members->0->>'recordId'=$1`,
+                  [own],
+                )
+              ).rows[0]!.net;
+            assert.equal(await cost(), '40000');
+            await archive(own, 'clock_timestamp()');
+            const back = await p.putBack(slip, '4').then(
+              () => 'admitted',
+              (error: unknown) => String(error),
+            );
+            assert.equal(
+              back,
+              'admitted',
+              `part of the goods cannot come back from an archived job: ${back}`,
+            );
+            assert.equal(
+              await cost(),
+              '24000',
+              'the job does not hold 400.00 less 160.00',
+            );
+            await p.putBack(slip, '6');
+            assert.equal(await cost(), '0');
+            assert.equal((await p.returns(slip)).length, 2);
+
+            // A job chosen by a person is refused as before.
+            const fresh = await w.createHeader();
+            const next = await p.newItem();
+            await p.receive(next, [['1', '5']]);
+            const taken = await w.draft('1', undefined, false, next, fresh);
+            const reviewed = await w.review(taken.id);
+            await archive(fresh, 'clock_timestamp()');
+            await assert.rejects(
+              w.post(reviewed),
+              'new goods were booked on an archived job',
+            );
           },
         );
 
