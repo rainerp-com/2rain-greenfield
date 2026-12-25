@@ -7,7 +7,10 @@ import {
   type MadeTotal,
   type MadeTotalPlan,
 } from './made-totals-read.js';
-import type { CompiledMadeSource } from '../../canonical-model/src/made-totals.js';
+import type {
+  CompiledMadeSource,
+  UnreadTotal,
+} from '../../canonical-model/src/made-totals.js';
 import {
   NOT_VISIBLE_TO_YOU,
   type OwnRecordsPlan,
@@ -740,6 +743,8 @@ interface RawRecord {
    * clocked time withheld in its company): shown "Hidden", never a number.
    */
   rollupWithheld?: readonly string[];
+  /** MADE-PLAN-1: totals with no value, and why. */
+  rollupUnread?: Readonly<Record<string, UnreadTotal>>;
   revision: number;
   values: Readonly<Record<string, ImmutableJsonValue>>;
 }
@@ -21537,6 +21542,8 @@ function withRollupValues(
 ): RawRecord {
   if (!rollups.length) return record;
   const withheld: string[] = [];
+  // MADE-PLAN-1: the record opens, and the total says why it has no value.
+  const unread: Record<string, UnreadTotal> = {};
   const totals = Object.fromEntries(
     rollups.map((plan, index) => {
       const value = row[`rollup_total_${String(index)}`];
@@ -21549,19 +21556,12 @@ function withRollupValues(
             'a total of what a button made was not read',
             plan.fieldId,
           );
-        if (made === 'tooMany')
-          throw failure(
-            'MODULE_ROLLUP_VALUE_OVERFLOW',
-            'the total reads more records than one total may',
-            plan.fieldId,
-          );
         if (made === 'withheld') withheld.push(plan.fieldId);
-        return [
-          plan.fieldId,
-          made === 'withheld' || made === 'unknown'
-            ? null
-            : checkedRollupText(plan, made.value),
-        ];
+        else if (typeof made === 'string') unread[plan.fieldId] = made;
+        else if (fitsRollup(plan, made.value))
+          return [plan.fieldId, made.value];
+        else unread[plan.fieldId] = 'tooLarge';
+        return [plan.fieldId, null];
       }
       // TIME-TOTALS-1: read (or withheld whole) by resolveTimeTotals.
       if (timeTotalPlan(plan)) {
@@ -21593,6 +21593,9 @@ function withRollupValues(
     ...record,
     rollupValues: Object.freeze(totals),
     ...(withheld.length ? { rollupWithheld: Object.freeze(withheld) } : {}),
+    ...(Object.keys(unread).length
+      ? { rollupUnread: Object.freeze(unread) }
+      : {}),
   });
 }
 
@@ -21600,9 +21603,12 @@ function withRollupValues(
  * Obligation 5: a total that does not fit its declared precision is refused
  * by name, never shown truncated.
  */
-function checkedRollupText(plan: RollupReadPlan, text: string): string {
+function fitsRollup(plan: RollupReadPlan, text: string): boolean {
   const whole = text.replace(/^-/u, '').split('.')[0]!.replace(/^0+/u, '');
-  if (whole.length > plan.precision - plan.scale)
+  return whole.length <= plan.precision - plan.scale;
+}
+function checkedRollupText(plan: RollupReadPlan, text: string): string {
+  if (!fitsRollup(plan, text))
     throw failure(
       'MODULE_ROLLUP_VALUE_OVERFLOW',
       'the total does not fit its declared precision',
@@ -21819,6 +21825,7 @@ function withRollups(
   const values: Record<string, ImmutableJsonValue> = { ...dto.values };
   // TIME-TOTALS-1: a total the record's statement withheld is withheld here.
   const withheld = [...rollups.withheld];
+  const unread: Record<string, UnreadTotal> = { ...record.rollupUnread };
   for (const fieldId of rollups.authorized)
     if (record.rollupWithheld?.includes(fieldId)) withheld.push(fieldId);
     else values[fieldId] = record.rollupValues?.[fieldId] ?? null;
@@ -21853,11 +21860,19 @@ function withRollups(
         total.fieldId,
       );
     values[total.fieldId] = outcome.kind === 'value' ? outcome.value : null;
+    // What is left of a total that has no value says the same.
+    const [why] = [...derivedOperandIds(total.expression)].flatMap(
+      (operand) => unread[operand] ?? [],
+    );
+    if (why && values[total.fieldId] === null) unread[total.fieldId] = why;
   }
   return Object.freeze({
     ...dto,
     values: Object.freeze(values),
     ...(withheld.length ? { withheldFieldIds: Object.freeze(withheld) } : {}),
+    ...(Object.keys(unread).length
+      ? { unreadTotals: Object.freeze(unread) }
+      : {}),
   });
 }
 

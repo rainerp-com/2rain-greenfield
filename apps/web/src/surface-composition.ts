@@ -1,3 +1,4 @@
+import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
 import {
   NOT_SHOWN_FOR_ROLE,
   NOT_VISIBLE_TO_YOU,
@@ -422,6 +423,8 @@ export interface CompositionData {
   selectedDatasetId: string | null;
   url: string;
   scope: string | null;
+  /** MADE-PLAN-1: the hours clocked on it, where it has such a total. */
+  clocked?: ClockedHours;
   /** LINE-HOST-1: the record this line belongs to; absent on a record. */
   lineOf?: LineRecord;
   /** BILL-LINES-STAGE-1: why it is not billed in the stage it is in. */
@@ -1577,6 +1580,16 @@ export async function loadSurfaceComposition(
       view,
       surface.dataSourceQueryId,
     );
+    const hours =
+      read?.queryType === 'get'
+        ? read.rollups?.find(
+            (r) => r.source === 'timeEntries' && r.operator !== 'count',
+          )?.fieldId
+        : undefined;
+    const label = composition.fields.find((c) => c.field === hours)?.label;
+    const worked = hours === undefined ? undefined : record.values[hours];
+    if (label && typeof worked === 'string')
+      data.clocked = { label, hours: worked };
     data.fields = {
       ...data.fields,
       cells: clockedTotalCells(

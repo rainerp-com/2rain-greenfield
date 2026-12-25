@@ -2275,6 +2275,7 @@ const listMadePlan = z.strictObject({
   lineNumber: CanonicalIdSchema,
   description: CanonicalIdSchema.optional(),
   unit: CanonicalIdSchema.optional(),
+  draft: CanonicalIdSchema.optional(),
   neededOn: CanonicalIdSchema.optional(),
 });
 export const SurfaceListSchema = z.strictObject({

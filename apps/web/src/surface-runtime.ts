@@ -417,6 +417,7 @@ import {
   type ReviewedWork,
 } from './made-plan-page.js';
 import { madePlanDeclared } from '../../../packages/canonical-model/src/made-plan.js';
+import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
 import {
   BUYING_ORDER_LIST,
   buyingOrdersDeclared,
@@ -6328,6 +6329,8 @@ export async function readListTotals({
       if (withheld(field)) return { missing: NAME_NOT_SHOWN };
       if (!record || !Object.hasOwn(record.values, field))
         return { missing: why };
+      const unread = record.unreadTotals?.[field];
+      if (unread) return { missing: UNREAD_TOTALS[unread] };
       return text(record, field);
     };
     rows.set(
@@ -20504,7 +20507,7 @@ function renderPlan(page: MadePage, words: PlanWords): string {
     words.problems.length
       ? `<section class="panel" role="alert" aria-label="Not yet"><h2>Not yet</h2><ul>${words.problems.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul></section>`
       : ''
-  }<p>Missing = needed for made parts + promised − on hand − on the way − on drafts, for each item, through every level of the parts lists. “Promised” is what open orders and open work take themselves. What is on the way counts whatever day it comes. A minimum is not looked at here: see “Order from this list”.</p>${
+  }<p>Missing = needed for made parts + promised − on hand − on the way − on drafts, for each item, through every level of the parts lists. “Promised” is what open orders and open work take themselves. What is on the way counts whatever day it comes; “${escapeHtml(words.workLabel)}” count there in the stage a new one starts in and in the stages whose lines are promised, in no other. A minimum is not looked at here: see “Order from this list”.</p>${
     words.neededOn
       ? ''
       : '<p>No day of the orders is named in Customize, so no latest day is known.</p>'

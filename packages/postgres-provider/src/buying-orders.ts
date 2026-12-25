@@ -434,7 +434,10 @@ const madeBefore = async (
 
 export function buyingOrders(
   pool: Pool,
-  queries: Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>,
+  queries: Pick<
+    SemanticQueryGateway,
+    'invoke' | 'previewEligibility' | 'previewOwnRecordsOnly'
+  >,
   operations: Pick<
     SemanticOperationGateway,
     'invoke' | 'previewTaskEligibility'
@@ -461,7 +464,7 @@ export function buyingOrders(
     return true;
   };
   const making = (view: RequestRuntimeView, target: StorageTargetPayloadV1) =>
-    makingShape(view, target, (flow) => stagesOf(view, flow));
+    makingShape(view, target);
   const createOf = (view: RequestRuntimeView, entityId: string) => {
     const found = parsePinnedOperationCatalog(
       view.projections.operation.payload,

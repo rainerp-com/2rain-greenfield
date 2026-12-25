@@ -28,6 +28,7 @@ import {
   entity,
   field,
   JOB,
+  ns,
   ORDER,
   relation,
   type Json,
@@ -70,6 +71,7 @@ test('one key on the Buying worklist, and nothing without it', () => {
     partsList: relation(`${JOB}_list`),
     lineNumber: field(`${JOB}_lines_line_number`),
     description: field(`${JOB}_lines_description`),
+    draft: `${ns}state.${JOB}_draft`,
     neededOn: NEEDED_ON,
   });
   // Nothing else moves, and it goes away without a trace.
@@ -228,4 +230,44 @@ test('the form and the drafter propose the same change', async () => {
   assert.deepEqual(result.patch, built);
   assert.ok(scored.expect.outcome === 'madePlan');
   assert.equal(dueDraftProblem(scored.expect, result.patch), null);
+});
+
+test('which stages count is what the design names, whatever the lifecycle looks like', () => {
+  // A stage nobody gave a meaning between Draft and Open, one with a meaning,
+  // a shortcut past both and a way back.
+  const stages = changed(planned, {
+    kind: 'extendLifecycle',
+    entity: entity(JOB),
+    states: [{ label: 'Checked' }, { label: 'Waiting', role: 'inProgress' }],
+    transitions: [
+      { label: 'Check', from: 'Draft', to: 'Checked' },
+      { label: 'Park', from: 'Checked', to: 'Waiting' },
+      { label: 'Go on', from: 'Waiting', to: 'Open' },
+      { label: 'Start', from: 'Checked', to: 'Open' },
+      { label: 'Send back', from: 'Open', to: 'Checked' },
+    ],
+  });
+  const plan = madePlanOf(normalizeApplicationPackage(stages))!;
+  assert.equal(plan.draft, `${ns}state.${JOB}_draft`);
+  // Customize names a stage it adds as one whose lines count; the owner can
+  // take it off that list, and then nothing counts there.
+  assert.deepEqual(
+    [...plan.flow.states].sort(),
+    ['checked', 'open', 'waiting'].map((s) => `${ns}state.${JOB}_${s}`),
+  );
+  const open = changed(stages, {
+    kind: 'declareItemFlow',
+    schemaVersion: 'v6',
+    label: 'Jobs',
+    direction: 'demand',
+    recordType: entity(JOB),
+    lines: relation(`${JOB}_lines_parent`),
+    item: relation(`${JOB}_lines_product`),
+    quantity: field(`${JOB}_lines_needed`),
+    settled: { kind: 'lineStock' },
+    states: [`${ns}state.${JOB}_open`],
+  });
+  const narrowed = madePlanOf(normalizeApplicationPackage(open))!;
+  assert.deepEqual(narrowed.flow.states, [`${ns}state.${JOB}_open`]);
+  assert.equal(narrowed.draft, `${ns}state.${JOB}_draft`);
 });

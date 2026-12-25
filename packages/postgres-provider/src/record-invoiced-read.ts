@@ -96,17 +96,9 @@ export const storedInvoiceLinesSql = (company: string, record: RecordKey) => ({
                  FROM platform.open_item_supplied_by_source($3, $4) s
                UNION
                SELECT s.line_id::text, s.item_id::text
-                 FROM unnest($5::text[]) k(prefix)
-                CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1, $2, k.prefix) s
-                WHERE NOT s.released AND s.supply_key::jsonb->>3 = $4::uuid::text
+                 FROM platform.open_item_supplied_by_record($1, $2, $3, $4) s
                 ORDER BY 2, 1`,
-  values: [
-    DOCGEN_CAPABILITY,
-    company,
-    record.entityId,
-    record.recordId,
-    [keyPrefix(record.entityId), keyPrefix('$taken', record.entityId)],
-  ],
+  values: [DOCGEN_CAPABILITY, company, record.entityId, record.recordId],
 });
 
 export function storedInvoiceLinks(pool: Pool): InvoiceLinks {

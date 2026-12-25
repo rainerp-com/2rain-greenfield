@@ -3,6 +3,7 @@ import { startsAsNote } from './starting-value-words.js';
 import {
   COST_PLAN_HEADS,
   costPlanWords,
+  type ClockedHours,
 } from '../../../packages/canonical-model/src/cost-plan.js';
 import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
 import {
@@ -6608,6 +6609,7 @@ function renderCostObjectProfitAndLoss(
   record: SemanticRecordDto | undefined,
   invoiced = '',
   linked = '',
+  clocked?: ClockedHours,
 ): string {
   const report = record?.costObjectProfitAndLoss;
   if (!report) return '';
@@ -6646,7 +6648,7 @@ function renderCostObjectProfitAndLoss(
           .join('') +
         '</div>'
       : '') +
-    renderCostPlan(record?.costPlan) +
+    renderCostPlan(record?.costPlan, clocked) +
     invoiced +
     renderLabourCost(record) +
     linked +
@@ -6655,9 +6657,12 @@ function renderCostObjectProfitAndLoss(
 }
 
 /** MADE-PLAN-1: planned when it was opened, the cost so far, the difference. */
-function renderCostPlan(standing: SemanticRecordDto['costPlan']): string {
+function renderCostPlan(
+  standing: SemanticRecordDto['costPlan'],
+  clocked: ClockedHours | undefined,
+): string {
   if (!standing) return '';
-  const { rows, notes } = costPlanWords(standing);
+  const { rows, notes } = costPlanWords(standing, clocked);
   return (
     '<section class="cost-plan" aria-label="Planned and actual cost"><h3>Planned and actual cost</h3>' +
     (rows.length
@@ -7114,6 +7119,7 @@ function renderSections(context: SurfaceComponentContext): string {
           context.data.composition?.record ?? context.data.records[0],
           renderInvoiced(context),
           renderLinkedFigures(context),
+          context.data.composition?.clocked,
         ) +
         renderRecordChanges(context)
       : '';

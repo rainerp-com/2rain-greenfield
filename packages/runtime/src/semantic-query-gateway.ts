@@ -28,6 +28,7 @@ import type { OpenItemLedgerBinding } from '../../canonical-model/src/open-item-
 import type { RecordProfitabilityPosting } from '../../canonical-model/src/record-profitability.js';
 import type { FinishStanding } from '../../canonical-model/src/stock-finish.js';
 import type { CostPlanStanding } from '../../canonical-model/src/cost-plan.js';
+import type { UnreadTotal } from '../../canonical-model/src/made-totals.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   derivedOperandIds,
@@ -288,6 +289,8 @@ export interface SemanticRecordDto {
    * person who may not read what items cost, set or not.
    */
   readonly withheldFieldIds?: readonly string[];
+  /** MADE-PLAN-1: totals the reader may read that have no value, and why. */
+  readonly unreadTotals?: Readonly<Record<string, UnreadTotal>>;
 }
 
 export interface SemanticQueryResultEnvelope {

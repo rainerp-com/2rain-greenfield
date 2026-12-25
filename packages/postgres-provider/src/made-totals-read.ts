@@ -9,6 +9,7 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
   MADE_TOTAL_RECORDS,
   type CompiledMadeSource,
+  type UnreadTotal,
 } from '../../canonical-model/src/made-totals.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { creditedOnLines } from './billing-credited.js';
@@ -210,9 +211,8 @@ export async function madeLinks(
   return { ids: rows.map((r) => r.id), credited: 0n };
 }
 
-/** A value; not shown to this person; not one amount; or too much to read. */
-export type MadeTotal =
-  { readonly value: string } | 'withheld' | 'unknown' | 'tooMany';
+/** A value; not shown to this person; or why there is none (`UnreadTotal`). */
+export type MadeTotal = { readonly value: string } | 'withheld' | UnreadTotal;
 
 export async function madeTotal(
   client: PoolClient,
@@ -258,6 +258,7 @@ export async function madeTotal(
   const [read] = rows;
   if (count) return { value: read!.records };
   // An amount nobody filled, or one in another currency, is no part of a sum.
-  if (read!.missing !== '0' || read!.others !== '0') return 'unknown';
+  if (read!.others !== '0') return 'otherCurrency';
+  if (read!.missing !== '0') return 'noAmount';
   return { value: read!.total };
 }

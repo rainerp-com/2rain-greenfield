@@ -43,7 +43,10 @@ import { moduleRead } from './stock-numbers-read.js';
 import { unitCode, unitFactors } from './unit-factors-read.js';
 
 type Row = Record<string, unknown>;
-type Queries = Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>;
+type Queries = Pick<
+  SemanticQueryGateway,
+  'invoke' | 'previewEligibility' | 'previewOwnRecordsOnly'
+>;
 
 /** Lines of one kind read for one plan. More are never left out in silence. */
 const MOST_LINES = 20_000;
@@ -55,7 +58,7 @@ export interface MakingShape extends MadePlan {
   readonly entityId: string;
   readonly lineEntityId: string;
   readonly open: ReadonlySet<string>;
-  /** On the way to open. */
+  /** The stage a new one starts in, as the design names it. */
   readonly before: ReadonlySet<string>;
   /** Goods it finished stand in stock already and are counted. */
   readonly finishes: boolean;
@@ -63,7 +66,6 @@ export interface MakingShape extends MadePlan {
 export function makingShape(
   view: RequestRuntimeView,
   target: StorageTargetPayloadV1,
-  stages: (flow: ItemFlowRead) => Pick<MakingShape, 'open' | 'before'>,
 ): MakingShape | null {
   const plan = madePlanOf(view.projections.surface.payload);
   const parent =
@@ -75,7 +77,8 @@ export function makingShape(
   };
   return {
     ...plan,
-    ...stages(plan.flow),
+    open: new Set(plan.flow.states),
+    before: new Set(plan.draft === undefined ? [] : [plan.draft]),
     entityId: parent.targetEntityId,
     lineEntityId: parent.sourceEntityId,
     finishes: (operations ?? []).some((o) => {
@@ -396,7 +399,9 @@ export async function readMadePlan(
     for (const queryId of [getOf(type), queryOf(type)])
       if (
         (await queries.previewEligibility(view, queryId, company)) !==
-        'eligible'
+          'eligible' ||
+        // Of a part of the records only, the plan would be short.
+        (await queries.previewOwnRecordsOnly(view, queryId, [company]))
       )
         return 'withheld';
   const catalog = view.projections.operation.payload;

@@ -1,4 +1,5 @@
 import { SavedAddressSchema } from '@north-star/canonical-model';
+import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
 import type { DerivedTerm } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
 import type {
@@ -281,6 +282,9 @@ export function displayFieldValue(
   /** The line's header record, when a line is shown under it. */
   header?: SemanticRecordDto,
 ): string {
+  // MADE-PLAN-1: a total that has no value says why.
+  const unread = value === null ? record.unreadTotals?.[fieldId] : undefined;
+  if (unread) return UNREAD_TOTALS[unread];
   // A logical dateTime prints its capture in record zone (ADR-0087).
   const recorded = recordZoneText(value);
   if (recorded !== null) return recorded;

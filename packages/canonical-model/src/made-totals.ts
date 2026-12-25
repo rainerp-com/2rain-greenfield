@@ -2,6 +2,7 @@ import {
   documentGenerationsOf,
   type DocumentGenerationDeclaration,
 } from './document-generation.js';
+import { hasStageMeaning } from './bill-stages.js';
 import type { VersionedNormalizedApplicationPackage } from './index.js';
 import {
   bindOpenItems,
@@ -30,8 +31,17 @@ import {
  */
 export const MADE_TOTAL_QUERY_READER = 228;
 export const MADE_TOTAL_SOURCE = 'made' as const;
-/** Records one total reads. More are refused by name, never left out. */
-export const MADE_TOTAL_RECORDS = 5000;
+/** Records one total reads. With more it says so; none is ever left out. */
+export const MADE_TOTAL_RECORDS = 50_000;
+
+/** Why a total that may be read has no value. The record opens all the same. */
+export type UnreadTotal = 'tooMany' | 'otherCurrency' | 'noAmount' | 'tooLarge';
+export const UNREAD_TOTALS: Readonly<Record<UnreadTotal, string>> = {
+  tooMany: 'Not worked out: more than 50,000 lines',
+  otherCurrency: 'Not one amount: an invoice is in another currency',
+  noAmount: 'Not known: one of these records has no amount',
+  tooLarge: 'Not shown: the amount is longer than this field',
+};
 
 export const MADE_TOTAL_SENTENCES = {
   shape:
@@ -171,13 +181,19 @@ export function stagesOfType(
       .filter(
         (t) =>
           ('meaning' in t && t.meaning === 'cancels') ||
-          v6.operations.some(
-            (o) =>
-              active(o) &&
-              o.effect.kind === 'transitionStateEffect' &&
-              o.effect.transition.targetId === t.transitionId &&
-              o.operationId.endsWith('_action_cancel'),
-          ),
+          // The owner gave that stage the meaning Blocked.
+          (hasStageMeaning(
+            def.surfaces,
+            String(t.toState.targetId),
+            'blocked',
+          ) &&
+            v6.operations.some(
+              (o) =>
+                active(o) &&
+                o.effect.kind === 'transitionStateEffect' &&
+                o.effect.transition.targetId === t.transitionId &&
+                o.operationId.endsWith('_action_cancel'),
+            )),
       )
       .map((t) => String(t.toState.targetId)),
   );

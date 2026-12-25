@@ -7,6 +7,7 @@
     "authoredLanguage:$.operations[].lineStock.host.costPlan.$presence",
     "authoredLanguage:$.surfaces[].list.madePlan.$presence",
     "authoredLanguage:$.surfaces[].list.madePlan.description.$presence",
+    "authoredLanguage:$.surfaces[].list.madePlan.draft.$presence",
     "authoredLanguage:$.surfaces[].list.madePlan.due.$presence",
     "authoredLanguage:$.surfaces[].list.madePlan.neededOn.$presence",
     "authoredLanguage:$.surfaces[].list.madePlan.partsList.$presence",

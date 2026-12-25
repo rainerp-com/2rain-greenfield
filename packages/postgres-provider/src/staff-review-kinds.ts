@@ -209,6 +209,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     addBookingSlotTasks: ['corrections', 'dates'],
+    // MADE-PLAN-1: what was billed so far, and what is left, as a value.
+    addDerivedValue: ['kind=made'],
   },
 });
 

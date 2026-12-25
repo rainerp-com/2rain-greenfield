@@ -374,6 +374,13 @@ function madePlanProblem(
         (sources === null || sources.includes(f.entity.targetId)) &&
         kinds.includes(f.fieldType.kind),
     );
+  const starts = model.stateMachines.find(
+    (m) => m.lifecycle === 'active' && m.entity.targetId === record,
+  )?.initialState.targetId;
+  if (
+    plan.draft !== (flow.states.includes(String(starts)) ? undefined : starts)
+  )
+    return 'a plan for made parts names the stage a new record starts in, unless its lines are promised there';
   const dated = itemFlowsOf(model).flatMap((f) => {
     const own = f.direction === 'demand' && relation(f.parentRelationId);
     return own ? [own.sourceEntity.targetId, own.targetEntity.targetId] : [];

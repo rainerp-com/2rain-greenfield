@@ -35,6 +35,10 @@ export interface MadePlanDeclaration {
   readonly lineNumber: string;
   readonly description?: string | undefined;
   readonly unit?: string | undefined;
+  /** The stage a new one starts in, where its lines are not promised yet: a
+   * record there is on the way. One in any other stage the design does not
+   * name is not counted, whatever the lifecycle looks like. */
+  readonly draft?: string | undefined;
   /** A date of an order whose lines are promised, or of those lines. */
   readonly neededOn?: string | undefined;
 }

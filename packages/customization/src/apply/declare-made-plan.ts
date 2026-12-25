@@ -222,6 +222,11 @@ export function applyMadePlan(
   );
   const description = own(line, fieldOf(lineEntityId, 'description'), text);
   const unit = own(line, fieldOf(lineEntityId, 'unit'), text);
+  // Said by the lifecycle itself, never worked out from its shape.
+  const starts = target(
+    rows(authored, 'stateMachines').find((m) => target(m.entity) === entityId)
+      ?.initialState,
+  );
   const plan: MadePlanDeclaration = {
     figure: flow.figureId,
     makes: patch.makes,
@@ -233,6 +238,7 @@ export function applyMadePlan(
     lineNumber,
     ...(description && { description }),
     ...(unit && { unit }),
+    ...(flow.states.includes(starts) ? {} : { draft: starts }),
     ...(patch.neededOn && { neededOn: patch.neededOn }),
   };
   // What must be filled and nobody would fill: said now, not at each press.
