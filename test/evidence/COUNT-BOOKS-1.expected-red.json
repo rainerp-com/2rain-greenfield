@@ -383,7 +383,7 @@
         {
           "file": "test/postgres/count-books.test.ts",
           "name": "a product keeps the one currency it has",
-          "expected": "other?.kind === 'refused'"
+          "expected": "kind === 'refused'"
         }
       ]
     },
