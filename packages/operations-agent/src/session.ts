@@ -47,6 +47,7 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { postsStockDifference } from '../../canonical-model/src/stock-difference.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -1989,7 +1990,8 @@ export class OperationsAgentSession {
       // has no place for these figures: the document's own page has.
       for (const step of steps)
         if (
-          await this.#options.runtime.operationGateway.showsFiguresFirst(
+          postsStockDifference(step.operation) &&
+          (await this.#options.runtime.operationGateway.showsFiguresFirst(
             view,
             step.operation.operationId,
             {
@@ -1997,7 +1999,7 @@ export class OperationsAgentSession {
                 typeof step.recordId === 'string' ? step.recordId : null,
               company: this.#options.companyId,
             },
-          )
+          ))
         )
           throw new ToolInputError(
             'This company keeps its stock in the books, so posting this books money. A person reads what it books and says yes on the document itself: open the document and press Post there. Everything before that can still be planned here.',
