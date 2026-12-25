@@ -262,7 +262,13 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button>': 1,
     '<button class="secondary-action">': 1,
     // LOT-SERIAL-2: and Find on "Where did this number go".
-    '<button type="submit">': 2,
+    // SHOP-STOCK-1 adds six: Show for a company, the days, a pick list's day
+    // and its ticked records, Save the date, and the yes to an expired lot.
+    '<button type="submit">': 8,
+    // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
+    // dates of one item on or off.
+    '<button type="submit" class="primary-action">': 1,
+    '<button type="submit" class="secondary-action">': 2,
   },
   'apps/web/src/surface-runtime.ts': {
     '<button>': 3,

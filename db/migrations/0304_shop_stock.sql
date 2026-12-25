@@ -112,29 +112,26 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
         AND (items IS NULL OR x.item_id=ANY(items)) ORDER BY x.item_id,x.lot,x.change_no DESC) d
     WHERE d.expires_on IS NOT NULL
 $$;
--- May this person bring stock in there? Whoever may post one of the documents that do may say how long a lot is
--- good. The document's own right is asked, as its posting asks it (0104).
-CREATE FUNCTION north_star_internal.stock_lot_date_permitted(released uuid,c uuid) RETURNS boolean
+-- May this person bring stock in there? Whoever may post one of the documents that do (a receipt, an adjustment, a
+-- transfer, a count, or an owner's own document that receives) may say how long a lot is good. The provider that
+-- posts them names those operations of the live release; each one's own right is asked here, as its posting asks it
+-- (0104).
+CREATE FUNCTION platform.stock_lot_date_allowed(c uuid,operations text[]) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+  SELECT north_star_internal.stock_part_person(c) IS NOT NULL AND EXISTS (SELECT FROM platform.active_release_pointers p
+    CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(p.release_id,
       'northstar.compiler:projection-family.operation-catalog')->'operations') op
-    JOIN jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+    JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(p.release_id,
       'northstar.compiler:projection-family.query-catalog')->'queries') q ON q->>'queryId'=op->>'readBackQueryId'
-    WHERE op->>'lifecycle'='active' AND op#>>'{effect,capability,targetId}' IS NOT NULL
-      AND (op#>>'{documentPosting,effect}'='receive' OR split_part(op->>'operationId',':operation.',2) IN ('goods_receipt_post','inventory_transaction_post'))
-      AND north_star_internal.stock_route_permitted(released,jsonb_set(op,'{stockBinding}',jsonb_build_object('familyId',q->>'sourceEntityId')),c))
+    WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+      AND op->>'lifecycle'='active' AND op->>'operationId'=ANY(operations)
+      AND north_star_internal.stock_route_permitted(p.release_id,jsonb_set(op,'{stockBinding}',jsonb_build_object('familyId',q->>'sourceEntityId')),c))
 $$;
-CREATE FUNCTION platform.stock_lot_date_allowed(c uuid) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT coalesce((SELECT north_star_internal.stock_lot_date_permitted(p.release_id,c) FROM platform.active_release_pointers p
-    WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())),false)
-    AND north_star_internal.stock_part_person(c) IS NOT NULL
-$$;
-CREATE FUNCTION platform.stock_lot_date_set(c uuid,item uuid,named text,until date) RETURNS void
+CREATE FUNCTION platform.stock_lot_date_set(c uuid,item uuid,named text,until date,operations text[]) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE stands date; BEGIN
   IF NOT EXISTS (SELECT FROM platform.stock_parts_on(c) p WHERE (p.part,p.item_id)=('lotExpiry',item)) THEN RAISE EXCEPTION 'stockLot.itemOff'; END IF;
-  IF NOT platform.stock_lot_date_allowed(c) THEN RAISE EXCEPTION 'stockLot.denied'; END IF;
+  IF NOT platform.stock_lot_date_allowed(c,operations) THEN RAISE EXCEPTION 'stockLot.denied'; END IF;
   IF until NOT BETWEEN '2000-01-01' AND '2199-12-31' THEN RAISE EXCEPTION 'stockLot.dateInvalid'; END IF;
   SELECT d.expires_on INTO stands FROM north_star_internal.stock_lot_dates_of(c,ARRAY[item],NULL) d WHERE d.lot=named;
   IF stands IS NOT DISTINCT FROM until THEN RETURN; END IF;
@@ -202,13 +199,13 @@ $$;
 REVOKE ALL ON FUNCTION north_star_internal.stock_books_closed_through(uuid),north_star_internal.stock_part_row_kept(),north_star_internal.stock_part_open(text),
   north_star_internal.stock_part_person(uuid),platform.stock_parts_on(uuid),platform.stock_parts_shown(),
   platform.stock_part_set(uuid,text,uuid,boolean),north_star_internal.stock_lot_dates_of(uuid,uuid[],date),
-  north_star_internal.stock_lot_date_permitted(uuid,uuid),platform.stock_lot_date_allowed(uuid),
-  platform.stock_lot_date_set(uuid,uuid,text,date),platform.stock_expired_allow(uuid,uuid,text,date,numeric,text),
+  platform.stock_lot_date_allowed(uuid,text[]),
+  platform.stock_lot_date_set(uuid,uuid,text,date,text[]),platform.stock_expired_allow(uuid,uuid,text,date,numeric,text),
   platform.stock_expired_yeses(uuid,uuid),platform.stock_lot_date_changes(uuid,uuid),north_star_internal.stock_expired_take(uuid,text,text,date,jsonb) FROM PUBLIC;
 -- The page's reads of stock run as the module role, and so does the posting.
 GRANT EXECUTE ON FUNCTION north_star_internal.stock_books_closed_through(uuid),north_star_internal.stock_lot_dates_of(uuid,uuid[],date),
   north_star_internal.stock_expired_take(uuid,text,text,date,jsonb) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.stock_parts_on(uuid),platform.stock_parts_shown(),platform.stock_part_set(uuid,text,uuid,boolean),
-  platform.stock_lot_date_allowed(uuid),platform.stock_lot_date_set(uuid,uuid,text,date),
+  platform.stock_lot_date_allowed(uuid,text[]),platform.stock_lot_date_set(uuid,uuid,text,date,text[]),
   platform.stock_expired_allow(uuid,uuid,text,date,numeric,text),platform.stock_expired_yeses(uuid,uuid),
   platform.stock_lot_date_changes(uuid,uuid) TO north_star_runtime;

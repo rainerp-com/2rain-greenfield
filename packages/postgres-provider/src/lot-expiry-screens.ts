@@ -11,6 +11,9 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { getOf } from './line-stock-position-read.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { RECEIVING_CAPABILITY_ID } from './goods-receipt.js';
+import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
 import { storageOf } from './charge-so-far.js';
 import {
   fulfillmentColumn,
@@ -51,6 +54,26 @@ const SENTENCES: Readonly<Record<string, string>> = {
   'stockLot.changed':
     'This lot has another date now, or it is not expired. Nothing was changed. Look at it again.',
 };
+
+const POSTS_STOCK: ReadonlySet<string> = new Set([
+  INVENTORY_POSTING_CAPABILITY_ID,
+  RECEIVING_CAPABILITY_ID,
+]);
+/** The operations of this release that post a document which can bring stock
+ * in; the database asks the person's right to each. */
+const bringStockIn = (view: RequestRuntimeView): readonly string[] =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
+    (op) => {
+      const posting = 'documentPosting' in op ? op.documentPosting : undefined;
+      const receives =
+        posting && 'effect' in posting
+          ? posting.effect === 'receive'
+          : op.confirmation === 'humanRequired' &&
+            op.effect.kind === 'registeredCapabilityEffect' &&
+            POSTS_STOCK.has(op.effect.capability.targetId);
+      return op.lifecycle === 'active' && receives ? [op.operationId] : [];
+    },
+  );
 
 export interface ExpiringLot {
   readonly itemId: string;
@@ -205,11 +228,12 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         readonly expires: string | null;
       },
     ): Promise<string | null> {
-      return write(view, 'SELECT platform.stock_lot_date_set($1,$2,$3,$4)', [
+      return write(view, 'SELECT platform.stock_lot_date_set($1,$2,$3,$4,$5)', [
         change.company,
         change.itemId,
         canonicalStockTrackingNumber(change.lot),
         change.expires,
+        bringStockIn(view),
       ]);
     },
     allow(
@@ -314,8 +338,8 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         async (client) => ({
           mayDate: (
             await client.query<{ may: boolean }>(
-              'SELECT platform.stock_lot_date_allowed($1::uuid) AS may',
-              [company],
+              'SELECT platform.stock_lot_date_allowed($1::uuid,$2) AS may',
+              [company, bringStockIn(view)],
             )
           ).rows[0]!.may,
           dates: asked.itemId

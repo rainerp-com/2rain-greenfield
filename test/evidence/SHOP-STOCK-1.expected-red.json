@@ -79,7 +79,7 @@
       "name": "ss1-date-without-the-right",
       "claim": "A lot gets its date only from a person who may bring stock in there. The mutant asks for no right.",
       "file": "db/migrations/0304_shop_stock.sql",
-      "original": "IF NOT platform.stock_lot_date_allowed(c) THEN",
+      "original": "IF NOT platform.stock_lot_date_allowed(c,operations) THEN",
       "replacement": "IF false THEN",
       "test": {
         "files": ["test/postgres/shop-stock-ship.test.ts"]
