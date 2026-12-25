@@ -394,7 +394,7 @@
         {
           "file": "test/unit/report-chart.test.ts",
           "name": "bars over time show the latest side by side, the earlier ones as Other",
-          "expected": "118\\.00|TypeError|12"
+          "expected": "reading 'value'"
         }
       ]
     },
@@ -493,10 +493,10 @@
     },
     {
       "name": "budget-none-is-not-zero",
-      "claim": "A result nobody budgeted on one side is not compared.",
+      "claim": "A side nobody budgeted is never shown as a budget of 0.00.",
       "file": "packages/postgres-provider/src/ledger-budget.ts",
-      "original": "      ...(income &&\n        expense && {",
-      "replacement": "      ...((income ?? expense) && {",
+      "original": "    totals: {\n      ...sums,\n",
+      "replacement": "    totals: {\n      income: { amount: '0', partly: false, without: 0 },\n      ...sums,\n",
       "test": {
         "files": ["test/unit/company-budget.test.ts"]
       },
@@ -504,12 +504,12 @@
         {
           "file": "test/unit/company-budget.test.ts",
           "name": "no budget is never a budget of 0.00, and a sum says what has none",
-          "expected": "undefined|No budget"
+          "expected": "0\\.00"
         },
         {
           "file": "test/unit/company-budget.test.ts",
           "name": "a period with a budget and nothing posted at all still has its result",
-          "expected": "No budget|undefined"
+          "expected": "0\\.00"
         }
       ]
     },
