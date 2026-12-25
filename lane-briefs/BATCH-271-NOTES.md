@@ -7,7 +7,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | BUDGET-CHARTS-1 | 271 | ACCEPTED, small points read too: 067f2a9db or later |
 | MONEY-ASKS-1 | 271 | in review, third round (two small repairs); try its conflicts on the -try branch now |
 | BILLED-STANDS-1 | 271 | in review, third round (two small repairs); try its conflicts on the -try branch now |
-| SECTIONS-ONE-BILL-1 | 271 | in review, second round |
+| SECTIONS-ONE-BILL-1 | 271 | ACCEPTED at 00d525434; controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | BOOKS-MONTH-1 | 271 | in review, third round (one condition left); try its conflicts on the -try branch now |
 | SHOP-STOCK-1 | 271 | ACCEPTED at 82af8f99a; its controls and record follow: take the newest commit by Claude once the record says BUILT, the code can be joined now |
 | WAITING-STOCK-1 | 271 | in review, second round |
@@ -15,7 +15,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | MADE-PLAN-1 | 271 | in review, second round |
 | PAPERS-LINKED-1 | 271 | in review, second round |
 | TAKEN-LINE-1 | 271 | being built |
-| MOVE-IN-1 | 271 | in review, first round |
+| MOVE-IN-1 | 271 | in review, second round (two small repairs); try its conflicts on the -try branch now |
 | SMALL-GAPS-271 | 271 | being built |
 | DROP-SHIP-1 | 271 | being built |
 | FIRST-PAGE-1 | 271 | being built |
@@ -42,3 +42,5 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 - PAPERS-LINKED-1: staff_member_closed_part, transition_guard_signature, contact_version_allowed from their last text; moves by MONEY-ASKS-1 or SECTIONS-ONE-BILL-1 on a linked section must not void a signed paper when nothing printed changed.
 - SHOP-STOCK-1: ten controls name 0304: renumber them too; CLASSIFIED is regenerated at the end.
 - LOOSE-ENDS-271: require_record_archivable has an eighth reason, timeUnapproved: another lane's own reason takes the next place in that list.
+- SECTIONS-ONE-BILL-1: shards 498 and 499, record-state-move.ts; BILLED-STANDS-1's interpreter must not bring leavesCancelled back.
+- MOVE-IN-1: the five stock functions start from ITS 0304, not from 0299: SHOP-STOCK-1 and MADE-PLAN-1, if they restate one of them, are laid on top.
