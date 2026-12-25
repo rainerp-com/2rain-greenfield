@@ -63,6 +63,9 @@ const html = async (path = '/') => {
     to: response.headers().location,
   };
 };
+/** Where `/` leads whoever has no page: Today, with its company. */
+const TODAY_IN_ITS_COMPANY =
+  /^\/\?northstar\.app%3Aparameter\.on_hand_legal_entity_id=/u;
 const part = (key: string) =>
   clicks.page.locator(`[data-first-page-part="${key}"]`);
 
@@ -137,7 +140,7 @@ test('a right taken away takes its part off the page, not even its name is left'
   // Every part of the page was about jobs: Today opens, as without a page.
   const { to, text } = await html();
   assert.doesNotMatch(text, /data-first-page/u);
-  if (to) assert.match(to, /surface=/u);
+  assert.match(to ?? '', TODAY_IN_ITS_COMPANY);
   await w.holdsOnly(w.ben, {
     key: TECHNICIAN,
     may: (id) => technicianMay(id) && !/custom_jobs_create/u.test(id),
@@ -186,12 +189,10 @@ test('who has no page opens Today exactly as before', async () => {
   assert.equal((await html(chosen)).status, 200);
   const first = await html();
   assert.equal(first.status, 303);
-  assert.equal(
-    new URL(first.to!, app.baseUrl).searchParams.get('surface'),
-    `${NS}:surface.inventory_today`,
-  );
+  assert.match(first.to ?? '', TODAY_IN_ITS_COMPANY);
   const page = await html(first.to);
   assert.equal(page.status, 200);
+  assert.match(page.text, /<title>Today · /u);
   assert.doesNotMatch(page.text, /data-first-page/u);
   // A company that is not theirs is refused, a role that is not named ignored.
   await signIn('buyer');

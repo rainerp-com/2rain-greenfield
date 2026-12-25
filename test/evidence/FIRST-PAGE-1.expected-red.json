@@ -9,9 +9,7 @@
       "original": "  const conditions = own.map(",
       "replacement": "  const conditions = own.slice(own.length).map(",
       "test": {
-        "files": [
-          "test/postgres/step-late.test.ts"
-        ],
+        "files": ["test/postgres/step-late.test.ts"],
         "namePattern": "by a date: the oldest first|a technician meets their own late jobs"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "        if (days?.length !== 0) continue;",
       "replacement": "        void days;",
       "test": {
-        "files": [
-          "test/postgres/step-late.test.ts"
-        ],
+        "files": ["test/postgres/step-late.test.ts"],
         "namePattern": "a technician meets their own late jobs|who may not open the closed days"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "        if (hidden.has(fieldId)) continue;",
       "replacement": "        void hidden;",
       "test": {
-        "files": [
-          "test/postgres/step-late.test.ts"
-        ],
+        "files": ["test/postgres/step-late.test.ts"],
         "namePattern": "by a date: the oldest first|a technician meets their own late jobs|a date hidden from the role"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "WHEN moved.at IS NULL AND $9 THEN",
       "replacement": "WHEN moved.at IS NULL AND ($9 OR true) THEN",
       "test": {
-        "files": [
-          "test/postgres/step-late.test.ts"
-        ],
+        "files": ["test/postgres/step-late.test.ts"],
         "namePattern": "a stage no change tells of"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "  if (rows.length > RECORDS) throw new TooMany();",
       "replacement": "  void TooMany;",
       "test": {
-        "files": [
-          "test/postgres/step-late.test.ts"
-        ],
+        "files": ["test/postgres/step-late.test.ts"],
         "namePattern": "by a date: the oldest first|10,000 open records"
       },
       "kills": [
@@ -109,9 +99,7 @@
       "original": "                 OR membership.legal_entity_id = $4::uuid)",
       "replacement": "                 OR membership.legal_entity_id = $4::uuid OR true)",
       "test": {
-        "files": [
-          "test/postgres/step-late.test.ts"
-        ],
+        "files": ["test/postgres/step-late.test.ts"],
         "namePattern": "a role held in one company"
       },
       "kills": [
@@ -129,9 +117,7 @@
       "original": "    if (!by.weekdays.includes(weekday)) continue;",
       "replacement": "    void weekday;",
       "test": {
-        "files": [
-          "test/unit/step-deadline.test.ts"
-        ]
+        "files": ["test/unit/step-deadline.test.ts"]
       },
       "kills": [
         {
@@ -153,9 +139,7 @@
       "original": "    if (spans.some(([from, to]) => day >= from && day <= to)) continue;",
       "replacement": "    void spans;",
       "test": {
-        "files": [
-          "test/unit/step-deadline.test.ts"
-        ]
+        "files": ["test/unit/step-deadline.test.ts"]
       },
       "kills": [
         {
@@ -177,9 +161,7 @@
       "original": "row.daysLate !== null && row.daysLate > 0",
       "replacement": "row.daysLate !== null && row.daysLate >= 0",
       "test": {
-        "files": [
-          "test/unit/step-deadline.test.ts"
-        ]
+        "files": ["test/unit/step-deadline.test.ts"]
       },
       "kills": [
         {
@@ -196,9 +178,7 @@
       "original": ")) !== 'eligible'\n    )",
       "replacement": ")) === undefined\n    )",
       "test": {
-        "files": [
-          "test/postgres/first-page-clicks.test.ts"
-        ],
+        "files": ["test/postgres/first-page-clicks.test.ts"],
         "namePattern": "a right taken away"
       },
       "kills": [
@@ -216,9 +196,7 @@
       "original": "declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0",
       "replacement": "declaresFirstPages(original) ? 0 : 0",
       "test": {
-        "files": [
-          "test/unit/first-page-customize.test.ts"
-        ]
+        "files": ["test/unit/first-page-customize.test.ts"]
       },
       "kills": [
         {
@@ -235,9 +213,7 @@
       "original": "  'declareDue',\n  'declareLifecycle',",
       "replacement": "  'declareDue',\n  'declareFirstPage',\n  'declareLifecycle',",
       "test": {
-        "files": [
-          "test/unit/first-page-customize.test.ts"
-        ]
+        "files": ["test/unit/first-page-customize.test.ts"]
       },
       "kills": [
         {
