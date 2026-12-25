@@ -28,6 +28,11 @@ New steps, for every design (Customize, assistant, page): end the booking of wha
 - An undo compares today's steps with those of the release of the press, and refuses where one that ran is gone.
 - A price of 0.00 bills nothing; the rent is invoiced alone. No price refuses and says where to fill it in.
 
+## What two review rounds found
+
+Round 1: an undo at price 0.00 left the rent invoice; a minute between reading and yes refused; a standing booking stopped the undo; an edited draft stopped the report. Round 2: rent billed in advance ran past the loss; a unit that came back early kept the order's rent going; the minimum of an ended month was dropped. Each was corrected with a test and a control.
+Found while testing them: an order billed by its own dates could not report losses at all, because a loss was taken for a pause (`billing-pauses.ts`); a rent line in advance ended with its period and could not be posted before it.
+
 ## Shared code that changed, and why
 
 - `db/migrations/0294_lost_unit.sql`: seven functions restated whole with the two lines of a loss (stock pairing, stock of booked units, fulfil, apply, corrections, live answer, linked state) and the closed parts of the real sign-in.
@@ -56,7 +61,14 @@ New steps, for every design (Customize, assistant, page): end the booking of wha
 
 ## Gates
 
-GATES
+Run in the lane, on the code of round 3. No Docker here: PostgreSQL 16 ran beside it.
+
+- Typecheck, eslint and prettier on touched files, `regen-shared.mjs --check`, schema snapshot, expected-red validate (6,846 entries): green.
+- New PostgreSQL files: `lost-unit` 11, `-bare` 10, `-dates` 6, `-ahead` 2, `-clicks` 1 (Chromium): all pass.
+- 100 existing PostgreSQL files on steps, booking, hire corrections, billing, pauses, undo, exchange, stock and invoices: all pass. They ran before the check for a dropped minimum moved into the domain; after that move the five new files, four billing files and `billing-rules` (71) ran again: pass.
+- Unit: all 428 files pass, `language-conformance-ledger` (24) alone, because it ran out of memory beside others.
+- Architecture: 8 tests fail because they start Docker containers; every other one passes.
+- Controls: 36 new and the 2 re-pointed ones run red and restored, one by one.
 
 ## Test it yourself
 
