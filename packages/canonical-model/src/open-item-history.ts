@@ -234,6 +234,9 @@ export function openItemsAt(history: OpenItemHistory, day: string) {
       ...ends.flatMap((end) => (end ? [end.from] : [])),
     );
     if (!live({ from, withdrawn: application.withdrawn }, day)) continue;
+    // MOVE-IN-1: a bill of the old system ends on the day it came in on. What
+    // was on it for a while stayed open on its other end.
+    if (ends.some((end) => end?.withdrawn && end.withdrawn <= day)) continue;
     for (const key of application.ends)
       applied.set(key, (applied.get(key) ?? 0n) + application.amount);
   }

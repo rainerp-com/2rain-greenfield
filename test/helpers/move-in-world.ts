@@ -84,8 +84,11 @@ export async function moveInWorld(
     'SELECT tenant_id AS t,environment_id AS e FROM platform.active_release_pointers LIMIT 1',
   );
   const scope = [rows[0]!.t, rows[0]!.e] as const;
-  const party = async (number: string, name: string) => {
-    const recordId = randomUUID();
+  const party = async (
+    number: string,
+    name: string,
+    recordId: string = randomUUID(),
+  ) => {
     const result = await world.invoke('party_create', {
       recordId,
       relations: {},
@@ -202,6 +205,9 @@ export async function moveInWorld(
         },
         actor,
       ),
+    /** How many bytes Confirm sends. */
+    bytes: (review: BillsPage) =>
+      new URLSearchParams(formOf(review.html, 'enter')).toString().length,
     /** Press Confirm on what a review shows. */
     confirm: (
       local: string,

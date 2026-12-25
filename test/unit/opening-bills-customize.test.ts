@@ -11,6 +11,7 @@ import {
   openingCents,
   openingDay,
   pastedBills,
+  tooLongForOnePress,
   typedBills,
   type OpeningBillsRead,
 } from '../../apps/web/src/opening-bills.js';
@@ -105,6 +106,69 @@ test('pasted rows: the heading is left out, other shapes are named', () => {
     ).problems.join(),
     /Row 1, 1: its amount “” cannot be read/u,
   );
+});
+
+test('one number is one, whatever spaces it was typed with', () => {
+  const numbers = (...typed: string[]) =>
+    typedBills({
+      billsCurrency: 'CAD',
+      billsPasted: typed
+        .map((number) => `A\t${number}\t2026-01-01\t\t5`)
+        .join('\n'),
+      bill_0_who: 'A',
+      bill_0_number: '\u00a0INV\u3000 9 ',
+    }).rows.map((row) => row.number);
+  assert.deepEqual(
+    numbers('INV  71', 'INV\u00a071', ' INV\u202f\u200971', 'IN\u200bV-71'),
+    ['INV 9', 'INV 71', 'INV 71', 'INV 71', 'INV-71'],
+  );
+  // Only spaces and capitals: a hyphen is part of the number.
+  const check = (left: string, right: string) =>
+    checkedBills(
+      typedBills({
+        billsCurrency: 'CAD',
+        billsPasted: [left, right]
+          .map((number) => `A\t${number}\t2026-01-01\t\t5`)
+          .join('\n'),
+      }),
+      { direction: 'receivable', hasDue: true },
+      { start: '2026-01-15', day: '2026-01-14', open: true, bills: [] },
+      new Map([['a', ['a']]]),
+    ).problems.length;
+  assert.equal(check('INV 71', 'inv\u00a0 71'), 1);
+  assert.equal(check('INV-71', 'INV71'), 0);
+});
+
+test('rows too long for one press are said, not lost', () => {
+  const rows = (who: string) =>
+    typedBills({
+      billsPasted: Array.from(
+        { length: 50 },
+        (_, at) => `${who}\t${String(at)}\t2026-01-01\t\t5`,
+      ).join('\n'),
+    });
+  const grants = Array.from({ length: 50 }, () => 'g'.repeat(800));
+  assert.equal(tooLongForOnePress(rows('Ann'), grants), null);
+  assert.match(
+    tooLongForOnePress(rows('\u6797'.repeat(80)), grants)!,
+    /These 50 rows are too long .* half/u,
+  );
+});
+
+test('a credit of the old system, and a list nobody read to its end', () => {
+  const said = (amount: string, found: readonly string[] | null) =>
+    checkedBills(
+      typedBills({
+        billsCurrency: 'CAD',
+        billsPasted: `A\t1\t2026-01-01\t\t${amount}`,
+      }),
+      { direction: 'receivable', hasDue: true },
+      { start: '2026-01-15', day: '2026-01-14', open: true, bills: [] },
+      new Map([['a', found]]),
+    ).problems.join();
+  for (const amount of ['-300.00', '(300.00)', '−300'])
+    assert.match(said(amount, ['a']), /less than nothing. A credit/u);
+  assert.match(said('300', null), /not read to its end/u);
 });
 
 test('a number twice, a total that differs, too many rows', () => {
@@ -262,11 +326,12 @@ test('a field that must be filled in and no old bill says refuses it by name', (
 test('the approver reads what it does; no permission is added', () => {
   const after = applied(plain, added(BILL));
   const said = openingBillsSentences(plain, after);
-  assert.equal(said.length, 3);
+  assert.equal(said.length, 4);
   assert.match(said[0]!, /between the payable account and opening balances/u);
   assert.match(said[0]!, /tax inside an old bill is not worked out/u);
   assert.match(said[1]!, /ages from its “Due date” from now on/u);
-  assert.match(said[2]!, /No permission is added/u);
+  assert.match(said[2]!, /to become Open does not start for these/u);
+  assert.match(said[3]!, /No permission is added/u);
   assert.deepEqual(openingBillsSentences(after, after), []);
   assert.deepEqual(after.permissions, plain.permissions);
   // Closed for a signed-in owner until its own review.

@@ -176,7 +176,19 @@ export function pastedBills(text: string): {
   return { rows, problems };
 }
 
-/** The typed rows of the form, blank ones left out, then the pasted ones. */
+/**
+ * Text as a person sees it: characters nobody sees are gone, and every kind of
+ * space (a no-break one of a spreadsheet too), once or in a run, is one space.
+ */
+export const clean = (text: string) =>
+  text
+    .normalize('NFC')
+    .replace(/[\u200B\u2060\uFEFF]/gu, '')
+    .replace(/[\s\u0085]+/gu, ' ')
+    .trim();
+
+/** The typed rows of the form, blank ones left out, then the pasted ones. Each
+ * number is cleaned here, once: this is what is shown, compared and stored. */
 export function typedBills(submission: Readonly<Record<string, string>>) {
   const typed: TypedBill[] = [];
   for (let at = 0; at < MOST_BILLS + BLANK_ROWS; at += 1) {
@@ -190,7 +202,10 @@ export function typedBills(submission: Readonly<Record<string, string>>) {
   }
   const pasted = pastedBills(submission.billsPasted ?? '');
   return {
-    rows: [...typed, ...pasted.rows],
+    rows: [...typed, ...pasted.rows].map((row) => ({
+      ...row,
+      number: clean(row.number),
+    })),
     problems: pasted.problems,
     currency: (submission.billsCurrency ?? '').trim().toUpperCase(),
     total: (submission.billsTotal ?? '').trim(),
@@ -199,18 +214,19 @@ export function typedBills(submission: Readonly<Record<string, string>>) {
 }
 export type TypedBills = ReturnType<typeof typedBills>;
 
-const foldedNumber = (number: string) => number.trim().toLowerCase();
-/** Names are compared without upper and lower case and extra spaces. */
-export const foldedName = (name: string) =>
-  name.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+/** Numbers and names are compared without upper and lower case. INV-71 and
+ * INV71 stay two: nothing else is guessed. */
+const foldedNumber = (number: string) => clean(number).toLowerCase();
+export const foldedName = foldedNumber;
 
 /** Every row checked: what stops it, by its line, or the bills themselves. */
 export function checkedBills(
   typed: TypedBills,
   into: Pick<OpeningBillsInto, 'direction' | 'hasDue'>,
   read: OpeningBillsRead,
-  /** The records of a name as this person's own reads show them. */
-  named: ReadonlyMap<string, readonly string[]>,
+  /** The records of a name as this person's own reads show them; null: the
+   * list could not be read to its end, so nobody knows. */
+  named: ReadonlyMap<string, readonly string[] | null>,
 ): {
   readonly problems: readonly string[];
   readonly bills: readonly OpeningBill[];
@@ -243,8 +259,13 @@ export function checkedBills(
       problems.push(
         `Row ${String(index + 1)}${row.number ? `, ${row.number}` : ''}: ${sentence}`,
       );
-    const found = named.get(foldedName(row.who)) ?? [];
+    const known = named.get(foldedName(row.who));
+    const found = known ?? [];
     if (!row.who) say(`${who} is missing.`);
+    else if (known === null)
+      say(
+        `the list was not read to its end, so there may be more than one ${who.toLowerCase()} called “${row.who}”. Try again, or give this one a name fewer others contain.`,
+      );
     else if (!found.length)
       say(
         `no ${who.toLowerCase()} is called “${row.who}”. Write the name as it stands on the list, or add it first.`,
@@ -275,7 +296,11 @@ export function checkedBills(
     else if (due !== '' && date && due < date)
       say('its due date is before its date.');
     const amount = openingCents(row.amount);
-    if (amount === null)
+    if (amount === null && /^(?:-|−|\(.*\)$)/u.test(row.amount))
+      say(
+        `its amount “${row.amount}” is less than nothing. A credit or a payment left over in the old system is not brought in here.`,
+      );
+    else if (amount === null)
       say(
         `its amount “${row.amount}” cannot be read. Write only the number, for example 1200.00.`,
       );
@@ -397,6 +422,24 @@ export function renderBillsForm(
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
 
+/** Most bytes a press may send: over 64 KB the server reads an empty form. */
+const MOST_BYTES = 60_000;
+/** What to say when the names of these rows are too long for one press. */
+export function tooLongForOnePress(
+  typed: TypedBills,
+  grants: readonly string[],
+): string | null {
+  const sent = new URLSearchParams();
+  for (const [at, row] of typed.rows.entries()) {
+    for (const name of COLUMNS)
+      sent.set(`bill_${String(at)}_${name}`, row[name]);
+    sent.set(`grant_${String(at)}`, grants[at] ?? '');
+  }
+  return sent.toString().length > MOST_BYTES
+    ? `These ${String(typed.rows.length)} rows are too long to send at once. Enter about half of them at a time.`
+    : null;
+}
+
 export function renderBillsReview(
   label: string,
   into: OpeningBillsInto,
@@ -456,7 +499,7 @@ export function renderBillsResult(
     open
       ? '<p>Look at the table below before you type anything again. A number that is there already is never brought in a second time.</p>'
       : entered < results.length
-        ? '<p>The others stand. Enter only the ones that were not brought in again.</p>'
+        ? `<p>The others stand. Enter only the ones that were not brought in again${typed.total ? '. The total you typed was for all of them: leave it empty, or type the total of the rest' : ''}.</p>`
         : ''
   }<p><a href="${escapeHtml(links.again)}">Enter more</a> · <a href="${escapeHtml(links.list)}">Back to the list</a></p></section>${soFar}`;
 }

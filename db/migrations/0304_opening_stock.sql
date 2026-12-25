@@ -564,10 +564,24 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       FROM platform.open_item_carry_ins i JOIN platform.ledger_currencies y ON y.currency_code=i.currency_code
       WHERE (i.tenant_id,i.environment_id,i.company_id,i.entity_id)=(t,e,c,entity) AND i.released_at IS NULL),'[]')); END $$;
 
+-- Of these records, the open bills that were taken back before the start was closed, with the day the books drop them:
+-- the day of the mirror, which is the day they came in on, not the day somebody pressed Void. For the dated pages
+-- (“Who owes us”, a statement), whose reader has shown who may read the records before it asks.
+CREATE FUNCTION platform.opening_bills_taken_back(c uuid,records uuid[]) RETURNS TABLE(entity text,record uuid,day text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT i.entity_id,i.record_id,to_char(x.accounting_date,'YYYY-MM-DD') FROM platform.open_item_carry_ins i JOIN platform.ledger_entries x
+      ON (x.tenant_id,x.environment_id,x.company_id,x.source_type_id,x.record_id,x.entry_kind,x.reason_code)=
+        (i.tenant_id,i.environment_id,i.company_id,i.entity_id,i.record_id,'opening','openItem.carryInVoid')
+    WHERE (i.tenant_id,i.environment_id,i.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
+      AND i.record_id=ANY(records) AND i.released_at IS NOT NULL
+$$;
+
 REVOKE ALL ON FUNCTION north_star_internal.stock_opening_open(uuid,uuid),north_star_internal.stock_opening_account(uuid),
   north_star_internal.stock_opening_booked(uuid,uuid),north_star_internal.stock_opening_instant(uuid),
   north_star_internal.stock_opening_day(uuid,timestamptz),north_star_internal.stock_opening_alone(uuid,uuid,boolean),
   north_star_internal.stock_opening_value(uuid,uuid,jsonb),platform.stock_opening_at(uuid,uuid),
-  platform.stock_opening_preview(uuid,bigint,text,uuid,text,jsonb,jsonb),platform.opening_bills_read(uuid,bigint,text,uuid,text) FROM PUBLIC;
+  platform.stock_opening_preview(uuid,bigint,text,uuid,text,jsonb,jsonb),platform.opening_bills_read(uuid,bigint,text,uuid,text),
+  platform.opening_bills_taken_back(uuid,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.stock_opening_at(uuid,uuid),
-  platform.stock_opening_preview(uuid,bigint,text,uuid,text,jsonb,jsonb),platform.opening_bills_read(uuid,bigint,text,uuid,text) TO north_star_runtime;
+  platform.stock_opening_preview(uuid,bigint,text,uuid,text,jsonb,jsonb),platform.opening_bills_read(uuid,bigint,text,uuid,text),
+  platform.opening_bills_taken_back(uuid,uuid[]) TO north_star_runtime;

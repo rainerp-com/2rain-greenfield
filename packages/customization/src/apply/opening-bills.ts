@@ -203,6 +203,7 @@ export function openingBillsSentences(from: Row, to: Row): string[] {
               `“${label}” ages from its “${String(rows(to, 'fields').find((f) => f.fieldId === item.dueDateFieldId)?.label)}” from now on, where one is filled in, and from its document date where none is. The documents there are have none until somebody fills it in.`,
             ]
           : []),
+        `A workflow that waits for a “${label}” to become Open does not start for these. One that waits for a new or changed “${label}” does.`,
         `Whoever may issue a “${label}” may do it. No permission is added. A number that is there already is refused; a wrong one is taken back with Void.`,
       ];
     });

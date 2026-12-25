@@ -1324,15 +1324,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         )
           await this.#post(client, request, prepared, grant);
         for (const move of netMoves(moves)) {
-          await recordTransitions(
-            client,
-            move.entity,
-            move.column,
-            move.company,
-            move.recordId,
-            move.from,
-            move.to,
-          );
+          // MOVE-IN-1: a bill of the old system is no news: what waits for
+          // such a document to become Open does not start for it.
+          if (!isOpenItemCarryIn(binding))
+            await recordTransitions(
+              client,
+              move.entity,
+              move.column,
+              move.company,
+              move.recordId,
+              move.from,
+              move.to,
+            );
           await writeOwnMove(
             client,
             request.view,

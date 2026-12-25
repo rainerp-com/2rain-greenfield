@@ -363,6 +363,7 @@ import {
 } from './ready-to-bill.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
 import {
+  clean,
   BILLS_STEP,
   BILLS_WORDS,
   broughtInPanel,
@@ -373,6 +374,7 @@ import {
   renderBillsForm,
   renderBillsResult,
   renderBillsReview,
+  tooLongForOnePress,
   typedBills,
   type OpeningBillsGateway,
 } from './opening-bills.js';
@@ -2839,17 +2841,29 @@ async function renderSurfaceRuntimeWithDataInContext(
       if (
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
-        selection.selected.surfaceRole === 'list' &&
-        (await gateways.openingBills?.into(view, binding.query.sourceEntityId))
-      )
-        data = {
-          ...data,
-          openingBills: openingBillsPath(
+        selection.selected.surfaceRole === 'list'
+      ) {
+        const into = await gateways.openingBills?.into(
+          view,
+          binding.query.sourceEntityId,
+        );
+        if (
+          into &&
+          (await gateways.operationGateway.previewTaskEligibility(
             view,
-            selection.selected,
-            legalEntitySelection,
-          ),
-        };
+            into.operationIds,
+            legalEntitySelection[0]!,
+          )) === 'eligible'
+        )
+          data = {
+            ...data,
+            openingBills: openingBillsPath(
+              view,
+              selection.selected,
+              legalEntitySelection,
+            ),
+          };
+      }
       if (
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
@@ -7131,6 +7145,9 @@ const openingBillsPath = (
 ) =>
   `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${OPENING_BILLS}=1`;
 
+/** Pages of names one search is read through before it says it cannot tell. */
+const MOST_NAME_PAGES = 20;
+
 /**
  * MOVE-IN-1: the steps of "Open bills at the start day": type or paste, read,
  * confirm. Every step reads again what is there, with the person's own rights;
@@ -7253,23 +7270,34 @@ async function bringInBills(
   if (step !== 'read' && step !== 'enter')
     return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
 
-  const named = new Map<string, readonly string[]>();
+  const named = new Map<string, readonly string[] | null>();
   for (const { who } of typed.rows.slice(0, MOST_BILLS)) {
     const key = foldedName(who);
     if (!key || named.has(key) || !partyList) continue;
-    const found = await recordPickerOptions(
-      view,
-      partyList,
-      gateways.queryGateway,
-      [company],
-      who,
-    );
-    named.set(
-      key,
-      (found?.options ?? [])
-        .filter((option) => foldedName(option.label) === key)
-        .map((option) => option.recordId),
-    );
+    // Every page of what the search finds: a second one of exactly this name
+    // may stand on the last.
+    const same: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const found = await recordPickerOptions(
+        view,
+        partyList,
+        gateways.queryGateway,
+        [company],
+        clean(who),
+        cursor,
+      );
+      for (const option of found?.options ?? [])
+        if (foldedName(option.label) === key) same.push(option.recordId);
+      cursor = found?.nextCursor ?? null;
+      pages += 1;
+      if (!found || (cursor && pages === MOST_NAME_PAGES)) {
+        named.set(key, null);
+        break;
+      }
+    } while (cursor);
+    if (!named.has(key)) named.set(key, same);
   }
   // Sent once more: what this very form made must not stand in its own way.
   const own = new Set(
@@ -7286,6 +7314,14 @@ async function bringInBills(
   if (checked.problems.length) return form(checked.problems);
   if (step === 'read') {
     const key = randomUUID();
+    const grants = await gateway.confirmations(
+      view,
+      sourceEntityId,
+      key,
+      checked.bills,
+    );
+    const long = tooLongForOnePress(typed, grants);
+    if (long) return form([long]);
     return shell(
       renderBillsReview(
         selected.label,
@@ -7294,7 +7330,7 @@ async function bringInBills(
         typed,
         checked,
         key,
-        await gateway.confirmations(view, sourceEntityId, key, checked.bills),
+        grants,
       ),
     );
   }
@@ -12542,7 +12578,8 @@ async function recordPickerOptions(
   queryGateway: SemanticQueryGateway,
   legalEntitySelection: readonly string[],
   search = '',
-): Promise<RecordPickerEnumeration | null> {
+  cursor: string | null = null,
+): Promise<(RecordPickerEnumeration & { nextCursor: string | null }) | null> {
   if (target.binding.query.queryType === 'aggregate') return null;
   // Labels only: a List read with per-row figures is enumerated through the
   // entity's plain list query, under that query's own company operand.
@@ -12560,7 +12597,7 @@ async function recordPickerOptions(
         arguments: {
           includeArchived: false,
           list: {
-            cursor: null,
+            cursor,
             matchMode: 'substring',
             pageSize: query.maximumResultCount,
             relationLabels: [],
@@ -12604,6 +12641,7 @@ async function recordPickerOptions(
       .sort((left, right) => left.label.localeCompare(right.label));
     return Object.freeze({
       hasMore: shared.listCoverage.hasMore,
+      nextCursor: shared.listCoverage.nextCursor,
       options: Object.freeze(options),
     });
   } catch {
