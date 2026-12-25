@@ -284,6 +284,7 @@ test(
               await writer.query('COMMIT');
               await line;
             } finally {
+              await writer.query('ROLLBACK');
               writer.release();
             }
           });
