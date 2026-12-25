@@ -75,6 +75,11 @@
           "file": "test/postgres/taken-line.test.ts",
           "name": "S26: a part added to an open job is held at once, and follows its line",
           "expected": "a part added to an open job is not held"
+        },
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "S30: a line with 5 out is not lowered below 5 and not removed",
+          "expected": "what a raised line still needs is not held beside what came back"
         }
       ]
     },
@@ -127,7 +132,7 @@
         {
           "file": "test/postgres/part-for-record-booked.test.ts",
           "name": "PART-FOR-JOB-1: what a booking keeps back is not free for a record",
-          "expected": "What would be left of this stock is booked or reserved for an order, so this much is not free to take"
+          "expected": "This stock is booked, or is out with somebody on a booking, so it is not free to take"
         }
       ]
     },
@@ -272,7 +277,7 @@
         {
           "file": "test/postgres/taken-line.test.ts",
           "name": "a kit is copied into one job while a line with the same part is added to another",
-          "expected": "a copy and a line waited for each other"
+          "expected": "a copy comes to the company without its stock"
         }
       ]
     },
