@@ -108,7 +108,11 @@ test(
               await w.job('Last', [[cap, '9']]),
             ];
             await bring(cap, '3');
-            assert.deepEqual(await held(a, b, c, d), [3, 0, 0, 0]);
+            assert.deepEqual(
+              await held(a, b, c, d),
+              [3, 0, 0, 0],
+              'of four that wait the first did not get the 3',
+            );
             await w.move(JOB, a.recordId, 'cancel');
             assert.deepEqual(
               await held(a, b, c, d),
@@ -135,7 +139,11 @@ test(
             const taker = await w.job('Takes', [[hose, '3']]);
             const next = await w.job('Next', [[hose, '5']]);
             await bring(hose, '4');
-            assert.deepEqual(await held(old, taker, next), [1, 3, 0]);
+            assert.deepEqual(
+              await held(old, taker, next),
+              [1, 3, 0],
+              'of three that wait the first two did not get the 4',
+            );
             const slip = await s.take(taker.recordId);
             await w.setNeeded(old.lines[0]!, '2');
             assert.deepEqual(await held(old, taker, next), [1, 0, 0]);
@@ -225,12 +233,8 @@ test(
                   'northstar.app:relation.party_role_party': w.customer,
                 },
                 values: {
-                  [field('party_role_kind')]: option(
-                    'party_role_kind_customer',
-                  ),
-                  [field('party_role_status')]: option(
-                    'party_role_status_active',
-                  ),
+                  [field('party_role_kind')]: option('customer'),
+                  [field('party_role_status')]: option('active'),
                 },
               }),
             );
