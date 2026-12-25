@@ -395,6 +395,11 @@
           "file": "test/unit/report-chart.test.ts",
           "name": "bars over time show the latest side by side, the earlier ones as Other",
           "expected": "reading 'value'"
+        },
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "bars by month and place draw whole months, the latest that fit",
+          "expected": "drawn in part|reading 'value'"
         }
       ]
     },
@@ -667,7 +672,7 @@
         {
           "file": "test/postgres/company-budget-limits.test.ts",
           "name": "a budget that cannot be read in time leaves the statement whole",
-          "expected": "the income statement was lost|deadline|timeout|canceling"
+          "expected": "sqlstate=57014"
         }
       ]
     },
@@ -719,6 +724,11 @@
           "file": "test/unit/report-chart.test.ts",
           "name": "bars by month and place draw whole months, the latest that fit",
           "expected": "drawn in part"
+        },
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "bars over time show the latest side by side, the earlier ones as Other",
+          "expected": "2026-0"
         }
       ]
     }
