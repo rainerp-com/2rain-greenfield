@@ -24,6 +24,7 @@ import {
   isFinished,
   restKept,
   restsOn,
+  toldMove,
   type BilledRestYes,
   type RestAsked,
   type StageBook,
@@ -48,6 +49,7 @@ import type { PressSentence } from '../../runtime/src/press-notes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { invoiceNamed, type InvoiceReader } from './docgen-invoiced-guard.js';
+import { minorOf } from './billed-shares-read.js';
 import { creditTypesOf, invoiceTypesOf } from './docgen-open-drafts.js';
 import {
   fulfillmentTable,
@@ -214,6 +216,8 @@ function belonging(
   view: View,
   storage: StorageTargetPayloadV1,
   entityId: string,
+  /** Instead, the links of a rule that is content with none. */
+  loose = false,
 ) {
   const bills = invoiceTypesOf(view.projections.operation.payload, '');
   if (
@@ -229,8 +233,13 @@ function belonging(
   const links = new Map<string, string>();
   for (const effect of actionsOf(view, entityId))
     for (const one of waitsOf(effect))
-      if (one.whenNone !== 'allow')
+      if ((one.whenNone === 'allow') === loose)
         links.set(one.relationId, one.sourceEntityId);
+  if (loose)
+    return [...links].map(([relationId, source]) => ({
+      relationId,
+      entityId: source,
+    }));
   for (const { effect } of operationsOf(view)) {
     const { keeps } = effect as { readonly keeps?: CompiledKeptRecords };
     if (effect.kind !== 'archiveRecordEffect') continue;
@@ -445,11 +454,19 @@ const creditsLines = (view: View, lines: readonly BilledLine[]): boolean => {
   return lines.every(({ typeId }) => typeId !== null && kinds.has(typeId));
 };
 
-/** What of these agreed prices is billed in part and stands, line by line. */
+/**
+ * What of the agreed prices of these records is not billed, line by line: of
+ * each that is billed in part and stands, and each of which nothing is issued.
+ * The latter count on `whole`, the record that is moved, and on one whose stage
+ * is billed or finished: an offer that nobody took up is owed by nobody.
+ */
 async function restOf(
-  { client, storage }: StandsScope,
+  scope: StandsScope,
   lines: readonly BilledLine[],
+  records: readonly Records[],
+  whole: string | null,
 ) {
+  const { client, storage, view, company } = scope;
   const found: (UnbilledRest & {
     readonly lineId: string;
     readonly entityId: string;
@@ -483,7 +500,81 @@ async function restOf(
       left: `${currency} ${shareMoney(agreed - billed)}`,
     });
   }
-  return found;
+  for (const { entityId, ids } of records) {
+    const book = stageBook(view, storage, entityId);
+    const header = entityOf(storage, entityId);
+    const agreed = new Map(
+      agreedLines(view, storage, entityId).map((one) => [
+        `${one.relationId} ${one.amountFieldId}`,
+        one,
+      ]),
+    );
+    for (const one of ids.length ? agreed.values() : []) {
+      const text = nameColumnOf(one.lines);
+      const { rows } = await client.query<{
+        id: string;
+        parent: string;
+        name: string | null;
+        amount: string;
+        state: string | null;
+        currency: string | null;
+      }>(
+        `SELECT l.record_id::text AS id, h.record_id::text AS parent,
+                ${text ? `l.${text}::text` : 'NULL::text'} AS name,
+                l.${columnOf(storage, one.lines, one.amountFieldId)}::text AS amount,
+                ${book ? `h.${columnOf(storage, header, book.stateFieldId)}::text` : 'NULL::text'} AS state,
+                ${'code' in one.currency ? 'NULL::text' : `h.${columnOf(storage, header, one.currency.fieldId)}::text`} AS currency
+           FROM ${fulfillmentTable(one.lines)} l
+           JOIN ${fulfillmentTable(header)} h
+             ON (h.tenant_id, h.environment_id, h.record_id)
+              = (l.tenant_id, l.environment_id, l.${columnOf(storage, one.lines, one.relationId)})
+          WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+            AND l.environment_id = north_star_internal.trusted_environment_id()
+            AND l.archived_at IS NULL AND h.archived_at IS NULL
+            AND h.record_id = ANY($1::uuid[])
+            AND l.${columnOf(storage, one.lines, one.amountFieldId)} > 0`,
+        [ids],
+      );
+      const open = rows.filter(
+        ({ id, parent, state }) =>
+          !shares.has(id) &&
+          (parent === whole ||
+            (!!book &&
+              state !== null &&
+              !isCancelled(book, state) &&
+              (book.agreed.some((at) => !at || at.includes(state)) ||
+                isFinished(book, state)))),
+      );
+      if (!open.length) continue;
+      // One billed whole, from before it was billed in shares, is billed.
+      const settled = new Set(
+        (
+          await asRuntime(client, () =>
+            client.query<{ source: string }>(
+              `SELECT record_id::text AS source
+                 FROM platform.open_item_billed_whole($1,$2::text[]) WHERE issued`,
+              [company, open.map(({ id }) => id)],
+            ),
+          )
+        ).rows.map(({ source }) => source),
+      );
+      for (const { id, name, amount, currency } of open) {
+        if (settled.has(id)) continue;
+        const left = minorOf(amount);
+        const of = 'code' in one.currency ? one.currency.code : currency;
+        found.push({
+          lineId: id,
+          entityId: one.lines.entityId,
+          typeIds: [one.documentEntityId],
+          name: name?.trim() || 'a line',
+          percent: '0',
+          leftMinor: String(left),
+          left: `${of ? `${of} ` : ''}${shareMoney(left)}`,
+        });
+      }
+    }
+  }
+  return found.sort((a, b) => (a.lineId < b.lineId ? -1 : 1));
 }
 type Rest = Awaited<ReturnType<typeof restOf>>;
 /** One name for the lines and amounts a person was shown. */
@@ -524,10 +615,12 @@ export async function restAsked(
   const own = stageBook(scope.view, scope.storage, record.entityId);
   if (!own || billedMove(own, move) !== 'closes')
     return { asked: { status: 'none' }, reads: [] };
-  const rest = await restOf(
-    scope,
-    await billedLines(scope, await withWhatBelongs(scope, record, false)),
-  );
+  const records = await withWhatBelongs(scope, record, false);
+  const lines = await billedLines(scope, records);
+  // Of work of which nothing is billed it is told, not asked (`toldBefore`).
+  const rest = lines.some((line) => line.stands)
+    ? await restOf(scope, lines, records, record.recordId)
+    : [];
   if (!rest.length) return { asked: { status: 'none' }, reads: [] };
   return {
     asked: {
@@ -537,6 +630,89 @@ export async function restAsked(
     },
     reads: restReads(scope.view, rest),
   };
+}
+
+/** The lists whose types those words are told from. */
+export const toldReads = (
+  view: View,
+  storage: StorageTargetPayloadV1,
+): readonly string[] => [
+  ...billListsOf(view),
+  ...plainListsOf(
+    view,
+    new Set(
+      storage.relations.flatMap((r) =>
+        agreedParents(view).has(r.relationId) ? [r.sourceEntityId] : [],
+      ),
+    ),
+  ),
+];
+/** Whether this move is one a person is told of before the yes. */
+export function toldOf(
+  view: View,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  move: BilledWrite['move'] & object,
+) {
+  const own = stageBook(view, storage, entityId);
+  return own && toldMove(own, move);
+}
+/** What a person reads before the yes to a move that is let go although work
+ * is billed: this design does not say that it closes it or takes it back.
+ * Read only; null when nothing is billed. */
+export async function toldBefore(
+  scope: StandsScope,
+  record: { readonly entityId: string; readonly recordId: string },
+  told: NonNullable<ReturnType<typeof toldMove>>,
+  reader: InvoiceReader,
+): Promise<string | null> {
+  const { client, storage, view, company } = scope;
+  const records = await withWhatBelongs(scope, record, false);
+  const lines = await billedLines(scope, records);
+  let stands = lines.filter((line) => line.stands);
+  // Then it is asked, or refused.
+  if (told !== 'rest' && told !== 'stands' && stands.length) return null;
+  if (told === 'rest' || told === 'closes') {
+    const rest = await restOf(
+      scope,
+      lines,
+      records,
+      told === 'closes' || stands.length ? record.recordId : null,
+    );
+    if (!rest.length) return null;
+    return (await opensEach(restReads(view, rest), (queryId) =>
+      reader.mayOpen(queryId, company),
+    ))
+      ? BILLED_STANDS.rest(rest)
+      : BILLED_STANDS.restHidden;
+  }
+  if (told === 'cancels') {
+    const linked: Records[] = [];
+    for (const link of belonging(view, storage, record.entityId, true)) {
+      const child = entityOf(storage, link.entityId);
+      const { rows } = await client.query<{ id: string }>(
+        `SELECT record_id::text AS id FROM ${fulfillmentTable(child)}
+          WHERE ${HERE} AND ${columnOf(storage, child, link.relationId)} = $1`,
+        [record.recordId],
+      );
+      linked.push({ entityId: link.entityId, ids: rows.map(({ id }) => id) });
+    }
+    stands = (await billedLines(scope, linked)).filter((line) => line.stands);
+  }
+  if (!stands.length) return null;
+  return BILLED_STANDS.stays(
+    await invoiceNamed(
+      client,
+      storage,
+      {
+        operation: view.projections.operation.payload,
+        query: view.projections.query.payload,
+      },
+      stands.map((line) => line.lineId),
+      reader,
+    ),
+    told === 'cancels',
+  );
 }
 
 /** The record types that an action of theirs let on because of this link. */
@@ -674,12 +850,13 @@ export async function refuseBilledMove(
           WHERE ${HERE} AND record_id = $1 FOR NO KEY UPDATE`,
         [write.recordId],
       );
-      const lines = await billedLines(
-        scope,
-        await withWhatBelongs(scope, write),
-      );
+      const records = await withWhatBelongs(scope, write);
+      const lines = await billedLines(scope, records);
       if (kind === 'closes') {
-        const rest = await restOf(scope, lines);
+        // Work of which nothing is billed is closed as before: it is told.
+        const rest = lines.some((line) => line.stands)
+          ? await restOf(scope, lines, records, write.recordId)
+          : [];
         if (rest.length) {
           if (
             !(await opensEach(restReads(view, rest), (queryId) =>
@@ -810,13 +987,15 @@ const agreedLines = (
 ) =>
   billButtonsOf(view, entityId).flatMap(({ target, label }) => {
     const billed = sharesOfTarget(target);
-    if (!billed) return [];
+    if (!billed || target.kind !== 'bill') return [];
     const { relationId, amountFieldId } = billed;
     const from = storage.relations.find((r) => r.relationId === relationId);
     return [
       {
         relationId,
         amountFieldId,
+        currency: target.currency,
+        documentEntityId: target.documentEntityId,
         button: label,
         lines: entityOf(storage, from?.sourceEntityId ?? ''),
       },
@@ -835,6 +1014,8 @@ export async function agreedPriceOf(
   readonly button: string;
   /** A part of it is on an issued bill. */
   readonly billed: boolean;
+  /** Every line with such a price. */
+  readonly lineIds: readonly string[];
 } | null> {
   for (const agreed of agreedLines(view, storage, record.entityId)) {
     const { relationId, amountFieldId, lines } = agreed;
@@ -853,6 +1034,7 @@ export async function agreedPriceOf(
         entityId: lines.entityId,
         name: rows[0].name?.trim() || 'a line of it',
         button: agreed.button,
+        lineIds: rows.map(({ id }) => id),
         billed: (
           await asRuntime(client, () =>
             client.query<{ issued: boolean }>(

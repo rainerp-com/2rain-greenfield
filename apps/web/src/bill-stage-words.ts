@@ -48,6 +48,12 @@ export interface UnbilledLinesGateway {
       readonly cancels: boolean;
     },
   ): Promise<RestAsked>;
+  /** BILLED-STANDS-1: its buttons with lines on a draft that is still there. */
+  drafted?(
+    view: RequestRuntimeView,
+    company: string,
+    record: { readonly entityId: string; readonly recordId: string },
+  ): Promise<readonly string[]>;
   drafts(
     view: RequestRuntimeView,
     company: string,
@@ -429,7 +435,7 @@ export function stoppedSources(
 
 /**
  * BILLED-STANDS-1: the bill buttons an agreed price of this record leaves
- * nothing to do, of those this person is offered, and why. Null where there is
+ * nothing to do but to take back what they drafted before, of those this person is offered, and why. Null where there is
  * no such price or it may not be told: the press then says it.
  */
 export async function agreedPriceStop(
@@ -460,17 +466,29 @@ export async function agreedPriceStop(
   const agreed = (
     await billedSharesTold(view, gateway, record, company)
   ).flatMap((lines) => (lines ?? []).filter((one) => one.agreedMinor > 0n))[0];
-  return agreed
-    ? {
-        operationIds: new Set(others.map(({ operationId }) => operationId)),
-        sentence: BILLED_STANDS.agreed(
-          `This ${label}`,
-          agreed.name,
-          button.label,
-          agreed.bills.some(({ number }) => number !== null),
-        ),
-      }
-    : null;
+  if (!agreed) return null;
+  // What was drafted before the price was agreed goes off by its own button.
+  const drafted =
+    (await gateway?.drafted?.(view, company, record).catch(() => [])) ?? [];
+  const kept = others.filter(({ operationId }) =>
+    drafted.includes(operationId),
+  );
+  return {
+    operationIds: new Set(
+      others.flatMap((one) => (kept.includes(one) ? [] : [one.operationId])),
+    ),
+    sentence: [
+      BILLED_STANDS.agreed(
+        `This ${label}`,
+        agreed.name,
+        button.label,
+        agreed.bills.some(({ number }) => number !== null),
+      ),
+      ...(kept.length
+        ? [BILLED_STANDS.onDraft(kept.map((one) => one.label))]
+        : []),
+    ].join(' '),
+  };
 }
 
 /**

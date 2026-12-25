@@ -279,10 +279,10 @@
     },
     {
       "name": "bst-machine-held-by-old-bills",
-      "claim": "Work that is live today goes on: a rule that is content with no record says when a machine is free, not that its old jobs belong to it. Without it a paid repair has to be voided before the machine is lent again.",
+      "claim": "Work that is live today goes on: a rule that is content with no record says when a machine may go, not that its old jobs belong to it. Without it a paid repair has to be voided before the machine is retired.",
       "file": "packages/postgres-provider/src/billed-stands.ts",
-      "original": "      if (one.whenNone !== 'allow')\n        links.set(",
-      "replacement": "      if (one.relationId)\n        links.set(",
+      "original": "      if ((one.whenNone === 'allow') === loose)\n",
+      "replacement": "      if (one.relationId)\n",
       "test": {
         "files": ["test/postgres/billed-stands-free.test.ts"]
       },
@@ -290,7 +290,7 @@
         {
           "file": "test/postgres/billed-stands-free.test.ts",
           "name": "a loaner is lent again and retired whatever its old repairs billed",
-          "expected": "an old bill keeps a machine from lend"
+          "expected": "an old bill keeps a machine from retire"
         }
       ]
     },
@@ -313,6 +313,11 @@
           "file": "test/unit/billed-moves.test.ts",
           "name": "ordinary designs move as freely as before, with and without marks",
           "expected": "reopened, billed once done"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "a move let go without a mark is told of, with a mark it is asked or refused",
+          "expected": "refused without the mark that says so"
         }
       ]
     },
@@ -345,6 +350,11 @@
           "file": "test/unit/billed-moves.test.ts",
           "name": "ordinary designs move as freely as before, with and without marks",
           "expected": "a shortcut to the end is no way back"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "a move let go without a mark is told of, with a mark it is asked or refused",
+          "expected": "a marked end is not asked about"
         }
       ]
     },
@@ -369,8 +379,8 @@
       "name": "bst-agreed-job-never-closes",
       "claim": "Work that is live today goes on: parts of a job at an agreed price are covered by it, so the job closes.",
       "file": "packages/postgres-provider/src/parts-out.ts",
-      "original": "  for (const one of covered ? [] : units) {\n",
-      "replacement": "  for (const one of units) {\n",
+      "original": "  if (covered) byLine.clear();\n",
+      "replacement": "  if (covered && !agreed) byLine.clear();\n",
       "test": {
         "files": ["test/postgres/parts-settled.test.ts"]
       },
@@ -379,6 +389,57 @@
           "file": "test/postgres/parts-settled.test.ts",
           "name": "BILLED-STANDS-1: an agreed price covers the parts; an hourly order beside it still waits for them",
           "expected": "a job at an agreed price waits for parts that no button bills"
+        }
+      ]
+    },
+    {
+      "name": "bst-agreed-price-only-typed",
+      "claim": "Money: a price that was only typed covers nothing. Without it a job closes with 150.00 agreed and nothing billed, against the rule of its owner.",
+      "file": "packages/postgres-provider/src/parts-out.ts",
+      "original": "    ).some((line) => line.share);\n",
+      "replacement": "    ).every((line) => line.lineId);\n",
+      "test": {
+        "files": ["test/postgres/parts-settled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "BILLED-STANDS-1: an agreed price covers the parts; an hourly order beside it still waits for them",
+          "expected": "closed with 150.00 agreed and nothing billed"
+        }
+      ]
+    },
+    {
+      "name": "bst-let-go-in-silence",
+      "claim": "Money: what an unmarked design lets go is said before the yes: 1,200.00 of 2,000.00 not billed, or the bill that stays.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            if (said) warnings.push(said);\n",
+      "replacement": "            if (said && !told) warnings.push(said);\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "what an unmarked design lets go is said with the amount or the bill",
+          "expected": "closed at 800.00 of 2,000.00 without a word"
+        }
+      ]
+    },
+    {
+      "name": "bst-nothing-billed-not-named",
+      "claim": "Money: an agreed line of which nothing is billed is named too: 6,800.00 is open, not 4,800.00.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        if (settled.has(id)) continue;\n",
+      "replacement": "        if (id) continue;\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "an agreed line of which nothing is billed is not billed yet either",
+          "expected": "4,800.00 is named where 6,800.00 is open"
         }
       ]
     },

@@ -9,6 +9,7 @@ import {
   restKept,
   restKeptWords,
   restsOn,
+  toldMove,
   type StageBook,
 } from '../../packages/canonical-model/src/billed-moves.js';
 
@@ -225,6 +226,46 @@ test('ordinary designs move as freely as before, with and without marks', () => 
       `${what}, without marks`,
     );
   }
+});
+
+test('a move let go without a mark is told of, with a mark it is asked or refused', () => {
+  const moves = [
+    ['quote', 'agreed'],
+    ['agreed', 'quote'],
+    ['agreed', 'closed'],
+    ['closed', 'agreed'],
+  ] as const;
+  const told = (marks: Marks, from: string, to: string, more = moves) => {
+    const of = book(more, marks, [['agreed']]);
+    return [go(of, from, to), toldMove(of, { from, to, cancels: false })];
+  };
+  assert.deepEqual(told({}, 'agreed', 'closed'), [null, 'rest']);
+  assert.deepEqual(
+    told({ closed: 'success' }, 'agreed', 'closed'),
+    // Asked, or told where nothing at all is billed.
+    ['closes', 'closes'],
+    'a marked end is not asked about',
+  );
+  const marked: Marks = { closed: 'success' };
+  assert.deepEqual(
+    told(marked, 'agreed', 'quote'),
+    [null, 'stands'],
+    'refused without the mark that says so',
+  );
+  assert.deepEqual(
+    told({ ...marked, agreed: 'inProgress' }, 'agreed', 'quote'),
+    ['turnsBack', null],
+  );
+  // Back into work, where the rest is billed: nothing to say.
+  assert.deepEqual(told({}, 'closed', 'agreed'), [null, null]);
+  // Billed by what belongs to it: only a stage that leads back is told of.
+  const deal = {
+    ...book([...moves, ['agreed', 'built'], ['built', 'closed']], {}),
+  };
+  const say = (from: string, to: string) =>
+    toldMove(deal, { from, to, cancels: false });
+  assert.equal(say('agreed', 'built'), null);
+  assert.equal(say('built', 'closed'), 'rest');
 });
 
 test('closing asks only of the button that bills the agreed price', () => {

@@ -58,6 +58,70 @@ const beside = (authored: Authored, member: Member) => {
   };
 };
 
+export const PHASE = 'custom_phases';
+export const PHASE_PRICE = `${PHASE}_lines`;
+/** Review round 2: a design whose owner marked no stage. Nothing says that
+ * Closed ends the work, or that New takes it back: both are only told of. */
+const UNMARKED_STEPS: readonly Step[] = [
+  {
+    name: 'Phases, without a mark',
+    draft: () =>
+      set([
+        recordType('Phases', [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+        ]),
+        link(entity(PHASE), 'Customer', entity('party')),
+        {
+          kind: 'addLineTable',
+          entity: entity(PHASE),
+          label: 'Prices',
+          fields: [
+            { label: 'Work', type: 'text', required: true },
+            {
+              label: 'Agreed',
+              type: 'money',
+              currency: stored,
+              required: true,
+            },
+          ],
+        },
+        {
+          kind: 'declareLifecycle',
+          entity: entity(PHASE),
+          initial: 'New',
+          states: [{ label: 'New' }, { label: 'Work' }, { label: 'Closed' }],
+          transitions: [
+            { label: 'Start', from: 'New', to: 'Work' },
+            { label: 'Close', from: 'Work', to: 'Closed' },
+            { label: 'Open again', from: 'Closed', to: 'Work' },
+            { label: 'Back to quote', from: 'Closed', to: 'New' },
+          ],
+        },
+      ]),
+  },
+  {
+    name: 'The price of a phase is billed up to a percent',
+    draft: (authored) => {
+      const offers = shareBillingTargets(authored).filter(
+        (one) =>
+          one.source === entity(PHASE) &&
+          one.document === entity(BILL) &&
+          one.amount === field(`${PHASE_PRICE}_agreed`),
+      );
+      assert.equal(offers.length, 1, 'one way to bill a phase');
+      return draftLineBilling(
+        offers,
+        lineBillingKey(offers[0]!),
+        'Bill phase',
+        {},
+        undefined,
+        [`${N}state.${PHASE}_work`],
+      ).member;
+    },
+  },
+];
+
 export const REPAIR_STEPS: readonly Step[] = [
   {
     name: 'Repairs',
@@ -211,6 +275,7 @@ export const REPAIR_STEPS: readonly Step[] = [
         creditRole: CREDIT_INVOICE_LINES,
       }),
   },
+  ...UNMARKED_STEPS,
 ];
 const guard = (type: string, action: string, requires: object): Step => ({
   name: `${type} ${action} waits`,

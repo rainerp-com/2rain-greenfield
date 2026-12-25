@@ -4,6 +4,7 @@ import {
   listOr,
   type BillStage,
 } from '../../canonical-model/src/bill-stages.js';
+import { unmarkedMoves } from '../../canonical-model/src/billed-moves.js';
 
 /**
  * BILL-LINES-STAGE-1: the one choice "Billed in these stages" of a button that
@@ -12,7 +13,7 @@ import {
  * button could always carry (`gate`).
  */
 export const BILL_STAGES_HINT =
-  'Tick the stages in which it is billed. A draft made in one of them can be issued only while the record is in one of them. Tick none to bill in every stage except one the record is cancelled in: a stage no action leaves, with the meaning Blocked or reached only by actions marked as cancelling.';
+  'Tick the stages in which it is billed. A draft made in one of them can be issued only while the record is in one of them. Tick none to bill in every stage except one the record is cancelled in: a stage no action leaves, with the meaning Blocked, or one reached only by actions marked as cancelling.';
 
 /** The stages of the Builder's own record with planned stock. */
 const PLANNED = ['Draft', 'Open', 'Closed', 'Cancelled'] as const;
@@ -101,9 +102,23 @@ interface Definition {
   readonly entities: readonly unknown[];
 }
 
+/** BILLED-STANDS-1: which marks decide whether billed work is held or asked
+ * about; without them its move only tells what is billed. */
+const markWords = (
+  definition: Definition,
+  entityId: string,
+  type: string,
+): string[] =>
+  unmarkedMoves(definition, entityId).map(({ would, from, to }) =>
+    would === 'closes'
+      ? `A ${type} billed in part goes from “${from}” to “${to}” after only being told what is not billed, because “${to}” is not marked Success and an action leads on from it. Marked Success, it asks why the rest will never be billed.`
+      : `A ${type} with an issued bill goes back from “${from}” to “${to}” after only being told of that bill, because “${from}” is not marked In progress. Marked In progress, that is refused until the bill is taken back.`,
+  );
+
 /** For the approver: where a change starts or stops the billing of a stage. */
 export function billStageChanges(from: Definition, to: Definition): string[] {
   const said: string[] = [];
+  const marks = new Set<string>();
   for (const button of to.documentGenerations ?? []) {
     if (button.target.kind !== 'bill') continue;
     const stages = billStagesOf(to, button.sourceEntityId);
@@ -116,6 +131,9 @@ export function billStageChanges(from: Definition, to: Definition): string[] {
         ) as { label?: string } | undefined
       )?.label ?? button.sourceEntityId,
     )}”`;
+    const known = markWords(from, button.sourceEntityId, type);
+    for (const words of markWords(to, button.sourceEntityId, type))
+      if (!known.includes(words)) marks.add(words);
     const name = `“${button.label}”`;
     const before = from.documentGenerations?.some(
       (g) => g.operationId === button.operationId,
@@ -151,12 +169,12 @@ export function billStageChanges(from: Definition, to: Definition): string[] {
     const stopped = cancelled.filter(({ id }) => !was(id)?.cancelled);
     if (stopped.length)
       said.push(
-        `${name} does not bill a ${type} that is ${quoted(stopped)}: that is a cancelled record. A draft made before stays, and what was issued stays billed.`,
+        `${name} does not bill a ${type} that is ${quoted(stopped)}: that is a cancelled record. A draft made before stays, but can no longer be issued, and what was issued stays billed.`,
         ...blockedWords(stopped),
       );
     const again = stages.filter((s) => !s.cancelled && was(s.id)?.cancelled);
     if (again.length)
       said.push(`${name} bills a ${type} that is ${quoted(again)} again.`);
   }
-  return said;
+  return [...said, ...marks];
 }
