@@ -506,6 +506,6 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
         await browser.close();
       }
     },
-    { more: TAX_ON },
+    { credits: true, more: TAX_ON },
   );
 });

@@ -81,49 +81,57 @@ test('SALES-TAX-T5 proofs', { timeout: 900_000 }, async (t) => {
           )
         ).rows.map((row) => row.shown);
 
-      const party = await customer('Harbour Works');
-      const before = await bill(party);
-      await t.test('without a proof: 114.00', () => {
-        assert.deepEqual([before.taxed, before.total], ['14.00', '114.00']);
-        assert.doesNotMatch(before.said, /not charged|proof/u);
-      });
-      const proof = await proofs.enter(party);
-      const proven = await bill(party);
+      /** A customer with a proof for tax B, or for what is said here. */
+      const proven = async (
+        name: string,
+        said: Parameters<typeof proofs.enter>[1] = {},
+      ) => {
+        const party = await customer(name);
+        return { party, proof: await proofs.enter(party, said) };
+      };
 
+      await t.test('without a proof: 114.00', async () => {
+        const plain = await bill(await customer('Plain Works'));
+        assert.deepEqual([plain.taxed, plain.total], ['14.00', '114.00']);
+        assert.doesNotMatch(plain.said, /not charged|proof/u);
+      });
       await t.test(
         'a proof for tax B only: A 10.00, B 0.00, total 110.00, and the review says why',
         async () => {
-          assert.equal(proven.total, '110.00', 'the proof was not followed');
-          assert.equal(proven.taxed, '10.00');
+          const { party } = await proven('Harbour Works');
+          const on = await bill(party);
+          assert.equal(on.total, '110.00', 'the proof was not followed');
+          assert.equal(on.taxed, '10.00');
           assert.match(
-            proven.said,
+            on.said,
             /Tax B is not charged: “Paper 4471”\./u,
             'the review does not say why a tax is not charged',
           );
-          assert.deepEqual(await evidence(proven.id), [
+          assert.deepEqual(await evidence(on.id), [
             'tax-a charged',
             'tax-b party: Paper 4471',
           ]);
-          assert.deepEqual(await tax.entries(proven.id), [
+          assert.deepEqual(await tax.entries(on.id), [
             ['openItem.issue', '1100 D 11000', '2100 C 1000', '4000 C 10000'],
           ]);
         },
       );
       await t.test('the paper prints the reason', async () => {
-        const text = (await tax.printed(INVOICE, proven.id)).replace(
-          /\s+/gu,
-          ' ',
-        );
+        const { party } = await proven('Printed Works');
+        const on = await bill(party);
+        const text = (await tax.printed(INVOICE, on.id)).replace(/\s+/gu, ' ');
         assert.match(text, /Tax A 10 % 100\.00 10\.00/u);
         assert.match(text, /Tax B: not charged on 100\.00\. Paper 4471/u);
       });
       await t.test('a bill without tax B says nothing of it', async () => {
+        const { party } = await proven('Bare Works');
         const bare = await bill(party, one('ONLY-A'));
         assert.equal(bare.total, '110.00');
         assert.doesNotMatch(bare.said, /Tax B|Paper/u);
         assert.deepEqual(await evidence(bare.id), ['tax-a charged']);
       });
       await t.test('a line without any tax beside it', async () => {
+        const { party } = await proven('Mixed Works');
         const mixed = await bill(party, [
           { amount: '100', code: 'BOTH', item: 'Work' },
           { amount: '50', code: 'NONE', item: 'Work' },
@@ -132,6 +140,7 @@ test('SALES-TAX-T5 proofs', { timeout: 900_000 }, async (t) => {
         assert.equal(mixed.total, '171.00');
       });
       await t.test('another customer is charged as ever', async () => {
+        await proven('First Works');
         const other = await bill(await customer('Other Works'));
         assert.equal(other.total, '114.00', 'a proof reached another customer');
       });
@@ -200,14 +209,16 @@ test('SALES-TAX-T5 proofs', { timeout: 900_000 }, async (t) => {
       await t.test(
         'taken back from its first day: issued bills stay, the next one is taxed',
         async () => {
-          const paperBefore = await tax.printed(INVOICE, proven.id);
+          const { party, proof } = await proven('Back Works');
+          const on = await bill(party);
+          const paperBefore = await tax.printed(INVOICE, on.id);
           await proofs.end(proof, '2020-01-01');
-          assert.deepEqual((await tax.figure(INVOICE, proven.id)).slice(0, 3), [
+          assert.deepEqual((await tax.figure(INVOICE, on.id)).slice(0, 3), [
             '100.00',
             '10.00',
             '110.00',
           ]);
-          assert.equal(await tax.printed(INVOICE, proven.id), paperBefore);
+          assert.equal(await tax.printed(INVOICE, on.id), paperBefore);
           const next = await bill(party);
           assert.equal(next.total, '114.00', 'a proof taken back was followed');
           assert.doesNotMatch(next.said, /proof|Paper/u);
@@ -216,8 +227,13 @@ test('SALES-TAX-T5 proofs', { timeout: 900_000 }, async (t) => {
       await t.test(
         'a credit follows its invoice, not the proof of today',
         async () => {
+          const party = await customer('Credit Works');
+          const before = await bill(party);
+          const proof = await proofs.enter(party);
+          const on = await bill(party);
+          await proofs.end(proof, '2020-01-01');
           // Issued with a proof, taken back since.
-          const without = await creditOf(proven);
+          const without = await creditOf(on);
           assert.deepEqual(
             [without.taxed, without.total],
             ['10.00', '110.00'],
@@ -234,6 +250,7 @@ test('SALES-TAX-T5 proofs', { timeout: 900_000 }, async (t) => {
         },
       );
       await t.test('a void mirrors a bill with a proof', async () => {
+        const { party } = await proven('Void Works');
         const gone = await bill(party);
         assert.equal(gone.total, '110.00');
         await tax.voided(INVOICE, gone.id);
@@ -287,6 +304,59 @@ test('SALES-TAX-T5 proofs', { timeout: 900_000 }, async (t) => {
             'tax-a charged',
             'tax-b party: Paper 4471',
           ]);
+        },
+      );
+      await t.test(
+        'the books ask the stored evidence again, and take no proof from the caller',
+        async () => {
+          const { party, proof } = await proven('Asked Works');
+          const on = await bill(party);
+          const [tenant, environment, company] = books.scope;
+          const asked = async (sql: string, values: unknown[]) => {
+            const client = await pool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                [tenant, environment],
+              );
+              return await client.query(sql, values).then(
+                () => 'agreed',
+                (error: Error) => error.message,
+              );
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+          };
+          const LIVE = `FROM platform.active_release_pointers p
+            CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(p.release_id,
+              'northstar.compiler:projection-family.operation-catalog')->'operations') o
+            WHERE p.tenant_id=$1 AND o->>'operationId'='${NS}operation.${INVOICE}_action_issue'`;
+          const again = () =>
+            asked(
+              `SELECT north_star_internal.tax_require_proofs(a, x.item, x.storage, '[{"code":"BOTH"}]')
+                 FROM platform.document_tax_assessments a, (SELECT o#>'{openItem,item}' AS item,
+                   north_star_internal.ledger_release_projection(p.release_id,'northstar.compiler:projection-family.storage-target') AS storage ${LIVE}) x
+                WHERE a.record_id=$2`,
+              [tenant, on.id],
+            );
+          assert.equal(await again(), 'agreed');
+          await proofs.end(proof, '2020-01-01');
+          assert.equal(
+            await again(),
+            'openItemPost.unbalanced',
+            'the books take a tax that is not charged without its proof',
+          );
+          assert.equal(
+            await asked(
+              `SELECT north_star_internal.tax_issue_exemptions('[{"componentId":"tax-b","scope":"party","reason":"Mine"}]',
+                 o#>'{openItem,item}', p.release_id, $2, $3, '${DAY}', '[{"code":"BOTH"}]') ${LIVE}`,
+              [tenant, on.id, company],
+            ),
+            'tax.exemptionInvalid',
+            'a proof was taken from the caller',
+          );
         },
       );
     },
