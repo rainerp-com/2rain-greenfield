@@ -40,7 +40,6 @@ import {
   shareMoney,
 } from '../../canonical-model/src/bill-share.js';
 import type { DocumentGenerationDeclaration } from '../../canonical-model/src/document-generation-schema.js';
-import type { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
 import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import type { CompiledMoveCondition } from '../../canonical-model/src/move-condition.js';
 import { billButtonsOf } from '../../runtime/src/bill-stages.js';
@@ -53,6 +52,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { belongingLinks } from './record-above.js';
 import { asRuntime } from './record-facts.js';
 
 type View = Pick<RequestRuntimeView, 'projections'>;
@@ -203,47 +203,6 @@ export function stageBook(
   };
 }
 
-/**
- * The links by which records of other types belong to this one: those its own
- * actions need at least one record of, and those kept as agreed with it. A
- * rule that is content with none ("every job is closed, or there is none")
- * says when this record is free, not that the work is a part of it: a machine
- * goes back whatever its old jobs billed. Nor is a customer held by them.
- */
-function belonging(
-  view: View,
-  storage: StorageTargetPayloadV1,
-  entityId: string,
-) {
-  const bills = invoiceTypesOf(view.projections.operation.payload, '');
-  if (
-    !bills.length ||
-    bills.some(
-      ({ item }) =>
-        storage.relations.find(
-          (r) => r.relationId === item.counterpartyRelationId,
-        )?.targetEntityId === entityId,
-    )
-  )
-    return [];
-  const links = new Map<string, string>();
-  for (const effect of actionsOf(view, entityId))
-    for (const one of waitsOf(effect))
-      if (one.whenNone !== 'allow')
-        links.set(one.relationId, one.sourceEntityId);
-  for (const { effect } of operationsOf(view)) {
-    const { keeps } = effect as { readonly keeps?: CompiledKeptRecords };
-    if (effect.kind !== 'archiveRecordEffect') continue;
-    for (const rule of keeps?.whileLinked ?? [])
-      if (rule.linkedEntityId === entityId)
-        links.set(rule.relationId, effect.entity.targetId);
-  }
-  return [...links].map(([relationId, source]) => ({
-    relationId,
-    entityId: source,
-  }));
-}
-
 /** More steps down than this are not walked. */
 const DEEPEST = 3;
 /**
@@ -261,12 +220,14 @@ async function withWhatBelongs(
     { entityId: record.entityId, ids: [record.recordId] },
   ];
   const seen = new Set([record.entityId]);
+  const belongs = belongingLinks(view, storage);
   let level: readonly Records[] = found;
   for (let depth = 0; depth < DEEPEST && level.length; depth += 1) {
     const next: Records[] = [];
     for (const parent of level)
-      for (const link of belonging(view, storage, parent.entityId)) {
-        if (seen.has(link.entityId)) continue;
+      for (const link of belongs) {
+        if (link.aboveEntityId !== parent.entityId || seen.has(link.entityId))
+          continue;
         const child = entityOf(storage, link.entityId);
         const { rows } = await client.query<{ id: string }>(
           `SELECT record_id::text AS id FROM ${fulfillmentTable(child)}

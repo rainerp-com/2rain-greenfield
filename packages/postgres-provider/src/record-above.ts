@@ -1,10 +1,7 @@
 /**
  * SECTIONS-ONE-BILL-1: the record above another one, that it belongs to, as a
- * section belongs to its job. The owner's design says so, never a name: the
- * record above has an action that waits for the records that link to it, or a
- * press that makes something for each of them, or they are kept as agreed with
- * it. A customer, a machine or a place that a record merely names is none.
- * (BILLED-STANDS-1 walks the same links downwards.)
+ * section belongs to its job. The owner's design says so, never a name
+ * (`belongingLinks`). BILLED-STANDS-1 walks the same links downwards.
  */
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -13,6 +10,7 @@ import type { CompiledKeptRecords } from '../../canonical-model/src/kept-records
 import type { CompiledMoveCondition } from '../../canonical-model/src/move-condition.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { invoiceTypesOf } from './docgen-open-drafts.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -20,12 +18,28 @@ import {
 
 type View = Pick<RequestRuntimeView, 'projections'>;
 
-/** The links of this record type to the record it belongs to. */
-export function linksAbove(
+/** One link by which a record belongs to another. */
+export interface BelongingLink {
+  readonly relationId: string;
+  /** The record that belongs to the other one, which holds the link. */
+  readonly entityId: string;
+  readonly aboveEntityId: string;
+}
+
+/**
+ * The one answer to "what belongs to a record", for a draft that sections
+ * share (upwards) and for the bills that hold a record (`billed-stands.ts`,
+ * downwards): the links of which an action of the record above needs at least
+ * one, those a press of it makes something for each of, and those kept as
+ * agreed with it. A rule that is content with none
+ * ("every job is closed, or there is none") says when that record is free, not
+ * that the work is a part of it: two jobs on one machine are two jobs. Nor does
+ * anything belong to the customer that bills are made out to.
+ */
+export function belongingLinks(
   view: View,
   storage: Pick<StorageTargetPayloadV1, 'relations'>,
-  entityId: string,
-): readonly string[] {
+): readonly BelongingLink[] {
   const named = new Set<string>();
   for (const { effect } of parsePinnedOperationCatalog(
     view.projections.operation.payload,
@@ -35,7 +49,12 @@ export function linksAbove(
       readonly keeps?: CompiledKeptRecords;
     };
     for (const one of conditions ?? [])
-      if (one.kind === 'linkedHereIn') named.add(one.relationId);
+      if (
+        one.kind === 'linkedHereIn' &&
+        one.otherwise === 'refuse' &&
+        one.whenNone !== 'allow'
+      )
+        named.add(one.relationId);
     for (const rule of keeps?.whileLinked ?? []) named.add(rule.relationId);
   }
   const { documentGenerations } = view.projections.surface.payload as {
@@ -47,15 +66,27 @@ export function linksAbove(
   };
   for (const { target } of documentGenerations ?? [])
     if (target?.perLinked?.relationId) named.add(target.perLinked.relationId);
+  const customers = new Set(
+    invoiceTypesOf(view.projections.operation.payload, '').map(
+      ({ item }) =>
+        storage.relations.find(
+          (r) => r.relationId === item.counterpartyRelationId,
+        )?.targetEntityId,
+    ),
+  );
   return storage.relations
     .filter(
       (one) =>
         named.has(one.relationId) &&
-        one.sourceEntityId === entityId &&
-        one.targetEntityId !== entityId,
+        one.sourceEntityId !== one.targetEntityId &&
+        !customers.has(one.targetEntityId),
     )
-    .map((one) => one.relationId)
-    .sort();
+    .map((one) => ({
+      relationId: one.relationId,
+      entityId: one.sourceEntityId,
+      aboveEntityId: one.targetEntityId,
+    }))
+    .sort((a, b) => (a.relationId < b.relationId ? -1 : 1));
 }
 
 /**
@@ -74,7 +105,9 @@ export async function recordsAbove(
   not?: string,
 ): Promise<ReadonlyMap<string, string>> {
   const entity = storage.entities.find((e) => e.entityId === entityId);
-  const links = linksAbove(view, storage, entityId).filter((id) => id !== not);
+  const links = belongingLinks(view, storage)
+    .filter((one) => one.entityId === entityId && one.relationId !== not)
+    .map((one) => one.relationId);
   if (!entity || !links.length || !recordIds.length) return new Map();
   const cells = links.map((id) => {
     const relation = storage.relations.find((r) => r.relationId === id)!;

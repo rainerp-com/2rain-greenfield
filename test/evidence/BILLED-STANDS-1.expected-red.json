@@ -280,9 +280,9 @@
     {
       "name": "bst-machine-held-by-old-bills",
       "claim": "Work that is live today goes on: a rule that is content with no record says when a machine is free, not that its old jobs belong to it. Without it a paid repair has to be voided before the machine is lent again.",
-      "file": "packages/postgres-provider/src/billed-stands.ts",
-      "original": "      if (one.whenNone !== 'allow')\n        links.set(",
-      "replacement": "      if (one.relationId)\n        links.set(",
+      "file": "packages/postgres-provider/src/record-above.ts",
+      "original": "        one.otherwise === 'refuse' &&\n        one.whenNone !== 'allow'\n",
+      "replacement": "        one.otherwise === 'refuse'\n",
       "test": {
         "files": ["test/postgres/billed-stands-free.test.ts"]
       },
