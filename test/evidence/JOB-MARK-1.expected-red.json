@@ -60,8 +60,8 @@
       "name": "job-chosen-is-still-asked",
       "claim": "Only a mark the ledger itself proves to be copied is not asked again; one a person chose on an invoice line is refused when its record is archived.",
       "file": "db/migrations/0308_job_mark.sql",
-      "original": "    ELSE false END $$;",
-      "replacement": "    ELSE true END $$;",
+      "original": "          AND d.members @> jsonb_build_array(member))\n    ELSE false END",
+      "replacement": "          AND d.members @> jsonb_build_array(member))\n    ELSE true END",
       "test": {
         "files": ["test/postgres/open-item-line-cost-object.test.ts"]
       },
@@ -94,8 +94,8 @@
       "name": "job-credit-names-the-same",
       "claim": "A credit note takes months off an invoice only where both name one job; otherwise one job keeps income that the credit took from another, and the total still looks right.",
       "file": "db/migrations/0308_job_mark.sql",
-      "original": "    RAISE EXCEPTION 'recognition.creditRecord'; END IF; END $$;",
-      "replacement": "    NULL; END IF; END $$;",
+      "original": "RAISE EXCEPTION 'recognition.creditRecord'; END IF;",
+      "replacement": "NULL; END IF;",
       "test": {
         "files": ["test/postgres/job-months-invoice.test.ts"]
       },
