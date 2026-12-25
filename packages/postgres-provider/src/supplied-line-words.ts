@@ -623,16 +623,16 @@ export interface DroppedWords {
   /** On a line that was taken off. */
   readonly gone: readonly string[];
   /** SALES-TAX-T4A: tax codes a person chose, each with its reason. */
-  readonly codes: readonly string[];
+  readonly codes?: readonly string[] | undefined;
 }
-export const NOTHING_DROPPED: DroppedWords = { anew: [], gone: [], codes: [] };
+export const NOTHING_DROPPED: DroppedWords = { anew: [], gone: [] };
 export const alsoDropped = (
   one: DroppedWords,
   other: DroppedWords,
 ): DroppedWords => ({
   anew: [...one.anew, ...other.anew],
   gone: [...one.gone, ...other.gone],
-  codes: [...one.codes, ...other.codes],
+  codes: [...(one.codes ?? []), ...(other.codes ?? [])],
 });
 
 /**
@@ -640,7 +640,7 @@ export const alsoDropped = (
  * the document (`line`), so that a correction can be typed again.
  */
 export function droppedWordsNotes(
-  { anew, gone, codes }: DroppedWords,
+  { anew, gone, codes = [] }: DroppedWords,
   line: string,
 ): PressSentence[] {
   const note = (
