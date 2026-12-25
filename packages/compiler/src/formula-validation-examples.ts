@@ -23,6 +23,8 @@ type Bound = {
 };
 
 const MAXIMUM_SYNTHESIZED_ROWS = 512;
+/** SMALL-GAPS-271: the rows tried when the first ones prove nothing. */
+const MAXIMUM_WIDER_ROWS = 4096;
 const DATE_TIME_WITNESS = '2026-01-01T12:34';
 
 function collectBounds(
@@ -187,13 +189,11 @@ function syntheticScalars(
   }
 }
 
-/** Enumerate typed fixture values near the admitted literal and contextual bounds. */
-export function synthesizeLiteralRows(
+/** Every field the rules read, with the values they compare it with. */
+function watchedBounds(
   bindings: readonly BoundFormulaValidation[],
-  fields: readonly Field[],
   businessDate: string,
-  allowedTexts: AllowedTexts = NO_ALLOWED_TEXTS,
-): readonly Values[] {
+) {
   const bounds = new Map<string, Bound[]>();
   const watchedFields = new Map<string, FieldType>();
   for (const binding of bindings) {
@@ -201,6 +201,17 @@ export function synthesizeLiteralRows(
     for (const [id, type] of Object.entries(binding.watchedFields))
       watchedFields.set(id, type);
   }
+  return { bounds, watchedFields };
+}
+
+/** Enumerate typed fixture values near the admitted literal and contextual bounds. */
+export function synthesizeLiteralRows(
+  bindings: readonly BoundFormulaValidation[],
+  fields: readonly Field[],
+  businessDate: string,
+  allowedTexts: AllowedTexts = NO_ALLOWED_TEXTS,
+): readonly Values[] {
+  const { watchedFields, bounds } = watchedBounds(bindings, businessDate);
   return synthesizeRows(
     watchedFields,
     fields,
@@ -208,6 +219,66 @@ export function synthesizeLiteralRows(
     businessDate,
     allowedTexts,
   );
+}
+
+/**
+ * SMALL-GAPS-271: the first rows multiply every value of every field and stop
+ * at a limit, so with many fields the first ones never change: "at least one
+ * of these" over four texts never finds the record that has none of them.
+ * These rows are used only when the first prove nothing, so a design that
+ * compiled before keeps its examples and its bytes. They start from records
+ * whose fields all hold their last value (empty, where a field may be), their
+ * first, their second, and so on, and change one field, then two.
+ */
+export function synthesizeWiderRows(
+  bindings: readonly BoundFormulaValidation[],
+  fields: readonly Field[],
+  businessDate: string,
+  allowedTexts: AllowedTexts = NO_ALLOWED_TEXTS,
+): readonly Values[] {
+  const { watchedFields, bounds } = watchedBounds(bindings, businessDate);
+  // A write never stores a blank text: an empty field is `null`.
+  const options = optionsOf(
+    watchedFields,
+    fields,
+    bounds,
+    businessDate,
+    allowedTexts,
+  )?.map(({ fieldId, values }) => ({
+    fieldId,
+    values: values.filter((v) => v?.kind !== 'text' || v.value !== ''),
+  }));
+  if (!options?.length || options.some(({ values }) => !values.length))
+    return [];
+  const deepest = Math.max(...options.map(({ values }) => values.length));
+  const bases = [-1, ...Array.from({ length: deepest }, (_, at) => at)].map(
+    (at) =>
+      Object.fromEntries(
+        options.map(({ fieldId, values }) => [
+          fieldId,
+          values.at(Math.min(at, values.length - 1))!,
+        ]),
+      ) as Values,
+  );
+  const rows: Values[] = [...bases];
+  const changes = options.flatMap(({ fieldId, values }) =>
+    values.map((value) => ({ fieldId, value })),
+  );
+  for (const base of bases)
+    for (const { fieldId, value } of changes)
+      rows.push({ ...base, [fieldId]: value });
+  for (const base of bases)
+    for (const [at, first] of changes.entries())
+      for (const second of changes.slice(at + 1)) {
+        if (first.fieldId === second.fieldId) continue;
+        if (rows.length >= MAXIMUM_WIDER_ROWS) return rows;
+        rows.push({
+          ...base,
+          [first.fieldId]: first.value,
+          [second.fieldId]: second.value,
+        });
+      }
+  return rows;
 }
 
 export function synthesizeRelatedRows(
@@ -248,21 +319,25 @@ export function synthesizeRelatedRows(
   return rows;
 }
 
-function synthesizeRows(
+/** The values to try for each field, `null` last where it may be empty. */
+function optionsOf(
   watchedFields: ReadonlyMap<string, FieldType>,
   fields: readonly Field[],
   bounds: ReadonlyMap<string, readonly Bound[]>,
   businessDate: string,
   allowedTexts: AllowedTexts,
-): readonly Values[] {
+) {
   const fieldById = new Map<string, Field>(
     fields.map((field) => [field.fieldId, field]),
   );
-  let rows: Values[] = [{}];
+  const options: {
+    readonly fieldId: string;
+    readonly values: readonly (ValidationScalar | null)[];
+  }[] = [];
   for (const fieldId of [...watchedFields.keys()].sort()) {
     const field = fieldById.get(fieldId);
     const type = watchedFields.get(fieldId);
-    if (!field || !type) return [];
+    if (!field || !type) return null;
     const scalars = syntheticScalars(
       field,
       type,
@@ -270,11 +345,34 @@ function synthesizeRows(
       businessDate,
       allowedTexts,
     );
-    const options =
-      field.presence === 'optional' ? [...scalars, null] : scalars;
+    options.push({
+      fieldId,
+      values: field.presence === 'optional' ? [...scalars, null] : scalars,
+    });
+  }
+  return options;
+}
+
+function synthesizeRows(
+  watchedFields: ReadonlyMap<string, FieldType>,
+  fields: readonly Field[],
+  bounds: ReadonlyMap<string, readonly Bound[]>,
+  businessDate: string,
+  allowedTexts: AllowedTexts,
+): readonly Values[] {
+  const options = optionsOf(
+    watchedFields,
+    fields,
+    bounds,
+    businessDate,
+    allowedTexts,
+  );
+  if (!options) return [];
+  let rows: Values[] = [{}];
+  for (const { fieldId, values } of options) {
     const expanded: Values[] = [];
     for (const row of rows) {
-      for (const value of options) {
+      for (const value of values) {
         expanded.push({ ...row, [fieldId]: value });
         if (expanded.length === MAXIMUM_SYNTHESIZED_ROWS) break;
       }

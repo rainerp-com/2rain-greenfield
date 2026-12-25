@@ -8,6 +8,7 @@ import type { VersionedNormalizedApplicationPackage } from '../../canonical-mode
 import {
   synthesizeLiteralRows,
   synthesizeRelatedRows,
+  synthesizeWiderRows,
 } from './formula-validation-examples.js';
 import {
   proveJointValidationWitnesses,
@@ -20,6 +21,7 @@ import {
   resolveLegalEntityFamily,
   resolveLegalEntityRelationSemantics,
 } from './conformance.js';
+import type { ValidationPredicate } from '../../canonical-model/src/formula-validation.js';
 import { hashCanonical } from './hash.js';
 import { guardableMachineIds } from './workflows.js';
 
@@ -227,41 +229,63 @@ export function compileLiteralFormulaRules(
       : [undefined];
     let lastRefusal:
       Extract<FormulaValidationPlan, { status: 'refused' }> | undefined;
-    let proved = false;
-    for (const fixture of fixtures) {
-      const result = proveInvocations(
-        entityBindings,
-        creates,
-        updates,
-        rows,
-        fixture,
-      );
-      if (result.status === 'proved') {
-        witnesses.push(...result.witnesses);
-        proved = true;
-        break;
+    const prove = (tried: readonly ValidationWitness['values'][]) => {
+      for (const fixture of fixtures) {
+        const result = proveInvocations(
+          entityBindings,
+          creates,
+          updates,
+          tried,
+          fixture,
+        );
+        if (result.status === 'proved') {
+          witnesses.push(...result.witnesses);
+          return true;
+        }
+        lastRefusal = result;
       }
-      lastRefusal = result;
-    }
-    // BUILTIN-LINKS-2: an equality with a linked record's field (an order's
-    // customer equals its agreement's customer) has no single fixture with
-    // both a satisfying and a violating changed-field UPDATE: the linked
-    // record stays the same, so the field cannot change and still match.
-    // Only when every single fixture fails, the examples may each carry
-    // their own linked record, or none (an empty link reads as absent, which
-    // never refuses); the verifier arranges each example's own linked
-    // records, so every example is still executed exactly as proved.
-    const linked = related.filter(Boolean);
-    if (!proved && linked.length > 0) {
-      const result = proveInvocations(entityBindings, creates, updates, rows, [
+      // BUILTIN-LINKS-2: an equality with a linked record's field (an order's
+      // customer equals its agreement's customer) has no single fixture with
+      // both a satisfying and a violating changed-field UPDATE: the linked
+      // record stays the same, so the field cannot change and still match.
+      // Only when every single fixture fails, the examples may each carry
+      // their own linked record, or none (an empty link reads as absent, which
+      // never refuses); the verifier arranges each example's own linked
+      // records, so every example is still executed exactly as proved.
+      const linked = related.filter(Boolean);
+      if (linked.length === 0) return false;
+      const result = proveInvocations(entityBindings, creates, updates, tried, [
         ...linked,
         emptyLinks(linked[0]!),
       ]);
-      if (result.status === 'proved') {
-        witnesses.push(...result.witnesses);
-        proved = true;
-      }
-    }
+      if (result.status !== 'proved') return false;
+      witnesses.push(...result.witnesses);
+      return true;
+    };
+    const always = entityBindings.find(({ rule }) =>
+      alwaysHolds(rule.predicate, fields),
+    );
+    if (always)
+      return {
+        status: 'refused',
+        subjectId: always.rule.ruleId,
+        message: `${filledNames(always.rule.predicate, fields)
+          .map((label) => `“${label}”`)
+          .join(
+            ' and ',
+          )} must always be filled in, so this rule would never refuse anything. Leave it out of the rule.`,
+      };
+    // SMALL-GAPS-271: more rows only where the first ones prove nothing.
+    const proved =
+      prove(rows) ||
+      prove(
+        synthesizeWiderRows(
+          entityBindings,
+          revision.fields,
+          VERIFICATION_BUSINESS_DATE,
+          allowedTexts,
+        ),
+      );
     if (!proved)
       return (
         lastRefusal ?? {
@@ -283,6 +307,37 @@ export function compileLiteralFormulaRules(
       witnesses,
     },
   };
+}
+
+type Fields = ReadonlyMap<
+  string,
+  { readonly presence: string; readonly label: string }
+>;
+const isFilled = (term: ValidationPredicate, fields: Fields): string | null =>
+  term.kind === 'required' &&
+  term.operand.kind === 'field' &&
+  term.operand.select === 'value' &&
+  fields.get(term.operand.fieldId)?.presence === 'required'
+    ? term.operand.fieldId
+    : null;
+/**
+ * SMALL-GAPS-271: "at least one of these" with a field that every record must
+ * fill in: no record can break it, so no refused example exists to be found.
+ */
+function alwaysHolds(term: ValidationPredicate, fields: Fields): boolean {
+  if (term.kind === 'any')
+    return term.terms.some((child) => alwaysHolds(child, fields));
+  if (term.kind === 'all')
+    return term.terms.every((child) => alwaysHolds(child, fields));
+  return isFilled(term, fields) !== null;
+}
+function filledNames(term: ValidationPredicate, fields: Fields): string[] {
+  if (term.kind === 'any' || term.kind === 'all')
+    return [
+      ...new Set(term.terms.flatMap((child) => filledNames(child, fields))),
+    ];
+  const id = isFilled(term, fields);
+  return id === null ? [] : [fields.get(id)!.label];
 }
 
 /** The same links, each empty. */
