@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BATCH-271",
+  "entries": [
+    {
+      "name": "b271-one-machine-one-draft",
+      "claim": "Two jobs for one machine are two jobs: each is billed on a draft of its own, though a rule of the machine asks after both.",
+      "file": "packages/postgres-provider/src/record-above.ts",
+      "original": "        one.otherwise === 'refuse' &&\n        one.whenNone !== 'allow'\n",
+      "replacement": "        one.otherwise === 'refuse'\n",
+      "test": {
+        "files": ["test/postgres/batch-271-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-joined.test.ts",
+          "name": "the machine is only lent to them: each has a draft of its own",
+          "expected": "two jobs for one machine stand on one draft"
+        }
+      ]
+    }
+  ]
+}

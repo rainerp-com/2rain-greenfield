@@ -1,0 +1,104 @@
+// postgres-suite: postgres-500 (estimate 200 s)
+/**
+ * BATCH-271, joined tests on PostgreSQL: what one piece calls "belongs to" is
+ * what the other one calls so. SECTIONS-ONE-BILL-1 puts the shares of records
+ * that belong together on one draft; BILLED-STANDS-1 holds a record by the
+ * bills of what belongs to it.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  FREE_STEPS,
+  LOANER,
+  REPAIR,
+  STANDS_STEPS,
+} from '../helpers/billed-stands-fixture.js';
+import { standsWorld } from '../helpers/billed-stands-world.js';
+import { DEAL, SECTION, WORK } from '../helpers/proof2-make-contract.js';
+import { refused } from '../helpers/proof2-make-deal.js';
+import { withMakeWorld } from '../helpers/proof2-make-open.js';
+import { recordTables } from '../helpers/sections-tables.js';
+
+test('a section moved to another job', { timeout: 1_200_000 }, (t) =>
+  withMakeWorld('batch-271-sections', STANDS_STEPS, async (w) => {
+    const o = await standsWorld(w);
+    /** Agreed, each section in work by a work order of the section alone. */
+    const working = async (
+      name: string,
+      sections: readonly { name: string; agreed: string }[],
+    ) => {
+      const deal = await o.deal(name, sections);
+      await o.move(DEAL, deal.id, 'agree');
+      for (const { id } of deal.sections) {
+        await o.create(WORK, { name: 'Alone' }, { section: id });
+        await o.move(SECTION, id, 'start_work');
+      }
+      return deal;
+    };
+    await t.test(
+      'its bill holds the job it is a part of now, and its next share stands on that job’s draft',
+      async () => {
+        const a = await working('Job A', [
+          { name: 'North', agreed: '8000' },
+          { name: 'South', agreed: '2000' },
+        ]);
+        const b = await working('Job B', [{ name: 'East', agreed: '500' }]);
+        const [north, south] = a.sections;
+        const bill = await o.issue((await o.billUpTo(south!, '40')).documentId);
+        const sections = (await recordTables(w.pool))(SECTION);
+        await w.pool.query(
+          `UPDATE ${sections.name} SET ${sections.link('project')}=$1 WHERE record_id=$2`,
+          [b.id, south!.id],
+        );
+        const said = await refused(o.move(DEAL, b.id, 'back_to_quote'));
+        assert.notEqual(said, 'done', 'a job with 800.00 billed is a quote');
+        assert.ok(said.includes(await o.number(bill)), said);
+        const mine = (await o.billUpTo(north!, '10')).documentId;
+        const next = (await o.billUpTo(south!, '100')).documentId;
+        const east = (await o.billUpTo(b.sections[0]!, '100')).documentId;
+        assert.equal(next, east, 'the parts of one job stand on two drafts');
+        assert.notEqual(mine, next, 'two jobs stand on one draft');
+        assert.deepEqual(
+          [await o.drafted(mine), await o.drafted(next)],
+          ['800.00', '1700.00'],
+        );
+        assert.equal(
+          await refused(o.move(DEAL, a.id, 'back_to_quote')),
+          'done',
+          'the job it left is held by its bill',
+        );
+      },
+    );
+  }),
+);
+
+test('two jobs for one machine', { timeout: 1_200_000 }, (t) =>
+  withMakeWorld('batch-271-machine', FREE_STEPS, async (w) => {
+    const o = await standsWorld(w);
+    await t.test(
+      'the machine is only lent to them: each has a draft of its own',
+      async () => {
+        const loaner = await o.create(LOANER, { name: 'Loaner' });
+        const drafts: string[] = [];
+        for (const [name, agreed] of [
+          ['Fix 1', '150'],
+          ['Fix 2', '250'],
+        ] as const) {
+          const job = await o.repair(name, [], agreed, { loaner });
+          await o.move(REPAIR, job.id, 'open');
+          drafts.push((await o.billAgreed(job, '40')).documentId);
+        }
+        assert.notEqual(
+          drafts[0],
+          drafts[1],
+          'two jobs for one machine stand on one draft',
+        );
+        assert.deepEqual(
+          await Promise.all(drafts.map((draft) => o.drafted(draft))),
+          ['60.00', '100.00'],
+        );
+      },
+    );
+  }),
+);
