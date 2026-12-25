@@ -23,7 +23,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | SALES-TAX-T7A | 272 | ACCEPTED at 4fbc67939; two one-line repairs, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | SALES-TAX-T8 | 272 | CODE ACCEPTED at ccbf54d42 except one sentence (tax-report.ts:76, its lane replaces it now): join it, take the newest commit by Claude again before the end |
 | SALES-TAX-T5 | 272 | in review, second round (three small repairs); keep it on the -try branch; its control t5-credit-follows-its-invoice must point at T7A text |
-| JOB-MARK-1 | 272 | BUILT at 3ecc7dd54, in review, first round; try its conflicts and its last function texts on the -try branch now |
+| JOB-MARK-1 | 272 | ACCEPT at 3ecc7dd54: JOIN NOW (renumber its 0304, with its 60 controls and the kernel note) |
 ## Crossings, each with a joined test
 - MONEY-ASKS-1 with BILLED-STANDS-1: a line kept as "not billed again" stands on a VOID invoice: it holds no cancel, no turning back, no close, and does not stop an earlier share from being voided. One shared question after the join.
 - HIRE-FAULTS-2: migration 0304 shared with LOOSE-ENDS-271, MONEY-ASKS-1, SECTIONS-ONE-BILL-1; render.ts with SECTIONS-ONE-BILL-1; refusal-sentences.ts with MONEY-ASKS-1.
@@ -53,3 +53,4 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 - Batch 272 with SALES-TAX-T8: keep try2's column "Tax to claim back, entered by hand"; T7A itself must refuse a credit booked on another account than its bill's; T8's controls name the migration FILE (rename with the number); composition-root.ts: taxReport last in the demo block; recount CLASSIFIED and the learn-tour buttons; run the five tax-report* PostgreSQL files, tax-report-page, batch-272-joined, batch-272-rules-proofs and T8's 28 controls on the joined tree.
 - Migrations: batch 271 holds 0304 to 0310 today; batch 272 lands second and starts after 271's last number.
 - SHOP-STOCK-1 at a83fddc83: carry the lane's changes of its 0304 into 0306, leave no 0304_shop_stock.sql; eleven controls name the file, ss1-date-by-an-edit too; KEEP the batch's three triggers, b271-robot-behind-an-expired-yes and the budget's pairs (nothing is double); it clears the two architecture reds (markup in daily-stock.ts, the action name). Run shop-stock-ship, -expiry, -pick, standing-authority, learn-tour and the architecture suite after it.
+- JOB-MARK-1: platform.open_item_post (its) and north_star_internal.open_item_post (the tax lanes') are two functions, keep both; joined test with T7A: printed tax on a bill with a line over months and a line at once, both for one job.
