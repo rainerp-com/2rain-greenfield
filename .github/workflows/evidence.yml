@@ -509,18 +509,31 @@ jobs:
       files: ${{ steps.validate.outputs.files }}
       head_sha: ${{ steps.validate.outputs.head_sha }}
     steps:
+      - name: TRIAL the first git fetch hangs
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin" && cp /bin/sleep "$RUNNER_TEMP/bin/git-remote-http"
+          cat > "$RUNNER_TEMP/bin/git" <<'EOF'
+          #!/bin/bash
+          if [[ " $* " == *" fetch "* && ! -e "$RUNNER_TEMP/hung" ]]; then
+            touch "$RUNNER_TEMP/hung"; "$RUNNER_TEMP/bin/git-remote-http" 900
+          fi
+          exec /usr/bin/git "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/bin/git"; echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Check out the commit under test
         id: checkout
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: &select-files-inputs
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: TRIAL what the cut left behind
+        run: pgrep -a '^git' || echo 'no git left'; ls -A
       - *empty-folder
       - name: Check out the commit under test again
         if: steps.checkout.outcome != 'success'
-        timeout-minutes: 2
+        timeout-minutes: 1
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: *select-files-inputs
       - name: Prove the commit checked out
