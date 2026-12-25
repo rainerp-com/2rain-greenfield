@@ -288,8 +288,8 @@ export type LateAnswer =
 /** Rows shown of each part; the rest is counted. */
 export const LATE_PAGE = 200;
 
-/** The same on every machine: no language of the machine is asked. */
-/** The three parts, each in its order, from rows in any order. */
+/** The three parts, each in its order, from rows in any order; the same on
+ * every machine, whatever its language. */
 export function lateParts(all: readonly LateRow[]) {
   const by = (a: LateRow, b: LateRow) =>
     compareCodeUnits(a.dueOn ?? '', b.dueOn ?? '') ||
