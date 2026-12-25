@@ -278,6 +278,7 @@ export function readBudgetPaste(
   const rows: PastedRow[] = [];
   const seen = new Map<string, number>();
   const totals = new Set<number>();
+  const bare: string[] = [];
   for (const { line, account, month, text: cell } of cells) {
     const at = `Line ${String(line)}`;
     if (TOTAL.test(account)) {
@@ -286,6 +287,8 @@ export function readBudgetPaste(
     }
     if (EMPTY.has(cell)) {
       if (!wide) problems.push(`${at}: the amount is empty.`);
+      else if (account)
+        bare.push(`line ${String(line)} (${account}), ${month}`);
       continue;
     }
     if (!account) {
@@ -337,6 +340,10 @@ export function readBudgetPaste(
     seen.set(key, line);
     rows.push({ line, account, month, amount: parsed.plain });
   }
+  if (bare.length)
+    notes.push(
+      `${String(bare.length)} ${bare.length === 1 ? 'cell is' : 'cells are'} empty or “-” and not taken, so there is no budget for: ${bare.slice(0, 10).join('; ')}${bare.length > 10 ? `; and ${String(bare.length - 10)} more` : ''}. Write 0 where nothing is planned.`,
+    );
   if (totals.size)
     notes.push(
       `Not taken, because it is a total and no account: line ${[...totals].join(', ')}.`,
@@ -397,3 +404,18 @@ export function budgetedAlready(
   }
   return { done, problems };
 }
+
+/**
+ * How many of the pasted rows are in the budget after a press: read back from
+ * what is stored; where that is too much to read, what the press itself saved.
+ */
+export const addedNow = (
+  rows: readonly PastedRow[],
+  stored:
+    { readonly rows: Parameters<typeof budgetedAlready>[1] } | null | 'many',
+  key: string,
+  saved: number,
+): number =>
+  stored === null || stored === 'many'
+    ? saved
+    : budgetedAlready(rows, stored.rows, key).done.size;

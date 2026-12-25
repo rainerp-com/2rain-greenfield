@@ -242,6 +242,10 @@ test('a budget for some of the months says which are missing and compares nothin
     ],
     'three months without a budget read as over budget',
   );
+  assert.ok(
+    t.notes.some((n) => n.includes('Enter 0 for the months')),
+    'the way out is not said',
+  );
   const result = cells(t, 1).map((r) => r.slice(3, 5));
   assert.deepEqual(result[0], ['9000.00', '0.00, as budgeted']);
   for (const at of [1, 2]) assert.match(result[at]![1]!, /^Not compared/u);

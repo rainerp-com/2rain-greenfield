@@ -259,7 +259,40 @@ test('bars over time show the latest side by side, the earlier ones as Other', (
     [points[0]!.label, points[10]!.label, points[11]!.value],
     ['2026-08', '2027-06', '118.00'],
   );
-  assert.match(notes.join(), /11 latest/u);
+  assert.match(notes.join(), /latest 11 months are drawn/u);
+});
+
+test('bars by month and place draw whole months, the latest that fit', () => {
+  const two = report([chart('bars')], 'sum', month);
+  (two.revision.body.dimensions as unknown as object[]).push({
+    kind: 'direct',
+    fieldId: FIELD,
+  });
+  const rows = (places: number) =>
+    ['2027-01', '2027-02', '2027-03', '2027-04'].flatMap((m) =>
+      Array.from({ length: places }, (_, i) => ({
+        ...row(m, String(places - i)),
+        keys: [m, `P${String(i + 1).padStart(2, '0')}`],
+      })),
+    );
+  const at = (places: number) => {
+    const { points, notes } = reportChart(
+      two,
+      { groups: rows(places), totals: [row(null, '999')] },
+      { ...words, group: (r, i) => String(r.keys[i]) },
+    )!.parts[0]!;
+    return { labels: points.map((p) => p.label), notes: notes.join() };
+  };
+  const four = at(4);
+  assert.deepEqual(
+    [four.labels.length, four.labels[0], four.labels[7], four.labels[8]],
+    [9, '2027-03 · P01', '2027-04 · P04', 'Other (8 groups)'],
+    'a month is drawn in part',
+  );
+  assert.match(four.notes, /latest 2 months are drawn/u);
+  const twenty = at(20);
+  assert.equal(twenty.labels[0], '2027-04 · P01', 'the largest is left out');
+  assert.match(twenty.notes, /11 largest of the latest month are drawn/u);
 });
 
 test('a quantity keeps its unit in the chart', () => {

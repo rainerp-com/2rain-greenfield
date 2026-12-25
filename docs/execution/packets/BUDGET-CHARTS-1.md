@@ -19,21 +19,23 @@ Branch `packet/BUDGET-CHARTS-1` from `origin/packet/BATCH-270` 50bda0f31. Critic
 | Cost | 900.00 | 800.00 | 100.00 over budget |
 | Net result | 9,100.00 | 11,200.00 | -2,100.00, worse than budgeted |
 
-3. **Nothing incomplete is compared.** A budget for 3 of 6 months reads "3000.00 for 3 of 6 months" and "Not compared: no budget for …", and so do the sums it is part of. What nobody budgeted reads "No budget", never 0.00; a sum names how many posted accounts have none.
+3. **Nothing incomplete is compared.** A budget for 3 of 6 months reads "3000.00 for 3 of 6 months" and "Not compared: no budget for …", and so do the sums it is part of. What nobody budgeted reads "No budget", never 0.00; a sum names how many posted accounts have none. The page says to enter 0 for a month in which nothing is planned.
 4. **It says why where it shows no figure:** two rows for one account and month, a period that is not whole months, one record's postings, a code that is no income or cost account, rows without a month or amount, too many rows (5,000), a budget that could not be read.
 5. **The statement never depends on it.** The budget is read afterwards, in 2 seconds of its own; whatever fails, the posted figures stand.
 6. **Rights are the type's own:** who may not read all rows and all three fields sees no column, no sentence, and leaves no "denied" behind. No new right.
-7. **Pasting** (link on the budget's list): three columns, or one column for each month. A check page shows every row before anything is stored. What can be read two ways (1,200; Jan-27) is asked or refused; nothing is rounded or converted; a stored month is named with its amount. "In the budget now" is counted from what is stored after the press.
+7. **Pasting** (link on the budget's list): three columns, or one column for each month. A check page shows every row before anything is stored. What can be read two ways (1,200; Jan-27) is asked or refused; nothing is rounded or converted; a stored month is named with its amount, and so is a cell that is empty or “-”. "In the budget now" is counted from what is stored after the press.
 8. **Undo.** Archive a row; take the budget off: the statement is as before and the rows stay.
 
 ## Claims: chart
 9. **A report can have bars or a line** of one of its measures, chosen in Customize, beside its table. It is drawn from the groups the report has read for this person, after the same checks: no second read, script or library. No table, no chart.
-10. **Bars:** the 11 largest (over time the 11 latest) by name and the rest as "Other", to the cent of the report's total. An average has no Other; the page says so. **Line:** one group by day, week or month, the latest 24; it stops where there is nothing.
+10. **Bars:** the 11 largest (over time the latest whole months that fit) by name and the rest as "Other", to the cent of the report's total. An average has no Other; the page says so. **Line:** one group by day, week or month, the latest 24; it stops where there is nothing.
 11. One colour; every bar has name and figure as text, and a line names its first, last, highest and lowest point. Currencies stay apart. On a phone the chart stands above the table.
 12. **Closed in the real sign-in** until opened by name, in the worker's list and in SQL, also where reports are open. `declareBudget` is closed too.
 
 ## Review round 1 (REVISE), answered
 All four blocking points were true. 1: claims 3 and 4. 2: claim 3; the unit test that expected the wrong words is corrected. 3: claim 7. 4: claim 12 (migration 0304). Of the smaller ones all are done but 10, which is a limit below. The clicked line found one more: beside a lone point the page did not say why the line stops. The width check found another: the statement was wider than a phone, so a compared one reads as names and values there.
+
+**Round 2: ACCEPT** with four small points, all done: enter 0, the “-” cells, the count near 5,000 rows, whole months in bars. The limit of one currency is named below.
 
 ## Customer B (`company-rule-pins.json`), both texts compared with 50bda0f31
 Release, assistant's prompt and approver's text: the same bytes. New are only an empty list `budgetOffers`, the schema and sentence of `declareBudget` and its name in the list of kinds, and the output `chart` in the schema and sentence of a report. Nothing is gone.
@@ -44,7 +46,8 @@ Release, assistant's prompt and approver's text: the same bytes. New are only an
 - `role-reads.ts`: hiding one of the three fields hides the budget; "own records only" on the type is refused, in either order.
 
 ## Limits
-- One budget in one currency for the application: with a CAD and a USD company only one can compare.
+- **One budget in one currency for the application:** with a CAD and a USD company only one can compare.
+- 5,000 rows are read. Where the three fields may be empty, rows of all years count towards that; where they must be filled in, only those from the period on.
 - Not by quarter, department or record; no copy of last year; no approval step on a budget. The check page cannot say that an account code is unknown; the statement does.
 - At most 300 amounts in one paste. English month names. No chart on built-in statements, no stacked bars, no export of a chart.
 - Two people who paste the same month at the same moment can both store it; the statement then shows no budget and names it.

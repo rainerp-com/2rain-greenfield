@@ -670,6 +670,57 @@
           "expected": "the income statement was lost|deadline|timeout|canceling"
         }
       ]
+    },
+    {
+      "name": "paste-dash-is-named",
+      "claim": "A “-” that is not taken is named with its month.",
+      "file": "apps/web/src/budget-paste.ts",
+      "original": "      else if (account)\n        bare.push(",
+      "replacement": "      else if (!account)\n        bare.push(",
+      "test": {
+        "files": ["test/unit/budget-paste.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/budget-paste.test.ts",
+          "name": "one column for each month; other columns, totals and empty cells are left out and said",
+          "expected": "without a word"
+        }
+      ]
+    },
+    {
+      "name": "paste-count-near-the-limit",
+      "claim": "Rows that were stored are never counted as none.",
+      "file": "apps/web/src/budget-paste.ts",
+      "original": "stored === 'many'\n    ? saved",
+      "replacement": "stored === 'many'\n    ? 0",
+      "test": {
+        "files": ["test/unit/budget-paste.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/budget-paste.test.ts",
+          "name": "what stands stored is counted, or what was saved where that is too much to read",
+          "expected": "read as none"
+        }
+      ]
+    },
+    {
+      "name": "chart-draws-whole-months",
+      "claim": "No month is drawn in part.",
+      "file": "packages/runtime/src/report-chart.ts",
+      "original": "if (kept.length + more.length > MOST_BARS - 1) break;",
+      "replacement": "if (kept.length + more.length > MOST_BARS + 2) break;",
+      "test": {
+        "files": ["test/unit/report-chart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "bars by month and place draw whole months, the latest that fit",
+          "expected": "drawn in part"
+        }
+      ]
     }
   ]
 }

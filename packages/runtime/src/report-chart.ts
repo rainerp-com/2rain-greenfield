@@ -105,20 +105,50 @@ export function reportChart(
     return unit === undefined ? {} : { unit };
   };
 
+  /** The latest whole periods that fit; the largest of one that does not. */
+  const latest = (
+    rows: readonly GroupedRow[],
+    largest: readonly GroupedRow[],
+  ) => {
+    const dimension = body.dimensions[0];
+    const unit = dimension?.kind === 'calendar' ? dimension.unit : 'day';
+    const periods = [
+      ...new Set(rows.map((row) => row.keys[0]).filter((k) => k !== null)),
+    ]
+      .filter((k) => typeof k === 'string')
+      .sort()
+      .reverse();
+    const kept: GroupedRow[] = [];
+    let count = 0;
+    for (const period of periods) {
+      const more = rows.filter((row) => row.keys[0] === period);
+      if (kept.length + more.length > MOST_BARS - 1) break;
+      kept.push(...more);
+      count += 1;
+    }
+    return count
+      ? { rows: kept, words: `latest ${String(count)} ${unit}s` }
+      : {
+          rows: largest
+            .filter((row) => row.keys[0] === periods[0])
+            .slice(0, MOST_BARS - 1),
+          words: `${String(MOST_BARS - 1)} largest of the latest ${unit}`,
+        };
+  };
+
   const bars = (rows: readonly GroupedRow[], key: string): ChartPart => {
     const partition = words.partition(rows[0]!);
     const unit = unitOf(rows);
     const first = body.dimensions[0]?.kind;
     const all = rows.length <= MOST_BARS;
     const largest = [...rows].sort((a, b) => size(value(b)) - size(value(a)));
-    // Over time the latest stand side by side, with none left out between
-    // them; ages keep their order; anything else reads largest first.
-    const dated = rows.filter((row) => row.keys[0] !== null);
+    // Over time whole periods are drawn, the latest that fit, so that none is
+    // left out between two; ages keep their order; anything else reads
+    // largest first.
+    const time = first === 'calendar' ? latest(rows, largest) : null;
     const kept = all
       ? largest
-      : first === 'calendar'
-        ? dated.slice(-(MOST_BARS - 1))
-        : largest.slice(0, MOST_BARS - 1);
+      : (time?.rows ?? largest.slice(0, MOST_BARS - 1));
     const shown =
       first === 'calendar' || first === 'age'
         ? rows.filter((row) => kept.includes(row))
@@ -130,7 +160,7 @@ export function reportChart(
     }));
     if (all) return { partition, points, notes: [] };
     const others = rows.length - shown.length;
-    const which = `The ${String(shown.length)} ${first === 'calendar' ? 'latest' : 'largest'} are drawn`;
+    const which = `The ${time?.words ?? `${String(shown.length)} largest`} are drawn`;
     const total = snapshot.totals.find(
       (row) => canonicalize(row.partition) === key,
     );

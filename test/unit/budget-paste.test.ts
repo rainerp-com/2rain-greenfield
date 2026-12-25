@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  addedNow,
   budgetedAlready,
   monthOf,
   pastedRowId,
@@ -46,6 +47,11 @@ test('one column for each month; other columns, totals and empty cells are left 
   ]);
   assert.match(p.notes.join(), /“Name”, “Total”/u);
   assert.match(p.notes.join(), /line 4/u);
+  assert.match(
+    p.notes.join(),
+    /1 cell is empty or “-” and not taken, so there is no budget for: line 3 \(6000\), 2027-04\. Write 0/u,
+    'a “-” was dropped without a word',
+  );
 });
 
 test('a number that can be read two ways is asked about, never guessed', () => {
@@ -186,4 +192,19 @@ test('an account code that looks like a month stays a code', () => {
   assert.deepEqual(short(read([['4000-01', '2027-04', '5.00']])), [
     '4000-01 2027-04 5',
   ]);
+});
+
+test('what stands stored is counted, or what was saved where that is too much to read', () => {
+  const { rows } = read([
+    ['4000', '2027-04', '10.00'],
+    ['6000', '2027-04', '5.00'],
+  ]);
+  const one = {
+    recordId: pastedRowId('key', rows[0]!),
+    account: '4000',
+    day: '2027-04-01',
+    amount: '10.00',
+  };
+  assert.equal(addedNow(rows, { rows: [one] }, 'key', 2), 1);
+  assert.equal(addedNow(rows, 'many', 'key', 2), 2, 'stored rows read as none');
 });

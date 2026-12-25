@@ -33,6 +33,7 @@ import type { StockNumbersGateway } from './stock-numbers.js';
 import { boundCompanyBudget } from '../../../packages/canonical-model/src/company-budget.js';
 import { readBudgetRows } from '../../../packages/runtime/src/company-budget-rows.js';
 import {
+  addedNow,
   budgetedAlready,
   pastedRowId,
   readBudgetPaste,
@@ -16894,6 +16895,7 @@ export async function renderBudgetPaste(
       };
     const until = performance.now() + BUDGET_PRESS_MS;
     let stopped: string | undefined;
+    let saved = already.done.size;
     for (const row of pasted.rows) {
       const recordId = pastedRowId(key, row);
       if (already.done.has(recordId)) continue;
@@ -16920,21 +16922,18 @@ export async function renderBudgetPaste(
           gateways.operationMediation.issueInvocation(view, 'UI', company),
         );
         if (result.outcome !== 'succeeded') throw new Error(result.outcome);
+        saved += 1;
       } catch {
         stopped = `It stopped at line ${String(row.line)} (account ${row.account}, ${row.month}): the record was not accepted.`;
         break;
       }
     }
     // What the page says is in the budget is what stands there now.
-    const now = await readStored();
     return {
       kind: 'added',
       text,
       pasted,
-      added:
-        now === null || now === 'many'
-          ? already.done.size
-          : budgetedAlready(pasted.rows, now.rows, key).done.size,
+      added: addedNow(pasted.rows, await readStored(), key, saved),
       ...(stopped && { stopped }),
     };
   };

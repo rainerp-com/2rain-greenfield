@@ -233,6 +233,11 @@ export function compareBudget(
     },
     notes: [
       `Budget from “${budget.label}”, in ${currency}. Difference is the posted figure less the budget.`,
+      ...([...known.values()].some((line) => line.missing.length)
+        ? [
+            'A month without a budget is not a budget of zero. Enter 0 for the months in which nothing is planned, and the period is compared.',
+          ]
+        : []),
       ...(outside.length ? [`Left out of the budget, because ${left}`] : []),
     ],
   };
