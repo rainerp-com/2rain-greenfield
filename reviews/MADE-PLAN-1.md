@@ -1,4 +1,48 @@
 Verdict: REVISE
+569deeafa4f65b7782d449a56165af5888a90cf4
+
+# Round 2
+The difference 9b4a90a9d..569deeafa only (46 files). By reading: no test was run, nothing was timed. **All wrong amounts of round 1 are repaired, and I found no new wrong amount, no wider right and no crossing between companies.** Two small things remain. The next reread needs only those lines.
+
+## Blocking points of round 1
+1. **Done.** The first plan leads (`0305_cost_plan.sql:149`, `plans->0`). By my calculation: first plan 12 x 2.00 + 4 x 5.00 = 44.00; spent 56.25; difference 12.25 more. Opened again: 12 x 3.00 + 4 x 5.5625 = 36.00 + 22.25 = 58.25, so "14.25 more than the first", and the difference stays 12.25 more. An added part reads "Not planned". Reopening (the undo of opening) removes no plan, and a part put back is taken off the cost.
+2. **Done.** Work is kept as `notStocked` (`0305:93`) and stands in no row and no total: 6 h x 40.00 gives 44.00 against 44.00, difference 0.00. Clocked hours are shown beside it only to who may read them (`surface-composition.ts:1592`).
+3. **Done.** What the record makes is in neither side (`0305:112` and `:154`): 5 x 80.00 = 400.00 against 400.00. A record that does not say what it makes now leaves nothing out; the NULL is removed. A bought or made sub-part that is taken from stock counts once, as its own item, at its own cost.
+4. **Done.** Closed in the worker (`staff-review-kinds.ts`, `kind=made`) and in SQL (`0306_made_total.sql`). `staff_member_closed_part` is 0302's text, its last one on this base, with exactly one row added (compared line by line).
+5. **Done by reading; not measured by me, and no figure is written down.** The page and the total ask by the record through a new index; above 50,000 lines, or with another currency, the record opens and the total says why; "left" says the same. The test makes 5,200 + 50,000 lines and only prints its times. No commit, record or CI run of this branch holds them. See smaller point 3.
+6. **Half done.** 27 controls; each original text stands exactly once in its file (counted), as do the four of BATCH-266, BATCH-268 and LABOUR-COST-2 that were moved, none weaker. **The record is not finished**, see B2.
+
+## Smaller points of round 1
+Merged items on one row: done (2 at 2.00 + 3 at 2.00 = 10.00, used 5 = 10.00, difference 0.00). The reason for another currency: done. Own records only on parts lists: done (`made-plan-read.ts`, asked of every type read). A second trade: done (rental yard, stages without a meaning, a shortcut). RULE J on stages: done, the plan names its draft stage and counts no other unnamed one. **Another unit: done wrongly, see B1.**
+
+## Blocking
+**B1. The unit is guessed from a field's name, and the guess can never be put right.** `0305_cost_plan.sql:77` takes the unit the design names, "else the line's own `_unit`" field, and `:96` compares the letters exactly. Any other word means: cost not known, no total.
+- The builder's own "take from stock with cost" names no unit (`linked-document-draft.ts:1400`). Take then counts every line in the item's own unit and refuses nothing (`line-stock-draft.ts:360` and `:680`). So line 12 of the migration ("taking it is refused until the line is changed") is not true for such a design, the lane's own yard included.
+- Worked: 10 bolts at 2.00, and somebody types "ea" where the item says "EA". Take takes 10 for 20.00. The page says "Not known", the job has no planned total and no difference. A building repairer who writes "Unit 7" in a field called Unit: 3 filters at 4.00 = 12.00 taken, planned "not known".
+- The first plan leads for good, so correcting the line and opening again does not help: that job never gets a total. RULE J: the design did not say that this field is a measure, so nothing should change.
+- Smallest repair: `unit_col` only from `host->>'unit'`; without one the line counts in the item's own unit, exactly as Take does. Compare without capitals and outer spaces, as `unitCode` does for the plan for made parts. My round-1 repair should have said "the unit the design names".
+- Tests: no unit named, "ea" and "Unit 7": 20.00 and 12.00 planned and taken, difference 0.00. Unit named, 2 BOX: not known, and Take refuses. The control `cp-boxes-as-one` moves to the second.
+
+**B2. The record is still the design.** `docs/execution/packets/MADE-PLAN-1.md` was not touched: "Status: IN PROGRESS (design)", "one migration (0304)" (there are three), nothing about the first plan, work left out, the closing in the sign-in, the controls, or the measured times. The ruling asked for the record finished. Write the three times the test prints into it.
+
+## Smaller
+1. `cost-plan.ts:149`: welding 6 h, opened again with 8 h: "the plan was the same", and the note keeps 6 h (`:312`). Name the change of hours.
+2. A job opened before its parts are known has an empty first plan: planned 0.00, spent 56.25, "56.25 more". That follows the ruling, but say it: "It had no parts when it was opened first."
+3. `made-totals-many.test.ts:114` explains a query of its own, not the function the page uses, and `:125` allows three times as long plus a second. A return to the read by type would probably pass. Explain the function's own text, and add one control for it.
+4. Look at a made item that was merged before anything was finished: `cost_plan_lines` compares the stored item with what the record makes now. If a merge moves the record's link, the old one stays in the plan. Not verified.
+
+## For the join of batch 271
+- Numbers: BATCH-271 holds migrations to 0311 and reader 229; SMALL-GAPS-271 takes 0312, 0313 and 230, 231. Here: 0304, 0305, 0306 become 0314, 0315, 0316 and readers 227, 228, 229 become 232, 233, 234. Ten controls name 0305 or 0306 as their file; `cost-plan.ts` and `record-move-after.ts` name 0305 in words.
+- **`staff_member_closed_part`: do not take this packet's text.** The batch's `0305_report_chart_closed.sql` has two rows more (charts) and SMALL-GAPS-271 one more (`saveListView`, `link`). Start from the last text after SMALL-GAPS-271 and add only `('addDerivedValue','$.**.kind ? (@ == "made")')`. Then point the moved controls of BATCH-266 and BATCH-268 at that file.
+- DROP-SHIP-1: `line-stock.ts` carries both `costPlan` and `orderedOn.direct`. Joined test: a job line delivered directly is planned once and used once (40.00 and 40.00), not "40.00 less" beside a supplier bill of 40.00.
+- SECTIONS-ONE-BILL-1: its `0308_raised_over.sql` calls a raised record cancelled when its stage is Blocked or every action into it cancels. `stagesOfType` here also asks for the form's own Cancel. Use one rule, or a request that was cancelled and made again counts 2.
+- `open_item_supplied_by_record` reads the record from the fourth part of the supply key. A lane with a key of another shape disappears from "billed so far".
+- `test:postgres:491` is new here: check it against the batch's suite numbers.
+
+---
+The review of round 1, at 9b4a90a9d:
+
+Verdict: REVISE
 9b4a90a9dfc896b20370fd3b79650e63ce2e955a
 
 Read at 9b4a90a9d against 50bda0f31, the lane's own diff only. Reading only: no test was run, and speed was not measured. The three parts are well built and most amounts are right. Three ordinary uses of "planned against actual" show a wrong difference, the made total is not closed in the real sign-in, and it does not hold for a record or company with many invoice lines.
