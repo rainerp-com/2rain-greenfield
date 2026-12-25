@@ -1,0 +1,359 @@
+// postgres-suite: postgres-483 (estimate 90 s)
+/**
+ * BOOKS-MONTH-1, part 1 on PostgreSQL: rent of 2,000.00 on the first of each
+ * month. A draft for each month whose day has come, once; a change and a stop
+ * from a month on; a closed month named and not made; and nobody else's books.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  DRAFT,
+  firstOf,
+  NS,
+  repeats,
+  withMonthlyBooks,
+} from '../helpers/monthly-books-world.js';
+
+const month = (n: number) => firstOf(n).slice(0, 7);
+const RENT = [
+  ['6000', 'D', '2000'],
+  ['1010', 'C', '2000'],
+] as const;
+
+test(
+  'BOOKS-MONTH-1: a journal that repeats is made once for each month, and only when its day has come',
+  { timeout: 900_000 },
+  async (t) => {
+    await withMonthlyBooks('repeating-journals', [repeats()], async (w) => {
+      const page = w.listUrl('bookkeeping_draft', { books: 'repeat' });
+      const rent = await w.journal(firstOf(-4), 'Rent', RENT);
+      const setUp = w.listUrl('bookkeeping_draft', {
+        books: 'repeat',
+        journal: rent,
+      });
+      const days = async (memo = 'Rent') =>
+        (await w.drafts(memo)).map((d) => [d.day, d.state, ...d.lines]);
+      const typedRent = [firstOf(-4), 'draft', '6000 D 2000', '1010 C 2000'];
+      const draft = (n: number, amount = '2000') => [
+        firstOf(n),
+        'draft',
+        `6000 D ${amount}`,
+        `1010 C ${amount}`,
+      ];
+      let repeatId = '';
+
+      await t.test('it is set up from a journal, in words', async () => {
+        const list = await w.visit(w.listUrl('bookkeeping_draft'));
+        assert.match(list.text, /Journals that repeat/u);
+        const record = await w.visit(w.recordUrl('bookkeeping_draft', rent));
+        assert.match(record.text, /Repeat this journal/u);
+        const form = await w.visit(setUp);
+        assert.equal(form.status, 200, form.text.slice(0, 400));
+        assert.equal(form.fields.repeatFrom, month(-3));
+        assert.equal(form.fields.repeatDay, '1');
+        // Debit and credit must stay the same.
+        const uneven = await w.visit(setUp, {
+          ...form.fields,
+          repeatUntil: month(6),
+          repeatAmount_0: '2000.01',
+          booksStep: 'setUp',
+        });
+        assert.equal(uneven.status, 422);
+        assert.match(uneven.text, /CAD 2,000\.01 against CAD 2,000\.00/u);
+        const done = await w.visit(setUp, {
+          ...form.fields,
+          repeatUntil: month(6),
+          booksStep: 'setUp',
+        });
+        assert.equal(done.status, 200, done.text.slice(0, 600));
+        assert.match(done.text, /on day 1 of each month: CAD 2,000\.00\./u);
+        assert.match(done.text, new RegExp(`Next on ${firstOf(1)}`, 'u'));
+        repeatId = form.fields.repeatKey!;
+        // The same form sent twice is one set-up.
+        await w.visit(setUp, {
+          ...form.fields,
+          repeatUntil: month(6),
+          booksStep: 'setUp',
+        });
+        const { rows } = await w.pool.query(
+          'SELECT version FROM platform.ledger_journal_repeats',
+        );
+        assert.equal(rows.length, 1);
+        // Looking makes nothing.
+        assert.deepEqual(await days(), [typedRent]);
+      });
+
+      await t.test(
+        'a closed month is named and not made; the others are, once, by two people at one moment',
+        async () => {
+          await w.closeThrough(
+            new Date(Date.parse(firstOf(-2)) - 86_400_000)
+              .toISOString()
+              .slice(0, 10),
+          );
+          const before = await w.visit(page);
+          assert.match(
+            before.text,
+            /Closed months Rent: \w+ \d{4} is closed\. The books are closed through/u,
+          );
+          const due = Object.keys(before.fields)
+            .filter((name) => name.startsWith('month_'))
+            .sort();
+          assert.deepEqual(
+            due,
+            [-2, -1, 0].map((n) => `month_${repeatId}_${firstOf(n)}`),
+          );
+          const press = { ...before.fields, booksStep: 'make' };
+          const both = await Promise.all([
+            w.visit(page, press),
+            w.visit(page, press),
+          ]);
+          const said = both.map((p) => p.text).join(' ');
+          assert.equal([...said.matchAll(/: the draft is made\./gu)].length, 3);
+          assert.equal(
+            [...said.matchAll(/this month was made before\./gu)].length,
+            3,
+          );
+          assert.deepEqual(await days(), [
+            typedRent,
+            draft(-2),
+            draft(-1),
+            draft(0),
+          ]);
+          // Pressed again by hand with a month that is closed or still to come.
+          for (const [n, why] of [
+            [-3, /is closed: the books are closed through/u],
+            [1, /Its day has not come yet/u],
+          ] as const) {
+            const refused = await w.visit(page, {
+              [`month_${repeatId}_${firstOf(n)}`]: '1',
+              booksStep: 'make',
+            });
+            assert.equal(refused.status, 422);
+            assert.match(refused.text, why);
+          }
+          assert.equal(
+            (await days()).length,
+            4,
+            'a refused month left a draft',
+          );
+        },
+      );
+
+      await t.test('a reopened month stands ready again', async () => {
+        await w.closeThrough(null);
+        const again = await w.visit(page);
+        assert.ok(`month_${repeatId}_${firstOf(-3)}` in again.fields);
+        await w.visit(page, { ...again.fields, booksStep: 'make' });
+        assert.deepEqual((await days()).slice(0, 2), [typedRent, draft(-3)]);
+        assert.match((await w.visit(page)).text, /No month is due/u);
+      });
+
+      await t.test(
+        'a draft of it is posted by a person like any other',
+        async () => {
+          const [made] = (await w.drafts('Rent')).filter(
+            (d) => d.day === firstOf(0),
+          );
+          const ready = await w.world.invoke('bookkeeping_draft_ready', {
+            recordId: made!.id,
+            expectedRevision: 1,
+          });
+          assert.equal(ready.outcome, 'succeeded', JSON.stringify(ready));
+          assert.equal(
+            (await w.drafts('Rent')).find((d) => d.id === made!.id)!.state,
+            'ready',
+          );
+          const { rows } = await w.pool.query(
+            'SELECT 1 FROM platform.ledger_entries',
+          );
+          assert.equal(rows.length, 0, 'something was posted without a yes');
+        },
+      );
+
+      const phone = await w.journal(firstOf(-3), 'Phone', [
+        ['6000', 'D', '80'],
+        ['1010', 'C', '80'],
+      ]);
+      await t.test('change and stop count from a month on', async () => {
+        const at = w.listUrl('bookkeeping_draft', {
+          books: 'repeat',
+          journal: phone,
+        });
+        const form = await w.visit(at);
+        const id = form.fields.repeatKey!;
+        await w.visit(at, {
+          ...form.fields,
+          repeatFrom: month(-3),
+          repeatUntil: month(9),
+          booksStep: 'setUp',
+        });
+        const change = w.listUrl('bookkeeping_draft', {
+          books: 'repeat',
+          change: id,
+        });
+        // The first month is made; a change may not speak for it any more.
+        await w.visit(page, {
+          [`month_${id}_${firstOf(-3)}`]: '1',
+          booksStep: 'make',
+        });
+        const opened = await w.visit(change);
+        assert.equal(opened.fields.repeatFrom, month(-2));
+        const dearer = {
+          ...opened.fields,
+          repeatAmount_0: '95.50',
+          repeatAmount_1: '95.50',
+          booksStep: 'change',
+        };
+        const late = await w.visit(change, {
+          ...dearer,
+          repeatFrom: month(-3),
+        });
+        assert.equal(late.status, 422);
+        assert.match(late.text, /is made already, and what was made stays/u);
+        const changed = await w.visit(change, {
+          ...dearer,
+          repeatFrom: month(-1),
+        });
+        assert.match(changed.text, /Changed from .*: CAD 95\.50\./u);
+        // Somebody who still has the old page is told, and changes nothing.
+        const old = await w.visit(change, { ...dearer, repeatFrom: month(0) });
+        assert.equal(old.status, 422);
+        assert.match(old.text, /Somebody changed it since you looked/u);
+        // A press from before the change makes nothing with the old figures.
+        const stale = await w.visit(page, {
+          [`month_${id}_${firstOf(-1)}`]: '1',
+          booksStep: 'make',
+        });
+        assert.match(stale.text, /Somebody changed it since you looked/u);
+        const stop = await w.visit(change, {
+          repeatVersion: '2',
+          stopFrom: month(0),
+          booksStep: 'stop',
+        });
+        assert.match(stop.text, /Stopped from/u);
+        const now = await w.visit(page);
+        await w.visit(page, { ...now.fields, booksStep: 'make' });
+        const lines = (amount: string) => [
+          `6000 D ${amount}`,
+          `1010 C ${amount}`,
+        ];
+        assert.deepEqual(await days('Phone'), [
+          [firstOf(-3), 'draft', ...lines('80')],
+          [firstOf(-3), 'draft', ...lines('80')],
+          [firstOf(-2), 'draft', ...lines('80')],
+          [firstOf(-1), 'draft', ...lines('95.5')],
+        ]);
+        assert.match((await w.visit(page)).text, /No month comes after these/u);
+      });
+
+      await t.test(
+        'an archived draft is not made again, and the 31st is the last day of a shorter month',
+        async () => {
+          const [first] = (await w.drafts('Rent')).filter(
+            (d) => d.day === firstOf(-1),
+          );
+          const lines = w.table(`${DRAFT}_line`);
+          const { rows: held } = await w.pool.query<{ id: string }>(
+            `SELECT record_id AS id FROM ${lines.name} WHERE ${lines.column(`${NS}:relation.bookkeeping_draft_line_draft`)} = $1`,
+            [first!.id],
+          );
+          for (const { id } of held)
+            assert.equal(
+              (
+                await w.world.invoke('bookkeeping_draft_line_archive', {
+                  recordId: id,
+                  expectedRevision: 1,
+                })
+              ).outcome,
+              'succeeded',
+            );
+          const gone = await w.world.invoke('bookkeeping_draft_archive', {
+            recordId: first!.id,
+            expectedRevision: 1,
+          });
+          assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+          assert.match((await w.visit(page)).text, /No month is due/u);
+          const { rows } = await w
+            .asOwner<{ day: string }>(
+              `SELECT north_star_internal.ledger_repeat_day(m::date, 31)::text AS day
+               FROM unnest(ARRAY['2027-02-01','2028-02-01','2027-04-01','2027-01-01']) m`,
+            )
+            .then((found) => ({ rows: found }));
+          assert.deepEqual(
+            rows.map((r) => r.day),
+            ['2027-02-28', '2028-02-29', '2027-04-30', '2027-01-31'],
+          );
+        },
+      );
+
+      await t.test(
+        'another company’s journals are neither shown nor made here',
+        async () => {
+          const other = randomUUID();
+          const made = await w.world.invoke('legal_entity_create', {
+            recordId: other,
+            relations: {},
+            values: {
+              'northstar.app:field.legal_entity_code': 'SECOND',
+              'northstar.app:field.legal_entity_name': 'Second company',
+              'northstar.app:field.legal_entity_is_default': false,
+              'northstar.app:field.legal_entity_status':
+                'northstar.app:option.legal_entity_status_active',
+            },
+          });
+          assert.equal(made.outcome, 'succeeded');
+          await w.openBooks(other);
+          const there = w.listUrl(
+            'bookkeeping_draft',
+            { books: 'repeat' },
+            other,
+          );
+          const shown = await w.visit(there);
+          assert.match(shown.text, /Nothing repeats yet/u);
+          await w.pool.query(
+            'ALTER TABLE platform.ledger_journal_repeat_drafts DISABLE TRIGGER ledger_journal_repeat_drafts_immutable',
+          );
+          await w.pool.query(
+            'DELETE FROM platform.ledger_journal_repeat_drafts',
+          );
+          await w.pool.query(
+            'ALTER TABLE platform.ledger_journal_repeat_drafts ENABLE TRIGGER ledger_journal_repeat_drafts_immutable',
+          );
+          const crossed = await w.visit(there, {
+            [`month_${repeatId}_${firstOf(0)}`]: '1',
+            booksStep: 'make',
+          });
+          assert.equal(crossed.status, 422);
+          assert.equal((await w.drafts('Rent', other)).length, 0);
+        },
+      );
+
+      await t.test('without the right to make a draft', async () => {
+        await w.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at = transaction_timestamp()
+            WHERE tenant_id = $1 AND permission_id = 'northstar.app:permission.bookkeeping_draft_create' AND revoked_at IS NULL`,
+          [w.tenantId],
+        );
+        await w.pool.query(
+          'UPDATE platform.current_policy_epochs SET policy_version = policy_version + 1 WHERE tenant_id = $1',
+          [w.tenantId],
+        );
+        const shown = await w.visit(page);
+        assert.equal(shown.status, 200, shown.text.slice(0, 300));
+        assert.match(shown.text, /You may read this page but not make/u);
+        assert.equal(
+          (
+            await w.visit(page, {
+              [`month_${repeatId}_${firstOf(0)}`]: '1',
+              booksStep: 'make',
+            })
+          ).status,
+          403,
+        );
+      });
+    });
+  },
+);

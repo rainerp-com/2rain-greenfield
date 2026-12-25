@@ -707,6 +707,16 @@ function normalizeParsed(
           }))
           .sort((left, right) => compareCodeUnits(left.id, right.id)),
       }),
+    // BOOKS-MONTH-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.monthlyBooks && {
+        monthlyBooks: [...authored.monthlyBooks].sort((left, right) =>
+          compareCodeUnits(
+            `${left.part} ${left.entityId}`,
+            `${right.part} ${right.entityId}`,
+          ),
+        ),
+      }),
     // HISTORY-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.changeHistories && {

@@ -1,0 +1,197 @@
+-- BOOKS-MONTH-1: three parts of a normal month in the books. No role, permission, account kind or
+-- wider grant; the functions of the application login ask the rights of the journal draft again.
+--
+-- 1. A journal that repeats. What a person set up is kept in versions that are never changed: a
+--    change or a stop is one more version, which speaks from a month on. One row for each (journal,
+--    month) says that its draft was made: the row and the draft are written in one transaction, so a
+--    month is made once, whoever presses. Nothing here posts, and nothing makes a draft by itself.
+CREATE TABLE platform.ledger_journal_repeats (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
+  repeat_id uuid NOT NULL,
+  version integer NOT NULL CHECK (version BETWEEN 1 AND 1000),
+  -- The first month it speaks for, and the last one; no last month and no journal is a stop.
+  from_month date NOT NULL CHECK (extract(day FROM from_month) = 1 AND isfinite(from_month)),
+  until_month date CHECK (extract(day FROM until_month) = 1 AND until_month >= from_month
+    AND until_month < from_month + interval '120 months'),
+  -- The 31st is the last day of a shorter month.
+  day_of_month integer NOT NULL CHECK (day_of_month BETWEEN 1 AND 31),
+  journal jsonb CHECK (jsonb_typeof(journal) = 'object' AND pg_column_size(journal) <= 65536),
+  -- The journal it was first copied from.
+  source_record_id uuid NOT NULL,
+  principal_id uuid NOT NULL,
+  written_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (tenant_id, environment_id, repeat_id, version),
+  CHECK ((until_month IS NULL) = (journal IS NULL)),
+  CHECK (version > 1 OR journal IS NOT NULL),
+  FOREIGN KEY (tenant_id, environment_id, company_id)
+    REFERENCES platform.ledger_companies (tenant_id, environment_id, company_id)
+);
+CREATE INDEX ledger_journal_repeats_company ON platform.ledger_journal_repeats (tenant_id, environment_id, company_id, repeat_id);
+CREATE TABLE platform.ledger_journal_repeat_drafts (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
+  repeat_id uuid NOT NULL,
+  month date NOT NULL CHECK (extract(day FROM month) = 1),
+  version integer NOT NULL,
+  record_id uuid NOT NULL,
+  principal_id uuid NOT NULL,
+  made_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (tenant_id, environment_id, repeat_id, month),
+  UNIQUE (tenant_id, environment_id, record_id),
+  FOREIGN KEY (tenant_id, environment_id, repeat_id, version) REFERENCES platform.ledger_journal_repeats
+);
+ALTER TABLE platform.ledger_journal_repeats ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.ledger_journal_repeats FORCE ROW LEVEL SECURITY;
+ALTER TABLE platform.ledger_journal_repeat_drafts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.ledger_journal_repeat_drafts FORCE ROW LEVEL SECURITY;
+CREATE POLICY scoped_ledger_journal_repeats ON platform.ledger_journal_repeats USING (
+  tenant_id = nullif(current_setting('north_star.tenant_id',true),'')::uuid AND
+  environment_id = nullif(current_setting('north_star.environment_id',true),'')::uuid);
+CREATE POLICY scoped_ledger_journal_repeat_drafts ON platform.ledger_journal_repeat_drafts USING (
+  tenant_id = nullif(current_setting('north_star.tenant_id',true),'')::uuid AND
+  environment_id = nullif(current_setting('north_star.environment_id',true),'')::uuid);
+-- No table grant to anyone: only the functions below touch them.
+REVOKE ALL ON platform.ledger_journal_repeats, platform.ledger_journal_repeat_drafts FROM PUBLIC;
+CREATE FUNCTION north_star_internal.ledger_repeat_immutable() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  RAISE EXCEPTION 'ledger.repeatImmutable'; END $$;
+CREATE TRIGGER ledger_journal_repeats_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.ledger_journal_repeats
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_repeat_immutable();
+CREATE TRIGGER ledger_journal_repeat_drafts_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.ledger_journal_repeat_drafts
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_repeat_immutable();
+-- A robot sets nothing up and makes no draft (0245): that is the owner's to decide.
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ledger_journal_repeats
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ledger_journal_repeat_drafts
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+
+-- The person, who may read the journal draft and its lines in this company, and create both when
+-- `writing`: the rights of the live release, as its own form asks them.
+CREATE FUNCTION north_star_internal.ledger_repeat_access(released uuid, company uuid, writing boolean) RETURNS uuid
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  person uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid;
+  operations jsonb; queries jsonb; storage jsonb; binding jsonb; entity text; permission text; BEGIN
+  IF person IS NULL OR company IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers p
+      WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released))
+    OR north_star_internal.ledger_company_live(company, false) IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  operations := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.operation-catalog')->'operations';
+  queries := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.query-catalog')->'queries';
+  storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
+  SELECT o->'documentPosting' INTO binding FROM jsonb_array_elements(operations) o
+    WHERE o#>>'{documentPosting,engine}' = 'northstar.ledger:capability.general_ledger' AND o->>'lifecycle' = 'active'
+    ORDER BY o->>'operationId' COLLATE "C" LIMIT 1;
+  IF binding IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  FOREACH entity IN ARRAY ARRAY[binding#>>'{header,entity}', (SELECT r->>'sourceEntityId' FROM jsonb_array_elements(storage->'relations') r
+      WHERE r->>'relationId' = binding#>>'{lines,relation}')] LOOP
+    SELECT q->>'permissionId' INTO permission FROM jsonb_array_elements(queries) q
+      WHERE q->>'sourceEntityId' = entity AND q->>'queryType' = 'get' AND q->>'lifecycle' = 'active' AND NOT (q ? 'readModel')
+      ORDER BY q->>'queryId' COLLATE "C" LIMIT 1;
+    IF permission IS NULL OR NOT north_star_internal.ledger_may(company, permission, entity) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+    IF writing THEN
+      SELECT o->>'permissionId' INTO permission FROM jsonb_array_elements(operations) o
+        WHERE o#>>'{effect,kind}' = 'createRecordEffect' AND o#>>'{effect,entity,targetId}' = entity AND o->>'lifecycle' = 'active'
+        ORDER BY o->>'operationId' COLLATE "C" LIMIT 1;
+      IF permission IS NULL OR NOT north_star_internal.ledger_may(company, permission, entity) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF; END IF; END LOOP;
+  RETURN person; END $$;
+
+CREATE FUNCTION north_star_internal.ledger_repeat_day(month date, day_of_month integer) RETURNS date
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT least(month + day_of_month - 1, (month + interval '1 month')::date - 1) $$;
+
+-- Sets one up (`expected` 0), or changes or stops it from a month on. Answers with the version. The
+-- same words sent twice are one version.
+CREATE FUNCTION platform.ledger_repeat_put(released uuid, company uuid, repeated uuid, expected integer, source uuid,
+  first_month date, last_month date, on_day integer, words jsonb) RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  person uuid; latest platform.ledger_journal_repeats; l jsonb; minor smallint; made date; debit numeric := 0; credit numeric := 0; BEGIN
+  person := north_star_internal.ledger_repeat_access(released, company, true);
+  IF repeated IS NULL OR source IS NULL OR first_month IS NULL OR expected IS NULL OR expected < 0 OR on_day IS NULL
+    THEN RAISE EXCEPTION 'ledger.repeatInvalid'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.ledger-repeat:' || t || ':' || e || ':' || repeated, 0));
+  SELECT * INTO latest FROM platform.ledger_journal_repeats r WHERE (r.tenant_id, r.environment_id, r.repeat_id) = (t, e, repeated)
+    ORDER BY r.version DESC LIMIT 1;
+  IF latest.version = expected + 1 AND (latest.company_id, latest.principal_id, latest.from_month, latest.day_of_month) =
+      (company, person, first_month, on_day) AND latest.until_month IS NOT DISTINCT FROM last_month
+      AND latest.journal IS NOT DISTINCT FROM words THEN RETURN latest.version; END IF;
+  IF coalesce(latest.version, 0) <> expected OR latest.company_id <> company THEN RAISE EXCEPTION 'ledger.repeatChanged'; END IF;
+  IF latest.version IS NOT NULL AND first_month < (SELECT min(r.from_month) FROM platform.ledger_journal_repeats r
+      WHERE (r.tenant_id, r.environment_id, r.repeat_id) = (t, e, repeated)) THEN RAISE EXCEPTION 'ledger.repeatBeforeFirst'; END IF;
+  -- What was made stays: a change speaks only for months that have no draft yet.
+  SELECT max(d.month) INTO made FROM platform.ledger_journal_repeat_drafts d
+    WHERE (d.tenant_id, d.environment_id, d.repeat_id) = (t, e, repeated) AND d.month >= first_month;
+  IF made IS NOT NULL THEN RAISE EXCEPTION 'ledger.repeatMonthMade: %', to_char(made, 'YYYY-MM'); END IF;
+  IF words IS NOT NULL THEN
+    SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code = words->>'currency';
+    IF NOT FOUND THEN RAISE EXCEPTION 'ledger.unknownCurrency'; END IF;
+    IF words - 'currency' - 'memo' - 'lines' <> '{}' OR jsonb_typeof(words->'memo') IS DISTINCT FROM 'string'
+      OR char_length(words->>'memo') > 1000 OR jsonb_typeof(words->'lines') IS DISTINCT FROM 'array'
+      OR jsonb_array_length(words->'lines') NOT BETWEEN 2 AND 100 THEN RAISE EXCEPTION 'ledger.repeatInvalid'; END IF;
+    FOR l IN SELECT x FROM jsonb_array_elements(words->'lines') x LOOP
+      IF jsonb_typeof(l) IS DISTINCT FROM 'object' OR l - 'account' - 'side' - 'amount' <> '{}' OR coalesce(l->>'side', '') NOT IN ('D', 'C')
+        OR coalesce(l->>'amount', '') !~ '^[0-9]{1,14}([.][0-9]{1,4})?$' THEN RAISE EXCEPTION 'ledger.repeatInvalid'; END IF;
+      IF (l->>'amount')::numeric <= 0 OR scale(trim_scale((l->>'amount')::numeric)) > minor THEN RAISE EXCEPTION 'ledger.repeatAmount'; END IF;
+      IF NOT EXISTS (SELECT FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code) =
+          (t, e, company, l->>'account') AND a.active) THEN RAISE EXCEPTION 'ledger.repeatAccount: %', left(l->>'account', 32); END IF;
+      IF l->>'side' = 'D' THEN debit := debit + (l->>'amount')::numeric; ELSE credit := credit + (l->>'amount')::numeric; END IF; END LOOP;
+    IF debit <> credit THEN RAISE EXCEPTION 'ledger.repeatUnbalanced'; END IF; END IF;
+  INSERT INTO platform.ledger_journal_repeats (tenant_id, environment_id, company_id, repeat_id, version, from_month, until_month,
+      day_of_month, journal, source_record_id, principal_id)
+    VALUES (t, e, company, repeated, expected + 1, first_month, last_month, on_day, words, coalesce(latest.source_record_id, source), person);
+  RETURN expected + 1; END $$;
+
+-- Every journal that repeats in one company, with its versions and the months made.
+CREATE FUNCTION platform.ledger_repeats(released uuid, company uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  PERFORM north_star_internal.ledger_repeat_access(released, company, false);
+  RETURN (SELECT jsonb_build_object(
+      'today', to_char(north_star_internal.ledger_business_day(company, north_star_internal.ledger_reversal_clock()), 'YYYY-MM-DD'),
+      'booksStart', to_char(c.books_start, 'YYYY-MM-DD'), 'closedThrough', to_char(c.closed_through, 'YYYY-MM-DD'),
+      'total', (SELECT count(DISTINCT r.repeat_id) FROM platform.ledger_journal_repeats r
+        WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)),
+      'repeats', coalesce((SELECT jsonb_agg(jsonb_build_object('repeatId', x.repeat_id, 'versions', x.versions,
+          'made', coalesce((SELECT jsonb_object_agg(to_char(d.month, 'YYYY-MM-DD'), d.record_id)
+            FROM platform.ledger_journal_repeat_drafts d WHERE (d.tenant_id, d.environment_id, d.repeat_id) = (t, e, x.repeat_id)), '{}'))
+          ORDER BY x.began DESC, x.repeat_id)
+        FROM (SELECT r.repeat_id, min(r.written_at) AS began, jsonb_agg(jsonb_build_object('version', r.version,
+              'from', to_char(r.from_month, 'YYYY-MM-DD'), 'until', to_char(r.until_month, 'YYYY-MM-DD'),
+              'day', r.day_of_month, 'journal', r.journal) ORDER BY r.version) AS versions
+            FROM platform.ledger_journal_repeats r WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)
+            GROUP BY r.repeat_id ORDER BY min(r.written_at) DESC, r.repeat_id LIMIT 200) x), '[]'))
+    FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company)); END $$;
+
+-- Takes one month for the draft `made_as`, which the same transaction creates through the draft's own
+-- form. `made` is the draft of whoever was first. Else the journal and its day, from what is stored.
+CREATE FUNCTION platform.ledger_repeat_take(released uuid, company uuid, repeated uuid, for_month date, read_version integer, made_as uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  person uuid; earlier uuid; speaks platform.ledger_journal_repeats; booked date; books platform.ledger_companies; BEGIN
+  person := north_star_internal.ledger_repeat_access(released, company, true);
+  IF repeated IS NULL OR for_month IS NULL OR made_as IS NULL OR read_version IS NULL THEN RAISE EXCEPTION 'ledger.repeatInvalid'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.ledger-repeat:' || t || ':' || e || ':' || repeated, 0));
+  SELECT d.record_id INTO earlier FROM platform.ledger_journal_repeat_drafts d
+    WHERE (d.tenant_id, d.environment_id, d.company_id, d.repeat_id, d.month) = (t, e, company, repeated, for_month);
+  IF FOUND THEN RETURN jsonb_build_object('made', earlier); END IF;
+  SELECT * INTO speaks FROM platform.ledger_journal_repeats r
+    WHERE (r.tenant_id, r.environment_id, r.company_id, r.repeat_id) = (t, e, company, repeated) AND r.from_month <= for_month
+    ORDER BY r.version DESC LIMIT 1;
+  IF NOT FOUND OR speaks.version <> read_version OR speaks.journal IS NULL OR for_month > speaks.until_month
+    THEN RAISE EXCEPTION 'ledger.repeatChanged'; END IF;
+  booked := north_star_internal.ledger_repeat_day(for_month, speaks.day_of_month);
+  IF booked > north_star_internal.ledger_business_day(company, north_star_internal.ledger_reversal_clock()) THEN RAISE EXCEPTION 'ledger.repeatNotDue'; END IF;
+  SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) FOR SHARE;
+  IF books.closed_through >= booked THEN RAISE EXCEPTION 'ledger.closedBooks: %', books.closed_through; END IF;
+  IF books.books_start IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;
+  IF booked < books.books_start THEN RAISE EXCEPTION 'ledger.beforeBooksStart'; END IF;
+  INSERT INTO platform.ledger_journal_repeat_drafts (tenant_id, environment_id, company_id, repeat_id, month, version, record_id, principal_id)
+    VALUES (t, e, company, repeated, for_month, speaks.version, made_as, person);
+  RETURN jsonb_build_object('day', to_char(booked, 'YYYY-MM-DD'), 'journal', speaks.journal); END $$;
+
+REVOKE ALL ON FUNCTION north_star_internal.ledger_repeat_immutable(), north_star_internal.ledger_repeat_access(uuid, uuid, boolean),
+  north_star_internal.ledger_repeat_day(date, integer), platform.ledger_repeats(uuid, uuid),
+  platform.ledger_repeat_put(uuid, uuid, uuid, integer, uuid, date, date, integer, jsonb),
+  platform.ledger_repeat_take(uuid, uuid, uuid, date, integer, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.ledger_repeats(uuid, uuid),
+  platform.ledger_repeat_put(uuid, uuid, uuid, integer, uuid, date, date, integer, jsonb),
+  platform.ledger_repeat_take(uuid, uuid, uuid, date, integer, uuid) TO north_star_runtime;

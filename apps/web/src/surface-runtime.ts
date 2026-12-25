@@ -30,6 +30,36 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
+import {
+  declaresMonthlyBooks,
+  hasMonthlyBook,
+  monthOf,
+  monthsOn,
+  type MonthlyBookPart,
+  type RepeatedJournal,
+} from '../../../packages/canonical-model/src/monthly-books.js';
+import {
+  BOOKS,
+  BOOKS_STEP,
+  cannotRepeat,
+  closedWords,
+  dayOfMonth,
+  dueMonths,
+  firstOpenMonth,
+  isMonth,
+  lineWords,
+  madeWords,
+  monthWords,
+  MOST_MONTHS,
+  movedBy,
+  REPEAT,
+  repeatName,
+  repeatRefusal,
+  setUpWords,
+  typedRepeat,
+  type BooksLink,
+  type RepeatingJournalsGateway,
+} from './monthly-books.js';
 import { changeHistoryOf } from '../../../packages/canonical-model/src/change-history.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import { returnProblem } from './booking-pauses.js';
@@ -1106,6 +1136,8 @@ export interface SurfaceRuntimeGateways {
   readonly orderedFor?: OrderedForGateway;
   /** BUY-FROM-LIST-1: draft orders made from the Buying worklist. */
   readonly buyingOrders?: BuyingOrdersGateway;
+  /** BOOKS-MONTH-1: journals that stand ready again each month. */
+  readonly repeatingJournals?: RepeatingJournalsGateway;
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -2665,6 +2697,16 @@ async function renderSurfaceRuntimeWithDataInContext(
       ),
     };
   }
+  if (url.searchParams.has(BOOKS))
+    return booksPage(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+      null,
+    );
   if (declaredList && url.searchParams.get(READY_TO_CHECK) === '1')
     return readyToCheck(
       view,
@@ -3461,6 +3503,22 @@ async function renderSurfaceRuntimeWithDataInContext(
             ),
         };
       }
+    }
+    // BOOKS-MONTH-1: the parts beside a List or a record.
+    if (
+      data.status === 'READY' &&
+      legalEntitySelection.length === 1 &&
+      declaresMonthlyBooks(view.projections.surface.payload) &&
+      !url.searchParams.has('print')
+    ) {
+      const books = await booksLinks(
+        view,
+        gateways,
+        selection,
+        legalEntitySelection[0]!,
+        data.records[0],
+      );
+      if (books.length) data = { ...data, books };
     }
   } catch (error) {
     const code = queryMessageCode(error);
@@ -7540,6 +7598,407 @@ async function orderFromList(
   }
 }
 
+// ---- BOOKS-MONTH-1: the parts of a normal month in the books ---------------
+/** Whether this List or record page has the part, in this release. */
+const booksPart = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  part: MonthlyBookPart,
+  surface: CompiledSurfaceDefinition,
+) => {
+  const entityId = surfaceSourceEntityId(view, surface);
+  return (
+    entityId !== null &&
+    hasMonthlyBook(view.projections.surface.payload, part, entityId)
+  );
+};
+const booksPath = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  company: string,
+  rest: Readonly<Record<string, string>>,
+  recordId?: string,
+) =>
+  `${surfaceHref(surface, recordId, false, { view, legalEntitySelection: [company] })}&${new URLSearchParams(rest).toString()}`;
+const booksPanel = (title: string, body: string) =>
+  `<section class="panel" aria-label="${escapeHtml(title)}"><h2>${escapeHtml(title)}</h2>${body}</section>`;
+const booksList = (sentences: readonly string[]) =>
+  `<ul>${sentences.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>`;
+
+/** The form that sets a repeating journal up, or changes it from a month on. */
+function renderRepeatForm(form: {
+  readonly step: 'setUp' | 'change';
+  readonly hidden: Readonly<Record<string, string>>;
+  readonly from: string;
+  readonly until: string;
+  readonly day: string;
+  readonly journal: RepeatedJournal;
+  readonly button: string;
+}): string {
+  const input = (name: string, label: string, value: string, more: string) =>
+    `<p><label>${escapeHtml(label)} <input name="${name}" value="${escapeHtml(value)}" ${more}></label></p>`;
+  return `<form method="post">${Object.entries(form.hidden)
+    .map(([name, value]) => buyingHidden(name, value))
+    .join(
+      '',
+    )}${input('repeatFrom', form.step === 'setUp' ? 'First month' : 'From this month on', form.from, 'type="month" required')}${input('repeatUntil', 'Last month', form.until, 'type="month" required')}${input('repeatDay', 'Day of the month', form.day, 'type="number" min="1" max="31" required')}${input('repeatMemo', 'Memo', form.journal.memo, 'maxlength="1000"')}${readyTable(
+    ['Account', 'Side', `Amount ${escapeHtml(form.journal.currency)}`],
+    form.journal.lines.map(
+      (line, at) =>
+        `<tr>${readyCell('Account', escapeHtml(line.account))}${readyCell('Side', line.side === 'D' ? 'Debit' : 'Credit')}${readyCell('Amount', `<input name="repeatAmount_${String(at)}" value="${escapeHtml(line.amount)}" inputmode="decimal" autocomplete="off" aria-label="Amount of line ${String(at + 1)}, ${escapeHtml(line.account)}">`)}</tr>`,
+    ),
+  )}<p>On its day each month stands ready as a journal. A person makes the draft and posts it. The 31st is the last day of a shorter month. Nothing is posted by itself.</p><p><button type="submit" name="${BOOKS_STEP}" value="${form.step}">${escapeHtml(form.button)}</button></p></form>`;
+}
+
+/**
+ * "Journals that repeat", beside the list of journal drafts: what is due, the
+ * press that makes the drafts, and what is set up. Each month is its own draft,
+ * so one that is refused is named and does not stop the others.
+ */
+async function repeatingJournalsPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission | null,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const gateway = gateways.repeatingJournals;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const beside =
+    gateway &&
+    selected.surfaceRole === 'list' &&
+    booksPart(view, 'repeatingJournal', selected) &&
+    companies.length === 1
+      ? await gateway.beside(view)
+      : null;
+  if (!gateway || !beside)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const company = companies[0]!;
+  const shell = (body: string, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      body,
+      workspaceContext,
+    ),
+  });
+  const here = (rest: Readonly<Record<string, string>> = {}) =>
+    booksPath(view, selected, company, { [BOOKS]: REPEAT, ...rest });
+  const back = `<p><a href="${escapeHtml(here())}">Journals that repeat</a></p>`;
+  const record = surfaces.find(
+    (s) =>
+      s.surfaceRole === 'record' &&
+      s.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, s) === beside.entityId,
+  );
+  const draftLink = (draftId: string, label: string) =>
+    record
+      ? `<a href="${escapeHtml(surfaceHref(record, draftId, false, { view, legalEntitySelection: [company] }))}">${escapeHtml(label)}</a>`
+      : escapeHtml(label);
+  const all = await gateway.read(view, company);
+  if (all === 'withheld')
+    return shell(
+      `<section class="panel" role="alert"><h1>Journals that repeat</h1><p>You may not see every journal of this company, so this page is not shown to you. Ask an owner of the business.</p></section>`,
+      403,
+    );
+  const mayMake =
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      beside.createOperationIds,
+      company,
+    )) === 'eligible';
+  const page = (
+    said: readonly string[] = [],
+    problems: readonly string[] = [],
+    now = all,
+  ) => {
+    const due = dueMonths(now);
+    const closed = now.repeats.flatMap((repeat) =>
+      repeat.months
+        .filter((m) => m.state === 'closed')
+        .map((month) => closedWords(repeat, month, now.closedThrough!)),
+    );
+    const shown = due.slice(0, MOST_MONTHS);
+    return shell(
+      `${buyingHeading('Journals that repeat')}${buyingNotes(problems, 'Not done')}${
+        said.length
+          ? `<section class="panel" role="status" aria-label="Done"><ul>${said.map((s) => `<li>${s}</li>`).join('')}</ul></section>`
+          : ''
+      }${booksPanel(
+        'Ready now',
+        shown.length
+          ? `${mayMake ? '<form method="post">' : ''}${readyTable(
+              ['Journal', 'Month', 'Date', 'Amount', 'Lines'],
+              shown.map(
+                ({ repeat, month }) =>
+                  `<tr>${readyCell('Journal', `${mayMake ? buyingHidden(`month_${repeat.repeatId}_${month.month}`, String(month.version)) : ''}${escapeHtml(month.journal.memo || repeatName(repeat))}`)}${readyCell('Month', escapeHtml(monthWords(month.month)))}${readyCell('Date', escapeHtml(month.day))}${readyCell('Amount', `<strong>${escapeHtml(movedBy(month.journal))}</strong>`)}${readyCell('Lines', lineWords(month.journal).map(escapeHtml).join('<br>'))}</tr>`,
+              ),
+            )}${due.length > shown.length ? `<p>${String(due.length - shown.length)} more stand ready after these.</p>` : ''}${
+              mayMake
+                ? `<p>Each becomes one journal draft with these lines. Nothing is posted.</p><p><button type="submit" name="${BOOKS_STEP}" value="make">${shown.length === 1 ? 'Make this draft' : `Make these ${String(shown.length)} drafts`}</button></p></form>`
+                : '<p>You may read this page but not make a journal draft.</p>'
+            }`
+          : '<p>No month is due that is not made already.</p>',
+      )}${closed.length ? booksPanel('Closed months', booksList(closed)) : ''}${booksPanel(
+        'What is set up',
+        now.repeats.length
+          ? `${now.repeats
+              .map((repeat) => {
+                const made = repeat.months.filter((m) => m.state === 'made');
+                return `<section aria-label="${escapeHtml(repeatName(repeat))}"><h3>${escapeHtml(repeatName(repeat))}</h3>${booksList(setUpWords(repeat.versions))}<p>${repeat.next ? `Next on ${escapeHtml(repeat.next)}.` : 'No month comes after these.'}${made.length ? ` Made: ${made.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}.` : ''}</p>${mayMake ? `<p><a class="secondary-action" href="${escapeHtml(here({ change: repeat.repeatId }))}">Change or stop</a></p>` : ''}</section>`;
+              })
+              .join(
+                '',
+              )}${now.total > now.repeats.length ? `<p>Only the newest ${String(now.repeats.length)} of ${String(now.total)} are shown.</p>` : ''}`
+          : '<p>Nothing repeats yet. Open a journal and choose “Repeat this journal”.</p>',
+      )}<p><a href="${escapeHtml(surfaceHref(selected, undefined, false, { view, legalEntitySelection: [company] }))}">Back to ${escapeHtml(selected.label)}</a></p>`,
+      problems.length ? 422 : 200,
+    );
+  };
+
+  const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const journalId = url.searchParams.get('journal');
+  const changeId = url.searchParams.get('change');
+  const step = submission?.[BOOKS_STEP];
+  if (submission && !mayMake) return denied();
+
+  if (journalId !== null) {
+    if (!UUID_PATTERN.test(journalId) || !mayMake) return denied();
+    const found = await gateway.journal(view, company, journalId);
+    if (!found)
+      return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    const stop = cannotRepeat(found);
+    const form = (typed: Submitted, problems: readonly string[]) => {
+      const after = monthsOn(monthOf(found.date || all.today), 1).slice(0, 7);
+      const notes = [
+        ...(found.reverses
+          ? [
+              'This journal is reversed on a later day. The repeated ones are not: type “Reverse on” on each draft that needs it.',
+            ]
+          : []),
+        ...(found.leftOut.length
+          ? [
+              `Not copied, so fill it in on each draft: ${found.leftOut.map((id) => booksFieldName(id)).join(', ')}.`,
+            ]
+          : []),
+      ];
+      return shell(
+        `${buyingHeading('Repeat this journal')}${buyingNotes(problems, 'Not yet')}${
+          stop
+            ? `<p>${escapeHtml(stop)}</p>`
+            : `${notes.length ? booksList(notes) : ''}${renderRepeatForm({
+                step: 'setUp',
+                hidden: { repeatKey: typed.repeatKey ?? randomUUID() },
+                from: typed.repeatFrom ?? after,
+                until: typed.repeatUntil ?? '',
+                day: typed.repeatDay ?? dayOfMonth(found.date || all.today),
+                journal: retyped(found.journal, typed),
+                button: 'Repeat it each month',
+              })}`
+        }${back}`,
+        problems.length ? 422 : 200,
+      );
+    };
+    if (!submission) return form({}, []);
+    const key = submission.repeatKey ?? '';
+    if (step !== 'setUp' || stop || !UUID_PATTERN.test(key))
+      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    const typed = typedRepeat(submission, found.journal);
+    if ('problems' in typed) return form(submission, typed.problems);
+    try {
+      const put = await gateway.put(view, company, {
+        repeatId: key,
+        expected: 0,
+        source: journalId,
+        ...typed,
+      });
+      if (put === 'withheld') return denied();
+    } catch (error) {
+      if (uncertainFailure(error)) throw error;
+      return form(submission, [repeatRefusal(error)]);
+    }
+    return { statusCode: 303, html: '', location: here({ done: 'set' }) };
+  }
+
+  if (changeId !== null) {
+    const repeat = all.repeats.find((r) => r.repeatId === changeId);
+    const latest = repeat?.versions.at(-1);
+    const words = repeat?.versions.findLast((v) => v.journal);
+    if (!repeat || !latest || !words?.journal || !mayMake) return denied();
+    const open = firstOpenMonth(repeat).slice(0, 7);
+    const form = (typed: Submitted, problems: readonly string[]) =>
+      shell(
+        `${buyingHeading(repeatName(repeat))}${buyingNotes(problems, 'Not yet')}${booksPanel(
+          'What is set up',
+          booksList(setUpWords(repeat.versions)),
+        )}${booksPanel(
+          'Change it from a month on',
+          renderRepeatForm({
+            step: 'change',
+            hidden: { repeatVersion: String(latest.version) },
+            from: typed.repeatFrom ?? open,
+            until: typed.repeatUntil ?? words.until!.slice(0, 7),
+            day: typed.repeatDay ?? String(words.day),
+            journal: retyped(words.journal!, typed),
+            button: 'Change it from then on',
+          }),
+        )}${booksPanel(
+          'Stop it from a month on',
+          `<form method="post">${buyingHidden('repeatVersion', String(latest.version))}<p><label>Stop from this month on <input name="stopFrom" type="month" value="${escapeHtml(typed.stopFrom ?? open)}" required></label></p><p>Months before it still stand ready. Drafts that are made stay.</p><p><button type="submit" name="${BOOKS_STEP}" value="stop">Stop it</button></p></form>`,
+        )}${back}`,
+        problems.length ? 422 : 200,
+      );
+    if (!submission) return form({}, []);
+    const expected = Number(submission.repeatVersion);
+    if (
+      !['change', 'stop'].includes(step ?? '') ||
+      !Number.isSafeInteger(expected) ||
+      expected < 1
+    )
+      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    const typed = typedRepeat(submission, words.journal);
+    if (step === 'change' && 'problems' in typed)
+      return form(submission, typed.problems);
+    if (step === 'stop' && !isMonth(submission.stopFrom))
+      return form(submission, ['Choose the month to stop from.']);
+    try {
+      const put = await gateway.put(view, company, {
+        repeatId: repeat.repeatId,
+        expected,
+        source: repeat.repeatId,
+        ...(step === 'change' && !('problems' in typed)
+          ? typed
+          : {
+              from: `${submission.stopFrom!}-01`,
+              until: null,
+              day: words.day,
+              journal: null,
+            }),
+      });
+      if (put === 'withheld') return denied();
+    } catch (error) {
+      if (uncertainFailure(error)) throw error;
+      return form(submission, [repeatRefusal(error)]);
+    }
+    return { statusCode: 303, html: '', location: here({ done: step! }) };
+  }
+
+  if (!submission) {
+    const done = url.searchParams.get('done');
+    return page(
+      done === 'set'
+        ? ['It repeats from now on, as it stands below.']
+        : done === 'change'
+          ? ['It is changed, as it stands below. What was made stays.']
+          : done === 'stop'
+            ? ['It is stopped, as it stands below. What was made stays.']
+            : [],
+    );
+  }
+  const wanted = Object.entries(submission).flatMap(([name, version]) => {
+    const match = /^month_([0-9a-f-]{36})_(\d{4}-\d{2}-01)$/u.exec(name);
+    return match && /^\d{1,4}$/u.test(version)
+      ? [{ repeatId: match[1]!, month: match[2]!, version: Number(version) }]
+      : [];
+  });
+  if (step !== 'make' || !wanted.length || wanted.length > MOST_MONTHS)
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const said: string[] = [];
+  const refused: string[] = [];
+  for (const one of wanted.sort((a, b) => (a.month < b.month ? -1 : 1))) {
+    const repeat = all.repeats.find((r) => r.repeatId === one.repeatId);
+    const made = await gateway.make(view, company, one);
+    if (made === 'withheld') return denied();
+    if (made.status === 'refused' && uncertainFailure(made.error))
+      throw made.error;
+    const words = madeWords(
+      repeat ? repeatName(repeat) : 'A journal',
+      one.month,
+      made,
+    );
+    if (made.status === 'refused') refused.push(words);
+    else
+      said.push(
+        `${escapeHtml(words)} ${draftLink(made.draftId, 'Open the draft')}`,
+      );
+  }
+  const after = await gateway.read(view, company);
+  return page(said, refused, after === 'withheld' ? all : after);
+}
+type Submitted = Readonly<Record<string, string | undefined>>;
+/** The lines with what was typed over them, for a form that is shown again. */
+const retyped = (journal: RepeatedJournal, typed: Submitted) => ({
+  ...journal,
+  memo: typed.repeatMemo ?? journal.memo,
+  lines: journal.lines.map((line, at) => ({
+    ...line,
+    amount: typed[`repeatAmount_${String(at)}`] ?? line.amount,
+  })),
+});
+/** One address for each part; another word is no page. */
+const booksPage: typeof repeatingJournalsPage = async (...at) =>
+  at[4].searchParams.get(BOOKS) === REPEAT
+    ? repeatingJournalsPage(...at)
+    : renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+
+/** What a field that is not copied is called, from its own name. */
+const booksFieldName = (id: string) => {
+  const local = id
+    .slice(id.lastIndexOf('.') + 1)
+    .replace(/^bookkeeping_draft(?:_line)?_/u, '')
+    .replaceAll('_', ' ');
+  return local.charAt(0).toUpperCase() + local.slice(1);
+};
+
+/** The links a List or a record page gets for the parts beside it. */
+async function booksLinks(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  company: string,
+  record: SemanticRecordDto | undefined,
+): Promise<readonly BooksLink[]> {
+  const { selected, surfaces } = selection;
+  const links: BooksLink[] = [];
+  const entityId = surfaceSourceEntityId(view, selected);
+  if (
+    gateways.repeatingJournals &&
+    booksPart(view, 'repeatingJournal', selected)
+  ) {
+    const list = surfaces.find(
+      (s) =>
+        s.surfaceRole === 'list' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, s) === entityId,
+    );
+    const all = await gateways.repeatingJournals
+      .read(view, company)
+      .catch(() => 'withheld' as const);
+    if (list && all !== 'withheld') {
+      const due = dueMonths(all).length;
+      if (selected.surfaceRole === 'list')
+        links.push({
+          href: booksPath(view, list, company, { [BOOKS]: REPEAT }),
+          label: `Journals that repeat${due ? ` (${String(due)} ready now)` : ''}`,
+        });
+      else if (record && !record.archived)
+        links.push({
+          href: booksPath(view, list, company, {
+            [BOOKS]: REPEAT,
+            journal: record.recordId,
+          }),
+          label: 'Repeat this journal',
+        });
+    }
+  }
+  return links;
+}
+
 const checkPath = (
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -8771,6 +9230,28 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       selection.selected,
       new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, BOOKS_STEP)) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    return booksPage(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      await loadWorkspaceContextBar(
+        view,
+        selection,
+        binding,
+        gateways.queryGateway,
+        legalEntitySelectionForSurface(binding, url),
+        url,
+        entry,
+      ),
       submission,
     );
   }
@@ -11409,6 +11890,9 @@ function renderSelectedSurface(
       : '') +
     (data.status === 'READY' && data.linksToSend
       ? `<p><a class="secondary-action" href="${escapeHtml(data.linksToSend.href)}">${LINKS_TO_SEND_TITLE} (${String(data.linksToSend.count)})</a></p>`
+      : '') +
+    (data.status === 'READY' && data.books
+      ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>`
       : '') +
     (data.status === 'READY' && data.orderFromList
       ? `<p><a class="secondary-action" href="${escapeHtml(data.orderFromList)}">Order from this list</a></p>`

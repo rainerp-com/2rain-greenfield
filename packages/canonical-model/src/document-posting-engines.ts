@@ -1,4 +1,8 @@
 import {
+  declaresMonthlyBooks,
+  MONTHLY_BOOKS_OPERATION_READER,
+} from './monthly-books.js';
+import {
   declaresStartingValues,
   STARTING_VALUE_OPERATION_READER,
 } from './starting-value-schema.js';
@@ -562,6 +566,9 @@ export function postingOperationReaderFloors(
   // HISTORY-1: a runtime below this rung shows no list of changes.
   if (declaresChangeHistory(revision))
     declared.push(CHANGE_HISTORY_OPERATION_READER);
+  // BOOKS-MONTH-1: a runtime below this rung shows none of the pages.
+  if (declaresMonthlyBooks(revision))
+    declared.push(MONTHLY_BOOKS_OPERATION_READER);
   // NUMBER-OWN-1: a runtime below this rung would count all companies as one.
   if (declaresOwnNumbering(revision))
     declared.push(OWN_NUMBERING_OPERATION_READER);

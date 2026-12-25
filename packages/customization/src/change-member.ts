@@ -137,6 +137,9 @@ const KIND_EFFECTS: Readonly<
   declarePreparedBills: PRICE,
   // BUY-FROM-LIST-1: drafts a person confirms, with the rights they have.
   declareBuyingOrders: NONE,
+  // BOOKS-MONTH-1: pages where a person makes drafts, pays and reads, with
+  // the rights they have.
+  declareMonthlyBooks: NONE,
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
   declareClockStages: LIFECYCLE,
@@ -229,6 +232,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareNumbering: 'Numbers records by themselves',
   declarePreparedBills: 'Says when invoices are prepared',
   declareBuyingOrders: 'Makes orders from the buying list',
+  declareMonthlyBooks: 'Adds a part to the monthly books',
   declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareStartingValue: 'Says what a field starts as',

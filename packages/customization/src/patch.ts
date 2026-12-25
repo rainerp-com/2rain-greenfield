@@ -43,6 +43,7 @@ import { NumberingPatch } from './change-kinds/declare-numbering.js';
 import { DayClockPatch, TimeCorrectionsPatch } from './clock-patches.js';
 import { ClockStagesPatch } from './change-kinds/declare-clock-stages.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
+import { MonthlyBooksPatch } from './change-kinds/declare-monthly-books.js';
 import { StartingValuePatch } from './change-kinds/declare-starting-value.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
 import { KeptLinksPatch } from './change-kinds/declare-kept-links.js';
@@ -839,6 +840,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
+  MonthlyBooksPatch,
   NumberingPatch,
   ClockStagesPatch,
   TimeCorrectionsPatch,

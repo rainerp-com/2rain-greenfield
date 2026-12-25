@@ -1,4 +1,8 @@
 import {
+  declaresMonthlyBooks,
+  monthlyBooksOf,
+} from '../../canonical-model/src/monthly-books.js';
+import {
   bindChangeHistories,
   declaresChangeHistory,
 } from '../../canonical-model/src/change-history.js';
@@ -1231,6 +1235,17 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       changeHistories: bindChangeHistories(verificationPackageRevision),
+    };
+  }
+  // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
+  // asks for a runtime that has their pages.
+  if (declaresMonthlyBooks(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      monthlyBooks: monthlyBooksOf(verificationPackageRevision),
     };
   }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by

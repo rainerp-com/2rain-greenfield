@@ -150,6 +150,7 @@ import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
+import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -804,6 +805,23 @@ function compileApplicationInternal(
             historyProblem.entityId,
           ),
           rule: historyProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BOOKS-MONTH-1: the same hosts Customize offers.
+  const booksProblem = monthlyBooksProblem(packageRevision);
+  if (booksProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.monthlyBooks',
+            booksProblem.entityId,
+          ),
+          rule: booksProblem.message,
         },
       ],
       maximumDiagnostics,
