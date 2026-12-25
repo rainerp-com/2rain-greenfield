@@ -1,3 +1,7 @@
+import {
+  DOCUMENT_POSTING_BINDING_VERSION,
+  LEDGER_DIMENSION_BINDING_VERSION,
+} from '../../../canonical-model/src/document-posting-schema.js';
 import { slug } from '../../../canonical-model/src/record-field.js';
 export { slug };
 import { isCustomizableRecordType } from '@north-star/canonical-model';
@@ -157,6 +161,17 @@ export function refusal(
   message: string,
 ): Omit<CustomizationRefusal, 'patchIndex'> {
   return Object.freeze({ code, message, status: 'refused' as const });
+}
+
+/** A journal whose lines name no record that collects costs yet. */
+export function namesNoRecord(binding: Readonly<Json>): boolean {
+  return (
+    binding.bindingVersion === DOCUMENT_POSTING_BINDING_VERSION ||
+    (binding.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION &&
+      !(binding.dimensions as readonly Json[]).some(
+        (one) => one.dimensionId === 'costObject',
+      ))
+  );
 }
 
 export function namespaceOf(authored: Json): string {

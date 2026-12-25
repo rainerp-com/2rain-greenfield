@@ -153,7 +153,7 @@ import {
   type CustomerUploadTarget,
 } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
-import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
+import { namesNoRecord } from './apply/shared.js';
 import {
   postingCostObjectLinks,
   creditInvoiceLinks,
@@ -767,7 +767,7 @@ export function journalCostObjectTargets(definition: {
     if (
       op.lifecycle === 'retired' ||
       binding?.engine !== LEDGER_GENERAL_LEDGER_CAPABILITY ||
-      binding.bindingVersion !== DOCUMENT_POSTING_BINDING_VERSION ||
+      !namesNoRecord(binding) ||
       !header
     )
       return [];

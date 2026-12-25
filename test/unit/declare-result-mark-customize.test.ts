@@ -6,6 +6,7 @@
  * it had (the pins of company B hold that for the shipped design).
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { hasLedgerDimensions } from '../../packages/canonical-model/src/ledger-dimension.js';
@@ -16,10 +17,11 @@ import {
   RESULT_MARK_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { resultMarkKind } from '../../packages/customization/src/change-kinds/index.js';
 import { resultMarkSentences } from '../../packages/customization/src/result-mark-words.js';
-import { UNIT } from '../helpers/ledger-cost-object-fixture.js';
+import { UNIT, UNIT_LINK } from '../helpers/ledger-cost-object-fixture.js';
 import {
   compileOpenItems,
   CREDIT,
@@ -155,7 +157,8 @@ test('a paper is added later without a name, and a job still finds the journal',
     [BILL_SHOP, CREDIT_SHOP, JOURNAL].sort(),
     'what gives the shop already is offered again',
   );
-  const { name: _name, ...later } = member({ sources: [BILL_SHOP, JOURNAL] });
+  const later: Json = member({ sources: [BILL_SHOP, JOURNAL] });
+  delete later.name;
   const both = applied(first, later);
   assert.deepEqual(rule(both, NOTE).dimensionLinks, [
     {
@@ -164,6 +167,55 @@ test('a paper is added later without a name, and a job still finds the journal',
       lineRelationId: LINE_SHOP,
     },
   ]);
+});
+
+test('a journal that names a shop first can name a record that collects costs after', () => {
+  const type = (label: string) => ({
+    kind: 'addRecordType',
+    label,
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  });
+  const shipped = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Json;
+  const first = applied(
+    shipped,
+    type('Shop'),
+    type('Unit'),
+    member({ sources: [JOURNAL] }),
+  );
+  assert.ok(
+    targetsOf(first).journalCostObjectTargets?.some(
+      (t) => t.operationId === POST_JOURNAL,
+    ),
+    'the journal is no longer offered to a record that collects costs',
+  );
+  const chain = [
+    type('Shop'),
+    type('Unit'),
+    member({ sources: [JOURNAL] }),
+    {
+      kind: 'declareJournalCostObject',
+      entityId: UNIT,
+      scope: 'line',
+      relationId: UNIT_LINK,
+      operationId: POST_JOURNAL,
+    },
+  ];
+  const made = applyTo(shipped, ...chain) as unknown as {
+    authored: Json;
+    permissionBindings: readonly unknown[];
+  };
+  const both = made.authored;
+  assert.deepEqual(
+    (journal(both).dimensions as Json[]).map((d) => d.dimensionId),
+    ['costObject', 'shop'],
+  );
+  assert.equal(
+    compileOpenItems(both as never, made.permissionBindings).status,
+    'compiled',
+  );
 });
 
 test('every refusal is a sentence and changes nothing', () => {
@@ -359,6 +411,16 @@ test('the builder form and the AI drafter propose the same member', async () => 
     (o) => (o as { entityId: string }).entityId === SHOP,
   );
   assert.ok(offer, 'the builder offers the list');
+  const page = renderChangeKindForm(
+    resultMarkKind,
+    targets as never,
+    offers.indexOf(offer),
+  );
+  for (const id of [BILL_SHOP, LINE_SHOP, CREDIT_SHOP, JOURNAL])
+    assert.ok(
+      page.includes(`name="sources:${id}" value="yes"`),
+      `the form has no box for ${id}`,
+    );
   const input = customization.changeKindFormInput(resultMarkKind, offer, {
     name: 'Shop',
     [`sources:${LINE_SHOP}`]: 'yes',
