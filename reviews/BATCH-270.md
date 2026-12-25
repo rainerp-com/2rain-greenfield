@@ -1,8 +1,8 @@
 Verdict: ACCEPT
-b61e604981f2b7326489ee0b1de75b15a64dcc28
+b07ff7aaaaa54553c9973ec4a59f6859f9876520
 
-# Round 2, the three repairs (50bda0f31..b61e60498)
-By reading only; nothing was run, so I did not see the tests green or the controls red. The caller of `limitsEmptiedOf` and the other joined tests are still on their way and are not counted.
+# Round 2, the three repairs (50bda0f31..b61e60498) and the commits after them (to b07ff7aaa)
+By reading only; nothing was run, so I did not see the tests green or the controls red.
 
 **No blocking point is left. B1, B2 and B3 are closed at every door named in round 1.**
 
@@ -13,12 +13,17 @@ By reading only; nothing was run, so I did not see the tests green or the contro
 **Nothing that was right is broken, by reading.** The one new condition is true only for a person of whom every role that reads the type is kept to own records. A second role without that restriction lifts it, as elsewhere. All others keep the full sentences, all links, and the offer with first and last number; the older tests of those words are unchanged. The page's refusal has new words, and no test looks for the old ones.
 
 **Tests.** Each says what it holds, and each has the full reader beside the restricted one (Ana reads "Normal → Do not supply", "CAD 4,800", the numbers; Ben does not). The credit test asks review, refusal, warning, line edit and let-through, and a colleague's deal without a price. Three tests for the notes' own list are in as well: a hidden field in "Changes", a tick beside a hidden field, a hidden number with two old records.
-**Controls.** All seven of BATCH-270 and the changed `no1-right-to-press` match exactly once; over the whole tree 7,204 places, none missing or double. Each takes away the very condition its test needs.
+**Controls.** All seven of BATCH-270 and the changed `no1-right-to-press` match exactly once; over the whole tree (at b07ff7aaa) 7,205 places, none missing or double. Each takes away the very condition its test needs.
+
+**The commits after b61e60498** (they came while I was writing; packages: two files, no apps, no db) are right too.
+- `limitsEmptiedOf` now has its caller. The emptied limit is put among the documents as a change of the limit field, "0" to empty, by "automatic", at its own time. So it passes the same question as any other value: who may not read the limit reads only "left out". The function's own sentence is not printed. It is not shown when it stands behind older changes that are not on the page. The function is granted to the login that calls it. With its unit test, PostgreSQL test and control.
+- The joined tests of the notes are in: a starting price in "Changes" with the rule on and off, and a colleague's files by their address with "Opens files" and own work only.
 
 ## Smaller points of round 2
 1. **One door I did not name in round 1: Confirm of the built-in sales order** (`settlement-capability-executor.ts:1736-1754`). It adds the own types' agreed work and says by how much the limit is passed. Example: limit 5,000.00, Anna's deal 4,800.00, no invoice or other order. Ben, who sees only his own deals, confirms a sales order of 600.00 and reads "exceed the customer's credit limit by 400.00 CAD"; who knows the limit works out 4,800.00. It names no record. Not blocking: this sentence has always told its sum without asking who may read what is in it, and the bare yes or no can be tried out with other amounts too. The repair is small and best made in this batch: leave the amount out when the person sees only own records of a type that counts.
 2. With rules for two kinds of customer, being kept to own records in one hides the figures of the other as well, and such a person cannot let that one through. Too strict, never too open; hidden fields already work that way.
 3. The B1 test has a link on the record, none on a line (an address). Same function, so by reading right.
+4. In the files test the signed bundle is asked with a made-up ID, so that one line could be refused for another reason; the list, the file and the added file prove the rule.
 
 # Round 1, on 50bda0f319dcf60290d2558b9bb4d6e80eda4960 (Verdict: REVISE)
 The join itself lost nothing of any piece. Three places where two pieces meet are open. All three were asked for in the pieces' own reviews; the list of joined work in the notes does not have them. Everything here comes from reading; nothing was run.
