@@ -30,6 +30,8 @@ Branch `packet/CUSTOMER-TERMS-1` from `packet/BATCH-272` f55ba1a51. Critical by 
 | 0 days; 14 days and the end of the month both | 3 June; refused by name |
 | Collect: A and C 14 days, B and D of an order with 45 | two drafts, 17 June and 18 July; E of that order joins the second |
 | three sections of a job with 45 days, one of them with 14 of its own | two drafts, 45 and 14 days |
+| the same three sections with nothing ticked, customer 14 days | one draft of 4,600.00, 14 days |
+| goods of an order with 45 days beside clocked time nobody ticked, customer 14 | refused at Issue; Collect parts them, 18 July and 17 June, and later hours join the second |
 | a supplier with 14 days, another with none; an old bill brought in | 14 and 30 days; its own date |
 
 ## How
@@ -39,15 +41,16 @@ Branch `packet/CUSTOMER-TERMS-1` from `packet/BATCH-272` f55ba1a51. Critical by 
 No permission is added. A person who may issue but may not read the customer's days is never refused for it: the review says the date, "by the days that were agreed", not who said it. Where the due date is hidden from them it says so and names none. The change kind waits for its own review in the real sign-in (`STAFF_KINDS_AFTER_OWN_REVIEW`); an application without it keeps its bytes.
 
 ## Reviews
-Design read, REVISE at 69326ce4f, three points, all built: the order one link up; the list and its approver; what was typed goes along to the other drafts. Of "To mind" all are done.
+**Design read, REVISE** at 69326ce4f, three points, built: the order one link up; the list and its approver; what was typed goes along to the other drafts.
+**Code review, round 1, REVISE** at eb6779b6b, one cause, repaired: a draft was asked only about the ticked record types. Now every live line that bills something is asked; one of a record nobody ticked says what the bill's link, else the customer, else the company says. Also taken: a date typed on a job's draft holds for the sections that join it; a list looks for the shared draft by the same question; "What changed" names the total only when it changed; a list does not tell the approver who said it; a typed date is not written into the history as changed; Collect joins no draft with another tax point; a bad answer on another section's draft does not stop this one.
 
 ## Controls (`test/evidence/CUSTOMER-TERMS-1.expected-red.json`)
 Each red for the declared reason and restored here: `ct-day-that-was-read`, `ct-empty-is-no-answer`, `ct-order-above`, `ct-differing-refused`, `ct-typed-goes-along`. None for company separation: a bill's claims and links cannot name another company's record, so no such harm can be shown; the read asks for the bill's company besides.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
 - Typecheck, eslint and prettier on touched files, `regen-shared --check`, shard packing, boundaries, app release, expected-red validate (7,676 entries): clean.
-- PostgreSQL, own: customer-terms 9 of 9, -supplier 1/1, -steps 2/2, -sections 1/1. Neighbours: still running, counts follow.
-- Unit, architecture, compiler, integration: the 225 files that name what was touched. Still running, counts follow.
+- PostgreSQL, own: customer-terms 10 of 10, -supplier 1/1, -sections 2/2; -steps 2/2 before the repair, running on it. Neighbours, 20 files, green before the repair: billable-sources, sections-one-bill, -rules, step-posting-words, opening-bills, open-accounts, payment-run, starting-values-billed, docgen-bill, billed-charge, customer-statements, document-email-reminders, open-item-carry-in, -customize, prepared-bills, receivables, payables, role-choices, batch-271-opening, batch-272-sections. Those the repair touches run again.
+- Unit, architecture, compiler, integration: the 225 files that name what was touched, green but for these. Red on the base alike: `customization-two-stage-draft` 7 (the assistant's list is 16,504 bytes of 16,384 on the base; ours adds 94), `g16-linked-reads-s2` 28, `inventory-definition` 7. Red here for want of a user who is not root: `repository-hygiene` 9. `logistics-discovery` ran out of its 90 s beside other runs, 90 of 90 run again. Extended by our entries: `line-host`, `customization-upgrade`, `posted-freeze`'s list, `part-pairs` (every other part, both orders, none refused).
 - Customer B (`company-rule-pins.json` moved, both texts compared): release, prompt and approver's text are the same bytes; new are one empty offer list, the schema and one line of words of the kind, and its name in the list of `changeSet`.
 - NOT run: GitHub CI, the other unit files, browser specs, `check:language-coverage` (it asks for the token of a full run; the five new obligations are decided in `decisions/CUSTOMER-TERMS-1.json`).
 
