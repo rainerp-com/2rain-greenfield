@@ -16781,8 +16781,9 @@ async function shownPart(
     binding.query.queryId,
     company ? [company] : [],
   );
-  const own = withheld.size ? surfaceWithoutFields(surface, withheld) : surface;
-  const { list } = own;
+  const list = (
+    withheld.size ? surfaceWithoutFields(surface, withheld) : surface
+  ).list;
   const shown = list?.views.find((one) => one.viewId === part.view);
   if (
     !list ||
@@ -16792,7 +16793,10 @@ async function shownPart(
       withheld.has(part.sumField))
   )
     return null;
-  const seen = surfaces.map((one) => (one === surface ? own : one));
+  // The page keeps its fields: they are what binds it to its query.
+  const seen = surfaces.map((one) =>
+    one === surface ? { ...surface, list } : one,
+  );
   // Without a view all records are meant; a list opens its first view.
   const inView = part.view ?? (list.views.length ? 'all' : undefined);
   const name = shown ? `${surface.label}, ${shown.label}` : surface.label;

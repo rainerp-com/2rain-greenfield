@@ -281,8 +281,8 @@
       "name": "first-page-hidden-view",
       "claim": "A saved view narrowed by a field hidden from a role is not on its page.",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "  const own = withheld.size ? surfaceWithoutFields(surface, withheld) : surface;",
-      "replacement": "  const own = withheld.size ? surface : surface;",
+      "original": "    withheld.size ? surfaceWithoutFields(surface, withheld) : surface",
+      "replacement": "    withheld.size ? surface : surface",
       "test": {
         "files": ["test/postgres/first-page.test.ts"],
         "namePattern": "a sum and a view that rest on what is kept from the person are not there"

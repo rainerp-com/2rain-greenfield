@@ -94,6 +94,12 @@ test('Late never says 0 without saying that something is not shown', async () =>
 });
 
 test('a sum and a view that rest on what is kept from the person are not there', async () => {
+  // The helper is kept to their own jobs, so there is one of theirs.
+  await w.made(
+    JOB,
+    { name: 'Gate', value: '1', promised: '2026-12-02' },
+    { technician: w.ben.worker },
+  );
   await w.holdsOnly(w.ben, { key: OFFICE, may });
   const office = await page();
   assert.equal(urgent(office.parts).length, 1);
@@ -114,6 +120,26 @@ test('a sum and a view that rest on what is kept from the person are not there',
   assert.deepEqual(urgent(helper.parts), [], 'a hidden view is on the page');
   assert.ok(helper.parts.includes(PART.machines));
   assert.doesNotMatch(helper.html, /Urgent/u);
+  // The list itself is there, without the two columns kept from the helper.
+  assert.ok(helper.parts.includes(PART.jobsList), helper.parts.join());
+  assert.doesNotMatch(helper.html, /data-first-page-failed/u);
+  const heads = (html: string) =>
+    [...html.matchAll(/<th scope="col">([^<]+)<\/th>/gu)].map(
+      ([, name]) => name,
+    );
+  assert.deepEqual(
+    heads(office.html).filter((name) => !heads(helper.html).includes(name)),
+    ['Promised', 'Priority'],
+  );
+});
+
+test('without a right to any part Today opens, and nothing is said to have failed', async () => {
+  await w.holdsOnly(w.ben, {
+    key: TECHNICIAN,
+    may: (id) => technicianMay(id) && !id.includes('custom_jobs'),
+  });
+  await page(`/?home=${TECHNICIAN}&company=${COMPANY}`);
+  assert.doesNotMatch((await page()).html, /data-first-page/u);
 });
 
 test('a name kept from the role is not told by Late either', async () => {
@@ -223,7 +249,8 @@ test('10,000 open records at a stage: worked out in time, 200 shown, the rest co
   t.diagnostic(
     `10,000 open records: ${times.map((ms) => ms.toFixed(0)).join(', ')} ms`,
   );
-  assert.equal(answer.counts.late, 10_000 + 1);
+  // With the two jobs, Fence and Gate, that are late as well.
+  assert.equal(answer.counts.late, 10_000 + 2);
   assert.equal(answer.late.length, 200);
   assert.ok(Math.min(...times) < 2_000, times.join());
   // Twelve stages of 10,000 each: no stage passes the bound, together they do.
