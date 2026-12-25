@@ -1,5 +1,54 @@
 Verdict: REVISE
-93d9f929442ec1c17ca45ebfce204c5ba3b4adc4
+d79e609f8d4b52e76025b3acfb9a2c5706c79b41
+
+# PAPERS-LINKED-1, Round 2
+Reread: only the difference 93d9f9294..d79e609f8. Read only: no test was run by me. The record still holds @@CONTROLS@@ and @@GATES@@, so "green" is not claimed here. B1 to B4 are repaired. One new fault blocks (B5), made by the repair of B4; it is small.
+
+## Blocking
+**B5. The stage that now stands beside each linked record goes to the customer without anybody having agreed to show it.**
+- Where: `packages/postgres-provider/src/document-linked-sources.ts` 574-580 and 620-627. The stage is printed (`headings`, `cells`) and kept in `compare`, but not in the source's `fields`. `templateFieldIds` (`packages/canonical-model/src/document-template-schema.ts` 190-212) does not name it either.
+- What follows: the list a customer link must state (`packages/compiler/src/documents.ts` 126), the sentence its approver reads (`packages/customization/src/render.ts` 1423), and the check for each customer (`contact_version_allowed`, 0304: `fields` against `disclosedFieldIds` and `customer_disclose_`) never see it. The check that a printed field is open to all staff (public or internal) skips it too. Claim 8 of the record ("a customer link names every printed column and figure to the approver") is not true for it.
+- Example: a hire has two deliveries, 2,400.00 in stage "Planned" and 900.00 in stage "Held, does not pay". The owner names no stage to leave out, so both are printed with their stage. The owner then approves a customer link and reads: "The PDF shows the company name and Name, Note, Price, Agreed total." The customer opens the link and reads "Held, does not pay" beside 900.00. The right to show that field to customers was never asked for, and taking it away is not possible.
+- The approver of the paper does read "each with its stage beside it". The approver of the link does not, and that is the person who decides what leaves the company.
+- Smallest repair: put the stage's field in the source's `fields` wherever it is printed (then 0060's check and `contact_version_allowed` ask about it by themselves), and add it, for tables that print it, to the list the link must state, both in the compiler and where the link is drafted. One case: a link that does not name the stage is refused; with it named, the approver reads "Stage".
+- No test sees this: the only paper sent to a customer in the tests with stages (HIRE) leaves "Cancelled" out and so prints no stage.
+
+## Round 1, one by one
+- **B1, who opens a kept paper: done.** `document-attachments.ts` 1155 `mayOpen`, asked in `read` and in `signatureBundle`. It asks own records only for every linked list, every printed and compared field that is withheld (item cost too), and the record's own page for each figure. My case: a fitter who sees only his own visits, paper "Fees: 100.00" made by the manager: 404 "This paper shows something you may not see, so it does not open for you." It names no figure. A shared-shelf paper with an item's cost: closed for the person without the cost right, open for the maker. Files of every other kind get NULL from `document_paper_shows` and open as before. A list that was retired since is still refused by the old SQL check. The approver reads it in both orders (paper first, or restriction first).
+- **B2, parts left out: done.** Not offered (`contact_publications`), refused if asked for anyway (`contact_version_allowed`), never fulfils a waiting move, file name ends "(parts left out)", the sender reads why. The e-mail page cannot make one.
+- **B3, currencies: done.** `fixed:USD`, `stored:...` and money made in Customize are read as currencies. USD section on a CAD paper is refused at the draft; an amount stored in USD is refused when the paper is made ("holds an amount in USD and this paper is in CAD"). Columns, sums, lines, totals and the record's own money are asked.
+- **B4, cancelled records: done as ruled**, apart from B5. Cancelled 900.00 left out: 4,600.00 and 4,570.00. None named: 5,500.00, with "Cancelled" beside the 900.00. RULE J kept: the mark "cancels" is used only in a sentence, nothing is guessed.
+- Smaller 1, a remark stopped the signature: **done for what is printed; half done for what is counted**, see new point 1. Values are compared, a price put back signs again.
+- Smaller 2, linked records after the signature: **done**, the record and the approver's sentence say it.
+- Smaller 3, headings on a new page: **done**, with a new small fault, see point 2.
+- Smaller 4, 100 with 300: **done**, made and timed (3.2 to 3.4 s in the record).
+- Smaller 5, wrong words on the e-mail page: **done**.
+- Smaller 6, weak refusal test: **done**: the paper is still read and only the last step refuses; the same invitation signs when the price is put back.
+- Smaller 7, 4,500 more characters of prompt: **told to the join** in the record.
+- Controls and gates in the record: **not done yet** (still running).
+
+## New smaller points
+1. `0304` line 67: the number of live records must equal the number kept, also behind a figure that counts only some stages. A job's "Agreed total: 4,570.00" counts "Accepted" sections; somebody adds a new section of 300.00 in "Draft". The total is still 4,570.00 and nothing printed changed, yet the customer can no longer sign. It errs to the safe side, but claim 7 says it stops nothing. Repair it, or say it in the record.
+2. `document-pdf-worker.ts` 206: `inner()` writes the headings of the lines without asking whether they fit; only 34 points are kept free. Round 1's code asked. Seven narrow columns with a heading such as "Quantity to be delivered on site" take four or five lines and run into the page number, or break across the page. Repair: keep the measured height of those headings plus one line.
+3. `0304` line 53: a table whose columns need more than 50 stored values (three addresses at 14 each and one date with time at 9) asks PostgreSQL for more than 100 arguments and stops with a technical error instead of words. Rare; refuse it at the draft, or build the object in parts.
+4. No case or control opens the signature bundle (the second door of B1) as a person who may not see a figure. The code is right; add one line to the case in `linked-paper-signed.test.ts`.
+
+## Restated functions
+All start from their LAST text; the added lines are the only difference: `document_source_allowed` and `document_module_generated_allowed` (0060), `contact_lock_source_lines` (0127), `transition_guard_signature` (0232), `contact_version_allowed` and, new in this round, `contact_publications` (0116; no later file restates it), `staff_member_closed_part` (0302). No guard is lost. A paper without the new blocks takes the old branches word for word.
+
+## Tests and controls
+Nothing was made weaker. Fifteen controls; each `original` stands exactly once in its file and each named test exists. The change of the page golden is only two script lines from this packet, not a changed page.
+
+## For the lane that joins batch 271
+- Provisional: migration 0304, reader rung 223, shards 451, 452, 456.
+- If another lane restates one of the seven functions above, start from the last text and keep both additions; `staff_member_closed_part` goes together with `STAFF_PARTS_CLOSED`.
+- New functions: `document_path_unchanged`, `contact_left_out`, `document_paper_shows`. The two of the first round (`document_path_records`, `document_source_rows`) are gone.
+- Any new door that hands out a kept file must ask `mayOpen` first; the SQL check alone does not know own records only or a hidden cost.
+- Regenerate `db/schema.snapshot.json` after the join: its diff also holds 0299 to 0303. Regenerate the section-blocks page golden and `staff-kind-fields.json`, do not merge them by hand.
+- The assistant's prompt grows by about 4,500 characters for every company; check it against the other lanes' growth.
+
+---
+
 
 # PAPERS-LINKED-1, full review, round 1
 Base b07ff7aaa. Read only: no test was run. The record still holds @@CONTROLS@@ and @@GATES@@; this judges the code.
