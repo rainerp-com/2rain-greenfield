@@ -1,6 +1,6 @@
 # BILLED-STANDS-1: work that is billed is not cancelled, turned back or billed past its price
 
-Status: BUILDING (code final, round 5; controls and gates running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/BILLED-STANDS-1` from `packet/BATCH-270` at 50bda0f31. Money: Critical. No migration, permission, role, grant, ledger account, tax rule, option, change kind or dependency.
 
@@ -58,7 +58,7 @@ Five rounds (`origin/claude/review-BILLED-STANDS-1`), accepted at d9720b508. Aft
 
 ## Controls and gates, run in the lane (Node 22.22.2, PostgreSQL)
 - 25 of 25 own controls red and restored, and 6 older ones on the same lines (4 re-pointed in BILL-LINES-STAGE-1 and INVOICE-WORDS-1). Five own ones ran on round 4 (6a698a30b), before the filter for declined extras; one own and one older on f1651ca89; the rest on d9720b508.
-- PostgreSQL, 38 files, 0 fail: `billed-stands` 14, `-free` 9, `-clicks` 9 (browser), `parts-settled` 8, `bill-stages` 22 (on round 4), `billed-shares` 14; five files are still running when this line is written.
+- PostgreSQL, 38 files, 390 pass, 0 fail: `billed-stands` 14, `-free` 9, `-clicks` 9 (browser), `parts-settled` 8, `bill-stages` 22, `billed-shares` 14; and the files of time, parts, credits, merges, moves and bookings that these doors touch.
 - PROOF-2 with this tip: `make-contract` 23 pass and 2 fail (rows 34 and 35, which fail on BATCH-270 too), `repair-stock` 13, `repair-hours` 23.
 - Unit: 176 files, 2,413 pass, 3 fail, the same three on 50bda0f31: `merge-points-at`, `learn-tour`, `customization-ai-draft-slice2`. The new "Go on" button is listed in `learn-tour`.
 - tsc, eslint, prettier, regen-shared, boundaries, app-release, language-coverage and expected-red are green. Four architecture tests need Docker and fail on 50bda0f31 too (`dependency-boundaries` 17 to 19, `repository-hygiene` 9).
