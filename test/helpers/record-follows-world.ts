@@ -2,7 +2,7 @@
  * pressed as the page presses: read what follows, then say yes to it. */
 import { randomUUID } from 'node:crypto';
 
-import pg from 'pg';
+import type pg from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';

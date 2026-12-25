@@ -7,10 +7,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import {
-  RecordFollowsRefusal,
-  RecordFollowsReview,
-} from '../../packages/runtime/src/record-follows.js';
+import { RecordFollowsRefusal } from '../../packages/runtime/src/record-follows.js';
 import { id, LINE } from '../helpers/record-follows-fixture.js';
 import {
   followsWorld,

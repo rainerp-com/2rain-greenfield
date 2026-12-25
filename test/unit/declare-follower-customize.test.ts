@@ -25,7 +25,6 @@ import {
   assemblyFollower,
   checkFollower,
   followButtons,
-  followChain,
   followsAuthored,
   followTypes,
   generate,

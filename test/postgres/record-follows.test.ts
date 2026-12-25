@@ -4,7 +4,6 @@
  * that share one part (`record-follows-fixture.ts`).
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
