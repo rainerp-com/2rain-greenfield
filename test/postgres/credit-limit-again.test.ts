@@ -28,8 +28,10 @@ import { installableRelease } from '../helpers/combined-business.js';
 import {
   creditProjects,
   creditVisits,
+  GIVE_SMALL,
   LINE,
   projectRule,
+  SMALL,
   smallRule,
   VISIT,
   VISIT_RATE,
@@ -372,8 +374,36 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
             const to = await client('To', '300');
             const job = await smallJob(from, '400');
             assert.equal(await act('small_job', 'action_take_on', job), 'done');
-            const give = () =>
-              act('small_job', 'set_client', job, { target: to });
+            // As the job's page presses it: in its company, confirmed by a person.
+            const give = async () => {
+              const input = {
+                recordId: job,
+                expectedRevision: await w.revision(SMALL, job),
+                target: to,
+              };
+              const operationId = `${NS}operation.${GIVE_SMALL}`;
+              const { operationGateway, operationMediation } = runtime;
+              return w.said(
+                runtime.entry.run(cookie('manager'), (view) =>
+                  operationGateway.invoke(
+                    view,
+                    {
+                      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      operationId,
+                      input,
+                      idempotencyKey: randomUUID(),
+                      confirmationGrant:
+                        operationMediation.issueConfirmationGrant(
+                          view,
+                          operationId,
+                          input,
+                        ),
+                    },
+                    operationMediation.issueInvocation(view, 'UI', COMPANY),
+                  ),
+                ),
+              );
+            };
             assert.match(
               await give(),
               /Small 400 goes over the credit limit of To\. .* CAD 100\.00 is over/u,
