@@ -161,12 +161,21 @@ test(
               Object.entries(names)
                 .sort(([, a], [, b]) => (a < b ? -1 : 1))
                 .map(([name]) => name),
+              'the review names no shop for a price difference',
             );
             await w.confirm(given, op.issueCredit);
-            assert.deepEqual(await byShop(), { North: 1000, South: -1000 });
+            assert.deepEqual(
+              await byShop(),
+              { North: 1000, South: -1000 },
+              'a price difference stands on the wrong shop',
+            );
             await w.agree('after the credit');
             await w.voidIt(T.credit, given);
-            assert.deepEqual(await byShop(), {});
+            assert.deepEqual(
+              await byShop(),
+              {},
+              'a price difference stands on the wrong shop',
+            );
             await w.agree('after its void');
             await belongs(north, names.North);
           },
@@ -175,7 +184,11 @@ test(
         await t.test('25.00 in all: 5.00 and 20.00', async () => {
           const given = await credited(await back('KIT-B'), ['95', '80']);
           await w.confirm(given, op.issueCredit);
-          assert.deepEqual(await byShop(), { North: 500, South: 2000 });
+          assert.deepEqual(
+            await byShop(),
+            { North: 500, South: 2000 },
+            'a price difference stands on the wrong shop',
+          );
           await w.agree('after the second credit');
         });
       },

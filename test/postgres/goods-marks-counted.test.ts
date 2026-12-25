@@ -43,13 +43,21 @@ test(
                 [shown.columns.at(-1), shown.rows[0]!.at(-1)],
                 ['Shop', 'North'],
               );
-              assert.deepEqual(await w.byShop(), { North: 3000 });
+              assert.deepEqual(
+                await w.byShop(),
+                { North: 3000 },
+                'a difference stands on the wrong shop',
+              );
               // Undone by somebody who may not see shops, when the shelf is
               // another shop's: the mirror of what was booked.
               await w.belongs('location', north, South);
               const back = await c.reversal(count.recordId, north);
               await w.withoutShopRead(() => c.post(back));
-              assert.deepEqual(await w.byShop(), {});
+              assert.deepEqual(
+                await w.byShop(),
+                {},
+                'a difference stands on the wrong shop',
+              );
               await w.belongs('location', north, North);
             },
           );
@@ -60,7 +68,11 @@ test(
                 location: south,
               }),
             );
-            assert.deepEqual(await w.byShop(), { South: -1000 });
+            assert.deepEqual(
+              await w.byShop(),
+              { South: -1000 },
+              'a difference stands on the wrong shop',
+            );
           });
 
           await t.test('scrap on two shelves, one document', async () => {
@@ -70,7 +82,11 @@ test(
                 { item: hose, quantity: '-2', location: south },
               ]),
             );
-            assert.deepEqual(await w.byShop(), { North: 1000 });
+            assert.deepEqual(
+              await w.byShop(),
+              { North: 1000 },
+              'a difference stands on the wrong shop',
+            );
           });
         } finally {
           await w.runtime.close();

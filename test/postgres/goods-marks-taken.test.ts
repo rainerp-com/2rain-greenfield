@@ -56,14 +56,22 @@ test(
             await w.takeFrom(await w.jobFor('Sale 2', null, [[hose, '5']]), [
               south,
             ]);
-            assert.deepEqual(await w.byShop(), { North: 40000, South: 25000 });
+            assert.deepEqual(
+              await w.byShop(),
+              { North: 40000, South: 25000 },
+              'goods stand on the wrong shop',
+            );
           });
 
           await t.test('4 of 10 back: North keeps 240.00', async () => {
             // The shelf is South's by now; the goods went from North's.
             await w.belongs('location', north, South);
             await w.partBack(sold, '4');
-            assert.deepEqual(await w.byShop(), { North: 24000, South: 25000 });
+            assert.deepEqual(
+              await w.byShop(),
+              { North: 24000, South: 25000 },
+              'goods stand on the wrong shop',
+            );
             await w.belongs('location', north, North);
           });
 
@@ -75,7 +83,11 @@ test(
               const { columns, rows } = await w.review(w.TAKE, slip);
               return [columns.at(-1), rows[0]!.at(-1)];
             };
-            assert.deepEqual(await read(), ['Shop', 'North']);
+            assert.deepEqual(
+              await read(),
+              ['Shop', 'North'],
+              'the page names another shop',
+            );
             assert.deepEqual(await w.withoutShopRead(read), [
               'Shop',
               'a shop you may not see',
@@ -86,7 +98,11 @@ test(
             await w.takeFrom(await w.jobFor('Job N', North, [[part, '1']]), [
               south,
             ]);
-            assert.deepEqual(await w.byShop(), { North: 28000, South: 25000 });
+            assert.deepEqual(
+              await w.byShop(),
+              { North: 28000, South: 25000 },
+              'goods stand on the wrong shop',
+            );
           });
 
           await t.test(
@@ -96,16 +112,24 @@ test(
                 await w.jobFor('Job -', null, [[bare, '1']]),
                 [w.main],
               );
-              assert.deepEqual(await w.byShop(), {
-                North: 28000,
-                South: 25000,
-                '-': 700,
-              });
+              assert.deepEqual(
+                await w.byShop(),
+                {
+                  North: 28000,
+                  South: 25000,
+                  '-': 700,
+                },
+                'goods stand on the wrong shop',
+              );
               await w.partBack(slip, '1');
-              assert.deepEqual(await w.byShop(), {
-                North: 28000,
-                South: 25000,
-              });
+              assert.deepEqual(
+                await w.byShop(),
+                {
+                  North: 28000,
+                  South: 25000,
+                },
+                'goods stand on the wrong shop',
+              );
             },
           );
 
@@ -116,22 +140,34 @@ test(
               const job = await w.jobFor('Job H', null, [[held, '4']]);
               const slip = await w.takeFrom(job, [north]);
               await w.accountActive('5000', true);
-              assert.deepEqual(await w.byShop(), {
-                North: 28000,
-                South: 25000,
-              });
+              assert.deepEqual(
+                await w.byShop(),
+                {
+                  North: 28000,
+                  South: 25000,
+                },
+                'goods stand on the wrong shop',
+              );
               await w.belongs('location', north, South);
               await w.release(slip);
-              assert.deepEqual(await w.byShop(), {
-                North: 38000,
-                South: 25000,
-              });
+              assert.deepEqual(
+                await w.byShop(),
+                {
+                  North: 38000,
+                  South: 25000,
+                },
+                'goods stand on the wrong shop',
+              );
               // Put back whole, also then: the same shop.
               await w.partBack(slip, '4');
-              assert.deepEqual(await w.byShop(), {
-                North: 28000,
-                South: 25000,
-              });
+              assert.deepEqual(
+                await w.byShop(),
+                {
+                  North: 28000,
+                  South: 25000,
+                },
+                'goods stand on the wrong shop',
+              );
               await w.belongs('location', north, North);
             },
           );
@@ -149,10 +185,14 @@ test(
                 north,
               ]);
               await w.setArchived(North, false);
-              assert.deepEqual(await w.byShop(), {
-                North: 36000,
-                South: 25000,
-              });
+              assert.deepEqual(
+                await w.byShop(),
+                {
+                  North: 36000,
+                  South: 25000,
+                },
+                'goods stand on the wrong shop',
+              );
             },
           );
 
@@ -173,10 +213,14 @@ test(
                 await editing.query('ROLLBACK');
                 editing.release();
               }
-              assert.deepEqual(await w.byShop(), {
-                North: 40000,
-                South: 25000,
-              });
+              assert.deepEqual(
+                await w.byShop(),
+                {
+                  North: 40000,
+                  South: 25000,
+                },
+                'goods stand on the wrong shop',
+              );
             },
           );
         } finally {

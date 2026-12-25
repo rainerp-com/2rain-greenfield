@@ -47,7 +47,11 @@ test(
 
           await t.test('60.00 and 40.00 are 100.00, and back', async () => {
             const made = await job('Job 1', frame);
-            assert.deepEqual(await w.byShop(), { North: 6000, South: 4000 });
+            assert.deepEqual(
+              await w.byShop(),
+              { North: 6000, South: 4000 },
+              'the cost of a job stands on the wrong shop',
+            );
             const finish = await w.pressFinish(made);
             const read = await w.review(w.IDS.finish, finish);
             assert.match(
@@ -60,12 +64,24 @@ test(
             );
             await w.putIn(finish);
             assert.deepEqual(await w.held(frame), ['1', '100.00']);
-            assert.deepEqual(await w.byShop(), {});
+            assert.deepEqual(
+              await w.byShop(),
+              {},
+              'the cost of a job stands on the wrong shop',
+            );
             await w.takeOut(await w.pressUndo(finish));
             assert.deepEqual(await w.held(frame), ['0', '0.00']);
-            assert.deepEqual(await w.byShop(), { North: 6000, South: 4000 });
+            assert.deepEqual(
+              await w.byShop(),
+              { North: 6000, South: 4000 },
+              'the cost of a job stands on the wrong shop',
+            );
             await w.putIn(await w.finished(made, frame, '1'));
-            assert.deepEqual(await w.byShop(), {});
+            assert.deepEqual(
+              await w.byShop(),
+              {},
+              'the cost of a job stands on the wrong shop',
+            );
           });
 
           await t.test(
@@ -77,18 +93,26 @@ test(
                 "SELECT record_id AS id FROM platform.ledger_entries WHERE reason_code='openItem.issue' ORDER BY entry_number DESC LIMIT 1",
               );
               assert.ok(rows[0]);
-              assert.deepEqual(await w.byShop(), {
-                North: 6000,
-                South: 4000,
-                '-': 4500,
-              });
+              assert.deepEqual(
+                await w.byShop(),
+                {
+                  North: 6000,
+                  South: 4000,
+                  '-': 4500,
+                },
+                'the cost of a job stands on the wrong shop',
+              );
               await w.setArchived(South, true);
               await w.withoutShopRead(async () =>
                 w.putIn(await w.finished(made, gate, '1')),
               );
               await w.setArchived(South, false);
               assert.deepEqual(await w.held(gate), ['1', '145.00']);
-              assert.deepEqual(await w.byShop(), {});
+              assert.deepEqual(
+                await w.byShop(),
+                {},
+                'the cost of a job stands on the wrong shop',
+              );
             },
           );
 
@@ -118,13 +142,25 @@ test(
                 await db.query('RESET session_replication_role');
                 db.release();
               }
-              assert.deepEqual(await w.byShop(), { North: 3000 });
-              assert.deepEqual(await w.jobByShop(recordId), {});
+              assert.deepEqual(
+                await w.byShop(),
+                { North: 3000 },
+                'the cost of a job stands on the wrong shop',
+              );
+              assert.deepEqual(
+                await w.jobByShop(recordId),
+                {},
+                'the cost of a job stands on the wrong shop',
+              );
               await assert.rejects(
                 w.finished(recordId, frame, '1').then(w.putIn),
                 /without recording their cost on it/u,
               );
-              assert.deepEqual(await w.byShop(), { North: 3000 });
+              assert.deepEqual(
+                await w.byShop(),
+                { North: 3000 },
+                'the cost of a job stands on the wrong shop',
+              );
             },
           );
         } finally {

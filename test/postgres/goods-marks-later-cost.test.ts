@@ -49,20 +49,40 @@ test(
               const pump = await w.item('PUMP');
               const truck = await w.shelfAt(north, [[pump, '10', '20']]);
               const bill = await freight(North, '100');
-              assert.deepEqual(await w.byShop(), { North: 10000 });
+              assert.deepEqual(
+                await w.byShop(),
+                { North: 10000 },
+                'a later cost stands on the wrong shop',
+              );
               await w.withoutShopRead(() => w.addToStock(bill, '100', truck));
-              assert.deepEqual(await w.byShop(), {});
+              assert.deepEqual(
+                await w.byShop(),
+                {},
+                'a later cost stands on the wrong shop',
+              );
               assert.deepEqual(await w.held(pump), ['10', '300.00']);
               await w.withoutShopRead(() => w.offStock(bill));
-              assert.deepEqual(await w.byShop(), { North: 10000 });
+              assert.deepEqual(
+                await w.byShop(),
+                { North: 10000 },
+                'a later cost stands on the wrong shop',
+              );
               // North is merged away and archived: the way in stays open.
               await w.setArchived(North, true);
               await w.addToStock(bill, '100', truck);
-              assert.deepEqual(await w.byShop(), {});
+              assert.deepEqual(
+                await w.byShop(),
+                {},
+                'a later cost stands on the wrong shop',
+              );
               await w.offStock(bill);
               await w.setArchived(North, false);
               await w.addToStock(bill, '100', truck);
-              assert.deepEqual(await w.byShop(), {});
+              assert.deepEqual(
+                await w.byShop(),
+                {},
+                'a later cost stands on the wrong shop',
+              );
             },
           );
 
@@ -75,24 +95,44 @@ test(
               const b = await w.jobFor('Job b', South, [[hose, '1']]);
               await w.takeFrom(a, [north]);
               await w.takeFrom(b, [north]);
-              assert.deepEqual(await w.byShop(), { North: 1000, South: 1000 });
+              assert.deepEqual(
+                await w.byShop(),
+                { North: 1000, South: 1000 },
+                'a later cost stands on the wrong shop',
+              );
               // The shelf goes to South afterwards: what left it stays North's.
               await w.belongs('location', north, South);
               const bill = await freight(null, '100.01');
               await w.withoutShopRead(() =>
                 w.addToStock(bill, '100.01', truck),
               );
-              assert.deepEqual(await w.byShop(), { North: 3500, South: 3500 });
-              assert.deepEqual(await w.jobByShop(a), { North: 3500 });
-              assert.deepEqual(await w.jobByShop(b), { South: 3500 });
+              assert.deepEqual(
+                await w.byShop(),
+                { North: 3500, South: 3500 },
+                'a later cost stands on the wrong shop',
+              );
+              assert.deepEqual(
+                await w.jobByShop(a),
+                { North: 3500 },
+                'a later cost stands on the wrong shop',
+              );
+              assert.deepEqual(
+                await w.jobByShop(b),
+                { South: 3500 },
+                'a later cost stands on the wrong shop',
+              );
               assert.deepEqual(await w.held(hose), ['2', '70.01']);
               // Back: the goods with their share of the freight that is theirs.
               await w.offStock(bill);
-              assert.deepEqual(await w.byShop(), {
-                North: 1000,
-                South: 1000,
-                '-': 10001,
-              });
+              assert.deepEqual(
+                await w.byShop(),
+                {
+                  North: 1000,
+                  South: 1000,
+                  '-': 10001,
+                },
+                'a later cost stands on the wrong shop',
+              );
               await w.belongs('location', north, North);
             },
           );
@@ -110,10 +150,14 @@ test(
             await w.takeFrom(job, [north, south]);
             const bill = await freight(null, '40');
             await w.addToStock(bill, '40', truck);
-            assert.deepEqual(await w.jobByShop(job), {
-              North: 2000,
-              South: 2000,
-            });
+            assert.deepEqual(
+              await w.jobByShop(job),
+              {
+                North: 2000,
+                South: 2000,
+              },
+              'a later cost stands on the wrong shop',
+            );
             const after = await w.byShop();
             assert.equal(after.North! - before.North!, 2000);
             assert.equal(after.South! - before.South!, 2000);
