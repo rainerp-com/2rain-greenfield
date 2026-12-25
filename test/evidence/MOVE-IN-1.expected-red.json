@@ -177,6 +177,11 @@
           "file": "test/postgres/opening-bills.test.ts",
           "name": "nothing is booked that nobody read",
           "expected": "booked without a yes to it"
+        },
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "one of three refused, the rest again",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },

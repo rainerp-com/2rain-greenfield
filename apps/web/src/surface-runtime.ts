@@ -363,20 +363,26 @@ import {
 } from './ready-to-bill.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
 import {
-  clean,
+  BILLS_KEY,
   BILLS_STEP,
   BILLS_WORDS,
-  broughtInPanel,
+  BLANK_ROWS as BLANK_BILLS,
   checkedBills,
+  clean,
+  COLUMNS as BILLS_COLUMNS,
   foldedName,
+  moneyWords as billMoney,
   MOST_BILLS,
   OPENING_BILLS,
-  renderBillsForm,
-  renderBillsResult,
-  renderBillsReview,
+  openingCents,
   tooLongForOnePress,
   typedBills,
+  type OpeningBill,
   type OpeningBillsGateway,
+  type OpeningBillsInto,
+  type OpeningBillsRead,
+  type SaidBillResult,
+  type TypedBills,
 } from './opening-bills.js';
 import {
   basisOf,
@@ -7144,6 +7150,150 @@ const openingBillsPath = (
   legalEntitySelection: readonly string[],
 ) =>
   `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${OPENING_BILLS}=1`;
+
+interface BillsLinks {
+  readonly list: string;
+  readonly again: string;
+  readonly bill: (recordId: string) => string | null;
+}
+const billsHeading = (label: string) =>
+  `<header class="page-header"><h1>Open bills at the start day</h1><p>${escapeHtml(label)}</p></header>`;
+const NO_TAX =
+  'Tax inside an open bill is not worked out here: it was reported from the old system, so it does not come onto a tax return of this one.';
+
+/** What was brought in so far, and whether the books say the same. */
+function broughtInPanel(
+  read: OpeningBillsRead,
+  into: OpeningBillsInto,
+  names: ReadonlyMap<string, string>,
+  links: BillsLinks,
+  /** What the page “Who owes us” or “What we owe” says of that day. */
+  agrees: readonly string[],
+): string {
+  if (!read.bills.length)
+    return `<section class="panel" aria-label="Brought in so far"><h2>Brought in so far</h2><p>Nothing yet.</p></section>`;
+  const sums = new Map<string, bigint>();
+  for (const bill of read.bills)
+    sums.set(
+      bill.currency,
+      (sums.get(bill.currency) ?? 0n) + openingCents(bill.amount)!,
+    );
+  return `<section class="panel" aria-label="Brought in so far"><h2>Brought in so far</h2><div class="data-table-wrap"><table><thead><tr><th scope="col">${BILLS_WORDS[into.direction].who}</th><th scope="col">Number</th><th scope="col">Date</th><th scope="col">Amount left at the start</th></tr></thead><tbody>${read.bills
+    .map((bill) => {
+      const href = links.bill(bill.recordId);
+      const number = escapeHtml(bill.number);
+      return `<tr><td>${escapeHtml(names.get(bill.partyId ?? '') ?? '—')}</td><td>${href ? `<a href="${escapeHtml(href)}">${number}</a>` : number}</td><td>${escapeHtml(bill.date)}</td><td>${escapeHtml(bill.currency)} ${billMoney(openingCents(bill.amount)!)}</td></tr>`;
+    })
+    .join('')}</tbody></table></div>${[...sums]
+    .map(
+      ([currency, cents]) =>
+        `<p><strong>${escapeHtml(currency)} ${billMoney(cents)}</strong> on ${String(read.bills.filter((b) => b.currency === currency).length)} open bills.</p>`,
+    )
+    .join(
+      '',
+    )}${agrees.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p>A wrong one is taken back with Void on its own page, while nothing is paid on it. Its number is free again then.</p></section>`;
+}
+
+const billsField = (name: string, value: string, label: string, more = '') =>
+  `<input name="${name}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}" autocomplete="off"${more}>`;
+const problemList = (problems: readonly string[]) =>
+  problems.length
+    ? `<section class="panel" role="alert" aria-label="What to change"><p>Nothing was entered. Change this first:</p><ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul></section>`
+    : '';
+
+function renderBillsForm(
+  label: string,
+  into: OpeningBillsInto,
+  read: OpeningBillsRead,
+  links: BillsLinks,
+  soFar: string,
+  typed: TypedBills | null,
+  problems: readonly string[],
+): string {
+  const { who } = BILLS_WORDS[into.direction];
+  if (!read.start || !read.open)
+    return `${billsHeading(label)}<section class="panel" role="status"><p>${
+      read.start
+        ? `Your books start on ${read.start}. Open bills are booked on ${read.day!}, the day before, and that day is not over yet or is closed.`
+        : 'The books of this company have not started yet. Set the day they start on the company page first.'
+    }</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>${soFar}`;
+  const rows = typed?.rows ?? [];
+  const count = Math.min(MOST_BILLS, rows.length) + BLANK_BILLS;
+  return `${billsHeading(label)}${problemList(problems)}<form method="post" class="panel" data-opening-bills="read"><input type="hidden" name="${BILLS_STEP}" value="read"><p>Bills that were still open when your books start, on ${read.start}. Enter what is left to pay on each, not its whole amount. Each becomes an ordinary open document: it ages from its own due date, and is paid and credited like any other. It is booked on ${read.day!} against opening balances; no sale, cost or tax is counted again.</p><p role="note">${NO_TAX}</p><div class="form-grid"><label class="field">Currency of these bills ${billsField('billsCurrency', typed?.currency ?? '', 'Currency of these bills', ' maxlength="3" required')}</label><label class="field">Total in the old system ${billsField('billsTotal', typed?.total ?? '', 'Total in the old system', ' inputmode="decimal"')}</label></div><p class="hint">With a total, nothing is entered unless the rows add up to it.</p><div class="data-table-wrap"><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${Array.from(
+    { length: count },
+    (_, at) =>
+      `<tr>${BILLS_COLUMNS.map((name, column) => `<td>${billsField(`bill_${String(at)}_${name}`, rows[at]?.[name] ?? '', `${[who, 'Number', 'Date', 'Due date', 'Amount left'][column]!}, row ${String(at + 1)}`, name === 'date' || name === 'due' ? ' placeholder="2026-01-31"' : '')}</td>`).join('')}</tr>`,
+  ).join(
+    '',
+  )}</tbody></table></div><label class="field">Or paste rows from a spreadsheet, with these five columns in this order<textarea name="billsPasted" rows="6"></textarea></label><button class="primary-action">Read the bills</button> <a href="${escapeHtml(links.list)}">Back to the list</a></form>${soFar}`;
+}
+
+const billsHidden = (name: string, value: string) =>
+  `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+
+function renderBillsReview(
+  label: string,
+  into: OpeningBillsInto,
+  read: OpeningBillsRead,
+  typed: TypedBills,
+  checked: { readonly cents: bigint; readonly bills: readonly OpeningBill[] },
+  key: string,
+  grants: readonly string[],
+): string {
+  const { who, entry } = BILLS_WORDS[into.direction];
+  const kept = `${billsHidden('billsCurrency', typed.currency)}${billsHidden('billsTotal', typed.total)}${typed.rows
+    .map((row, at) =>
+      BILLS_COLUMNS.map((name) =>
+        billsHidden(`bill_${String(at)}_${name}`, row[name]),
+      ).join(''),
+    )
+    .join('')}`;
+  const sum = `${typed.currency} ${billMoney(checked.cents)}`;
+  return `${billsHeading(label)}<section class="panel" aria-label="Read before you confirm"><h2>Read before you confirm</h2><div class="data-table-wrap"><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${typed.rows
+    .map(
+      (row, at) =>
+        `<tr><td>${escapeHtml(row.who)}</td><td>${escapeHtml(row.number)}</td><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.due || '—')}</td><td>${billMoney(openingCents(checked.bills[at]!.amount)!)}</td></tr>`,
+    )
+    .join(
+      '',
+    )}</tbody></table></div><p><strong>${escapeHtml(sum)}</strong> on ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}${typed.total ? ', the total of the old system' : ''}.</p><p>${escapeHtml(sum)} ${entry}, against opening balances, on ${read.day!}. Each bill is one entry. No sale, cost or tax is counted.</p><p role="note">${NO_TAX}</p><form method="post" data-opening-bills="enter">${billsHidden(BILLS_STEP, 'enter')}${billsHidden(BILLS_KEY, key)}${kept}${grants.map((grant, at) => billsHidden(`grant_${String(at)}`, grant)).join('')}<button class="primary-action">Confirm: bring in ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}</button></form><form method="post" data-opening-bills="change">${billsHidden(BILLS_STEP, 'change')}${kept}<button class="secondary-action">Change</button></form></section>`;
+}
+
+function renderBillsResult(
+  label: string,
+  typed: TypedBills,
+  results: readonly SaidBillResult[],
+  links: BillsLinks,
+  soFar: string,
+): string {
+  const entered = results.filter((r) => r.status === 'entered').length;
+  const open = results.some((r) => r.status === 'unknown');
+  return `${billsHeading(label)}<section class="panel" role="${entered === results.length ? 'status' : 'alert'}" aria-label="What happened"><h2>${
+    entered === results.length
+      ? `Brought in: ${String(entered)} ${entered === 1 ? 'bill' : 'bills'}`
+      : `Brought in: ${String(entered)} of ${String(results.length)}`
+  }</h2><ul>${results
+    .map((result, at) => {
+      const { number, who } = typed.rows[at]!;
+      const name = `${escapeHtml(who)}, ${escapeHtml(number)}`;
+      if (result.status === 'entered') {
+        const href = links.bill(result.recordId);
+        return `<li>${href ? `<a href="${escapeHtml(href)}">${name}</a>` : name}: brought in.</li>`;
+      }
+      return `<li>${name}: ${escapeHtml(
+        result.status === 'refused'
+          ? `not brought in. ${result.said}`
+          : 'whether it was brought in is not known.',
+      )}</li>`;
+    })
+    .join('')}</ul>${
+    open
+      ? '<p>Look at the table below before you type anything again. A number that is there already is never brought in a second time.</p>'
+      : entered < results.length
+        ? `<p>The others stand. Enter only the ones that were not brought in again${typed.total ? '. The total you typed was for all of them: leave it empty, or type the total of the rest' : ''}.</p>`
+        : ''
+  }<p><a href="${escapeHtml(links.again)}">Enter more</a> · <a href="${escapeHtml(links.list)}">Back to the list</a></p></section>${soFar}`;
+}
 
 /** Pages of names one search is read through before it says it cannot tell. */
 const MOST_NAME_PAGES = 20;
