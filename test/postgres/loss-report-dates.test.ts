@@ -10,10 +10,13 @@ import test from 'node:test';
 
 import {
   DATES_STEPS,
+  INVOICE,
   day,
   handedOver,
+  handedOverEarly,
   ledger,
   lossCompany,
+  lossPage,
   lossPresses,
 } from '../helpers/loss-report-world.js';
 import { withProofWorld } from '../helpers/proof-world.js';
@@ -57,6 +60,49 @@ test('a loss on a hire billed by its agreed dates', async (t) => {
     );
     await t.test('a minimum counts again after the undo', () =>
       drafted(s.p2, [-10, -7, -9], ['500.00', '200.00', '300.00']),
+    );
+    await t.test(
+      'lost before the agreed start: reported, with no rent',
+      async () => {
+        const h = await handedOverEarly(w, s, customer, s.p3, [-12, -9, -5]);
+        assert.equal(await h.generate(), 'succeeded');
+        assert.deepEqual(await h.amounts(), ['500.00']);
+        const before = await ledger(w);
+        const { figures } = await p.read(h.id, day(-11));
+        assert.deepEqual(
+          figures.lines.map(({ kind, amount }) => [kind, amount]),
+          [['price', '2000.00']],
+        );
+        assert.equal(figures.total, '2000.00');
+        assert.equal(figures.noRent, true);
+        assert.equal(figures.tooMuch, null);
+        assert.equal(figures.minimumLeft, null);
+        assert.match(
+          await lossPage(w, h.id, day(-11)),
+          /No rent is owed until then/u,
+        );
+        const done = await p.report(h.id, day(-11));
+        assert.deepEqual(await h.amounts(), []);
+        assert.equal(await h.generate(), 'succeeded');
+        assert.deepEqual(await h.amounts(), []);
+        await p.undo(h.id, done.lossId);
+        assert.deepEqual(await ledger(w), before);
+        assert.equal(await h.generate(), 'succeeded');
+        assert.deepEqual(await h.amounts(), ['500.00']);
+        // The same rent on an issued invoice: all of it is too much.
+        const [charge] = await w.charges(h.id);
+        assert.equal(
+          await w.issue(INVOICE, charge!.invoice, day(0)),
+          'succeeded',
+        );
+        const told = (await p.read(h.id, day(-11))).figures;
+        assert.match(told.tooMuch!.invoices.join(), /^HI-\d+$/u);
+        assert.match(
+          told.tooMuch!.words.join(' '),
+          /costs CAD 0\.00.*CAD 500\.00 too much/u,
+        );
+        assert.equal(told.total, '2000.00');
+      },
     );
   });
 });

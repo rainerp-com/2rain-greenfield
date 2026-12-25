@@ -102,6 +102,7 @@ import {
   balanceWords,
   creditWords,
   draftsAll,
+  owedOf,
 } from '../../canonical-model/src/charge-balance.js';
 import {
   chargeBalance,
@@ -1247,7 +1248,7 @@ export async function reviewChargeBinding(
     const standing =
       corrected && (await standingOn(stored.lines, [corrected.id]));
     if (!corrected || !standing || !standing.invoices.length)
-      return { tooMuch: undefined, said, creditDrafts };
+      return { tooMuch: undefined, said, creditDrafts, over: 0n };
     const balance = await chargeBalance(
       {
         currency: plan.currency,
@@ -1281,12 +1282,35 @@ export async function reviewChargeBinding(
     // goes on, and what it gives back afterwards it says itself.
     const own = givesBack && (corrected.out || draftsAll(balance));
     if (kind === 'tooMuch' && !own) named(standing);
+    const more = -owedOf(balance).byHand;
     return {
       tooMuch: kind === 'tooMuch' && !own ? words : undefined,
       said,
       creditDrafts,
+      /** What stands billed above the price, in cents; null: it is not known. */
+      over: kind === 'unknown' ? null : more > 0n ? more : 0n,
     };
   }
+  /** LOST-UNIT-1A: what stands billed above the rent until the loss, and of what
+   * a minimum adds to that rent the part nobody was billed. A bill from before
+   * the loss can hold all of it already: that is too much, and no minimum that
+   * "is not charged". Where the balance cannot be told, the bills themselves
+   * are compared. */
+  const afterLoss = (
+    left: { readonly adds: string; readonly rent: string } | undefined,
+  ) => {
+    const above =
+      correction.over ??
+      (left
+        ? sumOf(stored.lines.filter((l) => l.issued && !l.released)) -
+          BigInt(left.rent)
+        : 0n);
+    const rest = BigInt(left?.adds ?? '0') - (above > 0n ? above : 0n);
+    return {
+      billedPastLoss: lost !== null && above > 0n,
+      minimumLeft: rest > 0n ? String(rest) : undefined,
+    };
+  };
   /** The charge set of the next Generate, against the coverage it finds.
    * `together`: the periods before it are drafted with it, on one invoice. */
   const against = async (coverage: BillingCoverage, together = false) => {
@@ -1464,7 +1488,7 @@ export async function reviewChargeBinding(
                 ...unused!,
               })
             : undefined),
-      minimumLeft: reviewed.minimumLeft,
+      ...afterLoss(reviewed.minimumLeft),
       unused: unused && { ...unused, ...back! },
       byHand: correction.said.join(' ') || undefined,
       creditDrafts: correction.creditDrafts,

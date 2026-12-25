@@ -85,6 +85,7 @@ import {
 import { serviceUseFence } from './service-use-fence.js';
 import {
   dueArrearsCycle,
+  endedBeforeStart,
   reviewArrearsCharges,
 } from '../../domain/src/billing/arrears.js';
 import {
@@ -1074,9 +1075,10 @@ export interface ReviewSide {
   /** PAUSE-RENT-1: the time of that use that is not charged, for the words
    * only; absent when there is none. */
   notCharged?: PausesOfUse;
-  /** LOST-UNIT-1A: what a minimum of the rule would have added, in cents, that
-   * the loss leaves uncharged; absent when it was reached or there is none. */
-  minimumLeft?: string;
+  /** LOST-UNIT-1A: what a minimum of the rule would have added to the rent until
+   * the loss, and that rent, in cents; absent when it was reached or there is
+   * none. */
+  minimumLeft?: { readonly adds: string; readonly rent: string };
   /** What a due review owed through earlier instants. */
   owed?: OwedThrough | undefined;
   /** `askingWhatItComesTo`: asked for, then the answer. */
@@ -1204,7 +1206,8 @@ async function readArrearsCycle(
   }
   const before = structuredClone(evidence);
   const review = reviewArrearsCharges(plan, evidence, undefined, side);
-  sayMinimumLeft(plan, before, undefined, side);
+  if (!endedBeforeStart(evidence))
+    sayMinimumLeft(plan, before, undefined, side);
   return review;
 }
 
@@ -1252,13 +1255,12 @@ function sayMinimumLeft(
     reviewArrearsCharges(plan, structuredClone(of), by, { whole });
     return BigInt(whole.cents ?? '0');
   };
-  const left =
-    costs(evidence, use) -
-    costs(
-      { ...evidence, withoutMinimum },
-      use && withoutTerm(use, { ...evidence, withoutMinimum }),
-    );
-  if (left > 0n) side.minimumLeft = String(left);
+  const rent = costs(
+    { ...evidence, withoutMinimum },
+    use && withoutTerm(use, { ...evidence, withoutMinimum }),
+  );
+  const adds = costs(evidence, use) - rent;
+  if (adds > 0n) side.minimumLeft = { adds: String(adds), rent: String(rent) };
 }
 
 /** What is billed for a record under one plan, and at which prices. */
@@ -1606,7 +1608,7 @@ async function readServiceUseArrearsCycle(
     withoutTerm(used, evidence),
     side,
   );
-  sayMinimumLeft(plan, before, used, side);
+  if (!endedBeforeStart(evidence)) sayMinimumLeft(plan, before, used, side);
   // Read after the review accepted the use, so it holds one engagement.
   const engaged = snapshot.engagements.filter(
     (e) => e.subjectId === source.subjectId && e.legs.length,

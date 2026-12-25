@@ -86,6 +86,18 @@ export function returnedBeforeStart(
   );
 }
 
+/** LOST-UNIT-1A: lost before the agreed start, under a price with more than time
+ * in it: no time is owed, and whether a fee is, is not guessed. */
+export function lostBeforeStart(zone: string, anchor: string) {
+  const [start] = days(zone, anchor, anchor);
+  return new BillingReviewRefusal(
+    'billing.lostBeforeStart',
+    'Billing time was ended by a loss before the billed record starts',
+    `The unit was lost before the agreed start (${start!}), and the price of this record has more in it than time, so what is owed cannot be worked out. Change the start of this record to the day it was handed over, then try again.`,
+    { zone },
+  );
+}
+
 /** Fix round 2 R3: an issued charge the current terms no longer give. With
  * `handOver` (EARLY-OUT-1) the start is the hand-over, which was corrected:
  * the record's own start is then no way out. */
@@ -204,6 +216,7 @@ const EDITS_RECORD: ReadonlySet<BillingReviewRefusal['code']> = new Set([
   'billing.possessionBeforeStart',
   'billing.issuedChargesUnmatched',
   'billing.returnedBeforeStart',
+  'billing.lostBeforeStart',
   'billing.movedAcrossPrices',
   'billing.movedBeforePrices',
   'billing.agreedEndDiffersFromBooking',

@@ -166,6 +166,7 @@ const otherRule = (
   schedule: PriceRuleChoice['schedule'],
   /** Null: it bills the agreed dates, whatever booked role there is. */
   early: PriceRuleChoice['early'] | null,
+  earlyStart?: PriceRuleChoice['earlyStart'],
 ): Step => ({
   name: 'The price rule',
   draft: (authored) =>
@@ -181,7 +182,7 @@ const otherRule = (
       start: field(`${HIRE}_starts_at`),
       end: field(`${HIRE}_ends_at`),
       zone: ZONE,
-      ...(early && { slot: SLOT, early }),
+      ...(early && { slot: SLOT, early, ...(earlyStart && { earlyStart }) }),
       invoice: { newLabel: 'Hire invoice', prefix: 'HI' },
     }),
 });
@@ -314,6 +315,22 @@ const timePrice = (step: Step, change: object): Step => ({
 export const DATES_STEPS = ruled(
   still,
   timePrice(otherRule('end', null), {
+    minimumDuration: { period: 'day', count: 5 },
+  }),
+);
+/** Billed every seven days while the pump is out, for at least the price of
+ * fourteen days, which the first bill holds whole. */
+export const WEEKLY_LEAST_STEPS = ruled(
+  still,
+  timePrice(otherRule('days7', 'actualEnd'), {
+    minimumDuration: { period: 'day', count: 14 },
+  }),
+);
+/** Billed for the time it was out from the agreed start on, for at least the
+ * price of five days. */
+export const USE_LEAST_STEPS = ruled(
+  still,
+  timePrice(otherRule('end', 'actualEnd', 'agreedStart'), {
     minimumDuration: { period: 'day', count: 5 },
   }),
 );

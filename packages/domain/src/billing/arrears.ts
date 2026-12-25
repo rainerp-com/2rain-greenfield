@@ -53,6 +53,7 @@ import {
 export type { ServiceUseInput } from './service-use.js';
 import {
   issuedChargesUnmatched,
+  lostBeforeStart,
   movedBeforePrices,
   withIssuedStart,
 } from '../../../canonical-model/src/billing-refusals.js';
@@ -350,6 +351,20 @@ function reachedPeriod(
   }
 }
 
+/** LOST-UNIT-1A: a loss report ended the time before the start it is charged
+ * from. `evidence` is what the review left: a rule that charges from an earlier
+ * hand-over has its start there by then. */
+export const endedBeforeStart = ({
+  withoutMinimum,
+  serviceEnd,
+  anchor,
+}: Pick<BillingQuoteEvidence, 'withoutMinimum' | 'serviceEnd' | 'anchor'>) =>
+  withoutMinimum === true &&
+  serviceEnd !== null &&
+  instant(serviceEnd) <= instant(anchor);
+/** What costs nothing when no time is charged: a fee or a meter may. */
+const PRICES_TIME: ReadonlySet<string> = new Set(['time', 'percentage']);
+
 /** With service-use evidence, actual use first sets the service end, the
  * due cycle follows, then the engagement supplies the actual coverage. An
  * advance fee is due for each opened cycle even before any cycle closes. */
@@ -411,7 +426,7 @@ export function reviewArrearsCharges(
       use.earlyReturn,
       term && minimumTermEnd(evidence, term),
     );
-    refuseReturnedBeforeStart(use, evidence);
+    if (!endedBeforeStart(evidence)) refuseReturnedBeforeStart(use, evidence);
     // A rule that also bills once its price is reached has periods of its own,
     // and finds one not billed yet by itself (`unbilledPeriod`): its checkpoint
     // stays where it is.
@@ -421,6 +436,17 @@ export function reviewArrearsCharges(
       !hasBillingPriceReached(plan)
     )
       evidence.periodStart = movedPeriodStart(plan, evidence);
+  }
+  // LOST-UNIT-1A: a unit lost before its time began owes nothing for it.
+  if (endedBeforeStart(evidence)) {
+    if (plan.components.some(({ kind }) => !PRICES_TIME.has(kind)))
+      throw lostBeforeStart(evidence.zone, evidence.anchor);
+    if (options?.soFar === 'asked')
+      options.soFar = evidence.allocations.length
+        ? null
+        : { total: '0', unbilled: '0' };
+    if (options?.whole) Object.assign(options.whole, { cents: '0', parts: {} });
+    return { status: 'notDue' as const };
   }
   if (options?.billedFrom && evidence.termPins)
     evidence.termPins = [...movedTermPins(plan, evidence, options.billedFrom)];

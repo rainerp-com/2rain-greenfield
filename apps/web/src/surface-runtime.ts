@@ -15552,7 +15552,7 @@ function lossFiguresBody(
       ? `<section data-loss-stock><h3>Stock</h3><p>One ${escapeHtml(f.stock.item)} leaves stock from ${escapeHtml(f.stock.place)} on ${escapeHtml(f.day)}, at its cost in the books. Where the books keep stock, that cost goes from inventory to cost of sales.</p>${lossTable('What leaves stock', goodsReview(f.stock))}</section>`
       : `<section data-loss-stock><h3>Stock</h3><p>${escapeHtml(f.unit)} is not in stock, so nothing leaves stock.</p></section>`,
     f.tooMuch
-      ? `<section data-loss-too-much role="note"><h3>Rent already billed past that day</h3><p>${escapeHtml(f.tooMuch.invoices.join(', '))} ${f.tooMuch.invoices.length === 1 ? 'bills' : 'bill'} time after ${escapeHtml(f.lostOn)}. ${escapeHtml(f.tooMuch.words.join(' '))} This press does not take it off: give the customer a credit note afterwards.</p></section>`
+      ? `<section data-loss-too-much role="note"><h3>Already billed: more than the rent until that day</h3><p>${escapeHtml(f.tooMuch.invoices.join(', '))} already ${f.tooMuch.invoices.length === 1 ? 'bills' : 'bill'} more than the rent until ${escapeHtml(f.lostOn)}. ${escapeHtml(f.tooMuch.words.join(' '))} This press does not take it off: give the customer a credit note afterwards.</p></section>`
       : '',
     f.minimumLeft
       ? `<p data-loss-minimum role="note">The price has a minimum that was not reached: it would add ${escapeHtml(f.currency)} ${escapeHtml(f.minimumLeft)}. Rent stops on the loss date, so that is not charged. You can bill more by hand.</p>`

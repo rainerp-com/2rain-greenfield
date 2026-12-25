@@ -190,6 +190,26 @@ export async function handedOver(
   return one;
 }
 
+/** A hire handed over some days before its agreed start. */
+export async function handedOverEarly(
+  w: ProofWorld,
+  s: Awaited<ReturnType<typeof stocked>>,
+  customer: string,
+  unit: string,
+  [out, from, to]: readonly [number, number, number],
+) {
+  await w.clock(day(out - 1, '10:00'));
+  const one = await s.booked(
+    customer,
+    unit,
+    day(from, '09:00'),
+    day(to, '09:00'),
+  );
+  await present(w);
+  await one.out(new Date(at(day(out, '09:00'))).toISOString());
+  return one;
+}
+
 const DAY_OF = (type: string) => ({
   name: 'For the lost pump',
   currency: 'CAD',

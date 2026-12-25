@@ -60,6 +60,8 @@ export type ChargeSoFar =
       /** LOST-UNIT-1A: what the minimums of the rules would have added to time
        * that a loss ended before they were reached; it is not charged. */
       readonly minimumLeft?: string;
+      /** LOST-UNIT-1A: the rules that billed more than the rent until a loss. */
+      readonly billedPastLoss?: readonly string[];
       /** What "Ready to bill" says beside the amount, when it asked. */
       readonly due?: DueNow;
     }
@@ -208,6 +210,8 @@ export interface ReviewedCharge {
   readonly byHand?: string;
   /** LOST-UNIT-1A: cents a minimum of the rule would have added. */
   readonly minimumLeft?: string;
+  /** LOST-UNIT-1A: this rule, where it billed more than the rent until a loss. */
+  readonly billedPastLoss?: string;
   readonly creditDrafts?: readonly {
     readonly entityId: string;
     readonly recordId: string;
@@ -277,6 +281,9 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
       minimumLeft: centsAmount(
         rules.reduce((sum, rule) => sum + BigInt(rule.minimumLeft ?? '0'), 0n),
       ),
+    }),
+    ...(rules.some((rule) => rule.billedPastLoss) && {
+      billedPastLoss: rules.flatMap((rule) => rule.billedPastLoss ?? []),
     }),
     ...(rules.some((rule) => rule.creditDrafts?.length) && {
       creditDrafts: rules.flatMap((rule) => rule.creditDrafts ?? []),

@@ -55,6 +55,8 @@ export interface LossFiguresPage {
   /** Until when the rent runs, on the clock of the booking. */
   readonly until: { readonly at: string; readonly zone: string };
   readonly minimumLeft: string | null;
+  /** No rent is owed until that day, and none was billed. */
+  readonly noRent: boolean;
   readonly otherDrafts: number;
   readonly undoNeeds: readonly string[];
 }
@@ -258,10 +260,14 @@ export const lossUntil = ({
   until: { at, zone },
   lostOn,
   day,
-}: Pick<LossFiguresPage, 'until' | 'lostOn' | 'day'>): string =>
-  lostOn < day && wall(at, zone).endsWith('23:59')
-    ? `Rent is charged until the end of ${lostOn} (${zone}).`
-    : `Rent is charged until ${wall(at, zone)} (${zone}), as with a Return pressed now.`;
+  noRent,
+}: Pick<LossFiguresPage, 'until' | 'lostOn' | 'day'> &
+  Partial<Pick<LossFiguresPage, 'noRent'>>): string =>
+  noRent
+    ? 'No rent is owed until then: its price rule charges no time before it was lost.'
+    : lostOn < day && wall(at, zone).endsWith('23:59')
+      ? `Rent is charged until the end of ${lostOn} (${zone}).`
+      : `Rent is charged until ${wall(at, zone)} (${zone}), as with a Return pressed now.`;
 export const lossSpan = ({ from, to, zone }: LaterBookingLine) =>
   `${wall(from, zone)} to ${to ? wall(to, zone) : 'no end agreed'}`;
 /** A lost unit's own stage is not its state: the badge beside its name says

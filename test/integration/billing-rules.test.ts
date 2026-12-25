@@ -1790,6 +1790,126 @@ test('LOST-UNIT-1A: a minimum of a period that ended before the loss stays owed'
   assert.deepEqual(least(12), ['4000']);
 });
 
+test('LOST-UNIT-1A: a least time runs from where the rule counts its time', () => {
+  // Agreed from day 0, handed over on day 2, 100.00 a day, five days at least.
+  const review = (
+    window: string,
+    lostDay: number,
+    lost = true,
+    scope = 'perEnrollment',
+  ) => {
+    const input = {
+      ...timePlan(
+        {
+          minimumDuration: { period: 'day', count: 5 },
+          minimumScope: scope,
+          timing: { when: 'arrears' },
+        },
+        { day: 'd' },
+      ),
+      pricingWindow: window,
+      bindings: boundHire({ bill: 'actualEnd' }).bindings,
+    };
+    const result = reviewArrearsCharges(
+      compileRatePlan(input).plan,
+      {
+        ...evidence(input, 7, { d: '100' }),
+        asOf: roll(12),
+        bands: [],
+        ...(lost && { withoutMinimum: true as const }),
+      },
+      {
+        snapshot: useSnapshot(lostDay, 12, 2),
+        subjectId: subject,
+        owner,
+        earlyReturn: { bill: 'actualEnd' },
+      },
+    );
+    assert.ok(result.status === 'due');
+    return result.quote.lines.map((l) => l.differenceCents).join();
+  };
+  // Counted from the hand-over, the five days end on day 7. Lost on day 6 they
+  // had not run out: four days are owed, whatever is written on the record.
+  assert.equal(review('serviceTerm', 6), '40000');
+  assert.equal(review('serviceTerm', 6, false), '50000');
+  // One stretch is one window, so both ways to write a least time say the same.
+  assert.equal(review('serviceTerm', 6, true, 'perPricingWindow'), '40000');
+  // A window of the calendar opens with the agreed start, and so does the least
+  // time in it: that one had run out on day 5.
+  assert.equal(review('month', 6), '50000');
+  assert.equal(review('month', 4), '20000');
+});
+test('LOST-UNIT-1A: lost before the agreed start, nothing of it is owed', () => {
+  const plan = compileRatePlan(timePlan({}, { day: 'd' })).plan;
+  const lost = {
+    ...evidence(plan, 7, { d: '100' }),
+    serviceEnd: roll(-1),
+    asOf: roll(12),
+    withoutMinimum: true as const,
+  };
+  const whole: { until: string; cents?: string } = { until: roll(-1) };
+  assert.deepEqual(reviewArrearsCharges(plan, structuredClone(lost)), {
+    status: 'notDue',
+  });
+  reviewArrearsCharges(plan, structuredClone(lost), undefined, { whole });
+  assert.equal(whole.cents, '0');
+  // Without a loss such dates are a mistake, as ever.
+  assert.throws(
+    () => reviewArrearsCharges(plan, { ...lost, withoutMinimum: undefined }),
+    /Invalid billing service period/u,
+  );
+  // A fee of its own is not time: whether it is owed is not guessed.
+  const fee = compileRatePlan(
+    advancePlan({ components: [termFee(advance)] }),
+  ).plan;
+  assert.throws(
+    () =>
+      reviewArrearsCharges(fee, {
+        ...e1Evidence(fee, '2027-07-12T19:00:00.000Z', e1Return),
+        serviceEnd: new Date(Date.parse(e1Start) - 3_600_000).toISOString(),
+        withoutMinimum: true,
+      }),
+    (error: Error & { code?: string; sentence?: string }) =>
+      error.code === 'billing.lostBeforeStart' &&
+      /Change the start of this record/u.test(error.sentence ?? ''),
+  );
+  // By use, where the time before the agreed start is not charged.
+  const byUse = boundHire({ bill: 'actualEnd' });
+  const use = {
+    snapshot: useSnapshot(-1, 12, -3),
+    subjectId: subject,
+    owner,
+    earlyReturn: { bill: 'actualEnd' as const },
+  };
+  const read = (loss: boolean) => ({
+    ...hireEvidence(byUse, 12),
+    ...(loss && { withoutMinimum: true as const }),
+  });
+  assert.deepEqual(
+    reviewArrearsCharges(byUse, read(true), {
+      ...use,
+      earlyHandOver: 'agreedStart',
+    }),
+    { status: 'notDue' },
+  );
+  assert.throws(
+    () =>
+      reviewArrearsCharges(byUse, read(false), {
+        ...use,
+        earlyHandOver: 'agreedStart',
+      }),
+    (error: Error & { code?: string }) =>
+      error.code === 'billing.returnedBeforeStart',
+  );
+  // Charged from the hand-over, those two days are owed.
+  const early = reviewArrearsCharges(byUse, read(true), {
+    ...use,
+    earlyHandOver: 'handOver',
+  });
+  assert.ok(early.status === 'due');
+  assert.equal(early.quote.lines[0]!.differenceCents, '6000');
+});
+
 // E1m: E1 with a three-month minimum term (ends Sep 10).
 const threeMonths = { period: 'month', count: 3 } as const;
 const september = '2027-09-01T06:00:00.000Z',

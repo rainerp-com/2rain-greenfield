@@ -29,6 +29,7 @@ import {
   capValue,
   continuousCover,
   continuousMonths,
+  durationEnd,
   durationFloor,
   priceCover,
   timeline,
@@ -516,12 +517,10 @@ function ratedWindow(
     ),
   };
 }
-/** Several rates under the cheapest combination and no other term: only then
- * do the blocks alone account for the amount. */
 /** The components as they are charged: where a loss report ended the time
- * (`withoutMinimum`), without each minimum that had not run out by then. One of
- * every pricing window stays here: only the window of the loss is without it
- * (`floorIn`). The plan and its digest stay the plan's. */
+ * (`withoutMinimum`), a fee is without its minimum term unless that had run out
+ * by then. A least amount of time is told apart where its window is known
+ * (`untilLoss`, `floorIn`). The plan and its digest stay the plan's. */
 export const chargedComponents = (
   plan: Pick<BillingPlan, 'components'>,
   evidence: Pick<
@@ -532,20 +531,21 @@ export const chargedComponents = (
   const { withoutMinimum, serviceEnd } = evidence;
   if (!withoutMinimum) return plan.components;
   const calendar = new BillingCalendar(instant(evidence.anchor), evidence.zone);
-  const ranOut = (term: Parameters<typeof termEnd>[1]) =>
-    serviceEnd !== null && termEnd(calendar, term) <= instant(serviceEnd);
   return plan.components.map((c) => {
+    if (
+      c.kind !== 'fixed' ||
+      !c.minimumTerm ||
+      (serviceEnd !== null &&
+        termEnd(calendar, c.minimumTerm) <= instant(serviceEnd))
+    )
+      return c;
     const own = { ...c };
-    if (own.kind === 'fixed' && own.minimumTerm && !ranOut(own.minimumTerm))
-      delete own.minimumTerm;
-    if (own.kind === 'time' && own.minimumScope !== 'perPricingWindow') {
-      delete own.minimumMoney;
-      if (own.minimumDuration && !ranOut(own.minimumDuration))
-        delete own.minimumDuration;
-    }
+    delete own.minimumTerm;
     return own;
   });
 };
+/** Several rates under the cheapest combination and no other term: only then
+ * do the blocks alone account for the amount. */
 const choosesRates = (c: TimeComponent) =>
   Object.keys(c.rates).length > 1 &&
   (c.combination?.rule ?? 'bestPrice') === 'bestPrice' &&
@@ -753,8 +753,40 @@ function calculate(
       )
     : [];
   const windows = windowsThrough(through);
+  /** Whether a minimum is one of each window of the calendar. One continuous
+   * window is all of the time, whichever way its minimum is written. */
+  const ofEachWindow = (c: TimeComponent) =>
+    !term && c.minimumScope === 'perPricingWindow';
+  /** A time price as it is charged where a loss report ended the time: without
+   * the minimum of all of it, unless that is a least time that had run out by
+   * then, counted from where the price counts it: its first window with time. */
+  const untilLoss = (
+    c: TimeComponent,
+    active: readonly Span[],
+    of: typeof windows,
+  ): TimeComponent => {
+    if (!e.withoutMinimum || ofEachWindow(c)) return c;
+    const own = { ...c };
+    const { minimumDuration } = own;
+    delete own.minimumMoney;
+    delete own.minimumDuration;
+    const first =
+      minimumDuration &&
+      of.find((w) => timeline(rating, w.day, w.next, active).length);
+    return first &&
+      serviceEnd !== null &&
+      durationEnd(
+        rating,
+        first.day,
+        term ? null : first.next,
+        first.monthDays,
+        minimumDuration,
+      ) <= serviceEnd
+      ? { ...own, minimumDuration }
+      : own;
+  };
   /** The least amount of one pricing window. A window that a loss cut short has
-   * none (`withoutMinimum`); one that had ended before it keeps its own. */
+   * none of its own (`withoutMinimum`); one that had ended before it keeps it. */
   const floorIn = (
     w: (typeof windows)[number],
     c: TimeComponent,
@@ -762,8 +794,8 @@ function calculate(
     spent: Parameters<typeof durationFloor>[6],
   ): Fraction =>
     e.withoutMinimum &&
-    c.minimumScope === 'perPricingWindow' &&
-    (term || serviceEnd === null || w.fullEnd > serviceEnd)
+    ofEachWindow(c) &&
+    (serviceEnd === null || w.fullEnd > serviceEnd)
       ? zero
       : durationFloor(
           rating,
@@ -1526,10 +1558,9 @@ function calculate(
   // A rule billed by its reached price is asked at every moment of a period:
   // its reasons, two more searches, are worked out only for a real charge.
   const spare = hasBillingPriceReached(plan);
-  for (const declared of advanceOnly
+  for (const c of advanceOnly
     ? advanceTime
     : components.filter((c) => c.kind === 'time')) {
-    const c = declared;
     if (e.basis === 'usageOnly')
       throw new Error('Time component requires service intervals');
     const inAdvance = isAdvanceTime(c) && advancedThrough > anchor;
@@ -1548,6 +1579,7 @@ function calculate(
         : inAdvance
           ? union([...band.active, { start: anchor, end: advancedThrough }])
           : band.active;
+      const declared = untilLoss(c, active, timeWindows);
       timeRated = true;
       billedTime.push(...active);
       // Gross and net run side by side: the net discounts each window's
@@ -1719,7 +1751,7 @@ function calculate(
           const until =
             end === timeThrough
               ? { total, net: totalNet, parts }
-              : unitThrough(c, active, end);
+              : unitThrough(declared, active, end);
           // Finished days that cost nothing were never invoiced, so nothing
           // says how many units they had, and nothing hangs on it.
           if (end < timeThrough && until.total.compare(before.total) === 0) {
@@ -1729,7 +1761,7 @@ function calculate(
           if (
             last &&
             quantity.compare(last.quantity) > 0 &&
-            !mayAddUnits(c, active, from, timeThrough)
+            !mayAddUnits(declared, active, from, timeThrough)
           )
             throw quantityAdded(e.zone, iso(last.end), last.said, said);
           last = { quantity, said, end };

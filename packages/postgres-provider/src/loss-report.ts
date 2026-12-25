@@ -134,7 +134,10 @@ export interface LossFigures {
   /** What a minimum term or charge of the price would have added; it does not
    * run past the loss date and is not charged. */
   readonly minimumLeft: string | null;
-  /** Rent invoiced past the loss date, which a person credits. */
+  /** No rent is owed until the loss, and none was billed: it was lost before
+   * the time that its price rule charges. */
+  readonly noRent: boolean;
+  /** Rent invoiced above what is owed until the loss, which a person credits. */
   readonly tooMuch: {
     readonly invoices: readonly string[];
     readonly words: readonly string[];
@@ -1312,10 +1315,20 @@ export function createLossReportGateway(options: Options) {
       const total = await r.row(invoice.entityId, invoiceId, [
         `round(${r.column(invoice.entityId, issued.totalFieldId)},2)`,
       ]);
-      const past = charges.filter(
-        (l) => l.issued && Date.parse(l.periodEnd) > Date.parse(begun.endedAt),
+      const { over, under, minimumLeft } = await chargeNow(
+        r,
+        view,
+        ask,
+        company,
       );
-      const { over, minimumLeft } = await chargeNow(r, view, ask, company);
+      // Time after the loss, or a least amount billed whole with an earlier
+      // period: whatever stands above the rent until the loss is named.
+      const past = charges.filter(
+        (l) =>
+          l.issued &&
+          (under.includes(l.planId) ||
+            Date.parse(l.periodEnd) > Date.parse(begun.endedAt)),
+      );
       const figures: LossFigures = {
         lostOn: ask.lostOn,
         day,
@@ -1378,6 +1391,7 @@ export function createLossReportGateway(options: Options) {
             : null,
         later: await laterOf(view, standing.waiting),
         minimumLeft,
+        noRent: !charges.length,
         tooMuch:
           over && past.length ? await billedPast(r, binding, over, past) : null,
         otherDrafts: onDrafts.length > 1 ? onDrafts.length - 1 : 0,
@@ -1564,9 +1578,11 @@ export function createLossReportGateway(options: Options) {
     company: string,
   ): Promise<{
     readonly over: readonly string[] | null;
+    /** The price rules that billed more than the rent until the loss. */
+    readonly under: readonly string[];
     readonly minimumLeft: string | null;
   }> {
-    const none = { over: null, minimumLeft: null };
+    const none = { over: null, under: [], minimumLeft: null };
     const quoteQueryId = options.charges.quoteFor(view, ask.entityId);
     if (!quoteQueryId) return none;
     const { revision } = await r.row(ask.entityId, ask.recordId, ['NULL']);
@@ -1583,9 +1599,11 @@ export function createLossReportGateway(options: Options) {
       );
     const cell = answer.cells[ask.recordId];
     if (cell?.status !== 'charge') return none;
+    // Where the amount cannot be worked out, the engine says why instead.
+    const over = [...(cell.overBilled ?? []), ...(cell.byHand ?? [])];
     return {
-      // Where the amount cannot be worked out, the engine says why instead.
-      over: cell.overBilled ?? cell.byHand ?? null,
+      over: over.length ? over : null,
+      under: cell.billedPastLoss ?? [],
       minimumLeft: cell.minimumLeft ?? null,
     };
   }
