@@ -550,6 +550,40 @@ export interface RefusalContext {
 }
 
 /**
+ * SHOP-STOCK-1: stock dated further back than its company allows. The posting
+ * names the day typed, the day it was typed on and the limit; the sentence says
+ * them with the last day possible and the two ways out.
+ */
+export function lateStockSentence(error: unknown): string | null {
+  let refusal = error as {
+    readonly cause?: unknown;
+    readonly code?: unknown;
+    readonly details?: Readonly<Record<string, string>>;
+    readonly message: string;
+  } | null;
+  for (let depth = 0; refusal && depth < CAUSE_DEPTH; depth++) {
+    if (refusal.code === 'INVENTORY_BACKDATE_LIMIT_EXCEEDED') break;
+    refusal = (refusal.cause ?? null) as typeof refusal;
+  }
+  if (refusal?.code !== 'INVENTORY_BACKDATE_LIMIT_EXCEEDED') return null;
+  const { effectivePeriod, recordedPeriod } = refusal.details ?? {};
+  const days = /exceeds the (\d+) day backdate window$/u.exec(
+    refusal.message,
+  )?.[1];
+  const today = Date.parse(`${recordedPeriod ?? ''}T00:00:00Z`);
+  if (!effectivePeriod || days === undefined || !Number.isFinite(today))
+    return null;
+  const last = new Date(today - Number(days) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const count =
+    'If only the quantity on hand has to be right, enter a stock count today.';
+  return days === '0'
+    ? `This company does not take stock entries for an earlier day, and this one is for ${effectivePeriod}. Nothing was changed. Date it today (${last}) and write the real day in its note. ${count}`
+    : `Stock can be entered at most ${days} ${days === '1' ? 'day' : 'days'} late, and this is for ${effectivePeriod}. The last day possible today is ${last}. Nothing was changed. Date it ${last} or later and write the real day in its note. ${count}`;
+}
+
+/**
  * Generic: when a refusal carries a known code with a person-facing sentence,
  * that sentence and the details it carries; otherwise null. Booking codes read
  * BOOKING_REFUSALS, the table the page's Task refusal reads.
@@ -558,6 +592,13 @@ export function personFacingRefusal(
   error: unknown,
   context: RefusalContext = {},
 ): PersonFacingRefusal | null {
+  const late = lateStockSentence(error);
+  if (late)
+    return {
+      code: 'INVENTORY_BACKDATE_LIMIT_EXCEEDED',
+      sentence: late,
+      details: {},
+    };
   const code = refusalCode(error);
   if (!code) return null;
   const details = refusalDetails(error);
