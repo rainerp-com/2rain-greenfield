@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { compiledRoleReads } from '../../packages/canonical-model/src/role-reads.js';
 import { buyingOrdersDeclared } from '../../packages/canonical-model/src/buying-orders.js';
 import {
   PRICED_START_OPERATION_READER,
@@ -153,28 +154,104 @@ test('a field that keeps every place of a price is offered and made', () => {
   compile(changed(priced, amount));
 });
 
-test('what is hidden with the price hides the one that keeps every place', () => {
-  const price = field(`${LINES}_price`);
-  const exact = field(`${LINES}_price_exact`);
+const PRICE = field(`${LINES}_price`);
+const EXACT = field(`${LINES}_price_exact`);
+/** What tells the exact price: itself, both notes and the amount made of it. */
+const TELLS = [
+  EXACT,
+  `${EXACT}_comes_from`,
+  `${EXACT}_looked_up`,
+  field(`${LINES}_amount`),
+];
+const exactPrice = { ...orderPrice, places: 'all' };
+const exactAmount = () => {
+  const amount = worksOut(LINES, 'quantity', { savedRecords: 'keep' });
+  (amount.value.expression.right as { fieldId: string }).fieldId = EXACT;
+  return amount;
+};
+/** Orders with technicians, who read the lines and write none. */
+const withTechnicians = () => {
   const { kind, role } = technicianRole(
     orders,
     ['party', 'item', 'price_list', 'price_list_entry']
       .concat('price_list_assignment')
       .map((one) => permission(`${one}_read`)),
   );
-  const kept = changed(
-    changed(orders, {
-      kind,
-      role: {
-        ...role,
-        // They read the lines; who writes one has to see its price.
-        applicationPermissions: role.applicationPermissions.filter(
-          (id) => !id.startsWith(permission(LINES)) || id.endsWith('_read'),
-        ),
-      },
-    }),
-    hide(LINES, price),
+  return changed(orders, {
+    kind,
+    role: {
+      ...role,
+      // Who writes a line has to see its price.
+      applicationPermissions: role.applicationPermissions.filter(
+        (id) => !id.startsWith(permission(LINES)) || id.endsWith('_read'),
+      ),
+    },
+  });
+};
+/** What the technician does not see, in the release every door reads. */
+const kept = (design: Json) =>
+  (
+    compiledRoleReads(
+      normalizeApplicationPackage(structuredClone(design) as never),
+    ) ?? []
+  )
+    .filter((one) => one.entityId === entity(LINES))
+    .flatMap(({ hiddenFieldIds }) => hiddenFieldIds);
+const holds = (all: readonly string[], some: readonly string[]) =>
+  some.filter((id) => all.includes(id));
+
+test('the exact price is hidden with the price, whichever came first', () => {
+  const first = changed(
+    changed(changed(withTechnicians(), exactPrice), exactAmount()),
+    hide(LINES, PRICE),
   );
+  assert.deepEqual(holds(kept(first), [PRICE, ...TELLS]), [PRICE, ...TELLS]);
+  compile(first);
+  const then = changed(
+    changed(changed(withTechnicians(), hide(LINES, PRICE)), exactPrice),
+    exactAmount(),
+  );
+  assert.deepEqual(holds(kept(then), [PRICE, ...TELLS]), [PRICE, ...TELLS]);
+  // Given back, both are seen again.
+  const back = changed(first, hide(LINES));
+  assert.deepEqual(holds(kept(back), [PRICE, ...TELLS]), []);
+});
+
+test('the exact price stays hidden with the price while its rule is off', () => {
+  const live = changed(withTechnicians(), exactPrice);
+  const off = changed(live, {
+    kind: 'declareStartingValue',
+    entity: entity(LINES),
+    fieldId: EXACT,
+    remove: 'yes',
+  });
+  const hidden = changed(off, hide(LINES, PRICE));
+  const three = TELLS.slice(0, 3);
+  assert.deepEqual(holds(kept(hidden), three), three);
+  const again = changed(hidden, exactPrice);
+  assert.deepEqual(holds(kept(again), three), three);
+  compile(again);
+});
+
+test('the approver reads what an amount made of the old price does', () => {
+  const amount = worksOut(LINES, 'quantity', { savedRecords: 'keep' });
+  const before = changed(orders, amount);
+  const words = startingValueChangeSentences(
+    before,
+    changed(before, exactPrice),
+  ).join('\n');
+  assert.match(
+    words,
+    /“Amount” is still made of “Price”: .*stays empty until its formula uses “Price exact”/u,
+  );
+  assert.doesNotMatch(
+    startingValueChangeSentences(orders, changed(orders, exactPrice)).join(),
+    /still made of/u,
+  );
+});
+
+test('where the price is off a page, the exact one and its notes are too', () => {
+  const kept = changed(withTechnicians(), hide(LINES, PRICE));
   // The owner took the price out of the table on the page of an order.
   type Table = { columns: { field?: string }[] };
   const table = (design: Json) =>
@@ -185,19 +262,18 @@ test('what is hidden with the price hides the one that keeps every place', () =>
     ).children[0]!;
   const before = table(kept).columns.length;
   table(kept).columns = table(kept).columns.filter(
-    (column) => column.field !== price,
+    (column) => column.field !== PRICE,
   );
   assert.equal(table(kept).columns.length, before - 1);
 
-  const priced = changed(kept, { ...orderPrice, places: 'all' });
-  const hidden = (priced.roleReads as Json[]).find(
-    (one) => one.entityId === entity(LINES),
-  )!.hiddenFieldIds;
-  assert.deepEqual(hidden, [price, exact]);
-  assert.ok(!table(priced).columns.some((column) => column.field === exact));
+  const priced = changed(kept, exactPrice);
+  assert.deepEqual(
+    table(priced).columns.filter(({ field: id }) => TELLS.includes(id!)),
+    table(kept).columns.filter(({ field: id }) => TELLS.includes(id!)),
+  );
   // It stands in one place: beside the price, in the form of an order's lines.
   const places = (priced.surfaces as Json[]).filter((one) =>
-    JSON.stringify(one).includes(`"${exact}"`),
+    JSON.stringify(one).includes(`"${EXACT}`),
   );
   assert.deepEqual(
     places.map((one) => one.surfaceId),
@@ -207,14 +283,14 @@ test('what is hidden with the price hides the one that keeps every place', () =>
   const words = startingValueChangeSentences(kept, priced).join('\n');
   assert.match(
     words,
-    /“Price exact” is hidden from every role from which “Price” is hidden \(“Technician”\)/u,
+    /“Price exact” is hidden from every role from which “Price” is hidden, now or later \(“Technician”\)/u,
   );
   assert.match(
     words,
     /“Price” had to be filled in until now; it may be empty/u,
   );
   assert.equal(
-    (priced.fields as Json[]).find((one) => one.fieldId === price)!.presence,
+    (priced.fields as Json[]).find((one) => one.fieldId === PRICE)!.presence,
     'optional',
   );
 });

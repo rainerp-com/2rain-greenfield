@@ -48,7 +48,7 @@ const active = (row: Json): boolean => row.lifecycle !== 'retired';
 /** Where a field may stand and is taken out when this person reads. */
 const WITHHELD: readonly RegExp[] = [
   // The declaration itself, and what it is made of.
-  /^fields\[\]\.fieldId$/u,
+  /^fields\[\]\.(?:tellsF|f)ieldId$/u,
   /^(?:dateTimeFields|logicalFields|createOnlyFields)\[\]\.fieldId$/u,
   /^(?:calculatedDisplayFields|derivedDecimals|derivedTotals|rollups)\[\]\.fieldId$/u,
   /^queries\[\]\.selections\[\]\.field\.targetId$/u,
@@ -353,6 +353,13 @@ export function hiddenWith(
         fieldId: String(fieldId),
         text: JSON.stringify(from),
       })),
+    ),
+    // PRICE-LIST-ANY-1: a field that says of itself which one it tells, for as
+    // long as it is there, also when no rule fills it any more.
+    ...rowsOf(definition, 'fields').flatMap(({ fieldId, tellsFieldId }) =>
+      typeof tellsFieldId === 'string'
+        ? [{ fieldId: String(fieldId), text: JSON.stringify([tellsFieldId]) }]
+        : [],
     ),
     ...startsOf(definition).flatMap((rule) =>
       startTells(

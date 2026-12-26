@@ -16,12 +16,10 @@ import {
 } from '../../canonical-model/src/starting-value-schema.js';
 import {
   restrictableRoles,
-  roleReadsOf,
   roleSees,
 } from '../../canonical-model/src/role-reads.js';
 import { relationLabels } from './relation-labels.js';
 import {
-  everyPlaceField,
   parentOf,
   PRICE_LISTS,
   priceQuestions,
@@ -525,25 +523,25 @@ function priceSentences(
   const places = placesOf(
     rows(to, 'fields').find((row) => row.fieldId === rule.fieldId),
   );
-  // A field made by this very change to keep every place of another price.
-  const keeps = !rows(from, 'fields').some(
+  // PRICE-LIST-ANY-1: a field that keeps every place of another price.
+  const tells = rows(to, 'fields').find(
     (row) => row.fieldId === rule.fieldId,
-  )
-    ? rows(from, 'fields').find(
-        (row) =>
-          (row.entity as Row).targetId === rule.entityId &&
-          everyPlaceField(rule.entityId, String(row.label)).fieldId ===
-            rule.fieldId,
-      )
-    : undefined;
+  )?.tellsFieldId;
+  const keeps =
+    old || tells === undefined
+      ? undefined
+      : (rows(from, 'fields').find((row) => row.fieldId === tells) ??
+        rows(to, 'fields').find((row) => row.fieldId === tells));
   const hiddenFrom = keeps
     ? restrictableRoles(to).flatMap(({ roleKey, label }) =>
-        roleReadsOf(to).some(
-          (one) =>
-            one.roleKey === roleKey &&
-            one.hiddenFieldIds?.includes(rule.fieldId),
-        )
-          ? [`“${label}”`]
+        roleSees(to, roleKey).hidden.has(rule.fieldId) ? [`“${label}”`] : [],
+      )
+    : [];
+  // An amount made of the other price does not follow by itself.
+  const stillMade = keeps
+    ? rows(to, 'derivedDecimals').flatMap((one) =>
+        JSON.stringify(one.expression).includes(`"${String(tells)}"`)
+          ? [`“${nameOf(String(one.fieldId))}”`]
           : [],
       )
     : [];
@@ -562,7 +560,12 @@ function priceSentences(
     `  “${nameOf(rule.basisFieldId)}” shows which price it is. A person who may not see ${lists ? 'the price lists' : `“${rule.names.source}”`} sees neither “${field}” nor what is made of it.${readers.length ? ` They are read by ${readers.join(', ')}.` : ''}${old ? ` ${staysHidden(from, old)}` : ''}`,
     ...(keeps
       ? [
-          `  “${field}” keeps every decimal place of “${String(keeps.label)}”. It is shown only where “${String(keeps.label)}” is shown${hiddenFrom.length ? `. “${field}” is hidden from every role from which “${String(keeps.label)}” is hidden (${hiddenFrom.join(', ')})` : ''}.${keeps.presence === 'required' ? ` “${String(keeps.label)}” had to be filled in until now; it may be empty from now on.` : ''}`,
+          `  “${field}” keeps every decimal place of “${String(keeps.label)}”. It is shown only where “${String(keeps.label)}” is shown. “${field}” is hidden from every role from which “${String(keeps.label)}” is hidden, now or later${hiddenFrom.length ? ` (${hiddenFrom.join(', ')})` : ''}.${keeps.presence === 'required' ? ` “${String(keeps.label)}” had to be filled in until now; it may be empty from now on.` : ''}`,
+        ]
+      : []),
+    ...(stillMade.length
+      ? [
+          `  ${stillMade.join(', ')} is still made of “${String(keeps!.label)}”: where a price has more decimal places than that field keeps, it stays empty until its formula uses “${field}”.`,
         ]
       : []),
   ];

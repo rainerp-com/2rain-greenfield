@@ -3537,15 +3537,20 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
 const assistantConfirmation = {
   requiresAssistantConfirmation: z.literal(true).optional(),
 };
+// PRICE-LIST-ANY-1: it tells the value of this other field of its record type:
+// whoever may not see that one does not see this one either (`role-reads.ts`).
+const sameAmount = { tellsFieldId: CanonicalIdSchema.optional() };
 const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
+  ...sameAmount,
   businessKey: scopedBusinessKey,
   numbering: FieldNumberingSchema.optional(),
 });
 const authoredV6FieldDefinition = authoredV3FieldDefinition.extend({
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
+  ...sameAmount,
   businessKey: scopedBusinessKey,
   numbering: FieldNumberingSchema.optional(),
 });
