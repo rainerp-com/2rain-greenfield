@@ -399,7 +399,7 @@
         {
           "file": "test/postgres/stock-issue-cost-object.test.ts",
           "name": "a put back reverses the cost on the same record",
-          "expected": "confirmed return did not reconcile to the stock books"
+          "expected": "the put back did not net the part on its record"
         }
       ]
     },
