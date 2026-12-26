@@ -5197,7 +5197,7 @@ export class SemanticOperationGateway {
     );
   }
 
-  /** The person's day beside the clock on a job that this transaction started,
+  /** The person's day beside the clock on a job that this very press started,
    * where the company starts it so and none has begun. */
   async #startDay(
     view: IssuedRequestRuntimeView,
