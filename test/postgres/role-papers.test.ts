@@ -398,6 +398,8 @@ test(
           'the database itself keeps to whole papers of this company',
           async () => {
             await hold(HIRE, ['makePapers'], { key: 'desk' });
+            // Jobs are read through another role, which has no tick.
+            await hold(JOB, [], { alone: false, key: 'desk' });
             const client = await pool.connect();
             try {
               await client.query('BEGIN');
