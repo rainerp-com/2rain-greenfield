@@ -84,7 +84,10 @@ import { DUE_TERMS_OPERATION_READER } from './due-terms.js';
 import { RECORD_FOLLOWER_OPERATION_READER } from './record-follower.js';
 import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
 import { LINKED_VIEW_SURFACE_READER } from './linked-view-filter.js';
-import { ORDERED_COST_SURFACE_READER } from './ordered-cost.js';
+import {
+  ORDERED_COST_SURFACE_READER,
+  ORDERED_PARTS_SURFACE_READER,
+} from './ordered-cost.js';
 import { MADE_PLAN_SURFACE_READER } from './made-plan.js';
 import { MADE_TOTAL_QUERY_READER } from './made-totals.js';
 import { FIRST_PAGE_SURFACE_READER } from './first-page.js';
@@ -423,6 +426,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   BUYING_ORDER_SURFACE_READER,
   LINKED_VIEW_SURFACE_READER,
   ORDERED_COST_SURFACE_READER,
+  ORDERED_PARTS_SURFACE_READER,
   MADE_PLAN_SURFACE_READER,
   FIRST_PAGE_SURFACE_READER,
   STEP_DEADLINE_SURFACE_READER,

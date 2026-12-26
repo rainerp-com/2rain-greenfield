@@ -98,7 +98,9 @@ import {
 import {
   bindOrderedCosts,
   ORDERED_COST_SURFACE_READER,
+  ORDERED_PARTS_SURFACE_READER,
   orderedCostsOf,
+  orderedPartsDeclared,
 } from '../../canonical-model/src/ordered-cost.js';
 import {
   LINKED_VIEW_SURFACE_READER,
@@ -2557,6 +2559,8 @@ function surfaceManifestPayload(
       : 0,
     // SMALL-GAPS-271: an older reader refuses the block, and the view's key.
     orderedCostsOf(original).length ? ORDERED_COST_SURFACE_READER : 0,
+    // ORDERED-PARTS-1: an older one would leave credits and quantities out.
+    orderedPartsDeclared(original) ? ORDERED_PARTS_SURFACE_READER : 0,
     surfacesReadLinkedRecords(original.surfaces)
       ? LINKED_VIEW_SURFACE_READER
       : 0,

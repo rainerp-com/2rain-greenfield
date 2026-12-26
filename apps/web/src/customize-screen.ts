@@ -8853,6 +8853,8 @@ export function renderChangeKindForm(
   const controls = fields
     .map((field) => {
       const options = field.options?.(offer) ?? [];
+      // Nothing to choose from, and nothing that must be chosen.
+      if (field.options && !options.length && !field.required) return '';
       if (field.control === 'checkboxes')
         return `<fieldset><legend>${h(field.label)}</legend>${options
           .map(
