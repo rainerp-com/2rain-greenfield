@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { COMPANY, NS } from '../agent/agent-world.js';
-import { linesMover, moveChange } from '../helpers/lines-mover.js';
+import { moveChange } from '../helpers/lines-move-change.js';
+import { linesMover } from '../helpers/lines-mover.js';
 import {
   countsForJobs,
   JOB,

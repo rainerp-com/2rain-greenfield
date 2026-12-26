@@ -8,33 +8,8 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type TaskStepPreview,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import {
-  draftLineMove,
-  lineMoveTargets,
-} from '../../packages/customization/src/line-move-draft.js';
 import { COMPANY, type DemoActor } from '../agent/agent-world.js';
 import type { Choice } from './lines-move-world.js';
-import type { Json } from './proof-names.js';
-import { normalized } from './three-in-one-setup.js';
-
-/** The change that adds the button, drafted as its form does; by default in
- * every stage in which the lines can be edited. */
-export const moveChange = (
-  authored: unknown,
-  record: string,
-  lines: string,
-  stages?: readonly string[],
-) => {
-  const targets = lineMoveTargets(normalized(authored as Json));
-  const one = targets.find((t) => t.entity === record && t.lines === lines);
-  if (!one) throw new Error(`no lines to move on ${record}`);
-  return draftLineMove(targets, 'Move chosen lines', {
-    lines,
-    whenStates: one.stages
-      .map(({ id }) => id)
-      .filter((id) => !stages || stages.some((s) => id.endsWith(`_${s}`))),
-  });
-};
 
 export function linesMover(
   runtime: Pick<

@@ -9,7 +9,8 @@ import test from 'node:test';
 
 import { creditRule, letThroughParts } from '../helpers/credit-limit-design.js';
 import { withCreditLimit } from '../helpers/credit-limit-world.js';
-import { linesMover, moveChange } from '../helpers/lines-mover.js';
+import { moveChange } from '../helpers/lines-move-change.js';
+import { linesMover } from '../helpers/lines-mover.js';
 import { NS, ORDER } from '../helpers/taken-billing-fixture.js';
 
 test('both records are asked, the limit and the bills too', (t) =>

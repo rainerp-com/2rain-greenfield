@@ -34,7 +34,7 @@ import {
   TASK,
 } from '../helpers/lines-move-fixture.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
-import { moveChange } from '../helpers/lines-mover.js';
+import { moveChange } from '../helpers/lines-move-change.js';
 import {
   applyFollows,
   id,

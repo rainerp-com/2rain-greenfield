@@ -12,7 +12,8 @@ import {
   JOBS,
   SECTIONS,
 } from '../helpers/kept-records-fixture.js';
-import { linesMover, moveChange } from '../helpers/lines-mover.js';
+import { moveChange } from '../helpers/lines-move-change.js';
+import { linesMover } from '../helpers/lines-mover.js';
 import { entity, N, relation, withProofWorld } from '../helpers/proof-world.js';
 
 const LINES = `${SECTIONS}_lines`;
