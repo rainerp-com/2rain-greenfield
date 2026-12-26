@@ -44,6 +44,7 @@ const EXTRAS = [
     entity: entity(BUYS),
     label: 'Extras',
     fields: [
+      { label: 'What', type: 'text' },
       { label: 'Quantity', type: 'decimal', scale: 2 },
       {
         label: 'Price',
