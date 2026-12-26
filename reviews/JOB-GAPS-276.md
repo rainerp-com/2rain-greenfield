@@ -1,4 +1,28 @@
 Verdict: ACCEPT
+c90593f436468e061c05fd75b7662ff6cf10c399
+
+## Delta 50f60bfd0 to c90593f43 (by reading; no test run here)
+No blocking point. The branch tip 6042bc342 adds one corrected count in the record and nothing else. No SQL changed.
+
+**Product code**
+- `givenNumbersOf` leaves out the number a lookup writes by itself. Only a new choice gets narrower; a text condition and older designs are untouched. Cures point 1 of the earlier Filed list.
+- `costsOf` is made public and only read. With it the form, the preview and the approver say that a price made of a cost is then hidden, on every line, from people who may not see costs. Words only: no right, amount or stored design changes, and a fill without such a price reads as before. Cures point 2 of that list.
+
+**The two crossings, now on PostgreSQL**
+- **Copied cost:** shown. The person is a technician without the cost right and with no field hidden from the role, so the withholding comes from the followed cost. The owner sees both figures, 41.73 only from the history; the technician sees neither on the sheet, on the line or from the assistant, and the read names the price as withheld.
+- **Several steps in one press:** shown for a line, a price and a photo. The first extra lacks nothing, the second does; it is refused in its words, and the first, the second and the round all stay "new". The review of plain linked steps does not ask these conditions, so by the code it is the writer that refuses.
+- **Approval:** shown for all three: refused in the same words and the record stays "new"; a whole record passes.
+
+**Filed (no round)**
+- The cost test sets the copied price by hand to 41.73 and back to 37.31, so it would also pass if the fill had copied nothing. It proves the hiding; the copying is proved in `job-gaps-276`.
+- The steps and approval tests take a refusal at any point of the way (review, asking or press) and do not say which. With an approval, a task removed after the yes is refused because the record changed since, not by the condition.
+- The new sentence names costs only. A price made of one agreed with a customer is hidden in the same way without being told, and so is one whose starting value is declared after the fill.
+
+**At the join, besides the list below:** `job-gaps-276-rights` (4) and `line-host` (it pins rungs 240 and 241, so it follows a renumbering). The record says full CI, the other PostgreSQL files, browser specs and `check:language-coverage` were not run.
+
+---
+
+# Earlier read, ACCEPT at 50f60bfd0
 50f60bfd0ef5418f0176f4b4fe223a954df38530
 
 Code review of `610cd3762..50f60bfd0`, by reading only: no test was run here. The record's gates are still open (`@@GATES@@`), so this acceptance is of the code and not of a green run.
