@@ -60,8 +60,8 @@
       "name": "renewal-is-the-workers-alone",
       "file": "db/migrations/0327_review_claim_renewal.sql",
       "claim": "The login that serves the pages cannot renew a claim: with that right it could keep a request from being prepared.",
-      "original": "platform.staff_renew_review_claim(uuid,uuid,uuid,uuid) TO north_star_activation_verifier;",
-      "replacement": "platform.staff_renew_review_claim(uuid,uuid,uuid,uuid) TO north_star_activation_verifier, north_star_runtime;",
+      "original": "REVOKE ALL ON FUNCTION platform.staff_renew_review_claim(uuid,uuid,uuid,uuid) FROM PUBLIC;\n",
+      "replacement": "-- nothing is taken from the other logins\n",
       "test": {
         "files": ["test/postgres/staff-review-requests.test.ts"],
         "namePattern": "signed-in authors request reviews"

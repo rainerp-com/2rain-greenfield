@@ -15,7 +15,7 @@ Branch `packet/APP-SIZE-1` from 610cd3762 (packet/BATCH-274). Migration 0327. No
 | Compile steps kept in memory | 32 steps: 476 MB at 55 types, 905 MB at 150 | 90 steps: 97 MB; at most 256 MB for each company |
 | Record types of its own | 55, and 4,194,304 bytes | about 150 (7,604,752 bytes in the everyday mix; 14.4 MB compiled, the cap is 16.8) |
 
-Measured in this sandbox (4 cores, PostgreSQL 16, Node 22.22.2), one run each. The design's table (`d7039e69b`) has 0 to 150 types: Save 5.5 to 12 s, "Send for review" 46 to 197 s, go live 1.1 to 19.6 s.
+Measured in this sandbox (4 cores, PostgreSQL 16, Node 22.22.2), one run each. The design's table (`d7039e69b`) has 0 to 150 types: Save 5.5 to 12 s, "Send for review" 46 to 197 s, go live 1.1 s (none), 3.4 s (55), 6.4 to 7.2 s (100 and 150).
 
 ## What changed
 1. **Work on the whole design once per release.** `readOffers` (`targets.ts`) and `#liveOffers` (`CustomizationService`): one live design is held for each service, by its stored revision; the live pointer is read at every opening. Offers read with a gap are never kept. Trying a pair copies what it writes, not the design (`probedCopy`); boards, reports, links and steps ask the cheap question first. `admitImmutableProjections`: the loader's set is proved frozen once and shared as a whole; person, request and policy are new in each view; every other loader still gets a copy.
@@ -28,7 +28,7 @@ Measured in this sandbox (4 cores, PostgreSQL 16, Node 22.22.2), one run each. T
 ## What it does not cure
 - **"Send for review" still takes about 200 s at 150 types**, a second for each. The renewal does not lengthen the 15 minutes from the request, which are the real stop on a slow machine: at 400 s each, the third request in a row lapses (said openly, it can be sent again).
 - **The first opening after a go-live** still holds up the server: 5 s for PROOF-3's company, 10 s at 150 types.
-- **Going live jumps to 19.6 s at 150 types.** The cause is still being measured.
+- **Going live, 6.4 s at 150 types:** the design's 19.6 s was one bad run and did not come again. Sampled: about a third is Node reading and proving the stored release again, a sixth the rights of the roles written one by one (1.0 s), a tenth the change of the pointer (0.6 s); nothing grows faster than the design. No cure is proposed.
 
 ## Filed
 - **What holds every Customize save of a company while a review is prepared:** `#prepareRequest` runs whole inside the release lock (`#locked`), the check of about 200 s included; after 10 s the person reads "Another change is being checked". Smallest cure: hold the lock while the request is examined and its storage staged, let it go for the check, take it again to compare pointer and fence and insert; the inserting function already asks both under its own row locks.
@@ -38,7 +38,7 @@ Measured in this sandbox (4 cores, PostgreSQL 16, Node 22.22.2), one run each. T
 - PROOF-2-list has no row for this gap on this base; it stands in PROOF-3's record ("One application holds 55 record types"), whose test `proof3-refusals` ("holds 55") turns over when both are joined.
 
 ## Controls (`APP-SIZE-1.expected-red.json`)
-`shared-release-is-one-whole-load` (a go-live that only adds "price minus cost" withholds it at once), `every-kept-release-is-proved`, `renewal-by-its-own-token`, `renewal-is-the-workers-alone`: the first two were run red and restored; the two of the renewal are running. All 7,759 older entries still name live text. Three older tests were changed with the limits they state: 513 surfaces is now one more than the limit, the byte boundary is the new number, and 33 changes in a store for 32 compile one again, not 33.
+`shared-release-is-one-whole-load` (a go-live that only adds "price minus cost" withholds it at once), `every-kept-release-is-proved`, `renewal-by-its-own-token`, `renewal-is-the-workers-alone`: all four run red and restored. All 7,759 older entries still name live text. Three older tests were changed with the limits they state: 513 surfaces is now one more than the limit, the byte boundary is the new number, and 33 changes in a store for 32 compile one again, not 33.
 
 ## Gates (final tree, sandbox)
 Still running: the whole suites on the final tree. PostgreSQL so far: `app-size-once` 1/1 (at cure 1), `staff-review-requests` 1/1, `customize-ready-to-draft` 1/1. The compile budget at the new size waits for a quiet machine.
