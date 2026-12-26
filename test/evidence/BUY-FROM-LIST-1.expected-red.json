@@ -197,7 +197,7 @@
     {
       "name": "bfl-cancelled-covers",
       "claim": "A cancelled order that could be reopened is no draft (silent harm: the page says a draft covers the need, and the item runs short).",
-      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "file": "packages/postgres-provider/src/flow-stages.ts",
       "original": "      (!cancelled.has(state) || starting.has(state)),\n",
       "replacement": "      [cancelled, starting].length === 2,\n",
       "test": {
@@ -214,7 +214,7 @@
     {
       "name": "bfl-sent-back-not-counted",
       "claim": "A draft counts also where a move leads back to it, as an order sent back does (silent harm: the same need ordered twice).",
-      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "file": "packages/postgres-provider/src/flow-stages.ts",
       "original": "  const starts = [...first, ...edited.flat()].filter(\n",
       "replacement": "  const starts = first.filter(\n",
       "test": {
@@ -332,7 +332,7 @@
     {
       "name": "bfl-cancelled-price",
       "claim": "The price of an order cancelled with its own Cancel is not the last price (silent harm: a mistaken 250.00 ordered again).",
-      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "file": "packages/postgres-provider/src/flow-stages.ts",
       "original": "          open.has(state) || (!unplaced.has(state) && !cancelled.has(state)),\n",
       "replacement": "          open.has(state) || !unplaced.has(state),\n",
       "test": {
