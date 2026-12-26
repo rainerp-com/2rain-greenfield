@@ -8,6 +8,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  canonicalAuthoredProjection,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
   customPermissionBindings,
@@ -114,6 +118,20 @@ test('PRICES-HOME-1: a catalog that lacks a part of the finder prices no line', 
   );
   assert.equal(compiled.status, 'failed');
   assert.match(JSON.stringify(compiled), /catalogPricing/u);
+});
+
+test('PRICES-HOME-1: a stored release says how its catalog prices, to the next change', () => {
+  const read = canonicalAuthoredProjection(
+    normalizeApplicationPackage(applied(without) as never),
+  ) as unknown as Row;
+  assert.deepEqual(read.catalogPricing, without.catalogPricing);
+  const next = applyCustomizationPatches(
+    read,
+    [sheet('Repair sheets', 'Parts', 'Count')],
+    undefined,
+    true,
+  );
+  assert.equal(next.status, 'applied', JSON.stringify(next));
 });
 
 test('PRICES-HOME-1: an owner’s own priced type is never the source of another', () => {
