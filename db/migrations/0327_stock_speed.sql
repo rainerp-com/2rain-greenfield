@@ -189,3 +189,94 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; c uuid:=NEW.legal_ent
     THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;
   PERFORM north_star_internal.booking_stock_keep(to_jsonb(NEW),coalesce(pg_partition_root(TG_RELID),TG_RELID));
   RETURN NULL; END $function$;
+
+-- 4. 0311 whole: goods that went straight to a customer take the cents of their
+--    own arrival. The five tables were joined in the order PostgreSQL thought
+--    best, and in a new company, whose tables it has not counted yet, that was
+--    every cost beside every other: 1,151 ms for ten lines after 160 movements,
+--    1 ms when counted. Now a line finds its movement, that finds its arrival, and
+--    each finds its cost, by their keys; OFFSET 0 holds that order.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_ship_relief(t uuid, e uuid, c uuid, tx uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE named bigint; lines bigint; cur text; paired bigint; BEGIN
+  IF t IS DISTINCT FROM north_star_internal.trusted_tenant_id() OR e IS DISTINCT FROM north_star_internal.trusted_environment_id()
+    THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
+  -- The lines the person confirmed; the kernel compared them with the stored slip (0099).
+  SELECT count(*) FILTER (WHERE l ? 'deliveredWith'), count(*) INTO named, lines
+    FROM platform.inventory_document_grants g CROSS JOIN LATERAL jsonb_array_elements(g.reviewed->'lines') l
+    WHERE (g.tenant_id, g.environment_id, g.company_id, g.transaction_id) = (t, e, c, tx) AND NOT g.reviewed ? 'originalTransaction';
+  IF coalesce(named, 0) = 0 THEN RETURN north_star_internal.stock_ship_relief_average(t, e, c, tx); END IF;
+  SELECT count(DISTINCT o.movement_id), min(k.currency) INTO paired, cur
+    FROM platform.inventory_document_grants g CROSS JOIN LATERAL jsonb_array_elements(g.reviewed->'lines') l
+    CROSS JOIN LATERAL (SELECT m.* FROM platform.inventory_movement_facts m
+      WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id, m.source_line_id) = (t, e, c, tx, (l->>'id')::uuid)
+        AND m.effect = 'issue' AND m.disposition = 'complete' OFFSET 0) m
+    CROSS JOIN LATERAL (SELECT o.movement_id FROM platform.inventory_movement_facts o
+      WHERE (o.tenant_id, o.environment_id, o.company_id, o.source_line_id) = (t, e, c, (l->>'deliveredWith')::uuid)
+        AND o.effect = 'receive' AND o.reversal_of_movement_id IS NULL
+        AND o.xmin = pg_current_xact_id()::xid AND o.disposition = 'complete'
+        AND (o.item_id, o.location_id, o.base_unit_id, o.quantity_delta, o.effective_at) =
+          (m.item_id, m.location_id, m.base_unit_id, -m.quantity_delta, m.effective_at) AND o.recorded_at < m.recorded_at OFFSET 0) o
+    CROSS JOIN LATERAL (SELECT k.* FROM platform.inventory_cost_components k
+      WHERE (k.tenant_id, k.environment_id, k.company_id, k.movement_id) = (t, e, c, m.movement_id) OFFSET 0) k
+    CROSS JOIN LATERAL (SELECT FROM platform.inventory_cost_components b
+      WHERE (b.tenant_id, b.environment_id, b.company_id, b.movement_id, b.currency) = (t, e, c, o.movement_id, k.currency)
+        AND (b.minor_scale, b.minor_delta, b.unit_cost) = (k.minor_scale, -k.minor_delta, k.unit_cost) OFFSET 0) b
+    WHERE (g.tenant_id, g.environment_id, g.company_id, g.transaction_id) = (t, e, c, tx);
+  IF named <> lines OR paired <> lines OR cur IS NULL OR (SELECT count(*) FROM platform.inventory_movement_facts m
+      WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) = (t, e, c, tx)) <> lines
+    THEN RAISE EXCEPTION 'stockAccounting.deliveredCost'; END IF;
+  RETURN cur; END $$;
+
+-- 5. 0301 whole: the stock book. The frozen cost of each movement the company ever made
+--    was put together twice, in functions called for each row. Now once, in the
+--    same words as `inventory_frozen_cost` and `inventory_cost_matches`.
+CREATE OR REPLACE FUNCTION north_star_internal.inventory_book_history_movements(op text,c uuid,r uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); answer jsonb; enrolled boolean; BEGIN
+  enrolled:=EXISTS (SELECT FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c));
+  IF enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes
+    WHERE (tenant_id,environment_id,company_id,release_id,operation_id)=(t,e,c,r,op)) THEN RETURN NULL; END IF;
+  IF north_star_internal.inventory_press_route(op,c,r) IS NULL THEN RETURN NULL; END IF;
+  SELECT CASE WHEN bool_or(CASE WHEN m.effect='receive' THEN
+      a.grant_id IS NULL OR a.reviewed->>'effect' IS DISTINCT FROM 'receive' OR a.operation_id<>m.operation_id
+      OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id
+      OR a.source_revision<>m.source_revision OR proof.agrees IS DISTINCT FROM true
+    WHEN m.effect IN ('mergeOut','mergeIn') THEN
+      a.grant_id IS NULL OR NOT a.reviewed ? 'merge' OR a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id
+      OR a.source_record_id<>m.source_record_id OR a.source_revision<>m.source_revision
+      OR proof.agrees IS DISTINCT FROM true
+    WHEN m.effect IN ('issue','return') THEN
+      a.grant_id IS NULL OR proof.agrees IS DISTINCT FROM true
+    WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN
+      a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id
+      OR a.source_revision<>m.source_revision OR m.disposition<>'quantityOnly'
+      OR proof.agrees IS DISTINCT FROM true
+    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR
+      (m.disposition<>'quantityOnly' AND NOT (enrolled AND m.disposition='complete'
+       AND m.effect IN ('receipt','shipment','count','correction','adjustment') AND EXISTS (
+         SELECT FROM platform.stock_accounting_outcomes o JOIN platform.inventory_cost_components k
+           ON (k.tenant_id,k.environment_id,k.company_id,k.movement_id,k.currency)=(t,e,c,m.movement_id,o.currency_code)
+         WHERE (o.tenant_id,o.environment_id,o.company_id,o.transaction_id)=(t,e,c,m.transaction_id)
+           AND m.movement_id=ANY(o.movement_ids)))) END) THEN NULL ELSE
+    coalesce(jsonb_object_agg(m.movement_id,CASE WHEN m.disposition='quantityOnly' THEN 'null'::jsonb ELSE proof.frozen END),'{}') END
+    INTO answer FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_document_grants a
+    USING (tenant_id,environment_id,company_id,transaction_id) LEFT JOIN platform.inventory_legacy_posts p
+    USING (tenant_id,environment_id,company_id,transaction_id) LEFT JOIN platform.inventory_legacy_grants legacy
+    ON (legacy.tenant_id,legacy.environment_id,legacy.company_id,legacy.grant_id)=(p.tenant_id,p.environment_id,p.company_id,p.grant_id)
+    LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('currency',k.currency,'minorScale',k.minor_scale,'minorDelta',k.minor_delta::text,
+        'coveredQuantityDelta',k.covered_quantity_delta,'unitCost',k.unit_cost,'valueDelta',k.value_delta) ORDER BY k.currency COLLATE "C") AS components
+      FROM platform.inventory_cost_components k WHERE (k.tenant_id,k.environment_id,k.company_id,k.movement_id)=(t,e,c,m.movement_id) OFFSET 0) cost ON true
+    CROSS JOIN LATERAL (SELECT jsonb_build_object('disposition',m.disposition,'coverageReason',m.coverage_reason,
+        'unvaluedQuantityDelta',m.unvalued_quantity_delta,'components',coalesce(cost.components,'[]')) AS frozen OFFSET 0) once
+    CROSS JOIN LATERAL (SELECT once.frozen,m.basis_digest IS NOT DISTINCT FROM (a.reviewed->>'costDigest') AND
+        CASE WHEN m.disposition='quantityOnly' THEN a.book_plan IS NULL AND cost.components IS NULL
+          ELSE a.book_plan::jsonb->m.source_line_id::text IS NOT DISTINCT FROM once.frozen END AS agrees OFFSET 0) proof
+    WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c);
+  RETURN CASE WHEN answer IS NOT NULL THEN jsonb_build_object('stockJournal',enrolled,'facts',answer,'minorUnits',
+    (SELECT jsonb_object_agg(currency_code,minor_unit) FROM platform.ledger_currencies)) END; END $$;
+
+-- 6. A document's yes is looked up by its stock transaction at every step above;
+--    without a key every yes the company ever gave was read.
+CREATE INDEX inventory_document_grants_transaction ON platform.inventory_document_grants(tenant_id,environment_id,company_id,transaction_id)
+  WHERE transaction_id IS NOT NULL;
