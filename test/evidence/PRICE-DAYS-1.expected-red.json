@@ -63,6 +63,11 @@
           "file": "test/unit/price-days.test.ts",
           "name": "two units with their own days, and new prices from the next month on",
           "expected": "186000"
+        },
+        {
+          "file": "test/unit/price-days.test.ts",
+          "name": "the hours of a charged day count in the month whose rent holds that day",
+          "expected": "perBilledPeriod|strictly"
         }
       ]
     },
