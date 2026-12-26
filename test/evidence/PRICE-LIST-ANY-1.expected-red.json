@@ -378,7 +378,7 @@
     },
     {
       "name": "pla-exact-price-shown",
-      "claim": "A price hidden from a role is not told by the field that keeps its every place.",
+      "claim": "A price hidden from a role is not told by the field that keeps its every place, whenever it was hidden.",
       "file": "packages/canonical-model/src/role-reads.ts",
       "original": "      typeof tellsFieldId === 'string'\n",
       "replacement": "      typeof tellsFieldId === 'number'\n",
@@ -389,6 +389,11 @@
         {
           "file": "test/unit/line-prices.test.ts",
           "name": "the exact price is hidden with the price, whichever came first",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/unit/line-prices.test.ts",
+          "name": "the exact price stays hidden with the price while its rule is off",
           "expected": "deep-equal"
         }
       ]

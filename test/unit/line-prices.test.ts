@@ -7,7 +7,10 @@ import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
-import { compiledRoleReads } from '../../packages/canonical-model/src/role-reads.js';
+import {
+  compiledRoleReads,
+  roleReadsProblem,
+} from '../../packages/canonical-model/src/role-reads.js';
 import { buyingOrdersDeclared } from '../../packages/canonical-model/src/buying-orders.js';
 import {
   PRICED_START_OPERATION_READER,
@@ -207,6 +210,24 @@ test('the exact price is hidden with the price, whichever came first', () => {
   );
   assert.deepEqual(holds(kept(first), [PRICE, ...TELLS]), [PRICE, ...TELLS]);
   compile(first);
+  // What leaves by itself and would name it stops the hiding, as for the price.
+  for (const part of [
+    'documentTemplateRevisions',
+    'documentEmails',
+    'customerLinks',
+    'workflows',
+  ])
+    assert.match(
+      String(
+        roleReadsProblem({
+          ...first,
+          [part]: [{ label: 'Slip', shows: { fieldId: EXACT } }],
+        })?.rule,
+      ),
+      /“Price” cannot be hidden from “Technician”: .*“Price exact”/u,
+      part,
+    );
+  assert.equal(roleReadsProblem(first), null);
   const then = changed(
     changed(changed(withTechnicians(), hide(LINES, PRICE)), exactPrice),
     exactAmount(),
