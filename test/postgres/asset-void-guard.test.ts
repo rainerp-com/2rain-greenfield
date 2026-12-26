@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 90 s)
+// postgres-suite: postgres-592 (estimate 90 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -188,7 +188,11 @@ test(
             for (const where of ['nowhere', other]) {
               await seesAssets(where);
               const told = await w.said(bought.void());
-              assert.match(told, /fixed asset, which was since sold/u);
+              assert.match(
+                told,
+                /which was since sold/u,
+                'the bill of a sold van was voided',
+              );
               assert.doesNotMatch(
                 told,
                 /#\d/u,
@@ -242,7 +246,11 @@ test(
             );
             const books = await w.books(owner);
             const told = await w.said(bought.void());
-            assert.match(told, /\(#2\)/u);
+            assert.match(
+              told,
+              /\(#2\), which was since sold/u,
+              'the bill of a scrapped machine was voided',
+            );
             assert.deepEqual(await w.books(owner), books);
           },
         );

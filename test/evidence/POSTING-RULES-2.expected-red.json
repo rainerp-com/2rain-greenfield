@@ -113,7 +113,7 @@
     {
       "name": "prs2-asset-guard-rule-mirror",
       "claim": "Wrong amount (review H2 scenario C): a posting rule's reverse of a post that is a registered asset's cost is refused (fixedAsset.sourceCapitalized).",
-      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
+      "file": "db/migrations/0327_asset_void_guard.sql",
       "original": "          OR x.entry_id = ruled\n",
       "replacement": "          OR false\n",
       "test": {

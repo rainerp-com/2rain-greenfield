@@ -8,7 +8,9 @@ export function reversalRefusalWords(reason: string): string {
   if (closed)
     return `The books are closed${closed[1] ? ` through ${closed[1]}` : ' for that day'}. Reopen them to a day before the reversal’s own day first.`;
   if (reason.includes('fixedAsset.sourceCapitalized'))
-    return 'A fixed asset in service was registered from this entry. Withdraw or dispose of that asset first.';
+    return 'A fixed asset in service was registered from this entry. Withdraw that asset first, or ask your bookkeeper to correct the entry with another journal entry.';
+  if (reason.includes('fixedAsset.sourceDisposed'))
+    return 'A fixed asset was registered from this entry and has since been sold or scrapped, so its cost has left the books already. Ask your bookkeeper to correct what is still wrong with a journal entry.';
   if (reason.includes('ledger.controlRoleRefused'))
     return 'One of its accounts is now kept by documents only, such as what customers owe. Ask your bookkeeper to check the accounts of this entry.';
   if (reason.includes('ledger.accountUnavailable'))
@@ -22,6 +24,16 @@ export function reversalRefusalWords(reason: string): string {
 
 /** Whether a failed press by hand has words of its own here. */
 export const reversalRefusalKnown = (reason: string): boolean =>
-  /^(?:ledger\.closedBooks|ledger\.controlRoleRefused|ledger\.accountUnavailable|fixedAsset\.sourceCapitalized)\b/u.test(
+  /^(?:ledger\.closedBooks|ledger\.controlRoleRefused|ledger\.accountUnavailable|fixedAsset\.source(?:Capitalized|Disposed))\b/u.test(
     reason,
   );
+
+/**
+ * ASSET-VOID-GUARD-1: the asset register's refusal in the ledger's own sentences
+ * (0327), which name an asset's number only to a person who may read the register.
+ * Undefined for every other error.
+ */
+export const assetSourceRefusal = (error: unknown): string | undefined =>
+  /^fixedAsset\.(?:sourceCapitalized|sourceDisposed|costReversalDue): (\S.*)$/u.exec(
+    error instanceof Error ? error.message : '',
+  )?.[1];

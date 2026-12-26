@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "packet": "ASSET-VOID-GUARD-1",
+  "entries": [
+    {
+      "name": "avg-disposed-holds-its-bill",
+      "claim": "Money: the bill of an asset that was sold or scrapped is not voided, so its cost never leaves the books twice.",
+      "file": "db/migrations/0327_asset_void_guard.sql",
+      "original": "        AND a.withdrawn_at IS NULL;\n    CONTINUE",
+      "replacement": "        AND a.withdrawn_at IS NULL AND a.disposed_on IS NULL;\n    CONTINUE",
+      "test": {
+        "files": ["test/postgres/asset-void-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asset-void-guard.test.ts",
+          "name": "a van of 1,200.00, scrapped: the void is refused and the account stays at 0.00",
+          "expected": "the cost of a scrapped van left the books a second time"
+        },
+        {
+          "file": "test/postgres/asset-void-guard.test.ts",
+          "name": "sold for 500.00: refused too, and the number only for who may see the register of this company",
+          "expected": "the bill of a sold van was voided"
+        },
+        {
+          "file": "test/postgres/asset-void-guard.test.ts",
+          "name": "two machines on one bill, one withdrawn and one scrapped: the scrapped one holds the bill",
+          "expected": "the bill of a scrapped machine was voided"
+        }
+      ]
+    },
+    {
+      "name": "avg-number-needs-the-register",
+      "claim": "Permissions: the refusal names an asset's number only to a person who may read the asset register of that company.",
+      "file": "db/migrations/0327_asset_void_guard.sql",
+      "original": "    names := CASE WHEN north_star_internal",
+      "replacement": "    names := CASE WHEN true OR north_star_internal",
+      "test": {
+        "files": ["test/postgres/asset-void-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asset-void-guard.test.ts",
+          "name": "sold for 500.00: refused too, and the number only for who may see the register of this company",
+          "expected": "the number of an asset was told to a person who may not see the register"
+        }
+      ]
+    },
+    {
+      "name": "avg-reversal-due-not-in-service",
+      "claim": "Money: a journal entry that waits for its own reversal is not put in service, so its cost cannot leave by a disposal and by the reversal.",
+      "file": "db/migrations/0327_asset_void_guard.sql",
+      "original": "  IF FOUND THEN RAISE EXCEPTION 'fixedAsset.costReversalDue",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'fixedAsset.costReversalDue",
+      "test": {
+        "files": ["test/postgres/asset-void-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asset-void-guard.test.ts",
+          "name": "a journal entry that waits for its own reversal is not put in service",
+          "expected": "a cost that will be reversed was put in service"
+        }
+      ]
+    }
+  ]
+}

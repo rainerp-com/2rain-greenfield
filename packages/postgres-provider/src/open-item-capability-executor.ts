@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 
+import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
 import { taxAnswers } from './tax-answers.js';
 import { billProofs, proofWords } from './tax-proofs.js';
@@ -3128,6 +3129,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (credit) return refused(credit);
         const goods = supplierCreditRefusal(error);
         if (goods) return refused(goods);
+        const asset = assetSourceRefusal(error);
+        if (asset) return refused(asset);
         throw error;
       });
   }

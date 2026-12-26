@@ -596,15 +596,16 @@ async function proof(
     await register(capitalizedPost!.entryId, capitalized),
     'admitted',
   );
+  const inService =
+    'The cost booked here is registered as a fixed asset in service. Withdraw that asset first (reverse its posted depreciation before that), or leave this as it is and ask your bookkeeper to correct it with a journal entry.';
   const refusedMirror = await stepOf('asset_purchase', 'cancel', capitalized);
-  assert.match(
-    refusedMirror,
-    /This record's cost is registered as a fixed asset\. Dispose of or withdraw the asset first, then take this step\./u,
+  assert.ok(
+    refusedMirror.includes(inService),
     `a capitalized purchase was cancelled (H2 scenario C): ${refusedMirror}`,
   );
   assert.equal(
     pageSentence(await pressOnPage('asset_purchase', 'Cancel', capitalized)),
-    'This record&#39;s cost is registered as a fixed asset. Dispose of or withdraw the asset first, then take this step.',
+    inService,
     'the page did not say why a capitalized purchase cannot be cancelled',
   );
   assert.equal((await entriesOf(capitalized)).length, 1);

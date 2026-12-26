@@ -935,7 +935,8 @@ test('fixed assets and depreciation', async (t) => {
             /fixedAsset.sourceDisposed/u,
           );
           assert.equal(await balance(a, a.equipment), kept);
-          // The same for a journal entry and its reversal.
+          // The same for a journal entry and a reversal scheduled behind the
+          // register's back (it takes no entry that waits for one).
           const typed = await newPurchase(a, '2026-04-05', 12_000);
           const machine = randomUUID();
           await register(
@@ -948,6 +949,11 @@ test('fixed assets and depreciation', async (t) => {
             proceeds: '0',
             expectedGain: '-12000',
           });
+          await admin.query(
+            `INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id, original_entry_id,
+               currency_code, reverse_on, state) VALUES ($1,$2,$3,$4,'CAD','2026-04-06','due')`,
+            [tenant, environment, a.id, typed],
+          );
           await assert.rejects(
             writeEntry(
               a,
