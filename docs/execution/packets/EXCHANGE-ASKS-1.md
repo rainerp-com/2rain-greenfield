@@ -1,26 +1,52 @@
 # EXCHANGE-ASKS-1 — An exchange that asks what the company wants to know
 
-Status: BUILDING
+Status: BUILDING (code complete; the last gates run)
 CI tier: pending full
-Branch `packet/EXCHANGE-ASKS-1` from 610cd3762 (BATCH-274), with RECORD-FOLLOWS-2 eade228d1 merged in. Critical by content: bookings, stock, records. PROOF-3 rows (7), (8), (6). No new permission, role, account or tax rule. Migration 0328 (provisional). No question to the owner.
+Branch `packet/EXCHANGE-ASKS-1` from 610cd3762 (BATCH-274), with RECORD-FOLLOWS-2 eade228d1 merged in. Critical by content: bookings, stock, records. PROOF-3 rows (7), (8), (6). No new permission, role, account, grant or tax rule. Migration 0328, operation reader 241 (provisional). No question to the owner.
 
 ## What exists and is reused
-- "Can be exchanged" is a setting of a booking role (`addBookingSlotTasks`, `exchange`); its step is `swap`, which every door makes through `BookingCapabilityExecutor`. The command has a `reason` already, optional, kept with the use it opens (`booking_use_revisions.reason`).
-- An exchange can open ONE record (GREEN-TAG-1 `opens`), in one commit: companies use it for the check of the one that comes back.
-- RECORD-FOLLOWS-2: a record with a day has a delivery and a collection job in one list, one each, moved and called off with it. An exchange as a record of its own stands in its tests, but a person has to type it.
-- The review of a hand-over has a place for one sentence that stops nothing (`handOverCaution`); the signatures of a record have a reader (`DocumentGateway.signatures`).
+- "Can be exchanged" is a setting of a booking role (`addBookingSlotTasks`, `exchange`); its step is `swap`, and `booking_fulfil` is the one place every door passes. The history keeps a `reason` already; it was optional.
+- An exchange can open ONE record (GREEN-TAG-1 `opens`), in one commit: companies use it for the check of the one that comes back. That stays.
+- RECORD-FOLLOWS-2: a record with a day has a delivery and a collection job in one list, moved and called off with it.
+- The review of a hand-over has a place for a sentence that stops nothing; the signatures of a record have a reader.
 
 ## What is new
-All on the same choice, no new kind of change; each off by default, and without them a design keeps its bytes:
-1. **Only of the same kind.** The company names a link of the booked type. The step compares it on the two, in the database (`booking_fulfil`, the one place every door passes) and under the locks that hold both; another one, or one that is empty on either, is refused in words that name both.
-2. **A reason must be typed.** The step refuses without one. It stands in the history and on the page of the record that booked, with which one took the place of which and when, before the hand-over too.
-3. **The exchange is written down.** The company names a type of its own, its link to the record that booked, and what is filled: the one that comes back, the one that goes out, the day, the reason, copies. It is opened in the commit of the exchange, beside a check. Its two jobs are RECORD-FOLLOWS-2 as it is: two buttons and two rules on that type.
-4. **The undo.** The company may name the action that calls that record off. When an exchange brings back into use the very one the last exchange took away, and that record is in a stage from which the action leads, the action is made and no second record is written: its jobs are called off by their rules, a started one stays and is named. In any other stage the exchange was carried out, so it is a new one with a pair of its own.
-5. **Hand over** (the record's own button, and a step of another record that does it): one sentence for each signature place without a standing signature. It refuses nothing.
-
-## Doors and functions that change
-`booking-slot-exchange.ts` (choice, sentence, form, assistant), `booking-binding-schema.ts` and the compiler's check of it, `BookingCapabilityExecutor` (a review of an exchange that moves stock runs in a trial, as a list's does since 0281, and leaves no approval), the gateway's opening of records and the followers' reach (3, 4), the exchange's review page and the signature sentence (`surface-composition.ts`, `booking-task.ts`, linked-step review).
-Migration 0328, five functions from their last text: `booking_fulfil` asks 1 and 2, `booking_owner_live` tells the reasons, `booking_linked_state` by which request each exchange was made (so its record is found by that alone), `staff_member_closed_part` and `staff_part_waits` keep the new part (`asks`) closed. Four new internal functions, called by these only; no grant. Operation reader 241.
+All on the same choice, no new kind of change; each off by default, and without them a design keeps its bytes. Allowing it again with other choices replaces them.
+1. **Only of the same kind.** The company names a link of the booked type. The database compares it on the two, under the locks that hold both; another one, or one that is empty on either, is refused. The page refuses it before the yes and names both kinds as far as the person may read them.
+2. **A reason must be typed.** Refused without one, blanks too. It stands in the history and on the page of the record that booked: when, which one took the place of which, why; before the hand-over too.
+3. **The exchange is written down.** The company names a type of its own, its links to the record that booked, to the one that comes back and to the one that goes out, its day, its reason, and copies. It is made in the commit of the exchange, beside the check. Its two jobs are two buttons and two rules on that type, RECORD-FOLLOWS-2 as it is; the person reads them before the one yes. Before the hand-over nothing is written down: nothing travels twice.
+4. **The undo.** The company may name the action that calls that record off. When the next exchange puts the first one back in its place, and the record is in the stage from which that action leads, the action is made and no second record: its jobs are called off by their rules, a started one stays and is named. In any other stage the exchange was carried out, and this one gets a record and a pair of its own. The page says which, and the way out.
+5. **Hand over**, by the record's own button and by a step of another record: one sentence for the signature places without a standing signature (never asked for, open, declined, voided). It refuses nothing, and says nothing to a person who may not see signatures.
 
 ## Told apart
-What the record of the exchange means is only what the company names here: never its stages or its place. A record of that type typed by hand is never taken for the one an exchange wrote.
+The record of an exchange is found by the request that made the exchange, never by its type, links or day: one typed by hand is never taken for it. What its stages mean is only what the company names here.
+
+## Doors and functions that changed
+- Customize: `booking-slot-exchange.ts` (choice, sentences, form, assistant); the compiler asks `exchangeAsksProblem`, with the rules of an opened record.
+- The gateway opens the second record as it opens the first, and calls the old one off through its own action with the person's own right; the follower's reach has the exchange, with its stock, its diary and both units in the one lock order.
+- A press on a booking that moves stock can be rehearsed: as a list's step since 0281, the trial writes its own approval and takes it back.
+- Migration 0328, five functions from their last text: `booking_fulfil`, `booking_owner_live`, `booking_linked_state`, `staff_member_closed_part`, `staff_part_waits`; four new internal ones.
+- Real sign-in: the part `asks` is closed in the worker's list and in both SQL functions.
+- Assistant: it drafts the choice; it makes no exchange that opens a record, as before.
+
+## Not in it
+- The list to choose from still shows every one; another kind is refused before the yes.
+- A day with an hour on the record of an exchange. A look at the reason on the unit's own page.
+- An exchange cannot be a step of another record or come from a file; there is no such door today, and the database asks there too.
+
+## Controls (`test/evidence/EXCHANGE-ASKS-1.expected-red.json`)
+`ea1-other-kind-taken`, `ea1-reason-not-asked`, `ea1-review-leaves-an-approval`: bookings and stock, the only ones of the five areas it touches. All three red with exactly the tests they name, and restored. 35 older ones on the five functions point at 0328, two have their new text (`gt-exchange-before-the-hand-over`, `pairs-booking-leaves-nothing-behind`); all 7,759 find their text once. Those were not run red again.
+
+## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
+@@GATES@@
+
+## Filed
+- PROOF-3's long run is taken over from fed57069a with the kind and the reason switched on, and its rows (6) and (7) turned round. Its company has no room for one more record type, so it writes no exchange down; `exchange-asks` has a company that does.
+- The assistant's text and schema changed, so two of the five pins of "customer B" in `company-rule-pins.json` were taken again; its release, targets, prompt and approver's text are the same to the byte.
+
+## Test it yourself
+1. Customize: a type Size, a link Size on the thing you hire out. A type Swap with a Day, a text Why, a link to the hire and two links to the thing; stages Open, Carried out, Taken back, with “Take back” marked as cancelling. A type Trip with Direction, Day; two buttons and two rules on Swap, as in RECORD-FOLLOWS-2, for Open and Carried out.
+2. On “Exchange”, choose: the same Size; a reason must be typed; write each exchange down as a Swap; Take back. Publish.
+3. Hand one over. If the hire has a place for a signature, the page says that nobody signed. Confirm.
+4. Exchange it for one of another size: refused, by name. For one of the same size without a reason: refused. With one: you read the Swap and both trips, and say yes once.
+5. Put the first one in order, then exchange back: the Swap and both trips are called off. Do it again after “Finish” on the Swap: a new pair.
