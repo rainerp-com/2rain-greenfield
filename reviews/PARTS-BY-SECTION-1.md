@@ -1,4 +1,36 @@
-Verdict: REVISE
+Verdict: ACCEPT
+420382a07d4cf2cfa6f52e40b56c13ef0c31c67b
+# PARTS-BY-SECTION-1: second code review (`git diff 7fd659a75 420382a07d`; read only, nothing was run)
+C1, C2 and C3 are cured as proposed, and the ruling on the marker is carried out. The cures open nothing new. No blocking point is left. The commit names no test runs, so the new tests and the two new controls have to be seen green, and red, at the join.
+
+## The three points
+- **C1, cured** (`record-fact.ts` `linkedHereOf`, `linkedHereBy`, `waitsThroughLines`). A line with an active state machine of its own is asked for its own stages. The condition itself now says `throughLines`, and compile, check and sentence read it by what it says, not by what the design has now. So an approved condition keeps its meaning when the lines get stages later, which is better than what I proposed. Reader 240 is asked only by the marker. Test in `record-facts.test.ts`: hire lines Out/Back, with and without stages on the hire. The compiled condition is field for field what the code at 2d55460ef makes, and no newer reader is asked. Without the cure both cases fail (the stage "Back" is unknown, or no link is found).
+- **C2, cured** (`0327` `line_cost_read`). Each rule answers for itself, in a fixed order (line table, slip table). `mine` is what counts for this record, `taken` is what its own lines took. Only `taken` is taken off its books, so -21.75 cannot appear. Totals, months and moves come only from the rules that name the record. The linked table takes off `taken`, also for a record that is both. Tests: on PostgreSQL 21.75 + 7.25 = 29.00 with no third row, and a zone that is named and takes parts itself, 14.50 + 21.75 = 36.25; in the unit test 578.25. The control `pbs-rule-by-itself` puts the wrong subtraction back and must give the -21.75 row.
+- **C3, cured** (`declare-cost-plan.ts` `requiredLink`, `lineMover`). A required link gets no button and the choice compiles; the approver reads why, and to add a new line instead. Test: required link, chosen, compiled, no setter, the right sentence.
+- **The ruling, carried out.** The draft must say `throughLines`; without it the change is refused in words, so nobody gets round the closed list by leaving it out. The worker's list and `staff_member_closed_part` both hold `guardMove` + `throughLines`. The SQL text is 0325's with exactly that one row more (compared line by line).
+
+## Opened anything new? No.
+- **Stock and holds:** no file that takes, holds, returns or posts stock is touched.
+- **What a role may see:** the same two questions (cost right, right to read the record the lines stand on) stand before any figure, for every rule; one "no" withholds the whole. `taken` carries only amounts and ids that `parts` already had. No grant and no function owner changed.
+
+## What the join must keep (BATCH-275 at a1630cc48)
+1. **The closed list, one last text.** 275 states `staff_member_closed_part` in 0328, 0329 and 0332. This migration has to come after 0333, and its text must be **0332's plus the row `('guardMove','$.**.throughLines')`**, not 0325's. With 0325's text these nine rows, closed in 275, open again in the real sign-in: `addRatePlanVersion` rhythm and closingDay, `bindRatePlan` rhythm, `declareDocumentGeneration` kind "ready", mark and moments, `declareNumbering` onMoves, `guardMove` linkedActive and linksAgree. If the file stays numbered below 0332, the row for `throughLines` is lost instead. `staff-review-kinds.test.ts` catches both. In `STAFF_PARTS_CLOSED.guardMove` and `credit-limit.test.ts`: all four parts.
+2. **Reader 240 is taken** in the family of operations (`RECORDS_APART_OPERATION_READER`); 241 to 244 too. Give `LINE_COST_OPERATION_READER` 245, and change the bare `240` in `line-host.test.ts`. `rungTable` throws if it is forgotten.
+3. **`module-runtime-interpreter.ts`:** both sides added a last argument to `executeMutationOnClient` (here `verifying`, there the number mode). Keep 275's mode and work `verifying` out of it (`=== 'verificationSentinel'`), at both callers. Keep `withCostFor` before the numbers are given and `keepCostFor` after the insert, in both places where lines are generated and at the create; keep 275's `view` and mode arguments beside them. Keep `linksDiffering` beside `partsOutKept`.
+4. **`stock_cost_shares`:** 0330 states `stock_cost_add` and `stock_cost_plan` again. It still writes all shares in one statement after the entry, so the trigger `taken_keep` holds. With marks a record can have several cost lines in one entry; the trigger adds them up by record, which stays right to the cent for the record.
+5. **Controls that name the closed list's file:** all that name 0332 in 275 (and the seven here that were moved to 0327) must name the new last file, as must the 9 controls of this packet on its own migration.
+6. **Numbers:** suites postgres-595 to 599 are taken in 275 (up to 614), so five new ones, in `ci.yml`, `package.json`, `run-matrix.sh` and the producers list; `CLASSIFIED`, `company-rule-pins.json`, the tenant manifest and the snapshot are made again, not merged by hand.
+
+**Run there:** the five files `parts-by-section*` (new: `-both`), `line-host`, `link-set-later`, `line-rows`, `record-stays`, `billed-stands`, `stock-cost*`, `stock-finish*`, 275's goods marks, records apart and SMALL-GAPS files; unit `parts-by-section`, `record-facts`, `staff-review-kinds`, `credit-limit`, `line-host`, `merge-points-at`; the 16 controls, the two new ones first; the architecture tests. **One test worth adding:** a later cost of 1.00 on parts of two sections whose goods carry two marks (0330 and this trigger together): the sections still add up to the work order. Neither branch can test that alone.
+
+## Filed (no round)
+- **The record was not changed with the cure.** It still says "No function of an earlier migration is stated again" and "14 controls", and does not say that later costs booked before this migration are missing on a section (14.50 instead of 14.70), as was asked. Put it right in the join's record.
+- With two marks on one record a movement's own cent may differ by one from the line of its mark; the record's total does not.
+- The other remarks of the first code review stay filed as they are.
+
+---
+# Below: the first code review, as it stood
+Code verdict then: REVISE
 7fd659a75bbb5ffe0d5584ea36c6450432ee3cae
 # PARTS-BY-SECTION-1: code review (diff from 2d55460ef read; nothing was run)
 FOR THE LANE. The design read's points B1, B2, B4, B5 and R1 to R8 are built (B3 filed by ruling, R6 only on the button's page), and the button is closed as it should be. Three points remain, each small. Cure them with one test each and push; the next read is of these three only.
