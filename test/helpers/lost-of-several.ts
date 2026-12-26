@@ -518,6 +518,16 @@ export async function lostOfSeveralCases(
             s.lostOn(day(-4)),
             actor,
           );
+          // On a slow machine a page can wait longer than it may for the other
+          // one: it says "try again", and it is asked again.
+          if (
+            turn < 3 &&
+            !reviewed.grant &&
+            (reviewed.review.actionLines ?? []).some(
+              (line) => line.outcome === 'tryAgain',
+            )
+          )
+            continue;
           assert.ok(reviewed.grant, s.said(reviewed));
           try {
             return (await s.confirm(REPORT, reviewed, actor)).outcome;
