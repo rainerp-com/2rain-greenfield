@@ -1424,12 +1424,12 @@ test(
           (outcome as { cleanupError?: unknown }).cleanupError,
           undefined,
         );
-        assert.match(
-          String((outcome as Error).message),
-          new RegExp(
-            `of ${PARTY_IDS.entityIds.party.replace(/[.]/gu, '\\.')} through ${partyGet.replace(/[.]/gu, '\\.')} \\(unsupported`,
-            'u',
+        const message = String((outcome as Error).message);
+        assert.ok(
+          message.includes(
+            `of ${PARTY_IDS.entityIds.party} through ${partyGet} (unsupported`,
           ),
+          message,
         );
       },
       q1WitnessPartyDefinition(),

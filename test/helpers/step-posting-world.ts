@@ -22,20 +22,14 @@ import {
 import { enrolBuilderBooks } from './builder-stock-books.js';
 import { seedInventoryValuation } from './inventory-valuation-fixture.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { pageText } from './visible-text.js';
 
 type Values = Record<string, ImmutableJsonValue>;
 
 const PUT_BACK_SLIP = `${NS}:operation.custom_work_order_lines_stock_return_put_back`;
 
 /** What a person reads of a page. */
-export const textOf = (html: string) =>
-  html
-    .replace(/<(script|style)[^>]*>.*?<\/\1>/gsu, '')
-    .replace(/<[^>]+>/gu, ' ')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&amp;', '&')
-    .replace(/\s+/gu, ' ');
+export const textOf = pageText;
 
 export async function stepPostingWorld(
   name: string,
