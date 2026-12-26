@@ -78,10 +78,13 @@ place; a new immutable revision is produced.
 10. The version fixes maximum family counts, collection sizes, expression
     depth, string scalar counts, authored bytes, and normalized bytes. Breach
     is a deterministic diagnostic. The package-byte maximums are
-    **4,194,304 authored and 4,194,304 normalized bytes (4 MiB each)**,
-    raised from 2,097,152 by owner ruling on 2026-10-05 ("raise it"); see the
+    **7,667,712 authored and 7,667,712 normalized bytes**, raised from
+    2,097,152 to 4,194,304 by owner ruling on 2026-10-05 ("raise it") and from
+    there on 2026-12-25 ("Yes, raise it", at most 7,864,320); see the
     correction note below, which also lists six composition bounds raised for
     parity, and [ADR-0070](../decisions/ADR-0070-the-v0-package-byte-maximums-are-4-mib.md).
+    Three family counts were raised by APP-SIZE-1 with its measurements:
+    modules 64 -> 192, surfaces 512 -> 768, operations 1,024 -> 1,536.
 11. Every v0 property is consumed by G1/G2, is traceable to plan §5.1/§5.8 or
     inherited reviewed design, or is the explicit unsupported composition
     seam. No speculative family breadth is admitted.

@@ -668,7 +668,7 @@ test('the output limit covers the final release manifest as well as staged leave
 
 /**
  * STRUCTURAL-LIMITS-RAISE (ADR-0070, owner ruling 2026-10-05): the compiler's own
- * decode (`decodeNormalizedPackage`) admits a package of exactly the 4 MiB
+ * decode (`decodeNormalizedPackage`) admits a package of exactly the
  * normalized maximum and compiles it, and refuses one byte more at
  * `decodeSchemaCheck` with one deterministic diagnostic, before any lowering.
  */
@@ -714,7 +714,7 @@ test('compiler decode admits exactly the normalized byte maximum and refuses one
       occurrenceIndex: 0,
       path: '$',
       phase: 'decodeSchemaCheck',
-      rule: 'normalized package bytes must not exceed 4194304',
+      rule: 'normalized package bytes must not exceed 7667712',
       severity: 'error',
       subjectId: null,
     },

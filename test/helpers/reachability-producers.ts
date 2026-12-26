@@ -146,6 +146,7 @@ export const reachabilityProducers = [
     'test/unit/proof3-refusals.test.ts',
     'test/unit/price-days.test.ts',
     'test/unit/job-gaps-276.test.ts',
+    'test/unit/app-size-once.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -249,6 +250,7 @@ export const reachabilityProducers = [
     'test/unit/record-pairs-customize.test.ts',
     'test/unit/batch-275-older-price.test.ts',
     'test/unit/charge-page.test.ts',
+    'test/unit/app-size-replay.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',
@@ -454,6 +456,7 @@ export const reachabilityProducers = [
     'test/unit/declare-result-mark-customize.test.ts',
     'test/unit/billing-rhythm.test.ts',
     'test/unit/small-gaps-275.test.ts',
+    'test/unit/app-size-claim.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',
@@ -556,6 +559,7 @@ export const reachabilityProducers = [
     'test/unit/ledger-result-read.test.ts',
     'test/unit/goods-marks-customize.test.ts',
     'test/unit/parts-by-section.test.ts',
+    'test/unit/app-size-counts.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -602,6 +606,7 @@ export const reachabilityProducers = [
     'test/compiler/reversibility-census.test.ts',
     'test/compiler/report-company-access.test.ts',
     'test/compiler/report-analysis.test.ts',
+    'test/compiler/app-size-limits.test.ts',
   ]),
   nodeProducer('performance', 'performance', 'test:performance', [
     'test/compiler/performance-budget.test.ts',

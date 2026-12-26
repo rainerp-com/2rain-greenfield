@@ -205,6 +205,7 @@ import {
   type MintedUuid,
   type ReleaseActivationInvalidationEvent,
 } from '@north-star/platform-runtime';
+import { admitImmutableProjections } from '../../runtime/src/request-runtime-view.js';
 import {
   assertTrustedRequestContext,
   type TrustedRequestContext,
@@ -757,6 +758,7 @@ async function loadAuthoritativeSnapshot(
     context.environmentId,
   ]);
   const definition = definitionFromSnapshotRows(context, result.rows);
+  admitImmutableProjections(definition.projections);
   const former = await formerStartsOf(client, context, definition);
   return former.length
     ? Object.freeze({ ...definition, formerStarts: former })

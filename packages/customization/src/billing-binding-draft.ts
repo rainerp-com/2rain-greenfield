@@ -1,3 +1,4 @@
+import { noteUnreadOffer } from './unread-offers.js';
 import { catalogDefinition } from './document-generation-draft.js';
 import { bindOpenItems, isOpenItemIssue } from '@north-star/canonical-model';
 import { isDeepStrictEqual } from 'node:util';
@@ -532,6 +533,7 @@ export function ratePlanBindingTargets(
         )
         .sort((a, b) => a.label.localeCompare(b.label));
   } catch {
+    noteUnreadOffer();
     invoices = [];
   }
   return {

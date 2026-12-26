@@ -52,6 +52,10 @@ const suiteDefinitions = [
       'test/unit/ai-coverage-reachability.test.ts',
       'test/unit/ai-import-corpus.test.ts',
       'test/unit/app-being-updated.test.ts',
+      'test/unit/app-size-claim.test.ts',
+      'test/unit/app-size-counts.test.ts',
+      'test/unit/app-size-once.test.ts',
+      'test/unit/app-size-replay.test.ts',
       'test/unit/apply-split-digests.test.ts',
       'test/unit/approval-composes.test.ts',
       'test/unit/approval-read-state.test.ts',
@@ -585,6 +589,7 @@ const suiteDefinitions = [
     excludedFiles: ['test/compiler/performance-budget.test.ts'],
     expectedFiles: [
       'test/compiler/adopted-language-shape.test.ts',
+      'test/compiler/app-size-limits.test.ts',
       'test/compiler/billing-supply-seam.test.ts',
       'test/compiler/booking-commitments.test.ts',
       'test/compiler/compiler-semantic-profile.test.ts',

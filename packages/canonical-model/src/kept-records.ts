@@ -250,6 +250,8 @@ export function keptWhileLinks(
   const later = (of: Json) =>
     stateIdsOf(of).filter((state) => state !== target(of.initialState));
   return rows(revision, 'relations').flatMap((r) => {
+    // Asked first: only a link of this type leads anywhere.
+    if (target(r.sourceEntity) !== entityId) return [];
     const relationId = String(r.relationId);
     const source = linkedStateSource(revision, entityId, relationId);
     const linked = source && machineOf(revision, source.targetEntityId);

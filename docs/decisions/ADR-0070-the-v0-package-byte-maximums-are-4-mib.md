@@ -151,6 +151,31 @@ maximums at once normalizes and compiles. The bounds stay finite because they
 are what keeps a record page a page; the UX grammar's density guidance still
 applies inside them.
 
+## Second raise: 7,667,712 bytes, and three family counts (added by APP-SIZE-1)
+
+**Owner ruling 2026-12-25: "Yes, raise it"**, from 4,194,304 to at most
+7,864,320. A company with everything ended at 55 record types of its own
+("modules count must not exceed 64") and at 4 MiB.
+
+- **Both byte maximums are 7,667,712**, not 7,864,320. The condition was that the
+  largest design still compiles within the 16,777,216 bytes of output, a cap that
+  is in every release's digest and stays. What an owner builds compiles to 1.9
+  bytes for each of its own; the densest record types the forms make (24 fields,
+  all yes or no) to 2.24, which at 7,864,320 passes the cap. At 7,667,712 they
+  give 16,392,750. 150 record types in the everyday mix are 7,604,752 bytes and
+  give 14,406,546. Fields that stand on no page, which no form makes, cost up to
+  six for one: such a design was over the cap before too, and is refused openly
+  (`COMPILER_OUTPUT_LIMIT_EXCEEDED`), never cut.
+- **Counts**, never ruled on or measured before: `modules` 64 -> **192**,
+  `surfaces` 512 -> **768**, `operations` 1,024 -> **1,536**. 150 types need 159
+  (without line tables), 576 and 1,157; `queries` need 819 of 1,024 and stay.
+- **It is one-way once a real company uses the room.** A stored release is read
+  under the same limits, so they cannot be lowered again, and an older version of
+  the program cannot open such a design. The web server, the staff worker, the
+  verifier and the isolated compile all take the limits from this one constant;
+  all of them are updated before a company uses the room. Until the first real
+  company it can be undone by starting the data afresh (ADR-0066).
+
 ## Enforcement
 
 - `packages/canonical-model/src/constants.ts` (`STRUCTURAL_LIMITS_V0`), read

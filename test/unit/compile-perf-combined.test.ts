@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { serialize } from 'node:v8';
 
 import { assertEveryStepSameAsReferencePath } from '../helpers/compile-step-identity.js';
 
@@ -152,9 +153,17 @@ test('COMPILE-PERF-3: the combined rental, repair and distribution application',
       assert.equal(sent[0]!.tip, steps.at(-1)!.release);
       if (response.status === 'compiled') {
         assert.equal(response.steps.length, chain.length + 1);
+        // APP-SIZE-1: steps are kept packed, so one from before is not the
+        // same object any more; it is the same to the byte, and the one
+        // request above says that none of them was compiled again.
         response.steps
           .slice(0, chain.length)
-          .forEach((step, index) => assert.equal(step, steps[index]));
+          .forEach((step, index) =>
+            assert.ok(
+              serialize(step).equals(serialize(steps[index])),
+              `step ${String(index)} is not the one that was kept`,
+            ),
+          );
       }
     },
   );

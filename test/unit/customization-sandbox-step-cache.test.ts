@@ -334,11 +334,13 @@ test('COMPILE-PERF-3: a caller’s release is digested on every lookup; only a s
 });
 
 test('BATCH-257: a head start is worth it up to as many live changes as the store holds, not at 33', async () => {
+  // APP-SIZE-1: a store that holds 32 keeps the first 32 of 33, so only the
+  // one that does not fit is compiled again; it was all 33 of them.
   for (const [live, again] of [
     [32, 0],
-    [33, 33],
+    [33, 1],
   ] as const) {
-    const cache = createSandboxStepCache();
+    const cache = createSandboxStepCache(32);
     let compiled = 0;
     const pass = async () => {
       compiled = 0;
