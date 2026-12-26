@@ -582,8 +582,8 @@ export function recordLinkedFiguresRead(
         // table stands on is that record's own cost already.
         const { partsFor } = row;
         const here = (currency: string) =>
-          partsFor?.status === 'available' && !partsFor.own
-            ? partsFor.parts
+          partsFor?.status === 'available'
+            ? partsFor.taken
                 .filter(
                   (one) =>
                     one.record === record.recordId && one.currency === currency,

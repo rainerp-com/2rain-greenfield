@@ -19,7 +19,8 @@
 -- them for each record only. It is worked out by 0261's own trace in the same transaction and adds up to the
 -- entry's cents for each record. Its undo is its mirror.
 --
--- Nothing is posted here, and no function of an earlier migration is stated again.
+-- Nothing is posted here. One function of an earlier migration is stated again: staff_member_closed_part, 0325's
+-- text with one row more, so that a condition that looks through a line stays closed in the real sign-in.
 
 CREATE TABLE platform.line_cost_places (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, position bigint GENERATED ALWAYS AS IDENTITY,
@@ -224,12 +225,14 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 CREATE FUNCTION north_star_internal.line_cost_read(released uuid,entity text,record uuid,c uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); rule record; ids uuid[]; told jsonb;
-  counted jsonb:='[]'; moves jsonb:='[]'; waits integer:=0; seen_any boolean:=false; own boolean:=false; host boolean:=false; names jsonb:='{}'; kind text; label text;
-  booked jsonb:='[]'; BEGIN
-  FOR rule IN SELECT * FROM north_star_internal.line_cost_rules(released) r WHERE entity IN (r.host_entity,r.part_entity,r.above_entity) LOOP
+  counted jsonb:='[]'; moves jsonb:='[]'; waits integer:=0; seen_any boolean:=false; own boolean; host boolean; names jsonb:='{}'; label text;
+  -- One record can be named by the lines of others, take parts on lines of its own, and stand above both. Each rule
+  -- answers for itself: what counts for this record (`mine`), and what its own lines took (`taken`), which is in its books.
+  owns boolean:=false; hosts boolean:=false; mine jsonb:='[]'; mine_waits integer:=0; taken jsonb:='[]'; kinds text[]:='{}'; booked jsonb:='[]'; BEGIN
+  FOR rule IN SELECT * FROM north_star_internal.line_cost_rules(released) r WHERE entity IN (r.host_entity,r.part_entity,r.above_entity) ORDER BY r.line_entity,r.slip_line_entity LOOP
     IF NOT (north_star_internal.stock_cost_right(c,released) AND north_star_internal.stock_cost_reads(c,released,rule.host_entity)) THEN
       RETURN jsonb_build_object('status','withheld'); END IF;
-    seen_any:=true; own:=entity=rule.part_entity; host:=entity=rule.host_entity; kind:=rule.part_entity;
+    seen_any:=true; own:=entity=rule.part_entity; host:=entity=rule.host_entity; owns:=owns OR own; hosts:=hosts OR host;
     EXECUTE format('SELECT ARRAY(SELECT l.record_id FROM north_star_module.%I l%s WHERE (l.tenant_id,l.environment_id,l.legal_entity_id)=($1,$2,$3) AND %s%s)',rule.line_tab,
       CASE WHEN host OR own THEN '' ELSE format(' JOIN north_star_module.%I h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.%I)',rule.host_tab,rule.line_host) END,
       CASE WHEN own THEN format('l.%I=$4',rule.line_part) WHEN host THEN format('l.%I=$4',rule.line_host) ELSE format('h.%I=$4',rule.host_above) END,
@@ -261,34 +264,92 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       rule.slip_tab,rule.slip_line,rule.line_part,rule.line_tab,
       CASE WHEN own THEN format(' AND (SELECT l.%I FROM north_star_module.%I l WHERE (l.tenant_id,l.environment_id,l.record_id)=($1,$2,v.line))=$6',rule.line_part,rule.line_tab) ELSE '' END)
       INTO told USING t,e,c,ids,rule.slip_line_entity,record;
-    counted:=counted||(told->'rows'); waits:=waits+(told->>'waits')::integer;
-    IF own THEN moves:=moves||(told->'moves');
-    ELSE names:=names||north_star_internal.stock_cost_names(c,released,rule.part_entity,ARRAY(SELECT DISTINCT (x->>'part')::uuid
+    IF own THEN mine:=mine||(told->'rows'); mine_waits:=mine_waits+(told->>'waits')::integer; moves:=moves||(told->'moves');
+    ELSE counted:=counted||(told->'rows'); waits:=waits+(told->>'waits')::integer; kinds:=kinds||rule.part_entity;
+      IF host THEN taken:=taken||(told->'rows'); END IF;
+      names:=names||north_star_internal.stock_cost_names(c,released,rule.part_entity,ARRAY(SELECT DISTINCT (x->>'part')::uuid
       FROM jsonb_array_elements(told->'rows') x WHERE x->>'part' IS NOT NULL)); END IF; END LOOP;
   IF NOT seen_any THEN RETURN NULL; END IF;
-  IF host THEN
+  IF hosts THEN
     SELECT coalesce(jsonb_agg(b),'[]') INTO booked FROM (SELECT l.currency_code AS currency,max(u.minor_unit) AS scale,sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) AS held,
         coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) FILTER (WHERE EXISTS (SELECT FROM platform.stock_cost_additions a WHERE (a.tenant_id,a.environment_id,a.company_id,a.entry_id)=(t,e,c,l.entry_id) AND a.split='gathered')),0) AS finished
       FROM platform.ledger_dimension_sets s JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id)=(s.tenant_id,s.environment_id,s.company_id,s.set_id)
       JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(l.tenant_id,l.environment_id,l.company_id,l.account_id)
       JOIN platform.ledger_core_roles r ON r.role_id=a.kind_role_id AND r.role_class='expense' JOIN platform.ledger_currencies u ON u.currency_code=l.currency_code
       WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,c) AND s.members @> jsonb_build_array(jsonb_build_object('dimensionId','costObject','entityId',entity,'recordId',record::text)) GROUP BY 1) b; END IF;
-  SELECT h->>'label' INTO label FROM jsonb_array_elements(platform.document_app(t,e,released)->'entities') h WHERE h->>'entityId'=kind LIMIT 1;
-  RETURN (WITH r AS (SELECT x->>'part' AS part,x->>'month' AS month,x->>'currency' AS currency,(x->>'scale')::smallint AS digits,(x->>'minor')::numeric AS minor FROM jsonb_array_elements(counted) x
-      WHERE NOT own OR x->>'part'=record::text),
+  SELECT string_agg(DISTINCT h->>'label',' or ') INTO label FROM jsonb_array_elements(platform.document_app(t,e,released)->'entities') h
+    WHERE h->>'entityId'=ANY(CASE WHEN cardinality(kinds)=0 THEN ARRAY[entity] ELSE kinds END);
+  RETURN (WITH r AS (SELECT x->>'part' AS part,x->>'month' AS month,x->>'currency' AS currency,(x->>'scale')::smallint AS digits,(x->>'minor')::numeric AS minor FROM jsonb_array_elements(counted) x),
+    own_r AS (SELECT x->>'month' AS month,x->>'currency' AS currency,(x->>'scale')::smallint AS digits,(x->>'minor')::numeric AS minor FROM jsonb_array_elements(mine) x WHERE x->>'part'=record::text),
+    here AS (SELECT x->>'part' AS part,x->>'currency' AS currency,max((x->>'scale')::smallint) AS digits,sum((x->>'minor')::numeric) AS minor FROM jsonb_array_elements(taken) x GROUP BY 1,2),
     parts AS (SELECT part,currency,max(digits) AS digits,sum(minor) AS minor FROM r GROUP BY 1,2),
     books AS (SELECT b->>'currency' AS currency,(b->>'scale')::smallint AS digits,(b->>'held')::numeric AS held,(b->>'finished')::numeric AS finished FROM jsonb_array_elements(booked) b),
-    rest AS (SELECT 1 AS n,b.currency,b.digits,b.held-b.finished-coalesce((SELECT sum(p.minor) FROM parts p WHERE p.currency=b.currency),0) AS minor FROM books b UNION ALL SELECT 2,b.currency,b.digits,b.finished FROM books b)
-    SELECT jsonb_build_object('status','available','own',own,'kind',coalesce(label,''),'waiting',waits,
+    rest AS (SELECT 1 AS n,b.currency,b.digits,b.held-b.finished-coalesce((SELECT sum(p.minor) FROM here p WHERE p.currency=b.currency),0) AS minor FROM books b UNION ALL SELECT 2,b.currency,b.digits,b.finished FROM books b)
+    SELECT jsonb_build_object('status','available','own',owns,'kind',coalesce(label,''),'waiting',CASE WHEN owns THEN mine_waits ELSE waits END,'partsWaiting',waits,
       'parts',(SELECT coalesce(jsonb_agg(jsonb_build_object('record',part,'name',names->>part,'currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text)
           ORDER BY part IS NULL,names->>part,part,currency),'[]') FROM parts WHERE minor<>0),
+      'taken',(SELECT coalesce(jsonb_agg(jsonb_build_object('record',part,'currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text) ORDER BY part,currency),'[]') FROM here WHERE minor<>0),
       'totals',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text) ORDER BY currency),'[]')
-          FROM (SELECT currency,max(digits) AS digits,sum(minor) AS minor FROM parts GROUP BY 1) p),
+          FROM (SELECT currency,max(digits) AS digits,sum(minor) AS minor FROM (SELECT currency,digits,minor FROM parts WHERE NOT owns UNION ALL SELECT currency,digits,minor FROM own_r) w GROUP BY 1) p),
       'beside',(SELECT coalesce(jsonb_agg(jsonb_build_object('what',CASE n WHEN 1 THEN 'other' ELSE 'finished' END,'currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text) ORDER BY n,currency),'[]') FROM rest WHERE minor<>0),
-      'months',CASE WHEN own THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('month',month,'currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text) ORDER BY month,currency),'[]')
-          FROM (SELECT month,currency,max(digits) AS digits,sum(minor) AS minor FROM r GROUP BY 1,2 HAVING sum(minor)<>0) p) ELSE '[]' END,
+      'months',(SELECT coalesce(jsonb_agg(jsonb_build_object('month',month,'currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text) ORDER BY month,currency),'[]')
+          FROM (SELECT month,currency,max(digits) AS digits,sum(minor) AS minor FROM own_r GROUP BY 1,2 HAVING sum(minor)<>0) p),
       'moves',(SELECT coalesce(jsonb_agg(jsonb_build_object('day',m->>'day','currency',m->>'currency','amount',round((m->>'minor')::numeric/power(10::numeric,(m->>'scale')::integer),(m->>'scale')::integer)::text) ORDER BY m->>'day',n),'[]')
           FROM jsonb_array_elements(moves) WITH ORDINALITY x(m,n)))); END $$;
+
+-- In the real sign-in (0325's text, one row more; STAFF_PARTS_CLOSED holds the same).
+CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (VALUES
+      ('addDocumentTemplateRevision','$.**.retireCustomerLinks'),
+      ('retireDocumentTemplate','$.**.retireCustomerLinks'),
+      ('addDocumentField','$.**.type ? (@ == "signature")'),
+      ('guardMove','$.**.kind ? (@ == "signed")'),
+      ('addUploadCategory','$.**.visibility ? (@ == "customer")'),
+      ('addLink','$.**.recipientScope'),
+      ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
+      ('declareDocumentGeneration','$.**.taxCode'),
+      ('declareDocumentGeneration','$.**.perLinked'),
+      ('declareDocumentGeneration','$.**.share'),
+      ('declareDocumentGeneration','$.**.kind ? (@ == "unusedTime")'),
+      ('bindRatePlan','$.**.taxCode'),
+      ('addRatePlanVersion','$.**.taxCode'),
+      ('requireApproval','$.**.argumentFields'),
+      ('requireApproval','$.**.changes'),
+      ('requireApproval','$.**.whileIn'),
+      -- Q3, until its own review.
+      ('addRecordType','$.**.pricedLines'),
+      ('declareLifecycle','$.**.receiveStock'),
+      ('declareLifecycle','$.**.sendStockBack'),
+      ('declareLifecycle','$.**.progress'),
+      ('extendLifecycle','$.**.stock'),
+      ('extendLifecycle','$.**.cancels'),
+      -- WAITING-STOCK-1: lines that get free stock with nobody pressing.
+      ('extendLifecycle','$.**.waitsFrom'),
+      ('addLinkedStep','$.**.madeBy'),
+      ('declareLineStock','$.**.beforeApproval'),
+      ('declarePreparedBills','$.**.prepare'),
+      ('addRatePlanVersion','$.**.prepared'),
+      ('addRatePlanVersion','$.**.pricedBy'),
+      ('addRatePlanVersion','$.**.gaps'),
+      ('addRatePlanVersion','$.**.within'),
+      ('bindRatePlan','$.**.pricedBy'),
+      ('bindRatePlan','$.**.gaps'),
+      ('bindRatePlan','$.**.within'),
+      ('guardMove','$.**.kind ? (@ == "creditLimit")'),
+      -- PAPERS-LINKED-1: what stands on linked records, printed.
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "linkedTable")'),
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "worked")'),
+      ('addReportRevision','$.**.kind ? (@ == "chart")'),
+      ('addMeasureRevision','$.**.kind ? (@ == "chart")'),
+      ('addBookingSlotTasks','$.**.corrections'),
+      ('addBookingSlotTasks','$.**.dates'),
+      ('saveListView','$.**.link'),
+      ('addDerivedValue','$.**.kind ? (@ == "made")'),
+      -- PARTS-BY-SECTION-1: an action that waits for the record a line stands on.
+      ('guardMove','$.**.throughLines')
+    ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
+$$;
 
 DO $$ DECLARE f regprocedure; BEGIN
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace

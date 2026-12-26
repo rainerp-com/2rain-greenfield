@@ -108,6 +108,9 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     kind: z.literal('linkedHereIn'),
     /** The other record type's single stored link to this one. */
     relationId: id,
+    /** PARTS-BY-SECTION-1: the link is one of lines, and the states are those
+     * of the record each stands on. */
+    throughLines: z.literal(true).optional(),
     /** States of that other type. */
     stateIds: z.array(id).min(1).max(12),
     /** A record nothing links to passes; absent, it does not. */

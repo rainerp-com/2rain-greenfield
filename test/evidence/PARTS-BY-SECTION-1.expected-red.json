@@ -254,6 +254,40 @@
           "expected": "\"kind\":\"moved\""
         }
       ]
+    },
+    {
+      "name": "pbs-rule-by-itself",
+      "claim": "On a record in two rules nothing is shown that nobody booked: only what its own lines took is taken off its books.",
+      "file": "db/migrations/0327_line_cost_places.sql",
+      "original": "FROM here p WHERE p.currency=b.currency",
+      "replacement": "FROM parts p WHERE p.currency=b.currency",
+      "test": {
+        "files": ["test/postgres/parts-by-section-both.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section-both.test.ts",
+          "name": "its own line and a work order below it: 7.25 and 21.75 are 29.00, and nothing else",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "pbs-through-line-closed",
+      "claim": "A condition that looks through a line stays closed in the real sign-in until its own review (a permission).",
+      "file": "db/migrations/0327_line_cost_places.sql",
+      "original": "      ('guardMove','$.**.throughLines')\n",
+      "replacement": "      ('guardMove','$.**.throughLines_')\n",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "strictly deep-equal"
+        }
+      ]
     }
   ]
 }

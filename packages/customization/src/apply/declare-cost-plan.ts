@@ -44,6 +44,9 @@ export interface CostPlanHost {
   readonly chosen: string | null;
   /** The button that puts a saved line on another one, in words. */
   readonly moves: string | null;
+  /** Every line must name one, and a required link is not changed on a saved
+   * record; so there is no button. */
+  readonly named: boolean;
 }
 
 type Row = Readonly<Json>;
@@ -98,6 +101,11 @@ function waysToCount(def: Row, host: LineStockBinding['host']) {
   });
 }
 
+const requiredLink = (def: Row, relationId: string | undefined) =>
+  rows(def, 'relations').some(
+    (r) => r.relationId === relationId && r.required === true,
+  );
+
 /** Record types whose lines take stock and put its cost on the record. */
 export function costPlanHosts(def: Row): CostPlanHost[] {
   const collects = new Set(
@@ -149,6 +157,7 @@ export function costPlanHosts(def: Row): CostPlanHost[] {
           rows(def, 'operations')
             .find((o) => o.operationId === costFor?.setBy)
             ?.label?.toString() ?? null,
+        named: requiredLink(def, costFor?.relation),
       },
     ];
   });
@@ -158,7 +167,8 @@ export function costPlanHosts(def: Row): CostPlanHost[] {
  * LINK-SET-LATER, A9 lifted for this one link: the action that puts a saved
  * line on another record its parts are for. It asks for the right that edits
  * the line today and no other, and always for a person's yes. None where
- * something else in the design holds the link in place.
+ * something else in the design holds the link in place, nor for a link every
+ * line must have: no action changes a required link (LINK-SET-LATER, S1).
  */
 function lineMover(def: Json, relation: string, lineEntity: string) {
   const edit = rows(def, 'operations').find(
@@ -169,6 +179,7 @@ function lineMover(def: Json, relation: string, lineEntity: string) {
   const operationId = `${relation.replace(':relation.', ':operation.')}_set`;
   if (
     !edit ||
+    requiredLink(def, relation) ||
     list(def, 'operations').some((o) => o.operationId === operationId) ||
     !linkSetMayBeEmitted(classifyLinkDependents(def, relation))
   )
@@ -297,7 +308,9 @@ export function costPlanSentences(from: Row, to: Row): string[] {
             `The parts of each line of “${host.label}” count for what the line names: ${host.chosen}. A line that names one of another record is refused, wherever it is written, and a new line that names none gets the only one there is, where there is only one. Lines that name none stand apart.`,
             `The cost stays posted on “${host.label}”, as before: nothing is posted for this, and no closed month changes. What is put back, put right, scrapped or costs more later follows its line. A line that goes to another one takes its cost along once, on that day; the months before stay. The pages show it only to people who may see what items cost, it cannot be taken off again, and no permission is added.`,
             host.moves === null
-              ? `A line that is saved keeps what it names: something else in this design holds that link in place.`
+              ? host.named
+                ? `A line that is saved keeps what it names: every line must name one, and a link that must be there is not changed once the line is saved. For another one, add a new line that names it.`
+                : `A line that is saved keeps what it names: something else in this design holds that link in place.`
               : `On the page of a “${host.label}” each line gets “${host.moves}”. Whoever may edit the line may use it: they read from which record to which one it goes, the day it counts from and the cost that goes along, and say yes. Where an edit of the line is refused, this is too. The assistant, links and automatic steps cannot use it.`,
           ]
         : [];

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 
 import {
   draftLineBilling,
+  draftLinkedDocument,
   lineBillingKey,
   shareBillingTargets,
 } from '../../packages/customization/src/index.js';
@@ -37,6 +38,77 @@ export const SECTION_STEPS: readonly Step[] = [
     name: 'The parts of a line count for its section',
     draft: (authored) => declareCostPlanChoice(authored, entity(JOB)),
   },
+];
+
+export const SITE = 'custom_sites';
+export const ZONE = 'custom_zones';
+export const PLACE = 'custom_places';
+const takesParts = (label: string): Step => ({
+  name: label,
+  draft: (authored) => {
+    const change = draftLinkedDocument(
+      authored,
+      entity('location'),
+      label,
+      'exactDecimal',
+      {
+        linesLabel: 'Parts',
+        valueLabel: 'Needed',
+        headerReference: { target: entity('party'), label: 'Customer' },
+        reference: { target: entity('item'), label: 'Product' },
+        stock: 'demandAndTakeWithCost',
+        recordCost: true,
+      } as never,
+    );
+    assert.ok(change, label);
+    return change;
+  },
+});
+const named = (label: string) =>
+  recordType(label, [{ label: 'Name', type: 'text', required: true }]);
+const countsFor = (type: string): Step => ({
+  name: `The parts of ${type} count for what a line names`,
+  draft: (authored) => declareCostPlanChoice(authored, entity(type)),
+});
+/** C2 (a): a site takes parts on lines of its own and on its work orders, both
+ * for its zones. */
+export const OWN_AND_BELOW_STEPS: readonly Step[] = [
+  ...BUILD_STEPS,
+  takesParts('Sites'),
+  {
+    name: 'Zones of a site, and what each line is for',
+    draft: () =>
+      set([
+        named('Zones'),
+        link(entity(ZONE), 'Site', entity(SITE), false),
+        link(entity(JOB), 'Site', entity(SITE), false),
+        link(entity(PART), 'For zone', entity(ZONE), false),
+        link(entity(`${SITE}_lines`), 'For zone', entity(ZONE), false),
+      ]),
+  },
+  countsFor(JOB),
+  countsFor(SITE),
+];
+/** C2 (b): a zone is named by the lines of work orders, and takes parts on
+ * lines of its own for its places. */
+export const NAMED_AND_NAMING_STEPS: readonly Step[] = [
+  ...BUILD_STEPS,
+  takesParts('Zones'),
+  {
+    name: 'Places of a zone, and what each line is for',
+    draft: () =>
+      set([
+        named('Sites'),
+        named('Places'),
+        link(entity(ZONE), 'Site', entity(SITE), false),
+        link(entity(JOB), 'Site', entity(SITE), false),
+        link(entity(PLACE), 'Zone', entity(ZONE), false),
+        link(entity(PART), 'For zone', entity(ZONE), false),
+        link(entity(`${ZONE}_lines`), 'For place', entity(PLACE), false),
+      ]),
+  },
+  countsFor(JOB),
+  countsFor(ZONE),
 ];
 
 export const SECTION_PRICE = `${SECTION}_lines`;
@@ -91,6 +163,7 @@ export const SECTION_BILL_STEPS: readonly Step[] = [
       requires: {
         kind: 'linkedHereIn',
         link: relation(`${PART}_for_section`),
+        throughLines: true,
         states: ['Open', 'Closed'],
       },
     }),

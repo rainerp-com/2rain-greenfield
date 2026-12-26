@@ -5,6 +5,7 @@ import {
   marginColumns,
   marginWords,
   partsForWords,
+  takenForWords,
 } from '../../apps/web/src/record-invoiced.js';
 import {
   LINE_COST_OPERATION_READER,
@@ -12,18 +13,29 @@ import {
   lineCostSetters,
 } from '../../packages/canonical-model/src/line-stock.js';
 import {
+  applyCostPlan,
   costPlanHosts,
   costPlanSentences,
 } from '../../packages/customization/src/apply/declare-cost-plan.js';
 import { lineMoveEffects } from '../../apps/web/src/line-cost-move.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
-import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import {
+  applyCustomizationPatches,
+  customPermissionBindings,
+} from '../../packages/customization/src/apply.js';
+import { customizationTargets } from '../../packages/customization/src/index.js';
+import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { recordFactSubmission } from '../../apps/web/src/record-fact-forms.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
-import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
+import { declareCostPlanChoice } from '../helpers/parts-by-section-choice.js';
+import {
+  SECTION_BILL_STEPS,
+  SECTION_STEPS,
+} from '../helpers/parts-by-section-steps.js';
 import { JOB, SECTION } from '../helpers/proof2-make-build.js';
 import { entity } from '../helpers/proof-names.js';
-import { composeSteps } from '../helpers/three-in-one-setup.js';
+import { composeSteps, normalized } from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
 const withIt = composeSteps(SECTION_STEPS).authored as Row;
@@ -95,7 +107,9 @@ const own = (amount: string, waiting = 0) =>
     own: true,
     kind: 'Sections',
     waiting,
+    partsWaiting: 0,
     parts: [],
+    taken: [],
     totals: [{ currency: 'CAD', amount }],
     months: [{ month: '2026-05', currency: 'CAD', amount }],
     beside: [],
@@ -154,6 +168,8 @@ test('a record whose lines name sections keeps its own margin; the rows add up',
     own: false,
     kind: 'Sections',
     waiting: 0,
+    partsWaiting: 0,
+    taken: [],
     parts: [
       { record: 'a', name: 'Frame', currency: 'CAD', amount: '21.75' },
       { record: 'b', name: null, currency: 'CAD', amount: '7.25' },
@@ -180,6 +196,34 @@ test('a record whose lines name sections keeps its own margin; the rows add up',
     [['CAD', '600.00', '0.00', '0.00', '600.00']],
   );
   assert.equal(partsForWords(undefined), null);
+});
+
+test('a section that takes parts itself keeps 578.25, and says both', () => {
+  const both = {
+    ...own('21.75'),
+    kind: 'Places',
+    parts: [{ record: 'a', name: 'Hinge', currency: 'CAD', amount: '14.50' }],
+    taken: [{ record: 'a', currency: 'CAD', amount: '14.50' }],
+  };
+  assert.deepEqual(
+    marginWords({
+      posted,
+      labour: undefined,
+      invoiced: billed,
+      partsFor: both,
+    }).rows,
+    [['CAD', '600.00', '0.00', '21.75', '21.75', '578.25']],
+  );
+  assert.deepEqual(partsForWords(both)!.rows.at(-1), [
+    'Together',
+    'CAD',
+    '21.75',
+  ]);
+  assert.deepEqual(takenForWords(both)!.rows, [
+    ['Hinge', 'CAD', '14.50'],
+    ['Together', 'CAD', '14.50'],
+  ]);
+  assert.equal(takenForWords(own('21.75')), null);
 });
 
 test('a section says when a line came or went, and that hours are not in it', () => {
@@ -312,5 +356,67 @@ test('the yes names both sections, the day and what moves', () => {
   assert.equal(
     told({ cost: [], waiting: 1 })[1],
     '1 movement of it is not posted yet. Its cost follows the line.',
+  );
+});
+
+test('where every line must name its section the choice is made, without a button', () => {
+  const before = structuredClone(without);
+  const link = (before.relations as Row[]).find(
+    (one) =>
+      one.relationId === 'northstar.app:relation.custom_jobs_lines_for_section',
+  )!;
+  link.required = true;
+  const after = structuredClone(before);
+  assert.equal(
+    applyCostPlan(
+      after,
+      declareCostPlanChoice(after, entity(JOB)) as Parameters<
+        typeof applyCostPlan
+      >[1],
+    ),
+    null,
+  );
+  assert.equal(hasLineCostFor(after), true);
+  assert.deepEqual([...lineCostSetters(after)], []);
+  assert.ok(compile(after), 'the design is refused');
+  const [, , saved] = costPlanSentences(before, after);
+  assert.match(
+    saved!,
+    /every line must name one.*For another one, add a new line that names it/u,
+  );
+  assert.doesNotMatch(saved!, /something else in this design/u);
+});
+
+test('a condition through a line says so, and stays closed in the real sign-in', () => {
+  const waits = SECTION_BILL_STEPS.findIndex((step) =>
+    step.name.startsWith('It starts when a line for it'),
+  );
+  const change = SECTION_BILL_STEPS[waits]!.draft({}) as {
+    requires: Record<string, unknown>;
+  };
+  const before = composeSteps(SECTION_BILL_STEPS.slice(0, waits));
+  const target = customizationTargets(
+    normalized(before.authored) as never,
+  ).guardMoves!.find((one) => one.entityId === entity(SECTION))!;
+  const from = target.linkedHere!.find(
+    (one) => one.relationId === change.requires.link,
+  )!;
+  const drafted = recordFactSubmission(target, {
+    requires: 'linkedHereIn',
+    linkedHere: from.relationId,
+    [`stage:${from.states.find((one) => one.label === 'Open')!.id}`]: 'on',
+    [`stage:${from.states.find((one) => one.label === 'Closed')!.id}`]: 'on',
+  });
+  assert.deepEqual(drafted, change.requires, 'the form leaves the marker out');
+  assert.equal(holdsClosedPart(change as never), true);
+  const { throughLines, ...unmarked } = change.requires;
+  assert.equal(throughLines, true);
+  const tried = applyCustomizationPatches(before.base, [
+    ...before.changes.map((one) => one.patch),
+    { ...change, requires: unmarked } as never,
+  ]);
+  assert.match(
+    JSON.stringify(tried),
+    /there is a line\. Say that the stage of the record it stands on is asked/u,
   );
 });

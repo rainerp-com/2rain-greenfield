@@ -136,6 +136,8 @@ import {
   marginColumns,
   marginWords,
   partsForWords,
+  takenForWords,
+  type PartsForWords,
   type MarginParts,
   type RaisedFromRecords,
 } from './record-invoiced.js';
@@ -7421,20 +7423,27 @@ function renderCostObjectProfitAndLoss(
 
 /** PARTS-BY-SECTION-1: the parts by what their lines name. */
 function renderPartsFor(partsFor: SemanticRecordDto['partsFor']): string {
-  const words = partsForWords(partsFor);
-  if (!words) return '';
-  return (
-    '<div data-parts-for>' +
-    (words.rows.length
-      ? htmlTable(
-          'Parts by what their lines name',
-          [...words.heads],
-          words.rows.map((row) => [...row]),
+  const table = (words: PartsForWords | null, caption: string) =>
+    !words
+      ? ''
+      : (words.rows.length
+          ? htmlTable(
+              caption,
+              [...words.heads],
+              words.rows.map((row) => [...row]),
+            )
+          : '') +
+        words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('');
+  const both = partsFor?.status === 'available' && partsFor.own;
+  const body =
+    table(partsForWords(partsFor), 'Parts by what their lines name') +
+    (both
+      ? table(
+          takenForWords(partsFor),
+          'Parts taken on this record or below it, by what their lines name',
         )
-      : '') +
-    words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('') +
-    '</div>'
-  );
+      : '');
+  return body ? `<div data-parts-for>${body}</div>` : '';
 }
 
 /** MADE-PLAN-1: planned when it was opened, the cost so far, the difference. */

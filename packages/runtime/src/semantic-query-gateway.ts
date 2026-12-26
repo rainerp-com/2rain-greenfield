@@ -189,16 +189,26 @@ export type PartsFor =
   | { readonly status: 'withheld' }
   | {
       readonly status: 'available';
+      /** Other records' lines name this one: `totals`, `months`, `moves` and
+       * `waiting` are of those parts, its own, and of nothing else. */
       readonly own: boolean;
-      /** What a line names, as the company calls it. */
+      /** What a line of `parts` names, as the company calls it. */
       readonly kind: string;
-      /** Movements of these lines that are not in the books yet. */
+      /** Movements that are not in the books yet: of `totals`, and of `parts`. */
       readonly waiting: number;
+      readonly partsWaiting: number;
+      /** What lines took on this record or below it, by what they name. */
       readonly parts: readonly {
         /** Null: the lines that name none. */
         readonly record: string | null;
         /** Null: this person may not read it. */
         readonly name: string | null;
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+      /** Of `parts`, what lines of this very record took: in its own books. */
+      readonly taken: readonly {
+        readonly record: string | null;
         readonly currency: string;
         readonly amount: string;
       }[];

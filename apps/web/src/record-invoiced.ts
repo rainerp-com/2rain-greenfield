@@ -507,16 +507,19 @@ export function linkedFiguresWords(
   };
 }
 
+export interface PartsForWords {
+  readonly heads: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+  readonly notes: readonly string[];
+}
 /**
  * PARTS-BY-SECTION-1: what parts cost by what their lines name. On the record
  * they were taken on the rows add up to its cost in the books; on a record that
  * lines name, its own parts by month, and when a line came or went.
  */
-export function partsForWords(partsFor: SemanticRecordDto['partsFor']): {
-  readonly heads: readonly string[];
-  readonly rows: readonly (readonly string[])[];
-  readonly notes: readonly string[];
-} | null {
+export function partsForWords(
+  partsFor: SemanticRecordDto['partsFor'],
+): PartsForWords | null {
   if (!partsFor) return null;
   if (partsFor.status === 'withheld')
     return {
@@ -524,11 +527,6 @@ export function partsForWords(partsFor: SemanticRecordDto['partsFor']): {
       rows: [],
       notes: ['The cost of the parts is not shown to you.'],
     };
-  const waits = partsFor.waiting
-    ? [
-        `${partsFor.waiting === 1 ? '1 movement is' : `${String(partsFor.waiting)} movements are`} not posted yet and not in it.`,
-      ]
-    : [];
   if (partsFor.own)
     return {
       heads: ['Month', 'Currency', 'Parts'],
@@ -556,9 +554,24 @@ export function partsForWords(partsFor: SemanticRecordDto['partsFor']): {
             : `On ${day} a line came from another record with ${currency} ${amount}. What was billed before does not change.`,
         ),
         'Time clocked on lines that name this record has no cost here, so it is not in it.',
-        ...waits,
+        ...waitsWords(partsFor.waiting),
       ],
     };
+  return takenForWords(partsFor);
+}
+const waitsWords = (waiting: number) =>
+  waiting
+    ? [
+        `${waiting === 1 ? '1 movement is' : `${String(waiting)} movements are`} not posted yet and not in it.`,
+      ]
+    : [];
+
+/** What lines took on a record or below it, by what they name; beside its own
+ * parts where the record is named by lines too. */
+export function takenForWords(
+  partsFor: SemanticRecordDto['partsFor'],
+): PartsForWords | null {
+  if (partsFor?.status !== 'available') return null;
   const rows = [
     ...partsFor.parts.map((one) => [
       one.record === null
@@ -575,7 +588,7 @@ export function partsForWords(partsFor: SemanticRecordDto['partsFor']): {
       one.amount,
     ]),
   ];
-  if (!rows.length && !partsFor.waiting) return null;
+  if (!rows.length && !partsFor.partsWaiting) return null;
   const currencies = [...new Set(rows.map((row) => row[1]!))].sort();
   return {
     heads: [partsFor.kind, 'Currency', 'Cost'],
@@ -587,6 +600,6 @@ export function partsForWords(partsFor: SemanticRecordDto['partsFor']): {
         combined(rows.filter((row) => row[1] === currency).map((r) => r[2]!)),
       ]),
     ],
-    notes: waits,
+    notes: waitsWords(partsFor.partsWaiting),
   };
 }

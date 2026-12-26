@@ -33,6 +33,7 @@ export function recordFactSubmission(
     ? {
         kind: 'linkedHereIn',
         link: from.relationId,
+        ...(from.throughLines && { throughLines: true as const }),
         states: states.map((state) => state.label),
         ...(form.whenNone === 'allow' ? { whenNone: 'allow' as const } : {}),
         ...(from.stays && form.stays === 'yes' ? { stays: true as const } : {}),
