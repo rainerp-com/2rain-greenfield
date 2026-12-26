@@ -51,3 +51,4 @@ Base: packet/BATCH-275 at `3042aa2e4` (main 0f43a8347 in it; its last read is AC
 - EXCHANGE-ASKS-1: BUILT, take `8c9dd61dd`.
 - SCAN-CLEAN-2: ACCEPT, take `6b38cb614` (four later one-line trims read by the orchestrator, 08:25Z).
 - COST-HOME-1: BUILT, its record is final: take `eaba82a15`.
+- ASSET-VOID-GUARD-1: BUILT, take `cfced2b8a`.
