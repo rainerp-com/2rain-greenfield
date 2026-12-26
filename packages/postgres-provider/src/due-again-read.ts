@@ -277,7 +277,7 @@ function subjectStep(
   const { field, states } = over(rule.entityId);
   const stands =
     field && states.length
-      ? ` AND d.${due.column(field)}::text IS DISTINCT FROM ALL(${bind(states)}::text[])`
+      ? ` AND coalesce(d.${due.column(field)}::text, '') <> ALL(${bind(states)}::text[])`
       : '';
   const amount = !use
     ? 'NULL::numeric'

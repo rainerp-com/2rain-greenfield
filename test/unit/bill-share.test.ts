@@ -99,6 +99,11 @@ test('an amount below what is billed never gives a negative step', () => {
     told({}),
     /Billed so far 40 %, CAD 4,000\.00 of CAD 20,000\.00\. At most 60 % more, CAD 16,000\.00, is still to bill\. CAD 1,000\.00 of it was credited\. A credit gives no share back/u,
   );
+  // CANCELLED-ASKS-1: a cancelled record asks for no more; what is billed stays.
+  assert.match(
+    told({ cancelled: true }),
+    /Billed so far 40 %, CAD 4,000\.00 of CAD 20,000\.00\. This record is cancelled: the other CAD 16,000\.00 is not to be billed\. CAD 1,000\.00 of it was credited\./u,
+  );
   // A credit is never told as deposit money, and what is not told is said.
   assert.match(
     told({}),

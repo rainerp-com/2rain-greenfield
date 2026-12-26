@@ -138,6 +138,10 @@ export async function inBatches<T, R>(
 export function lineStockPositionRead(
   queries: Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>,
   pool?: Pool,
+  /** The served storage; it says which stage a record starts in. */
+  storageFor:
+    | ((view: RequestRuntimeView) => Promise<StorageTargetPayloadV1>)
+    | undefined = pool && ((view) => storageOf(pool, view)),
 ) {
   return async (
     view: RequestRuntimeView,
@@ -160,7 +164,7 @@ export function lineStockPositionRead(
             record.recordId,
             operationId,
             binding,
-            pool && (await storageOf(pool, view)),
+            await storageFor?.(view),
           );
           // CANCELLED-ASKS-1: no button bills it here, so none is said to.
           const billing =

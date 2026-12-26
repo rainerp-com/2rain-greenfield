@@ -349,6 +349,7 @@ export const reachabilityProducers = [
     'test/unit/zone-data-guard.test.ts',
     'test/unit/cost-home-sources.test.ts',
     'test/unit/opened-fills.test.ts',
+    'test/unit/cancelled-asks.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',

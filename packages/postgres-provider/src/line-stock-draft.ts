@@ -91,6 +91,8 @@ import { itemTrackingMode } from './inventory-write-invariants.js';
 import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
 import { requireHeldBackPlace } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { stageFieldOf } from '../../runtime/src/bill-stages.js';
+import { cancelledStagesIn } from './first-stage.js';
 import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js';
 import {
   actionLineNumber,
@@ -509,8 +511,9 @@ async function draftTake(
       : ', NULL::text AS location';
   // APPROVAL-COMPOSES-1: the record's state, read under the same lock.
   const takeIn = binding.host.takeIn;
-  const hostState = takeIn
-    ? `, ${storage.column(host, takeIn.field)}::text AS state`
+  const stateField = takeIn?.field ?? stageFieldOf(input.view, host.entityId);
+  const hostState = stateField
+    ? `, ${storage.column(host, stateField)}::text AS state`
     : ', NULL::text AS state';
   const held = await client.query<{
     company: string;
@@ -534,6 +537,16 @@ async function draftTake(
   // never gets here; while the slip waits, no move takes the record out.
   if (takeIn && !takeIn.states.includes(String(record.state)))
     return refuse(lineStockStepRefusal(input.view, binding, 'taken'));
+  // CANCELLED-ASKS-1: a cancelled record wants no goods, also where the
+  // owner named no stages for Take.
+  if (
+    cancelledStagesIn(input.view, input.target, host.entityId).includes(
+      String(record.state),
+    )
+  )
+    return refuse(
+      `${record.label || 'This record'} is cancelled, so nothing more is taken for it. Nothing was taken.`,
+    );
 
   // 2. Stale slips and returns: discarded only from Ready (N8).
   const discarded: string[] = [];
