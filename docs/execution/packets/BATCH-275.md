@@ -1,6 +1,6 @@
 # BATCH-275 — accepted pieces joined, and their crossings with batches 271 to 274
 
-Status: BUILDING (pieces are still being joined)
+Status: BUILDING (all pieces joined at `f17525114`; the last checks run)
 CI tier: pending full
 Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged up to `3fbac7a9d`. Integrator lane: no new feature.
 
@@ -17,6 +17,7 @@ Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged u
 | STOCK-SPEED-1 | `c7ae8942d`, `8c44c0dd9` | 0331, none | Receiving and sending back goods answer in about two seconds instead of four to seven, and no longer slow down with each delivery. |
 | SMALL-GAPS-275 | `21006a67c`, `4b5a80702` | 0332, pages 242, operations 243 and 244 | An action can give a record its own number, such as a contract number at Agree. A list shows what is done and not billed yet, and an action can ask that the customer is still active and owns the machine. |
 | CREDIT-FREES-1 | `45a17629f`, `3411f6821` | 0333, none | When you credit a whole bill line, you are asked whether the work is billed again. If yes, the next press bills it once more, and only once. |
+| PARTS-BY-SECTION-1 | `420382a07`, `f17525114` | 0334, operation 245 | One work order can serve several sections of a job, and each part's cost counts for the section its line names. A button moves a saved line to another section of the same job. |
 
 ## Where they meet
 1. **Two units, four jobs (owed).** Two units of one order, each with its delivery and its collection in one list: four jobs, never five. Another last day moves that unit's collection alone; a unit taken off calls off its own two. `batch-275-joined`.
@@ -28,6 +29,8 @@ Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged u
 7. **A price per month under every rhythm (owed).** 930.00 a month, 11 June to 1 August: 620.00 + 930.00 by the month, 860.00 + 690.00 every 28 days, 1,550.00 once, 155.00 + 915.00 + 480.00 through the 15th; changed from 28 days to monthly on the running hire still 1,550.00. Every bill tells its days. `batch-275-rhythm`.
 8. **Units, a price per month and the shops (owed).** One order: a whole July 930.00, ten days 300.00, one day 30.00 (930.00 / 31); another order 930.00. By shop: 1,260.00 and 930.00, and the whole is the income statement. `batch-275-joined`.
 9. **Credited whole, billed again in another rhythm (owed).** 1 June to 1 August is 2,010.00. The only bill of 840.00 credited and freed, then by the month: 1,020.00 + 990.00; the credit cannot be voided while its days stand on the new bill. The first of two bills credited, then once at the end: 2,010.00 in all. `batch-275-rhythm`.
+
+10. **A later cost over two sections and two shops.** Three bolts at 10.00, two for the frame (North, South), one for the gate (North); 1.00 of freight on nine: the frame 20.22, the gate 10.11, North 20.22, South 10.11, the job 30.33; taken out again, all as before. `batch-275-sections`.
 
 ## Found on the way
 - **An invoice that Generate drafts cannot get a shop by hand.** The edit of a saved record takes no link (PROOF-3, row 10), so 1A's "Not marked until a person fills it" has no button yet. No amount is wrong; for the orchestrator.
