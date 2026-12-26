@@ -50,6 +50,11 @@
           "file": "test/postgres/lines-move-ordered.test.ts",
           "name": "billed with this job as its cost: the line stays, 125.00 on one job",
           "expected": "a line went away from the bill of what was ordered for it"
+        },
+        {
+          "file": "test/postgres/lines-move-ordered.test.ts",
+          "name": "a pump of 32.00 on a draft of a bill: stays",
+          "expected": "a line went away from the draft bill of its pump"
         }
       ]
     },
@@ -139,7 +144,7 @@
         {
           "file": "test/postgres/lines-move-made.test.ts",
           "name": "the undo of the press names the record its lines are on",
-          "expected": "an undo left lines behind on another record"
+          "expected": "an undo did not see lines on another record"
         }
       ]
     },

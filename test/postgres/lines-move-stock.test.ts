@@ -24,8 +24,12 @@ test('what is held goes with a line, and what was booked stays', (t) =>
           'SELECT count(*)::text AS n FROM platform.ledger_entries',
         )
       ).rows[0]!.n;
-    const hose = await w.item('HOSE');
-    await (await w.buy([[hose, '90', '7.25']])).receive();
+    // Each case has goods of its own: none uses up what another counts on.
+    let hose = '';
+    const stock = async (many: string) => {
+      hose = await w.item('HOSE');
+      await (await w.buy([[hose, many, '7.25']])).receive();
+    };
     /** Two tasks with 4 and 2 hoses, open: 6 held. */
     const two = async (name: string, open = true) => {
       const { id } = await w.job(name, [], {}, {}, false);
@@ -40,6 +44,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
     await t.test(
       '4 and 2 held: 6 before, 6 after, on two records',
       async () => {
+        await stock('20');
         const one = await two('H-1');
         const other = await two('H-2');
         assert.equal(await m.heldSum(one.id), 6);
@@ -73,6 +78,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
     await t.test(
       'a part that was taken stays with its cost; its task goes',
       async () => {
+        await stock('20');
         const one = await two('T-1');
         await w
           .press(`${PART}_stock_draft_take`, {
@@ -105,6 +111,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
     await t.test(
       'into a record that holds: 3 of 4 are free, 3 held, 1 short',
       async () => {
+        await stock('20');
         const free = Number((await w.shelf(hose)).split(' / ')[0]);
         const eat = await w.job('E-0', [[hose, String(free - 3)]]);
         const other = await w.job('E-1', []);
@@ -122,6 +129,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
       },
     );
     await t.test('another place: not a place for these lines', async () => {
+      await stock('20');
       const one = await two('P-1');
       const elsewhere = await w.outPlace();
       const other = await w.job('P-2', [], {}, { location: elsewhere });
@@ -134,6 +142,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
       await w.move(JOB, one.id, 'close');
     });
     await t.test('a slip that waits, on either record, stops it', async () => {
+      await stock('20');
       const one = await two('S-1');
       const other = await two('S-2');
       await w.press(`${PART}_stock_draft_take`, { recordId: other.id });
@@ -150,6 +159,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
       assert.equal(await m.heldSum(one.id), 6);
     });
     await t.test('a take or a receipt at the same time', async () => {
+      await stock('90');
       for (let round = 0; round < 3; round += 1) {
         const one = await two(`Q-${String(round)}`);
         const other = await two(`R-${String(round)}`);
@@ -174,6 +184,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
     await t.test(
       'the kept plans: together what was planned before the move',
       async () => {
+        await stock('20');
         const one = await two('K-1');
         const plans = async (id: string) =>
           (

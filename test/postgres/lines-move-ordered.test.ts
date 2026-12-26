@@ -165,6 +165,7 @@ test('what was ordered for a line', { timeout: 900_000 }, (t) =>
                 into: other.recordId,
               }),
               /a bill for what was ordered for it names this record as its cost/u,
+              'a line went away from the draft bill of its pump',
             );
           },
         );
