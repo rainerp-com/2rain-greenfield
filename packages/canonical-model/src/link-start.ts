@@ -146,12 +146,12 @@ export function linkIsMoreThanAName(
   asked: ReadonlySet<string> = new Set(),
 ): string | null {
   for (const path of uses(relationId)) {
-    if (COPIED.test(path) || LINK_ONLY_A_NAME.some((one) => one.test(path)))
-      continue;
-    return (
-      LINK_MORE_THAN_A_NAME.find(([one]) => one.test(path))?.[1] ??
-      'another part of the application works by it'
-    );
+    if (COPIED.test(path)) continue;
+    // What decides is asked first: a harmless place never hides it.
+    const why = LINK_MORE_THAN_A_NAME.find(([one]) => one.test(path))?.[1];
+    if (why) return why;
+    if (!LINK_ONLY_A_NAME.some((one) => one.test(path)))
+      return 'another part of the application works by it';
   }
   const below = new Set([...asked, relationId]);
   for (const to of copiedInto(definition, relationId))

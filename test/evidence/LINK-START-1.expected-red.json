@@ -6,8 +6,8 @@
       "name": "link-start-decides-in-silence",
       "claim": "A link that decides who sees, approves, is billed, booked or counted is never filled in by itself, nor one that nobody has ruled on.",
       "file": "packages/canonical-model/src/link-start.ts",
-      "original": "    if (COPIED.test(path) || LINK_ONLY_A_NAME.some((one) => one.test(path)))\n      continue;",
-      "replacement": "    if (path) continue;",
+      "original": "    if (why) return why;\n    if (!LINK_ONLY_A_NAME.some((one) => one.test(path)))",
+      "replacement": "    if (why && path === '') return why;\n    if (path === '')",
       "test": {
         "files": ["test/unit/link-start.test.ts"]
       },
@@ -189,6 +189,62 @@
           "file": "test/unit/link-start.test.ts",
           "name": "the rule asks for its own reader; one that existed keeps its own",
           "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "link-start-fill-takes-a-moment",
+      "claim": "A button that fills in lines still works once the hour of a line starts from its record.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "              expandedInput(line, prepared.input),",
+      "replacement": "              prepared.input,",
+      "test": {
+        "files": ["test/postgres/link-start-fill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start-fill.test.ts",
+          "name": "lines filled in by a button start at the hour of their record, as typed ones do",
+          "expected": "ordinary module fields accept scalar values only"
+        }
+      ]
+    },
+    {
+      "name": "link-start-one-holds-back-all",
+      "claim": "One value that cannot follow a changed link does not hold back the others, amounts among them, in silence.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!accepted && effect.kind === 'setRelationEffect') {",
+      "replacement": "  if (!accepted && effect.kind !== 'setRelationEffect') {",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "one value that cannot follow stays and says so; the link and all the others follow",
+          "expected": "2.5 !== 9"
+        }
+      ]
+    },
+    {
+      "name": "link-start-address-of-before",
+      "claim": "A changed link takes the whole address along, or empties the whole old one.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  await updateRecord(client, entity, expandedInput(entity, prepared.input));",
+      "replacement": "  await updateRecord(\n    client,\n    entity,\n    expandDateTimeInputs(entity, prepared.input),\n  );",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "every kind of field is filled from the site, exactly",
+          "expected": "the gate is still the one of before"
+        },
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "one value that cannot follow stays and says so; the link and all the others follow",
+          "expected": "Otherham"
         }
       ]
     }

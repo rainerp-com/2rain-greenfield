@@ -792,7 +792,9 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
               one.fieldId === fieldId && one.logicalType === 'currencyCode',
           )
             ? 'It is filled in when a record is made with it empty, and never afterwards.'
-            : 'It is filled in when a record is saved with it empty, also a record saved before this change.'
+            : rule.referenceValueFieldId !== undefined
+              ? 'It is filled in when a record is saved with it empty, also a record saved before this change.'
+              : 'It is filled in when a record is made with it empty. A record saved before this change gets nothing.'
         } A person may choose something else, and what they chose stays.`,
         `  A later change of the linked record changes no saved record. When a record gets another link, what nobody chose follows it.`,
         `  Whoever saves the record must be able to read ${several ? 'each place it is asked in' : 'that'}; otherwise nothing is filled in, and the page says so without naming the record.${isLink(to, fieldId) ? ' An archived record, or one of another company, is never filled in. While this stands, the link stays no more than a name: it cannot be made to decide what somebody sees, who approves, or what is billed, booked or counted as stock.' : ''}`,

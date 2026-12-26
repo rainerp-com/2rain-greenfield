@@ -4051,7 +4051,7 @@ export function bindLineTotals(
         ? fieldIsWorkedWith(v6, fieldId)
         : null;
     if (worked)
-      return `${label} is given by a person and does not start by itself, because ${worked}.`;
+      return `${label}, which starts as ${names.source}, is given by a person and cannot be filled in by itself, because ${worked}. Take that rule off (“What a field starts as”), or leave this change out.`;
     if (own && owned(live(own.targetEntity.targetId) ?? owner) && !owned(owner))
       return `${label} belongs to one company, and ${String(owner.label)} is shared by all of them.`;
     if (target && 'businessKey' in target && target.businessKey !== undefined)

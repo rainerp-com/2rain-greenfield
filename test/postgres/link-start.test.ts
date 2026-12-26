@@ -9,6 +9,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { samePlaceValue } from '../../packages/canonical-model/src/starting-value.js';
+import { COMPANY } from '../agent/agent-world.js';
 import {
   changeSet,
   CONTRACTS,
@@ -86,10 +88,98 @@ const DEPOT_STEPS = [
     },
   ]),
 ];
+/** A visit that must name somebody, and a note a contract may not have. */
+const VISITS = 'custom_visits';
+const PRICED = ['custom_tours', 'custom_rounds'];
+const V = 'v6';
+const LIMIT = [
+  changeSet([
+    {
+      kind: 'addRecordType',
+      label: 'Visits',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    link(VISITS, 'party', 'Customer'),
+    link(VISITS, PEOPLE, 'Handler', true),
+    ...PRICED.flatMap((type, at) => [
+      {
+        kind: 'addRecordType',
+        label: at ? 'Rounds' : 'Tours',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Note', type: 'text' },
+          { ...cad('Day price'), required: true },
+        ],
+      },
+      link(type, SITES, 'Site'),
+    ]),
+  ]),
+  // The same rules, once with the price first and once with the note first.
+  ...PRICED.flatMap((type, at) => {
+    const rules = [
+      ['day_price', 'day_price'],
+      ['note', 'access_note'],
+    ].map(([to, from]) => ({
+      kind: 'declareStartingValue',
+      entity: entity(type),
+      fieldId: field(`${type}_${to!}`),
+      from: `${relation(`${type}_site`)} ${field(`${SITES}_${from!}`)}`,
+    }));
+    return at ? rules.reverse() : rules;
+  }),
+  {
+    ...salesRule,
+    entity: entity(VISITS),
+    fieldId: relation(`${VISITS}_handler`),
+    from: `${relation(`${VISITS}_customer`)} ${relation('custom_party_salesperson')}`,
+  },
+  {
+    kind: 'addValidation',
+    rule: {
+      kind: 'validationRule',
+      schemaVersion: V,
+      ruleId: 'northstar.app:rule.custom_entry',
+      targetId: entity(CONTRACTS),
+      boundOperationIds: ['create', 'update'].map(
+        (one) => `northstar.app:operation.${CONTRACTS}_${one}`,
+      ),
+      trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: V },
+      absence: { kind: 'validationThreeValued', schemaVersion: V },
+      effect: 'refuse',
+      existingRecords: 'grandfather',
+      message: 'No contract for a site without entry.',
+      fieldAnchors: [field(`${CONTRACTS}_access_note`)],
+      predicate: {
+        kind: 'comparison',
+        schemaVersion: V,
+        operator: 'notEqual',
+        left: {
+          schemaVersion: V,
+          kind: 'field',
+          fieldId: field(`${CONTRACTS}_access_note`),
+          select: 'value',
+        },
+        right: {
+          schemaVersion: V,
+          kind: 'literal',
+          scalar: { kind: 'text', value: 'No entry' },
+        },
+      },
+    },
+  },
+];
+const STEPS = [
+  salesRule,
+  changeSet([leadRule, ...EVERY_LOCAL.map(fromSite)]),
+  ...DEPOT_STEPS,
+  ...LIMIT,
+];
 const shop = () =>
-  (shared ??= openLinkStartShop('link-start', [
-    changeSet([salesRule, leadRule, ...EVERY_LOCAL.map(fromSite)]),
-    ...DEPOT_STEPS,
+  (shared ??= openLinkStartShop('link-start', STEPS, [
+    [VISITS, 'customer'],
+    ...PRICED.map((type) => [type, 'site'] as const),
   ]));
 
 test('a contract gets the salesperson of its customer, or says why not', async () => {
@@ -276,6 +366,15 @@ const SITE_VALUES = {
   },
 };
 
+const OTHER_GATE = {
+  schemaVersion: 'northstar.address-value/v1',
+  text: '2 Other Road, Otherham',
+  lines: ['2 Other Road'],
+  city: 'Otherham',
+  country: 'CA',
+  pin: { kind: 'user', latitude: '46.25', longitude: '-74.5' },
+};
+
 test('every kind of field is filled from the site, exactly', async () => {
   const s = await shop();
   const site = await s.site(SITE_VALUES);
@@ -311,6 +410,7 @@ test('every kind of field is filled from the site, exactly', async () => {
     terms: option(SITES, 'monthly'),
     paid_in: 'USD',
     day_price: '90',
+    gate: OTHER_GATE,
   });
   await s.relink(CONTRACTS, contract, 'site', next);
   const { values } = await s.read(CONTRACTS, contract);
@@ -319,6 +419,155 @@ test('every kind of field is filled from the site, exactly', async () => {
   assert.equal(at('terms'), option(CONTRACTS, 'monthly'));
   assert.equal(Number(at('day_price')), 90);
   assert.equal(at('paid_in'), 'CAD');
+  const theirs = (await s.read(SITES, next)).values[field(`${SITES}_gate`)];
+  assert.ok(
+    samePlaceValue(at('gate'), theirs),
+    'the gate is still the one of before',
+  );
+  assert.match(JSON.stringify(at('gate')), /Otherham/u);
+  // A site without a gate: nothing is left of the old one, in no column.
+  await s.relink(
+    CONTRACTS,
+    contract,
+    'site',
+    await s.site({ ...SITE_VALUES, gate: null, day_price: '95' }),
+  );
+  const bare = (await s.read(CONTRACTS, contract)).values;
+  assert.equal(Number(bare[field(`${CONTRACTS}_day_price`)]), 95);
+  assert.equal(bare[field(`${CONTRACTS}_gate`)] ?? null, null);
+  const { rows } = await s.w.admin.query<{ row: string }>(
+    `SELECT to_jsonb(t)::text AS row FROM north_star_module."${s.tableOf(CONTRACTS)}" t WHERE record_id = $1`,
+    [contract],
+  );
+  assert.doesNotMatch(rows[0]!.row, /Otherham|46\.25/u, 'a part of it is left');
+});
+
+test('one value that cannot follow stays and says so; the link and all the others follow', async () => {
+  const s = await shop();
+  const contract = await s.create(
+    CONTRACTS,
+    {},
+    { site: await s.site(SITE_VALUES) },
+  );
+  const next = await s.site({
+    ...SITE_VALUES,
+    access_note: 'No entry',
+    discount: '9',
+    day_price: '90',
+    gate: OTHER_GATE,
+  });
+  await s.relink(CONTRACTS, contract, 'site', next);
+  assert.equal((await s.linkOf(CONTRACTS, contract, 'site'))[0], next);
+  const shown = async () => {
+    const { values } = await s.read(CONTRACTS, contract);
+    return (local: string) => values[field(`${CONTRACTS}_${local}`)];
+  };
+  let at = await shown();
+  assert.equal(Number(at('discount')), 9);
+  assert.equal(Number(at('day_price')), 90);
+  assert.equal((at('gate') as Record<string, unknown>).city, 'Otherham');
+  assert.equal(at('access_note'), SITE_VALUES.access_note);
+  assert.equal(
+    at('access_note_comes_from'),
+    'Stays as it was: “Access note of Site” could not be filled in here',
+  );
+  // Nobody chose it: with a site it can follow, it does.
+  await s.relink(
+    CONTRACTS,
+    contract,
+    'site',
+    await s.site({ ...SITE_VALUES, access_note: 'Two bells' }),
+  );
+  at = await shown();
+  assert.equal(at('access_note'), 'Two bells');
+  assert.equal(at('access_note_comes_from'), 'Access note of Site');
+});
+
+test('a price that must be filled in stays at 85.00 where the new site has none, and the note follows, in either order of the rules', async () => {
+  const s = await shop();
+  const [from, none, next] = [
+    await s.site({ access_note: 'Old gate', day_price: '85' }),
+    await s.site({ access_note: 'New gate' }),
+    await s.site({ access_note: 'Third gate', day_price: '90' }),
+  ];
+  for (const type of PRICED) {
+    const id = await s.create(type, {}, { site: from });
+    const shown = async () => {
+      const { values } = await s.read(type, id);
+      return [
+        'note',
+        'note_comes_from',
+        'day_price',
+        'day_price_comes_from',
+      ].map((local) => {
+        const value = values[field(`${type}_${local}`)] ?? null;
+        return local === 'day_price' ? Number(value) : value;
+      });
+    };
+    const of = ['Access note of Site', 'Day price of Site'];
+    assert.deepEqual(await shown(), ['Old gate', of[0], 85, of[1]]);
+    await s.relink(type, id, 'site', none);
+    assert.equal((await s.linkOf(type, id, 'site'))[0], none, type);
+    const stays =
+      'Stays at 85.00: it must be filled in. Nothing in “Day price of Site”';
+    assert.deepEqual(await shown(), ['New gate', of[0], 85, stays], type);
+    // Typed over, it is a person's; nobody typed this one, so it follows.
+    await s.edit(type, id, { note: 'Mine' });
+    assert.equal((await shown())[3], stays);
+    await s.relink(type, id, 'site', next);
+    assert.deepEqual((await shown()).slice(2), [90, of[1]], type);
+  }
+});
+
+test('a link that must be filled in keeps the one that stands and says so', async () => {
+  const s = await shop();
+  const [ida, kim] = [await s.person('Ida'), await s.person('Kim')];
+  const [a, nobody, b] = [
+    await s.customer(ida),
+    await s.customer(),
+    await s.customer(kim),
+  ];
+  const visit = await s.create(VISITS, {}, { customer: a });
+  await s.relink(VISITS, visit, 'customer', nobody);
+  assert.deepEqual(await s.linkOf(VISITS, visit, 'handler'), [
+    ida,
+    'Stays as it was: it must be filled in. Nothing in “Salesperson of Customer”',
+  ]);
+  await s.relink(VISITS, visit, 'customer', b);
+  assert.deepEqual(await s.linkOf(VISITS, visit, 'handler'), [
+    kim,
+    'Salesperson of Customer',
+  ]);
+  await assert.rejects(
+    s.create(VISITS, {}, { customer: nobody }),
+    /this must be filled in\. Choose it yourself/u,
+  );
+});
+
+test('while the rule is off, a person who changes the link is told as such, and the rule leaves it alone', async () => {
+  const s = await shop();
+  const [ida, kim, lee] = [
+    await s.person('Ida'),
+    await s.person('Kim'),
+    await s.person('Lee'),
+  ];
+  const [a, b] = [await s.customer(ida), await s.customer(kim)];
+  const contract = await s.create(CONTRACTS, {}, { customer: a });
+  const off = {
+    kind: 'declareStartingValue',
+    entity: salesRule.entity,
+    fieldId: SALESPERSON,
+    remove: 'yes',
+  };
+  await s.ship([...STEPS, off]);
+  await s.relink(CONTRACTS, contract, 'salesperson', lee);
+  assert.deepEqual(await s.linkOf(CONTRACTS, contract, 'salesperson'), [
+    lee,
+    'Chosen by a person',
+  ]);
+  await s.ship([...STEPS, off, salesRule]);
+  await s.relink(CONTRACTS, contract, 'customer', b);
+  assert.equal((await s.linkOf(CONTRACTS, contract, 'salesperson'))[0], lee);
 });
 
 test('an old record gets nothing at an unrelated edit, an emptied one stays empty; an amount is looked up as before', async () => {
@@ -406,6 +655,21 @@ test('what is only suggested is filled in by nobody, and says so', async () => {
   const s = await shop();
   const [ida, kim] = [await s.person('Ida'), await s.person('Kim')];
   const sold = await s.customer(ida);
+  // The form asks what to suggest; what is no ID suggests nothing.
+  const suggested = (customer: string) =>
+    s.w.run(s.w.ana.actor, (view) =>
+      s.w.world.runtime.operationGateway.suggestLinks(
+        view,
+        `northstar.app:operation.${CONTRACTS}_create`,
+        { [relation(`${CONTRACTS}_customer`)]: customer },
+        COMPANY,
+      ),
+    );
+  assert.deepEqual(
+    (await suggested(sold)).map(({ recordId }) => recordId),
+    [ida],
+  );
+  assert.deepEqual(await suggested("' OR 1=1"), []);
   const bare = await s.create(CONTRACTS, {}, { customer: sold });
   assert.deepEqual(await s.linkOf(CONTRACTS, bare, 'stand_in'), [
     null,

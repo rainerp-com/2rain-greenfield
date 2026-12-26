@@ -9,9 +9,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
 import {
   CONTRACTS,
   CUSTOMER_FIELD,
+  entity,
   field,
   fromSite,
   LINK_START_TYPES,
@@ -42,7 +44,23 @@ test(
       [step('A field of the customers', CUSTOMER_FIELD)],
       async (w) => {
         // Customers take a link once a field of their own is live.
-        await w.ship([step('Contracts and sites', LINK_START_TYPES)]);
+        await w.ship([
+          step('Contracts and sites', LINK_START_TYPES),
+          step('Stages', {
+            kind: 'declareLifecycle',
+            entity: entity(CONTRACTS),
+            initial: 'Open',
+            states: [{ label: 'Open' }, { label: 'Agreed' }],
+            transitions: [{ label: 'Agree', from: 'Open', to: 'Agreed' }],
+          }),
+          step('An edit of an agreed contract is approved', {
+            kind: 'requireApproval',
+            entity: entity(CONTRACTS),
+            changes: true,
+            whileIn: ['Agreed'],
+            requesterMayDecide: true,
+          }),
+        ]);
         const site = await w.create(SITES, {
           name: 'Mill',
           access_note: 'Blue gate',
@@ -96,6 +114,37 @@ test(
         await w.edit(CONTRACTS, plain, { name: 'Not touched' });
         assert.deepEqual(await shown(plain), [null, null]);
         assert.equal((await shown(await contract('New')))[0], 'Blue gate');
+
+        // A text emptied by a change that was approved stays empty, also when
+        // the rule could fill it again; nothing else is added to that change.
+        const agreed = await contract('Agreed');
+        assert.equal((await shown(agreed))[0], 'Blue gate');
+        await w.move(CONTRACTS, agreed, 'agree');
+        const change = {
+          ...(await w.onRecord(CONTRACTS, agreed)),
+          patch: { [NOTE.fieldId]: null },
+        };
+        const asManager = <T>(body: (view: never) => Promise<T>) =>
+          w.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            body as never,
+          ) as Promise<T>;
+        const approvals = w.app.runtime.recordApprovals;
+        const asked = await asManager((view) =>
+          approvals.submit(
+            view,
+            `northstar.app:operation.${CONTRACTS}_update`,
+            change as never,
+            COMPANY,
+          ),
+        );
+        assert.equal(
+          await asManager((view) =>
+            approvals.decide(view, asked, 'APPROVED', 'As we said'),
+          ),
+          'decided',
+        );
+        assert.deepEqual(await shown(agreed), [null, 'Left empty by a person']);
 
         await w.service.rollback();
         assert.deepEqual(await shown(await contract('Rolled back')), [

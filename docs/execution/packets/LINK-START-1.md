@@ -50,10 +50,15 @@ On every record type a company built, and for own fields and links on built-in t
 ## Answers to the design review (`claude/review-LINK-START-1-design`) and the note of 26 December
 B1 the table above. B2 claim 9, asked where a change is saved and again by the compiler. B3 claims 3 and 4. B4 claims 5 and 6; ADR-0052 amended. B5 the first table; own links have no picker filter in the language, so there is none to ask. B6 claim 7; a currency comes before the amounts in it. S (suggestions) is built. "Build in": 1 every place counts for what a hidden field tells; 2 claim 10; 3 claim 8; 4 a text longer than its field is not cut, it stays empty and says so; 6 money whose record names its currency starts from one linked record only; 8 a button that copies an empty link leaves it to be filled in; 9 the value of an archived record on the way still counts, as for amounts.
 
+## Answers to the code review of 923827890 (REVISE, two points; built since)
+Both points were right. 1: a button that fills in lines works again when the hour of a line starts from its record. 2: another site brings its whole address, one without an address empties all of it, and the money beside it follows. More than asked: **one value that cannot follow holds back nothing else.** Each is tried; the one that stays says "Stays as it was: “Access note of Site” could not be filled in here". Also built: a text emptied by an approved change stays "Left empty by a person"; a link that must be filled in keeps the one that stands and says so; a later use of a field names the ways out; the approver reads that only amounts are filled in on old records; the form adds a suggested person its list lacks, or suggests nobody; what is no ID suggests nothing and is refused at the save; what decides is asked before what is harmless.
+The missing tests found one more fault: a rule on a link that must be filled in could never go live, because the trial record of a release left that link out. Cured in `release-verification-service.ts`. Own records: Customize refuses a role kept to its own jobs beside a visit that starts from a job (tested). An import leaves out blank cells, so they are filled in as a blank form is.
+
 ## Limits
 - "None" is known to the form alone: a button that copies a link left empty on purpose has it filled in again.
-- The value a form suggests is shown after the first press of Save, not while typing. A plain form shows it only when the person is among the choices its list shows.
-- A line does not follow when the link of its record changes later (as amounts, no fan-out).
+- The value a form suggests is shown after the first press of Save, not while typing.
+- A line does not follow when the link of its record changes later: LINK-SET-LATER-S3 brings it.
+- Where a record takes no change at all any more (agreed, on a bill), what stays cannot say so either.
 - A copied address without a pin is not located by itself.
 - A role with its own ticks added beside such a rule must also read the linked record; Customize refuses it and says so, as for amounts.
 
@@ -61,10 +66,10 @@ B1 the table above. B2 claim 9, asked where a change is saved and again by the c
 Release digests did not move. Of all kinds only `declareStartingValue` reads differently. Its offers name two more fields there ("Name of Hire", "Name of Extra charge"): texts are offered now. Both versions were printed and compared with 3042aa2e4.
 
 ## For the join
-Reader 246 and the PostgreSQL shards 618 and 619 are provisional. New files: `link-start.ts` and the tests `link-start*`. Two older pins changed on purpose: three digests of `company-rule-pins.json` (above), and `proof3-refusals` (g), which held the crash of a yes/no as "TODAY WRONG" and now expects `applied`, as its own comment asked.
+Reader 246 and the PostgreSQL shards 618 to 620 are provisional. New files: `link-start.ts` and the tests `link-start*`. Two older pins changed on purpose: three digests of `company-rule-pins.json` (above), and `proof3-refusals` (g), which held the crash of a yes/no as "TODAY WRONG" and now expects `applied`, as its own comment asked.
 
-## Controls (`test/evidence/LINK-START-1.expected-red.json`), 10, each red for its declared reason and restored
-`link-start-` + `decides-in-silence`, `copied-into-a-bill`, `next-place-for-one-not-shown`, `asks-no-right`, `replaces-a-choice`, `keeps-the-old-charge`, `fills-at-any-edit`, `changes-the-currency`, `fills-a-suggestion`, `on-an-older-server`. Five older ones whose text moved, same claims, red and restored as well: `start-keeps-the-old-link`, `start-forged-while-off`, `start-forged-evidence`, `start-cleared-link-keeps`, `line-totals-s1-header-lock-before-path-read`.
+## Controls (`test/evidence/LINK-START-1.expected-red.json`), 13, each red for its declared reason and restored
+`link-start-` + `decides-in-silence`, `copied-into-a-bill`, `next-place-for-one-not-shown`, `asks-no-right`, `replaces-a-choice`, `keeps-the-old-charge`, `fills-at-any-edit`, `changes-the-currency`, `fills-a-suggestion`, `on-an-older-server`, `fill-takes-a-moment`, `one-holds-back-all`, `address-of-before`. Ten older ones whose text moved, same claims, red and restored as well: `bom1-all-or-nothing`, `line-totals-s1-template-member-derive`, `start-costs-the-save`, `start-adds-to-what-was-approved`, `start-other-link-prices-again`, `start-keeps-the-old-link`, `start-forged-while-off`, `start-forged-evidence`, `start-cleared-link-keeps`, `line-totals-s1-header-lock-before-path-read`.
 
 ## Gates (sandbox, PostgreSQL 16, Node 22.22.2)
 - Typecheck, build check, eslint, prettier, boundaries, app and demo release, release lineage, `regen-shared --check`, `expected-red validate` (7831), language coverage: green.

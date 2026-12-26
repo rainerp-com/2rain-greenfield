@@ -45,11 +45,16 @@ test('what goes with another customer', async (t) => {
   );
   /** Pays what Maple Farm pays, and has nobody of its own. */
   const elm = await s.party('Elm Yard');
+  /** Pays what Oak Hill pays, and may owe 105.00. */
+  const pine = await s.party('Pine Lodge', {
+    credit_limit: '105',
+    default_currency: cad,
+  });
   const bolt = await p.item('Bolt', { price_cad: '11' });
   await p.priceList('A', {
     of: bolt,
     prices: [['1', '9']],
-    customers: [maple, oak, elm],
+    customers: [maple, oak, elm, pine],
   });
   await p.priceList('B', {
     of: bolt,
@@ -83,6 +88,11 @@ test('what goes with another customer', async (t) => {
       reasonOf(await pages.change(pages.ask(ORDERS, 'customer', id, maple))),
       'changed',
     );
+    assert.equal(await amount(line), '102.00');
+    // Nor does an order get past a limit at the prices of the one before:
+    // 108.00 is above 105.00, though the 102.00 it comes to now is not.
+    const past = await pages.look(pages.ask(ORDERS, 'customer', id, pine));
+    assert.equal(reasonOf(past), 'said', 'it went at the old prices');
     assert.equal(await amount(line), '102.00');
     // A second one of 102.00 is above it, and stays where it is.
     const second = await order(oak, bob);

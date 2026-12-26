@@ -23,10 +23,14 @@ import {
 } from '../../packages/canonical-model/src/starting-value-schema.js';
 import {
   chosenByPerson,
+  couldNotFollow,
   LEFT_EMPTY,
   nothingInPlaces,
   samePlaceValue,
   saysChosen,
+  saysStays,
+  staysFilled,
+  staysUntold,
 } from '../../packages/canonical-model/src/starting-value.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
@@ -357,6 +361,10 @@ test('each use of a link: only a name, or more than one, and why', () => {
       /whose records a role sees/u,
     ],
     'own work': [move('ownWork'), /what a person may see or do/u],
+    'who a sign-in is linked to, also by a filter': [
+      { staffRoles: [{ eligibility: { relationId: LEAD } }] },
+      /what a person may see or do/u,
+    ],
     'an approval': [
       { operations: [{ approval: { byRelationId: LEAD } }] },
       /who approves/u,
@@ -439,6 +447,20 @@ test('a use added after the rule is refused, and both ways out are named', () =>
   } as never);
   assert.equal(bound.status, 'refused');
   assert.match(JSON.stringify(bound), /what is due are worked out by it/u);
+});
+
+test('a use of a field added after the rule names the ways out too', () => {
+  const NOTE = fromSite('access_note');
+  const both = normal(authored(NOTE)) as unknown as Json;
+  const bound = bindLineTotals({
+    ...both,
+    meterReadings: [{ readsFieldId: NOTE.fieldId }],
+  } as never);
+  assert.equal(bound.status, 'refused');
+  assert.match(
+    JSON.stringify(bound),
+    /Access note, which starts as Access note of Site, .*Take that rule off .*or leave this change out/u,
+  );
 });
 
 test('a line starts from the record it stands on, and from one link further', () => {
@@ -554,6 +576,11 @@ test('the approver reads the places, what stays and what a link may not become',
   assert.match(
     text,
     /“Lead” on Jobs starts as “Salesperson of Customer”; where there is none, “Keyholder of Site”; where there is none, “Salesperson of Owner of Site”\. It is filled in/u,
+  );
+  // Only an amount is filled in on a record that was saved before.
+  assert.match(
+    text,
+    /when a record is made with it empty\. A record saved before this change gets nothing\./u,
   );
   assert.match(text, /what they chose stays/u);
   assert.match(text, /the page says so without naming the record/u);
@@ -679,4 +706,45 @@ test('two further links to one record type keep their own names', () => {
     'First help of Contracts',
     'Second help of Contracts',
   ]);
+});
+
+test('a value that could not follow, or has to be filled in, says that it stays', () => {
+  const [refused, required] = [
+    couldNotFollow('Gate of Site', []),
+    staysFilled('Nothing in “Salesperson of Customer”', []),
+  ];
+  assert.equal(
+    refused,
+    'Stays as it was: “Gate of Site” could not be filled in here',
+  );
+  assert.equal(
+    required,
+    'Stays as it was: it must be filled in. Nothing in “Salesperson of Customer”',
+  );
+  // An amount is named, and left out for who may not see it.
+  const amount = staysFilled(
+    'Nothing in “Day price of Site”',
+    [],
+    { decimal: { precision: 12, scale: 2 } },
+    '85',
+  );
+  assert.equal(
+    amount,
+    'Stays at 85.00: it must be filled in. Nothing in “Day price of Site”',
+  );
+  const FIELD = 'northstar.app:field.custom_contracts_day_price_comes_from';
+  assert.equal(
+    staysUntold(FIELD, amount),
+    'Stays as it was: it must be filled in. Nothing in “Day price of Site”',
+  );
+  for (const [id, words] of [
+    [FIELD, 'Day price of Site'],
+    [FIELD, 85],
+    ['northstar.app:field.custom_contracts_note', amount],
+  ])
+    assert.equal(staysUntold(id as string, words), null);
+  // Nobody chose it, so with the next link it follows again.
+  for (const one of [refused, required, amount])
+    assert.deepEqual([saysStays(one), saysChosen(one)], [true, false]);
+  assert.ok(couldNotFollow('x'.repeat(300), ['x'.repeat(300)]).length <= 240);
 });

@@ -960,8 +960,8 @@
       "name": "line-totals-s1-template-member-derive",
       "claim": "A template member line stores its derived amount (the first template insert site writes the derived input).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                      expandDateTimeInputs(line, derivedSeed.input),\n                      request.parentGuards,",
-      "replacement": "                      expandDateTimeInputs(line, seed),\n                      request.parentGuards,",
+      "original": "                      expandedInput(line, derivedSeed.input),\n                      request.parentGuards,",
+      "replacement": "                      expandedInput(line, seed),\n                      request.parentGuards,",
       "test": {
         "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum$"

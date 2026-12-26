@@ -340,6 +340,46 @@ export const chosenByPerson = (
 export const ONLY_SUGGESTED =
   'Not filled in: a person chooses this on the form';
 
+/** The link it came through was changed, and it still holds what it held. */
+const STAYS = 'Stays as it was';
+const STAYS_AT = 'Stays at ';
+export const saysStays = (basis: unknown): basis is string =>
+  typeof basis === 'string' &&
+  (basis.startsWith(STAYS) || basis.startsWith(STAYS_AT));
+export const couldNotFollow = (
+  place: string,
+  names: readonly string[],
+): string =>
+  fitting([`${STAYS}: “${place}” could not be filled in here`, STAYS], names);
+/** It must be filled in, and the changed link gives nothing. An amount is
+ * told, for it is the one of before. */
+export const staysFilled = (
+  why: string | null,
+  names: readonly string[],
+  rule?: Pick<CompiledStartingValue, 'decimal'>,
+  value: Value = null,
+): string => {
+  const stays =
+    rule?.decimal && exact(value)
+      ? `${STAYS_AT}${rule.decimal.scale === 2 ? money(value) : shown(value)}`
+      : STAYS;
+  return fitting(
+    [
+      ...(why === null ? [] : [`${stays}: it must be filled in. ${why}`]),
+      stays,
+    ],
+    names,
+  );
+};
+/**
+ * What a person reads who may not see the amount: that it stays and why, in
+ * the same words without the amount. Null: these are no such words.
+ */
+export const staysUntold = (fieldId: string, basis: unknown): string | null =>
+  fieldId.endsWith('_comes_from') && saysStays(basis)
+    ? basis.replace(/^Stays at [^:]*/u, STAYS)
+    : null;
+
 /** Whether a person chose what the field holds, or its emptiness. */
 export const saysChosen = (basis: unknown): boolean =>
   typeof basis === 'string' &&

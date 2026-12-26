@@ -84,8 +84,8 @@
       "name": "start-costs-the-save",
       "claim": "Where a rule refuses what would be filled in, the save goes on without it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        !fill!.made ||\n",
-      "replacement": "        fill!.allowed ||\n",
+      "original": "        !(fill.made || how.stay || how.says) ||\n",
+      "replacement": "        fill.allowed ||\n",
       "test": {
         "files": ["test/postgres/starting-values-billed.test.ts"]
       },
@@ -354,8 +354,8 @@
       "name": "start-adds-to-what-was-approved",
       "claim": "An approved change writes what was approved and fills in nothing.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (stagedChangeApplication.getStore())\n    return accept({ allowed: false, staged: true, made: false });",
-      "replacement": "  if (stagedChangeApplication.getStore()?.operationId === '')\n    return accept({ allowed: false, staged: true, made: false });",
+      "original": "  if (stagedChangeApplication.getStore())\n    return accept({\n      allowed: false,",
+      "replacement": "  if (stagedChangeApplication.getStore()?.operationId === '')\n    return accept({\n      allowed: false,",
       "test": {
         "files": ["test/postgres/starting-values-agreed.test.ts"]
       },
@@ -376,8 +376,8 @@
       "name": "start-other-link-prices-again",
       "claim": "A change of the link a value did not come from reads no price again.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      notTypedOver(old?.[basisFieldId]) === rule.names.otherwise;",
-      "replacement": "      rule.names.otherwise !== undefined;",
+      "original": "      (notTypedOver(old?.[basisFieldId]) === rule.names.otherwise ||\n        saysStays(old?.[basisFieldId]));",
+      "replacement": "      (rule.names.otherwise !== undefined ||\n        saysStays(old?.[basisFieldId]));",
       "test": {
         "files": ["test/postgres/starting-values-links.test.ts"]
       },
