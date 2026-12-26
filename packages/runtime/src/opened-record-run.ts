@@ -120,6 +120,19 @@ export interface OpenedRecordHost {
     readonly createKey: string;
     readonly before: OpeningBefore;
   }): Promise<OpenedRecordPlan>;
+  /** MADE-UNIT-1, before the yes to a finish: whether its piece gets a record,
+   * the type's label and the create it is made by. */
+  pieceAhead(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredOperationDefinition;
+    readonly opens: OpenedRecordDefinition;
+    readonly recordId: string;
+  }): Promise<{
+    readonly label: string;
+    readonly made: boolean;
+    readonly create: string;
+  }>;
   /** The records that finish made which this step takes out of stock again;
    * refused in words while something stands on one. None for any other step. */
   pieces(request: {
@@ -367,6 +380,11 @@ const postingOf = (operation: RegisteredOperationDefinition) =>
     }
   ).documentPosting;
 
+/** Before the yes to a finish: the record of its piece, or why there is none. */
+export const pieceComes = (label: string, made: boolean): string =>
+  made
+    ? `The same confirmation makes one ${label} record of this piece, with its number. If that is not possible, nothing goes into stock.`
+    : `No ${label} record is made, because this item is not followed by unit.`;
 /** Before the yes to an undo: what goes with the goods. */
 export const pieceGoes = ({ words }: MadePiece): string =>
   `${words} was made of this piece and is archived with it.`;

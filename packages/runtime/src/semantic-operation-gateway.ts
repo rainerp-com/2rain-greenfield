@@ -150,6 +150,7 @@ import {
   firstMoveRefusal,
   finishesPiece,
   openedRecordKey,
+  pieceComes,
   pieceGoes,
   pieceNotAllowed,
   undoesFinish,
@@ -3156,6 +3157,28 @@ export class SemanticOperationGateway {
     company: string,
   ): Promise<readonly string[]> {
     const host = this.executor?.openedRecords;
+    const step = definition.label ?? 'This step';
+    if (host && definition.opens && finishesPiece(definition)) {
+      const { label, made, create } = await host.pieceAhead({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        opens: definition.opens,
+        recordId,
+      });
+      if (
+        made &&
+        (await this.previewTaskEligibility(view, [create], company)) !==
+          'eligible'
+      )
+        throw partRefusal(
+          step,
+          label,
+          'add',
+          new SemanticOperationPolicyDeniedError(create, view),
+        )!;
+      return [pieceComes(label, made)];
+    }
     if (!host || !undoesFinish(readPinnedOperationCatalog(view), definition))
       return [];
     const pieces = await host.pieces({
@@ -3170,7 +3193,7 @@ export class SemanticOperationGateway {
         (await this.previewTaskEligibility(view, [piece.archive], company)) !==
         'eligible'
       )
-        throw pieceNotAllowed(definition.label ?? 'This step', piece);
+        throw pieceNotAllowed(step, piece);
     return pieces.map(pieceGoes);
   }
 

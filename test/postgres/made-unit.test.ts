@@ -34,6 +34,10 @@ test(
             async () => {
               const books = await w.ledger();
               const first = await w.piece(order, cart, 'SN-1');
+              assert.match(
+                (await w.review(IDS.finish, first)).summary,
+                /The same confirmation makes one Equipment record of this piece, with its number\./u,
+              );
               assert.deepEqual(await w.names(), [], 'made before the yes');
               await w.putIn(first);
               await w.putIn(await w.piece(order, cart, 'SN-2'));
@@ -125,6 +129,10 @@ test(
             const job = await w.job('Bolts', bolt, '4');
             const before = await w.units();
             const finish = await w.finished(job, bolt, '4');
+            assert.match(
+              (await w.review(IDS.finish, finish)).summary,
+              /No Equipment record is made, because this item is not followed by unit\./u,
+            );
             await w.putIn(finish);
             assert.deepEqual(await w.held(bolt), ['4', '320.00']);
             assert.deepEqual(await w.units(), before);

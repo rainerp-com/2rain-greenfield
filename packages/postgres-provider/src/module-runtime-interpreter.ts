@@ -482,6 +482,7 @@ import {
   beforeOpening,
   lockOpeningKeys,
   openedRecordRevision,
+  pieceAhead,
   piecesOfUndo,
   planOpenedRecord,
   standsOnPiece,
@@ -2592,6 +2593,14 @@ export class PostgresModuleRuntimeInterpreter
           request,
         ),
       ),
+    pieceAhead: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        pieceAhead(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
     pieces: (request) => this.#madePieces(request),
     revision: (request) =>
       withRecordWrite(this.pool, request.context, async (client) =>
@@ -2629,20 +2638,11 @@ export class PostgresModuleRuntimeInterpreter
       const catalog = parsePinnedOperationCatalog(
         view.projections.operation.payload,
       );
-      const stays = new Set([
-        ...keptAfterArchive(view.projections.operation.payload),
-      ]);
+      // One that would follow it is asked for too: it stays with nobody here.
+      const stays = keptAfterArchive(view.projections.operation.payload);
       const made: MadePiece[] = [];
       for (const piece of pieces) {
-        const on = await standsOnPiece(
-          client,
-          storage,
-          piece,
-          new Set([
-            ...stays,
-            ...followersLetGo(view.projections.surface.payload, piece.entityId),
-          ]),
-        );
+        const on = await standsOnPiece(client, storage, piece, stays);
         const reads = new Map<string, string>();
         const permissions = new Map<string, string>();
         for (const { entityId } of on ? [piece, on] : [piece]) {

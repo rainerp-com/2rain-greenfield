@@ -58,6 +58,12 @@ type Labelled = StorageTargetPayloadV1 & {
     readonly entities: readonly Readonly<Record<string, unknown>>[];
   };
 };
+const labelOf = (storage: StorageTargetPayloadV1, entityId: string) =>
+  String(
+    (storage as Labelled).guardLabels?.entities.find(
+      (e) => e.entityId === entityId,
+    )?.label ?? 'linked',
+  );
 type PlanRequest = Parameters<OpenedRecordHost['plan']>[0];
 
 const q = (name: string) => {
@@ -861,11 +867,7 @@ export async function planOpenedRecord(
         : undefined;
     const base = {
       done,
-      label: String(
-        (storage as Labelled).guardLabels?.entities.find(
-          (e) => e.entityId === opens.entityId,
-        )?.label ?? 'linked',
-      ),
+      label: labelOf(storage, opens.entityId),
       company: row?.company ?? '',
       create: { operationId: createId, input: {} },
       lines: null,
@@ -874,7 +876,8 @@ export async function planOpenedRecord(
     if (exchanged === null && !done) return { ...base, nothing: true };
     if (done) return base;
     // Only an item followed by unit has pieces with a number of their own.
-    if (piece && !line?.byUnit) return { ...base, nothing: true };
+    if (piece && !(line?.byUnit && line.posted))
+      return { ...base, nothing: true };
     if (!row || (back.length && !second)) throw gone();
     const own = [...row.cells];
     const theirs = [...(second?.cells ?? [])];
@@ -999,12 +1002,18 @@ export async function planOpenedRecord(
 }
 
 /** The one line of a finish: its record, and whether its item is followed by
- * unit. The posting before this read and locked them. */
+ * unit. The posting before this read and locked them. `posted`: this very
+ * transaction put it into stock; an answer from before makes no record. */
 async function finishedLine(
   client: PoolClient,
   piece: DocumentStockBinding,
   request: Pick<PlanRequest, 'recordId'>,
-): Promise<{ id: string; madeOn: string; byUnit: boolean }> {
+): Promise<{
+  id: string;
+  madeOn: string;
+  byUnit: boolean;
+  posted: boolean;
+}> {
   const tracking = piece.item.target.columns.find((c) =>
     c.canonicalFieldId?.endsWith(':field.item_tracking'),
   );
@@ -1012,8 +1021,10 @@ async function finishedLine(
     id: string;
     madeOn: string;
     tracking: string | null;
+    posted: boolean;
   }>(
     `SELECT l.record_id::text AS id,
+            h.xmin = pg_current_xact_id()::xid AS posted,
             h.${q(piece.cost.rel.relationColumn.physicalName)}::text AS "madeOn",
             ${tracking ? `i.${q(tracking.physicalName)}::text` : 'NULL'} AS tracking
        FROM north_star_module.${q(piece.header.physicalTableName)} h
@@ -1034,7 +1045,28 @@ async function finishedLine(
   return {
     id: line.id,
     madeOn: line.madeOn,
+    posted: line.posted,
     byUnit: line.tracking?.endsWith(':option.item_tracking_unit') === true,
+  };
+}
+
+/** What a person reads before the yes to a finish, about its piece. */
+export async function pieceAhead(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: Parameters<OpenedRecordHost['pieceAhead']>[0],
+): ReturnType<OpenedRecordHost['pieceAhead']> {
+  const binding = documentStockBinding(
+    storage,
+    request.definition as RegisteredCapabilityOperationDefinition,
+  );
+  const line = await withModuleRuntimeRole(client, () =>
+    finishedLine(client, binding, request),
+  );
+  return {
+    label: labelOf(storage, request.opens.entityId),
+    made: line.byUnit,
+    create: createOf(catalogOf(request), request.opens.entityId),
   };
 }
 
