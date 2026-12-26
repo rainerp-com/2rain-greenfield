@@ -754,7 +754,7 @@ function writeTasks(
           inputId: input('count'),
           label: 'How many',
           orderKey: 3,
-          type: 'text',
+          type: 'quantity',
           required: true,
         },
       ],

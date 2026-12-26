@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { BY_KIND } from './kind-count-steps.js';
-import { at, N, type Json, type ProofWorld } from './proof-world.js';
+import { at, N, words, type Json, type ProofWorld } from './proof-world.js';
 import { KIND, PUMP, SLOT, UNIT, severalUnits } from './several-units.js';
+import { untilTheyWait } from './two-connections.js';
 
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const verb = (name: string) => `${UNIT}_pump_kind_${name}`;
@@ -72,6 +73,8 @@ export async function kindYard(w: ProofWorld, code = '') {
     return {
       line,
       claim: () => claim,
+      /** What stands in the database for it. */
+      seen: () => live(line, BY_KIND),
       hold: (count: string, from = FROM, to = TO, of = kind) =>
         step('hold', {
           resourceId: of,
@@ -136,8 +139,39 @@ export async function kindYard(w: ProofWorld, code = '') {
       }),
     );
   };
+  /** The bookings that are short, as a page reads them. */
+  const short = (of?: string) =>
+    w.world.runtime.entry.run(manager, (view) =>
+      w.app.runtime.kindShort(view, COMPANY, {
+        entityId: `${N}entity.${KIND}`,
+        ...(of && { recordId: of }),
+      }),
+    );
+  /** What the page says before the yes when a thing is held by its name. */
+  const namePage = (line: string, pump: string) =>
+    reviewed(w, line, `${UNIT}_pump_hold`, {
+      [`${N}input.${UNIT}_pump_hold_resource`]: pump,
+      ...hoursOf(`${N}input.${UNIT}_pump_hold_when`),
+    });
+  /** While the right to see the bookings of lines is taken away. */
+  const withoutBookings = async (work: () => Promise<void>) => {
+    const set = (value: string) =>
+      w.pool.query(
+        `UPDATE platform.current_policy_permission_grants SET revoked_at=${value} WHERE permission_id=$1`,
+        [`${N}permission.${UNIT}_bookings`],
+      );
+    assert.ok((await set('clock_timestamp()')).rowCount);
+    try {
+      await work();
+    } finally {
+      await set('NULL');
+    }
+  };
   return {
     ...s,
+    short,
+    namePage,
+    withoutBookings,
     kind,
     belongs,
     free,
@@ -147,5 +181,85 @@ export async function kindYard(w: ProofWorld, code = '') {
     lineOf,
     handOver,
   };
+}
+
+/** The inputs of an interval as the page posts them. */
+const hoursOf = (inputId: string) => ({
+  [`${inputId}:start`]: FROM,
+  [`${inputId}:end`]: TO,
+});
+/** A Task of a line, up to what stands before the yes; in words. */
+async function reviewed(
+  w: ProofWorld,
+  line: string,
+  task: string,
+  inputs: Record<string, string>,
+): Promise<string> {
+  const url = w.urlOf(UNIT, line);
+  const post = async (values: Record<string, string>) => {
+    const answer = await fetch(url, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { ...manager.headers, origin: url.origin },
+      body: new URLSearchParams({
+        compositionAction: `${N}action.${task}`,
+        ...values,
+      }),
+    });
+    return answer.text();
+  };
+  const taskToken = /name="taskToken" value="([^"]+)"/u.exec(
+    await post({}),
+  )?.[1];
+  assert.ok(taskToken, 'the Task opens');
+  const shown = words(
+    await post({ taskToken, taskStage: 'prepare', ...inputs }),
+  );
+  assert.ok(shown, `what stands before the yes of ${task}`);
+  return shown;
+}
+export const askPage = (
+  w: ProofWorld,
+  line: string,
+  kind: string,
+  count: string,
+) =>
+  reviewed(w, line, verb('hold'), {
+    ...hoursOf(`${N}input.${UNIT}_pump_kind_when`),
+    [`${N}input.${UNIT}_pump_kind_which`]: kind,
+    [`${N}input.${UNIT}_pump_kind_count`]: count,
+  });
+export const listPage = async (w: ProofWorld, type: string) => {
+  const url = new URL('/', w.app.baseUrl);
+  url.searchParams.set('surface', `${N}surface.${type}_list`);
+  url.searchParams.set(
+    `${N}parameter.${type}_list_legal_entity_scope`,
+    COMPANY,
+  );
+  return words(await (await fetch(url, manager)).text());
+};
+/** Presses that all wait for one kind's row, let go together: PostgreSQL
+ * sends them on one after the other. */
+export async function atOnce(
+  w: ProofWorld,
+  kind: string,
+  presses: readonly (() => Promise<string>)[],
+): Promise<string[]> {
+  const holder = await w.pool.connect();
+  try {
+    await holder.query('BEGIN');
+    // Asked for once, so that the kind has its row to wait for.
+    const { rowCount } = await holder.query(
+      `SELECT FROM platform.booking_resources WHERE record_id=$1 AND kind='class' FOR UPDATE`,
+      [kind],
+    );
+    assert.equal(rowCount, 1);
+    const said = presses.map((press) => press());
+    await untilTheyWait(w.pool, presses.length);
+    await holder.query('COMMIT');
+    return await Promise.all(said);
+  } finally {
+    holder.release();
+  }
 }
 export { PUMP };

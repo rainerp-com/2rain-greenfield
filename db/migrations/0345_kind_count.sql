@@ -11,9 +11,10 @@
 --    booking_class_check and booking_check_class_confirm (0090) ask booking_class_warns, and
 --    only when something does not fit, so every door follows the one answer.
 -- 3. A member that arrives on a later day is taken until then (booking_unit_occupancy, 0088).
--- 4. platform.booking_kind_short: which bookings by kind can no longer be served, in the order
+-- 4. booking_eligible_members (0091) asks its rule of the members alone.
+-- 5. platform.booking_kind_short: which bookings by kind can no longer be served, in the order
 --    in which they were asked for. It changes nothing and cancels nothing.
--- 5. staff_member_closed_part and staff_part_waits, each its last text (0343) with one line: the
+-- 6. staff_member_closed_part and staff_part_waits, each its last text (0343) with one line: the
 --    new part stays closed for a signed-in owner until its own review.
 -- No table, no grant beyond the one of the new read. CREATE OR REPLACE keeps the others.
 
@@ -94,6 +95,19 @@ DECLARE served record; others record; BEGIN
     omitted_claim=>claim.booking_id);
   IF NOT served.exact OR NOT others.exact THEN RAISE EXCEPTION 'booking.classSearchLimit'; END IF;
   IF served.deficiency>others.deficiency THEN RAISE EXCEPTION 'booking.classCapacityTaken'; END IF; END $$;
+
+-- KIND-COUNT-1: the row of the kind itself stands among the resources and has not the field of
+-- a thing; asked of it the rule found nothing and refused every booking by kind that must match.
+CREATE OR REPLACE FUNCTION north_star_internal.booking_eligible_members(t uuid,e uuid,r uuid,storage jsonb,b jsonb,
+  work uuid,work_company uuid,cls uuid) RETURNS uuid[]
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  -- The members first: the rule is only ever asked of them, whatever plan PostgreSQL takes.
+  WITH members AS MATERIALIZED (SELECT u.* FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key
+    WHERE m.class_key=cls AND (u.tenant_id,u.environment_id)=(t,e))
+  SELECT CASE WHEN b IS NOT NULL THEN ARRAY(SELECT u.resource_key FROM members u
+    WHERE north_star_internal.booking_eligible(t,e,r,storage,b,work,work_company,u.entity_id,u.record_id,u.company_id)
+    ORDER BY u.resource_key) END
+$$;
 
 -- Whether two records of one type are lines of the same record.
 CREATE FUNCTION north_star_internal.booking_same_parent(t uuid,e uuid,storage jsonb,entity text,one uuid,other uuid) RETURNS boolean

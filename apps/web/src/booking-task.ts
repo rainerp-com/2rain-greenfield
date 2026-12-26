@@ -137,6 +137,10 @@ interface SlotBinding {
   readonly roleLabel: string;
   /** The field whose value stops bookings, where the owner chose one. */
   readonly blockFieldId?: string;
+  /** KIND-COUNT-1: a booking that no longer fits its kind is only said. */
+  readonly onlyTold?: true;
+  /** The Hold by kind whose rule says which things suit the record that asks. */
+  readonly suits?: string;
 }
 /** The slot's declared booking binding, from its active Hold operation. */
 export function slotBinding(
@@ -178,6 +182,18 @@ export function slotBinding(
         resourceReadPermission: String(b.resourceReadPermission),
         roleLabel: (op.label ?? '').replace(/^Hold\s+/u, ''),
         ...(blockFieldId ? { blockFieldId } : {}),
+        ...(catalog.some((one) => {
+          const pick = (one as { booking?: Record<string, unknown> }).booking;
+          return (
+            one.lifecycle === 'active' &&
+            pick?.operation === 'chooseUnit' &&
+            pick.short === 'warn' &&
+            [pick.resourceEntity, pick.memberEntity].includes(b.resourceEntity)
+          );
+        }) && { onlyTold: true as const }),
+        ...(b.kind === 'class' && b.resourceEligibility
+          ? { suits: op.operationId }
+          : {}),
       };
     }
   }
@@ -1719,6 +1735,8 @@ export interface HoldInputs {
   readonly slotId: string;
   readonly resourceInputId: string;
   readonly intervalInputId: string;
+  /** KIND-COUNT-1: how many of a kind, where the Hold asks. */
+  readonly quantityInputId?: string;
 }
 export function holdInputs(
   view: RequestRuntimeView,
@@ -1746,8 +1764,14 @@ export function holdInputs(
     input('resourceId'),
     input('interval'),
   ];
+  const quantityInputId = input('quantity');
   return resourceInputId && intervalInputId
-    ? { slotId: booking.slotId, resourceInputId, intervalInputId }
+    ? {
+        slotId: booking.slotId,
+        resourceInputId,
+        intervalInputId,
+        ...(quantityInputId && { quantityInputId }),
+      }
     : null;
 }
 
@@ -1787,6 +1811,16 @@ export async function notAvailable(
   isText: (fieldId: string) => boolean,
   typeLabel: (entityId: string) => string,
   atPresent?: Map<string, string>,
+  /** KIND-COUNT-1: how many are wanted; filled with how many of each kind are
+   * free, and with what is short only for its kind, which a company may take
+   * as a warning. */
+  counted?: {
+    readonly wanted: string;
+    /** The record that asks. */
+    readonly recordId: string;
+    readonly free: Map<string, number>;
+    readonly told: Set<string>;
+  },
 ): Promise<ReadonlyMap<string, string> | null> {
   const binding = slotBinding(view, slotId);
   const raw = rawQueries(view).find(
@@ -1847,6 +1881,15 @@ export async function notAvailable(
             until: window.end,
             taken: true,
             ...(among.length ? { among } : {}),
+            ...(binding.suits && counted
+              ? {
+                  work: {
+                    operationId: binding.suits,
+                    recordId: counted.recordId,
+                    ...(scope ? { companyId: scope } : {}),
+                  },
+                }
+              : {}),
           },
         },
       });
@@ -1863,6 +1906,21 @@ export async function notAvailable(
           return says ? `${says} now` : 'marked unavailable now';
         };
         if (one.blockedNow) atPresent?.set(one.recordId, marked());
+        if (one.kind === 'class' && !one.blocked) {
+          const free = Number(one.available ?? 0);
+          if (!hours) continue;
+          counted?.free.set(one.recordId, free);
+          const wanted = Number(counted?.wanted ?? '1');
+          if (free >= (wanted > 0 ? wanted : 1)) continue;
+          reasons.set(
+            one.recordId,
+            free === 0
+              ? 'none is free then'
+              : `only ${String(free)} ${free === 1 ? 'is' : 'are'} free then`,
+          );
+          if (binding.onlyTold) counted?.told.add(one.recordId);
+          continue;
+        }
         if (one.fits && !one.blocked) continue;
         if (one.blocked) {
           reasons.set(one.recordId, marked());
@@ -1878,7 +1936,16 @@ export async function notAvailable(
             `${b.state === 'hold' ? 'held' : b.state === 'inUse' ? 'out' : 'booked'} ${wall(b.start)} to ${wall(b.end)}${title ? ` by ${typeLabel(b.by!.entityId)} ${title}` : ''}`,
           );
         }
-        reasons.set(one.recordId, words.join('; ') || 'not free then');
+        // KIND-COUNT-1: nobody has it, but somebody asked for one of its kind.
+        const byKind = !words.length && one.classMember === true;
+        if (byKind && binding.onlyTold) counted?.told.add(one.recordId);
+        reasons.set(
+          one.recordId,
+          words.join('; ') ||
+            (byKind
+              ? 'it is needed for what others asked for by kind'
+              : 'not free then'),
+        );
       }
     }
   } catch {

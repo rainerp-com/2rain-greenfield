@@ -557,6 +557,11 @@ export const BookingFreeAnswer = z.object({
       blocked: z.boolean().optional(),
       /** HIRE-RIGHT-1: free for these later hours, and blocked at present. */
       blockedNow: z.boolean().optional(),
+      /** KIND-COUNT-1: `class` for a kind, and how many of it are free. */
+      kind: z.string().nullable().optional(),
+      available: z.string().optional(),
+      /** Whether it is counted by a kind, whose bookings may need it. */
+      classMember: z.boolean().optional(),
     }),
   ),
   taken: z.array(

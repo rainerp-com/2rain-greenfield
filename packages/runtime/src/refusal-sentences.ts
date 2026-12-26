@@ -312,6 +312,50 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       sentence: (w) => CANCEL_EFFECT_SENTENCES.ownerCancelled(w.owner),
       returnsToEntry: false,
     },
+    // KIND-COUNT-1: things booked by name and asked for by kind, one count.
+    'booking.classCapacityTaken': {
+      sentence: () =>
+        'There are not enough of this kind for these hours: the others are booked by name, asked for by kind, or cannot be used. Nothing was changed. Choose fewer, or other hours.',
+      returnsToEntry: true,
+    },
+    'booking.classSearchLimit': {
+      sentence: () =>
+        'There are too many bookings of this kind in these hours to be sure that one is free, so nothing was booked. Choose shorter hours, or book one by its name.',
+      returnsToEntry: true,
+    },
+    'booking.classUnitTaken': {
+      sentence: () =>
+        'That one is booked by somebody else for part of these hours. Choose another one.',
+      returnsToEntry: true,
+    },
+    'booking.classMemberRequired': {
+      sentence: () =>
+        'That one does not belong to the kind that is asked for. Choose one that does, or add it to the kind first.',
+      returnsToEntry: true,
+    },
+    'booking.classMemberExists': {
+      sentence: () =>
+        'It belongs to a kind already, and is counted once. Take it out of that kind first.',
+      returnsToEntry: true,
+    },
+    'booking.kindPickRequired': {
+      sentence: () => 'Choose which one it is.',
+      returnsToEntry: true,
+    },
+    'booking.kindNotArrived': {
+      sentence: () =>
+        'That one is not here yet when these hours begin. Choose another one.',
+      returnsToEntry: true,
+    },
+    'booking.kindOtherRecord': {
+      sentence: () =>
+        'Only another line of the same record can take it. Choose one of its lines, or leave it empty.',
+      returnsToEntry: true,
+    },
+    'booking.classFullyAssigned': {
+      sentence: () => 'Nothing more is asked for by kind here.',
+      returnsToEntry: false,
+    },
     'booking.tryAgain': {
       sentence: () =>
         'Someone else is changing this record, its unit or its stock right now. Nothing was changed. Try again.',

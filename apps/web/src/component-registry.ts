@@ -39,6 +39,12 @@ import {
   type HasNowLine,
   type HasNowPanel,
 } from '../../../packages/canonical-model/src/has-now-words.js';
+import {
+  KIND_SHORT_TITLE,
+  kindShortRest,
+  kindShortWords,
+  type KindShortPanel,
+} from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { BillStage } from '../../../packages/canonical-model/src/bill-stages.js';
 import {
   BILL_STAGES_HINT,
@@ -782,6 +788,8 @@ export type SurfaceDataRenderState =
       readonly reversalsWaiting?: ReversalsWaiting;
       /** HAS-NOW-1: who has this record now, and what it still has. */
       readonly hasNow?: HasNowPanel;
+      /** KIND-COUNT-1: bookings by kind that can no longer be served. */
+      readonly kindShort?: KindShortPanel;
       /** SALES-TAX-T4A: why each line of this bill has its tax code. */
       readonly taxReasons?: TaxReasons;
       /** SALES-TAX-T5: taxes the customer of this draft is not charged. */
@@ -5922,7 +5930,7 @@ function renderLayoutDetailSection(
 
 /** The record page of a type, for a link; none when the release has none. */
 function recordPageOf(
-  context: SurfaceComponentContext,
+  context: Pick<SurfaceComponentContext, 'surfaces' | 'view'>,
   entityId: string,
 ): CompiledSurfaceDefinition | undefined {
   return context.surfaces?.find(
@@ -7162,6 +7170,28 @@ export function renderHasNow(context: SurfaceComponentContext): string {
   return who + has;
 }
 
+/** KIND-COUNT-1: the bookings that are short, each by its name. */
+export function renderKindShort(
+  context: Pick<
+    SurfaceComponentContext,
+    'data' | 'legalEntitySelection' | 'surfaces' | 'view'
+  >,
+): string {
+  const short =
+    context.data?.status === 'READY' ? context.data.kindShort : undefined;
+  if (!short) return '';
+  const lines = short.lines.map((line) => {
+    const page = recordPageOf(context, line.by.entityId);
+    const name = escapeHtml(line.by.name);
+    return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, line.by.recordId, false, context))}">${name}</a>` : name}${escapeHtml(kindShortWords(line))}</li>`;
+  });
+  return `<section class="panel" role="status" data-kind-short="${String(short.lines.length)}"><h2>${escapeHtml(KIND_SHORT_TITLE)}</h2>${lines.length ? `<ul>${lines.join('')}</ul>` : ''}${kindShortRest(
+    short,
+  )
+    .map((said) => `<p>${escapeHtml(said)}</p>`)
+    .join('')}</section>`;
+}
+
 /** SALES-TAX-T4A: the tax code of each line of this bill, and why. */
 export function renderTaxReasons(context: SurfaceComponentContext): string {
   const reasons =
@@ -7929,6 +7959,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderSupply(context) +
         renderHeldInPart(context.data.heldInPart) +
         renderHasNow(context) +
+        renderKindShort(context) +
         renderPurposes(context) +
         renderTaxReasons(context) +
         renderDraftProofs(context) +

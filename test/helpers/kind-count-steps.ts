@@ -16,6 +16,7 @@ import {
 import {
   bookingRuleTargets,
   draftResourceBlock,
+  draftResourceEligibility,
   lifecycleStateField,
 } from '../../packages/customization/src/booking-rules.js';
 import { entity, field, N, type Json } from './proof-names.js';
@@ -104,14 +105,29 @@ export const JIG = 'custom_jigs';
 export const JIG_KIND = 'custom_jig_kinds';
 export const JOB = 'custom_jobs';
 export const JIG_SLOT = `${N}slot.${JOB}_jig`;
-export const JIG_STEPS: readonly Step[] = [
+const shop = { label: 'Shop', type: 'text', required: true };
+/** `shared`: every company uses the same jigs and kinds; `shops`: a job takes
+ * only what stands in its own shop. */
+export const jigSteps = ({
+  shared = false,
+  shops = false,
+} = {}): readonly Step[] => [
   {
     name: 'Jigs, their kinds, and jobs',
     draft: () =>
       set([
-        recordType('Jigs', [named]),
-        recordType('Jig kinds', [named]),
-        recordType('Jobs', [named]),
+        ...(['Jigs', 'Jig kinds'] as const).map((label) => {
+          const fields = [named, ...(shops && label === 'Jigs' ? [shop] : [])];
+          return shared
+            ? {
+                kind: 'addRecordType',
+                label,
+                companyOwnership: 'tenantShared',
+                fields,
+              }
+            : recordType(label, fields);
+        }),
+        recordType('Jobs', [named, ...(shops ? [shop] : [])]),
       ]),
   },
   {
@@ -154,4 +170,26 @@ export const JIG_STEPS: readonly Step[] = [
         short: 'stop',
       }),
   },
+  ...(shops
+    ? [
+        {
+          name: 'A job takes a jig of its own shop',
+          draft: (authored: Json) =>
+            draftResourceEligibility(bookingRuleTargets(authored as never), {
+              kind: 'declareResourceEligibility',
+              eligibility: {
+                action: 'declare',
+                holdOperationId: `${N}operation.${JOB}_jig_kind_hold`,
+                condition: {
+                  source: 'candidate',
+                  required: true,
+                  workFields: [field(`${JOB}_shop`)],
+                  fieldId: field(`${JIG}_shop`),
+                },
+              },
+            }),
+        },
+      ]
+    : []),
 ];
+export const JIG_STEPS = jigSteps();
