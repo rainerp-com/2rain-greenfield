@@ -41,6 +41,20 @@ export const JOURNAL_LINE_SHOP = link('bookkeeping_draft_line_shop');
  */
 export type Papers = 'bill' | 'months' | 'lines';
 
+/** “Result by: Shop”, as its form drafts it. */
+export const resultByShop = (papers: Papers) => ({
+  kind: 'declareResultMark',
+  entity: SHOP,
+  name: 'Shop',
+  sources: [
+    BILL_SHOP,
+    LINE_SHOP,
+    // A credit of invoice lines follows its invoice and has no link.
+    ...(papers === 'lines' ? [] : [CREDIT_SHOP]),
+    JOURNAL,
+  ],
+});
+
 export function markedDesign(papers: Papers, plain = false) {
   const made = openItemAuthored({
     posting: true,
@@ -143,18 +157,7 @@ export function markedDesign(papers: Papers, plain = false) {
     } as never;
   if (plain) return made;
   const applied = applyCustomizationPatches(authored, [
-    CustomizationPatchSchema.parse({
-      kind: 'declareResultMark',
-      entity: SHOP,
-      name: 'Shop',
-      sources: [
-        BILL_SHOP,
-        LINE_SHOP,
-        // A credit of invoice lines follows its invoice and has no link.
-        ...(papers === 'lines' ? [] : [CREDIT_SHOP]),
-        JOURNAL,
-      ],
-    }),
+    CustomizationPatchSchema.parse(resultByShop(papers)),
     ...(papers === 'bill'
       ? [
           CustomizationPatchSchema.parse({

@@ -805,6 +805,7 @@ export function staffFieldPreview(
           stock,
           recognized,
           goods,
+          lineCredit,
         }) => ({
           target,
           label,
@@ -813,6 +814,8 @@ export function staffFieldPreview(
           stock,
           ...(recognized && { recognized: true as const }),
           ...(goods && { goods: true as const }),
+          ...(lineCredit?.chosen && { choosesAccount: true as const }),
+          ...(lineCredit?.taxed && { taxed: true as const }),
         }),
       );
       const chargeChoices: {

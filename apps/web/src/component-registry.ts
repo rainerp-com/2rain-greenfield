@@ -478,6 +478,7 @@ import {
 import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
+  ONE_ACCOUNT_FOR_ALL,
   OWNER_BUILT_BESIDE_BOX,
   ONE_PERSON_ONE_STEP_WORDS,
   SHARED_NAMES_LABEL,
@@ -731,6 +732,10 @@ export interface StaffReceiptTarget {
   readonly recognized?: true;
   /** SUPPLIER-CREDIT-1: its goods can go back and be credited. */
   readonly goods?: true;
+  /** CREDIT-LINE-ACCOUNT-1: each of its lines chooses its account. */
+  readonly choosesAccount?: true;
+  /** A credit of its lines gives their sales tax back. */
+  readonly taxed?: true;
   readonly target: string;
   readonly label: string;
   readonly customerLabel: string;
@@ -4289,11 +4294,14 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     invoiceTarget &&
     creditAccount &&
     receipt?.creditRole === CREDIT_INVOICE_LINES
-      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Each credit names one issued <strong>${escapeHtml(invoiceTarget.label)}</strong>, and each of its lines names the invoice line it takes back.</p>` +
-        '<p>Issuing a credit reverses the accounts the invoice was booked on. A line never takes back more than was billed, less what earlier credits of these lines took, and all credits used on an invoice, of any kind, never take more than it billed. An invoice with a credit cannot be voided until the credit is.</p>' +
-        '<p>A line credited in part stays billed. A line credited in full is asked for when the credit is issued: bill it again, or not. A line billed for what was taken from stock can also come back in part: give the <strong>Quantity</strong> that comes back, and that much no longer counts as billed. Goods that came back are billed again only when they are sent again. Without a quantity a part of it takes back an amount and frees nothing.</p>' +
-        `<p>Use the credit on the invoice with <strong>${applicationName}</strong>. What the invoice no longer owes stays the customer’s credit, to refund or use later.</p>` +
-        '<p>A credit moves no stock and no money and calculates no tax.</p>'
+      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Each credit names one issued <strong>${escapeHtml(invoiceTarget.label)}</strong>, and each of its lines names the line it takes back.</p>` +
+        (payingSupplier
+          ? '<p>Issuing a credit lowers payables and, for each line, the account that line was billed to. A line never takes back more than was billed, less what earlier credits of these lines took, and all credits used on a bill, of any kind, never take more than it billed. A bill with a credit cannot be voided until the credit is.</p>' +
+            `<p>Use the credit on the bill with <strong>${applicationName}</strong>. What the bill no longer owes stays credit at the supplier, to use later.</p>`
+          : '<p>Issuing a credit reverses the accounts the invoice was booked on, for each line the one it was billed to. A line never takes back more than was billed, less what earlier credits of these lines took, and all credits used on an invoice, of any kind, never take more than it billed. An invoice with a credit cannot be voided until the credit is.</p>' +
+            '<p>A line credited in part stays billed. A line credited in full is asked for when the credit is issued: bill it again, or not. A line billed for what was taken from stock can also come back in part: give the <strong>Quantity</strong> that comes back, and that much no longer counts as billed. Goods that came back are billed again only when they are sent again. Without a quantity a part of it takes back an amount and frees nothing.</p>' +
+            `<p>Use the credit on the invoice with <strong>${applicationName}</strong>. What the invoice no longer owes stays the customer’s credit, to refund or use later.</p>`) +
+        `<p>A credit moves no stock and no money${invoiceTarget.taxed ? ', and gives back the sales tax of the lines it takes back' : ' and calculates no tax'}.</p>`
       : invoiceTarget &&
           creditAccount &&
           receipt?.creditRole === PRICE_DIFFERENCE_ROLE
@@ -4306,6 +4314,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
               : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
             `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
+            (invoiceTarget.choosesAccount
+              ? `<p>${escapeHtml(ONE_ACCOUNT_FOR_ALL)}</p>`
+              : '') +
             '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
           : '';
   const settlementTitle =
@@ -5091,16 +5102,26 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   creditable.some((one) => one.goods),
               ),
             )
+            // One choice for both sides, named for both.
+            .filter(
+              (choice, at, all) =>
+                all.findIndex(({ role }) => role === choice.role) === at,
+            )
             .map(
               (choice) =>
-                `<option value="${escapeHtml(choice.role)}"${choice.role === receipt?.creditRole ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
+                `<option value="${escapeHtml(choice.role)}"${choice.role === receipt?.creditRole ? ' selected' : ''}>${escapeHtml(choice.role === CREDIT_INVOICE_LINES ? 'Its lines’ own accounts, line by line' : choice.label)}</option>`,
             )
             .join('') +
           '</select></label>' +
           uncreditable +
-          (creditable.some((choice) => choice.direction !== 'payable')
-            ? `<p>${escapeHtml(LINE_CREDIT_LEFT_OUT)}</p>`
-            : '') +
+          `<p>${escapeHtml(LINE_CREDIT_LEFT_OUT)}</p>` +
+          creditable
+            .filter((choice) => choice.choosesAccount)
+            .map(
+              (choice) =>
+                `<p><strong>${escapeHtml(choice.label)}</strong>: ${escapeHtml(ONE_ACCOUNT_FOR_ALL)}</p>`,
+            )
+            .join('') +
           (creditable.some((choice) => choice.direction === 'payable') &&
           creditable.some((choice) => choice.direction !== 'payable')
             ? '<p>A supplier credit goes against Expense or Other expense. A customer credit goes against Revenue or Discounts given.</p>'

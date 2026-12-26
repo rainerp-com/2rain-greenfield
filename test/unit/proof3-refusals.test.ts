@@ -32,9 +32,8 @@ test('(c) A GAP: the price of a ready-made kit is not copied with its lines', ()
 test('(i) a section is billed whole and in shares onto a bill with one income account of its own', () => {
   assert.deepEqual(oneAccount(), [1, 1]);
 });
-test('(i) TODAY WRONG: onto a bill whose lines choose between two accounts, shares are not offered', () => {
-  // Expected: [1, 1], the account asked beside the choice as for a whole one.
-  assert.deepEqual(twoAccounts(), [1, 0]);
+test('(i) onto a bill whose lines choose between two accounts, shares are offered too (CREDIT-LINE-ACCOUNT-1)', () => {
+  assert.deepEqual(twoAccounts(), [1, 1]);
 });
 test('(c) an owner may ask for a price before an extra is sent for a yes', () => {
   assert.equal(asksPrice(), 'applied');

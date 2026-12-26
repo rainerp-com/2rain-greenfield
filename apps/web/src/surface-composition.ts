@@ -1241,6 +1241,7 @@ async function clockOpenWork(
           work: found.slice(0, CLOCK_WORK_NAMED).map((one) => ({
             href: linePageHref(view, page, one.recordId, scope),
             name: lineName(view, page, one),
+            move: null,
           })),
           more: more || found.length > CLOCK_WORK_NAMED,
         }

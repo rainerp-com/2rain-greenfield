@@ -13,6 +13,7 @@ import {
   lineBillingTargets,
   timeEntriesChange,
 } from '../../packages/customization/src/index.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { deriveGenerationIds } from '../../packages/customization/src/document-generation.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
@@ -663,13 +664,14 @@ export const mixed: readonly Step[] = [
       }),
   },
   {
-    name: 'A credit of it, against one account',
+    name: 'A credit of it, line by line',
     draft: (authored) => {
       const made = draftSettlement(authored, 'Mixed credits', {
         target: entity(MIXED),
         applicationLabel: 'Mixed credit uses',
         prefix: 'MC',
-        creditRole: REVENUE,
+        // CREDIT-LINE-ACCOUNT-1: each line lowers the account it was billed to.
+        creditRole: CREDIT_INVOICE_LINES,
       });
       assert.ok(made, 'the credit is not offered');
       return made;

@@ -33,8 +33,8 @@ Branch `packet/PROOF-3` from `packet/BATCH-274` 2d55460ef. Tests and records onl
 | (h) put right to the second yard | **wrong** | “Kept at” of a saved pump cannot change; a transfer by hand: INVENTORY_STOCK_ACCOUNTING_INCOMPLETE; 0 and 3, expected 1 and 2 (10) |
 | (i) 2.5 x 40.00 | right | 100.00 worked out and billed |
 | (i) less 10 % with tax | right | 200.00: 180.00 + 9.00 = 189.00 |
-| (i) sections to their own account | right | 600.00 on 4500, on a bill of their own kind; in shares not offered on a bill of two accounts (11) |
-| (i) a bill with two accounts lowered | **wrong** | 30.00 + 15.00: 45.00 all off 4000; expected 30.00 off 4000, 15.00 off 4500 (12) |
+| (i) sections to their own account | right | 600.00 on 4500, on a bill of their own kind; in shares not offered on a bill of two accounts (11), offered since CREDIT-LINE-ACCOUNT-1 |
+| (i) a bill with two accounts lowered | **wrong** | 30.00 + 15.00: 45.00 all off 4000; expected 30.00 off 4000, 15.00 off 4500 (12). Cured by CREDIT-LINE-ACCOUNT-1: right now |
 | (i) the link to read | right for 24 h, **gap** | the link is taken; for days it is refused (13) |
 | HIRE S40 | right | 600.00 + 330.00 = 930.00 on one invoice; 1/2, 2/1, 3/0; void, again once |
 | HIRE S5 days to pay | right | 1 July: 31 July (30 days); 5 July: 19 July (14 days) |

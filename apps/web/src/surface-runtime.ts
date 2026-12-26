@@ -308,12 +308,14 @@ import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import {
   cleanOldNumber,
+  countsAsCredit,
   isHeldMoney,
   isOpenItemIssue,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_UNAPPLY_CAPABILITY,
   OPEN_ITEM_VOID_CAPABILITY,
+  ofDirection,
   type OpenItemTypeBinding,
   type OpenItemOperationBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
@@ -16985,7 +16987,14 @@ async function submitPayment(
           number +
           ' to ' +
           selected.label +
-          '?',
+          '?' +
+          // CREDIT-LINE-ACCOUNT-1: using a credit posts nothing, so the
+          // accounts of the lines stay as they are.
+          (route.item.target.posting?.counterRole.lineRoleFieldId &&
+          countsAsCredit(source) &&
+          !source.credits
+            ? ' The lines of this document chose their accounts. This credit lowered one account when it was issued, and using it here moves nothing between them.'
+            : ''),
         columns: ['Payment available', 'Document balance', 'Amount to apply'],
         rows: [
           [available, selected.balance, amount].map(
@@ -18121,6 +18130,7 @@ async function creditUse(
   const binding = own && 'openItem' in own ? own.openItem : undefined;
   const credits = isOpenItemIssue(binding) ? binding.item.credits : undefined;
   if (!credits || !isOpenItemIssue(binding)) return undefined;
+  const say = (words: string) => ofDirection(binding.item.direction, words);
   // A refund is never suggested as if none of the customer's had gone back.
   const afterwards = otherCredit
     ? 'use the credit from its page afterwards. Before you refund it, check the other credit named above.'
@@ -18129,11 +18139,13 @@ async function creditUse(
     ? '. Before you refund it or use it on another invoice, check the other credit named above: it may have been given for the same thing.'
     : ': refund it or use it on another invoice.';
   const apart = {
-    words: `This does not lower an invoice by itself: ${afterwards}`,
+    words: say(`This does not lower an invoice by itself: ${afterwards}`),
   };
   // Never "owes nothing" for an invoice whose balance was not read.
   const unread = {
-    words: `What the invoice owes could not be read here, so it is not lowered by this credit: ${afterwards}`,
+    words: say(
+      `What the invoice owes could not be read here, so it is not lowered by this credit: ${afterwards}`,
+    ),
   };
   const recordId = String(input.recordId);
   const args = input.arguments as { readonly total?: unknown };
@@ -18181,7 +18193,9 @@ async function creditUse(
     if (!documents || typeof balance !== 'string') return unread;
     if (openItemUnits(balance, scale) === 0n)
       return {
-        words: `The invoice owes nothing now, so the whole credit stays the customer’s${keeps}`,
+        words: say(
+          `The invoice owes nothing now, so the whole credit stays the customer’s${keeps}`,
+        ),
       };
     const owed = openBalanceRows(
       target,
@@ -18208,7 +18222,7 @@ async function creditUse(
     return {
       words:
         `It lowers what ${owed.label} owes by ${currency} ${amount}, from ${currency} ${owed.balance}.` +
-        (rest > 0n ? ` The rest stays the customer’s credit${keeps}` : ''),
+        (rest > 0n ? say(` The rest stays the customer’s credit${keeps}`) : ''),
       fields: {
         ...fields,
         creditApplyGrant:

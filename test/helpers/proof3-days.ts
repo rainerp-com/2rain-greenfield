@@ -767,21 +767,24 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
   await t.test(
-    '(i) TODAY WRONG: a bill of 100.00 and 50.00 on two income accounts, lowered by 30.00 and 15.00: all 45.00 come off one',
+    '(i) a bill of 100.00 and 50.00 on two income accounts, lowered by 30.00 and 15.00: each off its own (CREDIT-LINE-ACCOUNT-1)',
     async () => {
       const bill = await s.create(
         MIXED,
         { name: 'Mixed', currency: 'CAD', document_date: day() },
         { customer: s.customer },
       );
+      const billedLines: string[] = [];
       for (const [n, item, amount, account] of [
         ['1', 'Work', '100', REVENUE],
         ['2', 'Hall', '50', OTHER_INCOME],
       ] as const)
-        await s.create(
-          `${MIXED}_lines`,
-          { line_number: n, item, amount, posting_role: account },
-          { parent: bill },
+        billedLines.push(
+          await s.create(
+            `${MIXED}_lines`,
+            { line_number: n, item, amount, posting_role: account },
+            { parent: bill },
+          ),
         );
       const billed = await since();
       await s.post(`${MIXED}_action_issue`, bill);
@@ -793,7 +796,7 @@ export async function longRun(t: TestContext, c: Company) {
       const credit = await s.create(
         MIXED_CREDIT,
         { name: 'Less', currency: 'CAD', document_date: day() },
-        { customer: s.customer },
+        { customer: s.customer, invoice: bill },
       );
       for (const [n, item, amount] of [
         ['1', 'Work', '30'],
@@ -802,7 +805,7 @@ export async function longRun(t: TestContext, c: Company) {
         await s.create(
           `${MIXED_CREDIT}_lines`,
           { line_number: n, item, amount },
-          { parent: credit },
+          { parent: credit, invoice_line: billedLines[Number(n) - 1]! },
         );
       const lowered = await since();
       await s.post(`${MIXED_CREDIT}_action_issue`, credit);
@@ -813,8 +816,11 @@ export async function longRun(t: TestContext, c: Company) {
         }),
       );
       assert.equal(await s.value(MIXED, bill, 'balance'), '105.00');
-      // Expected: 4000 by 30.00 and 4500 by 15.00.
-      assert.deepEqual(await lowered(), { '1100': '-45.00', '4000': '45.00' });
+      assert.deepEqual(await lowered(), {
+        '1100': '-45.00',
+        '4000': '30.00',
+        '4500': '15.00',
+      });
     },
   );
 }

@@ -1496,7 +1496,9 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
               if (
                 generationChoiceProblem(
                   def,
-                  lineBillingMember(offered, 'Bill lines'),
+                  lineBillingMember(offered, 'Bill lines', {
+                    roleId: roles?.[0]?.id,
+                  }),
                 ) === null
               )
                 result.push(offered);

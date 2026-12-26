@@ -10,6 +10,7 @@ import {
   cleanOldNumber,
   CARRY_IN_BINDING_VERSION,
   countsAsCredit,
+  ofDirection,
   creditUsedFor,
   holdsMoney,
   isOpenItemIssue,
@@ -219,32 +220,68 @@ const HOLD_NOT_VOIDED =
  * CREDIT-PART-1: the database's refusals of a line credit (0241), in words
  * that name no record: only the credit being issued and what is left of it.
  */
-export function creditLineRefusal(error: unknown): string | undefined {
+export function creditLineRefusal(
+  error: unknown,
+  direction: OpenItemTypeBinding['direction'] = 'receivable',
+): string | undefined {
+  // The one refusal that names something typed says it outside the words.
+  const [words, named = '', rest = ''] = creditLineWords(error);
+  return words === undefined
+    ? undefined
+    : ofDirection(direction, words) + named + ofDirection(direction, rest);
+}
+function creditLineWords(error: unknown): readonly (string | undefined)[] {
   const [, key, detail] =
     /^openItemPost\.(credit[A-Za-z]+)(?:: (.*))?$/u.exec(
       error instanceof Error ? error.message : '',
     ) ?? [];
   if (key === 'creditOverLine') {
     const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
-    return `Only ${currency} ${left} of an invoice line is left to credit, and this credit takes ${taken} of it. Lower the amount, or void an earlier credit first.`;
+    return [
+      `Only ${currency} ${left} of an invoice line is left to credit, and this credit takes ${taken} of it. Lower the amount, or void an earlier credit first.`,
+    ];
   }
   // Review B1: every credit counts together, in either order.
   if (key === 'creditOverInvoice') {
     const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
-    return `Credits already take the rest of what this invoice billed: only ${currency} ${left} is left to credit, and this credit takes ${taken}. Lower the amount, or first release an earlier credit from the invoice, or void it.`;
+    return [
+      `Credits already take the rest of what this invoice billed: only ${currency} ${left} is left to credit, and this credit takes ${taken}. Lower the amount, or first release an earlier credit from the invoice, or void it.`,
+    ];
   }
   if (key === 'creditUseOverInvoice') {
     const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
-    return `The invoice has credits that already take back lines of it: only ${currency} ${left} of what it billed is left to credit, and this would use ${taken}. Use less, use the credit on another invoice, or refund it.`;
+    return [
+      `The invoice has credits that already take back lines of it: only ${currency} ${left} of what it billed is left to credit, and this would use ${taken}. Use less, use the credit on another invoice, or refund it.`,
+    ];
   }
   // BILL-TAKEN-1: the same, by quantity (0262).
   if (key === 'creditOverQuantity') {
     const [left = '', taken = ''] = (detail ?? '').split(' ');
-    return `Only ${left} of what an invoice line was billed for is left to credit, and this credit takes back ${taken} of it. Lower the quantity, or void an earlier credit first.`;
+    return [
+      `Only ${left} of what an invoice line was billed for is left to credit, and this credit takes back ${taken} of it. Lower the quantity, or void an earlier credit first.`,
+    ];
   }
+  if (key === 'creditAssetLine')
+    return [
+      'A line of this credit takes back an invoice line that was booked as a fixed asset. A credit would lower that account and not the asset, which keeps its cost. ' +
+        (detail === 'disposed'
+          ? 'The invoice of a sold or scrapped asset is put right by the bookkeeper.'
+          : `${
+              detail === 'ask'
+                ? 'It may be in the asset register: ask whoever keeps it. '
+                : detail
+                  ? `It is asset ${detail} in the register: withdraw that asset first. `
+                  : ''
+            }To change what it cost, void the invoice and enter it again with the right amount.`) +
+        ' The other lines of the invoice can be credited.',
+    ];
   if (key === 'creditAccountRetired')
-    return `The invoice was booked on account ${detail ?? ''}, which is no longer in use, and a credit goes back to that account. Put the account back in use first, or correct the invoice with a journal entry instead.`;
-  return key === undefined ? undefined : CREDIT_REFUSALS[key];
+    return [
+      'The invoice was booked on account ',
+      detail,
+      ', which is no longer in use, and a credit goes back to that account. Put the account back in use first, or correct the invoice with a journal entry instead.',
+    ];
+  return [key === undefined ? undefined : CREDIT_REFUSALS[key]];
 }
 const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
   creditInvoiceUnavailable:
@@ -1478,7 +1515,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           isOpenItemIssue(binding) ||
           binding.bindingVersion === 'openItem.void/v1'
         )
-          await this.#post(client, request, prepared, grant);
+          await this.#post(
+            client,
+            request,
+            prepared,
+            grant,
+            isOpenItemIssue(binding) ? binding.item.direction : undefined,
+          );
         // CREDIT-FREES-1: after the entry, whose review counted these lines as
         // billed.
         if (isOpenItemIssue(binding) && prepared.arguments.dueLines)
@@ -2186,6 +2229,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     currency: string,
     used: readonly CountedCredit[],
     unused: readonly UnusedCredit[],
+    direction: OpenItemTypeBinding['direction'],
   ): Promise<string> {
     const operations = parsePinnedOperationCatalog(
       request.view.projections.operation.payload,
@@ -2258,12 +2302,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return [
       ...(used.length
         ? [
-            `Credits already taken off this invoice: ${await list(used)}. All credits together never take more than it billed.`,
+            `Credits already taken off this ${ofDirection(direction, 'invoice')}: ${await list(used)}. All credits together never take more than it billed.`,
           ]
         : []),
       ...(unused.length
         ? [
-            `This customer also has credit not used on any invoice: ${await list(unused)}. If it was given for this invoice, do not credit the same amount again.`,
+            `${ofDirection(direction, 'This customer also has credit not used on any invoice')}: ${await list(unused)}. If it was given for this ${ofDirection(direction, 'invoice')}, do not credit the same amount again.`,
           ]
         : []),
     ].join(' ');
@@ -2283,6 +2327,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     counterparty: string,
     currency: string,
     invoice: string,
+    direction: OpenItemTypeBinding['direction'],
   ): Promise<UnusedCredit[]> {
     const items = new Map<string, OpenItemTypeBinding>();
     const uses = new Map<string, OpenItemApplyEnds>();
@@ -2305,7 +2350,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const found: (UnusedCredit & { readonly day: string })[] = [];
     for (const item of items.values()) {
       if (
-        item.direction !== 'receivable' ||
+        item.direction !== direction ||
         item.side !== 'credit' ||
         !item.posting ||
         !countsAsCredit(item) ||
@@ -2819,7 +2864,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             counted = await withModuleRuntimeRole(client, async () => ({
               currency,
               scale,
-              frees: creditFreesSentence(currency, plan.creditedClaims ?? []),
+              // What a supplier billed is billed again by the supplier alone.
+              frees:
+                item.binding.direction === 'payable'
+                  ? ''
+                  : creditFreesSentence(currency, plan.creditedClaims ?? []),
               used:
                 plan.otherCredits ??
                 (await this.#creditsOnInvoice(
@@ -2838,6 +2887,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 String(draft.row[unquote(item.counterparty)]),
                 currency,
                 invoice,
+                item.binding.direction,
               ),
             }));
           }
@@ -2950,7 +3000,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             decimal(units(c.recoverable, scale)!, scale),
           ]);
         }
-        if (credits && !target) {
+        // Only our own bill to a customer can be billed again by us; what a
+        // supplier billed and we credited is the supplier's to bill.
+        const billedByUs =
+          credits && !target && binding.item.direction === 'receivable';
+        if (billedByUs) {
           whole = (
             await client.query<(typeof whole)[number]>(
               `SELECT line_id::text AS line, item_id::text AS item, earlier::text
@@ -3058,7 +3112,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               ...(postingDigest ? { postingDigest } : {}),
               ...(due ? { dueDate: due.date } : {}),
               // What was credited whole when this was read, also nothing.
-              ...(credits && !target
+              ...(billedByUs
                 ? {
                     ...(whole.length && {
                       again:
@@ -3122,7 +3176,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               goods.flatMap(({ about }) => about),
             ),
           ).map(({ text }) => text),
-          await this.#creditWarnings(request, currency, used, unused),
+          await this.#creditWarnings(
+            request,
+            currency,
+            used,
+            unused,
+            binding.item.direction,
+          ),
           whole.length
             ? `${creditAgainSentence(whole.length, request.creditAgain)} ${earlierWords(currency, counted.scale, whole)}`.trim()
             : frees,
@@ -3132,7 +3192,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         ...(unused.length ? { otherCreditNamed: true as const } : {}),
       };
     } catch (error) {
-      const credit = creditLineRefusal(error);
+      const credit = creditLineRefusal(error, binding.item.direction);
       if (credit) return refused(credit);
       // STEPS-2 (c): the refusal ended the list's own transaction; nothing more
       // can be read in it, and the list says what this review said.
@@ -3213,6 +3273,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     prepared: Prepared,
     grant: string,
+    direction?: OpenItemTypeBinding['direction'],
   ): Promise<void> {
     await client
       .query('SELECT platform.open_item_post($1,$2,$3,$4)', [
@@ -3229,7 +3290,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )
         )
           return refused(error.message);
-        const credit = creditLineRefusal(error);
+        const credit = creditLineRefusal(error, direction);
         if (credit) return refused(credit);
         const goods = supplierCreditRefusal(error);
         if (goods) return refused(goods);
@@ -3361,7 +3422,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )
         ).rows[0]?.invoice;
       const named = await read();
-      if (!named) return refused(CREDIT_REFUSALS.creditInvoiceUnavailable);
+      if (!named)
+        return refused(
+          ofDirection(
+            binding.direction,
+            CREDIT_REFUSALS.creditInvoiceUnavailable!,
+          ),
+        );
       const locks = [
         async () => {
           await this.#lock(
@@ -3381,7 +3448,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             [...scope, named, prepared.company],
           );
           if (held.rows.length !== 1)
-            return refused(CREDIT_REFUSALS.creditInvoiceUnavailable);
+            return refused(
+              ofDirection(
+                binding.direction,
+                CREDIT_REFUSALS.creditInvoiceUnavailable!,
+              ),
+            );
         },
       ];
       for (const lock of prepared.recordId < named ? locks : locks.reverse())
@@ -4054,7 +4126,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           error.message === 'openItem.supplyOverTaken'
         )
           return refused(error.message);
-        const credit = creditLineRefusal(error);
+        const credit = creditLineRefusal(error, binding.item.direction);
         if (credit) return refused(credit);
         throw error;
       });
@@ -4746,7 +4818,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       await client
         .query('SET CONSTRAINTS platform.open_item_verify_credits IMMEDIATE')
         .catch((error: unknown) => {
-          const credit = creditLineRefusal(error);
+          const credit = creditLineRefusal(error, binding.target.direction);
           if (credit) return refused(credit);
           throw error;
         });
@@ -5032,7 +5104,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             creditor.live,
           ],
         );
-        if (live.rows.length) return refused(INVOICE_CREDITED);
+        if (live.rows.length)
+          return refused(ofDirection(binding.item.direction, INVOICE_CREDITED));
       }
       const zero = decimal(0n, scale);
       const balanceBefore = row[unquote(balanceColumn)];

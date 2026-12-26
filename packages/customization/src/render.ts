@@ -272,6 +272,8 @@ export interface DiffDefinition extends LayoutDefinition {
           readonly partiallySettled: string;
           readonly settled: string;
         };
+        readonly direction?: string | undefined;
+        readonly credits?: { readonly invoiceRelationId: string } | undefined;
         readonly returned?:
           | {
               readonly returnRelationId: string;
@@ -1197,6 +1199,31 @@ export function renderReleaseDiff(input: {
     if (goods) {
       lines.push(
         `${entityLabel(to, rule.openItemEntityId)} credits goods that went back after the supplier billed them. Each credit names one return through "${relationLabel(to, goods.returnRelationId)}", each line one of its lines and a "${fieldLabel(to, goods.quantityFieldId)}", never more than went back. Issuing it debits payables with the amount credited and clears what the goods were booked at; what is between them goes to Price difference. No other document can use that account.`,
+      );
+      continue;
+    }
+    // CREDIT-LINE-ACCOUNT-1: said where its lines may go to several accounts,
+    // or take back a supplier's bill; any other text stays as it was approved.
+    const taken = to.openItems?.find(
+      (i) => i.entityId === rule.openItemEntityId,
+    );
+    const billed =
+      taken?.credits &&
+      (
+        to.relations?.find(
+          (r) => r.relationId === taken.credits!.invoiceRelationId,
+        )?.targetEntity as { readonly targetId: string } | undefined
+      )?.targetId;
+    if (
+      billed &&
+      (taken.direction === 'payable' ||
+        to.openItemPostings?.some(
+          (one) =>
+            one.openItemEntityId === billed && one.counterRole.lineRoleFieldId,
+        ))
+    ) {
+      lines.push(
+        `Each line of ${entityLabel(to, rule.openItemEntityId)} lowers the account that the ${entityLabel(to, billed)} line it takes back was billed to, as the books hold it, never more than was billed.`,
       );
       continue;
     }
