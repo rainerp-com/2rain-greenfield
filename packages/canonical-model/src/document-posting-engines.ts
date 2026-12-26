@@ -83,10 +83,12 @@ import {
 import {
   FINISHED_PIECE_OPERATION_READER,
   OPENED_RECORD_OPERATION_READER,
+  OPENING_CONFIRM_OPERATION_READER,
 } from './opened-record-schema.js';
 import {
   declaresFinishedPieces,
   declaresOpenedRecords,
+  declaresOpeningConfirms,
 } from './opened-record.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -186,7 +188,9 @@ import {
   TIME_CLOCK_OPERATION_READER,
 } from './time-clock.js';
 import {
+  CLOCK_OPEN_WORK_OPERATION_READER,
   CLOCK_STAGE_OPERATION_READER,
+  hasClockOpenWork,
   hasClockStages,
 } from './clock-stages.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
@@ -466,6 +470,8 @@ export function postingOperationReaderFloors(
     declared.push(OPENED_RECORD_OPERATION_READER);
   if (declaresFinishedPieces(revision))
     declared.push(FINISHED_PIECE_OPERATION_READER);
+  if (declaresOpeningConfirms(revision))
+    declared.push(OPENING_CONFIRM_OPERATION_READER);
   // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
   // leave the record's bookings open.
   if (declaresCancellingMoves(revision))
@@ -488,6 +494,8 @@ export function postingOperationReaderFloors(
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // CLOCK-FIX-1: a runtime below rung 209 does not know where a clock may start.
   if (hasClockStages(revision)) declared.push(CLOCK_STAGE_OPERATION_READER);
+  if (hasClockOpenWork(revision))
+    declared.push(CLOCK_OPEN_WORK_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.

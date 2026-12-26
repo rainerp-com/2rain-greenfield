@@ -239,6 +239,11 @@ export function timeClockSentence(
         context.stageStop ??
         `People cannot clock in on this ${type} at the stage it is in now.`
       );
+    case 'timeClock.workOpen':
+      return (
+        context.stageStop ??
+        `Work that belongs to this ${type} is still open, and time goes on that. Clock in on the one you work on. If this page names none, you may not see them: ask whoever manages roles.`
+      );
     case 'timeClock.recordOver':
       return (
         context.stageStop ??
@@ -292,6 +297,10 @@ export function clockStageSentence(words: {
       : allowed[0]!;
   return `${recordLabel === null ? `This ${typeLabel}` : `The ${recordLabel} of this ${typeLabel}`} is ${stage}. People can clock in only while it is ${names}. Clocking out is always possible.`;
 }
+
+/** OPENED-FILLS-1: the clock of a record asks which open work it is for. */
+export const clockWorkAsk = (typeLabel: string, workLabel: string): string =>
+  `Time on this ${typeLabel} goes on its ${workLabel} while one is open. Which one do you work on? Open it to clock in there:`;
 
 /** LOOSE-ENDS-271: why no clock starts where the work is over, and the way on. */
 export function clockOverSentence(words: {

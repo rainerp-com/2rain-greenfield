@@ -7,13 +7,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { FINISHED_PIECE_OPERATION_READER } from '../../packages/canonical-model/src/opened-record-schema.js';
+import {
+  FINISHED_PIECE_OPERATION_READER,
+  OPENING_CONFIRM_OPERATION_READER,
+} from '../../packages/canonical-model/src/opened-record-schema.js';
 import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
   OWN_NUMBERING_OPERATION_READER,
 } from '../../packages/canonical-model/src/field-numbering.js';
 import {
+  CLOCK_OPEN_WORK_OPERATION_READER,
   CLOCK_STAGE_OPERATION_READER,
   CORRECTED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/clock-stages.js';
@@ -334,6 +338,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     HAS_LINE_OPERATION_READER,
     LINE_FILL_AMOUNT_OPERATION_READER,
     FINISHED_PIECE_OPERATION_READER,
+    // OPENED-FILLS-1.
+    OPENING_CONFIRM_OPERATION_READER,
+    CLOCK_OPEN_WORK_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

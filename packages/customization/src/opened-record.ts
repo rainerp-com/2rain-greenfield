@@ -8,6 +8,7 @@ import {
 import { lineAnswersOf } from '../../canonical-model/src/move-condition.js';
 import {
   copiesDay,
+  confirmedUnitBooking,
   firstMovesOf,
   hasEngineStep,
   isPostedPaper,
@@ -84,6 +85,8 @@ export interface OpenedRecordTarget {
   readonly engineStep?: true;
   /** MADE-UNIT-1: one record of each finished piece that has a number. */
   readonly piece?: true;
+  /** OPENED-FILLS-1: it confirms a booking: `booked` is booked, not back. */
+  readonly confirms?: true;
 }
 /** A step that opens a record today, which the owner may take off. */
 export interface OpenedRecordRemoval {
@@ -230,11 +233,22 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
       ).flatMap(([to, from]) => (to && from ? [[to, from] as const] : [])),
     );
   };
+  // A set confirms its members itself: what each opens would be left out.
+  const inSet = new Set(
+    rows(source, 'operations')
+      .filter(active)
+      .flatMap(
+        (one) =>
+          ((one.booking as Row | undefined)?.memberOperations ??
+            []) as readonly unknown[],
+      ),
+  );
   return rows(source, 'operations')
     .flatMap((operation): OpenedRecordTarget[] => {
       if (opensOf(operation)) return [];
       const step = openingStep(source, operation);
-      if (!step || !isTenantId(step.record)) return [];
+      if (!step || !isTenantId(step.record) || inSet.has(operation.operationId))
+        return [];
       return [...entities.keys()].flatMap((entityId): OpenedRecordTarget[] => {
         if (!isTenantId(entityId) || !active(entities.get(entityId))) return [];
         const back = links(entityId, step.record);
@@ -349,6 +363,9 @@ export function openedRecordTargets(source: unknown): OpenedRecordTarget[] {
             ),
             ...(hasEngineStep(source, operation)
               ? { engineStep: true as const }
+              : {}),
+            ...(confirmedUnitBooking(source, operation)
+              ? { confirms: true as const }
               : {}),
             moves: firstMovesOf(source, entityId).map((move) => ({
               id: move.operationId,
@@ -558,6 +575,57 @@ const stopsBookings = (source: unknown, entityId: string): boolean =>
 const isExchange = (operation: Row): boolean =>
   (operation.booking as Row | undefined)?.operation === 'swap';
 
+/** OPENED-FILLS-1: what a record opened by a Confirm does not follow. */
+function afterConfirm(
+  source: unknown,
+  operation: Row,
+  opens: OpenedRecordDefinition,
+  label: (entityId: string) => string,
+): string {
+  const booking = operation.booking as Row;
+  const booked = label(String(booking.resourceEntity));
+  const exchange = rows(source, 'operations').find(
+    (op) =>
+      active(op) &&
+      isExchange(op) &&
+      (op.booking as Row).slotId === booking.slotId,
+  );
+  const opened = label(opens.entityId);
+  return `The ${opened} record stays as it is when the booking is cancelled later${exchange ? `, and when ${stepLabel(source, exchange)} puts another ${booked} in its place: before the hand-over that opens no ${opened} record for the other one` : ''}.`;
+}
+
+/** OPENED-FILLS-1: a move knows nothing of what its record books, so a link
+ * to that stays empty; which action would fill it. */
+function staysEmpty(
+  source: unknown,
+  record: string,
+  opens: OpenedRecordDefinition,
+  opened: string,
+): string[] {
+  const filled = new Set([
+    ...opens.links.map((link) => link.relationId),
+    ...(opens.header ?? []).map((pair) => pair.to),
+  ]);
+  const relationLabel = relationLabels(source);
+  return rows(source, 'operations').flatMap((operation) => {
+    const unit = active(operation) && confirmedUnitBooking(source, operation);
+    if (!unit || unit.owner !== record) return [];
+    return rows(source, 'relations')
+      .filter(
+        (r) =>
+          active(r) &&
+          r.ownership === 'reference' &&
+          targetOf(r.sourceEntity) === opens.entityId &&
+          targetOf(r.targetEntity) === unit.booked &&
+          !filled.has(String(r.relationId)),
+      )
+      .map(
+        (r) =>
+          `The ${relationLabel(String(r.relationId))} of the ${opened} record stays empty: this action does not know what is booked. Opened by ${stepLabel(source, operation)} instead, it names what was booked.`,
+      );
+  });
+}
+
 /** The sentence the form, the assistant and the approver read. */
 export function openedRecordSentence(source: unknown, operation: Row): string {
   const opens = opensOf(operation);
@@ -576,9 +644,10 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
     );
   const opened = label(opens.entityId);
   const exchange = isExchange(operation);
+  const confirms = confirmedUnitBooking(source, operation) !== null;
   // An exchange brings one back too, and opens nothing unless it is told to.
   const other =
-    step.booked && !exchange
+    step.booked && !exchange && !confirms
       ? rows(source, 'operations').find(
           (op) =>
             active(op) &&
@@ -657,7 +726,7 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
       `If the ${opened} record cannot be made whole, nothing goes into stock. The person needs their own permission for every part: to add ${opened} records, and to archive them when the goods are taken out again. Nothing is posted for the record.`,
     ].join(' ');
   return [
-    `When a person confirms ${stepLabel(source, operation)} on a ${label(step.record)}${exchange ? `, and the ${label(step.booked!)} booked so far was handed over` : ''}, the same confirmation also opens one ${opened} record linked to it${opens.links.some((l) => l.to === 'booked') ? ` and to the ${label(step.booked!)} that came back` : ''}.`,
+    `When a person confirms ${stepLabel(source, operation)} on a ${label(step.record)}${exchange ? `, and the ${label(step.booked!)} booked so far was handed over` : ''}, the same confirmation also opens one ${opened} record linked to it${opens.links.some((l) => l.to === 'booked') ? ` and to the ${label(step.booked!)} that ${confirms ? 'is booked' : 'came back'}` : ''}.`,
     ...(opens.header?.length
       ? [
           `Copied onto it: ${opens.header.map((pair) => partLabel(pair.from)).join(', ')}.`,
@@ -667,7 +736,9 @@ export function openedRecordSentence(source: unknown, operation: Row): string {
       (held) =>
         `While that ${held} cannot be booked, the ${opened} record has it from then on instead of the ${label(step.record)}, until it is cancelled, archived or in a stage from which no action leads on. A last stage with an action such as “Reopen” keeps it until the record is archived.`,
     ),
-    ...(step.booked && !opens.moves?.length
+    ...(confirms ? [afterConfirm(source, operation, opens, label)] : []),
+    ...(step.booked ? [] : staysEmpty(source, step.record, opens, opened)),
+    ...(step.booked && !confirms && !opens.moves?.length
       ? [
           `The ${opened} record does not have the ${label(step.booked)} that came back until an action of the ${opened} record takes it: until then, unless another record has it, its own actions can make it bookable while the ${opened} record is open.`,
         ]

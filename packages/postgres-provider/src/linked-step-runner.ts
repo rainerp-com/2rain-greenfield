@@ -1,3 +1,4 @@
+import { openEntryHere } from './time-clock.js';
 import { createHash } from 'node:crypto';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { Pool, PoolClient } from 'pg';
@@ -1292,35 +1293,6 @@ function clockOf(
   return operation && 'timeClock' in operation && operation.timeClock
     ? (operation.timeClock as { operation?: string; blockId: string })
     : null;
-}
-
-/** The pressing person's own open entry on this record and block, if any. */
-async function openEntryHere(
-  client: PoolClient,
-  releaseId: string,
-  blockId: string,
-  recordId: string,
-): Promise<{
-  readonly entryId: string;
-  readonly revision: number;
-  readonly startedAt: string;
-} | null> {
-  const mine = await client.query<{
-    mine: {
-      readonly entries: readonly {
-        readonly entryId: string;
-        readonly revision: number;
-        readonly recordId: string;
-        readonly blockId: string;
-        readonly startedAt: string;
-      }[];
-    } | null;
-  }>('SELECT platform.time_my_open_entries($1) AS mine', [releaseId]);
-  return (
-    mine.rows[0]?.mine?.entries.find(
-      (entry) => entry.recordId === recordId && entry.blockId === blockId,
-    ) ?? null
-  );
 }
 
 /** The acted record's revision and company, under the module role. */

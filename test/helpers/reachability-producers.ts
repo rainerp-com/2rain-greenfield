@@ -458,6 +458,7 @@ export const reachabilityProducers = [
     'test/unit/billing-rhythm.test.ts',
     'test/unit/small-gaps-275.test.ts',
     'test/unit/app-size-claim.test.ts',
+    'test/unit/opened-fills.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',

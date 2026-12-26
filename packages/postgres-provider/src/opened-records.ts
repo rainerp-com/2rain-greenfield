@@ -137,7 +137,8 @@ const catalogOf = (request: Pick<PlanRequest, 'view'>): Catalog =>
   parsePinnedOperationCatalog(request.view.projections.operation.payload);
 
 /** The booking of the step's role, from the booking engine's own state read,
- * which answers for a Hand over or a Return; an exchange asks by its Return. */
+ * which answers for a Hand over or a Return; an exchange and a Confirm ask by
+ * the Return of the same role. */
 async function bookingState(
   client: PoolClient,
   catalog: Catalog,
@@ -145,7 +146,7 @@ async function bookingState(
 ): Promise<LinkedStepState | null> {
   const booking = bookingOf(definition);
   const asked =
-    booking?.operation === 'swap'
+    booking?.operation === 'swap' || booking?.operation === 'confirm'
       ? catalog.find(
           (one) =>
             one.lifecycle === 'active' &&
@@ -161,7 +162,7 @@ async function bookingState(
   return rows[0]!.state;
 }
 
-/** What the returned booking held. */
+/** What the booking holds, or the returned one held. */
 async function bookedRecord(
   client: PoolClient,
   catalog: Catalog,
@@ -664,7 +665,10 @@ export async function aheadOfOpening(
   if (already || !booked || !bookingOf(definition) || !takes(booked.relationId))
     return { ahead, already };
   const live = (await bookingState(client, catalog, request))?.live;
-  if (live?.state !== 'inUse' || !live.resourceId) return { ahead, already };
+  // OPENED-FILLS-1: what a Confirm books is still only held before the yes.
+  const stands =
+    bookingOf(definition)!.operation === 'confirm' ? 'hold' : 'inUse';
+  if (live?.state !== stands || !live.resourceId) return { ahead, already };
   const heldEntityId = bookingOf(definition)!.resourceEntity;
   const now = await heldNow(
     client,

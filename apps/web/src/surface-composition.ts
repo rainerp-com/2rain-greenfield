@@ -302,6 +302,7 @@ import {
   hours,
   clockOverSentence,
   clockStageSentence,
+  clockWorkAsk,
   timeClockSentence,
   wallDay,
   wallTime,
@@ -457,6 +458,12 @@ export interface CompositionData {
   stockBooked?: readonly string[];
   /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
   clockStop?: string;
+  /** OPENED-FILLS-1: the open work its clock is for, each with its page. */
+  clockAsk?: {
+    readonly sentence: string;
+    readonly work: readonly LineLink[];
+    readonly more: boolean;
+  };
   /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
    * bookings this unit was out on. */
   exchanges?: readonly ExchangeNote[];
@@ -1162,6 +1169,87 @@ async function clockStageStop(
   return null;
 }
 
+/** The most open work named beside the clock. */
+const CLOCK_WORK_NAMED = 20;
+/**
+ * OPENED-FILLS-1: the work that belongs to this record and is open, where the
+ * owner says that time then goes on it. Only what this person may read is
+ * named; where that is none, or it cannot be read now, the button stays and
+ * the clock's writer answers.
+ */
+async function clockOpenWork(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<
+  | ({ readonly operationId: string } & NonNullable<
+      CompositionData['clockAsk']
+    >)
+  | null
+> {
+  const clockIn = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (one) =>
+      one.lifecycle === 'active' &&
+      'timeClock' in one &&
+      one.timeClock?.operation === 'clockIn' &&
+      one.timeClock.entityId === record.entityId,
+  );
+  const clock =
+    clockIn && 'timeClock' in clockIn ? clockIn.timeClock : undefined;
+  const rule = clock?.operation === 'clockIn' ? clock.openWork : undefined;
+  if (!rule) return null;
+  const page = lineRecordPage(view, rule.entityId);
+  if (!page) return null;
+  const queryId = `${rule.entityId.replace(':entity.', ':query.')}_list`;
+  const isLine = isRecordLine(view, rule.entityId);
+  try {
+    const found = [];
+    let more = false;
+    for (const value of rule.stateIds) {
+      const result = requireSharedListResult(
+        await query(view, gateways, queryId, scope, {
+          includeArchived: false,
+          list: {
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: CLOCK_WORK_NAMED,
+            search: '',
+            sort: [],
+            relationLabels: [],
+            [isLine ? 'parentScope' : 'referenceScope']: {
+              recordId: record.recordId,
+              relationId: rule.relationId,
+            },
+            fieldFilters: [{ fieldId: rule.stateFieldId, value }],
+          },
+        }),
+      );
+      found.push(...result.records);
+      more ||= result.listCoverage.hasMore;
+    }
+    return found.length
+      ? {
+          operationId: clockIn!.operationId,
+          sentence: clockWorkAsk(
+            entityWords(record.entityId),
+            resourceLabel(view, rule.entityId),
+          ),
+          work: found.slice(0, CLOCK_WORK_NAMED).map((one) => ({
+            href: linePageHref(view, page, one.recordId, scope),
+            name: lineName(view, page, one),
+          })),
+          more: more || found.length > CLOCK_WORK_NAMED,
+        }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * TAKE-OFFER-1: withheld only when the record's stored state is known and is
  * not a declared take step. No steps declared, or a state this page cannot
@@ -1431,6 +1519,15 @@ export async function loadSurfaceComposition(
     if (waiting.length) data.clockStop = clockStop.sentence;
     for (const action of waiting) offeredActionIds.delete(action.actionId);
   }
+  const ask = clockStop
+    ? null
+    : await clockOpenWork(view, record, scope, gateways);
+  const asking = composition.actions.filter(
+    (action) =>
+      offeredActionIds.has(action.actionId) &&
+      action.steps[0]?.operation.targetId === ask?.operationId,
+  );
+  for (const action of asking) offeredActionIds.delete(action.actionId);
   if (usesTimeClockValues(composition))
     data.timeClock = gateways.timeClock
       ? await gateways.timeClock
@@ -1438,6 +1535,17 @@ export async function loadSurfaceComposition(
           .then((mine) => clocksOfThisSort(view, record.entityId, mine))
           .catch(() => 'failed' as const)
       : 'failed';
+  // Not to a person whose clock runs here: they clock out.
+  if (
+    ask &&
+    asking.length &&
+    !(
+      data.timeClock &&
+      data.timeClock !== 'failed' &&
+      data.timeClock.entries.some((entry) => entry.recordId === record.recordId)
+    )
+  )
+    data.clockAsk = ask;
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
   if (timeEntries)
     data.timeEntries = {
@@ -3886,6 +3994,13 @@ export function renderCompositionActions(
     .concat(
       data.clockStop
         ? [`<p role="status" data-clock-stop>${h(data.clockStop)}</p>`]
+        : [],
+    )
+    .concat(
+      data.clockAsk
+        ? [
+            `<div role="status" data-clock-ask><p>${h(data.clockAsk.sentence)}</p><ul>${data.clockAsk.work.map(({ href, name }) => `<li><a href="${h(href)}">${h(name ?? 'One without a name')}</a></li>`).join('')}</ul>${data.clockAsk.more ? '<p>There are more than these.</p>' : ''}</div>`,
+          ]
         : [],
     )
     .concat((data.exchanges ?? []).map(exchangeNoteHtml))

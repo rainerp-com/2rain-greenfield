@@ -56,6 +56,7 @@ const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
 const MARKS: Record<WorkMark, string> = {
   hoursUsed: 'All its hours are used and it is not done',
   fixedPassed: 'Its fixed date has passed',
+  earliestPassed: 'Its “not before” day has passed and nothing has begun',
   fixedMissed: 'It does not start on its fixed date',
   bookedTooEarly: 'It is booked before the work it waits for ends',
   bookedTwice:
