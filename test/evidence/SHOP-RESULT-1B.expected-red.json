@@ -145,7 +145,7 @@
         {
           "file": "test/postgres/result-report.test.ts",
           "name": "with three currencies the page and the opened amount name the same shops",
-          "expected": "the entries behind Others (3) are not its amount"
+          "expected": "the entries behind Others \\(3\\) are not its amount"
         }
       ]
     },
