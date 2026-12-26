@@ -109,11 +109,6 @@
       "kills": [
         {
           "file": "test/postgres/link-later-stands.test.ts",
-          "name": "B3: the button is first: the change finds what it made",
-          "expected": "made"
-        },
-        {
-          "file": "test/postgres/link-later-stands.test.ts",
           "name": "B3: the change is first: the button makes nothing for the old customer",
           "expected": "a job was made for the old customer"
         }
