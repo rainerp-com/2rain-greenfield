@@ -6,6 +6,7 @@ import {
   taxRulesForms,
   taxRulesSubmission,
 } from './customize-tax-rules-form.js';
+import { StockLeaves } from '../../../packages/canonical-model/src/move-condition.js';
 import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
 import { draftMadeTotal } from '../../../packages/customization/src/made-totals-draft.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
@@ -1977,7 +1978,7 @@ export async function renderCustomizeScreen(
                   kind: 'guardMove',
                   entity: target.entityId,
                   action: move.label,
-                  requires: { kind: 'notBooked' },
+                  requires: notBookedRequirement(submission),
                   ...(warn ? { otherwise: 'warn' } : {}),
                 },
                 'visualBuilder',
@@ -7060,12 +7061,30 @@ export function creditLimitForms(target: GuardMoveTarget): string[] {
   );
 }
 
+/** SELL-HOME-1: "nothing else has it", and for stock the slip that takes it. */
+const nobodyHasBoxes = (target: GuardMoveTarget): string =>
+  `<label><input type="checkbox" name="nobodyHas" value="yes"> Also while anything else has it now, such as a check or a repair (for selling it or writing it off)</label>${
+    target.stocked
+      ? `<label>With that box: its stock leaves by <select name="stockLeaves"><option value="">Not said: the person reads both</option><option value="sale">The slip of a sale</option><option value="adjustment">A stock adjustment</option></select></label><p class="hint">The action moves no stock. The person reads before the yes which slip is still to be made.</p>`
+      : ''
+  }`;
+export function notBookedRequirement(
+  form: CustomizeScreenSubmission,
+): Extract<GuardMovePatch['requires'], { kind: 'notBooked' }> {
+  const by = StockLeaves.safeParse(form.stockLeaves);
+  return {
+    kind: 'notBooked',
+    ...(form.nobodyHas === 'yes' ? { nobodyHas: true as const } : {}),
+    ...(by.success ? { stockLeaves: by.data } : {}),
+  };
+}
+
 function guardMoveForms(targets: CustomizationTargets): string {
   return (targets.guardMoves ?? [])
     .flatMap((target) => [
       ...(target.booked
         ? [
-            `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} while it is booked</legend><p>Before an action on ${escapeHtml(target.label)}, its bookings are looked at: held, confirmed or handed over. Every action into the same stage is looked at too. The record that booked it is named only to a person who may read it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="notBooked" value="yes"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${OTHERWISE}<button>Add rule on an action</button></fieldset></form>`,
+            `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} while it is booked</legend><p>Before an action on ${escapeHtml(target.label)}, its bookings are looked at: held, confirmed or handed over. Every action into the same stage is looked at too. The record that booked it is named only to a person who may read it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="notBooked" value="yes"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${nobodyHasBoxes(target)}${OTHERWISE}<button>Add rule on an action</button></fieldset></form>`,
           ]
         : []),
       ...ownWorkForms(target),

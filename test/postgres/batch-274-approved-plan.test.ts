@@ -1,4 +1,4 @@
-// postgres-suite: postgres-593 (estimate 240 s)
+// postgres-suite: postgres-592 (estimate 240 s)
 /**
  * BATCH-274 beside BATCH-273: a job whose start waits for an approval, whose
  * parts are held for it (WAITING-STOCK-1, TAKEN-LINE-1), and a piece of work on

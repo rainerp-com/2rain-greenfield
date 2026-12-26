@@ -1,5 +1,6 @@
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
+import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import {
   isOpenItemIssue,
@@ -3506,6 +3507,8 @@ const warnsBeforeMove = (
   operation: RegisteredOperationDefinition,
 ): boolean =>
   letsGoOfOthers(catalog, operation) ||
+  // SELL-HOME-1: which slip its stock still needs.
+  stockBesideMove(catalog, operation.effect) !== null ||
   (operation.effect.kind === 'transitionStateEffect' &&
     operation.effect.conditions?.some((c) => c.otherwise === 'warn') === true);
 const warningsOf = (step: PlanStep | undefined) =>

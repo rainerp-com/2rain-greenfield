@@ -425,6 +425,7 @@ const suiteDefinitions = [
       'test/unit/schedule-spread.test.ts',
       'test/unit/schedule-work.test.ts',
       'test/unit/search-key.test.ts',
+      'test/unit/sell-home.test.ts',
       'test/unit/several-units-forms.test.ts',
       'test/unit/several-units-twice.test.ts',
       'test/unit/several-units.test.ts',

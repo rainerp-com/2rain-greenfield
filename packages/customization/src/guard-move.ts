@@ -31,12 +31,20 @@ import {
   lineAnswersOf,
   linkedStatesOf,
   MAX_MOVE_CONDITIONS,
+  StockLeaves,
   takenBillingOf,
   takeOperationOf,
   type LineAnswers,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
-import { mutualWaitUnchecked } from '../../canonical-model/src/record-hold.js';
+import {
+  blockedStatesOf,
+  mutualWaitUnchecked,
+} from '../../canonical-model/src/record-hold.js';
+import {
+  stateFieldIdOf,
+  stockOfType,
+} from '../../canonical-model/src/record-fact.js';
 import { z } from 'zod';
 
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
@@ -106,7 +114,13 @@ export const GuardMovePatch = z.strictObject({
       whenEmpty: z.literal('allow').optional(),
     }),
     /** BOOKING-EDGES-1: no booking of the record is held, confirmed or out. */
-    z.strictObject({ kind: z.literal('notBooked') }),
+    z.strictObject({
+      kind: z.literal('notBooked'),
+      /** SELL-HOME-1: nor has anything else it now. */
+      nobodyHas: z.literal(true).optional(),
+      /** How its stock leaves then; only for a type that is also stock. */
+      stockLeaves: StockLeaves.optional(),
+    }),
     /** GREEN-TAG-1: lines of the record have one of the named answers. */
     z.strictObject({
       kind: z.literal('linesIn'),
@@ -296,6 +310,8 @@ export interface GuardMoveTarget extends RecordFactOffers {
   readonly moves: readonly GuardMoveMove[];
   /** BOOKING-EDGES-1: other records book this one, so a move can look at it. */
   readonly booked?: true;
+  /** SELL-HOME-1: and it is stock, so a slip takes it out. */
+  readonly stocked?: true;
   /** GREEN-TAG-1: line tables whose lines carry an answer. */
   readonly lineAnswers?: readonly (LineAnswers & {
     /** EVERY-LINKED-1: they can be kept so on a finished record. */
@@ -475,6 +491,9 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
                 }))
               : moves,
             ...(booked ? { booked: true as const } : {}),
+            ...(booked && stockOfType(source.operations ?? [], entityId)
+              ? { stocked: true as const }
+              : {}),
             ...(lineAnswers.length ? { lineAnswers } : {}),
             ...(parts ? { parts: true as const } : {}),
             ...(clocks ? { clocks: true as const } : {}),
@@ -873,9 +892,21 @@ function ownCondition(
         move,
       );
     case 'notBooked':
-      return isBookedType(source, entityId)
-        ? { kind: 'notBooked', otherwise }
-        : `No record books a ${type}, so it is never booked.`;
+      if (!isBookedType(source, entityId))
+        return `No record books a ${type}, so it is never booked.`;
+      if (requires.stockLeaves && !requires.nobodyHas)
+        return `How the stock of a ${type} leaves is said only for an action that waits until nothing has it.`;
+      if (
+        requires.stockLeaves &&
+        !stockOfType(source.operations ?? [], entityId)
+      )
+        return `A ${type} is not stock here, so no slip takes it out of stock.`;
+      return {
+        kind: 'notBooked',
+        ...(requires.nobodyHas ? { nobodyHas: true } : {}),
+        ...(requires.stockLeaves ? { stockLeaves: requires.stockLeaves } : {}),
+        otherwise,
+      };
     case 'partsTaken':
       return takeOperationOf(source, entityId)
         ? { kind: 'partsTaken', otherwise }
@@ -972,6 +1003,20 @@ function addMoveCondition(
   );
   for (const move of moves) {
     const had = (move.conditions ?? []) as MoveConditionDefinition[];
+    // SELL-HOME-1: the wider question takes the place of the older one, and
+    // never makes a refusal a warning.
+    const older = had.findIndex(
+      (one) =>
+        condition.kind === 'notBooked' &&
+        condition.nobodyHas &&
+        one.kind === 'notBooked' &&
+        !one.nobodyHas &&
+        (condition.otherwise === 'refuse' || one.otherwise === 'warn'),
+    );
+    if (older >= 0) {
+      move.conditions = had.with(older, condition);
+      continue;
+    }
     if (
       had.some(
         (one) =>
@@ -988,6 +1033,32 @@ function addMoveCondition(
     move.conditions = [...had, condition];
   }
   return null;
+}
+
+/** SELL-HOME-1: the stages these actions lead to in which it can be booked. */
+function stillBookable(
+  source: Source,
+  entityId: string,
+  actions: readonly string[],
+): string[] {
+  const machine = activeMachine(source, entityId);
+  if (!machine) return [];
+  const stopped = blockedStatesOf(
+    source.operations ?? [],
+    entityId,
+    stateFieldIdOf(machine),
+  );
+  const states = (machine.states ?? []) as Row[];
+  const to = new Set(
+    ((machine.transitions ?? []) as Row[])
+      .filter((move) => actions.includes(String(move.label)))
+      .map((move) => ref(move.toState)),
+  );
+  return states
+    .filter(
+      ({ stateId }) => to.has(String(stateId)) && !stopped.has(String(stateId)),
+    )
+    .map(({ label: stage }) => String(stage));
 }
 
 /** The sentence the form, the assistant and the approver read. */
@@ -1017,8 +1088,28 @@ export function moveConditionSentence(
     condition.kind === 'textGiven'
   )
     return recordFactSentence(source, entityId, type, moves, condition);
-  if (condition.kind === 'notBooked')
-    return `${moves} on ${type} ${ends} while the ${type} is booked (held, confirmed or handed over).`;
+  if (condition.kind === 'notBooked') {
+    if (!condition.nobodyHas)
+      return `${moves} on ${type} ${ends} while the ${type} is booked (held, confirmed or handed over).`;
+    return [
+      `${moves} on ${type} ${ends} while a ${type} is booked (held, confirmed or handed over) or anything else has it, such as a check or a repair that took it. Each is named with its day, only to a person who may read it. A booking of any one of a kind is not looked at.`,
+      ...(stockOfType(source.operations ?? [], entityId)
+        ? [
+            `The stock of the ${type} stays as it is. Before the yes the person reads which slip is still to be made: ${
+              condition.stockLeaves === 'sale'
+                ? 'that of the sale'
+                : condition.stockLeaves === 'adjustment'
+                  ? 'a stock adjustment'
+                  : 'that of the sale, or a stock adjustment'
+            }.`,
+          ]
+        : []),
+      ...stillBookable(source, entityId, actions).map(
+        (stage) =>
+          `A ${type} in “${stage}” can still be booked: that stage does not stop bookings.`,
+      ),
+    ].join(' ');
+  }
   if (condition.kind === 'partsTaken')
     return `${moves} on ${type} ${ends} while its lines ask for parts not yet taken from stock, or hold parts to put back.`;
   if (condition.kind === 'partsBack')

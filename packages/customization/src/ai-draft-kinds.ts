@@ -1,4 +1,5 @@
 import { CalculationDefinitionSchema } from '../../canonical-model/src/logic-block.js';
+import { StockLeaves } from '../../canonical-model/src/move-condition.js';
 import { PLANNED_STAGE_LABELS } from './bill-stage-words.js';
 import {
   DRAFTER_RECORD_FACTS,
@@ -283,6 +284,10 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     whenEmpty: z.literal('allow').optional(),
     /** Instead of a link: no booking of the record waits or is out. */
     notBooked: z.literal(true).optional(),
+    /** With notBooked: nor has anything else it now. */
+    nobodyHas: z.literal(true).optional(),
+    /** With nobodyHas, for a type listed as stock: the slip that takes it out. */
+    stockLeaves: StockLeaves.optional(),
     /** Or: lines of the record have one of the listed answers (labels). */
     linesIn: z
       .strictObject({
@@ -504,7 +509,7 @@ export const DRAFTER_KINDS = {
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
     guidance:
-      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too (only textGiven, below, is for its own action alone). If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow; stays true, where the list says it can stay so, also refuses to add or reopen an unfinished line once the record is finished. partsTaken true waits until everything the lines ask for was taken from stock, clocksStopped true until nobody is clocked in on the record, partsBack true until nothing taken from stock is still out ("Cancel a job only when its parts are back"), and partsBilled true until nothing taken and still out is missing from an issued invoice; each only where the target lists it. ' +
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too (only textGiven, below, is for its own action alone). If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". With notBooked, nobodyHas true also looks at everything else that has it now, such as a check or a repair ("Sell only what is free and at home"); for a type marked stock, stockLeaves sale or adjustment says which slip takes it out of stock, only when the person said so: the action itself moves no stock. otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow; stays true, where the list says it can stay so, also refuses to add or reopen an unfinished line once the record is finished. partsTaken true waits until everything the lines ask for was taken from stock, clocksStopped true until nobody is clocked in on the record, partsBack true until nothing taken from stock is still out ("Cancel a job only when its parts are back"), and partsBilled true until nothing taken and still out is missing from an issued invoice; each only where the target lists it. ' +
       RECORD_FACT_GUIDANCE +
       ' ' +
       CREDIT_LIMIT_GUIDANCE +

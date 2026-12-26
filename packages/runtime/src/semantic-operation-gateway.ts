@@ -1,6 +1,7 @@
 import { namesField } from '../../canonical-model/src/item-costs.js';
 import { ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
+import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
 import {
   BILLED_REST,
@@ -2593,7 +2594,9 @@ export class SemanticOperationGateway {
         ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
           (d) =>
             (d.effect as { conditions?: unknown }).conditions ||
-            sendsWhereLaterIsBooked(catalog, d.effect),
+            sendsWhereLaterIsBooked(catalog, d.effect) ||
+            // SELL-HOME-1: which slip its stock still needs.
+            stockBesideMove(catalog, d.effect) !== null,
         )) ||
       ((await this.previewTaskEligibility(view, [operationId], company)) !==
         'eligible' &&
@@ -2631,11 +2634,13 @@ export class SemanticOperationGateway {
       definition?.lifecycle !== 'active' ||
       definition.effect.kind !== 'transitionStateEffect' ||
       !definition.effect.conditions?.some(
-        ({ kind, otherwise }) =>
-          otherwise === 'refuse' &&
-          (kind === 'partsBack' ||
-            kind === 'partsBilled' ||
-            kind === 'creditLimit'),
+        (one) =>
+          one.otherwise === 'refuse' &&
+          (one.kind === 'partsBack' ||
+            one.kind === 'partsBilled' ||
+            one.kind === 'creditLimit' ||
+            // SELL-HOME-1: who has it, before the press that would be refused.
+            (one.kind === 'notBooked' && one.nobodyHas === true)),
       ) ||
       !this.executor?.previewMoveRefusal ||
       (await this.previewTaskEligibility(view, [operationId], company)) !==

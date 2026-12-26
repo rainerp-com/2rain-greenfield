@@ -23,6 +23,7 @@ import {
 import { showsText } from '../../canonical-model/src/given-text.js';
 import { clockedOn } from '../../canonical-model/src/has-now-words.js';
 import { LineStockBinding } from '../../canonical-model/src/line-stock.js';
+import { zoned } from '../../runtime/src/refusal-sentences.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import { LineStockStorage, lineStockMachines } from './line-stock-guard.js';
@@ -370,7 +371,12 @@ const clocksFact: Answer<'clocksStopped'> = async ({
 };
 
 /** BOOKING-EDGES-1: the bookings that wait, each named by its own read. */
-const bookedFact: Answer<'notBooked'> = async ({ client, given, names }) => {
+const bookedFact: Answer<'notBooked'> = async ({
+  client,
+  given,
+  condition,
+  names,
+}) => {
   const booked = await bookingsOfRecord(
     client,
     given.releaseId,
@@ -379,7 +385,22 @@ const bookedFact: Answer<'notBooked'> = async ({ client, given, names }) => {
     given.principalId,
     given.company,
   );
-  if (!booked.length) return null;
+  // SELL-HOME-1: whatever else has it, such as a check that took it by a step.
+  // A booking that handed it over is told by the booking itself.
+  const now = condition.nobodyHas
+    ? await hasNow(client, given.releaseId, given)
+    : null;
+  const holders = new Map(
+    (now?.who ?? [])
+      .filter(
+        ({ holder }) =>
+          !booked.some(
+            (one) => one.recordId === holder.recordId && one.state === 'inUse',
+          ),
+      )
+      .map((one) => [one.holder.recordId, one]),
+  );
+  if (!booked.length && !holders.size) return null;
   const waiting: WaitingBooking[] = [];
   const seen: FactValue['records'][number][] = [];
   for (const one of booked) {
@@ -392,15 +413,38 @@ const bookedFact: Answer<'notBooked'> = async ({ client, given, names }) => {
       end: one.end.replace('T', ' ').slice(0, 16),
     });
   }
-  const sentence = MOVE_CONDITION_SENTENCES.booked(given.subject, waiting);
+  const having: string[] = [];
+  for (const { holder, since } of holders.values()) {
+    const title = await names.title(holder.entityId, holder.recordId);
+    if (!title) continue;
+    seen.push({ recordId: holder.recordId, title, stateId: null });
+    having.push(
+      MOVE_CONDITION_SENTENCES.hasIt(
+        `${names.type(holder.entityId)} ${title}`,
+        now?.zone ? zoned(since, now.zone) : null,
+      ),
+    );
+  }
+  const told = waiting.filter((one) => one.by !== null);
+  const sentence = condition.nobodyHas
+    ? MOVE_CONDITION_SENTENCES.notFree(
+        given.subject,
+        [...having, ...told.map(MOVE_CONDITION_SENTENCES.bookedIt)],
+        having.length < holders.size || told.length < waiting.length,
+      )
+    : MOVE_CONDITION_SENTENCES.booked(given.subject, waiting);
   if (!seen.length) return hidden(sentence);
   // Bookings of several types have no one type to name.
-  const types = new Set(booked.map((one) => one.entityId));
-  const all = seen.length === booked.length;
+  const types = new Set([
+    ...booked.map((one) => one.entityId),
+    ...[...holders.values()].map(({ holder }) => holder.entityId),
+  ]);
+  const many = booked.length + holders.size;
+  const all = seen.length === many;
   return tells(
     sentence,
-    all && types.size === 1 ? booked[0]!.entityId : null,
-    all ? booked.length : null,
+    all && types.size === 1 ? [...types][0]! : null,
+    all ? many : null,
     seen,
   );
 };

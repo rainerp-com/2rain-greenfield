@@ -44,6 +44,7 @@ import {
 } from './record-follows-host.js';
 import type { FollowHost } from '../../runtime/src/record-follows-press.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
+import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import {
@@ -449,6 +450,7 @@ import {
   type KeptRecord,
 } from './kept-records.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import { stockBesideNote } from './stock-beside-move.js';
 import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
 import {
@@ -2850,7 +2852,8 @@ export class PostgresModuleRuntimeInterpreter
           const conditions = conditionsOf(definition, 'warn').filter(
             (condition) => condition.kind !== 'creditLimit',
           );
-          if (!conditions.length && !credit.length) continue;
+          const beside = stockBesideMove(operations, definition.effect);
+          if (!conditions.length && !credit.length && !beside) continue;
           const granted = await readable(namingReads(request.view, definition));
           // CREDIT-LIMIT-2: the three figures and the limit stand on the review
           // before the yes, also of a record that stays within it.
@@ -2870,6 +2873,30 @@ export class PostgresModuleRuntimeInterpreter
               )
             ).flatMap(({ sentence }) => sentence ?? []),
           );
+          // SELL-HOME-1: its stock stays, and which slip is still to be made.
+          if (beside) {
+            const note = await withModuleRuntimeRole(client, async () => {
+              const { given, names } = await conditionSubject(
+                client,
+                storage,
+                request.view,
+                definition,
+                recordId,
+                request.company,
+                granted,
+              );
+              return stockBesideNote(
+                client,
+                storage,
+                operations,
+                definition,
+                given,
+                given.subject,
+                names,
+              );
+            });
+            if (note) warnings.push(note);
+          }
           if (!conditions.length) continue;
           warnings.push(
             ...(await withModuleRuntimeRole(client, () =>
@@ -14083,6 +14110,13 @@ const conditionsOf = (
       ).filter((condition) => condition.otherwise === otherwise)
     : [];
 
+/** SELL-HOME-1: this move waits until nothing has its record. */
+const asksNobodyHas = (definition: MoveDefinition): boolean =>
+  [
+    ...conditionsOf(definition, 'refuse'),
+    ...conditionsOf(definition, 'warn'),
+  ].some((one) => one.kind === 'notBooked' && one.nobodyHas === true);
+
 /** HIRE-RIGHT-1: a move into a status that lets later bookings stand warns of
  * them, as if the owner had asked for it on the action. */
 const saysWhoWaits = (
@@ -14117,6 +14151,22 @@ function namingReads(
   );
   for (const link of linksThatHold(catalog, definition.effect))
     reads.set(link.entityId, link.readQueryId);
+  // SELL-HOME-1: whoever has it, by a step or an opened record, and its stock.
+  const beside = stockBesideMove(catalog, definition.effect);
+  if (beside || asksNobodyHas(definition)) {
+    const { targetId } = (
+      definition.effect as { readonly entity: { readonly targetId: string } }
+    ).entity;
+    for (const link of holdLinks(catalog))
+      if (link.heldEntityId === targetId)
+        reads.set(link.entityId, link.readQueryId);
+    for (const read of recordFactReads(
+      { kind: 'notBooked', nobodyHas: true, otherwise: 'warn' },
+      targetId,
+      factCatalogs(view),
+    ))
+      reads.set(read.of, read.queryId);
+  }
   if (definition.effect.kind !== 'transitionStateEffect') return reads;
   const entityId = definition.effect.entity.targetId;
   for (const condition of [

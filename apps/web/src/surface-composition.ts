@@ -5,6 +5,7 @@ import {
 } from '../../../packages/canonical-model/src/role-reads.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
+import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
@@ -7020,6 +7021,8 @@ async function submitTaskStage(
       const moves = pinned.filter(
         (operation) =>
           ruled(operation) ||
+          // SELL-HOME-1: which slip its stock still needs.
+          stockBesideMove(pinned, operation.effect) !== null ||
           letsGoOfOthers(pinned, operation) ||
           (operation.effect.kind === 'transitionStateEffect' &&
             (operation.effect.linkedSteps ?? []).some((linked) =>

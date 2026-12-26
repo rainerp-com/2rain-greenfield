@@ -1,0 +1,318 @@
+/**
+ * SELL-HOME-1, without a database: the rule "only while nothing has it" as the
+ * form, the assistant, the approver and an older program see it, and which slip
+ * a move that takes a thing away, or brings it back, asks for.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import {
+  notBookedRequirement,
+  renderCustomizeScreen,
+} from '../../apps/web/src/customize-screen.js';
+import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { NOBODY_HAS_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
+import {
+  stockBesideMove,
+  stockBesideMoveWords,
+} from '../../packages/canonical-model/src/stock-beside-move.js';
+import {
+  applyCustomizationPatches,
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  customizationTargets,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
+} from '../../packages/customization/src/index.js';
+import { moveConditionLines } from '../../packages/customization/src/guard-move.js';
+import {
+  everyKindOpened,
+  openedKinds,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { JOB, PUMP } from '../helpers/proof-hire-stock-steps.js';
+import { entity, type Json } from '../helpers/proof-names.js';
+import { free, RULES, SELL_STEPS } from '../helpers/sell-home-steps.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
+
+const { authored } = composeSteps(SELL_STEPS);
+const targets = customizationTargets(
+  normalizeApplicationPackage(structuredClone(authored) as never) as never,
+);
+const apply = (from: Json, ...patches: unknown[]) =>
+  applyCustomizationPatches(from as never, patches as never);
+const made = (from: Json, ...patches: unknown[]): Json => {
+  const done = apply(from, ...patches);
+  assert.equal(done.status, 'applied', JSON.stringify(done).slice(0, 400));
+  return (done as unknown as { authored: Json }).authored;
+};
+const refused = (...patches: unknown[]) => {
+  const done = apply(authored, ...patches);
+  assert.equal(done.status, 'refused', JSON.stringify(done).slice(0, 200));
+  return (done as unknown as { message: string }).message;
+};
+const conditionsOf = (of: Json, action: string) =>
+  (
+    (of.stateMachines as { entity: Json; transitions: Json[] }[])
+      .find((machine) => machine.entity.targetId === entity(PUMP))!
+      .transitions.find(({ label }) => label === action) as Json
+  ).conditions;
+const booked = (action: string, otherwise?: 'warn') => ({
+  kind: 'guardMove',
+  entity: entity(PUMP),
+  action,
+  requires: { kind: 'notBooked' },
+  ...(otherwise && { otherwise }),
+});
+const floor = (of: Json) =>
+  Math.max(0, ...postingOperationReaderFloors(of as never));
+const lines = (from: Json, to: Json) =>
+  moveConditionLines(from as never, to as never).join('\n');
+
+test('the rule stands on every action into the stage and raises the reader; the older rule keeps its bytes', () => {
+  const sold = made(authored, free('Sell', 'sale'));
+  const condition = {
+    kind: 'notBooked',
+    nobodyHas: true,
+    stockLeaves: 'sale',
+    otherwise: 'refuse',
+  };
+  for (const action of ['Sell', 'Sell from check', 'Sell from repair'])
+    assert.deepEqual(conditionsOf(sold, action), [condition]);
+  assert.equal(conditionsOf(sold, 'Take the sale back'), undefined);
+  assert.ok(floor(sold) >= NOBODY_HAS_OPERATION_READER);
+  const older = made(authored, booked('Sell'));
+  assert.deepEqual(conditionsOf(older, 'Sell'), [
+    { kind: 'notBooked', otherwise: 'refuse' },
+  ]);
+  assert.ok(floor(older) < NOBODY_HAS_OPERATION_READER);
+});
+
+test('the wider rule takes the place of the older one, and never makes a refusal a warning', () => {
+  const both = made(authored, booked('Sell'), free('Sell', 'sale'));
+  assert.equal((conditionsOf(both, 'Sell') as Json[]).length, 1);
+  assert.equal((conditionsOf(both, 'Sell') as Json[])[0]!.nobodyHas, true);
+  assert.match(
+    refused(booked('Sell'), free('Sell', 'sale', 'warn')),
+    /already looks at this/u,
+  );
+  assert.match(refused(free('Sell'), booked('Sell')), /already looks at this/u);
+});
+
+test('it is offered only where it means something', () => {
+  assert.match(
+    refused(free('Delivered', undefined, undefined, JOB)),
+    /No record books a Delivery jobs/u,
+  );
+  assert.match(
+    refused({
+      ...booked('Sell'),
+      requires: { kind: 'notBooked', stockLeaves: 'sale' },
+    }),
+    /only for an action that waits until nothing has it/u,
+  );
+  // Without the link to stock nothing is said of stock, and no slip is taken.
+  const bare = structuredClone(authored) as { operations: Json[] };
+  bare.operations = bare.operations.filter(
+    (operation) =>
+      (operation.documentPosting as Json | undefined)?.effect !== 'transfer',
+  );
+  const noStock = apply(bare as never, free('Sell', 'sale'));
+  assert.equal(noStock.status, 'refused');
+  assert.match(JSON.stringify(noStock), /is not stock here/u);
+  assert.doesNotMatch(
+    lines(bare as never, made(bare as never, free('Sell'))),
+    /slip/u,
+  );
+});
+
+test('the form, the assistant and the approver say the same change', async () => {
+  const target = targets.guardMoves!.find((t) => t.entityId === entity(PUMP))!;
+  assert.equal(target.stocked, true);
+  assert.deepEqual(
+    notBookedRequirement({
+      notBooked: 'yes',
+      nobodyHas: 'yes',
+      stockLeaves: 'adjustment',
+    } as never),
+    free('Scrap', 'adjustment').requires,
+  );
+  assert.deepEqual(
+    notBookedRequirement({ notBooked: 'yes', stockLeaves: '' } as never),
+    { kind: 'notBooked' },
+  );
+  const action = target.moves.find(({ label }) => label === 'Scrap')!;
+  const asked = async (more: Json) => {
+    const answers = [
+      {
+        name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+        input: { kinds: ['guardMove'] },
+      },
+      {
+        name: DRAFT_CUSTOMIZATION_TOOL,
+        input: {
+          kind: 'guardMove',
+          entity: entity(PUMP),
+          action: action.operationId,
+          ...more,
+        },
+      },
+    ];
+    let turn = 0;
+    const proposal = await draftPatchFromRequest(
+      {
+        modelId: 'sell-home-scripted',
+        next: () => {
+          const answer = answers[turn++];
+          return Promise.resolve({
+            text: answer ? '' : 'no tool',
+            toolCalls: answer ? [{ id: `c${String(turn)}`, ...answer }] : [],
+          });
+        },
+      } as never,
+      'A pump is written off only while nothing has it',
+      targets,
+    );
+    return (proposal as unknown as { patch?: unknown }).patch;
+  };
+  assert.deepEqual(
+    await asked({
+      notBooked: true,
+      nobodyHas: true,
+      stockLeaves: 'adjustment',
+    }),
+    free('Scrap', 'adjustment'),
+  );
+  assert.equal(
+    await asked({ notBooked: true, stockLeaves: 'sale' }),
+    undefined,
+  );
+  // The page's own form: the box, the slip, and what they send.
+  const drafts: unknown[] = [];
+  const screen = (submission?: Json) =>
+    renderCustomizeScreen(
+      {
+        status: () =>
+          Promise.resolve({
+            rollbackAvailable: false,
+            activeChain: [],
+            activeFence: 2,
+            upgrades: [],
+            upgradeRefusal: null,
+            activeReleaseId: 'r',
+            activeReleaseRoot: 'a'.repeat(64),
+            patches: [],
+          }),
+        targets: () => Promise.resolve(targets),
+        draft: (patch: unknown) => {
+          drafts.push(patch);
+          return Promise.resolve({ status: 'refused', message: 'stop here' });
+        },
+      } as unknown as Parameters<typeof renderCustomizeScreen>[0],
+      '/?customize',
+      submission as never,
+    );
+  const { html } = await screen();
+  assert.match(html, /name="nobodyHas" value="yes"/u);
+  assert.match(html, /<option value="adjustment">A stock adjustment</u);
+  await screen({
+    action: 'draft',
+    kind: 'guardMove',
+    entityId: entity(PUMP),
+    operationId: action.operationId,
+    notBooked: 'yes',
+    nobodyHas: 'yes',
+    stockLeaves: 'adjustment',
+    otherwise: 'refuse',
+  });
+  assert.deepEqual(drafts, [free('Scrap', 'adjustment')]);
+  const said = lines(authored, made(authored, free('Scrap', 'adjustment')));
+  assert.match(
+    said,
+    /^Write off, Scrap, Scrap from check and Scrap from repair on Pumps is refused while a Pumps is booked/u,
+  );
+  assert.match(said, /or anything else has it, such as a check or a repair/u);
+  assert.match(said, /which slip is still to be made: a stock adjustment\./u);
+  assert.doesNotMatch(said, /can still be booked/u);
+  // "Sold" does not stop bookings in this design: the approver reads it.
+  assert.match(
+    lines(authored, made(authored, free('Sell', 'sale'))),
+    /A Pumps in “Sold” can still be booked: that stage does not stop bookings\./u,
+  );
+});
+
+test('which slip: only from the rule, whatever the stages are called or marked', () => {
+  const effect = (from: string, to: string, conditions?: Json[]) => ({
+    lifecycle: 'active',
+    effect: {
+      kind: 'transitionStateEffect',
+      entity: { targetId: 'a:entity.unit' },
+      stateFieldId: 'a:state.unit',
+      fromStateId: from,
+      toStateId: to,
+      ...(conditions && { conditions }),
+    },
+  });
+  const rule = (stockLeaves?: string) => ({
+    kind: 'notBooked',
+    nobodyHas: true,
+    ...(stockLeaves && { stockLeaves }),
+  });
+  const stock = {
+    lifecycle: 'active',
+    documentPosting: {
+      effect: 'transfer',
+      header: { entity: 'a:entity.unit' },
+      roles: { item: 'a:relation.item', location: 'a:relation.place' },
+    },
+  };
+  const sell = effect('free', 'sold', [rule('sale')]);
+  const lose = effect('free', 'sold', [rule('adjustment')]);
+  const plain = effect('free', 'gone');
+  const back = effect('sold', 'free');
+  const found = effect('gone', 'free');
+  const says = (move: { effect: unknown }, ...operations: unknown[]) => {
+    const one = stockBesideMove(operations, move.effect);
+    return one && [one.way, one.by];
+  };
+  assert.deepEqual(says(sell, stock, sell, back), ['leaves', 'sale']);
+  assert.deepEqual(says(back, stock, sell, back), ['returns', 'sale']);
+  // Two ways into one stage: the program does not choose.
+  assert.deepEqual(says(back, stock, sell, lose, back), ['returns', null]);
+  assert.equal(says(plain, stock, sell, plain), null);
+  assert.equal(says(found, stock, sell, plain, found), null);
+  assert.equal(says(sell, sell, back), null, 'a type that is no stock');
+  assert.equal(
+    says(back, stock, { ...sell, lifecycle: 'retired' }, back),
+    null,
+  );
+  assert.equal(
+    stockBesideMoveWords(
+      { way: 'leaves', by: null },
+      'P-1',
+      'Sell',
+      null,
+      null,
+    ),
+    'P-1 is also stock. “Sell” does not change the stock. If it was sold, the slip of the sale takes it out of stock; if not, a stock adjustment of -1 does. If that is not done yet, it is still to be done.',
+  );
+});
+
+test('closed in the real sign-in, in the worker and in the database', () => {
+  const opened = openedKinds(['guardMove']);
+  assert.equal(everyKindOpened(booked('Sell') as never, opened), true);
+  assert.equal(everyKindOpened(free('Sell') as never, opened), false);
+  const sql = readFileSync('db/migrations/0327_sell_home_closed.sql', 'utf8');
+  for (const part of ['nobodyHas', 'stockLeaves'])
+    assert.ok(sql.includes(`('guardMove','$.**.${part}')`), part);
+});
+
+test('the two rules of the proof compose on one design', () => {
+  const both = composeSteps([...SELL_STEPS, ...RULES]).authored;
+  assert.deepEqual(
+    ['Sell', 'Write off'].map(
+      (action) => (conditionsOf(both, action) as Json[])[0]!.stockLeaves,
+    ),
+    ['sale', 'adjustment'],
+  );
+});

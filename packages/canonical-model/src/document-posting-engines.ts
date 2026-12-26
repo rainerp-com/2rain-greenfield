@@ -47,7 +47,9 @@ import {
   GIVEN_TEXT_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
   CREDIT_LIMIT_OPERATION_READER,
+  declaresNobodyHas,
   declaresPartsSettled,
+  NOBODY_HAS_OPERATION_READER,
   PARTS_SETTLED_OPERATION_READER,
 } from './move-condition.js';
 import {
@@ -422,6 +424,8 @@ export function postingOperationReaderFloors(
   // or archive what was agreed.
   if (declaresPartsSettled(revision))
     declared.push(PARTS_SETTLED_OPERATION_READER);
+  // SELL-HOME-1: a lower runtime would sell what somebody has.
+  if (declaresNobodyHas(revision)) declared.push(NOBODY_HAS_OPERATION_READER);
   // CREDIT-LIMIT-2: a lower runtime would agree a record over the limit.
   if (declaresCreditLimit(revision))
     declared.push(CREDIT_LIMIT_OPERATION_READER);

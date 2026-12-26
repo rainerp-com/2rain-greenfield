@@ -25,7 +25,8 @@ export {
  * move, and whether the move is then refused or the person only warned:
  * - `linkedIn`: the record this one links to is in one of the named states
  *   (a record that links to none passes: there is nothing to wait for);
- * - `notBooked`: no booking of this record is held, confirmed or in use;
+ * - `notBooked`: no booking of this record is held, confirmed or in use; with
+ *   `nobodyHas` (SELL-HOME-1) nothing else has it either;
  * - `linesIn` (GREEN-TAG-1): every line of a line table, or every line marked
  *   by a yes/no field, has one of the named answers in a choice field;
  * - `partsTaken` (GREEN-TAG-1): what the lines ask for was taken from stock;
@@ -63,6 +64,9 @@ export const PARTS_SETTLED_OPERATION_READER = 218;
 /** CREDIT-LIMIT-2: a move stops at the customer's credit limit. Provisional:
  * renumbered at merge. */
 export const CREDIT_LIMIT_OPERATION_READER = 221;
+/** SELL-HOME-1: a move stops while anything has the record. Provisional:
+ * renumbered at merge. */
+export const NOBODY_HAS_OPERATION_READER = 240;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -73,6 +77,16 @@ const id = z
     /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
   );
 const otherwise = z.enum(['refuse', 'warn']);
+/** SELL-HOME-1: by which slip the stock of a thing that is also stock leaves. */
+export const StockLeaves = z.enum(['sale', 'adjustment']);
+const notBooked = z.strictObject({
+  kind: z.literal('notBooked'),
+  /** SELL-HOME-1: nor has anything else it now, such as a check or a repair. */
+  nobodyHas: z.literal(true).optional(),
+  /** Only beside `nobodyHas`; absent, the company has not said. */
+  stockLeaves: StockLeaves.optional(),
+  otherwise,
+});
 export const MAX_MOVE_CONDITIONS = 4;
 
 export const MoveConditionDefinition = z.discriminatedUnion('kind', [
@@ -84,7 +98,7 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     stateIds: z.array(id).min(1).max(12),
     otherwise,
   }),
-  z.strictObject({ kind: z.literal('notBooked'), otherwise }),
+  notBooked,
   z.strictObject({
     kind: z.literal('linesIn'),
     /** The line table's link to this record. */
@@ -172,7 +186,7 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     readQueryId: id,
     otherwise,
   }),
-  z.strictObject({ kind: z.literal('notBooked'), otherwise }),
+  notBooked,
   z.strictObject({
     kind: z.literal('linesIn'),
     relationId: id,
@@ -345,6 +359,16 @@ export const declaresPartsSettled = (revision: unknown): boolean =>
         conditionsOf(t).some((c) =>
           ['partsBack', 'partsBilled'].includes(c.kind),
         ),
+      ),
+  );
+
+/** SELL-HOME-1: does any move wait until nothing has the record? */
+export const declaresNobodyHas = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) => c.kind === 'notBooked' && c.nobodyHas),
       ),
   );
 
@@ -593,6 +617,19 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
       .map((b) => `${b.by!}, ${BOOKING_WORDS[b.state]}, ${b.start} to ${b.end}`)
       .join('; ')}${more || seen.length > 3 ? '; and more' : ''}.`;
   },
+  /** SELL-HOME-1: everything that has it or booked it, each with its day; what
+   * the person may not read is told as that, once. */
+  notFree: (subject: string, seen: readonly string[], hidden: boolean) =>
+    `${subject} is not free: ${[
+      ...seen,
+      ...(hidden
+        ? ['a record that is not shown to you has it or booked it']
+        : []),
+    ].join('; ')}.`,
+  hasIt: (by: string, since: string | null) =>
+    `${by} has it${since ? ` since ${since}` : ''}`,
+  bookedIt: (one: WaitingBooking) =>
+    `${one.by!}, ${BOOKING_WORDS[one.state]}, ${one.start} to ${one.end}`,
   /** GREEN-TAG-1: the record a step opens has what this one had. `others`: who
    * else still has it, in words (`stillHeldBy`). */
   passesOn: (opened: string, held: string, others: string | null) =>
