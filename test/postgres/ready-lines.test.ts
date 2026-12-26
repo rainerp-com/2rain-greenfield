@@ -177,6 +177,81 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
         assert.doesNotMatch(page, /Job \w+|CAD/u);
       });
 
+      await t.test('new work behind old work that is billed', async () => {
+        /** Made side by side, done one after the other. */
+        const done = async (...names: string[]) => {
+          const made: Awaited<ReturnType<typeof job>>[] = [];
+          for (let at = 0; at < names.length; at += 4)
+            made.push(
+              ...(await Promise.all(
+                names.slice(at, at + 4).map((name) => job(SECTION, name, '10')),
+              )),
+            );
+          for (const { id } of made) await w.move(SECTION, id, 'finish');
+          return made.map(
+            ({ id, lines }) =>
+              () =>
+                bill(SECTION, id, {
+                  shares: [{ lineId: lines[0], upTo: '100' }],
+                }),
+          );
+        };
+        const nr = (n: number) => `Job N${String(n).padStart(2, '0')}`;
+        const from = (first: number) =>
+          Array.from({ length: 26 }, (_, at) => nr(first + at));
+        for (const billed of await done(...from(1))) await billed();
+        await done('Job Late');
+        assert.deepEqual(await ready(SECTION), ['Job Late CAD 10.00']);
+
+        // More than one page of open ones: the next page starts after the last.
+        const bills = await done(...from(27));
+        const page = async (href: string) => {
+          const html = await (
+            await fetch(new URL(href, w.app.baseUrl), {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            })
+          ).text();
+          const link = (words: string) =>
+            new RegExp(`href="([^"]+)"[^>]*>${words}<`, 'u')
+              .exec(html)?.[1]
+              ?.replaceAll('&amp;', '&');
+          return {
+            html,
+            jobs: [...html.matchAll(/>(Job \w+)<\/a>/gu)].map(([, one]) => one),
+            next: link('Look at the next ones'),
+            first: link('Look from the first one again'),
+          };
+        };
+        const start = `/?${new URLSearchParams({
+          surface: `${N}surface.${SECTION}_list`,
+          [`${N}parameter.${SECTION}_list_legal_entity_scope`]: w.company,
+          ready: '1',
+        }).toString()}`;
+        const one = await page(start);
+        assert.deepEqual(one.jobs, [
+          'Job Late',
+          ...Array.from({ length: 24 }, (_, at) => nr(at + 27)),
+        ]);
+        assert.equal(one.first, undefined);
+        // Billing what the first page showed moves nothing off the second.
+        await bills[0]!();
+        const two = await page(one.next!);
+        assert.deepEqual(two.jobs, [nr(51), nr(52)]);
+        assert.equal(two.next, undefined);
+        assert.deepEqual((await page(two.first!)).jobs.slice(0, 2), [
+          'Job Late',
+          nr(28),
+        ]);
+        await bills.at(-1)!();
+        await bills.at(-2)!();
+        const empty = await page(one.next!);
+        assert.deepEqual(empty.jobs, []);
+        assert.match(
+          empty.html,
+          /Nothing further on is left to bill\. There may be some on earlier pages\./u,
+        );
+      });
+
       await t.test('hours that run ahead of the work', async () => {
         const { id } = await job(ORDER, 'Job Hours', '1');
         for (const at of [1, 2, 3, 4, 5])

@@ -194,6 +194,9 @@ async function billedNow(
   company: string,
   record: RecordKey,
 ): Promise<(StoredLine & { readonly on: OpenItemIssueBinding | null })[]> {
+  // A short statement that "Ready to bill" asks for each record it looks at:
+  // compiling it first (JIT) takes ten times as long as running it.
+  await client.query("SELECT set_config('jit','off',true)");
   // Found as `recordInvoicedRead` finds them: by the record in the key of a
   // button, or as the source of a collected line.
   const { rows } = await client.query<StoredLine>(
@@ -380,14 +383,58 @@ function slipsOf(
   ];
 }
 
-/** The records one look at "Ready to bill" works out. */
+/** The rows one look at "Ready to bill" shows, and the most records it works
+ * out to find them: billed ones stay in their stage for good, so a look goes on
+ * past them. */
 export const READY_PAGE = 25;
+export const READY_LOOK = 200;
+/** A record that is done; `since` is null where its history does not say. */
+interface DoneRecord {
+  readonly recordId: string;
+  readonly since: string | null;
+  readonly customer: string | null;
+}
+const placeOf = ({ since, recordId }: Omit<DoneRecord, 'customer'>) =>
+  `${since ?? '~'}_${recordId}`;
+/** Where a look ended, as an address brings it back; else the beginning. */
+const readyPlace = (text: string | null) =>
+  text !== null && /^(?:[0-9TZ:.-]{20,30}|~)_[0-9a-f-]{36}$/u.test(text)
+    ? text
+    : null;
+/**
+ * What is still open of records that stand in order, from just after where the
+ * look before ended: up to a page of it, or until as many were worked out as
+ * one look may. `next` is where this look ended, when some are left.
+ */
+export async function lookForOpen<T extends Omit<DoneRecord, 'customer'>, Row>(
+  found: readonly T[],
+  after: string | null,
+  workOut: (one: T) => Promise<Row | null>,
+): Promise<{ readonly rows: readonly Row[]; readonly next: string | null }> {
+  const ahead =
+    after === null ? found : found.filter((one) => placeOf(one) > after);
+  const rows: Row[] = [];
+  let looked = 0;
+  while (
+    looked < ahead.length &&
+    looked < READY_LOOK &&
+    rows.length < READY_PAGE
+  ) {
+    const row = await workOut(ahead[looked]!);
+    looked += 1;
+    if (row !== null) rows.push(row);
+  }
+  return {
+    rows,
+    next: looked < ahead.length ? placeOf(ahead[looked - 1]!) : null,
+  };
+}
 export interface ReadyLine {
   readonly record: SemanticRecordDto;
   /** Whom it is billed to; null when this person may not read that record. */
   readonly customer: string | null;
-  /** The instant it came into the stages that mean done. */
-  readonly since: string;
+  /** The instant it came into the stages that mean done, where it is known. */
+  readonly since: string | null;
   readonly amount: string;
 }
 export type ReadyLines =
@@ -399,8 +446,10 @@ export type ReadyLines =
       readonly zone: string;
       /** Records looked at whose amount this person cannot be told. */
       readonly unread: number;
-      /** More records are in those stages than this page looked at. */
-      readonly more: boolean;
+      /** Whether this look began after another one ended. */
+      readonly later: boolean;
+      /** Where it ended, when more records are in those stages. */
+      readonly next: string | null;
     };
 
 /** The live records of a company in some stages, longest there first. When a
@@ -414,13 +463,7 @@ async function recordsInStages(
   entityId: string,
   states: readonly string[],
   customerRelationId: string,
-): Promise<
-  readonly {
-    readonly recordId: string;
-    readonly since: string;
-    readonly customer: string | null;
-  }[]
-> {
+): Promise<readonly DoneRecord[]> {
   const entity = storage.entities.find((e) => e.entityId === entityId);
   const stateFieldId = stageFieldOf(view, entityId);
   const stage = entity?.columns.find(
@@ -442,8 +485,8 @@ async function recordsInStages(
       [view.tenantId, view.environmentId, company, [...states]],
     ),
   );
-  const { rows } = await client.query<{ id: string; since: string }>(
-    `SELECT r.id, to_char(coalesce(came.at, made.at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS since
+  const { rows } = await client.query<{ id: string; since: string | null }>(
+    `SELECT r.id, to_char(coalesce(came.at, made.at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS since
        FROM unnest($4::text[]) r(id)
       CROSS JOIN LATERAL (
         SELECT max(d.recorded_at) AS at
@@ -455,7 +498,7 @@ async function recordsInStages(
       CROSS JOIN LATERAL (
         SELECT min(d.recorded_at) AS at FROM platform.trust_business_change_documents d
          WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3 AND d.record_id=r.id) made
-      ORDER BY coalesce(came.at, made.at), r.id`,
+      ORDER BY coalesce(came.at, made.at), r.id COLLATE "C"`,
     [
       view.tenantId,
       view.environmentId,
@@ -845,14 +888,14 @@ export function unbilledLinesRead(
     /**
      * SMALL-GAPS-275: the records in the stages the owner calls done that this
      * button has not billed in full, the one that got there first on top, one
-     * page at a time. Every record and amount is read under the person's own
+     * page at a time, each from where the one before ended. Every record and amount is read under the person's own
      * rights; without them nothing is told, not even how many there are.
      */
     async ready(
       view: RequestRuntimeView,
       company: string,
       button: DocumentGenerationDeclaration,
-      page: number,
+      after: string | null,
     ): Promise<ReadyLines> {
       const { target, sourceEntityId, readyStateIds } = button;
       if (
@@ -895,47 +938,46 @@ export function unbilledLinesRead(
             ).rows[0]?.zone ?? 'UTC',
         }),
       );
-      const from = (page - 1) * READY_PAGE;
-      const rows: ReadyLine[] = [];
+      const from = readyPlace(after);
       let unread = 0;
-      const looked = found.slice(from, from + READY_PAGE);
-      const names = await readRecordLabels(
-        queries,
-        view,
-        customerEntityId,
-        looked.flatMap(({ customer }) => (customer ? [customer] : [])),
-        company,
-      );
-      for (const { recordId, since, customer } of looked) {
+      const { rows, next } = await lookForOpen(found, from, async (one) => {
         let record: SemanticRecordDto | null;
         try {
           record = await readRecord(queries, view, company, {
             entityId: sourceEntityId,
-            recordId,
+            recordId: one.recordId,
           });
         } catch {
           unread += 1;
-          continue;
+          return null;
         }
         // Not this person's to read: not even that it is there.
-        if (!record) continue;
-        const left = await this.lines(view, company, button, recordId);
-        if (left.status === 'none') continue;
-        if (left.status !== 'open') unread += 1;
-        else
-          rows.push({
-            record,
-            customer: (customer && names.get(customer)) || null,
-            since,
-            amount: left.amount,
-          });
-      }
+        if (!record) return null;
+        const left = await this.lines(view, company, button, one.recordId);
+        if (left.status === 'withheld') unread += 1;
+        return left.status === 'open'
+          ? { record, amount: left.amount, ...one }
+          : null;
+      });
+      const names = await readRecordLabels(
+        queries,
+        view,
+        customerEntityId,
+        rows.flatMap(({ customer }) => (customer ? [customer] : [])),
+        company,
+      );
       return {
         status: 'read',
-        rows,
+        rows: rows.map(({ record, amount, since, customer }) => ({
+          record,
+          customer: (customer && names.get(customer)) || null,
+          since,
+          amount,
+        })),
         zone,
         unread,
-        more: found.length > from + READY_PAGE,
+        later: from !== null,
+        next,
       };
     },
 

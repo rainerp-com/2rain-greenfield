@@ -60,7 +60,7 @@ export interface UnbilledLinesGateway {
     view: RequestRuntimeView,
     company: string,
     button: DocumentGenerationDeclaration,
-    page: number,
+    after: string | null,
   ): Promise<ReadyLines>;
   drafts(
     view: RequestRuntimeView,

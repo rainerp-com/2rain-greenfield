@@ -19,6 +19,11 @@ import {
 } from '../../packages/customization/src/index.js';
 import { normalizeApplicationPackage as normalize } from '../../packages/canonical-model/src/index.js';
 import { agreeKey } from '../../packages/canonical-model/src/linked-record-facts.js';
+import {
+  lookForOpen,
+  READY_LOOK,
+  READY_PAGE,
+} from '../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { presentationOperands } from '../../packages/canonical-model/src/surface-presentation.js';
 import {
   DRAFTER_RECORD_FACTS,
@@ -288,15 +293,14 @@ test('a colour rule reads a total the list shows', () => {
 });
 
 test('the page says what it cannot tell, and never a total of what it did not read', () => {
-  const page = (read: object, at = 1) =>
+  const page = (read: object) =>
     renderReadyLines(
       'Orders <b>',
       [{ operationId: 'x', label: 'Bill', read: read as never }],
       undefined,
-      at,
       {
         record: (id) => `/r/${id}`,
-        at: (n) => `/p/${String(n)}`,
+        at: (part, after) => `/p/${String(part)}/${after ?? 'first'}`,
         list: '/list',
         day: () => '1 Dec',
       },
@@ -306,18 +310,28 @@ test('the page says what it cannot tell, and never a total of what it did not re
     rows: [],
     zone: 'UTC',
     unread: 0,
-    more: false,
+    later: false,
+    next: null,
   };
   assert.ok(page({ status: 'withheld' }).includes(NO_PRICES));
   assert.match(page(none), /Nothing that is done is left to bill/u);
-  const some = page({ ...none, unread: 1, more: true }, 2);
+  assert.doesNotMatch(page(none), /earlier pages/u);
+  assert.match(
+    page({ ...none, later: true }),
+    /Nothing further on is left to bill\. There may be some on earlier pages\./u,
+  );
+  const some = page({ ...none, unread: 1, later: true, next: 'x_1' });
+  assert.match(some, /There may be some on earlier pages/u);
   assert.match(some, /Nothing this page looked at is known to be left/u);
   assert.match(
     some,
     /1 more is done, but what is left to bill cannot be told/u,
   );
-  assert.match(some, /href="\/p\/1"[^>]*>Look at the ones before/u);
-  assert.match(some, /href="\/p\/3"[^>]*>Look at the next ones/u);
+  assert.match(
+    some,
+    /href="\/p\/0\/first"[^>]*>Look from the first one again/u,
+  );
+  assert.match(some, /href="\/p\/0\/x_1"[^>]*>Look at the next ones/u);
   assert.doesNotMatch(some, /<b>/u);
   const row = {
     record: { recordId: 'a', values: {} },
@@ -329,4 +343,44 @@ test('the page says what it cannot tell, and never a total of what it did not re
     page({ ...none, rows: [row] }),
     /CAD 8,000\.00 and USD 1,234,567\.50/u,
   );
+});
+
+test('a look goes on past what is billed, to a stated end, and the next one starts there', async () => {
+  const id = (n: number) =>
+    `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const done = Array.from({ length: 1003 }, (_, n) => ({
+    recordId: id(n),
+    // Two came there at the same instant; the last ones have no history.
+    since:
+      n > 1000
+        ? null
+        : `2026-12-01T00:00:00.${String(n >> 1).padStart(6, '0')}Z`,
+  }));
+  let worked = 0;
+  const look = (after: string | null, open: (n: number) => boolean) => {
+    worked = 0;
+    return lookForOpen(done, after, ({ recordId }) => {
+      worked += 1;
+      const n = Number(recordId.slice(-12));
+      return Promise.resolve(open(n) ? n : null);
+    });
+  };
+  // 1,000 are billed and three are new.
+  const fresh = (n: number) => n >= 1000;
+  let after: string | null = null;
+  const seen: number[] = [];
+  for (let page = 1; page <= 6; page += 1) {
+    const { rows, next } = await look(after, fresh);
+    seen.push(...rows);
+    assert.equal(worked, page < 6 ? READY_LOOK : 3);
+    assert.equal(next === null, page === 6);
+    after = next;
+  }
+  assert.deepEqual(seen, [1000, 1001, 1002]);
+  // A full page ends at its last row, and none is told twice or left out.
+  const first = await look(null, (n) => n % 3 === 0);
+  assert.equal(first.rows.length, READY_PAGE);
+  assert.equal(worked, 73);
+  const second = await look(first.next, (n) => n % 3 === 0);
+  assert.equal(second.rows[0], 75);
 });

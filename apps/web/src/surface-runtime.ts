@@ -6968,10 +6968,10 @@ export function renderReadyLines(
   label: string,
   parts: readonly ReadyPart[],
   title: string | undefined,
-  page: number,
   links: {
     readonly record: (recordId: string) => string;
-    readonly at: (page: number) => string;
+    /** One part from a place on, or from its first record. */
+    readonly at: (part: number, after: string | null) => string;
     readonly list: string;
     readonly day: (zone: string, instant: string) => string;
   },
@@ -6982,7 +6982,7 @@ export function renderReadyLines(
     'Still to bill, before tax',
     'Done since',
   ];
-  const part = ({ label: button, read }: ReadyPart) => {
+  const part = ({ label: button, read }: ReadyPart, index: number) => {
     if (read.status === 'withheld')
       return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${NO_PRICES}</p></section>`;
     const rows = read.rows.map(({ record, customer, since, amount }) => {
@@ -6996,23 +6996,30 @@ export function renderReadyLines(
           heads[2]!,
           escapeHtml(amount.replace(/\d+\.\d+/gu, (one) => moneyText(one))),
         ),
-        readyCell(heads[3]!, escapeHtml(links.day(read.zone, since))),
+        readyCell(
+          heads[3]!,
+          escapeHtml(since ? links.day(read.zone, since) : 'See the record'),
+        ),
       ].join('')}</tr>`;
     });
     const looked = rows.length
       ? 'Done, and not billed or billed only in part: the one that was done first on top. A draft invoice counts as billed while it stands.'
-      : read.more || read.unread
-        ? 'Nothing this page looked at is known to be left to bill.'
-        : 'Nothing that is done is left to bill.';
+      : `${
+          read.next || read.unread
+            ? 'Nothing this page looked at is known to be left to bill.'
+            : read.later
+              ? 'Nothing further on is left to bill.'
+              : 'Nothing that is done is left to bill.'
+        }${read.later ? ' There may be some on earlier pages.' : ''}`;
     const more = [
-      ...(page > 1
+      ...(read.later
         ? [
-            `<a class="secondary-action" href="${escapeHtml(links.at(page - 1))}">Look at the ones before these</a>`,
+            `<a class="secondary-action" href="${escapeHtml(links.at(index, null))}">Look from the first one again</a>`,
           ]
         : []),
-      ...(read.more
+      ...(read.next
         ? [
-            `<a class="secondary-action" href="${escapeHtml(links.at(page + 1))}">Look at the next ones</a>`,
+            `<a class="secondary-action" href="${escapeHtml(links.at(index, read.next))}">Look at the next ones</a>`,
           ]
         : []),
     ].join(' ');
@@ -7323,10 +7330,12 @@ async function readyLines(
   )
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const context = { view, legalEntitySelection: [companies[0]!] };
-  const asked = Number(url.searchParams.get('page') ?? '1');
-  const page = Number.isSafeInteger(asked) && asked > 0 ? asked : 1;
+  // Each button's part stands at its own place in its own records.
+  const places = buttons.map((_, part) =>
+    url.searchParams.get(`after${String(part)}`),
+  );
   const parts: ReadyPart[] = [];
-  for (const button of buttons)
+  for (const [part, button] of buttons.entries())
     parts.push({
       operationId: button.operationId,
       label: button.label,
@@ -7334,7 +7343,7 @@ async function readyLines(
         view,
         companies[0]!,
         button,
-        page,
+        places[part] ?? null,
       ),
     });
   const detail = surfaces.find(
@@ -7357,11 +7366,18 @@ async function readyLines(
         selected.label,
         parts,
         selected.list?.columns.find((column) => column.role === 'title')?.field,
-        page,
         {
           record: (recordId) =>
             detail ? surfaceHref(detail, recordId, false, context) : list,
-          at: (n) => readyPath(view, selected, companies, n),
+          at: (part, after) =>
+            `${readyPath(view, selected, companies, 1)}${places
+              .map((place, n) => {
+                const from = n === part ? after : place;
+                return from
+                  ? `&after${String(n)}=${encodeURIComponent(from)}`
+                  : '';
+              })
+              .join('')}`,
           list,
           day: (zone, instant) => reading(zone, true)(instant),
         },
