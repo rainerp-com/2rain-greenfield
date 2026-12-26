@@ -343,7 +343,7 @@ for (const type of TRADES)
             }
 
             await t.test(
-              'stock, costs and books agree to the cent',
+              `${type}: stock, costs and books agree to the cent`,
               async () => {
                 assert.deepEqual(await stockDifference(w, pool), [
                   { difference: '0', first: null },

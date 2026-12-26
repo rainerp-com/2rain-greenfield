@@ -316,9 +316,9 @@
     {
       "name": "lf-own-maker",
       "claim": "Who changed a line once is not who made it.",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "              AND d.record_type = $3 AND d.record_id = $4 AND d.revision = 1\n",
-      "replacement": "              AND d.record_type = $3 AND d.record_id = $4\n",
+      "file": "packages/postgres-provider/src/line-maker.ts",
+      "original": "        AND d.record_type = $3 AND d.record_id = $4 AND d.revision = 1\n",
+      "replacement": "        AND d.record_type = $3 AND d.record_id = $4\n",
       "test": {
         "files": ["test/postgres/lines-follow-own.test.ts"]
       },

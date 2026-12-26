@@ -1076,6 +1076,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     // MONEY-ASKS-1: which action issued a hold; see below.
     'packages/postgres-provider/src/held-worth.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
+    // LINES-FOLLOW-1: whether a person made a line, yes or no; see below.
+    'packages/postgres-provider/src/line-maker.ts',
     // SMALL-GAPS-275: the highest number of a series that was written over.
     'packages/postgres-provider/src/module-runtime-interpreter.ts',
     'packages/postgres-provider/src/open-accounts.ts',
@@ -1153,6 +1155,16 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     held,
     /about\.length && about\.every\(\(one\) => told\.has\(one\)\)\n\s+\? rows\[0\]\.said/u,
     'what a hold says is told before asking for the right',
+  );
+  // LINES-FOLLOW-1: it asks whether a document is there and selects nothing.
+  const maker = source('line-maker');
+  assert.deepEqual(
+    [
+      maker.match(/\bd\.changes\b|\b(?:oldState|newState)\b/gu),
+      maker.match(/SELECT[^\n]*/gu),
+    ],
+    [null, ['SELECT FROM platform.trust_business_change_documents d']],
+    'who made a line is told as more than yes or no',
   );
   // WAITING-STOCK-1: the day and hour a line or its record was made, no more.
   const waiting = source('waiting-stock');
