@@ -826,6 +826,7 @@ test('a report that sums an item’s standard cost needs every read of what item
   assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
   w.policy.denied.add(ns + 'permission.t_supplier_bill_read');
   assert.equal(served(await w.run()), false, 'the cost was summed');
+  assert.deepEqual(await w.open(), { kind: 'unavailable' });
   assert.equal(await w.listed(), false);
   assert.equal(
     served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
@@ -883,8 +884,10 @@ for (const [what, kept] of [
       }),
     });
     assert.equal((await w.run()).kind, 'page');
+    assert.equal((await w.open()).kind, 'records');
     roleKey = 'technician';
     assert.equal(served(await w.run()), false, 'the report was shown');
+    assert.deepEqual(await w.open(), { kind: 'unavailable' });
     assert.equal(await w.listed(), false);
     assert.equal(
       served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),

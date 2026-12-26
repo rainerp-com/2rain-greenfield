@@ -1820,8 +1820,8 @@ const dueOnType = (
  * figures of the records linked to it. Only where the margin panel is this
  * person's to see; nothing is asked where it is not.
  */
-/** REPORT-OPENS-1: whether a report is of papers that can be void, or of their
- * lines, as the live issue of such a paper names them. */
+/** REPORT-OPENS-1: the papers a report is of, or whose lines it is of, as the
+ * live issue of such a paper names them. */
 function paperOf(
   view: RuntimeViewContract.RequestRuntimeView,
   report: RegisteredReport,
@@ -2870,7 +2870,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       registered,
       request,
       url,
-      paperOf(view, registered) !== undefined,
+      paperOf(view, registered)?.stateFieldId,
     );
     if (url.searchParams.has('open')) {
       const asked = openedFigure(url);

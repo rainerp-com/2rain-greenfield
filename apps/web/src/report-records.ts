@@ -56,16 +56,21 @@ export function voidPapersNote(
   report: RegisteredReport,
   request: Pick<ReportRequest, 'parameters' | 'voidPapers'>,
   url: URL,
-  /** This list is of papers, or their lines, that can be void. */
-  papers: boolean,
+  /** The field with the state of these papers; undefined for other records. */
+  stateFieldId: string | undefined,
 ): string {
-  if (!papers || !report.columns.some((c) => c.currency)) return '';
+  if (!stateFieldId || !report.columns.some((c) => c.currency)) return '';
   const said = (words: string, link = '') =>
     `<p data-void-papers>${words}${link}</p>`;
   if (!report.voidPapers)
-    return said(
-      'Void papers are counted in these figures. To leave them out, save this report again in Customize.',
-    );
+    // Somebody who chose states has said which papers count.
+    return Object.keys(request.parameters).some((id) =>
+      id.endsWith(stateFieldId),
+    )
+      ? ''
+      : said(
+          'Void papers are counted in these figures. To leave them out, open this report in Customize and untick “Count void papers too”.',
+        );
   if (voidPapersLeftOut(report, request))
     return said(
       'Void papers are left out. ',

@@ -16,6 +16,7 @@ import { COMPANY } from '../agent/agent-world.js';
 import { entity, N } from '../helpers/proof-names.js';
 import { withProofWorld } from '../helpers/proof-world.js';
 import {
+  DAY_OF,
   LINES,
   reportPages,
   reportStep,
@@ -56,7 +57,10 @@ const STEPS: readonly Step[] = [
     on: INVOICE,
     groups: ['Raised from Orders (linked record)'],
     sums: ['Sum Total'],
-    filters: [{ kind: 'membership', fieldId: STATE }],
+    filters: [
+      { kind: 'membership', fieldId: STATE },
+      { kind: 'dateRange', fieldId: DAY_OF },
+    ],
   }),
   reportStep({
     name: REPORTS.mixed,
@@ -186,6 +190,16 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
       const invoice = await pages.read(opened.rows[0]![0]!.href!);
       assert.equal(invoice.status, 200);
       assert.match(invoice.text, /Raised from/u);
+      // The second page keeps the whole figure below.
+      const later = new URL(
+        page.rows.find(([cell]) => cell!.text === 'L-1')!.at(-1)!.href!,
+        w.app.baseUrl,
+      );
+      later.searchParams.set('openFrom', '1');
+      assert.deepEqual(
+        (await pages.read(later)).cells.map((row) => row.at(-1)),
+        ['270.00', '540.00'],
+      );
       for (const [group, count] of [
         ['L-2', '1 line'],
         ['All groups', '3 lines'],
@@ -229,6 +243,13 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
       ]);
       const opened = await pages.open(voids, 'Third');
       assert.deepEqual(opened.cells.at(-1), ['1 record', '90.00']);
+      // A figure of a period opens the invoices of that period only.
+      const week = await pages.report(REPORTS.order, {
+        [`${DAY_OF}.from`]: '2027-06-16',
+        [`${DAY_OF}.until`]: '2027-06-20',
+      });
+      const all = await pages.open(week, 'All groups');
+      assert.deepEqual(all.cells.at(-1), ['1 record', '270.00']);
     });
     await t.test(
       'one invoice of two machines is of neither alone',
@@ -379,6 +400,11 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
       const page = await pages.report(REPORTS.before);
       assert.deepEqual(page.cells.at(-1), ['All groups', 'CAD', '1860.00']);
       assert.match(page.note, /^Void papers are counted in these figures\./u);
+      // A report of before opens its figures too.
+      for (const [first] of page.cells) {
+        const opened = await pages.open(page, first!);
+        assert.deepEqual(opened.cells.at(-1), ['3 records', '1860.00']);
+      }
     });
   });
 });
