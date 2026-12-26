@@ -10648,7 +10648,7 @@ function listDisplayControl(
   }<fieldset><legend>Columns</legend>${offered
     .map((column) => {
       const title = column.role === 'title';
-      return `<label><input type="checkbox" name="column" value="${escapeHtml(column.columnId)}"${title || shown.includes(column) ? ' checked' : ''}${title ? ' disabled' : ''}> ${escapeHtml(column.label)}</label>`;
+      return `<label><input type="checkbox" name="column" value="${escapeHtml(column.columnId)}" aria-label="${escapeHtml(`Show ${column.label}`)}"${title || shown.includes(column) ? ' checked' : ''}${title ? ' disabled' : ''}> ${escapeHtml(column.label)}</label>`;
     })
     .join(
       '',

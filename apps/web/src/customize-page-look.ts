@@ -445,7 +445,7 @@ const lookHash = (revision: object) =>
 export function lookSubmission(
   targets: readonly PresentationTarget[],
   form: Form,
-) {
+): ReturnType<typeof presentationMember> {
   const target = targets.find((one) => one.surfaceId === form.looks);
   if (!target || digest(target) !== form.source)
     throw new Error('The page changed. Open its looks and rules again.');
