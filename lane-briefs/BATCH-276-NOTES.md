@@ -10,3 +10,6 @@ Base: packet/BATCH-275 when it is joined, then main. Every piece claims migratio
 
 ## Still at work
 OPENED-FILLS-1, EXCHANGE-ASKS-1, MOVE-IN-BOOKS-1, CREDIT-LINE-ACCOUNT-1, START-UNDO-1, SELL-HOME-1, LOT-EXPIRY-1, ORDERED-PARTS-1, LOST-UNIT-2 (only after its own review and the rerun of the hidden examples), PRICES-HOME-1.
+
+## Where they meet
+- CREDIT-LINE-ACCOUNT-1 (in repair) with CREDIT-FREES-1 of batch 275: "Bill it again?" would also be asked on supplier credits in a customer's words: ask it for customers only, with a test. Its migration comes after 0330 and 0331 (ledger_mark_copied).
