@@ -1,6 +1,6 @@
 # TASKS-RENTAL — the ten rental tasks of the forty, one company, one database, from blank
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/TASKS-RENTAL` from `packet/BATCH-277` 3d865036a. Tests and records only: no product file, migration, role, permission, account or tax rule.
 
