@@ -617,6 +617,7 @@ export async function prepare(
     world,
     manager,
     scoped,
+    location,
     account,
     item,
     supplier,

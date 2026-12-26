@@ -13876,7 +13876,7 @@ export function translateInventoryPostingError(error: unknown): unknown {
       ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
         named.startsWith('stockCost.beforeCost: ')
         ? stockCostSentence(named)
-        : named.startsWith('billPrice.beforeBill: ')
+        : /^billPrice\.before(?:Bill|Void): /u.test(named)
           ? billPriceSentence(named)
           : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
             (stockFinishSentence(named) ??

@@ -3,9 +3,11 @@
  * which a supplier bill may say another price than its goods came in at.
  */
 import assert from 'node:assert/strict';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { PEOPLE, valueOf } from './cost-home-world.js';
 import { billPriceApplication } from './bill-price-design.js';
 import {
+  T,
   withSupplierCredit,
   type CreditWorld,
 } from './supplier-credit-world.js';
@@ -93,6 +95,56 @@ async function onTop(w: CreditWorld) {
         )
       ).rows[0]!.minor,
     );
+  /** The slip of a new job for these goods, dated `at`, not confirmed yet. */
+  const slipAt = async (item: string, quantity: string, at: Date) => {
+    const job = await w.create(
+      T.sale,
+      { name: 'Job', currency: 'CAD' },
+      { location: w.location, customer: supplier },
+    );
+    await w.create(
+      T.sale + '_lines',
+      {
+        line_number: '1',
+        description: 'Goods',
+        ordered: quantity,
+        unit_price: '1',
+        amount: quantity,
+      },
+      { parent: job, product: item },
+    );
+    await w.move(T.sale, job, 'open');
+    const drafted = await w.world.invoke(T.sale + '_lines_stock_draft_take', {
+      recordId: job,
+    });
+    assert.equal(drafted.outcome, 'succeeded');
+    const slip = drafted.readBack!.recordId;
+    await dated(T.sale + '_lines_stock_slip', slip, 'taken_at', at);
+    return { job, slip };
+  };
+  /** A slip's own day is set by its button; an earlier one is this file's to say. */
+  const dated = (type: string, id: string, field: string, at: Date) =>
+    w.pool.query(
+      `UPDATE north_star_module.${physicalNameFor('table', `northstar.app:entity.${type}`)}
+          SET ${physicalNameFor('column', `northstar.app:field.${type}_${field}`)}=$2 WHERE record_id=$1`,
+      [id, at],
+    );
+  const takeAt = async (item: string, quantity: string, at: Date) => {
+    const made = await slipAt(item, quantity, at);
+    await w.confirm(made.slip, op.takeOut);
+    return made;
+  };
+  /** A whole slip comes back, dated `at`. */
+  const backAt = async (slip: string, at: Date) => {
+    const drafted = await w.world.invoke(
+      T.sale + '_lines_stock_draft_put_back',
+      { recordId: slip },
+    );
+    assert.equal(drafted.outcome, 'succeeded');
+    const back = drafted.readBack!.recordId;
+    await dated(T.sale + '_lines_stock_return', back, 'returned_at', at);
+    await w.confirm(back, op.putBack);
+  };
   /** The journal entries of one record, counted. */
   const entriesOf = async (record: string) =>
     Number(
@@ -113,5 +165,8 @@ async function onTop(w: CreditWorld) {
     billed,
     onRecord,
     entriesOf,
+    slipAt,
+    takeAt,
+    backAt,
   };
 }

@@ -248,6 +248,8 @@ export function billPriceSentence(message: string): string | null {
       return `This bill is cheaper than its goods came in at, and on ${day}, or on a day since, the stock of one of its items was worth less than the difference. Date the bill later, or bill the goods at the price they came in at and enter the difference as a credit note. Nothing was posted.`;
     case 'beforeBill':
       return `The price ${rest ? `of ${rest}` : 'on the bill of these goods'} counts from ${day}. Date this ${day} or later, or void that bill, post this, and enter the bill again.`;
+    case 'beforeVoid':
+      return `${rest || 'The bill of these goods'} was made void on ${day}, and the goods cost what they came in at only from that day. Date this ${day} or later.`;
     default:
       return PRICE_SENTENCES[code!] ?? null;
   }
