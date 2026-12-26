@@ -16,6 +16,7 @@ Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged u
 | MARKUP-1 | `dd2dc4ff5`, `7a0ab88fa` | none, operation 242 | A price can start from a cost on the same line plus a percentage or your own table. When the cost changes later, the price stays and a note says the difference. |
 | STOCK-SPEED-1 | `c7ae8942d`, `8c44c0dd9` | 0331, none | Receiving and sending back goods answer in about two seconds instead of four to seven, and no longer slow down with each delivery. |
 | SMALL-GAPS-275 | `21006a67c`, `4b5a80702` | 0332, pages 242, operations 243 and 244 | An action can give a record its own number, such as a contract number at Agree. A list shows what is done and not billed yet, and an action can ask that the customer is still active and owns the machine. |
+| CREDIT-FREES-1 | `45a17629f`, `3411f6821` | 0333, none | When you credit a whole bill line, you are asked whether the work is billed again. If yes, the next press bills it once more, and only once. |
 
 ## Where they meet
 1. **Two units, four jobs (owed).** Two units of one order, each with its delivery and its collection in one list: four jobs, never five. Another last day moves that unit's collection alone; a unit taken off calls off its own two. `batch-275-joined`.
@@ -26,9 +27,11 @@ Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged u
 6. **SHOP-RESULT-2 stood on an older base.** Nothing on this branch had restated any of its functions (both database pictures compared), so its text stands whole.
 7. **A price per month under every rhythm (owed).** 930.00 a month, 11 June to 1 August: 620.00 + 930.00 by the month, 860.00 + 690.00 every 28 days, 1,550.00 once, 155.00 + 915.00 + 480.00 through the 15th; changed from 28 days to monthly on the running hire still 1,550.00. Every bill tells its days. `batch-275-joined`.
 8. **Units, a price per month and the shops (owed).** One order: a whole July 930.00, ten days 300.00, one day 30.00 (930.00 / 31); another order 930.00. By shop: 1,260.00 and 930.00, and the whole is the income statement. `batch-275-joined`.
+9. **Credited whole, billed again in another rhythm (owed).** 1 June to 1 August is 2,010.00. The only bill of 840.00 credited and freed, then by the month: 1,020.00 + 990.00; the credit cannot be voided while its days stand on the new bill. The first of two bills credited, then once at the end: 2,010.00 in all. `batch-275-joined`.
 
 ## Found on the way
 - **An invoice that Generate drafts cannot get a shop by hand.** The edit of a saved record takes no link (PROOF-3, row 10), so 1A's "Not marked until a person fills it" has no button yet. No amount is wrong; for the orchestrator.
+- **Two crossings of CREDIT-FREES-1 with batch 273's last commits, cured:** a type exported twice in `void-asks.ts`, and two names of a test design that had moved.
 
 ## Test machines
 Shards @@SH@@. The evidence downloads failed from 602 shards; the orchestrator allowed one more digit (his answer of 26 December), alone in `d8c7feecf`: 21 download patterns of the job "Executed-file reachability" become 41, nothing else in `ci.yml` by hand. `test-reachability` is unchanged and proves "exactly once" and "at most 32" for every evidence name: red with a missing pattern, red with a doubled one, green as it stands. Good for 1,280 shards; each matrix stays under 250.
