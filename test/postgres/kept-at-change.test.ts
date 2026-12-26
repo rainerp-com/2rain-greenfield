@@ -49,6 +49,26 @@ test(
       );
 
       await t.test(
+        'on its page: both places are named before the yes, and a refusal is said in words',
+        async () => {
+          const y = await w.yard(1);
+          const [pump] = y.units as [string];
+          const { page, choose } = w.pageOf(pump);
+          const shown = await page();
+          assert.match(shown, /Change Available at/u);
+          assert.match(shown, /moves no stock/u);
+          const [refused, said] = await choose(y.second);
+          assert.equal(refused, 422);
+          assert.match(said, /Its stock still stands at the old place/u);
+          await y.transfer(y.main, y.second);
+          const [done, , asked] = await choose(y.second);
+          assert.match(asked, /From Main to Second\. No stock moves/u);
+          assert.equal(done, 303);
+          assert.equal(await keptAtOf(pump), y.second);
+        },
+      );
+
+      await t.test(
         'moved and not put right yet: the hand-over is refused, and nothing leaves the wrong yard',
         async () => {
           const y = await w.yard(3);

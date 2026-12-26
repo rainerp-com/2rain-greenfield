@@ -24,6 +24,10 @@ import {
   slotStockTargets,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   COMPANY,
@@ -312,7 +316,52 @@ async function keptAt(world: AgentWorld, admin: pg.Pool) {
     );
     return rows[0]!.place;
   };
+  /** The record's own page, read and pressed as a browser does it. */
+  const pageOf = (recordId: string) => {
+    const url = new URL('http://app.test/');
+    url.searchParams.set('surface', id('surface', 'custom_equipment_detail'));
+    url.searchParams.set('record', recordId);
+    url.searchParams.set(
+      id('parameter', 'custom_equipment_get_legal_entity_scope'),
+      COMPANY,
+    );
+    const path = url.pathname + url.search;
+    const as = { headers: { cookie: 'northstar-demo-actor=manager' } };
+    const post = (form: Record<string, string>) =>
+      world.runtime.entry.run(as, (view) =>
+        submitSurfaceRuntimeIntent(view, path, form, world.runtime as never),
+      );
+    return {
+      page: async () =>
+        (
+          await world.runtime.entry.run(as, (view) =>
+            renderSurfaceRuntimeWithData(view, path, world.runtime as never),
+          )
+        ).html,
+      /** Reviewed, then confirmed: the last answer, and what was asked. */
+      choose: async (newPlace: string) => {
+        const said = {
+          newPlace,
+          expectedRevision: String(
+            (await world.read('custom_equipment', recordId)).revision,
+          ),
+        };
+        const asked = await post({ placeAction: 'review', ...said });
+        const grant = /name="confirmationGrant" value="([^"]+)"/u.exec(
+          asked.html,
+        );
+        assert.ok(grant, asked.html);
+        const done = await post({
+          placeAction: 'confirm',
+          ...said,
+          confirmationGrant: grant[1]!,
+        });
+        return [done.statusCode, done.html, asked.html] as const;
+      },
+    };
+  };
   return {
+    pageOf,
     ...u,
     world,
     admin,
