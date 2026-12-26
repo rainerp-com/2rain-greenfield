@@ -1071,6 +1071,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     // BUY-FROM-LIST-1: when an order was made, beside its last price.
     'packages/postgres-provider/src/buying-orders.ts',
     'packages/postgres-provider/src/docgen-time.ts',
+    // PAPER-NAMES-1: what a linked record said when a bill was issued; see below.
+    'packages/postgres-provider/src/document-linked-names.ts',
     // NUMBER-OWN-1: when a record was made, for “the oldest first”.
     'packages/postgres-provider/src/give-numbers.ts',
     // MONEY-ASKS-1: which action issued a hold; see below.
@@ -1111,6 +1113,22 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     assert.ok(files.includes(file), `${name} reads no change document`);
     return readFileSync(file, 'utf8');
   };
+  // PAPER-NAMES-1: it returns old values, of the fields given to it and no
+  // other, and is given only fields and links the person may read now.
+  const names = source('document-linked-names');
+  assert.deepEqual(
+    [
+      names.match(/\bd\.changes\b[^\n]*/gu),
+      names.match(/AND c->>'fieldId'[^\n]*/gu),
+    ],
+    [['d.changes) c'], ["AND c->>'fieldId' = ANY($6::text[])"]],
+    'a paper reads a change document’s values elsewhere',
+  );
+  assert.match(
+    names,
+    /!farAccess\.field\(column\.fieldId\)\n\s+\) \{\n\s+unseen\.add\(placeToken\(column\)\);\n\s+continue;/u,
+    'a paper asks for the old words of a field before asking for the right',
+  );
   // HIRE-CORRECT-1: it answers whether one of the declared date fields, chosen
   // by a parameter, was changed. It selects a constant, and no value.
   const corrected = source('billing-corrected');

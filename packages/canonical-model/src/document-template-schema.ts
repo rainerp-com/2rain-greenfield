@@ -10,11 +10,19 @@ const id = z
   );
 const label = z.string().trim().min(1).max(80);
 const field = z.strictObject({ fieldId: id, label });
+// PAPER-NAMES-1: with `via`, a field of the record one or two links away.
+const place = field.extend({
+  via: z
+    .array(z.strictObject({ relationId: id, queryId: id }))
+    .min(1)
+    .max(2)
+    .optional(),
+});
 // PAPERS-LINKED-1: a table of records that link here, or stand under one.
 const linkedRows = {
   queryId: id,
   relationId: id,
-  columns: z.array(field).min(1).max(6),
+  columns: z.array(place).min(1).max(6),
   order: z
     .strictObject({
       fieldId: id,
@@ -88,14 +96,14 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
           kind: z.literal('text'),
           text: z.string().trim().min(1).max(500),
         }),
-        field.extend({ kind: z.literal('field') }),
+        place.extend({ kind: z.literal('field') }),
         z.strictObject({
           kind: z.literal('table'),
           label,
           queryId: id,
           parentRelationId: id,
           currencyFieldId: id.nullable(),
-          columns: z.array(field).min(1).max(6),
+          columns: z.array(place).min(1).max(6),
         }),
         // PAPERS-LINKED-1: a figure the record's own read works out.
         field.extend({ kind: z.literal('worked') }),

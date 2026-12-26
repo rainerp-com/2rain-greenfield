@@ -95,6 +95,7 @@ export function sharedListBindingDigest(
     | 'matchMode'
     | 'parentScope'
     | 'referenceScope'
+    | 'recordIds'
     | 'fieldFilters'
     | 'relatedFilter'
     | 'progress'
@@ -118,6 +119,7 @@ export function sharedListBindingDigest(
     // minted under one parent scope must not decode under another.
     parentScope: query.parentScope,
     ...(query.referenceScope ? { referenceScope: query.referenceScope } : {}),
+    ...(query.recordIds ? { recordIds: query.recordIds } : {}),
     ...(query.fieldFilters ? { fieldFilters: query.fieldFilters } : {}),
     // Likewise a window over customers is not a window over suppliers.
     ...(query.relatedFilter ? { relatedFilter: query.relatedFilter } : {}),

@@ -552,7 +552,7 @@
     {
       "name": "mt-open-in-database",
       "claim": "The same, closed by the database.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0349_paper_names.sql",
       "original": "('saveListView','$.**.link'),\n      ('addDerivedValue','$.**.kind ? (@ == \"made\")')",
       "replacement": "('saveListView','$.**.link')",
       "test": {

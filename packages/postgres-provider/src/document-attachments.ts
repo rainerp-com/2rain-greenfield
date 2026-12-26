@@ -7,6 +7,7 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   DOCUMENT_BLOB_MAX_BYTES,
   DOCUMENT_PERMISSIONS,
+  DOCUMENT_TEMPLATE_MAX_LINES,
   DOCUMENT_TEMPLATE_RENDERER,
   documentAttachPermission,
   documentAttachOperation,
@@ -93,6 +94,11 @@ import {
   type GeneratedDocumentSource,
 } from './document-template-sources.js';
 import { leftOutSentence, PAPER_PARENT } from './document-linked-sources.js';
+import {
+  asIssuedReader,
+  linkedRecordReads,
+  mayReadLinkedNames,
+} from './document-linked-names.js';
 import { LINKED_PAPER_MAX_ROWS } from '../../canonical-model/src/linked-paper.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import {
@@ -126,6 +132,9 @@ interface PaperShows {
   readonly path?: readonly string[];
   readonly fieldIds: readonly string[];
   readonly worked?: readonly string[];
+  /** PAPER-NAMES-1: these records of the list, reached so, and no others. */
+  readonly recordIds?: readonly string[];
+  readonly from?: string;
 }
 
 interface GoverningRecord {
@@ -418,13 +427,33 @@ export class PostgresDocumentGateway implements DocumentGateway {
       )
     )
       return { roots: [...rootKids], lines: [] };
-    const { lines, failed } = await this.withRecord(
+    const { lines: held, failed } = await this.withRecord(
       view,
       target,
       [DOCUMENT_PERMISSIONS.view],
       documentDeadline(),
       (c, record) => checkedSignatures(c, record, rootKids),
     );
+    // PAPER-NAMES-1: the database asked for the types a paper was made from.
+    // What of them this person sees is asked here, as for the paper itself:
+    // who may not open it is told neither its name nor who signed it.
+    const opens = new Map<string, boolean>();
+    for (const versionId of new Set(
+      held.flatMap((line) => [
+        ...(line.version_id === null ? [] : [line.version_id]),
+        ...line.checked.map(({ o }) => o.versionId),
+      ]),
+    ))
+      opens.set(versionId, await this.opens(view, target, versionId));
+    const lines = held
+      .filter(
+        ({ version_id: version }) =>
+          version === null || opens.get(version) === true,
+      )
+      .map((line) => ({
+        ...line,
+        checked: line.checked.filter(({ o }) => opens.get(o.versionId)),
+      }));
     await this.flagSeals(view, failed);
     const labels = new Map<string, string>(
       (documentDefinition(view)?.fields ?? []).map((f) => [f.fieldId, f.label]),
@@ -483,6 +512,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
           return signed ? this.paperShows(c, record, signed.o.versionId) : null;
         },
       ),
+      documentDeadline(),
     );
     const { failed, bundle } = await this.withRecord(
       view,
@@ -633,6 +663,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         deadline,
         (client, record) => this.paperShows(client, record, versionId),
       ),
+      deadline,
     );
     await this.withRecord(
       view,
@@ -730,6 +761,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
       ...(rendered.leftOut.length && {
         leftOut: rendered.leftOut.map(({ key }) => key),
       }),
+      ...(rendered.linkedNames.length && {
+        linkedNames: rendered.linkedNames,
+      }),
       inputDigest: documentDigest(
         Buffer.from(
           canonicalize({
@@ -742,6 +776,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
             logo: rendered.logo,
             ...(rendered.leftOut.length && {
               leftOut: rendered.leftOut.map(({ key }) => key),
+            }),
+            ...(rendered.linkedNames.length && {
+              linkedNames: rendered.linkedNames,
             }),
           }),
         ),
@@ -861,6 +898,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
               target.companyId,
               ...lines,
             ),
+          () => asIssuedReader(this.pool, view, target, template.entityId),
         ),
         brand: await this.companyBrand.resolve(view, target.companyId, context),
       }),
@@ -943,6 +981,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       bytes,
       brandRevision: brand.revision,
       leftOut,
+      linkedNames: inputs.linkedNames,
       ...sources,
       queries,
     };
@@ -1009,7 +1048,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
               AND ${identifier(entity.archive.archivedAtColumn)} IS NULL
               AND ${entity.legalEntity ? identifier(entity.legalEntity.column) + ' = $4::uuid' : '$4::uuid IS NULL'}
               AND ${relation ? identifier(relation.relationColumn.physicalName) + ' = $5::uuid' : '$5::uuid IS NULL'}
-            ORDER BY ${identifier(entity.recordIdentity.column)} LIMIT 101 FOR SHARE`,
+            ORDER BY ${identifier(entity.recordIdentity.column)} LIMIT ${String(DOCUMENT_TEMPLATE_MAX_LINES + 1)} FOR SHARE`,
           [
             view.tenantId,
             view.environmentId,
@@ -1165,6 +1204,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     view: RequestRuntimeView,
     target: DocumentTarget,
     shown: readonly PaperShows[] | null,
+    deadline: DocumentDeadline,
   ): Promise<void> {
     if (!shown) return;
     const refuse = () =>
@@ -1173,7 +1213,20 @@ export class PostgresDocumentGateway implements DocumentGateway {
         'This paper shows something you may not see, so it does not open for you.',
       );
     const companies = target.companyId ? [target.companyId] : [];
-    for (const { queryId, path, fieldIds, worked = [] } of shown) {
+    // PAPER-NAMES-1: the names on it, by the right to those very records.
+    const names = shown.flatMap(({ from, path, recordIds, ...one }) =>
+      from && path && recordIds ? [{ ...one, from, path, recordIds }] : [],
+    );
+    if (
+      names.length &&
+      !(await mayReadLinkedNames(
+        linkedRecordReads(view, target, this.queryGateway, deadline.signal),
+        names,
+      ))
+    )
+      throw refuse();
+    for (const { queryId, path, fieldIds, worked = [], recordIds } of shown) {
+      if (recordIds) continue;
       if (
         path &&
         (await this.queryGateway.previewOwnRecordsOnly(
@@ -1217,6 +1270,29 @@ export class PostgresDocumentGateway implements DocumentGateway {
         worked.some((fieldId) => record.withheldFieldIds?.includes(fieldId))
       )
         throw refuse();
+    }
+  }
+
+  private async opens(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    versionId: string,
+  ): Promise<boolean> {
+    const deadline = documentDeadline();
+    const shown = await this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view],
+      deadline,
+      (client, record) => this.paperShows(client, record, versionId),
+    );
+    try {
+      await this.mayOpen(view, target, shown, deadline);
+      return true;
+    } catch (error) {
+      if (error instanceof DocumentRequestError && error.status === 404)
+        return false;
+      throw error;
     }
   }
 

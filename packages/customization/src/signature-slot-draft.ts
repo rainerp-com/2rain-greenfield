@@ -59,6 +59,27 @@ function* objects(value: unknown): Generator<Json> {
   }
 }
 
+/** The name beside every field and link the pages show, the first one of each;
+ * PAPER-NAMES-1 asks for every link, so the pages are walked once. */
+const linkNames = new WeakMap<object, ReadonlyMap<string, string>>();
+function linkNamesOf(surfaces: readonly Json[]): ReadonlyMap<string, string> {
+  const known = linkNames.get(surfaces);
+  if (known) return known;
+  const names = new Map<string, string>();
+  for (const o of objects(surfaces)) {
+    const label = o.label as unknown;
+    const text =
+      typeof label === 'string' && label.trim()
+        ? label
+        : (label as Json | null | undefined)?.text;
+    if (typeof text !== 'string' || !text.trim()) continue;
+    for (const id of [o.field, o.fieldId])
+      if (typeof id === 'string' && !names.has(id)) names.set(id, text);
+  }
+  linkNames.set(surfaces, names);
+  return names;
+}
+
 /**
  * A link's own name, as addLink stored it on the record type's pages and
  * lists (the column or field that shows the link carries it). The relation
@@ -71,13 +92,8 @@ export function relationLinkLabel(
   },
   relationId: string,
 ): string {
-  for (const o of objects(definition.surfaces ?? [])) {
-    if (o.field !== relationId && o.fieldId !== relationId) continue;
-    const label = o.label as unknown;
-    if (typeof label === 'string' && label.trim()) return label;
-    const text = (label as Json | undefined)?.text;
-    if (typeof text === 'string' && text.trim()) return text;
-  }
+  const shown = linkNamesOf(definition.surfaces ?? []).get(relationId);
+  if (shown !== undefined) return shown;
   const relation = (definition.relations ?? []).find(
     (r) => r.relationId === relationId,
   );

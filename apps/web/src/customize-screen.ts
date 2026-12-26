@@ -288,6 +288,7 @@ import {
   draftCustomerUploadLink,
   type CustomerUploadTarget,
 } from '../../../packages/customization/src/customer-link.js';
+import { placeToken } from '../../../packages/canonical-model/src/linked-names.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import {
   FILL_COST_WORDS,
@@ -5972,6 +5973,19 @@ function documentTemplateForm(
         ] as const,
     ),
   );
+  // PAPER-NAMES-1: then the fields of the records this one links to.
+  const headerPlaces = [
+    ...headerOptions,
+    ...target.queries.flatMap((query) =>
+      (query.names ?? []).map(
+        ({ fieldId, label }) =>
+          [
+            query.queryId + '/' + fieldId,
+            label + ' (' + queryTitle(query.queryId) + ')',
+          ] as const,
+      ),
+    ),
+  ];
   const firstTable =
     current?.layout.findIndex(
       ({ kind }) =>
@@ -5986,7 +6000,7 @@ function documentTemplateForm(
     { length: Math.max(6, fields.length) },
     (_, index) =>
       `<label>Field ${index + 1} <select name="field_${index}"><option value="">Leave empty</option>
-      ${options(headerOptions, fields[index] ? current?.headerQueryId + '/' + fields[index].fieldId : undefined)}</select></label>`,
+      ${options(headerPlaces, fields[index] ? current?.headerQueryId + '/' + placeToken(fields[index]) : undefined)}</select></label>`,
   ).join('');
   const table = current?.layout.find((block) => block.kind === 'table');
   const tableOptions = target.tables.flatMap(
@@ -5999,16 +6013,28 @@ function documentTemplateForm(
           ] as const,
       ),
   );
+  const tablePlaces = [
+    ...tableOptions,
+    ...target.tables.flatMap(({ queryId, relationId, label, names }) =>
+      (names ?? []).map(
+        ({ fieldId, label: fieldLabel }) =>
+          [
+            queryId + '/' + relationId + '/' + fieldId,
+            label + ' · ' + fieldLabel,
+          ] as const,
+      ),
+    ),
+  ];
   const tableSlots = tableOptions.length
     ? Array.from(
         { length: 6 },
         (_, index) =>
           `<label>Column ${index + 1} <select name="column_${index}"><option value="">Leave empty</option>
-      ${options(tableOptions, table?.columns[index] ? [table.queryId, table.parentRelationId, table.columns[index].fieldId].join('/') : undefined)}
+      ${options(tablePlaces, table?.columns[index] ? [table.queryId, table.parentRelationId, placeToken(table.columns[index])].join('/') : undefined)}
     </select></label>`,
       ).join('')
     : '';
-  const linkedPart = linkedTemplateFields(target, current, headerOptions);
+  const linkedPart = linkedTemplateFields(target, current, headerPlaces);
   const heading = current?.layout.find((block) => block.kind === 'heading');
   const text = current?.layout.find((block) => block.kind === 'text');
   const value = (value: string | undefined) => escapeHtml(value ?? '');
@@ -6027,6 +6053,7 @@ function documentTemplateForm(
     <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
     <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
     ${fieldSlots}
+    ${headerPlaces.length > headerOptions.length || tablePlaces.length > tableOptions.length ? NAMES_WORDS : ''}
     <label>Currency field <select name="currencyField"><option value="">None</option>${options(headerOptions, current?.currencyFieldId ? current.headerQueryId + '/' + current.currencyFieldId : undefined)}</select></label>
     ${
       tableSlots
@@ -6045,6 +6072,10 @@ function documentTemplateForm(
     <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
     <button class="primary-action">Draft template revision</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
 }
+
+/** PAPER-NAMES-1. */
+const NAMES_WORDS =
+  '<p>A choice such as “Customer · Name” prints a field of the record that link names, as the person who makes the paper may see it. What they may not see stays empty, and they are told so first. An issued invoice or bill prints it as it was when it was issued.</p>';
 
 /** PAPERS-LINKED-1: records that link here, and what stands under the tables. */
 function linkedTemplateFields(
@@ -6075,6 +6106,36 @@ function linkedTemplateFields(
       ),
     ),
   );
+  /** PAPER-NAMES-1: the same choices, with fields of the records these name. */
+  const linkedPlaces = [
+    ...linkedOptions,
+    ...(target.linked ?? []).flatMap((entry) =>
+      (entry.names ?? []).map(
+        ({ fieldId, label }) =>
+          [
+            `${entry.queryId}/${entry.relationId}/${fieldId}`,
+            `${entry.label} · ${label}`,
+          ] as const,
+      ),
+    ),
+  ];
+  const linePlaces = [
+    ...lineOptions,
+    ...(target.linked ?? []).flatMap((entry) =>
+      entry.lines.flatMap((line) =>
+        (line.names ?? []).map(
+          ({ fieldId, label }) =>
+            [
+              `${entry.queryId}/${entry.relationId}/${line.queryId}/${line.relationId}/${fieldId}`,
+              `${entry.label} · ${line.label} · ${label}`,
+            ] as const,
+        ),
+      ),
+    ),
+  ];
+  const token = (
+    column: Parameters<typeof placeToken>[0] | undefined,
+  ): string | undefined => column && placeToken(column);
   const own = (fieldId: string | undefined) =>
     at(table?.queryId, table?.relationId, fieldId);
   const line = (fieldId: string | undefined) =>
@@ -6157,14 +6218,16 @@ function linkedTemplateFields(
           .slice(start)
           .flatMap((block) =>
             block.kind === 'field' || block.kind === 'worked'
-              ? [`${current!.headerQueryId}/${block.fieldId}`]
+              ? [
+                  `${current!.headerQueryId}/${block.kind === 'field' ? placeToken(block) : block.fieldId}`,
+                ]
               : [],
           );
   const linked = linkedOptions.length
     ? `<details${table ? ' open' : ''}><summary>Records that link here</summary>
       <p>Prints every record that links to this one through the link you choose. A person who may not see them is told so before the paper is made.</p>
       <label>Table heading <input name="linkedLabel" maxlength="80" value="${escapeHtml(table?.label ?? '')}"></label>
-      ${slots('Column', 'linked_', (index) => select('@@', '##', 'Leave empty', linkedOptions, own(table?.columns[index]?.fieldId)))}
+      ${slots('Column', 'linked_', (index) => select('@@', '##', 'Leave empty', linkedPlaces, own(token(table?.columns[index]))))}
       ${select('In order of', 'linkedOrder', 'The first column', linkedOptions, own(table?.order?.fieldId))}
       ${direction('Order', 'linkedOrderDirection', table?.order?.direction)}
       ${leaveOut('linkedLeave_', leaveOptions, (table?.leaveOut ?? []).map(own))}
@@ -6173,7 +6236,7 @@ function linkedTemplateFields(
       ${
         lineOptions.length
           ? `<fieldset><legend>Under each of them</legend>
-      ${slots('Line column', 'linkedLine_', (index) => select('@@', '##', 'Leave empty', lineOptions, line(table?.lines?.columns[index]?.fieldId)))}
+      ${slots('Line column', 'linkedLine_', (index) => select('@@', '##', 'Leave empty', linePlaces, line(token(table?.lines?.columns[index]))))}
       ${select('Lines in order of', 'linkedLineOrder', 'The line number, or the first column', lineOptions, line(table?.lines?.order?.fieldId))}
       ${leaveOut('linkedLineLeave_', lineLeaveOptions, (table?.lines?.leaveOut ?? []).map(line))}
       ${direction('Order of the lines', 'linkedLineOrderDirection', table?.lines?.order?.direction)}</fieldset>`

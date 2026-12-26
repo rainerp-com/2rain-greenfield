@@ -1,0 +1,794 @@
+/**
+ * PAPER-NAMES-1: reads the fields of linked records that a paper prints
+ * (`linked-names.ts`), with the rights of the person who makes it: the links of
+ * the printed rows first, then the records they name, a hundred in one read. A
+ * place this person may not read stays empty and is named before the paper is
+ * made, never with what stands there or how many. An issued bill is given the
+ * words of the day it was issued, from the change documents.
+ */
+import type { Pool } from 'pg';
+
+import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
+import { unprintableInPdf } from '../../canonical-model/src/documents.js';
+import {
+  linkedPlaceRefusal,
+  placeToken,
+  type LinkedPlace,
+} from '../../canonical-model/src/linked-names.js';
+import {
+  leftOutKey,
+  type PaperDefinition,
+} from '../../canonical-model/src/linked-paper.js';
+import { sharedRecordRelationIds } from '../../canonical-model/src/role-choices.js';
+import {
+  DocumentRequestError,
+  type DocumentTarget,
+} from '../../runtime/src/document-gateway.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  MAXIMUM_RELATION_TARGETS,
+  registeredQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+  type RegisteredQueryDefinition,
+  type SemanticQueryGateway,
+  type SemanticRecordDto,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { hasAddress } from './address-storage.js';
+import {
+  documentQueryDigest,
+  documentSourceField,
+  formatField,
+  isDocumentSqlCancellation,
+  safeDocumentPdfText,
+  unavailableBinding,
+  type DocumentFieldAuthority,
+  type DocumentSourceContext,
+} from './document-template-sources.js';
+import type { LeftOutPart } from './document-linked-sources.js';
+import { auditFieldId } from './module-runtime-interpreter.js';
+import { withTrustedRequestRead } from './request-context.js';
+
+/**
+ * Which linked records one part of a paper printed, by one list, and which of
+ * their fields. It decides who opens the paper and what a customer link must
+ * name; it is never compared with those records again.
+ */
+export interface LinkedNameSource {
+  /** `header`, a block of the layout, or `n/lines` for the rows under it. */
+  readonly at: string;
+  /** What the printed rows were read by. */
+  readonly from: string;
+  /** The links from the printed row, the nearest first, as in `via`. */
+  readonly path: readonly string[];
+  readonly queryId: string;
+  readonly queryDigest: string;
+  readonly entityId: string;
+  /** Null for records that every company shares. */
+  readonly companyId: string | null;
+  /** None of a record that only leads on to the next one. */
+  readonly fields: readonly (DocumentFieldAuthority & {
+    readonly fieldId: string;
+  })[];
+  readonly recordIds: readonly string[];
+}
+
+/** Records asked for in one read. */
+const PER_READ = 100;
+const LINKS_PER_READ = 8;
+const EMPTY = '-';
+
+const batches = <T>(all: readonly T[], size: number): readonly T[][] =>
+  Array.from({ length: Math.ceil(all.length / size) }, (_, index) =>
+    all.slice(index * size, (index + 1) * size),
+  );
+
+/** A field of a list, as `documentSourceField` finds it; an address too, whose
+ * column holds the text of it. */
+const sourceField: typeof documentSourceField = (
+  context,
+  query,
+  entity,
+  fieldId,
+) => {
+  const field = context.fields.get(fieldId);
+  return field?.fieldKind === 'addressFieldType' &&
+    hasAddress(entity, fieldId) &&
+    (field.classification === 'public' ||
+      field.classification === 'internal') &&
+    query.selections.some((selection) => selection.fieldId === fieldId)
+    ? { ...field, fieldId }
+    : documentSourceField(context, query, entity, fieldId);
+};
+
+/** What of one list the person may be told: null when nothing at all. */
+interface Access {
+  readonly query: RegisteredQueryDefinition;
+  readonly field: (fieldId: string) => boolean;
+  readonly link: (relationId: string) => boolean;
+}
+
+const companyOf = (
+  query: RegisteredQueryDefinition,
+  target: DocumentTarget,
+): string | null => {
+  if (!query.legalEntityScope) return null;
+  // A record of every company never prints one company's record.
+  if (!target.companyId) throw unavailableBinding();
+  return target.companyId;
+};
+
+const scopeArguments = (
+  query: RegisteredQueryDefinition,
+  company: string | null,
+) =>
+  query.legalEntityScope && company
+    ? {
+        [query.legalEntityScope.operand.parameterId]:
+          query.legalEntityScope.cardinality === 'exactlyOne'
+            ? company
+            : [company],
+      }
+    : {};
+
+/** The reads of linked records one person's request makes, each once. */
+export function linkedRecordReads(
+  view: RequestRuntimeView,
+  target: DocumentTarget,
+  gateway: SemanticQueryGateway,
+  signal: AbortSignal,
+) {
+  const companies = target.companyId ? [target.companyId] : [];
+  const known = new Map<string, Promise<Access | null>>();
+  const decide = async (queryId: string): Promise<Access | null> => {
+    const query = registeredQueryFromPinnedView(view, queryId);
+    if (!query || query.lifecycle !== 'active') throw unavailableBinding();
+    // SHARED-NAMES-1: a role of one company may see the names alone.
+    const names = await gateway.previewNamesOnly(view, queryId);
+    if (names)
+      return { query, field: (id) => names.has(id), link: () => false };
+    if (
+      (await gateway.previewEligibility(
+        view,
+        queryId,
+        companyOf(query, target),
+      )) !== 'eligible'
+    )
+      return null;
+    const hidden = await gateway.previewWithheldFields(
+      view,
+      queryId,
+      companies,
+    );
+    // ROLE-CHOICES-1: a record shown by a tick shows only some of its links.
+    const links = (await gateway.previewSharedRecord(view, queryId))
+      ? sharedRecordRelationIds(query.sourceEntityId)
+      : null;
+    return {
+      query,
+      field: (id) => !hidden.has(id),
+      link: (id) => !hidden.has(id) && (links === null || links.has(id)),
+    };
+  };
+  const access = (queryId: string): Promise<Access | null> => {
+    const before = known.get(queryId);
+    if (before) return before;
+    const now = decide(queryId);
+    known.set(queryId, now);
+    return now;
+  };
+  const failed = (error: unknown): never => {
+    signal.throwIfAborted();
+    if (isDocumentSqlCancellation(error))
+      throw new DocumentRequestError(408, 'The file response expired.');
+    throw unavailableBinding();
+  };
+  /**
+   * These records of a list, archived ones too: a link that stands names them
+   * still. One the person does not see is absent from the answer.
+   */
+  const records = async (
+    { query }: Access,
+    ids: readonly string[],
+    links: readonly {
+      readonly relationId: string;
+      readonly queryId: string;
+      readonly fieldId: string;
+    }[] = [],
+  ): Promise<ReadonlyMap<string, SemanticRecordDto>> => {
+    const found = new Map<string, SemanticRecordDto>();
+    // One read states eight links at most; more are asked for in groups.
+    if (links.length > LINKS_PER_READ) {
+      for (const some of batches(links, LINKS_PER_READ))
+        for (const [id, row] of await records({ query } as Access, ids, some))
+          found.set(id, {
+            ...row,
+            relationLabels: {
+              ...found.get(id)?.relationLabels,
+              ...row.relationLabels,
+            },
+          });
+      return found;
+    }
+    const wanted = new Set(ids);
+    for (const recordIds of batches(
+      [...wanted],
+      Math.min(PER_READ, query.maximumResultCount),
+    )) {
+      signal.throwIfAborted();
+      const result = await gateway
+        .invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: query.queryId,
+            arguments: {
+              includeArchived: true,
+              list: {
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                cursor: null,
+                pageSize: recordIds.length,
+                search: '',
+                matchMode: 'prefix',
+                sort: [],
+                relationLabels: links.map((link) => ({ ...link })),
+                recordIds,
+              },
+              ...scopeArguments(query, companyOf(query, target)),
+            },
+          },
+          { acceptNamesOnly: true },
+        )
+        .catch((error: unknown) =>
+          error instanceof SemanticQueryPolicyDeniedError
+            ? null
+            : failed(error),
+        );
+      if (!result) continue;
+      if (
+        result.outcome !== 'exact' ||
+        result.listCoverage?.hasMore !== false ||
+        result.records.some(
+          ({ recordId, entityId }) =>
+            !wanted.has(recordId) || entityId !== query.sourceEntityId,
+        )
+      )
+        throw unavailableBinding();
+      for (const row of result.records) found.set(row.recordId, row);
+    }
+    return found;
+  };
+  /** The links of the printed record itself. */
+  const headerLinks = async (
+    queryId: string,
+    relationIds: readonly string[],
+  ): Promise<SemanticRecordDto> => {
+    const query = registeredQueryFromPinnedView(view, queryId);
+    if (!query) throw unavailableBinding();
+    let record: SemanticRecordDto | undefined;
+    for (const relationTargets of batches(
+      relationIds,
+      MAXIMUM_RELATION_TARGETS,
+    )) {
+      const result = await gateway
+        .invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId,
+          arguments: {
+            recordId: target.recordId,
+            relationTargets,
+            ...scopeArguments(query, companyOf(query, target)),
+          },
+        })
+        .catch(failed);
+      const row = result.records[0];
+      if (row?.recordId !== target.recordId) throw unavailableBinding();
+      record = {
+        ...row,
+        relationLabels: { ...record?.relationLabels, ...row.relationLabels },
+      };
+    }
+    if (!record) throw unavailableBinding();
+    return record;
+  };
+  const gone = (queryId: string) =>
+    registeredQueryFromPinnedView(view, queryId)?.lifecycle !== 'active';
+  return { access, gone, records, headerLinks };
+}
+
+/** Whether a person may be told every record and field a paper printed. */
+export async function mayReadLinkedNames(
+  reads: ReturnType<typeof linkedRecordReads>,
+  shown: readonly {
+    readonly from: string;
+    readonly path: readonly string[];
+    readonly queryId: string;
+    readonly recordIds: readonly string[];
+    readonly fieldIds: readonly string[];
+  }[],
+): Promise<boolean> {
+  for (const { from, path, queryId, recordIds, fieldIds } of shown) {
+    // A list taken away since cannot be asked. The database has asked the right
+    // to its type, by the design the paper was made with (0349).
+    if (reads.gone(queryId)) continue;
+    // Each link too: whose customer it is can be what is kept from them.
+    const [near, far] = path;
+    const lead = far
+      ? shown.find((one) => one.path.length === 1 && one.path[0] === near)
+      : undefined;
+    if (
+      !near ||
+      (!reads.gone(from) && !(await reads.access(from))?.link(near)) ||
+      (far &&
+        !(lead && reads.gone(lead.queryId)) &&
+        !(lead && (await reads.access(lead.queryId))?.link(far)))
+    )
+      return false;
+    const seen = await reads.access(queryId);
+    if (!seen || !fieldIds.every(seen.field)) return false;
+    const found = await reads.records(seen, recordIds);
+    if (recordIds.some((id) => !found.has(id))) return false;
+  }
+  return true;
+}
+
+/** The words of the day a bill was issued: field by record, where one moved. */
+export type AsIssued = (
+  entityId: string,
+  recordIds: readonly string[],
+  fieldIds: readonly string[],
+) => Promise<ReadonlyMap<string, ReadonlyMap<string, unknown>>>;
+
+/**
+ * The change documents say what every field was before each change, and Issue
+ * left one of its own on the bill. The first change of a field after it says
+ * what stood there at Issue. Null: the record draws no number at an Issue, or
+ * was not issued, and prints what stands there today.
+ */
+export async function asIssuedReader(
+  pool: Pool,
+  view: RequestRuntimeView,
+  target: DocumentTarget,
+  entityId: string,
+): Promise<AsIssued | null> {
+  const context = trustedContextForRequestRuntimeView(view);
+  const { companyId } = target;
+  if (!companyId) return null;
+  const issued = await withTrustedRequestRead(pool, context, async (client) => {
+    const { rows } = await client.query<{ at: string | null }>(
+      'SELECT platform.document_issued_order($1,$2,$3)::text AS at',
+      [companyId, entityId, target.recordId],
+    );
+    return rows[0]?.at ?? null;
+  });
+  if (issued === null) return null;
+  if (issued === '0')
+    throw new DocumentRequestError(
+      422,
+      'Nothing says any more on which day this was issued, so the names of that day cannot be printed. Nothing was made.',
+    );
+  return async (type, recordIds, fieldIds) => {
+    const byName = new Map(fieldIds.map((id) => [auditFieldId(id), id]));
+    const changed = new Map<string, Map<string, unknown>>();
+    if (!recordIds.length || !byName.size) return changed;
+    const rows = await withTrustedRequestRead(pool, context, async (client) => {
+      const answer = await client.query<{
+        record: string;
+        field: string;
+        before: {
+          readonly state: string;
+          readonly representation?: string;
+          readonly value?: unknown;
+        };
+      }>(
+        `SELECT DISTINCT ON (d.record_id, c->>'fieldId')
+                d.record_id AS record, c->>'fieldId' AS field, c->'oldState' AS before
+           FROM platform.trust_business_change_documents d
+           CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+          WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
+            AND d.record_id = ANY($4::text[]) AND d.stored_order > $5::bigint
+            AND c->>'fieldId' = ANY($6::text[])
+          ORDER BY d.record_id, c->>'fieldId', d.stored_order`,
+        [
+          context.tenantId,
+          context.environmentId,
+          type,
+          [...recordIds],
+          issued,
+          [...byName.keys()],
+        ],
+      );
+      return answer.rows;
+    });
+    for (const { record, field, before } of rows) {
+      if (before.state === 'VALUE' && before.representation === 'REDACTED')
+        throw unavailableBinding();
+      const own = changed.get(record) ?? new Map<string, unknown>();
+      own.set(
+        byName.get(field)!,
+        before.state === 'VALUE' ? (before.value ?? null) : null,
+      );
+      changed.set(record, own);
+    }
+    return changed;
+  };
+}
+
+type Column = LinkedPlace<{ readonly fieldId: string; readonly label: string }>;
+/** The text of one place beside one printed row. */
+export type LinkedCells = (rowId: string, column: Column) => string;
+
+export function linkedNamesReader({
+  view,
+  target,
+  template,
+  context,
+  gateway,
+  signal,
+  definition,
+  asIssued,
+}: {
+  readonly view: RequestRuntimeView;
+  readonly target: DocumentTarget;
+  readonly template: DocumentTemplateRevision;
+  readonly context: DocumentSourceContext;
+  readonly gateway: SemanticQueryGateway;
+  readonly signal: AbortSignal;
+  readonly definition: PaperDefinition;
+  readonly asIssued: () => Promise<AsIssued | null>;
+}) {
+  const reads = linkedRecordReads(view, target, gateway, signal);
+  const leftOut: LeftOutPart[] = [];
+  const sources: LinkedNameSource[] = [];
+  const fieldsById = new Map(
+    definition.fields.map((field) => [String(field.fieldId), field]),
+  );
+  let moment: Promise<AsIssued | null> | undefined;
+  const then = () => (moment ??= asIssued());
+
+  /** Told to somebody who may read this very value. */
+  const printable = (text: string, where: string): string => {
+    const character = unprintableInPdf(text);
+    if (character !== null)
+      throw new DocumentRequestError(
+        422,
+        `${where} holds the character “${character}”, which the printed document cannot show. Nothing was made.`,
+      );
+    if (text.length > 1024)
+      throw new DocumentRequestError(
+        422,
+        `${where} is longer than the 1,024 characters a printed place holds. Nothing was made.`,
+      );
+    return safeDocumentPdfText(text);
+  };
+  const say = (
+    fieldId: string,
+    authority: DocumentFieldAuthority,
+    value: unknown,
+    where: string,
+  ) => {
+    if (value === undefined) throw unavailableBinding();
+    if (value === null || value === '') return EMPTY;
+    const type = fieldsById.get(fieldId)?.fieldType;
+    if (type?.kind === 'enumFieldType')
+      return printable(
+        type.options.find(({ optionId }) => optionId === value)?.label ??
+          'a choice this app no longer has',
+        where,
+      );
+    return printable(
+      formatField(
+        {
+          values: {
+            // An address is stored in parts and said by its whole text.
+            [fieldId]: (authority.fieldKind === 'addressFieldType' &&
+            typeof value === 'object' &&
+            'text' in value
+              ? value.text
+              : value) as string,
+          },
+        },
+        { ...authority, fieldId },
+        template,
+      ),
+      where,
+    );
+  };
+
+  /** The places of `columns`, read beside rows of one list or the header. */
+  const read = async (
+    at: string,
+    queryId: string,
+    header: boolean,
+    rowIds: readonly string[],
+    columns: readonly Column[],
+    /** How the question calls a place: its key and its name. */
+    name: (column: Column) => LeftOutPart,
+  ): Promise<LinkedCells> => {
+    const own = await reads.access(queryId);
+    if (!own) throw unavailableBinding();
+    const { query: start } = own;
+    for (const column of columns)
+      if (
+        linkedPlaceRefusal(
+          definition,
+          start.sourceEntityId,
+          target.companyId !== null,
+          column,
+        )
+      )
+        throw unavailableBinding();
+    const texts = new Map<string, string>();
+    const unseen = new Set<string>();
+    /** By its first link, and by its second where it has one. */
+    const groups = new Map<string, Map<string | null, Column[]>>();
+    for (const column of columns) {
+      const [near, far] = column.via;
+      const nearAccess = await reads.access(near!.queryId);
+      const farAccess = far ? await reads.access(far.queryId) : nearAccess;
+      if (
+        !own.link(near!.relationId) ||
+        !nearAccess ||
+        !farAccess ||
+        (far && !nearAccess.link(far.relationId)) ||
+        !farAccess.field(column.fieldId)
+      ) {
+        unseen.add(placeToken(column));
+        continue;
+      }
+      const byNear =
+        groups.get(near!.relationId) ?? new Map<string | null, Column[]>();
+      const key = far?.relationId ?? null;
+      byNear.set(key, [...(byNear.get(key) ?? []), column]);
+      groups.set(near!.relationId, byNear);
+    }
+    /** A field of the linked list that says nothing hidden, to ask a link by. */
+    const labelOf = (seen: Access) =>
+      seen.query.selections.find(({ fieldId }) => seen.field(fieldId))?.fieldId;
+    const asked = [];
+    for (const [relationId, inner] of groups) {
+      const link = [...inner.values()][0]![0]!.via[0]!;
+      const fieldId = labelOf((await reads.access(link.queryId))!);
+      if (fieldId) {
+        asked.push({ relationId, queryId: link.queryId, fieldId });
+        continue;
+      }
+      for (const column of [...inner.values()].flat())
+        unseen.add(placeToken(column));
+      groups.delete(relationId);
+    }
+    const linksOf = new Map<string, SemanticRecordDto>();
+    if (asked.length && rowIds.length)
+      if (header)
+        linksOf.set(
+          target.recordId,
+          await reads.headerLinks(
+            queryId,
+            asked.map(({ relationId }) => relationId),
+          ),
+        );
+      else
+        for (const [id, row] of await reads.records(own, rowIds, asked))
+          linksOf.set(id, row);
+    if (asked.length && rowIds.some((id) => !linksOf.has(id)))
+      throw unavailableBinding();
+    /** The record a link names; `hidden` where there is one but not for them. */
+    const named = (row: SemanticRecordDto | undefined, relationId: string) => {
+      const link = row?.relationLabels?.[relationId];
+      if (!link) throw unavailableBinding();
+      return link.recordId ?? (link.label === null ? null : 'hidden');
+    };
+
+    const keep = (
+      path: readonly string[],
+      { query }: Access,
+      fieldIds: readonly string[],
+      recordIds: readonly string[],
+    ) => {
+      const entity = context.storage.entities.find(
+        ({ entityId }) => entityId === query.sourceEntityId,
+      );
+      if (!entity) throw unavailableBinding();
+      const companyId = companyOf(query, target);
+      if (Boolean(entity.legalEntity) !== (companyId !== null))
+        throw unavailableBinding();
+      sources.push({
+        at,
+        from: queryId,
+        path,
+        queryId: query.queryId,
+        queryDigest: documentQueryDigest(query),
+        entityId: query.sourceEntityId,
+        companyId,
+        fields: [...new Set(fieldIds)].map((fieldId) =>
+          sourceField(context, query, entity, fieldId),
+        ),
+        recordIds: [...recordIds].sort(),
+      });
+    };
+    /** The records as they stand, or stood when the bill was issued. */
+    const valuesOf = async (
+      seen: Access,
+      rows: ReadonlyMap<string, SemanticRecordDto>,
+      fieldIds: readonly string[],
+      links: readonly string[] = [],
+    ) => {
+      const before = await (
+        await then()
+      )?.(seen.query.sourceEntityId, [...rows.keys()], [...fieldIds, ...links]);
+      return (id: string, fieldId: string): unknown => {
+        const old = before?.get(id);
+        return old?.has(fieldId)
+          ? old.get(fieldId)
+          : rows.get(id)!.values[fieldId];
+      };
+    };
+    const linkBefore = async (
+      seen: Access,
+      rows: ReadonlyMap<string, SemanticRecordDto>,
+      links: readonly string[],
+    ) => {
+      const before = await (
+        await then()
+      )?.(seen.query.sourceEntityId, [...rows.keys()], links);
+      return (id: string, relationId: string): string | null => {
+        const old = before?.get(id);
+        if (!old?.has(relationId)) return named(rows.get(id), relationId);
+        const value = old.get(relationId);
+        return typeof value === 'string' ? value : null;
+      };
+    };
+    const fill = (
+      column: Column,
+      seen: Access,
+      recordOf: (rowId: string) => string | null,
+      rows: ReadonlyMap<string, SemanticRecordDto>,
+      value: (id: string, fieldId: string) => unknown,
+    ) => {
+      const entity = context.storage.entities.find(
+        ({ entityId }) => entityId === seen.query.sourceEntityId,
+      )!;
+      const authority = sourceField(
+        context,
+        seen.query,
+        entity,
+        column.fieldId,
+      );
+      const token = placeToken(column);
+      for (const [index, rowId] of rowIds.entries()) {
+        const id = recordOf(rowId);
+        if (id === null) continue;
+        // Linked, and not this person's to see: another's record, or gone.
+        if (!rows.has(id)) unseen.add(token);
+        else
+          texts.set(
+            `${rowId} ${token}`,
+            say(
+              column.fieldId,
+              authority,
+              value(id, column.fieldId),
+              `${name(column).name}${header ? '' : `, line ${String(index + 1)},`}`,
+            ),
+          );
+      }
+    };
+
+    // The bill's own links too: one that nothing posts by can be set anew.
+    const nearNow = await linkBefore(own, linksOf, [...groups.keys()]);
+    for (const [nearId, inner] of groups) {
+      const nearAccess = (await reads.access(
+        [...inner.values()][0]![0]!.via[0]!.queryId,
+      ))!;
+      const nearOf = (rowId: string) => nearNow(rowId, nearId);
+      const nearIds = [
+        ...new Set(rowIds.map(nearOf).filter((id) => id !== null)),
+      ].filter((id) => id !== 'hidden');
+      const farLinks = [];
+      for (const [farId, places] of inner) {
+        if (farId === null) continue;
+        const link = places[0]!.via[1]!;
+        const fieldId = labelOf((await reads.access(link.queryId))!);
+        if (fieldId)
+          farLinks.push({ relationId: farId, queryId: link.queryId, fieldId });
+        else for (const place of places) unseen.add(placeToken(place));
+      }
+      const nearRows = await reads.records(nearAccess, nearIds, farLinks);
+      const direct = inner.get(null) ?? [];
+      const directIds = direct.map(({ fieldId }) => fieldId);
+      keep([nearId], nearAccess, directIds, [...nearRows.keys()]);
+      const nearValue = await valuesOf(nearAccess, nearRows, directIds);
+      for (const column of direct)
+        fill(column, nearAccess, nearOf, nearRows, nearValue);
+      if (!farLinks.length) continue;
+      const farNow = await linkBefore(
+        nearAccess,
+        nearRows,
+        farLinks.map(({ relationId }) => relationId),
+      );
+      for (const { relationId: farId, queryId: farQuery } of farLinks) {
+        const places = inner.get(farId)!;
+        const farAccess = (await reads.access(farQuery))!;
+        const farOf = (rowId: string) => {
+          const near = nearOf(rowId);
+          if (near === null || !nearRows.has(near)) return near && 'hidden';
+          return farNow(near, farId);
+        };
+        const farIds = [
+          ...new Set(rowIds.map(farOf).filter((id) => id !== null)),
+        ].filter((id) => id !== 'hidden');
+        const farRows = await reads.records(farAccess, farIds);
+        const fieldIds = places.map(({ fieldId }) => fieldId);
+        keep([nearId, farId], farAccess, fieldIds, [...farRows.keys()]);
+        const farValue = await valuesOf(farAccess, farRows, fieldIds);
+        for (const column of places)
+          fill(column, farAccess, farOf, farRows, farValue);
+      }
+    }
+    for (const column of columns)
+      if (unseen.has(placeToken(column))) leftOut.push(name(column));
+    // Part of a column that was not all theirs to see is still told as read.
+    return (rowId, column) =>
+      texts.get(`${rowId} ${placeToken(column)}`) ?? EMPTY;
+  };
+
+  return {
+    leftOut: leftOut as readonly LeftOutPart[],
+    sources: sources as readonly LinkedNameSource[],
+    /** The header's places, by the block that prints each. */
+    header: async (): Promise<(index: number) => string> => {
+      const places = template.layout.flatMap((block, index) =>
+        block.kind === 'field' && block.via
+          ? [{ ...block, via: block.via, index }]
+          : [],
+      );
+      if (!places.length) return () => EMPTY;
+      const said = await read(
+        'header',
+        template.headerQueryId,
+        true,
+        [target.recordId],
+        places,
+        (column) => ({
+          key: leftOutKey(
+            (column as (typeof places)[number]).index,
+            'whole',
+            placeToken(column),
+          ),
+          name: `“${column.label}”`,
+        }),
+      );
+      return (index) =>
+        said(
+          target.recordId,
+          places.find((place) => place.index === index)!,
+        );
+    },
+    table: (
+      index: number,
+      part: 'whole' | 'lines',
+      /** “Lines”, or the lines under “Sections”. */
+      where: string,
+      queryId: string,
+      rowIds: readonly string[],
+      columns: readonly Column[],
+    ): Promise<LinkedCells> =>
+      columns.length
+        ? read(
+            part === 'lines' ? `${String(index)}/lines` : String(index),
+            queryId,
+            false,
+            rowIds,
+            columns,
+            (column) => ({
+              key: leftOutKey(index, part, placeToken(column)),
+              name: `“${column.label}” in ${where}`,
+            }),
+          )
+        : Promise.resolve(() => EMPTY),
+  };
+}
+export type LinkedNames = ReturnType<typeof linkedNamesReader>;

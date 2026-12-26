@@ -5,6 +5,7 @@ import {
   formatRecordZone,
 } from '@north-star/canonical-model';
 import {
+  DOCUMENT_TEMPLATE_MAX_LINES,
   DOCUMENT_TEMPLATE_MAX_ROWS,
   unprintableInPdf,
   type DOCUMENT_TEMPLATE_RENDERER,
@@ -14,13 +15,17 @@ import {
   DocumentRequestError,
   type DocumentTarget,
 } from '../../runtime/src/document-gateway.js';
-import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
+import {
+  SHARED_LIST_QUERY_VERSION,
+  type SharedListCoverage,
+} from '../../runtime/src/list-behavior/index.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type RegisteredQueryDefinition,
   type SemanticQueryGateway,
+  type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { readCivilDate } from '../../runtime/src/civil-date.js';
@@ -31,6 +36,17 @@ import {
   linkedPaperReader,
   type LinkedPaperBlock,
 } from './document-linked-sources.js';
+import {
+  isLinkedPlace,
+  isOwnPlace,
+  printsLinkedNames,
+} from '../../canonical-model/src/linked-names.js';
+import {
+  linkedNamesReader,
+  type AsIssued,
+  type LinkedNames,
+  type LinkedNameSource,
+} from './document-linked-names.js';
 import {
   printsLinkedRecords,
   type PaperDefinition,
@@ -108,6 +124,8 @@ export interface GeneratedDocumentSource {
   readonly logo: null;
   /** PAPERS-LINKED-1: parts the maker may not see and agreed to leave out. */
   readonly leftOut?: readonly string[];
+  /** PAPER-NAMES-1: whose fields stand on it, of records it links to. */
+  readonly linkedNames?: readonly LinkedNameSource[];
 }
 
 export interface DocumentSourceContext {
@@ -240,6 +258,8 @@ export async function readDocumentTemplateSources(
   definition: () => unknown,
   /** LOT-EXPIRY-1: the day of the lot each printed line names. */
   lotDays: LotDaysOfLines = () => Promise.resolve(null),
+  /** PAPER-NAMES-1: what linked records said when a bill was issued. */
+  asIssued: () => Promise<AsIssued | null> = () => Promise.resolve(null),
 ) {
   const used: DocumentQuerySource[] = [];
   const read = async (
@@ -258,12 +278,12 @@ export async function readDocumentTemplateSources(
       documentSourceField(context, query, entity, fieldId),
     );
     const scope = query.legalEntityScope;
-    const argumentsForQuery = {
+    const page = (cursor: string | null) => ({
       ...(parentRelationId
         ? {
             list: {
               schemaVersion: SHARED_LIST_QUERY_VERSION,
-              cursor: null,
+              cursor,
               pageSize: DOCUMENT_TEMPLATE_MAX_ROWS,
               search: '',
               matchMode: 'prefix',
@@ -284,34 +304,48 @@ export async function readDocumentTemplateSources(
                 : [target.companyId],
           }
         : {}),
-    };
-    const result = await gateway
-      .invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId,
-        arguments: argumentsForQuery,
-      })
-      .catch((error: unknown) => {
-        signal.throwIfAborted();
-        if (isDocumentSqlCancellation(error))
-          throw new DocumentRequestError(408, 'The file response expired.');
-        throw unavailableBinding();
-      });
-    signal.throwIfAborted();
-    if (
-      result.outcome !== 'exact' ||
-      (parentRelationId
-        ? !result.listCoverage ||
-          result.listCoverage.hasMore ||
-          result.listCoverage.totalCount !== result.records.length ||
-          result.records.length > DOCUMENT_TEMPLATE_MAX_ROWS
-        : result.records.length !== 1 ||
-          result.records[0]?.recordId !== target.recordId) ||
-      result.records.some(
-        (row) => row.archived || row.entityId !== entity.entityId,
+    });
+    const records: SemanticRecordDto[] = [];
+    let cursor: string | null = null;
+    do {
+      const result: SemanticQueryResultEnvelope = await gateway
+        .invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId,
+          arguments: page(cursor),
+        })
+        .catch((error: unknown) => {
+          signal.throwIfAborted();
+          if (isDocumentSqlCancellation(error))
+            throw new DocumentRequestError(408, 'The file response expired.');
+          throw unavailableBinding();
+        });
+      signal.throwIfAborted();
+      const coverage: SharedListCoverage | undefined = result.listCoverage;
+      if (
+        result.outcome !== 'exact' ||
+        (parentRelationId
+          ? !coverage
+          : result.records.length !== 1 ||
+            result.records[0]?.recordId !== target.recordId) ||
+        result.records.some(
+          (row) => row.archived || row.entityId !== entity.entityId,
+        )
       )
-    )
-      throw unavailableBinding();
+        throw unavailableBinding();
+      if (coverage && coverage.totalCount > DOCUMENT_TEMPLATE_MAX_LINES)
+        throw new DocumentRequestError(
+          422,
+          `This record has ${String(coverage.totalCount)} lines and a paper prints at most ${String(DOCUMENT_TEMPLATE_MAX_LINES)}, so it was not made.`,
+        );
+      records.push(...result.records);
+      cursor = coverage?.hasMore ? coverage.nextCursor : null;
+      if (
+        coverage &&
+        (coverage.hasMore ? !cursor : records.length !== coverage.totalCount)
+      )
+        throw unavailableBinding();
+    } while (cursor);
     used.push({
       queryId,
       parentRelationId,
@@ -319,15 +353,15 @@ export async function readDocumentTemplateSources(
       entityId: entity.entityId,
       queryDigest: documentQueryDigest(query),
       fields,
-      rows: result.records.map(({ recordId, revision }) => ({
+      rows: records.map(({ recordId, revision }) => ({
         recordId,
         revision,
       })),
     });
     return {
       rows: parentRelationId
-        ? await withLotDays(result.records, entity.entityId, fieldIds)
-        : result.records,
+        ? await withLotDays(records, entity.entityId, fieldIds)
+        : records,
       fields: new Map(fields.map((field) => [field.fieldId, field])),
     };
   };
@@ -355,9 +389,33 @@ export async function readDocumentTemplateSources(
       : rows;
   };
 
+  const names = printsLinkedNames(template)
+    ? linkedNamesReader({
+        view,
+        target,
+        template,
+        context,
+        gateway,
+        signal,
+        definition: definition() as PaperDefinition,
+        asIssued,
+      })
+    : undefined;
+  const linkedNames = names?.sources ?? [];
   if (!printsLinkedRecords(template)) {
-    const output = await materializeDocumentTemplate(template, preview, read);
-    return { ...output, queries: used, leftOut: [] };
+    const output = await materializeDocumentTemplate(
+      template,
+      preview,
+      read,
+      undefined,
+      names,
+    );
+    return {
+      ...output,
+      queries: used,
+      leftOut: names?.leftOut ?? [],
+      linkedNames,
+    };
   }
   // A line of the record itself may say its own currency.
   const linked = linkedPaperReader({
@@ -372,6 +430,7 @@ export async function readDocumentTemplateSources(
     definition: definition() as PaperDefinition,
     used,
     withLotDays,
+    names,
   });
   const output = await materializeDocumentTemplate(
     template,
@@ -382,9 +441,15 @@ export async function readDocumentTemplateSources(
       return found;
     },
     linked.block,
+    names,
   );
   await linked.recordsBehindFigures();
-  return { ...output, queries: used, leftOut: linked.leftOut };
+  return {
+    ...output,
+    queries: used,
+    leftOut: [...linked.leftOut, ...(names?.leftOut ?? [])],
+    linkedNames,
+  };
 }
 
 export type LotDaysOfLines = (
@@ -437,13 +502,14 @@ export async function materializeDocumentTemplate<
     index: number,
     record: Row,
   ) => Promise<readonly DocumentPdfInput['blocks'][number][]>,
+  names?: LinkedNames,
 ) {
   const header = await read(template.headerQueryId, null, [
     ...(!preview && template.identityFieldId !== null
       ? [template.identityFieldId]
       : []),
     ...template.layout.flatMap((block) =>
-      block.kind === 'field' ? [block.fieldId] : [],
+      block.kind === 'field' && isOwnPlace(block) ? [block.fieldId] : [],
     ),
     ...(template.currencyFieldId ? [template.currencyFieldId] : []),
   ]);
@@ -453,34 +519,49 @@ export async function materializeDocumentTemplate<
       ? null
       : issueIdentity(record.values[template.identityFieldId]);
   const blocks: DocumentPdfInput['blocks'][number][] = [];
+  const headerNames = await names?.header();
   for (const [index, block] of template.layout.entries()) {
     if (block.kind === 'worked' || block.kind === 'linkedTable') {
       if (!linked) throw unavailableBinding();
       blocks.push(...(await linked(block, index, record)));
     } else if (block.kind === 'field') {
-      const value = formatField(
-        record,
-        header.fields.get(block.fieldId)!,
-        template,
-      );
+      if (isLinkedPlace(block) && !headerNames) throw unavailableBinding();
+      const value = isLinkedPlace(block)
+        ? headerNames!(index)
+        : formatField(record, header.fields.get(block.fieldId)!, template);
       blocks.push({
         kind: 'text',
         text: safeDocumentPdfText(block.label + ': ' + value),
       });
     } else if (block.kind === 'table') {
       const table = await read(block.queryId, block.parentRelationId, [
-        ...block.columns.map(({ fieldId }) => fieldId),
+        ...block.columns.filter(isOwnPlace).map(({ fieldId }) => fieldId),
         ...(block.currencyFieldId ? [block.currencyFieldId] : []),
       ]);
+      const linkedColumns = block.columns.filter(isLinkedPlace);
+      if (linkedColumns.length && !names) throw unavailableBinding();
+      const idOf = (row: Row) => (row as unknown as SemanticRecordDto).recordId;
+      const said = linkedColumns.length
+        ? await names!.table(
+            index,
+            'whole',
+            `“${block.label}”`,
+            block.queryId,
+            table.rows.map(idOf),
+            linkedColumns,
+          )
+        : null;
       blocks.push({
         kind: 'table',
         title: safeDocumentPdfText(block.label),
         columns: block.columns.map(({ label }) => safeDocumentPdfText(label)),
         rows: table.rows.map((row) =>
-          block.columns.map(({ fieldId }) =>
-            safeDocumentPdfText(
-              formatField(row, table.fields.get(fieldId)!, template),
-            ),
+          block.columns.map((column) =>
+            isLinkedPlace(column)
+              ? said!(idOf(row), column)
+              : safeDocumentPdfText(
+                  formatField(row, table.fields.get(column.fieldId)!, template),
+                ),
           ),
         ),
       });

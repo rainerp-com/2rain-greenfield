@@ -5,6 +5,10 @@
  * move that waits for it goes through; a section changed before the answer asks
  * for a new paper, one changed after leaves the signed copy as it was.
  */
+import {
+  SHARED_NAMES_PERMISSION_ID,
+  SHARED_NAMES_RESOURCE_ID,
+} from '../../packages/canonical-model/src/shared-names.js';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -27,6 +31,7 @@ import { HIRE, JOB, stageField } from '../helpers/linked-paper-design.js';
 import { signerOf } from '../helpers/signed-record.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
+const PARTY_NAME = id('field.party_name');
 const WAITS =
   /Agree waits for the customer's signature on this version\. If it was signed before the last change or move, void that signature, make a new PDF and ask again\./u;
 
@@ -48,7 +53,11 @@ test(
         true,
       );
       assert.ok(applied.status === 'applied', JSON.stringify(applied));
-      const signed = JOB.paper(applied.authored);
+      // PAPER-NAMES-1: and the name of the customer, through the link.
+      const signed = JOB.paper(applied.authored, {
+        ...JOB.edit,
+        fields: [...JOB.edit.fields, `${JOB.customer}>${PARTY_NAME}`],
+      });
       const answered = HIRE.paper(applied.authored);
       // The owner names no stage to leave out, so each stands on the paper.
       const staged = HIRE.paper(applied.authored, {
@@ -269,6 +278,16 @@ test(
           ])
             assert.ok(text.includes(words), `${words} in\n${text}`);
           assert.match(await agree(job.local, job.record), WAITS);
+          // Renamed while the link is open: the same paper, still to be signed.
+          const customer = await f.world.read('party', f.morgan);
+          const was = String(customer.values[PARTY_NAME]);
+          assert.ok(text.includes(`Customer · Party name: ${was}`), text);
+          await update('party', f.morgan, { name: 'Maple Farm' });
+          assert.ok(
+            Buffer.from((await f.read(invite.handle)).rows[0]!.bytes).equals(
+              bytes,
+            ),
+          );
           await sign(invite);
 
           // A section changed after the signature: the signed copy is as it
@@ -319,6 +338,76 @@ test(
               `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
               [id(`permission.${job.part}_read`)],
             );
+          // Who may not read the customer is told neither the paper's name nor
+          // who signed it, and the database gives no bundle.
+          const client = (at: string) =>
+            f.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
+              [id('permission.party_read')],
+            );
+          const lines = async () =>
+            (
+              await f.app.runtime.entry.run({}, (view) =>
+                f.app.runtime.documents!.signatures!(
+                  view,
+                  {
+                    surfaceId: id(`surface.${job.local}_detail`),
+                    recordId: job.record,
+                    companyId: company,
+                  },
+                  [],
+                ),
+              )
+            ).lines;
+          one.after(() => client('NULL'));
+          await client('clock_timestamp()');
+          assert.deepEqual(
+            await lines(),
+            [],
+            'the signatures of a paper with an unseen name',
+          );
+          await assert.rejects(bundle(), /record is unavailable/u);
+          await client('NULL');
+          assert.equal((await lines()).length, 1);
+          // A right to a record all companies share, held in one of them, shows
+          // nothing of it without the mark for names, and the names with it.
+          const at = [tenantId, environmentId, f.principalId];
+          const held = await f.pool.query<{ role: string }>(
+            `UPDATE platform.current_policy_memberships SET legal_entity_id=$4
+              WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND legal_entity_id IS NULL AND revoked_at IS NULL
+              RETURNING role_id::text AS role`,
+            [...at, company],
+          );
+          assert.ok(held.rows.length);
+          const back = () =>
+            f.pool.query(
+              `UPDATE platform.current_policy_memberships SET legal_entity_id=NULL
+                WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND role_id=ANY($4::uuid[])`,
+              [...at, held.rows.map(({ role }) => role)],
+            );
+          one.after(back);
+          await f.pool.query(
+            `WITH made AS (INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
+               VALUES($1,$2,gen_random_uuid(),'demo-company-names') RETURNING role_id),
+             given AS (INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+               SELECT $1,$2,role_id,'northstar.app:permission.legal_entity_read','northstar.app:entity.legal_entity' FROM made)
+             INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id)
+               SELECT $1,$2,gen_random_uuid(),$3,role_id FROM made`,
+            at,
+          );
+          assert.deepEqual(
+            await lines(),
+            [],
+            'the signatures for a right held in one company',
+          );
+          const names = [SHARED_NAMES_PERMISSION_ID, SHARED_NAMES_RESOURCE_ID];
+          await grant(names[0]!, names[1]!);
+          assert.equal((await lines()).length, 1, 'with the mark for names');
+          await f.pool.query(
+            'DELETE FROM platform.current_policy_permission_grants WHERE permission_id=$1',
+            [names[0]],
+          );
+          await back();
           // Without the list itself the database does not give the signature.
           await read('clock_timestamp()');
           await assert.rejects(bundle(), /record is unavailable/u);
@@ -334,6 +423,7 @@ test(
             /shows something you may not see/u,
             'the signed copy tells a figure',
           );
+          assert.deepEqual(await lines(), [], 'nor who signed such a paper');
           hides.mock.restore();
           const again = await arrange(JOB);
           const next = await request(

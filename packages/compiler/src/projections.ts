@@ -50,6 +50,10 @@ import {
   LINKED_PAPER_SURFACE_READER,
   printsLinkedRecords,
 } from '../../canonical-model/src/linked-paper.js';
+import {
+  LINKED_NAME_SURFACE_READER,
+  printsLinkedNames,
+} from '../../canonical-model/src/linked-names.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -1075,6 +1079,10 @@ export function lowerBaseProjectionPayloads(
               // PAPERS-LINKED-1: an older reader knows neither block.
               documents.templates?.revisions.some(printsLinkedRecords)
                 ? LINKED_PAPER_SURFACE_READER
+                : 0,
+              // PAPER-NAMES-1: nor whose field a printed one is.
+              documents.templates?.revisions.some(printsLinkedNames)
+                ? LINKED_NAME_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates
