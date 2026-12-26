@@ -1650,7 +1650,8 @@ export interface LineMovePlan {
     readonly from: string;
     /** Null: the record that is made. */
     readonly to: string | null;
-    readonly patch: Readonly<Record<string, ImmutableJsonValue>>;
+    /** What the edit is given, whole. */
+    readonly input: Readonly<Record<string, ImmutableJsonValue>>;
   }[];
   /** The record that a move made, archived by the way back. */
   readonly retire: {
@@ -5121,16 +5122,7 @@ export class SemanticOperationGateway {
               await own.moving(
                 deed,
                 index === deeds.length - 1 ? deeds : null,
-                () =>
-                  press(
-                    deed.operationId,
-                    {
-                      recordId: deed.recordId,
-                      expectedRevision: deed.revision,
-                      patch: deed.patch,
-                    },
-                    deed.recordId,
-                  ),
+                () => press(deed.operationId, deed.input, deed.recordId),
               );
             if (plan.retire)
               await press(

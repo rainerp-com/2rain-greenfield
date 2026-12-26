@@ -1325,12 +1325,16 @@ const deedOf = (
   relationId: line.table.relationId,
   from,
   to,
-  patch:
-    number !== undefined &&
-    line.table.numberFieldId !== null &&
-    update.inputContract?.writableFieldIds.includes(line.table.numberFieldId)
-      ? { [line.table.numberFieldId]: number }
-      : {},
+  input: {
+    recordId: line.id,
+    expectedRevision: line.revision,
+    patch:
+      number !== undefined &&
+      line.table.numberFieldId !== null &&
+      update.inputContract?.writableFieldIds.includes(line.table.numberFieldId)
+        ? { [line.table.numberFieldId]: number }
+        : {},
+  },
 });
 
 async function readsHolds(
