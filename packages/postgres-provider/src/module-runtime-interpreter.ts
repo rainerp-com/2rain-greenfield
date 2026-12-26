@@ -65,6 +65,7 @@ import {
   workDayAfter,
   planPlaces,
   plansByTime,
+  stagesOpenForEdit,
   workPlansOf,
   type PlannedWorkSource,
   type PlanPlace,
@@ -17788,6 +17789,7 @@ async function readWorkPlan(
         );
       }
       const company = legalEntityReadScopeRequirement(entity);
+      const editable = stagesOpenForEdit(manifest.surfaces, body.entityId);
       const found = await client.query<{
         id: string;
         state: string;
@@ -17837,7 +17839,7 @@ async function readWorkPlan(
                 } AS whole,
                 ${
                   mine && (plan.startFieldId ?? plan.endFieldId)
-                    ? `ARRAY[${text(entity, plan.startFieldId)}, ${text(entity, plan.endFieldId)}]`
+                    ? `ARRAY[${text(entity, plan.startFieldId)}, ${text(entity, plan.endFieldId)}, revision::text]`
                     : 'NULL::text[]'
                 } AS written
            FROM north_star_module.${quoted(entity.physicalTableName)}
@@ -17874,6 +17876,9 @@ async function readWorkPlan(
             written: {
               ...(plan.startFieldId && { start: r.written[0] ?? null }),
               ...(plan.endFieldId && { end: r.written[1] ?? null }),
+              revision: Number(r.written[2]),
+              ...(editable &&
+                !editable.includes(r.state) && { closed: true as const }),
             },
           }),
         });

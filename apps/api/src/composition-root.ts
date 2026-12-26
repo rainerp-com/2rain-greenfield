@@ -404,6 +404,8 @@ export async function startComposedApplication(
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           repeatingJournals: runtime.repeatingJournals,
           paymentRun: runtime.paymentRun,
+          // SHOP-PLAN-2: a work plan waits for its own review there.
+          workPlanDates: runtime.workPlanDates,
           cashFlow: runtime.cashFlow,
         }),
         whoHas: runtime.whoHas,

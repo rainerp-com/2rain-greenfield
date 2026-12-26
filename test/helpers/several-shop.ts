@@ -234,3 +234,108 @@ export function severalShop(
   const all = [...chain, revision as unknown as CustomizationPatch];
   return { chain: all, revision, authored: applied(base, all) };
 }
+
+/** A handover that follows the planned day of each approved repair. */
+export const handovers = (): Row[] => [
+  {
+    kind: 'addRecordType',
+    label: 'Handover',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Day', type: 'date' },
+    ],
+  },
+  {
+    kind: 'addLink',
+    label: 'Repair',
+    entity: id('entity', 'handover'),
+    target: id('entity', 'repair'),
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: id('entity', 'handover'),
+    initial: 'Planned',
+    states: [
+      { label: 'Planned' },
+      { label: 'Handed over', role: 'success' },
+      { label: 'Not needed' },
+    ],
+    transitions: [
+      { label: 'Hand over', from: 'Planned', to: 'Handed over' },
+      { label: 'Call off', from: 'Planned', to: 'Not needed', cancels: true },
+    ],
+  },
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Plan handover',
+    source: id('entity', 'repair'),
+    target: {
+      kind: 'create',
+      entity: id('entity', 'handover'),
+      backLink: id('relation', 'handover_repair'),
+      header: [
+        { from: field('repair', 'name'), to: field('handover', 'name') },
+        {
+          from: field('repair', 'planned_start'),
+          to: field('handover', 'day'),
+        },
+      ],
+      repeat: 'once',
+    },
+  },
+  {
+    kind: 'declareFollower',
+    entity: id('entity', 'repair'),
+    madeBy: id('operation', 'repair_handover_generate'),
+    dateFrom: field('repair', 'planned_start'),
+    dateTo: field('handover', 'day'),
+    stages: [id('state', 'repair_approved')],
+    callOff: [id('operation', 'handover_action_call_off')],
+  },
+];
+
+/** A second kind of work of the fabrication shop, on its people alone: a Visit
+ * with a plan of its own, which never names a machine. */
+export function withVisits(
+  base: Row,
+  chain: readonly CustomizationPatch[],
+): { chain: CustomizationPatch[]; revision: WorkPlanRevision } {
+  const visit: Shop = { ...WORKSHOP, work: 'Visit', resource: 'Person' };
+  const members = shopChain(base, visit, { plan: false }).filter((member) => {
+    const m = member as unknown as Row;
+    return (
+      m.kind !== 'declareBookableResource' &&
+      m.kind !== 'declareBookingSlot' &&
+      (m.label === 'Visit' || m.entity === id('entity', 'visit'))
+    );
+  });
+  const typed = [...chain, ...members];
+  const now = applied(base, typed) as never;
+  typed.push(
+    draftBookingSlot(
+      bookableResourceTargets(now),
+      bookingOwnerTargets(now),
+      {
+        kind: 'declareBookingSlot',
+        bookingSlot: {
+          action: 'declare',
+          ownerEntityId: id('entity', 'visit'),
+          resourceEntityId: id('entity', 'person'),
+          role: 'person',
+          roleLabel: 'Person',
+        },
+      },
+      [],
+    ),
+  );
+  const revision = draftWorkPlan(workPlanOffers(applied(base, typed)), {
+    ...planInput(visit),
+    resourceHoursFieldId: '',
+  });
+  return {
+    chain: [...typed, revision as unknown as CustomizationPatch],
+    revision,
+  };
+}

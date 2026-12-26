@@ -254,6 +254,7 @@ import {
 } from './record-follows.js';
 import {
   entriesReached,
+  pressAllWithFollowers,
   pressWithFollowers,
   tellAfterPosting,
   type FollowChange,
@@ -4310,6 +4311,101 @@ export class SemanticOperationGateway {
           digest: followDigest(lines),
         }
       : null;
+  }
+
+  /**
+   * SHOP-PLAN-2: edits of several records that one person confirmed together,
+   * with what follows each: all of them, or none. Every edit is the ordinary
+   * one, with its own right, checks and history. `ask` does it and undoes it.
+   */
+  async invokeAll(
+    view: IssuedRequestRuntimeView,
+    asked: {
+      readonly company: string;
+      readonly requests: readonly {
+        readonly operationId: string;
+        readonly idempotencyKey: string;
+        readonly input: ImmutableJsonValue;
+      }[];
+      readonly ask?: true;
+      /** The digest of what the person read that follows. */
+      readonly read?: string | undefined;
+      /** Told before each edit: a refusal is about the last one named. */
+      readonly begins?: (at: number) => void;
+    },
+    invocation: TrustedSemanticOperationInvocation,
+  ): Promise<{
+    readonly sentences: readonly string[];
+    readonly digest: string;
+  }> {
+    assertRequestRuntimeView(view);
+    this.mediation.assertInvocation(view, invocation);
+    const { requests, company } = asked;
+    const catalog = readPinnedOperationCatalog(view);
+    const definitions = requests.map(
+      ({ operationId }) =>
+        catalog.find(
+          (op) =>
+            op.operationId === operationId &&
+            op.lifecycle === 'active' &&
+            op.effect.kind === 'updateRecordEffect',
+        ) ?? null,
+    );
+    const host = this.executor?.follows;
+    const missing = definitions.indexOf(null);
+    // Only a person on a page reads what each of them does and says yes.
+    if (
+      !requests.length ||
+      missing >= 0 ||
+      !host ||
+      host.inside(view) ||
+      invocation.channel !== 'UI'
+    )
+      throw new NoSuchRegisteredOperationError(
+        requests[Math.max(0, missing)]?.operationId ?? '',
+        view,
+      );
+    const [definition] = definitions;
+    const entries = [
+      ...new Set(definitions.flatMap((one) => this.#followedBy(view, one!))),
+    ];
+    let current = requests[0]!;
+    try {
+      const { lines } = await pressAllWithFollowers(
+        this.#followDoors(view, current, invocation, definition!, entries),
+        view,
+        requests,
+        company,
+        attemptIdOf(requests.map(({ idempotencyKey }) => idempotencyKey)),
+        {
+          ...(asked.ask ? { ask: true as const } : {}),
+          read: asked.read,
+          channel: invocation.channel,
+        },
+        (request) => {
+          current = requests.find((one) => one === request)!;
+          asked.begins?.(requests.indexOf(current));
+        },
+      );
+      return {
+        sentences: lines.map(({ text }) => text),
+        digest: lines.length ? followDigest(lines) : '',
+      };
+    } catch (error) {
+      if (asked.ask || error instanceof RecordFollowsReview) throw error;
+      // What the edit itself recorded went back with the rest: say it again.
+      const denied = error instanceof SemanticOperationPolicyDeniedError;
+      await this.#recordNonAccepted(
+        view,
+        invocation,
+        current.operationId,
+        denied ? 'DENIED' : 'FAILED',
+        stableFailureCode(error),
+        denied ? 'DENY' : 'ALLOW',
+        view.entryPolicyVersion,
+      );
+      throw typedOperationFailure(error);
+    }
   }
 
   /** The entries a press of this operation may set off, its steps included. */

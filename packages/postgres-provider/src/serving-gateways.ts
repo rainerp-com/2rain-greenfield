@@ -1273,6 +1273,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.previewFollows(...args));
   }
 
+  // SHOP-PLAN-2: edits confirmed together, routed the same way.
+  override async invokeAll(
+    ...args: Parameters<SemanticOperationGateway['invokeAll']>
+  ): ReturnType<SemanticOperationGateway['invokeAll']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeAll(...args));
+  }
+
   // JOB-RIGHT-1: what a move will be refused for, routed the same way.
   override async previewMoveStop(
     ...args: Parameters<SemanticOperationGateway['previewMoveStop']>

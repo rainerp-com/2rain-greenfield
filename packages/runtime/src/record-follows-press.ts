@@ -568,16 +568,14 @@ export async function pressWithFollowers<V, R extends FollowResult>(
       const changed = lines.some(changes);
       if (changed && yes.channel !== 'UI')
         throw new RecordFollowsRefusal(readItWords(lines, yes.channel));
-      // What is only left alone needs no yes; it is said with the result.
-      if (
-        yes.read === undefined
-          ? changed
-          : !lines.length || yes.read !== followDigest(lines)
-      )
-        throw new RecordFollowsReview(lines, yes.read !== undefined);
+      heldAgainst(lines, yes);
       return { result, lines };
     });
-  // Another person's lock won: it is tried once more, as a save alone is.
+  return triedTwice(once);
+}
+
+/** Another person's lock won: it is tried once more, as a save alone is. */
+async function triedTwice<T>(once: () => Promise<T>): Promise<T> {
   try {
     return await once();
   } catch (error) {
@@ -588,6 +586,77 @@ export async function pressWithFollowers<V, R extends FollowResult>(
   } catch (error) {
     throw passing(error) ? new RecordFollowsRefusal(FOLLOWS_BUSY) : error;
   }
+}
+
+/** Without a yes to what would change, or with another than was read, a press
+ * on a page asks. */
+function heldAgainst(lines: readonly FollowLine[], yes: FollowYes): void {
+  // What is only left alone needs no yes; it is said with the result.
+  if (
+    yes.read === undefined
+      ? lines.some(changes)
+      : !lines.length || yes.read !== followDigest(lines)
+  )
+    throw new RecordFollowsReview(lines, yes.read !== undefined);
+}
+
+/**
+ * SHOP-PLAN-2: several edits one person confirmed together, with all that
+ * follows each of them: one commit, or nothing at all. Each edit goes through
+ * its own ordinary door, under a request of its own.
+ */
+export function pressAllWithFollowers<V, R extends FollowResult>(
+  doors: FollowDoors<V, R>,
+  view: V,
+  requests: readonly FollowRequest[],
+  company: string,
+  attemptId: string,
+  yes: FollowYes,
+  /** Told before each edit, so that a refusal can name its record. */
+  begins: (request: FollowRequest) => void,
+): Promise<{
+  readonly results: readonly R[];
+  readonly lines: readonly FollowLine[];
+}> {
+  const { host } = doors;
+  return triedTwice(() =>
+    host.together(view, attemptId, yes.ask === true, async () => {
+      const run: Run = { lines: [] };
+      const reached = requests.map((request) => doors.reach(view, request));
+      const opened = await host.open(view, {
+        operationId: requests[0]!.operationId,
+        idempotencyKey: requests[0]!.idempotencyKey,
+        company,
+        records: reached.flatMap(({ records }) => records),
+        named: reached.flatMap(({ named }) => named),
+        steps: [],
+        entries: doors.entries,
+      });
+      const results: R[] = [];
+      for (const request of requests) {
+        begins(request);
+        const result = await host.asPart(
+          view,
+          request.idempotencyKey,
+          (own) => {
+            const press = () => doors.deed(own, request, company);
+            // Sent again: each edit answers with its own receipt.
+            return opened === 'done'
+              ? press()
+              : pressed(doors, own, request, run, press);
+          },
+        );
+        if (result.outcome !== 'succeeded')
+          throw new RecordFollowsRefusal(
+            'One of them could not be changed. Nothing was saved.',
+          );
+        results.push(result);
+      }
+      const lines = read(run);
+      if (opened !== 'done' && !yes.ask) heldAgainst(lines, yes);
+      return { results, lines };
+    }),
+  );
 }
 
 /**

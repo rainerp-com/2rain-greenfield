@@ -568,6 +568,7 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
           chosen: !wasNamed(0),
           also: found.chosen
             .filter((c) => c !== first)
+            .sort((a, b) => a.place.at - b.place.at)
             .map((c) => ({
               resourceId: c.id,
               chosen: !wasNamed(c.place.at),

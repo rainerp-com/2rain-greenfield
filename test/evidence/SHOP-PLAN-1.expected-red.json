@@ -186,7 +186,7 @@
       "name": "shop-plan-booked-elsewhere",
       "claim": "A record’s booking of another machine is never counted as its work here. Red: any booking of the record is taken as its fixed time.",
       "file": "packages/postgres-provider/src/work-plan-read.ts",
-      "original": "span.work !== null && placeOf.get(span.work) === resourceId",
+      "original": "span.work !== null && placesOf.get(span.work)?.has(resourceId)",
       "replacement": "span.work !== null",
       "test": {
         "files": ["test/unit/work-plan-read.test.ts"],
@@ -204,8 +204,8 @@
       "name": "shop-plan-far-booking",
       "claim": "A record’s own booking counts however far ahead it is, and every page shows one plan. Red: the diary is read for a month only.",
       "file": "packages/postgres-provider/src/work-plan-read.ts",
-      "original": "    ids.filter((id) => busy.has(id)),\n    0,\n    WORK_PLAN_HORIZON_DAYS,",
-      "replacement": "    ids.filter((id) => busy.has(id)),\n    0,\n    30,",
+      "original": "      own.filter((id) => busy.has(id)),\n      0,\n      WORK_PLAN_HORIZON_DAYS,",
+      "replacement": "      own.filter((id) => busy.has(id)),\n      0,\n      30,",
       "test": {
         "files": ["test/unit/work-plan-read.test.ts"],
         "namePattern": "^its own booking counts however far ahead, and every page shows one plan$"
@@ -258,8 +258,8 @@
       "name": "shop-plan-nameless-said",
       "claim": "Work that may count twice, because its bookings have no name for this reader, is said. Red: the plan says nothing.",
       "file": "packages/postgres-provider/src/work-plan-read.ts",
-      "original": "        (!w.inCompany || nameless.has(w.diary)) &&",
-      "replacement": "        !w.inCompany &&",
+      "original": "          (!w.inCompany || nameless.has(diary)) &&",
+      "replacement": "          !w.inCompany &&",
       "test": {
         "files": ["test/postgres/work-plan.test.ts"],
         "namePattern": "^without the right to see bookings by name there is a plan, and it says what may count twice$"

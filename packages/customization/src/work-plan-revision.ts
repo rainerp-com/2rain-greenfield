@@ -5,6 +5,7 @@ import {
   SurfaceTimelineSchema,
   datesHeldElsewhere,
   planPlaces,
+  stagesOpenForEdit,
   TimelineBodySchema,
   derivedStateFieldId,
   normalizeApplicationPackage,
@@ -777,6 +778,12 @@ export function workPlanSentences(
     ...(s.sinceFieldId ? [`the oldest ${name(s.sinceFieldId)}`] : []),
     'name',
   ];
+  const editable = stagesOpenForEdit(source.surfaces, body.entityId);
+  const closed = editable
+    ? [...s.stages.quoted, ...s.stages.agreed, ...s.stages.started].filter(
+        (x) => !editable.includes(x),
+      )
+    : [];
   const says = ({ fieldId, optionId }: PlanSays) => {
     const type = source.fields?.find((f) => f.fieldId === fieldId)
       ?.fieldType as Row | undefined;
@@ -877,7 +884,10 @@ export function workPlanSentences(
               : []),
           ].join(
             ' and ',
-          )}. Only an empty date, or one this button wrote last, is changed; a date typed or set by anything else stays.`,
+          )}. Only an empty date, or one this button wrote last, is changed; a date typed or set by anything else stays.` +
+            (closed.length
+              ? ` In the stages ${closed.map(stage).join(', ')} a ${Owner} cannot be edited, so nothing is written there.`
+              : ''),
         ]
       : []),
   ];

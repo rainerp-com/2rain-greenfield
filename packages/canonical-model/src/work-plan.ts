@@ -135,7 +135,10 @@ export type WorkMark =
   /** Its own booking lies where there are no working hours. */
   | 'bookedOutside'
   /** SHOP-PLAN-2: not all it needs are free at its booked time. */
-  | 'bookedAlone';
+  | 'bookedAlone'
+  /** Hours are filled in for one it needs, but nobody is chosen, and the plan
+   * may not choose. */
+  | 'nobodyChosen';
 /** PLAN-DATES-1: what set the day work starts. */
 export type WorkStartsBy =
   /** The day somebody typed: its fixed date, else its "not before" day. */
@@ -584,6 +587,8 @@ export function planWork(input: {
     if (promised !== null && promised < b.before) marks.push('bookedTooEarly');
     if (timed?.places?.missing.length || timed?.places?.short)
       marks.push('bookedAlone');
+    if (w.also?.some((p) => !p.resourceId && !p.of && p.needed))
+      marks.push('nobodyChosen');
     if (w.phase !== 'started' && w.fixed !== null) {
       if (w.fixed < today) marks.push('fixedPassed');
       else if (startDay !== w.fixed) marks.push('fixedMissed');

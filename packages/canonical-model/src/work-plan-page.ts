@@ -77,6 +77,10 @@ export interface WorkPlanLine {
   readonly written?: {
     readonly start?: string | null;
     readonly end?: string | null;
+    /** The record as it was read. */
+    readonly revision: number;
+    /** Its stage is closed for editing. */
+    readonly closed?: true;
     readonly fits: boolean;
   };
 }
@@ -134,3 +138,64 @@ export interface WorkPlanPage {
    * reader is not told so: that work can count twice, once booked and once planned. */
   readonly someBookingsHidden: boolean;
 }
+
+/** SHOP-PLAN-2: "Use these dates": which work, of which plan. */
+export interface PlanDatesAsk {
+  readonly surfaceId: string;
+  readonly company: string;
+  readonly recordIds: readonly string[];
+  readonly withoutQuoted: boolean;
+}
+export type PlanDateStays =
+  /** It says already what the plan says. */
+  | 'same'
+  /** Somebody typed it, or something else than this press set it. */
+  | 'typed'
+  /** The record is in a stage in which it is not edited. */
+  | 'closed';
+export interface PlanDate {
+  readonly from: string | null;
+  readonly to: string;
+  readonly stays: PlanDateStays | null;
+}
+export interface PlanDatesRow {
+  readonly recordId: string;
+  readonly label: string;
+  /** Null: it is not planned, so there is nothing to write. */
+  readonly start: PlanDate | null;
+  readonly end: PlanDate | null;
+  readonly planned: { readonly start: string; readonly end: string } | null;
+  readonly due: string | null;
+  readonly spare: number | null;
+}
+export interface PlanDatesReview {
+  readonly rows: readonly PlanDatesRow[];
+  /** What is to be written, and what was read, as one token. */
+  readonly digest: string;
+  readonly changes: number;
+  /** What the records that follow would do; `read` stands for these words. */
+  readonly follows: {
+    readonly sentences: readonly string[];
+    readonly read: string;
+  };
+}
+export type PlanDatesAnswer =
+  | { readonly status: 'noPlan'; readonly plan: WorkPlanPage }
+  | { readonly status: 'tooMany' }
+  | { readonly status: 'notAllowed' }
+  /** Shown, or shown again because something changed since it was read. */
+  | {
+      readonly status: 'review' | 'changed';
+      readonly review: PlanDatesReview;
+    }
+  | {
+      readonly status: 'refused';
+      readonly label: string;
+      readonly error: unknown;
+      readonly review: Omit<PlanDatesReview, 'follows'>;
+    }
+  | {
+      readonly status: 'written';
+      readonly review: Omit<PlanDatesReview, 'follows'>;
+      readonly told: readonly string[];
+    };

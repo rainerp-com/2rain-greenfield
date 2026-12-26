@@ -64,6 +64,8 @@ export interface WorkRow {
   readonly written?: {
     readonly start?: string | null;
     readonly end?: string | null;
+    readonly revision: number;
+    readonly closed?: true;
   };
 }
 export interface WorkResourceRow {

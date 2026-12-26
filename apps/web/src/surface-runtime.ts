@@ -325,6 +325,12 @@ import {
 } from '../../../packages/canonical-model/src/open-item-detail.js';
 import { calendarSlots } from './calendar.js';
 import {
+  PLAN_DATES_STEP,
+  pickedWork,
+  planDatesPage,
+  type WorkPlanDatesGateway,
+} from './work-plan.js';
+import {
   RecordImportRefusal,
   type RecordImportGateway,
 } from '../../../packages/runtime/src/record-import.js';
@@ -1357,6 +1363,8 @@ export interface SurfaceRuntimeGateways {
   readonly orderedFor?: OrderedForGateway;
   /** BUY-FROM-LIST-1: draft orders made from the Buying worklist. */
   readonly buyingOrders?: BuyingOrdersGateway;
+  /** SHOP-PLAN-2: the dates of a work plan written onto its work. */
+  readonly workPlanDates?: WorkPlanDatesGateway;
   /** MOVE-IN-1: open bills brought in at the start day. */
   readonly openingBills?: OpeningBillsGateway;
   /** BOOKS-MONTH-1: journals that stand ready again each month. */
@@ -8600,6 +8608,71 @@ async function listViewRows(
   }
 }
 
+/** SHOP-PLAN-2: old and new dates of the ticked work, then the one yes. */
+async function useWorkPlanDates(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const [company, ...others] = legalEntitySelectionForSurface(binding, url);
+  const rows = selected.calendarResourceRows;
+  const record = surfaces.find(
+    (s) =>
+      s.lifecycle === 'active' && s.surfaceId === rows?.body.recordSurfaceId,
+  );
+  if (!gateways.workPlanDates || !company || others.length || !record)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const answer = await gateways.workPlanDates.use(
+    view,
+    {
+      surfaceId: selected.surfaceId,
+      company,
+      recordIds: pickedWork(submission),
+      withoutQuoted: url.searchParams.get('quoted') === 'out',
+    },
+    submission[PLAN_DATES_STEP] === 'write'
+      ? {
+          digest: submission.planRead ?? '',
+          follows: submission.planFollows ?? '',
+        }
+      : null,
+  );
+  if (answer.status === 'notAllowed')
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  // Nobody knows whether it was written: not a word that nothing was.
+  if (answer.status === 'refused' && uncertainFailure(answer.error))
+    throw answer.error;
+  return {
+    statusCode:
+      answer.status === 'review' || answer.status === 'written'
+        ? 200
+        : answer.status === 'changed'
+          ? 409
+          : 422,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      planDatesPage(answer, {
+        back: url.pathname + url.search,
+        href: (recordId) =>
+          surfaceHref(record, recordId, false, {
+            view,
+            legalEntitySelection: [company],
+          }),
+        refusal: (error) =>
+          plainRefusalSentence(error) ??
+          'It could not be changed. It may stand in a stage in which it is not edited, or wait for an approval. Open it to see why.',
+      }),
+    ),
+  };
+}
+
 /**
  * BUY-FROM-LIST-1: the three steps of "Order from this list". Every step reads
  * the figures again with the person's own rights; the press compares them with
@@ -11433,6 +11506,18 @@ async function submitSurfaceRuntimeIntentInContext(
         url,
         entry,
       ),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, PLAN_DATES_STEP)) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    return useWorkPlanDates(
+      view,
+      gateways,
+      selection,
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
       submission,
     );
   }

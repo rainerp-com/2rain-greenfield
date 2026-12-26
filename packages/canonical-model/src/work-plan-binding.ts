@@ -63,6 +63,20 @@ export function datesHeldElsewhere(model: unknown): ReadonlySet<string> {
   return held;
 }
 
+/** SHOP-PLAN-2: the stages in which this record type can be edited, where its
+ * own page keeps others closed; null: in all of them. */
+export function stagesOpenForEdit(
+  surfaces: readonly unknown[] | undefined,
+  entityId: string,
+): readonly string[] | null {
+  const page = `:surface.${entityId.slice(entityId.indexOf(':entity.') + 8)}_form`;
+  const editor = ((surfaces ?? []) as Row[]).find(
+    (s) => active(s) && String(s.surfaceId).endsWith(page),
+  )?.documentEditor as
+    { readonly editableStateIds?: readonly string[] } | undefined;
+  return editor?.editableStateIds ?? null;
+}
+
 /** The fields a plan reads of the work itself, each with the kinds it takes. */
 export function workPlanFields(
   source: PlannedWorkSource,
