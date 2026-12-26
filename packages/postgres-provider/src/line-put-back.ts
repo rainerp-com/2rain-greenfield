@@ -54,6 +54,7 @@ import {
   type FreedStock,
 } from './line-stock-hold.js';
 import { LINE_STOCK_PARTS_OUT } from './line-stock-out.js';
+import { queryOf } from './line-stock-position-read.js';
 import {
   asTrustedRuntimeLogin,
   withModuleRuntimeRole,
@@ -363,6 +364,9 @@ export async function readLinePutBack(
     parts,
     ({ row, place }) => `${row.slipId} ${place ?? ''}`,
   );
+  const places = target.relations.find(
+    (relation) => relation.relationId === machines.back.placeRelationId,
+  );
   const held = (
     await heldForLines(client, target, context, company, [line.id])
   ).get(line.id);
@@ -393,9 +397,7 @@ export async function readLinePutBack(
         void _day;
         return row;
       }),
-      placesQueryId: machines.back.placeRelationId
-        ? `${binding.host.entity.split(':')[0]!}:query.location_list`
-        : null,
+      placesQueryId: places ? queryOf(places.targetEntityId) : null,
       told,
     },
     steps: [...returns.values()].map((lines) => ({

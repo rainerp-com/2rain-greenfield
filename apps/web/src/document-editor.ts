@@ -3573,7 +3573,10 @@ async function editorResponse(
                     gateways.operationMediation.issueInvocation(
                       view,
                       'UI',
-                      undefined,
+                      // A link is set only in the company of its record.
+                      step.item === undefined
+                        ? undefined
+                        : (scope ?? undefined),
                       undefined,
                       submission.draftAction === 'confirm'
                         ? step.follows

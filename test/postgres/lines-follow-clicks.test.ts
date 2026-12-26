@@ -166,7 +166,11 @@ test(
           );
           assert.deepEqual(await shelf(seal), { here: 3, held: 0, free: 3 });
           await o.press('Confirm and save');
-          assert.deepEqual(await shelf(seal), { here: 3, held: 1, free: 2 });
+          assert.deepEqual(
+            await shelf(seal),
+            { here: 3, held: 1, free: 2 },
+            await o.text(),
+          );
           await visit(job.recordId);
           assert.doesNotMatch(await o.text(), /no item yet/u);
           assert.deepEqual(o.problems(), []);

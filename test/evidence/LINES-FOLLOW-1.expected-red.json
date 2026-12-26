@@ -14,8 +14,43 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow.test.ts",
-          "name": "6 held, lowered to 4",
+          "name": "custom_jobs: 6 held, lowered to 4: 2 are free at once; raised, 1 is short; removed, all is free",
           "expected": "a lowered line keeps what it no longer needs"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_counter_sales: 6 held, lowered to 4: 2 are free at once; raised, 1 is short; removed, all is free",
+          "expected": "a lowered line keeps what it no longer needs"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_jobs: a part taken stays taken; only the hold of the rest follows",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_counter_sales: a part taken stays taken; only the hold of the rest follows",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_jobs: what one line gives up goes to the record's own other line, never beyond its need",
+          "expected": "the record’s own line does not get what the other gave up"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_counter_sales: what one line gives up goes to the record's own other line, never beyond its need",
+          "expected": "the record’s own line does not get what the other gave up"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "two shops: a line follows the shelf of its own shop alone",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "two people at once: one raises, one lowers, and nothing is held twice",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -31,7 +66,7 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-edges.test.ts",
-          "name": "an older job waits",
+          "name": "an older job waits: the line of the same job is served first, then the older one, and the rest is free",
           "expected": "the older job got it before the line of the same job"
         }
       ]
@@ -48,7 +83,12 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow.test.ts",
-          "name": "only what a line does not need itself helps",
+          "name": "custom_jobs: only what a line does not need itself helps, also when both lines are on one slip",
+          "expected": "a line gave what it needs itself"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_counter_sales: only what a line does not need itself helps, also when both lines are on one slip",
           "expected": "a line gave what it needs itself"
         }
       ]
@@ -65,7 +105,7 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-item.test.ts",
-          "name": "a sale whose stage holds on one way in only",
+          "name": "a sale whose stage holds on one way in only: another item is held as far as it is free, and what comes back stays with it",
           "expected": "loses its hold with its item"
         }
       ]
@@ -82,7 +122,12 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-edges.test.ts",
-          "name": "custom_jobs: closed days",
+          "name": "custom_jobs: closed days, a waiting slip and a stage without Put back refuse, and nothing is written",
+          "expected": "a yes to other figures was carried out"
+        },
+        {
+          "file": "test/postgres/lines-follow-edges.test.ts",
+          "name": "custom_counter_sales: closed days, a waiting slip and a stage without Put back refuse, and nothing is written",
           "expected": "a yes to other figures was carried out"
         }
       ]
@@ -99,25 +144,13 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-back.test.ts",
-          "name": "custom_jobs: a line is removed with all it has out",
+          "name": "custom_jobs: a line is removed with all it has out; wrong sums are refused whole",
           "expected": "Put back exactly 5 EA"
-        }
-      ]
-    },
-    {
-      "name": "lf-back-books-closed",
-      "claim": "Nothing is put back on a day whose books are closed.",
-      "file": "packages/postgres-provider/src/line-put-back.ts",
-      "original": "  if (open !== null && today < open)",
-      "replacement": "  if (open !== null && today === '')",
-      "test": {
-        "files": ["test/postgres/lines-follow-edges.test.ts"]
-      },
-      "kills": [
+        },
         {
-          "file": "test/postgres/lines-follow-edges.test.ts",
-          "name": "custom_jobs: closed days",
-          "expected": "The books are closed for today"
+          "file": "test/postgres/lines-follow-back.test.ts",
+          "name": "custom_counter_sales: a line is removed with all it has out; wrong sums are refused whole",
+          "expected": "Put back exactly 5 EA"
         }
       ]
     },
@@ -133,7 +166,12 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-edges.test.ts",
-          "name": "custom_jobs: closed days",
+          "name": "custom_jobs: closed days, a waiting slip and a stage without Put back refuse, and nothing is written",
+          "expected": "and that day is closed"
+        },
+        {
+          "file": "test/postgres/lines-follow-edges.test.ts",
+          "name": "custom_counter_sales: closed days, a waiting slip and a stage without Put back refuse, and nothing is written",
           "expected": "and that day is closed"
         }
       ]
@@ -150,7 +188,12 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-back.test.ts",
-          "name": "custom_counter_sales: a line is not lowered below what is billed",
+          "name": "custom_jobs: a line is not lowered below what is billed, and the invoice is named",
+          "expected": "Credit it first"
+        },
+        {
+          "file": "test/postgres/lines-follow-back.test.ts",
+          "name": "custom_counter_sales: a line is not lowered below what is billed, and the invoice is named",
           "expected": "Credit it first"
         }
       ]
@@ -167,8 +210,13 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-item.test.ts",
-          "name": "custom_jobs: nobody but a person on the page chooses it",
-          "expected": "chose an item"
+          "name": "custom_jobs: nobody but a person on the page chooses it, and a billed line keeps its item",
+          "expected": "AGENT chose an item"
+        },
+        {
+          "file": "test/postgres/lines-follow-item.test.ts",
+          "name": "custom_counter_sales: nobody but a person on the page chooses it, and a billed line keeps its item",
+          "expected": "AGENT chose an item"
         }
       ]
     },
@@ -184,7 +232,12 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-item.test.ts",
-          "name": "custom_jobs: the item is chosen",
+          "name": "custom_jobs: the item is chosen, 3 free and 1 asked: 1 held and 2 free, and it can be changed while nothing is out",
+          "expected": "LINE_STOCK_SLIP_WAITING"
+        },
+        {
+          "file": "test/postgres/lines-follow-item.test.ts",
+          "name": "custom_counter_sales: the item is chosen, 3 free and 1 asked: 1 held and 2 free, and it can be changed while nothing is out",
           "expected": "LINE_STOCK_SLIP_WAITING"
         }
       ]
@@ -201,7 +254,7 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-item.test.ts",
-          "name": "custom_jobs: a described line",
+          "name": "custom_jobs: a described line holds, takes and bills nothing, and each of them names it",
           "expected": "a line nobody chose an item for was billed"
         }
       ]
@@ -218,8 +271,23 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-own.test.ts",
-          "name": "custom_jobs: Ben adds, changes",
+          "name": "custom_jobs: Ben adds, changes, removes, brings back and gives an item to his own line, and touches none of Eva's",
           "expected": "Ben lowers"
+        },
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_counter_sales: Ben adds, changes, removes, brings back and gives an item to his own line, and touches none of Eva's",
+          "expected": "Ben lowers"
+        },
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_jobs: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
+          "expected": "MODULE_NOT_OWN_LINE"
+        },
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_counter_sales: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
+          "expected": "MODULE_NOT_OWN_LINE"
         }
       ]
     },
@@ -235,7 +303,12 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-own.test.ts",
-          "name": "custom_jobs: another role lifts it only in the company",
+          "name": "custom_jobs: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
+          "expected": "MODULE_NOT_OWN_LINE"
+        },
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_counter_sales: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
           "expected": "MODULE_NOT_OWN_LINE"
         }
       ]
@@ -252,7 +325,12 @@
       "kills": [
         {
           "file": "test/postgres/lines-follow-own.test.ts",
-          "name": "custom_jobs: another role lifts it only in the company",
+          "name": "custom_jobs: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
+          "expected": "who changed a line is taken for who made it"
+        },
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_counter_sales: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
           "expected": "who changed a line is taken for who made it"
         }
       ]
@@ -269,8 +347,25 @@
       "kills": [
         {
           "file": "test/unit/lines-follow.test.ts",
-          "name": "one choice holds a role to its own lines",
+          "name": "LINES-FOLLOW-1: one choice holds a role to its own lines for every action that touches one",
           "expected": "archiveRecordEffect"
+        }
+      ]
+    },
+    {
+      "name": "lf-closed-for-staff",
+      "claim": "A signed-in owner cannot choose that held and taken stock follow a changed line before that has had its own review; the database closes it as the worker does.",
+      "file": "db/migrations/0348_lines_follow.sql",
+      "original": "      ('extendLifecycle','$.**.linesFollow'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "extendLifecycle"
         }
       ]
     }
