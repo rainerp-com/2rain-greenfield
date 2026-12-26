@@ -393,12 +393,7 @@ export async function readMadePlan(
             flow,
             entityId: parent.targetEntityId,
             lineEntityId: parent.sourceEntityId,
-            states: askingStagesIn(
-              view,
-              target,
-              parent.targetEntityId,
-              flow.states,
-            ),
+            states: flow.states,
           },
         ]
       : [];
@@ -438,7 +433,10 @@ export async function readMadePlan(
       const lines = await linesOf(
         client,
         target,
-        demand,
+        {
+          ...demand,
+          states: askingStagesIn(view, target, demand.entityId, demand.states),
+        },
         company,
         shape.neededOn,
         unitNamedBy(catalog, demand),
