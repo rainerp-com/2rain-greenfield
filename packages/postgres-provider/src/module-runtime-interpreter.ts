@@ -459,7 +459,7 @@ import {
 import {
   costForKept,
   LINE_COST_OTHER_RECORD,
-  onlyCostFor,
+  newLineCostFor,
 } from './line-cost-for.js';
 import { ownClockOuts } from './record-finish.js';
 import { factCatalogs, type FactSubject } from './record-facts.js';
@@ -2247,7 +2247,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               line,
               request.create,
-              await withOnlyCostFor(client, view, line, request.create, seed),
+              await withCostFor(client, view, line, request.create, seed, true),
               this.#documentNumbers,
             );
             const derived = await deriveStoredDecimals(
@@ -3612,7 +3612,7 @@ export class PostgresModuleRuntimeInterpreter
                   request.definition,
                   verifier
                     ? parsedInput
-                    : await withOnlyCostFor(
+                    : await withCostFor(
                         client,
                         request.view,
                         currentEntity,
@@ -3952,7 +3952,7 @@ export class PostgresModuleRuntimeInterpreter
                 ): Promise<void> => {
                   const { line, create } = target;
                   for (const row of rows) {
-                    const seed = parseMutationInput(
+                    const given = parseMutationInput(
                       create,
                       {
                         recordId: row.recordId,
@@ -3965,6 +3965,16 @@ export class PostgresModuleRuntimeInterpreter
                       },
                       surfacePayload,
                     );
+                    const seed = verifier
+                      ? given
+                      : await withCostFor(
+                          client,
+                          request.view,
+                          line,
+                          create,
+                          given,
+                          true,
+                        );
                     // ADR-0094 gap d: the template path derives, locks and
                     // counts like any line create.
                     await lockTotalledParents(
@@ -12430,29 +12440,28 @@ async function keepCostFor(
   if (other) throw failure(LINE_COST_OTHER_RECORD, other, operationId);
 }
 
-/** The links of a new line, with the only record its parts can be for. */
-async function withOnlyCostFor(
+/** The links of a new line, with what its parts are for. */
+async function withCostFor(
   client: PoolClient,
   view: SemanticOperationExecutionRequest['view'],
   entity: StorageEntity,
   definition: SemanticOperationExecutionRequest['definition'],
   input: MutationInput,
+  copied = false,
 ): Promise<MutationInput> {
   if (definition.effect.kind !== 'createRecordEffect') return input;
-  const only = await onlyCostFor(client, view, {
+  const relations = await newLineCostFor(client, view, {
     entityId: entity.entityId,
     relations: input.relations,
     company: writerCompany(entity, input),
     writes: (definition.inputContract?.relationInputs ?? []).map(
       (relation) => relation.relationId,
     ),
+    copied,
   });
-  return Object.keys(only).length
-    ? Object.freeze({
-        ...input,
-        relations: Object.freeze({ ...input.relations, ...only }),
-      })
-    : input;
+  return relations === input.relations
+    ? input
+    : Object.freeze({ ...input, relations: Object.freeze({ ...relations }) });
 }
 
 /** PART-FOR-JOB-1: a line that was changed or removed lets go what arrived for

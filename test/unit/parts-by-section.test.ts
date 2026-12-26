@@ -88,6 +88,8 @@ const own = (amount: string, waiting = 0) =>
     parts: [],
     totals: [{ currency: 'CAD', amount }],
     months: [{ month: '2026-05', currency: 'CAD', amount }],
+    beside: [],
+    moves: [],
   }) as const;
 const billed = {
   status: 'ready',
@@ -148,17 +150,37 @@ test('a record whose lines name sections keeps its own margin; the rows add up',
       { record: null, name: null, currency: 'CAD', amount: '1.00' },
     ],
     totals: [{ currency: 'CAD', amount: '30.00' }],
+    beside: [
+      { what: 'other', currency: 'CAD', amount: '98.00' },
+      { what: 'finished', currency: 'CAD', amount: '-128.00' },
+    ],
+    moves: [],
     months: [],
   } as const;
   assert.deepEqual(partsForWords(partsFor)!.rows, [
     ['Frame', 'CAD', '21.75'],
     ['Not shown', 'CAD', '7.25'],
-    ['Names none', 'CAD', '1.00'],
-    ['Together', 'CAD', '30.00'],
+    ['No Sections named', 'CAD', '1.00'],
+    ['Not from a line: bills, journals and the rest', 'CAD', '98.00'],
+    ['Gone into finished goods', 'CAD', '-128.00'],
+    ['Together', 'CAD', '0.00'],
   ]);
   assert.deepEqual(
     marginWords({ posted, labour: undefined, invoiced: billed, partsFor }).rows,
     [['CAD', '600.00', '0.00', '0.00', '600.00']],
   );
   assert.equal(partsForWords(undefined), null);
+});
+
+test('a section says when a line came or went, and that hours are not in it', () => {
+  const { notes } = partsForWords({
+    ...own('7.25'),
+    moves: [{ day: '2026-06-03', currency: 'CAD', amount: '-21.75' }],
+  })!;
+  assert.ok(
+    notes.includes(
+      'On 2026-06-03 a line went to another record and took CAD 21.75 along. What was billed before does not change.',
+    ),
+  );
+  assert.ok(notes.some((note) => note.startsWith('Time clocked on lines')));
 });

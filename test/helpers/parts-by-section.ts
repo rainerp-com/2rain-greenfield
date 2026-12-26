@@ -34,6 +34,7 @@ export const SECTION_STEPS: readonly Step[] = [
         link(entity(JOB), 'Project', entity(PROJECT), false),
         link(entity(SECTION), 'Project', entity(PROJECT), false),
         link(entity(PART), 'For section', entity(SECTION), false),
+        link(entity(JOB), 'Main section', entity(SECTION), false),
       ]),
   },
   {

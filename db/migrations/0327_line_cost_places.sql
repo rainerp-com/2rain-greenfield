@@ -9,9 +9,11 @@
 -- which line's movements that cost is made of. So the parts of all sections and of none are together what was
 -- taken on the record, and no entry, account or closed month changes when a line goes to another section.
 --
--- `line_cost_places` keeps where a line stood. The first row of a line holds for everything before it. Each later
--- row is one move: on its day everything the line had cost by then (`seen`, by movement) leaves the one and
--- comes to the other, once; what comes after it is the other's from the start. The months before stay as they were.
+-- `line_cost_places` keeps where a line stood, from which day on and by whom, and no amount. The first row of
+-- a line holds for everything before it. What a section cost up to a day is all that was booked for lines up
+-- to that day, each line counted to the section it named at the end of it; a month is the difference of two
+-- such readings. So a move takes everything along once, on its day; a take of an earlier open day is not lost;
+-- and the months before it stay. In a closed month a move counts on the first day that is open.
 --
 -- `stock_cost_taken` keeps, for a cost that arrived later (0261), the cents of each movement: the entry holds
 -- them for each record only. It is worked out by 0261's own trace in the same transaction and adds up to the
@@ -23,7 +25,7 @@ CREATE TABLE platform.line_cost_places (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, position bigint GENERATED ALWAYS AS IDENTITY,
   line_entity_id text NOT NULL, line_id uuid NOT NULL,
   part_entity_id text NOT NULL, part_id uuid,
-  seen text[] NOT NULL, day date NOT NULL, placed_at timestamptz NOT NULL, principal_id uuid,
+  day date NOT NULL, placed_at timestamptz NOT NULL, principal_id uuid,
   PRIMARY KEY (tenant_id,environment_id,company_id,position)
 );
 CREATE INDEX line_cost_places_line ON platform.line_cost_places (tenant_id,environment_id,company_id,line_id,position DESC);
@@ -80,7 +82,7 @@ CREATE TRIGGER taken_keep AFTER INSERT ON platform.stock_cost_shares REFERENCING
 -- Every "whose cost" of a release, with the names of its tables and columns.
 CREATE FUNCTION north_star_internal.line_cost_rules(released uuid)
 RETURNS TABLE(line_entity text,host_entity text,part_entity text,above_entity text,slip_line_entity text,line_tab text,host_tab text,part_tab text,
-  slip_tab text,line_host text,line_part text,line_number text,host_above text,part_above text,slip_line text)
+  slip_tab text,line_host text,line_part text,line_number text,host_above text,part_above text,slip_line text,host_names text[])
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE bindings jsonb; plan jsonb; BEGIN
   SELECT jsonb_agg(o->'lineStock' ORDER BY o->>'operationId') INTO bindings FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
@@ -91,7 +93,8 @@ DECLARE bindings jsonb; plan jsonb; BEGIN
       FROM jsonb_array_elements(plan->'relations') r),
     ent AS MATERIALIZED (SELECT x->>'entityId' AS id,x->>'physicalTableName' AS tab,x->'columns' AS cols FROM jsonb_array_elements(plan->'entities') x)
     SELECT line.id,host.id,part.id,coalesce(up.target,host.id),slip.id,line.tab,host.tab,part.tab,slip.tab,parent.col,own.col,
-        (SELECT k->>'physicalName' FROM jsonb_array_elements(line.cols) k WHERE k->>'canonicalFieldId'=replace(line.id,':entity.',':field.')||'_line_number'),up.col,same.col,taken.col
+        (SELECT k->>'physicalName' FROM jsonb_array_elements(line.cols) k WHERE k->>'canonicalFieldId'=replace(line.id,':entity.',':field.')||'_line_number'),up.col,same.col,taken.col,
+        ARRAY(SELECT r.col FROM rel r WHERE r.source=host.id AND r.target=part.id ORDER BY r.id)
       FROM jsonb_array_elements(bindings) b
       JOIN rel own ON own.id=b#>>'{host,costFor,relation}' JOIN rel same ON same.id=b#>>'{host,costFor,part}' LEFT JOIN rel up ON up.id=b#>>'{host,costFor,host}'
       JOIN rel parent ON parent.id=b#>>'{host,lines}' JOIN rel taken ON taken.id=b#>>'{slip,hostLine}'
@@ -99,7 +102,7 @@ DECLARE bindings jsonb; plan jsonb; BEGIN
 
 -- What the parts of some lines cost, movement by movement: posted cents with the day they count, and what waits.
 CREATE FUNCTION north_star_internal.line_cost_events(c uuid,slip_line_entity text,slip_tab text,slip_line text,lines uuid[])
-RETURNS TABLE(line uuid,id text,day date,currency text,digits smallint,minor numeric,waits boolean)
+RETURNS TABLE(line uuid,day date,currency text,digits smallint,minor numeric,waits boolean)
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY EXECUTE format('WITH named AS (SELECT s.%1$I AS line,s.record_id AS slip FROM north_star_module.%2$I s
@@ -108,13 +111,13 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       ($1,$2,$3,$4,n.slip) AND m.effect=''issue''),
     moved AS (SELECT line,movement_id FROM taken UNION ALL SELECT k.line,b.movement_id FROM taken k JOIN platform.inventory_movement_facts b
       ON (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=($1,$2,$3,k.movement_id))
-    SELECT v.line,v.movement_id::text,x.accounting_date,k.currency,k.minor_scale,-k.minor_delta,o.disposition IS DISTINCT FROM ''zeroValue'' AND x.entry_id IS NULL
+    SELECT v.line,x.accounting_date,k.currency,k.minor_scale,-k.minor_delta,o.disposition IS DISTINCT FROM ''zeroValue'' AND x.entry_id IS NULL
       FROM moved v JOIN platform.inventory_movement_facts m ON (m.tenant_id,m.environment_id,m.company_id,m.movement_id)=($1,$2,$3,v.movement_id)
       LEFT JOIN platform.inventory_cost_components k ON (k.tenant_id,k.environment_id,k.company_id,k.movement_id)=($1,$2,$3,v.movement_id)
       LEFT JOIN platform.stock_accounting_outcomes o ON (o.tenant_id,o.environment_id,o.company_id,o.transaction_id)=($1,$2,$3,m.transaction_id)
       LEFT JOIN platform.stock_accounting_releases r ON (r.tenant_id,r.environment_id,r.company_id,r.transaction_id)=($1,$2,$3,m.transaction_id)
       LEFT JOIN platform.ledger_entries x ON (x.tenant_id,x.environment_id,x.company_id,x.entry_id)=($1,$2,$3,coalesce(o.entry_id,r.entry_id))
-    UNION ALL SELECT v.line,z.addition_id::text||z.movement_id::text,a.accounting_date,a.currency_code,a.minor_scale,z.minor::numeric,false
+    UNION ALL SELECT v.line,a.accounting_date,a.currency_code,a.minor_scale,z.minor::numeric,false
       FROM moved v JOIN platform.stock_cost_taken z ON (z.tenant_id,z.environment_id,z.company_id,z.movement_id)=($1,$2,$3,v.movement_id)
       JOIN platform.stock_cost_additions a ON (a.tenant_id,a.environment_id,a.company_id,a.addition_id)=($1,$2,$3,z.addition_id)',slip_line,slip_tab)
     USING t,e,c,slip_line_entity,lines; END $$;
@@ -136,19 +139,25 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   -- Never into a month that is closed, also not when the books are closed up to today.
   SELECT closed_through INTO closed FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,company);
   IF FOUND THEN today:=north_star_internal.ledger_business_day(company,statement_timestamp()); END IF;
-  INSERT INTO platform.line_cost_places(tenant_id,environment_id,company_id,line_entity_id,line_id,part_entity_id,part_id,seen,day,placed_at,principal_id)
-    VALUES (t,e,company,entity,line,rule.part_entity,now_at,CASE WHEN known THEN ARRAY(SELECT v.id FROM north_star_internal.line_cost_events(company,rule.slip_line_entity,rule.slip_tab,rule.slip_line,ARRAY[line]) v ORDER BY 1)
-        ELSE '{}' END,greatest(today,closed+1),clock_timestamp(),nullif(current_setting('north_star.principal_id',true),'')::uuid); END $$;
+  INSERT INTO platform.line_cost_places(tenant_id,environment_id,company_id,line_entity_id,line_id,part_entity_id,part_id,day,placed_at,principal_id)
+    VALUES (t,e,company,entity,line,rule.part_entity,now_at,greatest(today,closed+1,last.day),clock_timestamp(),nullif(current_setting('north_star.principal_id',true),'')::uuid); END $$;
 
--- The one record a new line of `host` can be for, when there is exactly one that this person may read; else null.
-CREATE FUNCTION north_star_internal.line_cost_only(released uuid,entity text,host uuid,c uuid) RETURNS uuid
+-- What a new line of `host` is for. A line that is copied keeps what it named (`wanted`) where that still fits.
+-- Else the one its record names itself, else the only one there is, when this person may read it; else none.
+CREATE FUNCTION north_star_internal.line_cost_only(released uuid,entity text,host uuid,c uuid,wanted uuid) RETURNS uuid
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); rule record; near uuid[]; BEGIN
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); rule record; near uuid[]; own uuid[]; BEGIN
   SELECT * INTO rule FROM north_star_internal.line_cost_rules(released) r WHERE r.line_entity=entity LIMIT 1;
-  IF NOT FOUND OR NOT north_star_internal.stock_cost_reads(c,released,rule.part_entity) THEN RETURN NULL; END IF;
+  IF NOT FOUND THEN RETURN NULL; END IF;
   EXECUTE format('SELECT ARRAY(SELECT p.record_id FROM north_star_module.%I h JOIN north_star_module.%I p ON (p.tenant_id,p.environment_id,p.legal_entity_id,p.%I)=
-      (h.tenant_id,h.environment_id,h.legal_entity_id,h.%I) WHERE (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4) AND p.archived_at IS NULL LIMIT 2)',
+      (h.tenant_id,h.environment_id,h.legal_entity_id,h.%I) WHERE (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4) AND p.archived_at IS NULL LIMIT 1000)',
     rule.host_tab,rule.part_tab,rule.part_above,coalesce(rule.host_above,'record_id')) INTO near USING t,e,c,host;
+  IF wanted IS NOT NULL THEN RETURN CASE WHEN wanted=ANY(near) THEN wanted END; END IF;
+  IF NOT north_star_internal.stock_cost_reads(c,released,rule.part_entity) THEN RETURN NULL; END IF;
+  IF cardinality(rule.host_names)>0 THEN
+    EXECUTE format('SELECT ARRAY(SELECT DISTINCT v FROM north_star_module.%I h CROSS JOIN LATERAL unnest(ARRAY[%s]) v WHERE (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4) AND v IS NOT NULL)',
+      rule.host_tab,(SELECT string_agg(format('h.%I',k),',') FROM unnest(rule.host_names) k)) INTO own USING t,e,c,host;
+    IF cardinality(own)>0 THEN RETURN CASE WHEN cardinality(own)=1 AND own[1]=ANY(near) THEN own[1] END; END IF; END IF;
   RETURN CASE WHEN cardinality(near)=1 THEN near[1] END; END $$;
 
 -- The first line that names a record of another job, after a write of the line, of its record or of what it names.
@@ -175,54 +184,82 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   RETURN NULL; END $$;
 
 -- What parts cost, by what their lines name: for a record whose lines take them, for one that lines name, and for
--- the one both belong to. Only to whoever may see what items cost. Null where the design says nothing of it.
+-- the one both belong to. Only to whoever may see what items cost and may read the records they were taken on.
+-- On the record itself the rows add up to what the books hold on it: beside its parts, what no line caused and
+-- what finished goods took into stock. Null where the design says nothing of it.
 CREATE FUNCTION north_star_internal.line_cost_read(released uuid,entity text,record uuid,c uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); rule record; ids uuid[]; told jsonb;
-  all_rows jsonb:='[]'; waits integer:=0; seen_any boolean:=false; own boolean:=false; names jsonb:='{}'; kind text; label text; BEGIN
+  counted jsonb:='[]'; moves jsonb:='[]'; waits integer:=0; seen_any boolean:=false; own boolean:=false; host boolean:=false; names jsonb:='{}'; kind text; label text;
+  booked jsonb:='[]'; BEGIN
   FOR rule IN SELECT * FROM north_star_internal.line_cost_rules(released) r WHERE entity IN (r.host_entity,r.part_entity,r.above_entity) LOOP
-    IF NOT seen_any AND NOT north_star_internal.stock_cost_right(c,released) THEN RETURN jsonb_build_object('status','withheld'); END IF;
-    seen_any:=true; own:=entity=rule.part_entity; kind:=rule.part_entity;
+    IF NOT (north_star_internal.stock_cost_right(c,released) AND north_star_internal.stock_cost_reads(c,released,rule.host_entity)) THEN
+      RETURN jsonb_build_object('status','withheld'); END IF;
+    seen_any:=true; own:=entity=rule.part_entity; host:=entity=rule.host_entity; kind:=rule.part_entity;
     EXECUTE format('SELECT ARRAY(SELECT l.record_id FROM north_star_module.%I l%s WHERE (l.tenant_id,l.environment_id,l.legal_entity_id)=($1,$2,$3) AND %s%s)',rule.line_tab,
-      CASE WHEN entity=rule.host_entity OR own THEN '' ELSE format(' JOIN north_star_module.%I h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.%I)',rule.host_tab,rule.line_host) END,
-      CASE WHEN own THEN format('l.%I=$4',rule.line_part) WHEN entity=rule.host_entity THEN format('l.%I=$4',rule.line_host) ELSE format('h.%I=$4',rule.host_above) END,
+      CASE WHEN host OR own THEN '' ELSE format(' JOIN north_star_module.%I h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.%I)',rule.host_tab,rule.line_host) END,
+      CASE WHEN own THEN format('l.%I=$4',rule.line_part) WHEN host THEN format('l.%I=$4',rule.line_host) ELSE format('h.%I=$4',rule.host_above) END,
       CASE WHEN own THEN format(' UNION SELECT q.line_id FROM platform.line_cost_places q WHERE (q.tenant_id,q.environment_id,q.company_id,q.part_id)=($1,$2,$3,$4) AND q.line_entity_id=%L',rule.line_entity) ELSE '' END)
       INTO ids USING t,e,c,record;
-    EXECUTE format('WITH stood AS (SELECT p.line_id AS line,p.part_id AS part,p.seen,p.day,row_number() OVER w AS n,lag(p.part_id) OVER w AS was FROM platform.line_cost_places p
-          WHERE (p.tenant_id,p.environment_id,p.company_id)=($1,$2,$3) AND p.line_id=ANY($4) WINDOW w AS (PARTITION BY p.line_id ORDER BY p.position)),
-        cost AS MATERIALIZED (SELECT * FROM north_star_internal.line_cost_events($3,$5,%L,%L,$4)),
-        -- A movement counts where the line stood when it came: before the first move that saw it.
-        counted AS (SELECT CASE WHEN EXISTS (SELECT FROM stood s WHERE s.line=v.line) THEN coalesce((SELECT s.was FROM stood s WHERE s.line=v.line AND s.n>1 AND v.id=ANY(s.seen) ORDER BY s.n LIMIT 1),
-              CASE WHEN NOT EXISTS (SELECT FROM stood s WHERE s.line=v.line AND s.n>1 AND v.id=ANY(s.seen)) THEN (SELECT s.part FROM stood s WHERE s.line=v.line ORDER BY s.n DESC LIMIT 1) END)
-            ELSE (SELECT l.%I FROM north_star_module.%I l WHERE (l.tenant_id,l.environment_id,l.record_id)=($1,$2,v.line)) END AS part,v.day,v.currency,v.digits,v.minor
-            FROM cost v WHERE NOT v.waits AND v.currency IS NOT NULL
-          UNION ALL SELECT x.part,s.day,v.currency,v.digits,x.sign*v.minor FROM stood s JOIN cost v ON v.line=s.line AND v.id=ANY(s.seen) AND NOT v.waits AND v.currency IS NOT NULL
-            CROSS JOIN LATERAL (VALUES (s.was,-1),(s.part,1)) x(part,sign) WHERE s.n>1)
+    EXECUTE format('WITH cost AS MATERIALIZED (SELECT * FROM north_star_internal.line_cost_events($3,$5,%1$L,%2$L,$4)),
+        kept AS (SELECT p.line_id AS line,p.part_id AS part,p.day,row_number() OVER (PARTITION BY p.line_id ORDER BY p.position) AS n,p.position
+          FROM platform.line_cost_places p WHERE (p.tenant_id,p.environment_id,p.company_id)=($1,$2,$3) AND p.line_id=ANY($4)),
+        -- Where each line stood; the first place, or the link of a line nobody kept yet, holds from the start.
+        stood AS (SELECT k.line,k.part,CASE WHEN k.n=1 THEN ''-infinity''::date ELSE k.day END AS day,k.position FROM kept k
+          UNION ALL SELECT l.record_id,l.%3$I,''-infinity''::date,0 FROM north_star_module.%4$I l WHERE (l.tenant_id,l.environment_id)=($1,$2) AND l.record_id=ANY($4)
+            AND NOT EXISTS (SELECT FROM kept k WHERE k.line=l.record_id)),
+        good AS (SELECT * FROM cost v WHERE NOT v.waits AND v.currency IS NOT NULL),
+        months AS (SELECT DISTINCT x.line,(date_trunc(''month'',x.day)+interval ''1 month'')::date-1 AS until FROM (SELECT g.line,g.day FROM good g WHERE g.day IS NOT NULL
+          UNION SELECT s.line,s.day FROM stood s WHERE s.day>''-infinity'') x),
+        -- All that was booked for a line up to the end of a month, at the place it had then.
+        reading AS (SELECT m.line,m.until,(SELECT s.part FROM stood s WHERE s.line=m.line AND s.day<=m.until ORDER BY s.position DESC LIMIT 1) AS part,g.currency,max(g.digits) AS digits,sum(g.minor) AS minor
+          FROM months m JOIN good g ON g.line=m.line AND g.day<=m.until GROUP BY 1,2,3,4),
+        stepped AS (SELECT r.*,lag(r.part) OVER w AS was,coalesce(lag(r.minor) OVER w,0) AS had FROM reading r WINDOW w AS (PARTITION BY r.line,r.currency ORDER BY r.until)),
+        told AS (SELECT x.line,x.part,s.until,s.currency,s.digits,x.minor FROM stepped s CROSS JOIN LATERAL (VALUES (s.was,-s.had),(s.part,s.minor)) x0(part,minor)
+          CROSS JOIN LATERAL (SELECT s.line,x0.part,x0.minor) x(line,part,minor))
         SELECT jsonb_build_object(''rows'',(SELECT coalesce(jsonb_agg(jsonb_build_object(''part'',part,''month'',month,''currency'',currency,''scale'',digits,''minor'',minor)),''[]'') FROM (
-            SELECT part,to_char(day,''YYYY-MM'') AS month,currency,max(digits) AS digits,sum(minor) AS minor FROM counted GROUP BY 1,2,3 HAVING sum(minor)<>0) y),
-          ''waits'',(SELECT count(*) FROM cost v WHERE v.waits%s))',
+            SELECT d.part,to_char(d.until,''YYYY-MM'') AS month,d.currency,max(d.digits) AS digits,sum(d.minor) AS minor FROM told d GROUP BY 1,2,3 HAVING sum(d.minor)<>0) y),
+          ''waits'',(SELECT count(*) FROM cost v WHERE v.waits%5$s),
+          -- What a line that came or went carried on the day it moved.
+          ''moves'',(SELECT coalesce(jsonb_agg(jsonb_build_object(''day'',day,''currency'',currency,''scale'',digits,''minor'',minor) ORDER BY day,position,currency),''[]'') FROM (
+            SELECT k.position,k.day,g.currency,max(g.digits) AS digits,CASE WHEN k.part=$6 THEN 1 ELSE -1 END*sum(g.minor) AS minor FROM kept k JOIN kept b ON b.line=k.line AND b.n=k.n-1
+              JOIN good g ON g.line=k.line AND g.day<=k.day WHERE (k.part=$6)<>coalesce(b.part=$6,false) OR (k.part IS NULL AND b.part=$6) GROUP BY k.position,k.day,g.currency,k.part HAVING sum(g.minor)<>0) z))',
       rule.slip_tab,rule.slip_line,rule.line_part,rule.line_tab,
       CASE WHEN own THEN format(' AND (SELECT l.%I FROM north_star_module.%I l WHERE (l.tenant_id,l.environment_id,l.record_id)=($1,$2,v.line))=$6',rule.line_part,rule.line_tab) ELSE '' END)
       INTO told USING t,e,c,ids,rule.slip_line_entity,record;
-    all_rows:=all_rows||(told->'rows'); waits:=waits+(told->>'waits')::integer;
-    IF NOT own THEN names:=names||north_star_internal.stock_cost_names(c,released,rule.part_entity,ARRAY(SELECT DISTINCT (x->>'part')::uuid
+    counted:=counted||(told->'rows'); waits:=waits+(told->>'waits')::integer;
+    IF own THEN moves:=moves||(told->'moves');
+    ELSE names:=names||north_star_internal.stock_cost_names(c,released,rule.part_entity,ARRAY(SELECT DISTINCT (x->>'part')::uuid
       FROM jsonb_array_elements(told->'rows') x WHERE x->>'part' IS NOT NULL)); END IF; END LOOP;
   IF NOT seen_any THEN RETURN NULL; END IF;
+  IF host THEN
+    SELECT coalesce(jsonb_agg(b),'[]') INTO booked FROM (SELECT l.currency_code AS currency,max(u.minor_unit) AS scale,sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) AS held,
+        coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) FILTER (WHERE EXISTS (SELECT FROM platform.stock_cost_additions a WHERE (a.tenant_id,a.environment_id,a.company_id,a.entry_id)=(t,e,c,l.entry_id) AND a.split='gathered')),0) AS finished
+      FROM platform.ledger_dimension_sets s JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id)=(s.tenant_id,s.environment_id,s.company_id,s.set_id)
+      JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(l.tenant_id,l.environment_id,l.company_id,l.account_id)
+      JOIN platform.ledger_core_roles r ON r.role_id=a.kind_role_id AND r.role_class='expense' JOIN platform.ledger_currencies u ON u.currency_code=l.currency_code
+      WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,c) AND s.members @> jsonb_build_array(jsonb_build_object('dimensionId','costObject','entityId',entity,'recordId',record::text)) GROUP BY 1) b; END IF;
   SELECT h->>'label' INTO label FROM jsonb_array_elements(platform.document_app(t,e,released)->'entities') h WHERE h->>'entityId'=kind LIMIT 1;
-  RETURN (WITH r AS (SELECT x->>'part' AS part,x->>'month' AS month,x->>'currency' AS currency,(x->>'scale')::smallint AS digits,(x->>'minor')::numeric AS minor FROM jsonb_array_elements(all_rows) x
-      WHERE NOT own OR x->>'part'=record::text)
+  RETURN (WITH r AS (SELECT x->>'part' AS part,x->>'month' AS month,x->>'currency' AS currency,(x->>'scale')::smallint AS digits,(x->>'minor')::numeric AS minor FROM jsonb_array_elements(counted) x
+      WHERE NOT own OR x->>'part'=record::text),
+    parts AS (SELECT part,currency,max(digits) AS digits,sum(minor) AS minor FROM r GROUP BY 1,2),
+    books AS (SELECT b->>'currency' AS currency,(b->>'scale')::smallint AS digits,(b->>'held')::numeric AS held,(b->>'finished')::numeric AS finished FROM jsonb_array_elements(booked) b),
+    rest AS (SELECT 1 AS n,b.currency,b.digits,b.held-b.finished-coalesce((SELECT sum(p.minor) FROM parts p WHERE p.currency=b.currency),0) AS minor FROM books b UNION ALL SELECT 2,b.currency,b.digits,b.finished FROM books b)
     SELECT jsonb_build_object('status','available','own',own,'kind',coalesce(label,''),'waiting',waits,
       'parts',(SELECT coalesce(jsonb_agg(jsonb_build_object('record',part,'name',names->>part,'currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text)
-          ORDER BY part IS NULL,names->>part,part,currency),'[]') FROM (SELECT part,currency,max(digits) AS digits,sum(minor) AS minor FROM r GROUP BY 1,2 HAVING sum(minor)<>0) p),
+          ORDER BY part IS NULL,names->>part,part,currency),'[]') FROM parts WHERE minor<>0),
       'totals',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text) ORDER BY currency),'[]')
-          FROM (SELECT currency,max(digits) AS digits,sum(minor) AS minor FROM r GROUP BY 1) p),
+          FROM (SELECT currency,max(digits) AS digits,sum(minor) AS minor FROM parts GROUP BY 1) p),
+      'beside',(SELECT coalesce(jsonb_agg(jsonb_build_object('what',CASE n WHEN 1 THEN 'other' ELSE 'finished' END,'currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text) ORDER BY n,currency),'[]') FROM rest WHERE minor<>0),
       'months',CASE WHEN own THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('month',month,'currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text) ORDER BY month,currency),'[]')
-          FROM (SELECT month,currency,max(digits) AS digits,sum(minor) AS minor FROM r GROUP BY 1,2 HAVING sum(minor)<>0) p) ELSE '[]' END)); END $$;
+          FROM (SELECT month,currency,max(digits) AS digits,sum(minor) AS minor FROM r GROUP BY 1,2 HAVING sum(minor)<>0) p) ELSE '[]' END,
+      'moves',(SELECT coalesce(jsonb_agg(jsonb_build_object('day',m->>'day','currency',m->>'currency','amount',round((m->>'minor')::numeric/power(10::numeric,(m->>'scale')::integer),(m->>'scale')::integer)::text) ORDER BY m->>'day',n),'[]')
+          FROM jsonb_array_elements(moves) WITH ORDINALITY x(m,n)))); END $$;
 
 DO $$ DECLARE f regprocedure; BEGIN
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       WHERE n.nspname='north_star_internal' AND (p.proname LIKE 'line\_cost\_%' OR p.proname='stock_cost_taken_keep') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,north_star_runtime,north_star_module_runtime',f); END LOOP; END $$;
 -- Called by the writer of a line in its own transaction, and beside a record's profit and loss.
-GRANT EXECUTE ON FUNCTION north_star_internal.line_cost_place(uuid,text,uuid),north_star_internal.line_cost_only(uuid,text,uuid,uuid),
+GRANT EXECUTE ON FUNCTION north_star_internal.line_cost_place(uuid,text,uuid),north_star_internal.line_cost_only(uuid,text,uuid,uuid,uuid),
   north_star_internal.line_cost_stray(uuid,text,uuid),north_star_internal.line_cost_read(uuid,text,uuid,uuid) TO north_star_module_runtime;

@@ -206,7 +206,20 @@ export type PartsFor =
         readonly currency: string;
         readonly amount: string;
       }[];
-      /** Only of the record itself. */
+      /** On the record its parts were taken on: what no line caused, and what
+       * finished goods took into stock. With them the rows are its cost in the
+       * books. */
+      readonly beside: readonly {
+        readonly what: 'other' | 'finished';
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+      /** Only of a record that lines name: when a line came to it or left. */
+      readonly moves: readonly {
+        readonly day: string;
+        readonly currency: string;
+        readonly amount: string;
+      }[];
       readonly months: readonly {
         readonly month: string;
         readonly currency: string;

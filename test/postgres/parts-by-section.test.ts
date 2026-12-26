@@ -113,4 +113,54 @@ test('the parts of one work order under the section each line names', (t) =>
         );
       },
     );
+    await t.test(
+      'made into stock: the sections keep their cost, and the rows are the books',
+      async () => {
+        const stand = await w.item('STAND');
+        const made = await w.job(
+          'W-6',
+          [],
+          { how_many: '1' },
+          { project: p, makes: stand },
+          false,
+        );
+        await line(made.id, 1, bracket, '1', frame);
+        await line(made.id, 2, bracket, '1', gate);
+        await w.move(JOB, made.id, 'open');
+        await w.take(made.id);
+        await w.finish(made.id, stand, [['1']]);
+        assert.deepEqual(await on(JOB, made.id), [
+          'Sections Frame 7.35',
+          'Sections Gate 7.35',
+        ]);
+        assert.match(
+          await w.page(JOB, made.id),
+          /Sections Frame CAD 7\.35 Sections Gate CAD 7\.35 Gone into finished goods CAD -14\.70 Together CAD 0\.00/u,
+        );
+      },
+    );
+    await t.test(
+      'a section with a work order of its own counts each part once',
+      async () => {
+        const roof = await section('Roof', p);
+        const mine = await w.job(
+          'W-7',
+          [],
+          {},
+          { project: p, main_section: roof },
+          false,
+        );
+        const first = await line(mine.id, 1, bracket, '2');
+        assert.equal(await sectionOf(first), roof, 'its record names it');
+        await line(mine.id, 2, bracket, '1', gate);
+        await w.move(JOB, mine.id, 'open');
+        await w.take(mine.id);
+        assert.deepEqual(await parts(SECTION, roof), ['14.70']);
+        const page = await w.page(SECTION, roof);
+        // 14.70 are its own; the work order beside it adds the gate's 7.35.
+        assert.match(page, /0\.00 0\.00 14\.70 14\.70 -14\.70/u);
+        assert.match(page, /Jobs CAD 0\.00 7\.35 -7\.35/u);
+        assert.doesNotMatch(page, /22\.05/u);
+      },
+    );
   }));

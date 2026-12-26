@@ -3,7 +3,8 @@
  * so (`lineStock.host.costFor`), a line names a record its parts are for: a
  * section of the job, a machine of the repair. Every write of a line comes
  * through here, whichever door it took:
- *   - a new line that names none gets the only one there is;
+ *   - a new line that names none gets the one its record names, or the only
+ *     one there is; a copied line keeps what it named where that still fits;
  *   - a line that names one of another job is refused, and so is a change of
  *     its record, or of what it names, that would leave the two apart;
  *   - where the line stood and stands is kept (migration 0327), so its cost
@@ -26,8 +27,8 @@ const rulesOf = (view: View) =>
       host.costFor ? [{ host, costFor: host.costFor }] : [],
   );
 
-/** What the only record a new line can be for adds to its links; else none. */
-export async function onlyCostFor(
+/** The links of a new line, with what its parts are for. */
+export async function newLineCostFor(
   client: PoolClient,
   view: View,
   line: {
@@ -36,23 +37,37 @@ export async function onlyCostFor(
     readonly company: string | null;
     /** The links the operation writes. */
     readonly writes: readonly string[];
+    /** Copied by a press: what no longer fits is left out, never refused. */
+    readonly copied: boolean;
   },
 ): Promise<Readonly<Record<string, string>>> {
+  const { relations } = line;
   const rule = rulesOf(view).find((r) => r.host.lineEntity === line.entityId);
-  const record = rule && line.relations[rule.host.lines];
+  const record = rule && relations[rule.host.lines];
+  const names = rule?.costFor.relation ?? '';
+  const wanted = relations[names];
   if (
     !record ||
     line.company === null ||
-    line.relations[rule.costFor.relation] !== undefined ||
-    !line.writes.includes(rule.costFor.relation)
+    (wanted !== undefined && !line.copied) ||
+    !line.writes.includes(names)
   )
-    return {};
+    return relations;
   const { rows } = await client.query<{ only: string | null }>(
-    'SELECT north_star_internal.line_cost_only($1::uuid,$2::text,$3::uuid,$4::uuid)::text AS only',
-    [view.release.releaseId, line.entityId, record, line.company],
+    'SELECT north_star_internal.line_cost_only($1::uuid,$2::text,$3::uuid,$4::uuid,$5::uuid)::text AS only',
+    [
+      view.release.releaseId,
+      line.entityId,
+      record,
+      line.company,
+      wanted ?? null,
+    ],
   );
   const only = rows[0]?.only;
-  return only ? { [rule.costFor.relation]: only } : {};
+  if (only === wanted || (!only && wanted === undefined)) return relations;
+  const { [names]: _was, ...others } = relations;
+  void _was;
+  return only ? { ...others, [names]: only } : others;
 }
 
 const placed = (client: PoolClient, view: View, entity: string, id: string) =>

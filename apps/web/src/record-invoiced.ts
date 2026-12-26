@@ -508,9 +508,9 @@ export function linkedFiguresWords(
 }
 
 /**
- * PARTS-BY-SECTION-1: what parts cost by what their lines name. The rows add up
- * to the parts of this record; on a record that lines name, its own parts by
- * month, a moved line standing in the month it was moved.
+ * PARTS-BY-SECTION-1: what parts cost by what their lines name. On the record
+ * they were taken on the rows add up to its cost in the books; on a record that
+ * lines name, its own parts by month, and when a line came or went.
  */
 export function partsForWords(partsFor: SemanticRecordDto['partsFor']): {
   readonly heads: readonly string[];
@@ -548,21 +548,44 @@ export function partsForWords(partsFor: SemanticRecordDto['partsFor']): {
         : [],
       notes: [
         partsFor.months.length
-          ? 'Parts whose lines name this record. Their cost is posted where they were taken, so it is not posted here a second time. A line that came from another one, or went to it, counts in the month it was moved.'
+          ? 'Parts whose lines name this record. Their cost is posted where they were taken, so it is not posted here a second time.'
           : 'No parts were taken for this record yet.',
+        ...partsFor.moves.map(({ day, currency, amount }) =>
+          amount.startsWith('-')
+            ? `On ${day} a line went to another record and took ${currency} ${amount.slice(1)} along. What was billed before does not change.`
+            : `On ${day} a line came from another record with ${currency} ${amount}. What was billed before does not change.`,
+        ),
+        'Time clocked on lines that name this record has no cost here, so it is not in it.',
         ...waits,
       ],
     };
-  if (!partsFor.parts.length && !partsFor.waiting) return null;
+  const rows = [
+    ...partsFor.parts.map((one) => [
+      one.record === null
+        ? `No ${partsFor.kind} named`
+        : (one.name ?? NOT_SHOWN),
+      one.currency,
+      one.amount,
+    ]),
+    ...partsFor.beside.map((one) => [
+      one.what === 'finished'
+        ? 'Gone into finished goods'
+        : 'Not from a line: bills, journals and the rest',
+      one.currency,
+      one.amount,
+    ]),
+  ];
+  if (!rows.length && !partsFor.waiting) return null;
+  const currencies = [...new Set(rows.map((row) => row[1]!))].sort();
   return {
-    heads: [partsFor.kind, 'Currency', 'Parts'],
+    heads: [partsFor.kind, 'Currency', 'Cost'],
     rows: [
-      ...partsFor.parts.map((one) => [
-        one.record === null ? 'Names none' : (one.name ?? NOT_SHOWN),
-        one.currency,
-        one.amount,
+      ...rows,
+      ...currencies.map((currency) => [
+        TOGETHER,
+        currency,
+        combined(rows.filter((row) => row[1] === currency).map((r) => r[2]!)),
       ]),
-      ...partsFor.totals.map((one) => [TOGETHER, one.currency, one.amount]),
     ],
     notes: waits,
   };

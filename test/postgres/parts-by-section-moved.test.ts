@@ -72,8 +72,8 @@ test('a line moved to another section takes its cost along once', (t) =>
         await w.putBack(slip, ['1', '0']);
         assert.deepEqual(await s.parts(SECTION, gate), ['21.75']);
         assert.deepEqual(await s.months(frame), [
-          `${month()} 21.75`,
-          `${month(1)} -21.75`,
+          `${month()} 14.50`,
+          `${month(1)} -14.50`,
         ]);
         const freight = await w.outside(null, '1');
         const added = await s.addCost(freight, '1', bought);
