@@ -3,6 +3,8 @@ import {
   dueRulesBehind,
 } from '../../canonical-model/src/due-again.js';
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
+import { dateWrite } from '../../canonical-model/src/copied-moment.js';
+import { copiedMoment, dateTimeCheck } from './date-time-storage.js';
 import { createHash } from 'node:crypto';
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 
@@ -20,6 +22,7 @@ import {
   docgenLineNumberFieldId,
   documentGenerationSchemas,
   type DocumentGenerationDeclaration,
+  raisedTable,
 } from '../../canonical-model/src/document-generation.js';
 import { BILL_SHARES } from '../../canonical-model/src/bill-share.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
@@ -474,7 +477,8 @@ function docgenExecutor(
               sourceLineId: line?.id ?? null,
               targetEntityId: target.entityId,
               operationId: generation.operationId,
-              sourceTable: line ? '' : (target.lines?.fromRelationId ?? ''),
+              // RECORD-FOLLOWS-2: or this button, where it tells its own apart.
+              sourceTable: line ? '' : raisedTable(generation),
             };
       /** The store's live rows for this source and target type. */
       const raisedRows = async (client: PoolClient) =>
@@ -552,12 +556,17 @@ function docgenExecutor(
                 ).rows
               : [];
           const plan = await withModuleRuntimeRole(client, async () => {
-            const headerColumns = mapped.map(({ from }) =>
+            const headerColumns = mapped.map(({ from, to }) =>
               onLine(from)
                 ? 'NULL'
                 : isRelation(from)
                   ? relationColumn(from)
-                  : column(source, from),
+                  : (copiedMoment(
+                      source,
+                      from,
+                      dateTimeCheck(created, to) !== undefined,
+                      identifier,
+                    ) ?? column(source, from)),
             );
             // The lifecycle state is the column its moves write (a
             // Customize lifecycle stores it as a plain field).
@@ -835,13 +844,17 @@ function docgenExecutor(
           values[fieldId] = read.zone
             ? (dateTimeWriteAt(pressInstant, read.zone) as ImmutableJsonValue)
             : pressInstant;
+        if (target.mark) values[target.mark.fieldId] = target.mark.optionId;
         mapped.forEach(({ from, to }, k) => {
           const raw = (onLine(from) ? lineValues?.[k] : read.values[k]) ?? null;
           if (raw === null) return;
           if (isRelation(to)) relations[to] = raw;
           else {
             const value = inputValue(created, to, raw);
-            if (value !== undefined) values[to] = value;
+            if (value !== undefined)
+              values[to] = dateTimeCheck(created, to)
+                ? (dateWrite(raw) as unknown as ImmutableJsonValue)
+                : value;
           }
         });
         return { recordId, legalEntityId: company, values, relations };

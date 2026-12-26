@@ -40,6 +40,17 @@ const posts = (def: Row, types: readonly (string | undefined)[]): boolean =>
   ) ||
   rows(def, 'openItems').some((one) => types.includes(String(one.entityId)));
 
+/** RECORD-FOLLOWS-2: other rules whose records stand in the same list. */
+function beside(def: Row, one: BoundFollower): string {
+  const others = bound(def).filter(
+    ({ entityId, operationId }) =>
+      entityId === one.entityId && operationId !== one.operationId,
+  );
+  return others.length
+    ? `In the same list stand also: ${others.map(({ label, sourceLabel }) => `${label} of ${withArticle(sourceLabel)}`).join(', ')}.`
+    : '';
+}
+
 function sentence(def: Row, one: BoundFollower): string {
   const named = (list: string, key: string, id: string | undefined) =>
     `“${String(rows(def, list).find((row) => row[key] === id)?.label ?? id)}”`;
@@ -62,6 +73,7 @@ function sentence(def: Row, one: BoundFollower): string {
       ? `the ${named('entities', 'entityId', one.aboveEntityId).slice(1, -1)} it links to by “${relationLabels(def)(above.relationId)}” is ${stages(above.stateIds)}`
       : '',
   ].filter(Boolean);
+  const [their, given] = [date?.to, date?.from].map((id) => id && field(id));
   return [
     `Each ${source} has one ${made} that follows it, while it ${when.join(' and ')}. When a person’s press makes that so, the press also makes the ${made}, as “${one.buttonLabel}” does.`,
     posts(def, [one.sourceEntityId, one.aboveEntityId])
@@ -70,6 +82,14 @@ function sentence(def: Row, one: BoundFollower): string {
     date
       ? `When ${field(date.from)} changes, ${field(date.to)} of the ${made} changes with it, unless somebody planned it on another day.`
       : '',
+    one.moment === 'day'
+      ? `${given!} has a time: its day counts, as it was typed.`
+      : one.moment === 'time'
+        ? `${their!} gets the time as well.`
+        : '',
+    one.apart
+      ? `Only what “${one.buttonLabel}” made follows: one that a person made by hand, or that another button made, is left alone.`
+      : '',
     one.followStateIds
       ? `It follows only while it is ${stages(one.followStateIds)}. In any other stage, or billed, it is left alone, and the press names it.`
       : `One that is billed is left alone, and the press names it.`,
@@ -77,6 +97,7 @@ function sentence(def: Row, one: BoundFollower): string {
       ? `When it is no longer needed, ${either(one.callOffOperationIds.map(action))} calls the ${made} off${one.takeUpOperationId ? `; needed again, ${action(one.takeUpOperationId)} takes the same one up, on the new day` : ''}.`
       : `When it is no longer needed, the ${made} stays, and the press says so.`,
     `The two are two record types: each has a list and a calendar of its own.`,
+    beside(def, one),
     `The person reads all of it before the yes and needs their own right to each part. ${one.withoutRight === 'goOn' ? 'Without it the press goes on, and says what was not done.' : 'Without it the press is refused.'}`,
     `Nothing runs by itself, and records you have now change only when somebody presses.`,
   ]

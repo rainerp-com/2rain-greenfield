@@ -689,7 +689,7 @@
     {
       "name": "clock-fix-credit-waits-in-sql",
       "claim": "A set that brings a credit for corrected time is refused by the database, whatever was opened.",
-      "file": "db/migrations/0325_several_units.sql",
+      "file": "db/migrations/0328_records_apart.sql",
       "original": " || @.kind == \"correctedTime\")",
       "replacement": ")",
       "test": {
@@ -708,8 +708,8 @@
       "name": "clock-fix-credit-waits-in-worker",
       "claim": "A set that brings a credit for corrected time is refused by the worker, whatever was opened.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "          ['perLinked', 'share', 'kind=unusedTime', 'kind=correctedTime'].some(",
-      "replacement": "          ['perLinked', 'share', 'kind=unusedTime'].some(",
+      "original": "            'kind=correctedTime',\n",
+      "replacement": "",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"],
         "namePattern": "^prices that differ wait for a name of their own in a price rule set, and what no form writes for none$"

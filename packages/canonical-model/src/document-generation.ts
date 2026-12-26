@@ -15,6 +15,7 @@ import type {
   DocumentGenerationLookup,
   DocumentGenerationBillTarget,
   DocumentGenerationCollectTarget,
+  DocumentGenerationCreateTarget,
   DocumentGenerationCreditTarget,
   DocumentGenerationDeclaration,
   DocumentGenerationLineWords,
@@ -24,6 +25,7 @@ import type {
   DocumentGenerationTimeLines,
 } from './document-generation-schema.js';
 import { canonicalize } from './canonicalize.js';
+import { sameCalendar } from './copied-moment.js';
 import {
   isTaxKind,
   TAX_CODE_PATTERN,
@@ -276,6 +278,20 @@ function readOnlyComputed(def: Def): Set<string> {
 const isActive = (x: { readonly lifecycle?: string }) =>
   x.lifecycle !== 'retired';
 
+/** RECORD-FOLLOWS-2: a date with a time, into a date or another of them. */
+const momentPair = (from: Field, to: Field): boolean =>
+  from.fieldType.kind === 'dateTimeFieldType' &&
+  (to.fieldType.kind === 'dateFieldType' ||
+    to.fieldType.kind === 'dateTimeFieldType');
+/** A button that copies nothing but the record itself may copy such a date, and
+ * write a choice: what it makes is then built in one place. */
+const plainCreate = (target: DocumentGenerationCreateTarget): boolean =>
+  /:entity\.custom_/u.test(target.entityId) &&
+  !target.lines &&
+  !target.ownLine &&
+  !target.perLine &&
+  !target.perLinked;
+
 /** Why one field cannot be copied into another, or null. */
 function copyProblem(from: Field, to: Field): string | null {
   const a = from.fieldType,
@@ -380,6 +396,7 @@ function mappingProblem(
   skip: ReadonlySet<string>,
   copied: ReadonlyMap<string, string>,
   builtInTarget = false,
+  moments = false,
 ): string | null {
   const seen = new Set<string>();
   for (const pair of map) {
@@ -394,6 +411,7 @@ function mappingProblem(
       skip,
       copied,
       builtInTarget,
+      moments,
     );
     if (problem) return problem;
   }
@@ -413,6 +431,8 @@ export function documentGenerationCopyProblem(
   // DOCUMENT-FROM-SOURCE-1: an admitted built-in target (its own create
   // refuses an over-long text by name), as the binder treats it.
   builtInTarget = false,
+  /** RECORD-FOLLOWS-2: a button without lines copies dates with a time. */
+  moments = false,
 ): string | null {
   if (def.languageVersion !== 'v6') return 'Choose a v6 release.';
   const currency = documentGenerationCurrencyCopy(def, pair, from, to);
@@ -424,6 +444,7 @@ export function documentGenerationCopyProblem(
     skip,
     new Map(currency ? [[currency.to, currency.from]] : []),
     builtInTarget,
+    moments,
   );
 }
 
@@ -493,6 +514,7 @@ function pairProblem(
   // X5-DOCGEN-3b: a built-in target's create refuses an over-long text by
   // name at the press (its own check), so a longer text may be copied in.
   builtInTarget = false,
+  moments = false,
 ): string | null {
   // X5-DOCGEN-3a: a per-line header map reads the source header or its line.
   const froms = Array.isArray(fromHolders)
@@ -543,8 +565,17 @@ function pairProblem(
         builtInTarget &&
         sourceField.fieldType.kind === 'textFieldType' &&
         targetField.fieldType.kind === 'textFieldType';
+      const moment = moments && momentPair(sourceField, targetField);
+      if (
+        moment &&
+        targetField.fieldType.kind === 'dateTimeFieldType' &&
+        !sameCalendar(def, [sourceField.fieldId, targetField.fieldId])
+      )
+        return `${sourceField.label} cannot be copied into ${targetField.label}: both must keep their time by the company's calendar.`;
       const problem =
-        (shorterText ? null : copyProblem(sourceField, targetField)) ??
+        (shorterText || moment
+          ? null
+          : copyProblem(sourceField, targetField)) ??
         amountProblem(def, sourceField, targetField, copied);
       if (problem) return problem;
     } else if (sourceLink && targetLink) {
@@ -1079,11 +1110,18 @@ export function documentGenerationProblem(
     create.header,
     perLinked ? [source, perLinked] : perLine ? [source, perLine] : source,
     target,
-    new Set([...(back ? [back.relationId] : []), ...stamp]),
+    new Set([
+      ...(back ? [back.relationId] : []),
+      ...stamp,
+      ...(create.mark ? [create.mark.fieldId] : []),
+    ]),
     copied,
     builtIn,
+    plainCreate(create),
   );
   if (headerProblem) return headerProblem;
+  const marked = markProblem(v6, decl, create, target, stamp);
+  if (marked) return marked;
   const own = create.ownLine;
   if (own) {
     if (create.lines || create.perLine || builtIn)
@@ -1200,6 +1238,99 @@ export function documentGenerationProblem(
   )
     return `${decl.label} must check each line's unit as ${target.label} declares.`;
   return operationProblem(def, decl, source);
+}
+
+/** The choices a button may write into a record it makes: not worked out, and
+ * not the stage, which only an action changes. */
+export function markFields(
+  def: VersionedNormalizedApplicationPackage,
+  entityId: string,
+): readonly {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly options: readonly {
+    readonly optionId: string;
+    readonly label: string;
+  }[];
+}[] {
+  if (def.languageVersion !== 'v6') return [];
+  const v6 = def as Def;
+  const written = serverWritten(v6);
+  return v6.fields.flatMap(({ fieldId, label, fieldType, entity, ...rest }) =>
+    entity.targetId === entityId &&
+    isActive(rest) &&
+    fieldType.kind === 'enumFieldType' &&
+    !written.has(fieldId)
+      ? [{ fieldId, label, options: fieldType.options }]
+      : [],
+  );
+}
+
+/**
+ * RECORD-FOLLOWS-2: two buttons that make one record of the same type from the
+ * whole of the same one. The store takes both for one thing raised twice, so
+ * the company names the choice that tells them apart: each writes its own.
+ */
+export const toldApart = (
+  one: DocumentGenerationDeclaration['target'],
+  two: DocumentGenerationDeclaration['target'],
+): boolean =>
+  one.kind === 'create' &&
+  two.kind === 'create' &&
+  one.mark !== undefined &&
+  one.mark.fieldId === two.mark?.fieldId &&
+  one.mark.optionId !== two.mark.optionId;
+
+/** What a button's record answers for in the once-store (0274, 0328). */
+export const raisedTable = ({
+  operationId,
+  target,
+}: Pick<DocumentGenerationDeclaration, 'operationId' | 'target'>): string =>
+  target.kind !== 'create'
+    ? ''
+    : (target.lines?.fromRelationId ?? (target.mark ? operationId : ''));
+
+function markProblem(
+  v6: Def,
+  decl: DocumentGenerationDeclaration,
+  create: DocumentGenerationCreateTarget,
+  target: DocumentGenerationHolder,
+  stamp: ReadonlySet<string>,
+): string | null {
+  if (!create.mark) return null;
+  if (!plainCreate(create))
+    return `${decl.label} copies lines or makes several records; it cannot write a choice as well.`;
+  const { fieldId, optionId } = create.mark;
+  const field = markFields(v6, target.entityId).find(
+    (one) => one.fieldId === fieldId && !stamp.has(fieldId),
+  );
+  if (!field)
+    return `Choose a choice field of ${target.label} for ${decl.label} to write.`;
+  if (!field.options.some((one) => one.optionId === optionId))
+    return `Choose one of the choices of ${field.label} for ${decl.label} to write.`;
+  const others = documentGenerationsOf(v6).filter(
+    (one) =>
+      one.operationId !== decl.operationId &&
+      one.target.kind === 'create' &&
+      one.target.entityId === create.entityId,
+  );
+  const beside = others.filter(
+    (one) => one.sourceEntityId === decl.sourceEntityId,
+  );
+  const twin = beside.find((one) => !toldApart(one.target, create));
+  if (twin)
+    return `${decl.label} and ${twin.label} both make a ${target.label} from the same record. Let each write a choice of its own into the same field, so they can be told apart.`;
+  // One made "for each linked record" answers for whatever is made from it.
+  const each = others.find(
+    ({ target: { ...one } }) =>
+      one.kind === 'create' &&
+      one.perLinked !== undefined &&
+      v6.relations.find((r) => r.relationId === one.perLinked!.relationId)
+        ?.sourceEntity.targetId === decl.sourceEntityId,
+  );
+  return beside.length && each
+    ? `${each.label} makes one ${target.label} for each of these records, so two buttons that each make one of their own cannot stand beside it.`
+    : null;
 }
 
 /**

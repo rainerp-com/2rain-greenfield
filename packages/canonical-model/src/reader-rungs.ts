@@ -81,7 +81,10 @@ import { COMPANY_BUDGET_OPERATION_READER } from './company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
 import { DUE_TERMS_OPERATION_READER } from './due-terms.js';
-import { RECORD_FOLLOWER_OPERATION_READER } from './record-follower.js';
+import {
+  RECORD_FOLLOWER_OPERATION_READER,
+  RECORDS_APART_OPERATION_READER,
+} from './record-follower.js';
 import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
 import { LINKED_VIEW_SURFACE_READER } from './linked-view-filter.js';
 import { ORDERED_COST_SURFACE_READER } from './ordered-cost.js';
@@ -562,6 +565,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   DUE_AGAIN_OPERATION_READER,
   DUE_TERMS_OPERATION_READER,
   RECORD_FOLLOWER_OPERATION_READER,
+  RECORDS_APART_OPERATION_READER,
   OWN_NUMBERING_OPERATION_READER,
   DOCUMENT_EMAIL_OPERATION_READER,
   DOCUMENT_SENDING_OPERATION_READER,

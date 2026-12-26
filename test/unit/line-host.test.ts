@@ -19,7 +19,10 @@ import {
   HELD_PRICE_OPERATION_READER,
   RESULT_MARK_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
-import { RECORD_FOLLOWER_OPERATION_READER } from '../../packages/canonical-model/src/record-follower.js';
+import {
+  RECORD_FOLLOWER_OPERATION_READER,
+  RECORDS_APART_OPERATION_READER,
+} from '../../packages/canonical-model/src/record-follower.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
@@ -298,6 +301,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DUE_TERMS_OPERATION_READER,
     RECORD_FOLLOWER_OPERATION_READER,
     RESULT_MARK_OPERATION_READER,
+    RECORDS_APART_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

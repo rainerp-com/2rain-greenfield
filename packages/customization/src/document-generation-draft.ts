@@ -13,6 +13,7 @@ import {
   builtInGenerationSource,
   generationSourceOf,
   generationTargetOf,
+  markFields,
   type VersionedNormalizedApplicationPackage,
   lineStockBindings,
 } from '@north-star/canonical-model';
@@ -95,6 +96,8 @@ export interface GenerationChoice {
   readonly label: string;
   /** An amount in a stored currency: that currency is copied as well. */
   readonly withCurrency?: { readonly from: string; readonly to: string };
+  /** RECORD-FOLLOWS-2: a date with a time, copied as such or as its day. */
+  readonly timed?: true;
 }
 
 /** One field or link of the new record and what it may be copied from. */
@@ -128,6 +131,19 @@ export interface DocumentGenerationTarget {
    * name). One more copies a line table of its own; only those are listed.
    */
   readonly beside?: string;
+  /**
+   * RECORD-FOLLOWS-2: the choices a button can write into what it makes. Beside
+   * a button that makes the whole of the same ("whole"), each writes its own:
+   * `writes` is what the first one writes, null where it writes nothing yet.
+   */
+  readonly marks?: readonly {
+    readonly field: string;
+    readonly label: string;
+    /** The new record cannot be saved without it. */
+    readonly required: boolean;
+    readonly options: readonly GenerationChoice[];
+  }[];
+  readonly whole?: { readonly writes: string | null };
   /**
    * MANY-MAKERS-1: made not from the record the button is on but for each
    * record that names it by `link`, while that one is in a ticked stage. The
@@ -182,6 +198,12 @@ export const generationTargetFor = <T extends DocumentGenerationTarget>(
       t.source === source && t.entity === entity && t.forEach?.link === link,
   );
 
+const GenerationMark = z.strictObject({
+  field: id,
+  option: id,
+  first: id.optional(),
+});
+
 /**
  * The drafted choice. Its keys are flat (`raiseFrom`, `creates`) because the
  * drafter's tool schema refuses a key that is an object in one kind and text
@@ -209,6 +231,8 @@ export const DocumentGenerationDraft = z.strictObject({
   repeat: z.enum(['once', 'eachPress']).optional(),
   // MANY-MAKERS-1: one for each record that links here, in these stages.
   forEachLinked: ForEachLinked.optional(),
+  // RECORD-FOLLOWS-2: a choice it writes, and what the first button writes.
+  writesChoice: GenerationMark.optional(),
 });
 export type DocumentGenerationChoice = z.infer<typeof DocumentGenerationDraft>;
 
@@ -232,6 +256,13 @@ export function documentGenerationTargets(
   const relations = rows(source, 'relations').filter(active);
   const fields = rows(source, 'fields').filter(active);
   const linkLabel = relationLabels(source);
+  const timed = new Set(
+    fields
+      .filter(
+        (f) => (f.fieldType as Row | undefined)?.kind === 'dateTimeFieldType',
+      )
+      .map((f) => String(f.fieldId)),
+  );
   const lineTablesOf = (headerId: string) =>
     relations.filter(
       (r) =>
@@ -296,6 +327,8 @@ export function documentGenerationTargets(
     skip: ReadonlySet<string>,
     allowed?: ReadonlySet<string>,
     also?: string,
+    /** RECORD-FOLLOWS-2: dates with a time too, for a button without lines. */
+    moments = false,
   ): GenerationCopy[] | undefined => {
     const into = { entityId: to, label: label(to) };
     const unfilled = documentGenerationUnfilled(def, into, skip);
@@ -321,6 +354,7 @@ export function documentGenerationTargets(
                 holders[1],
                 skip,
                 !!allowed,
+                moments,
               ) !== null
             )
               return [];
@@ -350,6 +384,7 @@ export function documentGenerationTargets(
                   label: `${candidate.label} of the ${label(holder)}`,
                 }),
                 ...(currency && { withCurrency: currency }),
+                ...(timed.has(candidate.id) && { timed: true as const }),
               },
             ];
           }),
@@ -359,6 +394,16 @@ export function documentGenerationTargets(
     const offered = new Set(copies.map((c) => c.to));
     return [...required].every((r) => offered.has(r)) ? copies : undefined;
   };
+  /** RECORD-FOLLOWS-2: the choices a button may write into a new record. */
+  const marksOf = (entityId: string) =>
+    markFields(def, entityId).map(({ fieldId, label: name, options }) => ({
+      field: fieldId,
+      label: name,
+      required: fields.some(
+        (f) => f.fieldId === fieldId && f.presence === 'required',
+      ),
+      options: options.map((one) => ({ id: one.optionId, label: one.label })),
+    }));
   const machineStates = (entityId: string): GenerationChoice[] => {
     const machine = rows(source, 'stateMachines').find(
       (m) => active(m) && targetOf(m.entity) === entityId,
@@ -589,8 +634,59 @@ export function documentGenerationTargets(
         },
       });
     });
-    return lineTables.length
-      ? { ...target, lineTables, beside: there.label }
+    const whole = besideWhole(target, first, there, fits);
+    return lineTables.length || whole
+      ? { ...target, lineTables, beside: there.label, ...whole }
+      : undefined;
+  };
+  /** RECORD-FOLLOWS-2: a second button that makes the whole of the same, told
+   * apart by a choice no other button writes. */
+  const besideWhole = (
+    { source: sourceId, entity, marks }: DocumentGenerationTarget,
+    first: DocumentGenerationChoice,
+    there: (typeof buttons)[number],
+    fits: (choice: DocumentGenerationChoice) => boolean,
+  ): Pick<DocumentGenerationTarget, 'marks' | 'whole'> | undefined => {
+    const written = buttons.flatMap((g) =>
+      g.sourceEntityId === sourceId &&
+      g.target.kind === 'create' &&
+      g.target.entityId === entity &&
+      g.target.mark
+        ? [g.target.mark]
+        : [],
+    );
+    const own = there.target.kind === 'create' ? there.target.mark : undefined;
+    const free = (marks ?? []).flatMap((mark) => {
+      if (own && own.fieldId !== mark.field) return [];
+      const options = mark.options.filter(
+        (one) => !written.some(({ optionId }) => optionId === one.id),
+      );
+      const [option, other] = options;
+      return option &&
+        (own || other) &&
+        fits({
+          ...first,
+          label: `${first.label.slice(0, 50)} (${option.label.slice(0, 7)})`,
+          writesChoice: {
+            field: mark.field,
+            option: option.id,
+            ...(own ? {} : { first: other!.id }),
+          },
+        })
+        ? [{ ...mark, options }]
+        : [];
+    });
+    return free.length
+      ? {
+          marks: free,
+          whole: {
+            writes: own
+              ? ((marks ?? [])
+                  .flatMap(({ options }) => options)
+                  .find(({ id: one }) => one === own.optionId)?.label ?? null)
+              : null,
+          },
+        }
       : undefined;
   };
   const targets: DocumentGenerationTarget[] = [];
@@ -615,10 +711,19 @@ export function documentGenerationTargets(
       const backLinks = backLinksOf(sourceId, entityId);
       if (!backLinks.length) continue;
       // The back links are filled by the button itself.
+      const marks = marksOf(entityId).filter(({ options }) => options.length);
+      // One the new record cannot do without is written by the button.
+      const needed = marks.find((one) => one.required);
       const header = copiesOf(
         sourceId,
         entityId,
-        new Set(backLinks.map((b) => b.id)),
+        new Set([
+          ...backLinks.map((b) => b.id),
+          ...(needed ? [needed.field] : []),
+        ]),
+        undefined,
+        undefined,
+        true,
       );
       if (!header) continue;
       const lineTables = lineTablesFor(sourceId, lineTablesOf(entityId));
@@ -631,6 +736,7 @@ export function documentGenerationTargets(
         states: machineStates(sourceId),
         header,
         lineTables,
+        ...(marks.length ? { marks: needed ? [needed] : marks } : {}),
       };
       // The record-level rules (create and update operations, grants, the
       // record page and its room, a button already there): apply must accept
@@ -648,6 +754,12 @@ export function documentGenerationTargets(
           .filter((c) => c.required)
           .map((c) => ({ from: c.from[0]!.id, to: c.to })),
         ...(settled && { whenStates: settled.map((s) => s.id) }),
+        ...(needed && {
+          writesChoice: {
+            field: needed.field,
+            option: needed.options[0]!.id,
+          },
+        }),
       });
       if (offered)
         targets.push(
@@ -738,6 +850,11 @@ function documentGenerationMember(
   target: DocumentGenerationTarget,
   choice: DocumentGenerationChoice,
 ): DeclareDocumentGeneration {
+  const isTimed = ({ from, to }: { from: string; to: string }) =>
+    target.header
+      .find((copy) => copy.to === to)
+      ?.from.some((one) => one.id === from && one.timed) === true;
+  const moments = choice.copy.filter(isTimed);
   return DeclareDocumentGenerationSchema.parse({
     kind: 'declareDocumentGeneration',
     schemaVersion: 'v6',
@@ -749,7 +866,8 @@ function documentGenerationMember(
       entity: target.entity,
       // A built-in document has no link back (`builtIn`).
       ...(choice.backLink && { backLink: choice.backLink }),
-      header: choice.copy,
+      header: choice.copy.filter((pair) => !isTimed(pair)),
+      ...(moments.length && { moments }),
       ...(choice.copyLines && {
         lines: {
           from: choice.copyLines.from,
@@ -762,8 +880,34 @@ function documentGenerationMember(
       }),
       ...(choice.forEachLinked && { perLinked: choice.forEachLinked }),
       repeat: choice.repeat ?? 'once',
+      ...(choice.writesChoice && { mark: choice.writesChoice }),
     },
   });
+}
+
+/** RECORD-FOLLOWS-2: why the choice it writes does not fit, or null. */
+function markChoiceProblem(
+  { marks = [], whole, beside, entityLabel }: DocumentGenerationTarget,
+  { writesChoice: mark, copyLines }: DocumentGenerationChoice,
+): string | null {
+  const needed = marks.find((one) => one.required);
+  if (!mark)
+    return needed
+      ? `Say what the button writes into ${needed.label}: required on ${entityLabel}.`
+      : null;
+  if (copyLines)
+    return `A button that copies lines writes no choice of its own. Choose No lines, or write nothing.`;
+  const field = marks.find((one) => one.field === mark.field);
+  const listed = (option: string | undefined) =>
+    field?.options.some((one) => one.id === option);
+  if (!field || !listed(mark.option))
+    return `Choose what the button writes from the listed choices of ${entityLabel}: ${marks.map((one) => `${one.label} (${one.options.map((o) => o.label).join(', ')})`).join('; ')}.`;
+  if (whole && whole.writes === null) {
+    if (!listed(mark.first) || mark.first === mark.option)
+      return `Say what “${beside!}” writes into ${field.label} from now on, and another choice than this button.`;
+  } else if (mark.first !== undefined)
+    return 'Only a button that writes nothing yet is given a choice here.';
+  return null;
 }
 
 /** Every copy listed, no field filled twice, every required one filled. */
@@ -830,10 +974,27 @@ export function draftDocumentGeneration(
       throw new Error(
         `A button that makes a ${target.entityLabel} for each ${forEach.entityLabel} copies no lines, and makes one only where there is none yet.`,
       );
-  } else if (target.beside !== undefined && !choice.copyLines)
+  } else if (
+    target.beside !== undefined &&
+    !choice.copyLines &&
+    !(target.whole && choice.writesChoice)
+  )
     throw new Error(
-      `“${target.beside}” makes a ${target.entityLabel} from a ${target.sourceLabel} already. Choose lines of its own for this second button: ${target.lineTables.map((l) => l.fromLabel).join(', ')}.`,
+      `“${target.beside}” makes a ${target.entityLabel} from a ${target.sourceLabel} already. ${[
+        ...(target.whole
+          ? [
+              `Say what this second button writes into a choice of the ${target.entityLabel}: ${target.marks!.map((m) => m.label).join(', ')}.`,
+            ]
+          : []),
+        ...(target.lineTables.length
+          ? [
+              `Choose lines of its own for this second button: ${target.lineTables.map((l) => l.fromLabel).join(', ')}.`,
+            ]
+          : []),
+      ].join(' Or: ')}`,
     );
+  const marked = markChoiceProblem(target, choice);
+  if (marked) throw new Error(marked);
   if (target.builtIn) {
     if (
       choice.backLink !== '' &&
@@ -943,7 +1104,7 @@ export function documentGenerationSentence(
       ...(lines?.short ?? []).flatMap((i) => i.numbers),
     ].find((n) => n.id === id)?.label ?? id;
   const parts = [
-    ...copied(target.header, t.header),
+    ...copied(target.header, [...t.header, ...(t.moments ?? [])]),
     ...(lines
       ? [
           short
@@ -964,7 +1125,13 @@ export function documentGenerationSentence(
   }
   if (target.builtIn)
     return `“${member.label}” on a ${target.sourceLabel} creates a draft ${target.entityLabel}${back ? ` that links back through ${back}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}; once per record, and the ${target.entityLabel} then goes through its own review and approval${states(member, target)}.`;
-  return `“${member.label}” on a ${target.sourceLabel} creates a ${target.entityLabel} that links back${target.backLinks.length > 1 ? ` through ${target.backLinks.find((b) => b.id === t.backLink)?.label ?? 'its link'}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}${t.repeat === 'eachPress' ? '; every press creates another' : '; once per record'}${states(member, target)}.`;
+  const field = target.marks?.find((one) => one.field === t.mark?.field);
+  const option = (one: string | undefined) =>
+    field?.options.find((o) => o.id === one)?.label ?? '';
+  const writes = field
+    ? `. It writes “${option(t.mark!.option)}” into ${field.label}${t.mark!.first ? `, and “${target.beside!}” writes “${option(t.mark!.first)}” there from now on` : ''}, so the two kinds stand in one list and are told apart`
+    : '';
+  return `“${member.label}” on a ${target.sourceLabel} creates a ${target.entityLabel} that links back${target.backLinks.length > 1 ? ` through ${target.backLinks.find((b) => b.id === t.backLink)?.label ?? 'its link'}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}${t.repeat === 'eachPress' ? '; every press creates another' : '; once per record'}${states(member, target)}${writes}.`;
 }
 
 function states(
@@ -1544,6 +1711,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   billTotal: id.optional(),
   // PAIRS-FIX-1: which listed account its lines are posted to.
   billRole: id.optional(),
+  // RECORD-FOLLOWS-2: the listed choice the new record is told apart by.
+  writesChoice: GenerationMark.optional(),
   // RATED-SOURCES-1: the Customize screen's collect form (collect-draft.ts).
   collect: CollectDraft.optional(),
   // HOURS-TO-BILL-1: the Customize screen's clocked-time form.

@@ -1,0 +1,9 @@
+{
+  "packet": "RECORD-FOLLOWS-2",
+  "rationale": {
+    "unobserved": "What a button writes into a choice of the record it makes (documentGenerations target.mark). No first-party package declares one, so the coverage packages do not observe it. documentGenerationProblem is its one check, called by Customize apply and the compiler; test/unit/record-pairs-customize.test.ts takes it through apply, normalization, the refusals, the form and the words, and test/postgres/record-pairs.test.ts and record-pairs-booked what it does on PostgreSQL. Observe it here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.mark.$presence"
+  ]
+}
