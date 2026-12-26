@@ -93,12 +93,14 @@ test(
         await nothing();
 
         const shorter = await changeDates(on, '2026-05-06T10:00');
-        const tooMuch =
-          'That is CAD 112.00 too much: give a credit for CAD 112.00 on HI-';
-        says(shorter.shown, tooMuch);
+        const tooMuch = [
+          'That is CAD 112.00 too much: HI-',
+          ' too much. For it, give a credit for CAD 112.00 on HI-',
+        ];
+        says(shorter.shown, ...tooMuch);
         await shorter.press();
-        says((await on.prepare()).shown, tooMuch);
-        says(words(await on.get()), tooMuch);
+        says((await on.prepare()).shown, ...tooMuch);
+        says(words(await on.get()), ...tooMuch);
         for (const [of, amount] of [
           ['30000', '100'],
           ['3600', '12'],

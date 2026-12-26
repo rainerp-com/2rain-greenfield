@@ -76,7 +76,7 @@ test(
       // Its own draft is refused for such a use, so a person makes the credit.
       assert.match(
         never.shown,
-        /That is CAD 1120\.00 too much: give a credit for CAD 1120\.00 on HI-/u,
+        /That is CAD 1120\.00 too much: HI-.{1,300} too much\. For it, give a credit for CAD 1120\.00 on HI-/u,
       );
       assert.doesNotMatch(never.shown, /drafts/u);
       await done(never.press());

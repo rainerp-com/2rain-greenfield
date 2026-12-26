@@ -441,7 +441,8 @@ test(
             const earlier = await put(on, 'back', '2026-05-09T10:00');
             says(
               earlier.shown,
-              'That is CAD 60.00 too much: give a credit for CAD 60.00 on ',
+              'That is CAD 60.00 too much: HI-',
+              '60.00 too much. For it, give a credit for CAD 60.00 on HI-',
             );
             await done(earlier.press());
             const after = await invoice();
