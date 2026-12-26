@@ -1,0 +1,11 @@
+{
+  "packet": "RENT-STOPS-1",
+  "rationale": {
+    "unobserved": "RENT-STOPS-1 gives a booking role that is collected before it is back the names of its places (booking.places), and a record that follows another one the stop of a booked role as its day (recordFollowers[].date.stopOf), for which its own date (date.from) may be left out. No first-party package declares any. test/unit/rent-stops-customize.test.ts takes them through Customize, compilation, the refusals and the words; test/postgres/rent-stops-moments.test.ts, rent-stops-jobs, rent-stops-stock and rent-stops-together what they do on PostgreSQL. Observe them here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.places.$presence",
+    "authoredLanguage:$.recordFollowers[].date.from.$presence",
+    "authoredLanguage:$.recordFollowers[].date.stopOf.$presence"
+  ]
+}

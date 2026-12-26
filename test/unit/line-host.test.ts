@@ -48,6 +48,7 @@ import {
 import {
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
+  BOOKING_MOMENTS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
 import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
@@ -361,6 +362,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // LOST-UNIT-1B, both in the family of operations.
     BOOKING_LOSS_OPERATION_READER,
     LINKED_STEP_PRESS_OPERATION_READER,
+    BOOKING_MOMENTS_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
