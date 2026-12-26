@@ -16,11 +16,6 @@
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "150.00 agreed for 214.00 of work is 150.00",
           "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/stage-bills-shop.test.ts",
-          "name": "a job that is completed prepares its bill",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -56,11 +51,6 @@
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "a covered draft is not issued beside the total",
           "expected": "Missing expected rejection"
-        },
-        {
-          "file": "test/postgres/stage-bills-shop.test.ts",
-          "name": "a job that is completed prepares its bill",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -78,11 +68,6 @@
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "billed before it was agreed is named by number",
           "expected": "Expected values|did not match"
-        },
-        {
-          "file": "test/postgres/stage-bills-shop.test.ts",
-          "name": "a job that is completed prepares its bill",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -100,11 +85,6 @@
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "two totals on one job are refused, both named",
           "expected": "did not match"
-        },
-        {
-          "file": "test/postgres/stage-bills-shop.test.ts",
-          "name": "a job that is completed prepares its bill",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -122,11 +102,6 @@
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "a mark is held once its line is billed",
           "expected": "strictly unequal"
-        },
-        {
-          "file": "test/postgres/stage-bills-shop.test.ts",
-          "name": "a job that is completed prepares its bill",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -144,11 +119,6 @@
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "an extra on top: 150.00 and 32.00",
           "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/stage-bills-shop.test.ts",
-          "name": "a job that is completed prepares its bill",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -166,11 +136,6 @@
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "135.00 instead of 120.00, plus 20 %: 18.00 more",
           "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/stage-bills-shop.test.ts",
-          "name": "a job that is completed prepares its bill",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -188,11 +153,6 @@
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "a price of somebody’s own makes no difference",
           "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/stage-bills-shop.test.ts",
-          "name": "a job that is completed prepares its bill",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -246,11 +206,6 @@
           "file": "test/postgres/stage-bills-sections.test.ts",
           "name": "one that is only offered takes no part",
           "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/stage-bills-sections.test.ts",
-          "name": "a deposit follows its sections",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -302,11 +257,6 @@
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "150.00 agreed for 214.00 of work is 150.00",
           "expected": "Expected values to be strictly equal"
-        },
-        {
-          "file": "test/postgres/stage-bills-shop.test.ts",
-          "name": "a job that is completed prepares its bill",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -329,11 +279,6 @@
           "file": "test/postgres/stage-bills-limits.test.ts",
           "name": "drafted anew by a button since: said, and stays",
           "expected": "Expected values|deep-equal"
-        },
-        {
-          "file": "test/postgres/stage-bills-limits.test.ts",
-          "name": "the limit, the closing and the undo",
-          "expected": "subtests? failed"
         }
       ]
     },
@@ -351,11 +296,6 @@
           "file": "test/postgres/stage-bills-limits.test.ts",
           "name": "150.00 agreed is within a limit of 300.00",
           "expected": "Expected values to be strictly equal"
-        },
-        {
-          "file": "test/postgres/stage-bills-limits.test.ts",
-          "name": "the limit, the closing and the undo",
-          "expected": "subtests? failed"
         }
       ]
     },

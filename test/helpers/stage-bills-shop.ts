@@ -126,7 +126,10 @@ export function billing(w: Workshop) {
           .sort((a, b) => Number(b.amount) - Number(a.amount)),
       });
     }
-    return found;
+    // The largest first: a list has no order of its own.
+    const sum = ({ lines: of }: (typeof found)[number]) =>
+      of.reduce((all, { amount }) => all + Number(amount), 0);
+    return found.sort((a, b) => sum(b) - sum(a));
   };
   /** The amounts on the bills made since `fresh`, one list for each bill. */
   const amounts = async () =>
