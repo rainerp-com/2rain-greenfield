@@ -492,6 +492,18 @@ test('TIME-TOTALS-1 record page: a clocked total reads its value, says when a cl
       ' (a clock was left running?)',
     ],
   );
+  // A number of entries is no number of hours: it says that one still runs.
+  assert.equal(
+    clockedTotalCells(
+      [{ fieldId: 'own', source: 'timeEntries', operator: 'count' }],
+      columns,
+      { c1: '3' },
+      [],
+      { own: { clocks: 1, hours: '0.50', with: '3' } },
+      { own: '3' },
+    ).c1,
+    '3 · A clock is still running; its time is not in this yet.',
+  );
   // The record itself keeps what has ended: only a page asks for the other.
   const record = { values: ended, runningTime: running };
   assert.deepEqual(withRunningClocks(record).values, {

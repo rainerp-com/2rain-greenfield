@@ -1,6 +1,8 @@
 import {
+  billsHoursOf,
   clockOperations,
   clockStartHosts,
+  NAMED_WORK_CHARGE,
 } from '../../canonical-model/src/clock-starts.js';
 
 /** CLOCKS-1: what the author and the approver read of how a clock starts. */
@@ -53,7 +55,7 @@ export function clockStartChangeSentences(from: unknown, to: unknown) {
         (host) => host.entityId === entityId,
       )?.parent?.label;
       out.push(
-        `On a ${parent ?? 'record'} a person may type what they do and clock in: a ${type} with that text in ${field(now.named.textFieldId)} is made, and the clock runs on it. It has no price, so nothing charges it until somebody gives it one. Who may not add a ${type} cannot do this.`,
+        `On a ${parent ?? 'record'} a person may type what they do and clock in: a ${type} with that text in ${field(now.named.textFieldId)} is made, and the clock runs on it. It has no price: ${NAMED_WORK_CHARGE[billsHoursOf((to as { documentGenerations?: unknown }).documentGenerations, entityId) ? 'hours' : 'none']}. Who may not add a ${type} cannot do this.`,
       );
     }
   }

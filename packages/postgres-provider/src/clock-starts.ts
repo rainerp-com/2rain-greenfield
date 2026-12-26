@@ -81,6 +81,11 @@ export const namedWork: Host<'namedWork'> = async (
     [context.tenantId, context.environmentId, createOperationId, createKey],
   );
   if (rowCount) return { done: true, label, company: '', number: {} };
+  // Two people who name work on one record at once wait for each other, before
+  // any row is held, so that no line number is given twice.
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+    `named-work:${context.tenantId}:${context.environmentId}:${parentId}`,
+  ]);
   return withModuleRuntimeRole(client, async () => {
     const found = await client.query<{ company: string }>(
       `SELECT ${q(parent.legalEntity?.column)}::text AS company

@@ -11,13 +11,20 @@ import test from 'node:test';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
   fabricationAuthored,
+  repairAuthored,
   releaseOf,
   SHIFT,
+  start,
   STEP,
+  STEP_PRICE,
   STEP_WORK,
+  TASK_AMOUNT,
+  TASK_PRICES,
+  tasksWithAmount,
   WORK,
   WORK_HOURS,
   WORK_LEFT,
+  WORK_STEP_PRICE,
 } from '../helpers/clocks-fixture.js';
 import {
   at,
@@ -25,6 +32,7 @@ import {
   field,
   type ClocksWorld,
 } from '../helpers/clocks-world.js';
+import { applied } from '../helpers/line-host-fixture.js';
 import { outcome } from '../helpers/time-clock-world.js';
 
 let shared: Promise<ClocksWorld> | undefined;
@@ -160,6 +168,27 @@ test('named work has no price until somebody gives it one, and stays in its comp
   );
   await w.clock(at('2032-06-01', '09:30'));
   await c.stop(w.ben, true);
+});
+
+test('the compiler takes a price that is worked out, and refuses it beside named work, whichever comes first', () => {
+  const plain = fabricationAuthored(false);
+  const compiled = (chain: Parameters<typeof applied>[1]) => {
+    const authored = applied(plain, chain);
+    authored.package = plain.package;
+    return releaseOf(authored);
+  };
+  const lines = applied(repairAuthored(), [...TASK_PRICES, TASK_AMOUNT]);
+  lines.package = plain.package;
+  const refused =
+    /fills itself in, so a .* would be charged with nobody pricing it/u;
+  // Each of the designs without the choice is one the compiler takes.
+  assert.ok(compiled([WORK_STEP_PRICE, STEP_PRICE]));
+  assert.throws(
+    () => compiled([WORK_STEP_PRICE, start(STEP, 'name'), STEP_PRICE]),
+    refused,
+  );
+  assert.throws(() => releaseOf(lines), refused);
+  assert.ok(releaseOf(tasksWithAmount()));
 });
 
 test('an application without the choice compiles without a trace of it', () => {

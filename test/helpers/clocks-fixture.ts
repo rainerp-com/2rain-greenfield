@@ -150,3 +150,74 @@ export const releaseOf = (authored: Row) =>
     authored,
     customPermissionBindings(authored),
   );
+
+// ---- Prices that are worked out (review B1) ----------------------------------
+const number = (on: string, label: string) =>
+  patch({
+    kind: 'addField',
+    entity: entity(on),
+    field: { label, type: 'decimal', scale: 2 },
+  });
+const read = (fieldId: string) => ({ kind: 'field', fieldId });
+const times = (left: unknown, right: unknown) => ({
+  kind: 'arithmetic',
+  operator: 'multiply',
+  left,
+  right,
+});
+const worked = (
+  on: string,
+  name: string,
+  expression: unknown,
+  empty: Readonly<Record<string, string>> = {},
+) =>
+  patch({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity(on),
+    value: {
+      kind: 'derived',
+      fieldId: field(on, name),
+      expression,
+      ...(Object.keys(empty).length && {
+        absentAs: Object.entries(empty).map(([id, value]) => ({
+          fieldId: field(on, id),
+          value,
+        })),
+      }),
+    },
+  });
+/** Price x Quantity on a task; an empty price counts as 45.00. */
+export const TASK_PRICES = ['Price', 'Quantity', 'Amount'].map((label) =>
+  number(TASK, label),
+);
+export const TASK_AMOUNT = worked(
+  TASK,
+  'amount',
+  times(read(field(TASK, 'price')), read(field(TASK, 'quantity'))),
+  { price: '45', quantity: '1' },
+);
+/** The same without a word on what an empty one counts as: no value. */
+export const TASK_AMOUNT_OPEN = worked(
+  TASK,
+  'amount',
+  times(read(field(TASK, 'price')), read(field(TASK, 'quantity'))),
+);
+/** The price of a step is what its work says a step costs. */
+export const WORK_STEP_PRICE = number(WORK, 'Price per step');
+export const STEP_PRICE = worked(STEP, 'price', {
+  kind: 'path',
+  relationIds: [STEP_WORK],
+  fieldId: field(WORK, 'price_per_step'),
+});
+/** The repair shop with that amount, its day rule, and no named work. */
+export function tasksWithAmount(base: Row = readApp()): Row {
+  const authored = applied(base, [
+    ...repairBefore(base),
+    REPAIR_CHOICES[0]!,
+    ...TASK_PRICES,
+    TASK_AMOUNT,
+  ]);
+  authored.package = base.package;
+  return authored;
+}

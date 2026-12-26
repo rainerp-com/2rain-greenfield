@@ -17,8 +17,10 @@ import {
   stageMovesOf,
 } from '../../../packages/canonical-model/src/clock-stages.js';
 import {
+  billsHoursOf,
   clockOperations,
   dayStartOf,
+  NAMED_WORK_CHARGE,
 } from '../../../packages/canonical-model/src/clock-starts.js';
 import type { ClockStageRule } from '../../../packages/canonical-model/src/time-clock.js';
 import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
@@ -483,6 +485,7 @@ export interface CompositionData {
         readonly entityId: string;
         readonly label: string;
         readonly key: string;
+        readonly charge: keyof typeof NAMED_WORK_CHARGE;
       }
     | undefined;
   clockAsk?: {
@@ -1146,8 +1149,10 @@ async function clockNamed(
   const operations = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const { surfaces } = view.projections.surface.payload as {
+  const { surfaces, documentGenerations } = view.projections.surface
+    .payload as {
     readonly surfaces?: unknown;
+    readonly documentGenerations?: unknown;
   };
   for (const { clock } of clockOperations({ operations })) {
     const rule = clock.named && namedClockOf(view, clock.entityId);
@@ -1172,6 +1177,9 @@ async function clockNamed(
         entityId: rule.entityId,
         label: resourceLabel(view, rule.entityId),
         key: randomUUID(),
+        charge: billsHoursOf(documentGenerations, rule.entityId)
+          ? ('hours' as const)
+          : ('none' as const),
       };
   }
   return undefined;
@@ -3490,7 +3498,7 @@ export function lineRemovalWords(
     return `You may not see the time of this line. If hours are clocked on it: ${after[0]!.toLowerCase()}${after.slice(1)}`;
   const running = line.runningTime?.[hoursFieldId];
   return typeof hours === 'string' && (running || /[1-9]/u.test(hours))
-    ? `${hours} hours are clocked on this line${running ? ` and ${running.hours} are still running` : ''}. ${after}`
+    ? `${hours} hours are clocked on this line${running?.clocks ? ` and ${running.hours} are still running` : running?.forgotten ? ', and a clock was left running on it' : ''}. ${after}`
     : null;
 }
 
@@ -4150,7 +4158,7 @@ export function renderCompositionActions(
     .concat(
       data.clockNamed
         ? [
-            `<form method="post" action="/?timeClock=named" data-clock-named><input type="hidden" name="type" value="${h(data.clockNamed.entityId)}"><input type="hidden" name="on" value="${h(data.record.recordId)}"><input type="hidden" name="key" value="${h(data.clockNamed.key)}"><input type="hidden" name="returnTo" value="${h(data.url)}"><label>What do you do? <input name="text" maxlength="200" required></label><button type="submit">Clock in on it</button><p class="hint">For work that is not written down here yet. It is added to ${h(data.clockNamed.label)} without a price, and nothing charges it until somebody gives it one.</p></form>`,
+            `<form method="post" action="/?timeClock=named" data-clock-named><input type="hidden" name="type" value="${h(data.clockNamed.entityId)}"><input type="hidden" name="on" value="${h(data.record.recordId)}"><input type="hidden" name="key" value="${h(data.clockNamed.key)}"><input type="hidden" name="returnTo" value="${h(data.url)}"><label>What do you do? <input name="text" maxlength="200" required></label><button type="submit">Clock in on it</button><p class="hint">For work that is not written down here yet. It is added to ${h(data.clockNamed.label)} without a price: ${NAMED_WORK_CHARGE[data.clockNamed.charge]}.</p></form>`,
           ]
         : [],
     )
@@ -10199,6 +10207,7 @@ export function clockedTotalCells(
   rollups: readonly {
     readonly fieldId: string;
     readonly source?: string;
+    readonly operator?: string;
     readonly aggregandTotal?: { readonly source?: string };
   }[],
   columns: readonly { readonly columnId: string; readonly field: string }[],
@@ -10229,8 +10238,13 @@ export function clockedTotalCells(
       continue;
     }
     const own = clocked.has(field) ? ended[field] : null;
+    // A number of entries counts the ended ones; a running clock is none yet.
+    const counted = rollups.some(
+      (one) => one.fieldId === field && one.operator === 'count',
+    );
+    const time = running[field];
     const note = timeTotalNote(
-      running[field],
+      counted && time ? { ...time, with: null } : time,
       typeof own === 'string' ? own : null,
       clocked.get(field),
     );

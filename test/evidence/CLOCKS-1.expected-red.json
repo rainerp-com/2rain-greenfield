@@ -22,19 +22,19 @@
     },
     {
       "name": "clocks-named-work-has-no-price",
-      "claim": "Work a person only named is charged by nobody: a type whose price fills itself in from its record cannot have the choice.",
+      "claim": "Work a person only named is charged by nobody: a type whose price fills itself in or is worked out without anybody cannot have the choice.",
       "file": "packages/canonical-model/src/clock-starts.ts",
-      "original": "    if (priced !== null)",
-      "replacement": "    if (priced !== null && false)",
+      "original": "      [of('derivedDecimals'), works],",
+      "replacement": "      [[], works],",
       "test": {
         "files": ["test/unit/declare-clock-start-customize.test.ts"],
-        "namePattern": "^refused in words: nothing to change, no field, no answer for the end, a price that fills itself in$"
+        "namePattern": "^a price that is worked out charges named work too: refused with the choice, before it or after it; one without a value stays allowed$"
       },
       "kills": [
         {
           "file": "test/unit/declare-clock-start-customize.test.ts",
-          "name": "refused in words: nothing to change, no field, no answer for the end, a price that fills itself in",
-          "expected": "Cannot read properties of null"
+          "name": "a price that is worked out charges named work too: refused with the choice, before it or after it; one without a value stays allowed",
+          "expected": "nothing said"
         }
       ]
     },

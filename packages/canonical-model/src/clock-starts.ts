@@ -208,36 +208,131 @@ export function clockStartHosts(definition: unknown): ClockStartHost[] {
   });
 }
 
-/** What prices a named record with nobody pricing it: a value that starts from
- * the record it belongs to, or is fixed. Null when it stays without a price. */
+const NUMBERS = new Set([
+  'moneyFieldType',
+  'exactDecimalFieldType',
+  'integerFieldType',
+]);
+
+/** Whether a term of a calculation can have a value where only the fields in
+ * `given` and the records behind `parent` have one. Nothing is passed over: a
+ * condition is taken as answered, so either of its two sides is enough. */
+function canHaveValue(
+  term: unknown,
+  given: ReadonlySet<string>,
+  empty: ReadonlySet<string>,
+  parent: string,
+): boolean {
+  if (typeof term !== 'object' || term === null) return true;
+  const node = term as Json;
+  const read = (inner: unknown) => canHaveValue(inner, given, empty, parent);
+  switch (node.kind) {
+    case 'field':
+      return given.has(String(node.fieldId)) || empty.has(String(node.fieldId));
+    case 'path':
+      return (
+        (node.relationIds as readonly unknown[])[0] === parent ||
+        empty.has(String(node.fieldId))
+      );
+    case 'conditional':
+      return read(node.then) || read(node.else);
+    default:
+      return Object.values(node).every(read);
+  }
+}
+
+/**
+ * What prices a named record with nobody pricing it, by its label: a value
+ * that starts from the record it belongs to or is fixed, or one that is worked
+ * out from such values, from fixed numbers, from what an empty field counts as,
+ * or from that other record. Null when it stays without a price. A number that
+ * is no price is named as well: where it is not certain, the choice is refused.
+ * A figure worked out only when it is read cannot be billed and is left out.
+ */
 export function selfPricedBy(
   definition: unknown,
   entityId: string,
   relationId: string,
 ): string | null {
-  const rule = rows(definition, 'resolvedValues').find((one) => {
-    const otherwise = one.otherwise as Json | undefined;
-    const field = rows(definition, 'fields').find(
-      (f) => f.fieldId === one.fieldId,
+  const own = rows(definition, 'fields').filter(
+    (f) => active(f) && target(f.entity) === entityId,
+  );
+  const numeric = (fieldId: unknown) =>
+    own.some(
+      (f) =>
+        f.fieldId === fieldId &&
+        NUMBERS.has(String((f.fieldType as Json | undefined)?.kind)),
     );
-    const kind = (field?.fieldType as Json | undefined)?.kind;
+  const of = (key: string) =>
+    rows(definition, key).filter(
+      (one) => active(one) && one.entityId === entityId,
+    );
+  // The line number and what has a default stand there from the start.
+  const given = new Set([
+    docgenLineNumberFieldId(entityId),
+    ...own
+      .filter((f) => f.defaultValue !== undefined)
+      .map((f) => String(f.fieldId)),
+  ]);
+  const starts = (rule: Json): boolean => {
+    const otherwise = rule.otherwise as Json | undefined;
+    return rule.kind === 'start'
+      ? rule.relationId === relationId ||
+          (rule.relationId === undefined &&
+            given.has(String(rule.sourceFieldId))) ||
+          otherwise?.relationId === relationId ||
+          otherwise?.kind === 'fixed'
+      : // A price list is asked for the item or the kind on the line.
+        given.has(String(rule.referenceFieldId));
+  };
+  const works = (rule: Json): boolean =>
+    canHaveValue(
+      rule.expression,
+      given,
+      new Set(rows(rule, 'absentAs').map((one) => String(one.fieldId))),
+      relationId,
+    );
+  const filled: string[] = [];
+  // One value may be made of the next, in any order.
+  for (let more = true; more;) {
+    more = false;
+    for (const [rules, has] of [
+      [of('resolvedValues'), starts],
+      [of('derivedDecimals'), works],
+    ] as const)
+      for (const rule of rules) {
+        const fieldId = String(rule.fieldId);
+        if (given.has(fieldId) || !has(rule)) continue;
+        given.add(fieldId);
+        if (numeric(fieldId)) filled.push(fieldId);
+        more = true;
+      }
+  }
+  const [first] = filled;
+  return first === undefined
+    ? null
+    : String(own.find((f) => f.fieldId === first)?.label ?? first);
+}
+
+/** Whether a button bills the hours of a type at a rate kept elsewhere: on a
+ * linked record or in a table of people. Named work is billed so as well. */
+export const billsHoursOf = (generations: unknown, entityId: string): boolean =>
+  rows({ generations }, 'generations').some((one) => {
+    const lines = (one.target as Json | undefined)?.lines as Json | undefined;
     return (
       active(one) &&
-      one.entityId === entityId &&
-      one.kind === 'start' &&
-      (kind === 'moneyFieldType' || kind === 'exactDecimalFieldType') &&
-      (one.relationId === relationId ||
-        otherwise?.relationId === relationId ||
-        otherwise?.kind === 'fixed')
+      one.sourceEntityId === entityId &&
+      lines?.kind === 'time' &&
+      (lines.rate as Json | undefined)?.kind !== 'field'
     );
   });
-  return rule
-    ? String(
-        rows(definition, 'fields').find((f) => f.fieldId === rule.fieldId)
-          ?.label ?? rule.fieldId,
-      )
-    : null;
-}
+
+/** What nobody has priced, and what is billed all the same. */
+export const NAMED_WORK_CHARGE = {
+  none: 'nothing charges it until somebody gives it one',
+  hours:
+    'only its hours are billed, by the button that bills the time of all of them, at the rate kept there',
+} as const;
 
 export const CLOCK_START_SENTENCES = {
   day: 'The day can start with the first clock on a job only on a record type that clocks the whole day, once people clock on jobs, with one text field that takes the person and the day and nothing else that must be filled in.',
@@ -245,7 +340,7 @@ export const CLOCK_START_SENTENCES = {
   work: (label: string) =>
     `A person can name a ${label} while clocking in only where its records belong to one other record and need nothing but one text.`,
   priced: (label: string, field: string) =>
-    `“${field}” of ${label} fills itself in, so a ${label} somebody only named would be charged with nobody pricing it. Take that starting value off first, or leave this choice out.`,
+    `“${field}” of ${label} fills itself in, so a ${label} somebody only named would be charged with nobody pricing it. Take off what fills it in first, or leave this choice out.`,
 } as const;
 
 /** The compiler's check of both choices; null when all hold. */

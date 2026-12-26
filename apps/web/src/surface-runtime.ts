@@ -7115,15 +7115,15 @@ async function listTotals(
           },
           { onlyTotals },
         );
-        return result.outcome === 'exact' ? result.records[0] : undefined;
+        // Shown, compared and coloured by one figure: with the running clock.
+        const [record] = result.records;
+        return result.outcome === 'exact' && record
+          ? withRunningClocks(record)
+          : undefined;
       },
       text: (record, field) =>
-        displayFieldValue(
-          view,
-          record,
-          field,
-          withRunningClocks(record).values[field]!,
-        ) + runningBeside(record.runningTime?.[field]),
+        displayFieldValue(view, record, field, record.values[field]!) +
+        runningBeside(record.runningTime?.[field]),
     }),
   };
 }

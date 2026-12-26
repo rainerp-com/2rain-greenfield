@@ -470,7 +470,10 @@ test('by the pages: she says what she does on the job, the page counts the clock
   const page = `${at0.pathname}${at0.search}`;
   try {
     const named = formOf(await get(page), /data-clock-named/u);
-    assert.match(named, /It is added to Tasks without a price/u);
+    assert.match(
+      named,
+      /It is added to Tasks without a price: nothing charges it until/u,
+    );
     const refused = await press(named, { text: ' ' });
     assert.equal(refused.status, 422);
     assert.match(await refused.text(), /Say in a few words what you do/u);

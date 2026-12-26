@@ -17,9 +17,16 @@ import { clockStartChangeSentences } from '../../packages/customization/src/cloc
 import { renderTimeClockIndicator } from '../../apps/web/src/surface-composition.js';
 import {
   DAY,
+  fabricationAuthored,
   REPAIR_CHOICES,
   repairBefore,
   start,
+  STEP,
+  STEP_PRICE,
+  TASK_AMOUNT,
+  TASK_AMOUNT_OPEN,
+  TASK_PRICES,
+  WORK_STEP_PRICE,
 } from '../helpers/clocks-fixture.js';
 import { applied, JOB_ID, TASK } from '../helpers/line-host-fixture.js';
 import { readApp } from '../helpers/time-totals-fixture.js';
@@ -120,6 +127,50 @@ test('refused in words: nothing to change, no field, no answer for the end, a pr
   );
 });
 
+test('a price that is worked out charges named work too: refused with the choice, before it or after it; one without a value stays allowed', () => {
+  const refused = (design: Json, step: unknown) => {
+    const outcome = customization.applyCustomizationPatches(design, [
+      customization.CustomizationPatchSchema.parse(step),
+    ]);
+    // A change that is not refused where it is made is refused by the compiler.
+    return outcome.status === 'refused'
+      ? outcome.message
+      : (clockStartProblem((outcome as { authored: Json }).authored)?.rule ??
+          'nothing said');
+  };
+  const filled =
+    /“Amount” of Tasks fills itself in, so a Tasks somebody only named would be charged with nobody pricing it/u;
+  const priced = applied(before, [...TASK_PRICES, TASK_AMOUNT]);
+  assert.match(refused(priced, REPAIR_CHOICES[1]), filled);
+  assert.ok(
+    !customization
+      .customizationTargets(normal(priced) as never)
+      .clockStartOffers!.some((one) => one.sort === 'work'),
+    'a type that prices itself is offered',
+  );
+  // The formula comes after the choice.
+  assert.match(
+    refused(applied(after, TASK_PRICES), TASK_AMOUNT),
+    filled,
+    'a formula added later charges named work',
+  );
+  // Price times quantity with both empty has no value: nobody is charged.
+  const open = applied(before, [...TASK_PRICES, TASK_AMOUNT_OPEN]);
+  assert.equal(clockStartProblem(applied(open, REPAIR_CHOICES)), null);
+  // The other shop: the step takes its price from its work.
+  const works = applied(fabricationAuthored(false), [WORK_STEP_PRICE]);
+  const choice = start(STEP, 'name');
+  assert.equal(clockStartProblem(applied(works, [choice])), null);
+  assert.match(
+    refused(applied(works, [STEP_PRICE]), choice),
+    /“Price” of Step fills itself in/u,
+  );
+  assert.match(
+    refused(applied(works, [choice]), STEP_PRICE),
+    /“Price” of Step fills itself in/u,
+  );
+});
+
 test('the approver reads what starts, what ends, who cannot, and that nothing charges named work', () => {
   const said = clockStartChangeSentences(before, after).join('\n');
   for (const part of [
@@ -130,6 +181,23 @@ test('the approver reads what starts, what ends, who cannot, and that nothing ch
     /nothing charges it until somebody gives it one/u,
   ])
     assert.match(said, part);
+  // Where a button bills hours at a rate kept elsewhere, that is said instead.
+  const bills = (rate: Json) => ({
+    ...after,
+    documentGenerations: [
+      {
+        sourceEntityId: `${NS}:entity.${TASK}`,
+        target: { lines: { kind: 'time', rate } },
+      },
+    ],
+  });
+  const words = (design: Json) =>
+    clockStartChangeSentences(before, design).join('\n');
+  assert.match(
+    words(bills({ kind: 'linked' })),
+    /It has no price: only its hours are billed, by the button that bills the time/u,
+  );
+  assert.match(words(bills({ kind: 'field' })), /nothing charges it until/u);
   assert.deepEqual(clockStartChangeSentences(after, after), []);
   assert.match(
     clockStartChangeSentences(after, before).join('\n'),
