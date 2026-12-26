@@ -74,8 +74,8 @@
       "name": "ordered-parts-1-credit-gives-back",
       "claim": "What a supplier credits of a bill line is ordered again (silent harm: 24.00 still to come is in no figure).",
       "file": "packages/postgres-provider/src/record-ordered-read.ts",
-      "original": "quantity === null || less === null ? null : quantity - less;",
-      "replacement": "quantity === null || less === null ? null : quantity;",
+      "original": "else if (quantity !== null) quantity -= less;",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/ordered-parts.test.ts"]
       },
@@ -84,6 +84,23 @@
           "file": "test/postgres/ordered-parts.test.ts",
           "name": "grinding by quantity: 10 at 12.00",
           "expected": "what the supplier credited did not come back"
+        }
+      ]
+    },
+    {
+      "name": "ordered-parts-1-price-credit",
+      "claim": "A credit for the price gives no quantity back (silent harm: 20.00 ordered for work that is finished and billed).",
+      "file": "packages/postgres-provider/src/record-ordered-read.ts",
+      "original": "if (less === null) priceOnly = true;",
+      "replacement": "if (less === null) quantity = null;",
+      "test": {
+        "files": ["test/postgres/ordered-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ordered-parts.test.ts",
+          "name": "a credit for the price gives no quantity back",
+          "expected": "a lower price made finished work ordered again"
         }
       ]
     },

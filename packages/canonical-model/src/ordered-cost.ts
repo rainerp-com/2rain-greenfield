@@ -433,7 +433,8 @@ export const orderedPartsDeclared = (def: unknown): boolean =>
 /** One line of a standing bill, less what a supplier credited of it. */
 export interface BilledPart {
   readonly amount: bigint;
-  /** In the ordered line's own unit; null: it, or a credit of it, says none. */
+  /** In the ordered line's own unit, less what credits say came back; null:
+   * the bill's line says none. */
   readonly quantity: bigint | null;
 }
 /** Exact decimals are integers of nine places; a cent is seven of them. */
@@ -556,6 +557,8 @@ export interface BilledLine extends OrderedCostLine {
     readonly ordered: string;
     readonly billed: string;
     readonly unit: string;
+    /** A credit said no quantity in this unit, so it gave none back. */
+    readonly priceOnly?: true;
   };
   /** A standing bill is in another currency; the two are not compared. */
   readonly otherCurrency?: true;

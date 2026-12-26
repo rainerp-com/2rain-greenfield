@@ -30,6 +30,7 @@ import type {
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  MAXIMUM_RELATION_TARGETS,
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
@@ -46,6 +47,7 @@ interface RecordKey {
   readonly entityId: string;
   readonly recordId: string;
 }
+type Once = (key: RecordKey) => Promise<SemanticRecordDto>;
 type Credit = NonNullable<BoundOrderedCost['credits']>[number];
 /** More ordered lines, or lines of the record, are said to be too many. */
 export const MAXIMUM_ORDERED_LINES = 100;
@@ -100,8 +102,8 @@ export function recordOrderedRead(queries: Queries) {
     if (read.listCoverage.hasMore) throw new TooMany();
     return read.records;
   };
-  /** One record with the records these links of it name. */
-  const read = async (
+  /** One record with the records at most so many links of it name. */
+  const readSome = async (
     view: RequestRuntimeView,
     company: string,
     { entityId, recordId }: RecordKey,
@@ -133,6 +135,38 @@ export function recordOrderedRead(queries: Queries) {
     return result.outcome === 'exact' && row?.recordId === recordId
       ? row
       : unavailable();
+  };
+  /** ORDERED-PARTS-1: the same for any number of links, asked in groups. */
+  const read = async (
+    view: RequestRuntimeView,
+    company: string,
+    key: RecordKey,
+    links: readonly string[] = [],
+  ): Promise<SemanticRecordDto> => {
+    const first = await readSome(
+      view,
+      company,
+      key,
+      links.slice(0, MAXIMUM_RELATION_TARGETS),
+    );
+    let { relationLabels } = first;
+    for (
+      let at = MAXIMUM_RELATION_TARGETS;
+      at < links.length;
+      at += MAXIMUM_RELATION_TARGETS
+    )
+      relationLabels = {
+        ...relationLabels,
+        ...(
+          await readSome(
+            view,
+            company,
+            key,
+            links.slice(at, at + MAXIMUM_RELATION_TARGETS),
+          )
+        ).relationLabels,
+      };
+    return relationLabels ? { ...first, relationLabels } : first;
   };
   const target = (row: SemanticRecordDto, relationId: string) =>
     row.relationLabels?.[relationId]?.recordId ?? null;
@@ -197,6 +231,8 @@ export function recordOrderedRead(queries: Queries) {
     paper: BoundOrderedCost['bills'][number] | Credit,
     recordId: string,
     links: readonly string[],
+    /** Lines share their paper: it is read once for the page. */
+    once: Once,
   ) => {
     const line = await read(
       view,
@@ -204,7 +240,7 @@ export function recordOrderedRead(queries: Queries) {
       { entityId: paper.lineEntityId, recordId },
       [paper.parentRelationId, paper.costRelationId, ...links],
     );
-    const header = await read(view, company, {
+    const header = await once({
       entityId: paper.entityId,
       recordId: target(line, paper.parentRelationId) ?? unavailable(),
     });
@@ -235,11 +271,13 @@ export function recordOrderedRead(queries: Queries) {
     unit: string | null,
     /** Credit lines that give nothing back, over the whole page. */
     aside: Set<string>,
+    once: Once,
   ) => {
     const parts: BilledPart[] = [];
     let credited = 0n;
     let elsewhere = false;
     let otherCurrency = false;
+    let priceOnly = false;
     for (const bill of bound.bills) {
       const seen = new Set<string>();
       for (const relationId of bill.orderRelationIds)
@@ -259,6 +297,7 @@ export function recordOrderedRead(queries: Queries) {
             bill,
             recordId,
             bill.orderRelationIds,
+            once,
           );
           if (!billed || billed.names !== lineId) continue;
           if (billed.forRecord !== record.recordId) {
@@ -289,6 +328,7 @@ export function recordOrderedRead(queries: Queries) {
                   credit,
                   row.recordId,
                   credit.billRelations.map((one) => one.relationId),
+                  once,
                 );
                 if (!given || given.names !== recordId) continue;
                 if (
@@ -300,9 +340,11 @@ export function recordOrderedRead(queries: Queries) {
                 }
                 amount -= given.amount;
                 if (billed.currency === currency) credited += given.amount;
+                // A credit that says no quantity in this unit is for the
+                // price: nothing came back, so nothing is ordered again.
                 const less = quantityIn(given.line, credit.quantity, unit);
-                quantity =
-                  quantity === null || less === null ? null : quantity - less;
+                if (less === null) priceOnly = true;
+                else if (quantity !== null) quantity -= less;
               }
           }
           // Another currency takes its place too, while anything of it stands;
@@ -311,7 +353,7 @@ export function recordOrderedRead(queries: Queries) {
           else if (amount !== 0n) otherCurrency = true;
         }
     }
-    return { parts, credited, elsewhere, otherCurrency };
+    return { parts, credited, elsewhere, otherCurrency, priceOnly };
   };
 
   /** Standing credit lines for the record that name no line of a bill. */
@@ -321,6 +363,7 @@ export function recordOrderedRead(queries: Queries) {
     credits: readonly Credit[],
     record: RecordKey,
     aside: Set<string>,
+    once: Once,
   ) => {
     for (const credit of credits) {
       const rows = await naming(
@@ -338,6 +381,7 @@ export function recordOrderedRead(queries: Queries) {
           credit,
           recordId,
           credit.billRelations.map((one) => one.relationId),
+          once,
         );
         if (given?.names === null) aside.add(recordId);
       });
@@ -366,9 +410,9 @@ export function recordOrderedRead(queries: Queries) {
       const stages = new Map<string, Set<string>>();
       // One line may name the record by two links: it is ordered once.
       const counted = new Set<string>();
-      // Lines share their order and their item: each is read once.
+      // Lines share their order, their item and their bill: each is read once.
       const reads = new Map<string, Promise<SemanticRecordDto>>();
-      const once = (key: RecordKey) => {
+      const once: Once = (key) => {
         const known = reads.get(key.recordId) ?? read(view, company, key);
         reads.set(key.recordId, known);
         return known;
@@ -450,6 +494,7 @@ export function recordOrderedRead(queries: Queries) {
             currency,
             unit,
             aside,
+            once,
           );
           const whole = decimalUnits(amount);
           return {
@@ -491,6 +536,7 @@ export function recordOrderedRead(queries: Queries) {
                     ordered: unitsDecimal(fact.counted.ordered),
                     billed: unitsDecimal(fact.counted.billed),
                     unit: fact.unit!,
+                    ...(fact.priceOnly && { priceOnly: true as const }),
                   },
                 }),
                 ...(fact.otherCurrency && { otherCurrency: true as const }),
@@ -516,7 +562,14 @@ export function recordOrderedRead(queries: Queries) {
         ),
       );
       if (lines.length || billed.length)
-        await looseCredits(view, company, [...credits.values()], record, aside);
+        await looseCredits(
+          view,
+          company,
+          [...credits.values()],
+          record,
+          aside,
+          once,
+        );
       return {
         status: 'ready',
         totals: [...totals]

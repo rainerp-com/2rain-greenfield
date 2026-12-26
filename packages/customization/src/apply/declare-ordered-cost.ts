@@ -141,7 +141,7 @@ export function orderedCostSentences(from: Row, to: Row): string[] {
         const byAmount =
           'the ordered amount less what is billed still counts, never below zero';
         const rest = one.quantity
-          ? `Where the ordered line and every line that bills or credits it say a quantity in the same unit (${field(one.quantity.fieldId)} in ${field(one.quantity.unitFieldId)} of ${orders}; ${counted.join('; ')}), the quantity not billed yet counts at the ordered price; otherwise ${byAmount}.`
+          ? `Where the ordered line and every line that bills it say a quantity in the same unit (${field(one.quantity.fieldId)} in ${field(one.quantity.unitFieldId)} of ${orders}; ${counted.join('; ')}), the quantity not billed yet counts at the ordered price, and a credit gives back the quantity it says: none if it says none, as for a lower price; otherwise ${byAmount}.`
           : `${byAmount[0]!.toUpperCase()}${byAmount.slice(1)}.`;
         const giving = (one.credits ?? [])
           .filter(({ billRelations }) => billRelations.length)

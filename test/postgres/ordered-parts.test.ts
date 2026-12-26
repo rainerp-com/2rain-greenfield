@@ -10,6 +10,10 @@
  * | 2 of the first bill credited at 13.00       |  39.00 |   84.00 |   123.00 |
  * | a credit of 10.00 for no line of a bill     |  29.00 |   84.00 |   113.00 |
  *
+ * | 10 at 12.00, all billed for 120.00          | 120.00 |    0.00 |   120.00 |
+ * | 20.00 credited for the price, no quantity   | 100.00 |    0.00 |   100.00 |
+ * | 5 of 10 billed for 100.00, 35.00 credited   |  65.00 |   60.00 |   125.00 |
+ *
  * | step, an assembly, amounts only             |        |         |          |
  * | 120.00 and 80.00 ordered for it             |   0.00 |  200.00 |   200.00 |
  * | a bill of 60.00 for the first               |  60.00 |  140.00 |   200.00 |
@@ -22,8 +26,10 @@ import test from 'node:test';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
   ASSEMBLY,
+  changed,
   countsByQuantity,
   countsForAssemblies,
+  entity,
   JOB,
   ORDER,
   orderedPartsBase,
@@ -50,7 +56,17 @@ test(
       'ordered-parts',
       async ({ connection, pool }) => {
         const w = await partForRecordService(
-          orderedPartsBase(),
+          // The bill's lines can name an ordered line in three ways, which is
+          // more links than one question may ask for.
+          changed(orderedPartsBase(), {
+            kind: 'changeSet',
+            patches: ['Ordered also', 'Ordered too'].map((label) => ({
+              kind: 'addLink',
+              entity: entity(`${OUTSIDE}_lines`),
+              label,
+              target: entity(`${ORDER}_lines`),
+            })),
+          }),
           {
             kind: 'changeSet',
             patches: [countsByQuantity, countsForAssemblies],
@@ -228,6 +244,61 @@ test(
               /2 lines of a supplier’s credit give nothing back/u,
             );
           });
+
+          await t.test(
+            'a credit for the price gives no quantity back',
+            async () => {
+              const billedAndCredited = async (
+                name: string,
+                quantity: string,
+                amount: string,
+                credit: string,
+                link = 'ordered_as',
+              ) => {
+                const { job, line } = await ordered(name, '10', '12');
+                const bill = await paper(OUTSIDE, [
+                  [
+                    { quantity, unit: 'EA', amount },
+                    { job, [link]: line },
+                  ],
+                ]);
+                const back = await paper(OUTSIDE_CREDIT, [
+                  [{ amount: credit }, { job, bill_line: bill.lines[0]! }],
+                ]);
+                return { job, back };
+              };
+              const all = await billedAndCredited('PLANE', '10', '120', '20');
+              assert.deepEqual(
+                await figures(JOB, all.job),
+                ['100.00', '0.00', '100.00'],
+                'a lower price made finished work ordered again',
+              );
+              assert.match(
+                await page(JOB, all.job),
+                /10 EA billed for 100\.00 CAD, after 20\.00 the supplier credited\. All of it is billed, .* A credit without a quantity in EA lowers what was billed and gives no quantity back/u,
+              );
+              const half = await billedAndCredited(
+                'DRILL',
+                '5',
+                '100',
+                '35',
+                'ordered_too',
+              );
+              assert.deepEqual(await figures(JOB, half.job), [
+                '65.00',
+                '60.00',
+                '125.00',
+              ]);
+              // A credit that is void takes nothing off.
+              await voided(OUTSIDE_CREDIT, half.back.recordId);
+              assert.deepEqual(await figures(JOB, half.job), [
+                '100.00',
+                '60.00',
+                '160.00',
+              ]);
+              assert.doesNotMatch(await page(JOB, half.job), /credit/u);
+            },
+          );
 
           await t.test(
             'another unit, or none, goes by the amounts until the order is closed',

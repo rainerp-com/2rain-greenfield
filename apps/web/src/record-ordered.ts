@@ -37,6 +37,10 @@ function billedWords(line: BilledLine): string {
       left > 0n
         ? `The ${combined([counted.ordered], [counted.billed])} ${counted.unit} not billed yet still ${open ? `count, at the ordered price: ${rest}` : 'come to 0.00'}.`
         : 'All of it is billed, so nothing of it counts as ordered.'
+    }${
+      counted.priceOnly
+        ? ` A credit without a quantity in ${counted.unit} lowers what was billed and gives no quantity back.`
+        : ''
     }`;
   }
   const more = decimalUnits(billed) - decimalUnits(amount);

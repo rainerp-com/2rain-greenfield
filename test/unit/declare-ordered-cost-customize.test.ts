@@ -549,7 +549,7 @@ test('the approver reads how a part billed counts, and which credit gives back',
   const [said] = orderedCostSentences(parts, byQuantity);
   assert.match(
     said!,
-    /An issued Outside bill whose line names the ordered line and the record takes the place of what it bills; when that is void, it bills nothing\. Where the ordered line and every line that bills or credits it say a quantity in the same unit \(“Requested” in “Unit” of Orders; “Quantity” in “Unit” of Outside bill; “Quantity” in “Unit” of Outside credit\), the quantity not billed yet counts at the ordered price; otherwise the ordered amount less what is billed still counts, never below zero\. A line of an issued Outside credit that names the line of the bill and the record gives back what it credits; any other credit gives nothing back\./u,
+    /An issued Outside bill whose line names the ordered line and the record takes the place of what it bills; when that is void, it bills nothing\. Where the ordered line and every line that bills it say a quantity in the same unit \(“Requested” in “Unit” of Orders; “Quantity” in “Unit” of Outside bill; “Quantity” in “Unit” of Outside credit\), the quantity not billed yet counts at the ordered price, and a credit gives back the quantity it says: none if it says none, as for a lower price; otherwise the ordered amount less what is billed still counts, never below zero\. A line of an issued Outside credit that names the line of the bill and the record gives back what it credits; any other credit gives nothing back\./u,
   );
   assert.match(
     said!,
