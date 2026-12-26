@@ -12,9 +12,11 @@ import type { PoolClient } from 'pg';
 import { lockFollows } from '../../packages/postgres-provider/src/record-follows-host.js';
 import { lockStepCharges } from '../../packages/postgres-provider/src/step-charges-lock.js';
 import {
+  generationsOf,
   lockStepKeys,
   type ListedStep,
 } from '../../packages/postgres-provider/src/step-locks.js';
+import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { COMPANY } from '../agent/agent-world.js';
 
 import { deadlocks } from './lost-of-several.js';
@@ -301,6 +303,104 @@ export const FOLLOWED_CASES: readonly LockCase[] = [
         },
       );
       await w.pool.query('SELECT pg_sleep(1.1)');
+      assert.equal(await deadlocks(w), before);
+    },
+  },
+  {
+    name: 'a list that makes a record takes the diary of its unit before the company, as one with followers does: at once, and nobody is ended',
+    run: async (locks) => {
+      const { s, w, writer } = locks;
+      const o = await s.out(at(-5), [at(5)]);
+      const { pump } = o.units[0]!;
+      await w.clock(Date.now());
+      const storage = await storageOf(locks);
+      const before = await deadlocks(w);
+      const companies = await tableOf(locks, 'legal_entity', COMPANY);
+      // The company's own row, as whoever makes a record holds it.
+      const company = (client: PoolClient) => async () => {
+        const { rowCount } = await client.query(
+          `SELECT FROM north_star_module."${companies}" WHERE record_id=$1 FOR NO KEY UPDATE`,
+          [COMPANY],
+        );
+        assert.equal(rowCount, 1, 'the company');
+      };
+      const diary = (client: PoolClient) => () =>
+        client.query('SELECT platform.lock_record_allocations($1,$2)', [
+          entity(PUMP),
+          pump,
+        ]);
+      await w.app.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        async (view) => {
+          const makes = generationsOf(view).find(
+            ({ target }) => target.kind === 'create',
+          );
+          assert.ok(makes, 'an action makes a record');
+          const steps = [
+            {
+              compiled: {
+                stepId: 'northstar.docgen:step.makes',
+                operationId: makes.operationId,
+                targetEntityId: makes.sourceEntityId,
+                operationKind: 'action',
+              },
+              reviewed: { targetRecordId: o.id },
+            },
+          ] as unknown as readonly ListedStep[];
+          // Whoever takes the diary stops there; what they hold by then, and
+          // want next, is what may cross.
+          const holder = await writer();
+          await holder.step((c) => diary(c)());
+          const [followed, plain] = [await writer(), await writer()];
+          const one = followed.step((client) =>
+            lockFollows(
+              { client, storage, view } as never,
+              {
+                operationId: `northstar.app:operation.${ORDER}_action_close`,
+                company: COMPANY,
+                records: [],
+                named: [],
+                entries: [],
+                steps: [],
+                customers: [],
+              },
+              company(client),
+              async () => {
+                await diary(client)();
+                return () => Promise.resolve();
+              },
+            ),
+          );
+          one.catch(() => undefined);
+          await untilItWaits(anyoneWaits(w.pool), one);
+          const two = plain.step((client) =>
+            lockStepKeys(
+              client,
+              storage,
+              view,
+              { tenantId: view.tenantId, environmentId: view.environmentId },
+              COMPANY,
+              steps,
+              `northstar.app:operation.${ORDER}_action_close`,
+              () => withModuleRuntimeRole(client, company(client)),
+              [],
+              [],
+              undefined,
+              diary(client),
+            ),
+          );
+          two.catch(() => undefined);
+          await untilTheyWait(w.pool, 2);
+          await holder.commit();
+          // One that was refused lets go too, or the other one waits for ever.
+          const ended = await Promise.all([
+            ends(one.finally(() => followed.commit())),
+            ends(two.finally(() => plain.commit())),
+          ]);
+          assert.deepEqual(ended, ['done', 'done']);
+        },
+      );
+      await w.pool.query('SELECT pg_stat_clear_snapshot(), pg_sleep(1.1)');
       assert.equal(await deadlocks(w), before);
     },
   },

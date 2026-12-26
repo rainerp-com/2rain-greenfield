@@ -138,8 +138,8 @@ export async function stockPlaceRest(
     ({ relationId }) => relationId === write.relationId,
   )?.sourceEntityId;
   const { rows: lost } = await client.query<{ day: string | null }>(
-    'SELECT north_star_internal.unit_lost_on($1,$2,$3)::text AS day',
-    [write.company, entityId, write.recordId],
+    'SELECT north_star_internal.unit_lost_on($1,$2)::text AS day',
+    [entityId, write.recordId],
   );
   return lost[0]?.day ? { lostOn: lost[0].day } : rest;
 }

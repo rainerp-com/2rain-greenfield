@@ -5695,6 +5695,7 @@ export class PostgresModuleRuntimeInterpreter
         ?.company;
     const charged: StepLockRecord[] = [];
     const chargedDrafts: StepLockRecord[] = [];
+    const booked: Awaited<ReturnType<typeof bookedByList>>[number][] = [];
     // LOST-SAYS-1: what a list that takes back a press will change, told by
     // that press's own receipts: each in its place of the one order.
     const undone = await this.#keysOfTakeBack(
@@ -5749,23 +5750,25 @@ export class PostgresModuleRuntimeInterpreter
           charged.push(...records);
           chargedDrafts.push(...drafts);
         },
+        // LOST-UNIT-1B: the diary of each booked one, before its record, as
+        // the booking engine takes them.
+        async () => {
+          booked.push(
+            ...(await this.#bookedByList(client, request, all, recordId)).of,
+          );
+          for (const unit of [
+            ...new Map(
+              [...booked.map(({ unit }) => unit), ...undone.units].map(
+                (unit) => [unit.recordId, unit],
+              ),
+            ).values(),
+          ].sort((a, b) => (a.recordId < b.recordId ? -1 : 1)))
+            await client.query(
+              'SELECT platform.lock_record_allocations($1,$2)',
+              [unit.entityId, unit.recordId],
+            );
+        },
       );
-    // LOST-UNIT-1B: the diary of each booked one, before its record, as the
-    // booking engine takes them.
-    const booked = (await this.#bookedByList(client, request, all, recordId))
-      .of;
-    for (const unit of [
-      ...new Map(
-        [...booked.map(({ unit }) => unit), ...undone.units].map((unit) => [
-          unit.recordId,
-          unit,
-        ]),
-      ).values(),
-    ].sort((a, b) => (a.recordId < b.recordId ? -1 : 1)))
-      await client.query('SELECT platform.lock_record_allocations($1,$2)', [
-        unit.entityId,
-        unit.recordId,
-      ]);
     const records = await stepLockRecords(
       client,
       request.view.release.releaseId,

@@ -6,13 +6,21 @@
  */
 import { doesOn } from './lost-unit-design.js';
 import { LOST_OF_SEVERAL, planVisit } from './lost-of-several-steps.js';
-import { UNIT } from './several-units-steps.js';
-import { entity, field, type Step } from './three-in-one-setup.js';
+import { ORDER, UNIT } from './several-units-steps.js';
+import {
+  entity,
+  field,
+  link,
+  recordType,
+  set,
+  type Step,
+} from './three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
 export const CHARGE = `${NS}:operation.${UNIT}_action_charge_it`;
 export const FOUND = `${NS}:operation.${UNIT}_action_it_is_found`;
+const CHECK = entity('custom_checks');
 const step = doesOn(entity(UNIT));
 export const LOCK_STEPS: readonly Step[] = [
   // Without the visit that follows a unit: a list with followers waits for the
@@ -41,6 +49,32 @@ export const LOCK_STEPS: readonly Step[] = [
         ],
       };
     },
+  },
+  {
+    name: 'An order has a button that makes a check of it',
+    draft: () =>
+      set([
+        recordType('Checks', [{ label: 'Name', type: 'text' }]),
+        link(CHECK, 'Order', entity(ORDER), false),
+        {
+          kind: 'declareDocumentGeneration',
+          schemaVersion: 'v6',
+          label: 'Plan a check',
+          source: entity(ORDER),
+          target: {
+            kind: 'create',
+            entity: CHECK,
+            backLink: `${CHECK.replace(':entity.', ':relation.')}_order`,
+            header: [
+              {
+                from: field(`${ORDER}_name`),
+                to: field('custom_checks_name'),
+              },
+            ],
+            repeat: 'eachPress',
+          },
+        },
+      ]),
   },
   step('Charge it', 'End the booking: the Pumps is lost, on Lost on'),
   step('Charge it', 'Write off on the booked Pumps'),

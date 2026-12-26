@@ -6,8 +6,8 @@
       "name": "ls1-the-diary-before-the-unit",
       "claim": "Bookings: an undo takes the diary of its unit before a row of it, so a later booking that is cancelled at that moment is not ended.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        [...booked.map(({ unit }) => unit), ...undone.units].map((unit) => [",
-      "replacement": "        [...booked.map(({ unit }) => unit)].map((unit) => [",
+      "original": "              [...booked.map(({ unit }) => unit), ...undone.units].map(",
+      "replacement": "              [...booked.map(({ unit }) => unit)].map(",
       "test": {
         "files": ["test/postgres/lost-says-locks.test.ts"],
         "namePattern": "^(?:an undo takes the diary of the unit before the unit: beside a later booking that is cancelled nobody is ended)$"
@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/lost-says-locks.test.ts",
           "name": "report beside issue on one hire: nobody is ended, and each is done once",
-          "expected": "done \\|"
+          "expected": "\"passing\":\"busy\""
         }
       ]
     },
@@ -58,19 +58,55 @@
     },
     {
       "name": "ls1-stored-notes-for-their-readers",
-      "claim": "Permissions: a note that was stored is told again only to who may read what it is about.",
-      "file": "packages/runtime/src/step-actions.ts",
-      "original": "        ...storedPressNotes(sayFor(sentencesOf(result), readable)),",
-      "replacement": "        ...storedPressNotes(sentencesOf(result)),",
+      "claim": "Permissions: a note that was stored is told again only to who may read what it is about today.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "      if (company && (await this.#mayReadType(view, type, company)))\n        readable.add(type);\n    return {\n      ...found,",
+      "replacement": "      if (company)\n        readable.add(type);\n    return {\n      ...found,",
       "test": {
-        "files": ["test/unit/passing-cause.test.ts"],
-        "namePattern": "^(?:a note that was stored is read again only by who may read what it tells about; the others read its plain words)$"
+        "files": ["test/postgres/lost-unit-bare.test.ts"],
+        "namePattern": "^(?:who may not read invoices any more reads the plain words of a press sent again, without its number and amount)$"
       },
       "kills": [
         {
-          "file": "test/unit/passing-cause.test.ts",
-          "name": "a note that was stored is read again only by who may read what it tells about; the others read its plain words",
-          "expected": "There is a first bill"
+          "file": "test/postgres/lost-unit-bare.test.ts",
+          "name": "who may not read invoices any more reads the plain words of a press sent again, without its number and amount",
+          "expected": "More is billed than the time costs"
+        }
+      ]
+    },
+    {
+      "name": "ls1-the-unit-before-the-company",
+      "claim": "Bookings: a list that makes a record takes the diary of its unit before the company, as a list with followers does.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "  await lockUnits?.();\n  if (creates) await lockCompany();\n",
+      "replacement": "  if (creates) await lockCompany();\n  await lockUnits?.();\n",
+      "test": {
+        "files": ["test/postgres/lost-says-locks.test.ts"],
+        "namePattern": "^(?:a list that makes a record takes the diary of its unit before the company, as one with followers does: at once, and nobody is ended)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says-locks.test.ts",
+          "name": "a list that makes a record takes the diary of its unit before the company, as one with followers does: at once, and nobody is ended",
+          "expected": "40P01"
+        }
+      ]
+    },
+    {
+      "name": "ls1-an-undo-moves-back-what-moved",
+      "claim": "Bookings: an undo brings a machine back to the stage it had before the press, so it cannot be hired out while it is in repair.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "        ? await movedBy(read, press, step, steps)\n",
+      "replacement": "        ? await movedBy(read, press, step, steps).then(() => undefined)\n",
+      "test": {
+        "files": ["test/postgres/lost-says.test.ts"],
+        "namePattern": "^(?:an undo belongs to the last press of the action: an older one that still stands is not called taken back)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says.test.ts",
+          "name": "an undo belongs to the last press of the action: an older one that still stands is not called taken back",
+          "expected": "in_repair"
         }
       ]
     }

@@ -425,6 +425,9 @@ export async function lockStepKeys(
   drafts: readonly string[] = [],
   /** LOST-UNIT-2: the coverage of the charges a step generates. */
   lockCharges?: () => Promise<unknown>,
+  /** LOST-SAYS-1: the diaries of the booked units the list ends or brings back:
+   * before the company, as a list with followers takes them. */
+  lockUnits?: () => Promise<unknown>,
 ): Promise<void> {
   const { engines, sequences, creates } = stepKeyTexts(
     generationsOf(view),
@@ -465,6 +468,7 @@ export async function lockStepKeys(
     .sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
   for (const owner of booked)
     await client.query('SELECT platform.lock_record_allocations($1,$2)', owner);
+  await lockUnits?.();
   if (creates) await lockCompany();
   await take(sequences);
 }
