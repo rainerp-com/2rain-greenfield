@@ -246,7 +246,13 @@ function finishedSql(
   ].join(' AND ');
 }
 
-export function parentOf(storage: StorageTargetPayloadV1, entity: MergeEntity) {
+export function parentOf(
+  storage: StorageTargetPayloadV1,
+  entity: MergeEntity,
+): {
+  readonly link: StorageTargetPayloadV1['relations'][number];
+  readonly parent: MergeEntity;
+} | null {
   const link = storage.relations.find(
     (r) =>
       r.sourceEntityId === entity.entityId &&
