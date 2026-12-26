@@ -32,3 +32,9 @@ Base: the head of packet/BATCH-276. Merge its later commits when they come; once
 ## News
 - STARTER-2: BUILT, its record is final: merge `3a49edf79` (your 60855a2a6 plus its record).
 - BATCH-276 will push six repaired controls and the cure of test/unit/sell-home.test.ts (it read 0341, not the last text): merge its head when it does.
+- Batch 275 is on main (2d971abc5). Merge main once BATCH-276 has it.
+- **PICK-LIST-1: accepted, take `239832c34` now** (its record with the gates follows). Binding for the join, from its third read (origin/claude/review-PICK-LIST-1); none of the three shows as a conflict or a red test:
+  1. ASKED BY KIND (with KIND-COUNT-1): `unitsOut` in pick-list-read.ts would show "Small pump", 1, as if chosen, because the live answer gives the kind as `resourceId` plus a `quantity`. Wanted: "2 small pump, not chosen yet" under "No place known", told by the role's Hold (`kind: 'class'`). 3 asked and 1 picked: P-2 at its place, plus 2 not chosen.
+  2. FREE STOCK: the list must subtract what is asked by kind, or say so at the item; else it says "takes 1" where Take refuses (`stock.askedByKind`).
+  3. A LOST UNIT: a later hire keeps its booking, marked `unitLost`: the list says "the booked one is lost, choose another"; the hire never vanishes, and nobody is sent to fetch a lost unit.
+  One test each in pick-sheet-booked; in booking-binding-schema.ts keep both `quantity` and `unitLost`. Points 1 and 2 when KIND-COUNT-1 joins, point 3 at once.
