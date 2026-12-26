@@ -60,7 +60,7 @@
       "name": "starter2-credit-not-payment",
       "file": "packages/customization/src/starter.ts",
       "claim": "A credit note against the same invoices is never read as the step that takes customers' money. Were its lines not looked at, the payment step reads live as the credit note.",
-      "original": "      link(created[1]!.entityId, receipt.target) &&\n      !members.some((m) => m.kind === 'addLineTable')",
+      "original": "      link(created[1]!.entityId, receipt.target) &&\n      !own.some((m) => m.kind === 'addLineTable')",
       "replacement": "      link(created[1]!.entityId, receipt.target)",
       "test": {
         "files": ["test/unit/starter-complete.test.ts"],
@@ -78,8 +78,8 @@
       "name": "starter2-author-only",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "claim": "Only a person who may customize sees the starter on the Customize page or drafts its steps. Were the right not asked, the panel stands there for everybody who opens the address.",
-      "original": "    if (!(await this.#permissionRoles(context)).length) return null;\n    const active",
-      "replacement": "    const active",
+      "original": "    if (!(await this.#permissionRoles(context)).length) return null;\n    try {",
+      "replacement": "    try {",
       "test": {
         "files": ["test/postgres/starter-complete-rights.test.ts"],
         "namePattern": "a starter step sent twice is one change, and nobody without the right to customize sees or sends one"
