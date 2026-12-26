@@ -1293,7 +1293,7 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   /** EXCHANGE-ASKS-1: read live, like the stage beside it. */
   override async previewExchangeAsks(
     ...args: Parameters<SemanticOperationGateway['previewExchangeAsks']>
-  ) {
+  ): ReturnType<SemanticOperationGateway['previewExchangeAsks']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.previewExchangeAsks(...args));
   }

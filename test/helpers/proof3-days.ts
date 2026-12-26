@@ -589,9 +589,11 @@ export async function longRun(t: TestContext, c: Company) {
         /booking\.exchangeOtherKind/u,
       );
       assert.equal(await y.pieces(), '2/1');
+      assert.match(await text(HIRE, hire.id), /S-2 since /u);
+      // Above what `text` reads: beside the buttons of the page.
       assert.match(
-        await text(HIRE, hire.id),
-        /S-2 since .*S-2 took the place of S-1\. Reason: The shaft broke/u,
+        await w.page(HIRE, hire.id),
+        /S-2 took the place of S-1\. Reason: The shaft broke/u,
       );
     },
   );
