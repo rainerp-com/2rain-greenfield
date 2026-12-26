@@ -17,6 +17,7 @@ import {
   restrictableRoles,
 } from '../../../canonical-model/src/role-reads.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { lifecycleStateField } from '../booking-rules.js';
 import { relationLabels } from '../relation-labels.js';
 import { statePrecondition } from './editor.js';
 import {
@@ -115,7 +116,7 @@ export function linkLaterHosts(def: Row): LinkLaterHost[] {
     const machine = rows(def, 'stateMachines').find(
       (m) => target(m.entity) === entityId,
     );
-    const field = String((machine?.stateField as Row | undefined)?.fieldId);
+    const field = lifecycleStateField(String(machine?.machineId));
     const open = machine ? stagesOf(update.precondition, field) : null;
     const links = linksOf(def, entityId)
       .map((r) => String(r.relationId))
@@ -205,7 +206,7 @@ export function applyLinkLater(
         return fail(`${label} has no such link of its own (${relationId}).`);
       if (isPlaceOfStock(authored, relationId))
         return fail(
-          `“${words(relationId)}” says where the stock of a ${label} is. Let it change on the booking tasks of ${label} (“the place may be changed”), which look at its stock first.`,
+          `“${words(relationId)}” says where the stock of ${label} is. Let it change on the booking tasks of ${label} (“the place may be changed”), which look at its stock first.`,
         );
       return fail(
         updateOf(authored, patch.entity)
@@ -245,7 +246,7 @@ export function applyLinkLater(
         (m) => target(m.entity) === patch.entity,
       );
       const terms = stages.map((id) =>
-        statePrecondition(String((machine!.stateField as Row).fieldId), id),
+        statePrecondition(lifecycleStateField(String(machine!.machineId)), id),
       );
       operations.push({
         confirmation: 'humanRequired',
@@ -330,7 +331,7 @@ export function linkLaterSentences(from: Row, to: Row): string[] {
         (r) => r.relationId === value && r.required === true,
       );
       return [
-        `${name} may be changed on a saved record, on its own page: by whoever may edit a ${host.label}${role.length ? `, but not by the role ${and(role.map((r) => `“${r}”`))} (somebody with a second role that may edit it still can)` : ''}${stage ? `, while it is ${and(stage, 'or')}` : ', wherever it may be edited'}. ${required ? 'It must name one, so it goes to another record and is never left empty.' : 'It may also be filled in where it is empty, or left empty.'} This holds for the records that are there already. No permission is added.`,
+        `${name} may be changed on a saved record, on its own page: by whoever may edit ${host.label}${role.length ? `, but not by the role ${and(role.map((r) => `“${r}”`))} (somebody with a second role that may edit it still can)` : ''}${stage ? `, while it is ${and(stage, 'or')}` : ', wherever it may be edited'}. ${required ? 'It must name one, so it goes to another record and is never left empty.' : 'It may also be filled in where it is empty, or left empty.'} This holds for the records that are there already. No permission is added.`,
         `A person reads first what changes with it, old and new, and says yes. The assistant, an import, an automation and a company rule cannot do it. Fields and prices that nobody typed over follow; what was typed stays. Open customer links of the record stop, and approvals that wait for it have to be asked for again.`,
         asks.length
           ? `It is refused, with the reason, once ${and(

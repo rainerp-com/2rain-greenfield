@@ -5,6 +5,7 @@ import {
 } from '../../canonical-model/src/monthly-books.js';
 import {
   bindChangeHistories,
+  bindLinkChangeTypes,
   declaresChangeHistory,
 } from '../../canonical-model/src/change-history.js';
 import {
@@ -154,7 +155,11 @@ import { reviewsRecognition } from '../../canonical-model/src/recognition.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
-import { laterLinkOf } from '../../canonical-model/src/link-later.js';
+import {
+  declaresLaterLink,
+  laterLinkOf,
+  laterLinks,
+} from '../../canonical-model/src/link-later.js';
 import {
   CAPABILITY_MOVE_OPERATION_READER,
   compiledCapabilityDeclarations,
@@ -1338,6 +1343,20 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       changeHistories: bindChangeHistories(verificationPackageRevision),
+    };
+  }
+  // LINK-SET-LATER S3: the types whose link may change, with every name what
+  // follows from it can need.
+  if (declaresLaterLink(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      linkChangeTypes: bindLinkChangeTypes(
+        verificationPackageRevision,
+        laterLinks(verificationPackageRevision).map((one) => one.entityId),
+      ),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor

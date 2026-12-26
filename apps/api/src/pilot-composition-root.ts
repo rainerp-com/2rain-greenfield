@@ -256,6 +256,7 @@ export async function createPilotApplication(options: {
       recordChanges,
       recordMerges,
       lineCostMoves,
+      linkChanges,
       recordNumbers,
     } = composeServingGateways(
       pool,
@@ -512,6 +513,7 @@ export async function createPilotApplication(options: {
         recordChanges: recordChanges as never,
         recordMerges: recordMerges as never,
         lineCostMoves: lineCostMoves as never,
+        linkChanges: linkChanges as never,
         recordNumbers: recordNumbers as never,
         ...(hosted
           ? {

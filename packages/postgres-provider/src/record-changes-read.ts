@@ -24,6 +24,7 @@ import {
 
 import {
   changeHistoryOf,
+  linkChangeTypeOf,
   type ChangeAuthor,
   type BoundChangeHistory,
   type ChangedValue,
@@ -194,6 +195,8 @@ export function changesFrom(input: {
   readonly workedOut: (releaseId?: string) => ReadonlySet<string>;
   readonly actionLabel: (document: ChangeDocument) => string;
   readonly linkName: (entityId: string, recordId: string) => string;
+  /** The values are those before the one document: it was not made yet. */
+  readonly proposed?: true;
 }): Pick<RecordChanges, 'changes' | 'leftOut' | 'workedOut'> {
   const { record } = input;
   const subjects = new Map(
@@ -362,6 +365,7 @@ export function changesFrom(input: {
       next.set(key, { at: document.at, workedOut: workedOut.has(fieldId) });
       const { compare, label } = fieldOf(subject.type, fieldId);
       const gap =
+        !input.proposed &&
         Object.hasOwn(now, fieldId) &&
         same(now[fieldId], to, compare) === false;
       // What was worked out since needs no document of its own.
@@ -719,13 +723,32 @@ export function withEmptied(
   return all;
 }
 
-export function recordChangesRead(options: {
+interface ChangesReadOptions {
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
   readonly storage: (
     releaseId: string,
   ) => Promise<StorageTargetPayloadV1 | null>;
-}): RecordChangesGateway {
+}
+export const recordChangesRead = (
+  options: ChangesReadOptions,
+): RecordChangesGateway => recordChangesReads(options);
+
+/**
+ * LINK-SET-LATER S3: what a change of a link will do, told by the same rules:
+ * only fields and lines the person's own reads answer with. Totals count here.
+ */
+export const proposedChangesRead = (options: ChangesReadOptions) => {
+  const read = recordChangesReads(options);
+  return (
+    view: RequestRuntimeView,
+    company: string | null,
+    record: { readonly entityId: string; readonly recordId: string },
+    changes: ChangeDocument['changes'],
+  ) => read(view, company, record, false, changes);
+};
+
+function recordChangesReads(options: ChangesReadOptions) {
   const { pool, queryGateway } = options;
   const readOne = async (
     view: RequestRuntimeView,
@@ -857,8 +880,20 @@ export function recordChangesRead(options: {
     ]);
   };
 
-  return async (view, company, { entityId, recordId }, all = false) => {
-    const bound = changeHistoryOf(view.projections.surface.payload, entityId);
+  return async (
+    view: RequestRuntimeView,
+    company: string | null,
+    {
+      entityId,
+      recordId,
+    }: { readonly entityId: string; readonly recordId: string },
+    all = false,
+    proposed?: ChangeDocument['changes'],
+  ): Promise<RecordChanges | 'withheld' | null> => {
+    const bound = (proposed ? linkChangeTypeOf : changeHistoryOf)(
+      view.projections.surface.payload,
+      entityId,
+    );
     if (!bound) return null;
     const page = await readOne(view, company, bound, recordId);
     if (!page) return 'withheld';
@@ -923,96 +958,115 @@ export function recordChangesRead(options: {
     }: Pick<ChangeDocument, 'actionId' | 'entityId'>) =>
       operations.find(({ operationId }) => operationId === actionId)?.label ??
       unnamedAction(actionId, of);
-    const found = await withTrustedRequestRead(
-      pool,
-      context,
-      async (client) => {
-        // In the order they were stored, one record at a time: `recorded_at`
-        // is told by two clocks.
-        const { rows } = await client.query<StoredRow>(CHANGES_OF_RECORDS, [
-          ...pairs,
-          limit + 1,
-          asked.map((a) => a.entityId),
-        ]);
-        const { rows: starts } = await client.query<{
-          id: string;
-          first: Date;
-          created: boolean;
-        }>(
-          `SELECT d.record_id AS id, min(d.recorded_at) AS first,
+    const found = proposed
+      ? {
+          documents: [
+            {
+              id: recordId,
+              entityId,
+              recordId,
+              at: '',
+              actionId: '',
+              channel: 'UI',
+              actorKind: 'HUMAN',
+              actorId: '',
+              humanId: null,
+              releaseId: view.release.releaseId,
+              changes: proposed,
+            } satisfies ChangeDocument,
+          ],
+          starts: [],
+          names: new Map<string, Named>(),
+          elsewhere: new Map<string, string>(),
+          zone: 'UTC',
+          older: false,
+        }
+      : await withTrustedRequestRead(pool, context, async (client) => {
+          // In the order they were stored, one record at a time: `recorded_at`
+          // is told by two clocks.
+          const { rows } = await client.query<StoredRow>(CHANGES_OF_RECORDS, [
+            ...pairs,
+            limit + 1,
+            asked.map((a) => a.entityId),
+          ]);
+          const { rows: starts } = await client.query<{
+            id: string;
+            first: Date;
+            created: boolean;
+          }>(
+            `SELECT d.record_id AS id, min(d.recorded_at) AS first,
                 bool_or(d.changes @> '[{"fieldId":"recordLifecycle"}]'::jsonb) AS created
            FROM unnest($1::text[], $2::text[]) asked(record_type, record_id)
            JOIN platform.trust_business_change_documents d USING (record_type, record_id)
           WHERE d.tenant_id = $3
             AND d.environment_id = $4
           GROUP BY d.record_id ORDER BY min(d.stored_order)`,
-          pairs,
-        );
-        const shownRows = rows.slice(0, limit);
-        const names = new Map<string, Named>();
-        const steps = new Map<string, string | null>();
-        const elsewhere = new Map<string, string>();
-        for (const type of types) {
-          const own = shownRows.filter((d) => d.entityId === type.entityId);
-          if (!own.length) continue;
-          const { rows: people } = await client.query<{
-            document_id: string;
-            principal_id: string | null;
-            name: string | null;
-            works_for: string | null;
-            unit_step: string | null;
-          }>(
-            `SELECT document_id::text, principal_id::text, name, works_for::text, unit_step
+            pairs,
+          );
+          const shownRows = rows.slice(0, limit);
+          const names = new Map<string, Named>();
+          const steps = new Map<string, string | null>();
+          const elsewhere = new Map<string, string>();
+          for (const type of types) {
+            const own = shownRows.filter((d) => d.entityId === type.entityId);
+            if (!own.length) continue;
+            const { rows: people } = await client.query<{
+              document_id: string;
+              principal_id: string | null;
+              name: string | null;
+              works_for: string | null;
+              unit_step: string | null;
+            }>(
+              `SELECT document_id::text, principal_id::text, name, works_for::text, unit_step
                FROM platform.record_change_people($1,$2,$3,$4)`,
-            [
-              type.permissionId,
-              type.entityId,
-              companyOf(view, type, company),
-              own.map(({ id }) => id),
-            ],
-          );
-          for (const person of people) {
-            steps.set(person.document_id, person.unit_step);
-            if (person.principal_id === null) continue;
-            if (person.name !== null)
-              names.set(person.principal_id, person.name);
-            else if (person.works_for !== null)
-              elsewhere.set(person.principal_id, person.works_for);
+              [
+                type.permissionId,
+                type.entityId,
+                companyOf(view, type, company),
+                own.map(({ id }) => id),
+              ],
+            );
+            for (const person of people) {
+              steps.set(person.document_id, person.unit_step);
+              if (person.principal_id === null) continue;
+              if (person.name !== null)
+                names.set(person.principal_id, person.name);
+              else if (person.works_for !== null)
+                elsewhere.set(person.principal_id, person.works_for);
+            }
           }
-        }
-        const zone =
-          company === null
-            ? 'UTC'
-            : (await companyAccountHorizon(client, company)).zone;
-        const documents = shownRows.map((row): ChangeDocument => {
-          const type = types.find((one) => one.entityId === row.entityId)!;
-          const posting = postingOf(
-            row,
-            type,
-            steps.get(row.id),
-            actionLabel(row),
-          );
+          const zone =
+            company === null
+              ? 'UTC'
+              : (await companyAccountHorizon(client, company)).zone;
+          const documents = shownRows.map((row): ChangeDocument => {
+            const type = types.find((one) => one.entityId === row.entityId)!;
+            const posting = postingOf(
+              row,
+              type,
+              steps.get(row.id),
+              actionLabel(row),
+            );
+            return {
+              ...row,
+              at: row.at.toISOString(),
+              ...(posting && { posting }),
+            };
+          });
+          const older = rows.length > limit;
           return {
-            ...row,
-            at: row.at.toISOString(),
-            ...(posting && { posting }),
+            documents: withEmptied(
+              documents,
+              await limitsEmptiedOf(client, recordId),
+              { entityId, recordId, older },
+            ),
+            starts,
+            names,
+            elsewhere,
+            zone,
+            older,
           };
         });
-        const older = rows.length > limit;
-        return {
-          documents: withEmptied(
-            documents,
-            await limitsEmptiedOf(client, recordId),
-            { entityId, recordId, older },
-          ),
-          starts,
-          names,
-          elsewhere,
-          zone,
-          older,
-        };
-      },
-    );
 
     const { documents, starts, names } = found;
     if (found.elsewhere.size) {
@@ -1028,7 +1082,7 @@ export function recordChangesRead(options: {
       [
         view.release.releaseId,
         new Set(
-          operations.flatMap(({ inputContract }) =>
+          (proposed ? [] : operations).flatMap(({ inputContract }) =>
             (inputContract?.derivedFields ?? []).map(({ fieldId }) => fieldId),
           ),
         ),
@@ -1056,7 +1110,7 @@ export function recordChangesRead(options: {
       );
       const { title, code } = recordLabelFields(view, type.entityId);
       const links = await linksShown(view, type);
-      for (const id of sorted.filter((one) => touched.has(one))) {
+      for (const id of sorted.filter((one) => proposed || touched.has(one))) {
         const row = rows.get(id)!;
         const readable = readableOf(type, row, links);
         const now = row.values;
@@ -1108,6 +1162,7 @@ export function recordChangesRead(options: {
           workedOut.get(releaseId) ?? new Set(),
         actionLabel,
         linkName,
+        ...(proposed && { proposed: true as const }),
       });
     // The records its links name, by the names this person may read: asked
     // once the list itself has said which ones it shows.

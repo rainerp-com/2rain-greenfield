@@ -72,6 +72,15 @@ function releaseFrom(design: Row) {
 }
 export const pairsRelease = () => releaseOf(LIVE_PARTS);
 
+/** LINK-SET-LATER S3: the same company, and changes made after its parts. */
+export function pairsReleaseWith(more: readonly CustomizationPatch[]) {
+  const tried = tryParts(LIVE_PARTS.map(partOf));
+  assert.equal(tried.stage, 'worked', `${tried.at ?? ''}: ${tried.said ?? ''}`);
+  const applied = applyCustomizationPatches(tried.authored!, more);
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  return releaseFrom(applied.authored as Row);
+}
+
 /**
  * One unit and two records that may book it, an order and a job, in a company
  * whose units are booked from Monday to Friday, 08:00 to 17:00. `book` answers
@@ -1064,5 +1073,15 @@ export async function worldOn(
       },
     },
   ];
-  return { time, world, admin, start, figures, actions, table, issueDraft };
+  return {
+    time,
+    world,
+    admin,
+    start,
+    figures,
+    actions,
+    table,
+    relation,
+    issueDraft,
+  };
 }

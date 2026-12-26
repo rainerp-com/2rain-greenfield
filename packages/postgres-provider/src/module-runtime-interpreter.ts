@@ -485,6 +485,8 @@ import {
   LINE_COST_OTHER_RECORD,
   newLineCostFor,
 } from './line-cost-for.js';
+import { activeLinkChange, settleLinkChange } from './link-change.js';
+import { linkRestsNow } from './link-rests.js';
 import { ownClockOuts } from './record-finish.js';
 import {
   asRuntime,
@@ -4722,6 +4724,33 @@ export class PostgresModuleRuntimeInterpreter
                 );
             }
           }
+          // LINK-SET-LATER S3: after all that the write did. A look is taken
+          // back here, always; a yes goes on only to what was read.
+          const changeOfLink =
+            request.definition.effect.kind === 'setRelationEffect' &&
+            request.definition.effect.later &&
+            parsedInput.linkSet
+              ? activeLinkChange({
+                  operationId: request.definition.operationId,
+                  recordId: parsedInput.recordId,
+                  target: parsedInput.linkSet.target,
+                })
+              : undefined;
+          if (changeOfLink)
+            settleLinkChange(
+              changeOfLink,
+              parsedInput.expectedRevision!,
+              recordCompany,
+              [accepted.command, ...furtherCommands, ...linkedCommands].flatMap(
+                ({ change }) =>
+                  change.changes.map((one) => ({
+                    ...one,
+                    entityId: change.recordType,
+                    recordId: change.recordId,
+                  })),
+              ),
+              () => linkSetRefusal('moved', parsedInput.linkSet!.relationId),
+            );
           return {
             command: accepted.command,
             mutationResult: accepted.mutationResult,
@@ -14580,6 +14609,23 @@ export const LINK_SET_REFUSALS = Object.freeze({
     code: 'MODULE_LINK_SET_COMPANY_REQUIRED',
     message: 'Open this record from its company before changing its links.',
   },
+  // LINK-SET-LATER S3: from any door but the page of the record.
+  door: {
+    code: 'MODULE_LINK_SET_DOOR',
+    message:
+      'A link of a saved record is changed only on the page of the record, where a person reads what changes with it and says yes. Nothing was changed.',
+  },
+  // S3: what stands there is told with its way out by that page.
+  rests: {
+    code: 'MODULE_LINK_SET_RESTS',
+    message:
+      'Something was done for this record already that goes by this link. Nothing was changed.',
+  },
+  moved: {
+    code: 'MODULE_LINK_SET_MOVED',
+    message:
+      'Something changed since you looked. Nothing was changed. Look at it again.',
+  },
   // MOVE-IN-BOOKS-1: what rests on the place a booked record names.
   placeOut: {
     code: 'MODULE_LINK_SET_PLACE_OUT',
@@ -14727,11 +14773,24 @@ async function prepareLinkSet(
   // put right and never left empty.
   const operations = request.view.projections.operation.payload;
   const stockPlace = isStockPlace(operations, relation.relationId);
+  // LINK-SET-LATER S3: nor for a link the owner lets change later; it goes to
+  // another record and is never left empty.
+  const later =
+    definition.effect.kind === 'setRelationEffect' && definition.effect.later
+      ? { asks: definition.effect.asks ?? [] }
+      : null;
   if (
     !relation.relationColumn.nullable &&
-    (!stockPlace || linkSet.target === null)
+    ((!stockPlace && !later) || linkSet.target === null)
   )
     throw linkSetRefusal('required', relation.relationId);
+  const change = activeLinkChange({
+    operationId: definition.operationId,
+    recordId: input.recordId,
+    target: linkSet.target,
+  });
+  if (later && !change && !verifying)
+    throw linkSetRefusal('door', relation.relationId);
   await requireLineMoveAgreed(client, request, storage, entity, input);
   // Step 2 (P1, A6) and step 4 (A4, B1): the record type's ACTIVE update
   // operations in the pinned release, read now, not a copy made when the set
@@ -14833,6 +14892,46 @@ async function prepareLinkSet(
   // as unavailable), a set to the stored value writes nothing.
   if ((priorLink?.toLowerCase() ?? null) === (target?.toLowerCase() ?? null))
     throw linkSetRefusal('unchanged', relation.relationId);
+  // LINK-SET-LATER S3: does something really stand on it? Asked with the
+  // record's row held, so nothing is made, billed, shipped or booked beside it.
+  if (later && change) {
+    const { rests, waits } = await linkRestsNow(
+      client,
+      storage,
+      request.view,
+      request.context,
+      {
+        entityId: entity.entityId,
+        recordId: input.recordId,
+        company: input.editCompany ?? null,
+        values: prior.values,
+      },
+      later.asks,
+    );
+    change.found = {
+      from: priorLink?.toLowerCase() ?? null,
+      waits,
+      stops: input.editCompany
+        ? await asTrustedRuntimeLogin(
+            client,
+            async () =>
+              (
+                await client.query<{ count: number }>(
+                  'SELECT platform.contact_open_link_count($1,$2,$3,$4) AS count',
+                  [
+                    input.editCompany,
+                    entity.entityId,
+                    input.recordId,
+                    relation.relationId,
+                  ],
+                )
+              ).rows[0]?.count ?? 0,
+          )
+        : 0,
+      rests,
+    };
+    if (rests.length) throw linkSetRefusal('rests', relation.relationId);
+  }
   // MOVE-IN-BOOKS-1: the place and the stock never disagree.
   if (stockPlace) {
     const rests = await stockPlaceRest(

@@ -136,6 +136,7 @@ import type {
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   CHANGES_PARAMETER,
+  changeWords,
   type RecordChangesGateway,
 } from './record-changes.js';
 import {
@@ -375,6 +376,14 @@ import {
   type RecordMergePageGateway,
 } from './record-merge.js';
 import { readLineMoveAsk, type LineMovePageGateway } from './line-cost-move.js';
+import {
+  linkChangeBody,
+  linkChangeHref,
+  linkChangesPanel,
+  readLinkChangeAsk,
+  type LinkChangePageGateway,
+} from './link-change.js';
+import { linkChangeTypeOf } from '../../../packages/canonical-model/src/change-history.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import {
   addNumbering,
@@ -1654,6 +1663,7 @@ export interface SurfaceRuntimeGateways {
   readonly recordMerges?: RecordMergePageGateway;
   /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
   readonly lineCostMoves?: LineMovePageGateway;
+  readonly linkChanges?: LinkChangePageGateway;
   /** NUMBER-OWN-1: numbers for records from before their type had them. */
   readonly recordNumbers?: GiveNumbersPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -3622,6 +3632,13 @@ async function renderSurfaceRuntimeWithDataInContext(
                     company,
                     binding,
                     selection,
+                  )) +
+                  (await linkChangePanel(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
                   )) +
                   (await documentEmailPanel(
                     view,
@@ -20534,6 +20551,151 @@ export async function renderLineMove(
             : 409,
   });
 }
+
+/** LINK-SET-LATER S3: the links of this record that this person may change. */
+async function linkChangePanel(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: SemanticRecordDto,
+  company: string,
+  detail: CompiledSurfaceDataBinding,
+): Promise<string> {
+  const type = linkChangeTypeOf(
+    view.projections.surface.payload,
+    record.entityId,
+  );
+  if (!type || !gateways.linkChanges) return '';
+  const at = detail.query.legalEntityScope ? company : null;
+  const offered = await gateways.linkChanges.offered(
+    view as never,
+    record as never,
+    at,
+  );
+  if (!offered.length) return '';
+  // What each names now, as this person's own read of the record says it.
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  const read = await gateways.queryGateway.invoke(view, {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId: detail.query.queryId,
+    arguments: {
+      recordId: record.recordId,
+      ...(scope && { [scope]: company }),
+      relationTargets: [...offered],
+    },
+  });
+  const now = read.records.find((one) => one.recordId === record.recordId);
+  return linkChangesPanel(
+    offered.map((relationId) => {
+      const names = now?.relationLabels?.[relationId];
+      return {
+        label: type.fields.find(({ id }) => id === relationId)?.label ?? 'Link',
+        now: names?.recordId ? (names.label ?? NAME_NOT_SHOWN) : null,
+        href: linkChangeHref({
+          entityId: record.entityId,
+          recordId: record.recordId,
+          relationId,
+          company: at,
+        }),
+      };
+    }),
+  );
+}
+
+/** LINK-SET-LATER S3: `?changeLink=<record>&type=&link=`, and its yes. */
+export async function renderLinkChange(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'linkChanges' | 'queryGateway' | 'taxSettings'
+  >,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  await loadShellMenu(view, gateways);
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readLinkChangeAsk(url);
+  const changes = gateways.linkChanges;
+  const type =
+    ask && linkChangeTypeOf(view.projections.surface.payload, ask.entityId);
+  if (!ask || !changes || !type || (submission && ask.to === undefined))
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const answer = submission
+    ? await changes.confirm(view as never, {
+        ...ask,
+        token: submission.linkChangeToken ?? '',
+        digest: submission.linkChangeDigest ?? '',
+        revision: Number(submission.linkChangeRevision),
+        requestKey: submission.linkChangeKey ?? '',
+      })
+    : await changes.preview(view as never, ask);
+  const found =
+    answer.kind === 'choose'
+      ? await mergeChoices(
+          view,
+          gateways.queryGateway,
+          answer.about.targetEntityId,
+          answer.about.from?.recordId ?? '',
+          ask.company,
+          ask.search,
+        ).catch((error: unknown) => {
+          if (error instanceof SemanticQueryPolicyDeniedError) return [];
+          throw error;
+        })
+      : [];
+  const link = mergeRecordLink(view, selection.surfaces, ask.company);
+  const { title, html } = linkChangeBody({
+    ask,
+    answer,
+    label: type.fields.find(({ id }) => id === ask.relationId)?.label ?? 'Link',
+    typeName: (entityId) =>
+      entityId === ask.entityId
+        ? type.label
+        : recordTypeWords(selection.surfaces, view, entityId),
+    link: (entityId, recordId) => link(entityId, recordId),
+    found: found.filter((one) => one.recordId !== ask.recordId),
+    moreFound: found.length >= MERGE_CHOICES,
+    words:
+      answer.kind === 'preview' && answer.changes
+        ? changeWords(view, answer.changes, displayFieldValue)
+        : null,
+    requestKey: randomUUID(),
+  });
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel record-merge">${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode:
+      answer.kind !== 'refused'
+        ? 200
+        : answer.reason === 'notFound' || answer.reason === 'unavailable'
+          ? 404
+          : answer.reason === 'notAllowed'
+            ? 403
+            : 409,
+  });
+}
+
+/** What a record type is called, from its own record page. */
+const recordTypeWords = (
+  surfaces: readonly CompiledSurfaceDefinition[],
+  view: RuntimeViewContract.RequestRuntimeView,
+  entityId: string,
+): string => {
+  const page = surfaces.find(
+    (s) =>
+      s.surfaceRole === 'record' && surfaceSourceEntityId(view, s) === entityId,
+  );
+  return page ? entityLabel(page) : 'Record';
+};
 
 /** MERGE-RECORDS-1: `?merge=<record>&type=<type>`, and its confirmation. */
 export async function renderRecordMerge(

@@ -1,4 +1,5 @@
 import type { LineCostMoveGateway } from './line-cost-move.js';
+import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
@@ -349,6 +350,7 @@ export interface ComposedApplicationRuntime {
   readonly recordMerges: RecordMergeGateway;
   /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
   readonly lineCostMoves: LineCostMoveGateway;
+  readonly linkChanges: LinkChangeGateway;
   readonly recordNumbers: RecordNumberingGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
@@ -668,6 +670,7 @@ export async function createComposedApplicationRuntime(
       recordChanges,
       recordMerges,
       lineCostMoves,
+      linkChanges,
       recordNumbers,
     } = composeServingGateways(
       runtimePool,
@@ -733,6 +736,7 @@ export async function createComposedApplicationRuntime(
       recordChanges,
       recordMerges,
       lineCostMoves,
+      linkChanges,
       recordNumbers,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
