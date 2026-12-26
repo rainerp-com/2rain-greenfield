@@ -1,4 +1,41 @@
 Verdict: ACCEPT
+1687ca5ce82954ac0959297b70efd475cb86aafe
+Code review of 610cd3762..1687ca5ce8, by reading only: no test was run and no measurement repeated. The lane's last gates are still owed (record, "Gates"), so this verdict stands only once they are green on the joined tree. The design read of d7039e69b is kept below.
+
+## Blocking
+None found.
+
+## What was checked
+1. **The kept live design** (`customization-service.ts` `#liveOffers`, `targets.ts` `readOffers`). The key is tenant, environment and stored revision; the live pointer and the release's revision are read from the database, under the person's own context, at every opening. An older release or another company therefore cannot answer. What depends on the person is added after it, each time: pop-up rights, roles, and hidden types (`staff-customize.ts` `withoutHidden`, which copies). Two requests during a go-live: each returns the entry it built itself, and a late one that stores the old design only costs the next opening the work again. Memory: one design and one list for each service. The lists are frozen; the consumers I searched sort copies only. None of the places that make random IDs lies in a function that builds offers.
+   **Shared projections** (`request-runtime-view.ts`). The set is shared by the loader's own object, never by digest; the loader parses anew at every fill, so two loads never share one payload. I read the memories that hang on a payload in `packages` and `apps/web`: each holds a pure function of the release (a few also of its former rules, by their own key). Identity, menu, queue counts and confirmation grants hang on the view, which is new for each request. The guarded-field sets are not changed by their readers.
+   **Trying a pair** (`probedCopy`). Rows added, `presence`, and the source page's actions and slots are all it writes; each is copied. The cheap questions put first (boards, reports, links, steps, kept records) leave out only what the full question refused.
+2. **The proof chain** (`replayInSandbox`, `walkChain`). Every root, kept or new, is compared with `chain[index]` before the next part starts, and a part that fails is not kept. Too few or too many steps in a part are refused. The last two are proved again after unpacking. A halved part starts at the same change, from the last proved release. The per-step pins, profiles and origins keep their index. Nothing starts from a stored release. Roll back uses the same path; an upgrade replay keeps its own comparison and its one compile. I found no change that passes now and was refused before.
+3. **The claim** (0327). By tenant, environment, request and token, only while PREPARING and younger than 15 minutes; it never touches the token, the request's time or the attempts. Same owner, `SECURITY DEFINER` and `search_path` as its siblings; taken from PUBLIC, given to the verifier login alone. A dead worker's claim ends after five minutes, a stuck one's after 15 minutes from the request. Every later write still asks for the token, so a worker that lost its claim inserts nothing. No renewal runs beside the insert.
+4. **Limits.** Only modules, surfaces, operations and the two byte limits moved; 7,667,712 is below the owner's 7,864,320. One constant, read by every process through the canonical model. Output cap, 90 s, 1 GB, patch size and the other counts are unchanged. A person cannot send a large design at once: one saved change stays at 64 KiB, and drafts compile one at a time in the signed-in server. What still holds the server is named in the record (5 to 10 s once after a go-live).
+5. **Same bytes.** The changed constants are in no digest, and the two changed functions of the canonical model return the same lists. `customization-sandbox-step-cache` compares packed and unpacked steps byte for byte with the isolated worker's answer.
+6. **Tests.** Each of the four cures has a test that fails without its code (offers and sharing, a wrong release at change 20 both new and kept, halving to one, the old token, the 15 minutes, both logins, 100 and 150 types).
+
+## Filed (no round)
+- A replay that always runs out of time now tries 16, 8, 4, 2 and 1 changes: up to 7.5 minutes before it says so (90 s before). It holds the draft queue, or in the worker the release lock.
+- Growth of the shipped part: a company close to 7,667,712 bytes can have a later platform upgrade refused, openly, by the byte limit or the output cap. Same nature as before at 4 MiB; worth a warning on the page before the limit is near.
+- `claimNext`: if the database fails after a request was set aside, that request waits up to five minutes with one attempt spent.
+- `replayInSandbox`, branch for an answer that was not walked: it does not count the steps. No caller reaches it today (`#replay` never asks for an upgrade, and an empty rest returns earlier).
+- Some `catch` in offer builders (`guard-move.ts:825`, `due-again-offers.ts:106` and others) do not call `noteUnreadOffer`. They read only the frozen design, so the same error would come at every opening.
+- `largest` in the step store never goes down: after one very large design the head start may stay off until a restart. Slower, never wrong.
+- `app-size-counts.test.ts`, first comment: says the byte limits "stand as they are".
+
+## At the join
+- **0327 is taken**: BATCH-275 holds 0327 to 0331, and other lanes have a 0327 too. Give it the next free number, with the file name in both renewal controls; then the database snapshot, the postgres shard and the `CLASSIFIED` count again.
+- `buildGeneration` was changed by BATCH-275 as well (RECORD-FOLLOWS-2, `mark.first`). It replaces the list of buttons with copies, so it fits `probedCopy`; run `app-size-once` (unit) on the joined tree, it fails if a write is forgotten.
+- Run: `app-size-once`, `-replay`, `-claim`, `-counts`, `customization-sandbox-step-cache`, `compile-perf-combined`, `negative-contracts`; compiler `app-size-limits`, `freeze-b`; the compile budget at the new size on a quiet machine (5,000 ms), which is still owed; PostgreSQL `app-size-once`, `staff-review-requests`, `customize-ready-to-draft`, one upgrade and one rollback file; the four controls.
+- PROOF-3's `proof3-refusals` ("holds 55") turns over, and its row in PROOF-2-list is put right.
+- Before a company uses the room: web server, staff worker, verifier and isolated compile updated first, as the record says.
+
+---
+
+# Earlier: the design read
+
+Verdict of the design read: ACCEPT
 d7039e69b631257753142b5a1053cea58c4fbb6e
 Design read against 610cd3762, by reading only; no measurement was repeated. Cures 1 to 3 may be built with the points below; cure 4 waits for the owner's word on the byte limits, and its 8,388,608 needs the correction in 4.1.
 
