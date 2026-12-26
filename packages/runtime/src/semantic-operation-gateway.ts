@@ -1361,6 +1361,13 @@ export interface LinkedActionReviewLine {
    * part refused. */
   readonly needs?: readonly string[];
   readonly passing?: PassingCause;
+  /** LOST-SAYS-1: it finds nothing to do, and the action goes on without it. */
+  readonly nothing?: true;
+  /** Its lines stand already on a draft: one this list posts (`here`), or one
+   * that it leaves as it is (`apart`). */
+  readonly onDraft?: 'here' | 'apart';
+  /** What it adds goes onto a draft that stood before this action. */
+  readonly joins?: true;
 }
 
 /** STEPS-1 (c): a draft an action step made, read while the list runs. */
@@ -1375,6 +1382,10 @@ export interface StepDraft {
   readonly before?: true;
   /** LOST-UNIT-1B: there was nothing for it to do, and the action goes on. */
   readonly nothing?: true;
+  /** LOST-SAYS-1: the draft its lines stand on already, when that is why. */
+  readonly onDraft?: string;
+  /** LOST-SAYS-1: the record it added to was there before this action. */
+  readonly joins?: true;
   /** STEPS-2: the company of the one record made, and its day there. */
   readonly company?: string;
   readonly day?: string | null;
@@ -5822,6 +5833,10 @@ export class SemanticOperationGateway {
                   ...([...drafts.values()].some(({ before }) => before)
                     ? { before: true }
                     : {}),
+                  ...(typeof (error as { onDraft?: unknown }).onDraft ===
+                  'string'
+                    ? { onDraft: (error as { onDraft: string }).onDraft }
+                    : {}),
                 };
                 drafts.set(step.stepId, nothing);
                 if (rehearse) await rehearse(step, NOTHING_DONE, nothing);
@@ -6744,6 +6759,10 @@ export class SemanticOperationGateway {
     const posts = new Map<string, StepFigures>();
     const lines = new Map<string, StepDraftLines>();
     const moments = new Map<string, string>();
+    const standing = new Map<
+      string,
+      Pick<LinkedActionReviewLine, 'nothing' | 'onDraft' | 'joins'>
+    >();
     const { linkedSteps, ...told } = review;
     const rehearse = (patient: boolean) =>
       this.#invokeActionList(
@@ -6764,6 +6783,19 @@ export class SemanticOperationGateway {
         invocation,
         async (step, result, draft, figures, moment) => {
           shown.set(step.stepId, draft.digest);
+          standing.set(step.stepId, {
+            ...(result === NOTHING_DONE || draft.nothing
+              ? { nothing: true as const }
+              : {}),
+            ...(draft.onDraft
+              ? {
+                  onDraft: draft.recordIds.includes(draft.onDraft)
+                    ? ('here' as const)
+                    : ('apart' as const),
+                }
+              : {}),
+            ...(draft.joins ? { joins: true as const } : {}),
+          });
           if (moment) moments.set(step.stepId, moment);
           // STEPS-2 (c): the lines its draft was made with go with its figures.
           const drafted = step.madeBy ? lines.get(step.madeBy) : undefined;
@@ -6790,7 +6822,8 @@ export class SemanticOperationGateway {
       // lock ended is run once more by itself, with a confirmation's patience.
       await rehearse(false).catch((error: unknown) => {
         if (refusedPassing(error) === null) throw error;
-        for (const read of [shown, notes, posts, lines, moments]) read.clear();
+        for (const read of [shown, notes, posts, lines, moments, standing])
+          read.clear();
         describe?.restart?.();
         return rehearse(true);
       });
@@ -6859,6 +6892,7 @@ export class SemanticOperationGateway {
       ...told,
       actionLines: (review.actionLines ?? []).map((line) => ({
         ...line,
+        ...standing.get(line.stepId),
         ...(notes.has(line.stepId) ? { notes: notes.get(line.stepId)! } : {}),
         ...(posts.has(line.stepId) ? { figures: posts.get(line.stepId)! } : {}),
       })),

@@ -252,6 +252,34 @@ function madeRefusal(
   return `${nothing} ${step} was refused for the ${type} this action makes. To see why, do the steps one by one: “${maker}” on this ${record}, and then “${step}” on the ${type} it makes, which says what is missing.`;
 }
 
+/** LOST-SAYS-1: a step that finds nothing to do, and why where it is known. */
+function nothingHere(
+  line: LinkedActionReviewLine,
+  { kind, step, target, typeLabel, sets }: StepActionNames,
+): string {
+  const type = typeLabel.toLowerCase();
+  switch (kind) {
+    case 'billLines':
+      return line.onDraft === 'apart'
+        ? `A draft invoice exists already with what ${step} would bill for ${target}, so nothing is billed here, and that draft is not issued by this action. Issue it on its own page.`
+        : line.onDraft === 'here'
+          ? `What ${step} would bill for ${target} stands on that draft invoice already.`
+          : `There is nothing to bill for ${target}, so ${step} does nothing.`;
+    case 'billTime':
+      return `No charge of ${target} is due, so ${step} drafts nothing.`;
+    case 'makeSlip':
+      return `Nothing is left to take from stock for ${target}, so ${step} does nothing.`;
+    case 'takeStock':
+      return `Nothing leaves stock (${step}): there is no slip to take.`;
+    case 'issueBill':
+      return `No ${type} is issued here (${step}), because this action bills nothing.`;
+    case 'setField':
+      return `${sets?.field ?? 'The field'} is not set: this action makes no ${type}.`;
+    default:
+      return `${step} finds nothing to do for ${target}.`;
+  }
+}
+
 export function stepActionLine(
   line: LinkedActionReviewLine,
   names: StepActionNames,
@@ -288,6 +316,11 @@ export function stepActionLine(
       return stepActionRefusal(line.refusal, names);
   }
   const notes = line.notes?.length ? ` ${line.notes.join(' ')}` : '';
+  // LOST-SAYS-1: what does nothing is not promised.
+  if (line.nothing) return `${nothingHere(line, names)}${notes}`;
+  const joins = line.joins
+    ? ` A draft ${made ?? 'invoice'} exists already, and these lines go onto it.${names.postedAfter ? ' Everything on it is issued with it.' : ''}`
+    : '';
   switch (names.kind) {
     case 'takeStock':
       return `This will also take the parts of that slip from stock (${step}): ${line.figures?.summary ?? 'its figures stand below'}. Exactly this is taken, or nothing.${notes}`;
@@ -300,11 +333,11 @@ export function stepActionLine(
     case 'makeRecord':
       return `This will also make a ${made ?? 'record'} from ${target} (${step}).${notes}`;
     case 'billLines':
-      return `This will also bill the lines of ${target} onto a draft ${made ?? 'invoice'} (${step}).${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
+      return `This will also bill the lines of ${target} onto a draft ${made ?? 'invoice'} (${step}).${joins}${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
     // LOST-UNIT-1B: what each of these does is said by its notes, worked out
     // on this record.
     case 'billTime':
-      return `This will also draft every charge of ${target} that is due (${step}).${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
+      return `This will also draft every charge of ${target} that is due (${step}).${joins}${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
     case 'endLost':
       return `This will also end the booking, because what it has booked is lost.${notes}`;
     case 'moveBooked':

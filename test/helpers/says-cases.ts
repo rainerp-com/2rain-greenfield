@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { NS } from '../agent/agent-world.js';
 import type { LostCase } from './lost-unit-cases.js';
 import { pages } from './lost-unit-page-cases.js';
@@ -80,19 +81,30 @@ export const REASON_CASES: readonly LostCase[] = [
   },
 ];
 
-/** A job on a machine of our own that is in repair, with one part of 250.00. */
-export async function jobInRepair(w: LostWorld, name: string) {
+/** A job on a machine of our own that is in repair, with a part for each
+ * charge. */
+export async function jobInRepair(
+  w: LostWorld,
+  name: string,
+  charges: readonly string[] = ['250'],
+) {
   const unit = await w.unit(`Truck ${name}`);
   const { recordId: job } = await w.world.create(
     JOB,
     { name, currency: 'CAD' },
     { customer: w.make.customer, location: w.make.kept, fleet_unit: unit },
   );
-  await w.world.create(
-    `${JOB}_lines`,
-    { line_number: '1', description: 'Pump', quantity: '1', charge: '250' },
-    { parent: job, product: w.make.item },
-  );
+  for (const [at, charge] of charges.entries())
+    await w.world.create(
+      `${JOB}_lines`,
+      {
+        line_number: String(at + 1),
+        description: 'Pump',
+        quantity: '1',
+        charge,
+      },
+      { parent: job, product: w.make.item },
+    );
   await w.world.invoke(`${JOB}_action_open`, {
     recordId: job,
     expectedRevision: await w.revision(JOB, job),
@@ -300,6 +312,75 @@ export const SECOND_CASES: readonly LostCase[] = [
         await holder.query('ROLLBACK');
         holder.release();
       }
+    },
+  },
+];
+
+const EXISTS =
+  /A draft \S[^.]* exists already, and these lines go onto it\. Everything on it is issued with it\./u;
+/** A record's lines billed by the button of that label, onto a draft. */
+async function drafted(w: LostWorld, type: string, label: string, id: string) {
+  const button = await w.world.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) =>
+      Promise.resolve(
+        parsePinnedOperationCatalog(view.projections.operation.payload).find(
+          (one) => one.label === label && one.operationId.includes(type),
+        )!.operationId,
+      ),
+  );
+  await w.world.invoke(button.split('.').at(-1)!, {
+    recordId: id,
+    expectedRevision: await w.revision(type, id),
+  });
+}
+export const DRAFT_CASES: readonly LostCase[] = [
+  {
+    name: 'what stands on a draft invoice already is not billed again, and the page does not promise to issue it',
+    async run(w) {
+      const { job } = await jobInRepair(w, 'V1');
+      const { job: fresh } = await jobInRepair(w, 'V2');
+      await drafted(w, JOB, 'Bill lines', job);
+      const known = await w.bills();
+      await pages(w, async ({ p }) => {
+        const whole = await p.ask(JOB, job, 'finish_job');
+        assert.equal(whole.status, 200, whole.said);
+        assert.match(
+          whole.said,
+          /A draft invoice exists already with what Bill lines would bill for this jobs, so nothing is billed here, and that draft is not issued by this action\./u,
+        );
+        assert.match(whole.said, /No customer invoices is issued here/u);
+        assert.doesNotMatch(whole.said, /It gets its number when you confirm/u);
+        const done = await p.yes(JOB, job, whole);
+        assert.equal(done.status, 200, done.said);
+        assert.deepEqual(await w.bills(), known);
+        const own = await p.ask(JOB, fresh, 'finish_job');
+        assert.equal(own.status, 200, own.said);
+        assert.doesNotMatch(own.said, /exists already/u);
+        assert.match(own.said, /It gets its number when you confirm/u);
+      });
+    },
+  },
+  {
+    name: 'a draft invoice that the lines go onto is said before the yes, and all that stands on it is in the total',
+    async run(w) {
+      const { job } = await jobInRepair(w, 'V3', ['250', '60']);
+      await drafted(w, JOB, 'Bill lines', job);
+      const [bill] = (await w.bills()).filter(({ lines }) =>
+        lines.some(({ amount }) => Number(amount) === 60),
+      );
+      // One line is taken off the draft by hand; the other one stays on it.
+      const line = bill!.lines.find(({ amount }) => Number(amount) === 60)!;
+      await w.world.invoke(`${TYPES.invoice}_lines_archive`, {
+        recordId: line.id,
+        expectedRevision: await w.revision(`${TYPES.invoice}_lines`, line.id),
+      });
+      await pages(w, async ({ p }) => {
+        const told = await p.ask(JOB, job, 'finish_job');
+        assert.equal(told.status, 200, told.said);
+        assert.match(told.said, EXISTS);
+        assert.match(told.said, /Total CAD 310\.00/u);
+      });
     },
   },
 ];
