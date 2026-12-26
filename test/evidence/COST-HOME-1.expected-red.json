@@ -203,6 +203,34 @@
           "expected": "the cost on the shipment"
         }
       ]
+    },
+    {
+      "name": "cost-home-send-back-after-rollback",
+      "file": "db/migrations/0327_cost_home.sql",
+      "claim": "With stock in the books and an arrival type rolled back, goods that left for the supplier leave the books too: the booking asks who may press, not who may see the cost.",
+      "original": "north_star_internal.inventory_press_route(a.operation_id,a.company_id,a.release_id) IS NULL",
+      "replacement": "north_star_internal.inventory_valued_route(a.operation_id,a.company_id,a.release_id) IS NULL",
+      "test": {
+        "files": ["test/postgres/cost-home-books-rollback.test.ts"],
+        "namePattern": "^COST-HOME-1: with a type rolled back goods still go back to the supplier, booked to the cent$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-books-rollback.test.ts",
+          "name": "1 of the 8.00 goes back: 192.00 stays",
+          "expected": "goods cannot go back"
+        },
+        {
+          "file": "test/postgres/cost-home-books-rollback.test.ts",
+          "name": "a billed one too, and it comes in again",
+          "expected": "the bill of what stays is refused"
+        },
+        {
+          "file": "test/postgres/cost-home-books-rollback.test.ts",
+          "name": "with the type back the value is told again",
+          "expected": "the value after"
+        }
+      ]
     }
   ]
 }
