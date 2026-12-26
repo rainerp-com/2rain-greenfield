@@ -2,28 +2,46 @@
 
 Status: BUILDING
 CI tier: pending full
-Lane 2026-12-26, `packet/ROLE-PDF-1` from `packet/BATCH-277` 074177a8d. Critical: migration `0353_role_papers` (rights). Operation reader 261. The owner's yes of 26 December: "a role may make PDFs of records it can already see", off until the company ticks it. Trades: a hire clerk's quote, a repair technician's work order. No question is open.
+Lane 2026-12-26, `packet/ROLE-PDF-1` from `packet/BATCH-277` 074177a8d. Critical: migration `0353_role_papers` (rights). Operation reader 261. The owner's yes of 26 December: "a role may make PDFs of records it can already see", off until the company ticks it. Trades: a hire clerk's quote, a repair technician's job sheet. No question for the owner is open. **For the reviewer first: claim 6**, the one place where an older refusal gives way.
 
-## What exists and is reused
-- The ticks of ROLE-CHOICES-1: form, reviewed change, approver's text, version of the role, who may write one, the losses at a go-live.
-- Making, screening and storing a paper; the design each paper was made with; the check of what a kept paper shows (PAPERS-LINKED-1, PAPER-NAMES-1).
-
-## What is new
-1. **One more tick, `makePapers`:** "May make and open papers of records it reads whole". It becomes one right for each record type the SAME role reads (`permission.document_paper_<type>`), as "Adds files" does. No tick of today brings it, and "all rights" cannot carry it.
-2. **The company on the paper.** A new database function gives the printed name of the company, and nothing else of that record, to who holds this right in that company. A paper prints no address and no logo of the company today, so none is given; tax numbers stay what the bill itself prints.
-3. **Making.** Every printed field, line, linked name and figure is asked of the person's own reads. If one is closed, nothing is made, and the refusal names no value. "Press again to leave it out" stays with who has it today: with the tick a paper is whole or not made.
-4. **Opening and the list of files.** A paper that opens only through the tick is asked the same by the design it was made with, whoever made it, and by what the role may see today. One that fails is not listed and not opened. A person who may open it today is asked nothing new.
-5. **Stays closed with the tick alone:** a paper that was signed, its bundle and its signature lines; the preview; the email of a paper; a customer's statement; files people added; papers of records all companies share.
-6. **Closed in the real sign-in** under a part name of its own, `rolePapers`, also where `roleChoices` is open.
+## Claims
+1. **One more tick, `makePapers`:** "May make and open papers of records it reads whole". It becomes one right for each record type the SAME role reads (`permission.document_paper_<type>`). No other tick brings it, "all rights" cannot carry it, and only the owner, or who holds what it brings, may set it.
+2. **Of the company its printed name, nothing else.** `document_paper_company` gives it to who holds that right in that company; the company's own record stays closed. A paper prints no address and no logo of the company today, so none is given. Tax numbers stay what the bill itself prints.
+3. **A paper is whole or not made.** Every printed field, line, linked name and figure is asked of the person's own reads. If one is closed, nothing is made, and the refusal names no value. "Press again to leave it out" stays with who has it today.
+4. **Opened under the same check, whoever made it**, by the design it was made with and by what the role may see today. A paper that fails is not listed either. Another's job is refused as one that does not exist.
+5. **The tick alone does not bring:** a signed paper, its bundle or signer; the preview; the email of a paper; a customer's statement; added files; papers of records all companies share.
+6. **A paper may now stand beside a restricted role.** READ-SCOPE-1 refused every paper beside a role that sees only its own records, and every field that was ever printed could not be hidden: then no technician has a job sheet, and no price is ever hidden. Allowed now: a paper of the record's OWN fields and lines. In return each door to a paper (open, download, signature section, signed bundle) asks what the person's roles keep from them, with or without the tick. Refused as before: a paper that reads the field or the records through a link, a linked table or a figure, and hiding the number a paper is filed under. The approver reads that the role neither makes nor opens such papers.
+7. **Closed in the real sign-in** under a name of its own, `rolePapers`, also where `roleChoices` is open.
+8. Taken off, the next press is refused, also on an open page.
 
 ## Doors and functions that change
-- **SQL, stated again from their last text:** `staff_choice_grants` (0301), `staff_part_waits` (0352), `document_module_fields_declared` (0060, named so in 0130), `document_module_generated_allowed` (0349), `stage_document_upload` and `document_publish_stage` (0136), `read_generated_document_receipt` (0060).
-- **SQL, new:** `document_paper_company`, `list_document_papers`, `read_document_paper`, `document_paper_shown` and their helpers. `document_sources_held`, `list_document_versions`, `read_document_version` and everything about signatures, links and emails keep their text.
-- **Code:** `role-choices.ts`, `role-choice-words.ts`, the role form, `document-attachments.ts`, `document-company-brand.ts`, `document-publication.ts`, `staff-review-kinds.ts`.
-
-## Where the neighbours meet this
-- ONE-SHOP-ROLE-1 and SOLE-GIVER-1 may state `staff_part_waits` or the role functions again: one last text with all rows, `rolePapers` among them. LINK-SET-LATER-S3 shares no function.
+- **SQL, stated again from their last text:** `staff_choice_grants` (0301), `staff_part_waits` (0352), `document_module_fields_declared` (0060, named so in 0130), `document_module_generated_allowed` (0349; its text is now `document_module_paper_allowed`), `stage_document_upload`, `document_publish_stage` (0136), `read_generated_document_receipt` (0060).
+- **SQL, new:** `document_paper_company`, `list_document_papers`, `read_document_paper`, `document_paper_shown` and six helpers. Untouched: `document_sources_held`, `list_document_versions`, `read_document_version`, and all about signatures, links and emails.
+- **Code:** `role-choices.ts`, `role-reads.ts` (claim 6), `document-attachments.ts`, `document-company-brand.ts`, `document-publication.ts`, the words, the role form, `staff-review-kinds.ts`, the assistant's sentence on roles.
 
 ## Decisions
 - `staff_member_closed_part` is asked of members of a set and never of a role, which is reviewed alone; so the row stands in `staff_part_waits`, as `roleChoices` does.
-- The right is per type and per role: a person with the tick in one role and another type in a second role makes no paper of that other type.
+- `document_sources_held` is not called for the tick: `document_module_paper_allowed` asks the same lists and rights by the design the paper was made with, and today's as well. Calling both doubled the time of a list.
+- Tick in one role, the type in another: no paper of that type.
+- Preview is not in the owner's sentence, so it is refused in words; Generate PDF is offered beside it.
+- Customer B's pins: `schema` and `words` of the assistant moved. Compared text by text with the base: one more choice and its explanation, nothing else.
+- Two sentences on the form changed: "Opens files" no longer says that no role can open a PDF.
+
+## Where the neighbours meet this
+- ONE-SHOP-ROLE-1 and SOLE-GIVER-1 may state `staff_part_waits` or the role functions again: one last text with all rows, `rolePapers` among them. LINK-SET-LATER-S3 shares no function; readers 261 and up are to be numbered at the join.
+
+## Filed
+- The day of a lot beside its number is printed only to who may read it; the paper does not say that it was left out (LOT-EXPIRY-1).
+- The assistant's sentence on hidden fields still advises to take a field off a paper first; harmless, no longer needed.
+- `Preview template` stands on the page of a person who may only make papers and answers with the refusal.
+
+## Controls (`test/evidence/ROLE-PDF-1.expected-red.json`, 14)
+@@CONTROLS@@
+
+## Gates (sandbox PostgreSQL 16, Node 22.22.2)
+@@GATES@@
+
+## Test it yourself
+1. As the installer: `staff open-kinds --ruling "<whose yes, where, when>" roleChoices rolePapers`. As the owner: Customize, "Staff role", type the role's name, tick its permissions and "May make and open papers of records it reads whole"; read the preview, send, approve and give the role on Decisions.
+2. As that person: open a record with a paper, Files, Generate PDF. The paper stands in the list, those of others too. Take away the right to a type that the paper names: the next press says that it prints something you may not see.
+3. Or run (2 min) `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/role-papers.test.ts`.

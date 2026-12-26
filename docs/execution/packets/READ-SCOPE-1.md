@@ -36,7 +36,7 @@ REVISE on 65a5b607d, ACCEPT on be94aed82, closing ACCEPT on 5a9a29b99: no produc
 - Somebody who hears the mark-up can work the cost out from a shown price; the approver reads this. Who sees it through another role is not shown the price, and the page says why.
 - A price can stay hidden from everybody when an older rule used another mark-up table; too little is shown, never too much. By hand: hide that table's two fields from the role. Follow-up: count a field as unseen where none of the person's roles reads its type.
 - A price that ever started from a cost without a mark-up stays hidden, tick or not.
-- Papers and files made before stay as they are, and so do an assistant's earlier answers. A field that was ever on a printed paper cannot be hidden.
+- Papers and files made before stay as they are, and so do an assistant's earlier answers. A field that was ever on a printed paper cannot be hidden. (ROLE-PDF-1: a paper of the record's own fields and lines may stand beside both choices; every door to it asks.)
 - Links and stages cannot be hidden. The person is always reached by a link.
 - A waiting workflow step from before the choice that CREATES a record for somebody else is not asked whose it will be. Follow-up.
 - An action that gives a saved record to somebody else has no button in Customize yet; it is proven with that action written into the design by hand.
