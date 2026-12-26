@@ -10,7 +10,7 @@ import test from 'node:test';
 import {
   NO_PRICES,
   renderReadyLines,
-} from '../../apps/web/src/ready-to-bill.js';
+} from '../../apps/web/src/surface-runtime.js';
 import {
   applyCustomizationPatches,
   parseCustomizationPatch,
@@ -301,4 +301,14 @@ test('the page says what it cannot tell, and never a total of what it did not re
   assert.match(some, /href="\/p\/1"[^>]*>Look at the ones before/u);
   assert.match(some, /href="\/p\/3"[^>]*>Look at the next ones/u);
   assert.doesNotMatch(some, /<b>/u);
+  const row = {
+    record: { recordId: 'a', values: {} },
+    customer: 'Birch',
+    since: '',
+    amount: 'CAD 8000.00 and USD 1234567.50',
+  };
+  assert.match(
+    page({ ...none, rows: [row] }),
+    /CAD 8,000\.00 and USD 1,234,567\.50/u,
+  );
 });

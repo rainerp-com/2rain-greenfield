@@ -490,7 +490,7 @@ import {
   pressRefusal,
   isDue,
   readReadyPage,
-  renderReadyLines,
+  readyName,
   type ReadyPart,
   READY_TO_BILL,
   leftOver,
@@ -6959,6 +6959,67 @@ const readyTable = (heads: readonly string[], rows: readonly string[]) =>
 /** A cell with its column's name, which a phone shows beside the value. */
 const readyCell = (label: string, html: string) =>
   `<td data-label="${label}">${html}</td>`;
+
+/** SMALL-GAPS-275: said in place of a part whose amounts are not this person's. */
+export const NO_PRICES =
+  'This list shows prices and invoices, and you may not see both. Ask an owner of the business.';
+/** What is done and still to bill, by each button that bills it. */
+export function renderReadyLines(
+  label: string,
+  parts: readonly ReadyPart[],
+  title: string | undefined,
+  page: number,
+  links: {
+    readonly record: (recordId: string) => string;
+    readonly at: (page: number) => string;
+    readonly list: string;
+    readonly day: (zone: string, instant: string) => string;
+  },
+): string {
+  const heads = [
+    'Record',
+    'Customer',
+    'Still to bill, before tax',
+    'Done since',
+  ];
+  const part = ({ label: button, read }: ReadyPart) => {
+    if (read.status === 'withheld')
+      return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${NO_PRICES}</p></section>`;
+    const rows = read.rows.map(({ record, customer, since, amount }) => {
+      return `<tr>${[
+        readyCell(
+          heads[0]!,
+          `<a href="${escapeHtml(links.record(record.recordId))}">${escapeHtml(readyName(record, title))}</a>`,
+        ),
+        readyCell(heads[1]!, escapeHtml(customer ?? 'See the record')),
+        readyCell(
+          heads[2]!,
+          escapeHtml(amount.replace(/\d+\.\d+/gu, (one) => moneyText(one))),
+        ),
+        readyCell(heads[3]!, escapeHtml(links.day(read.zone, since))),
+      ].join('')}</tr>`;
+    });
+    const looked = rows.length
+      ? 'Done, and not billed or billed only in part: the one that was done first on top. A draft invoice counts as billed while it stands.'
+      : read.more || read.unread
+        ? 'Nothing this page looked at is known to be left to bill.'
+        : 'Nothing that is done is left to bill.';
+    const more = [
+      ...(page > 1
+        ? [
+            `<a class="secondary-action" href="${escapeHtml(links.at(page - 1))}">Look at the ones before these</a>`,
+          ]
+        : []),
+      ...(read.more
+        ? [
+            `<a class="secondary-action" href="${escapeHtml(links.at(page + 1))}">Look at the next ones</a>`,
+          ]
+        : []),
+    ].join(' ');
+    return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${looked}${read.unread ? ` ${String(read.unread)} more ${read.unread === 1 ? 'is' : 'are'} done, but what is left to bill cannot be told to you here.` : ''}</p>${rows.length ? readyTable(heads, rows) : ''}${more ? `<p>${more}</p>` : ''}</section>`;
+  };
+  return `<header class="surface-heading"><div><h1>Ready to bill: ${escapeHtml(label)}</h1></div></header>${parts.map(part).join('')}<p><a href="${escapeHtml(links.list)}">Back to ${escapeHtml(label)}</a></p>`;
+}
 
 export function renderReadyPage(
   label: string,

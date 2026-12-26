@@ -19,7 +19,6 @@ import {
   moneyText,
   readDeclaredListState,
 } from './list-declaration.js';
-import { escapeHtml } from './html.js';
 import type { ReadyLines } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import type { PressNotes } from './press-notes.js';
 import { withheldListNames } from './withheld-names.js';
@@ -155,7 +154,7 @@ export async function readReadyPage(
         .filter(({ recordId }) => read.overBilled?.includes(recordId))
         .map((record) => ({
           recordId: record.recordId,
-          name: nameOf(record, title?.field),
+          name: readyName(record, title?.field),
         })),
     };
   return {
@@ -170,7 +169,7 @@ export async function readReadyPage(
             {
               recordId: record.recordId,
               revision: record.revision,
-              name: nameOf(record, title?.field),
+              name: readyName(record, title?.field),
               customer: customerOf(record, charge),
               charge,
             },
@@ -179,7 +178,10 @@ export async function readReadyPage(
     }),
   };
 }
-const nameOf = (record: SemanticRecordDto, field: string | undefined) => {
+export const readyName = (
+  record: SemanticRecordDto,
+  field: string | undefined,
+) => {
   const value = field === undefined ? undefined : record.values[field];
   return typeof value === 'string' && value ? value : 'Record without a name';
 };
@@ -238,61 +240,4 @@ export interface ReadyPart {
   readonly operationId: string;
   readonly label: string;
   readonly read: ReadyLines;
-}
-export const NO_PRICES =
-  'This list shows prices and invoices, and you may not see both. Ask an owner of the business.';
-export function renderReadyLines(
-  label: string,
-  parts: readonly ReadyPart[],
-  title: string | undefined,
-  page: number,
-  links: {
-    readonly record: (recordId: string) => string;
-    readonly at: (page: number) => string;
-    readonly list: string;
-    readonly day: (zone: string, instant: string) => string;
-  },
-): string {
-  const cell = (name: string, html: string) =>
-    `<td data-label="${name}">${html}</td>`;
-  const heads = [
-    'Record',
-    'Customer',
-    'Still to bill, before tax',
-    'Done since',
-  ];
-  const part = ({ label: button, read }: ReadyPart) => {
-    if (read.status === 'withheld')
-      return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${NO_PRICES}</p></section>`;
-    const rows = read.rows.map(({ record, customer, since, amount }) => {
-      return `<tr>${[
-        cell(
-          heads[0]!,
-          `<a href="${escapeHtml(links.record(record.recordId))}">${escapeHtml(nameOf(record, title))}</a>`,
-        ),
-        cell(heads[1]!, escapeHtml(customer ?? 'See the record')),
-        cell(heads[2]!, escapeHtml(amount)),
-        cell(heads[3]!, escapeHtml(links.day(read.zone, since))),
-      ].join('')}</tr>`;
-    });
-    const looked = rows.length
-      ? 'Done, and not billed or billed only in part: the one that was done first on top. A draft invoice counts as billed while it stands.'
-      : read.more || read.unread
-        ? 'Nothing this page looked at is known to be left to bill.'
-        : 'Nothing that is done is left to bill.';
-    const more = [
-      ...(page > 1
-        ? [
-            `<a class="secondary-action" href="${escapeHtml(links.at(page - 1))}">Look at the ones before these</a>`,
-          ]
-        : []),
-      ...(read.more
-        ? [
-            `<a class="secondary-action" href="${escapeHtml(links.at(page + 1))}">Look at the next ones</a>`,
-          ]
-        : []),
-    ].join(' ');
-    return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${looked}${read.unread ? ` ${String(read.unread)} more ${read.unread === 1 ? 'is' : 'are'} done, but what is left to bill cannot be told to you here.` : ''}</p>${rows.length ? `<table><thead><tr>${heads.map((head) => `<th scope="col">${head}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}${more ? `<p>${more}</p>` : ''}</section>`;
-  };
-  return `<header class="surface-heading"><div><h1>Ready to bill: ${escapeHtml(label)}</h1></div></header>${parts.map(part).join('')}<p><a href="${escapeHtml(links.list)}">Back to ${escapeHtml(label)}</a></p>`;
 }
