@@ -113,8 +113,8 @@ test(
           async () => {
             const { id, line } = await order('Sale 1');
             assert.equal(
-              (await w.world.read(SALES, id)).values[relation(`${SALES}_site`)],
-              site,
+              await seen(SALES, id, 'site_comes_from'),
+              'Usual site of Customer',
             );
             assert.equal(
               Number(await seen(`${SALES}_lines`, line, 'unit_price')),

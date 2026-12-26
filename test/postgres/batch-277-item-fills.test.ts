@@ -494,8 +494,6 @@ test(
         await create(PLACES, { name: 'First' }, { customer: oak }),
         await create(PLACES, { name: 'Second' }, { customer: elm }),
       ];
-      const customerOf = async (order: string) =>
-        (await read(REPAIRS, order)).values[relation(`${REPAIRS}_customer`)];
 
       await t.test(
         'the quantity starts from the place, before the price is asked: 12 at 9.00',
@@ -544,7 +542,6 @@ test(
             await part(placed, bolt, { quantity: '4' }),
           ];
           await relink(REPAIRS, placed, 'place', northFirst);
-          assert.equal(await customerOf(placed), oak);
           for (const [at, amount] of ['17.00', '17.00', '34.00'].entries()) {
             const [price, comesTo, note] = await shown(lines[at]!, PARTS);
             assert.deepEqual([price, comesTo], ['8.50', amount]);
@@ -553,6 +550,12 @@ test(
               /Since then: Price list “A”, which makes 10\.00, 1\.50 more than here/u,
             );
           }
+          // The customer did change: the next part asks at that one's price.
+          const next = await part(placed, bolt, { quantity: '2' });
+          assert.deepEqual((await shown(next, PARTS)).slice(0, 2), [
+            '10.00',
+            '20.00',
+          ]);
         },
       );
 
