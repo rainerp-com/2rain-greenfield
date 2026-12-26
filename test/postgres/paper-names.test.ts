@@ -589,7 +589,6 @@ test(
               }),
             );
             const reads = new Map<string, number>();
-            // eslint-disable-next-line @typescript-eslint/unbound-method -- called with its own receiver below
             const { invoke } = SemanticQueryGateway.prototype;
             SemanticQueryGateway.prototype.invoke = function (view, ask, more) {
               const { queryId, arguments: args } = ask as {
