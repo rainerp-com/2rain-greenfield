@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "packet": "BUDGET-GROUPS-1",
+  "entries": [
+    {
+      "name": "groups-every-account-in-its-sum",
+      "claim": "What a count finds missing stands in Cost of sales. In another group the gross result is too good, and every total still agrees.",
+      "file": "packages/postgres-provider/src/ledger-groups.ts",
+      "original": "  stock_differences: 'costOfSales',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ledger-groups.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ledger-groups.test.ts",
+          "name": "each group has its line, beside its budget and the period before",
+          "expected": "a group is not the sum of its accounts"
+        },
+        {
+          "file": "test/unit/ledger-groups.test.ts",
+          "name": "every kind of the chart is in a group, and one that comes later in none it is not",
+          "expected": "costOfSales"
+        },
+        {
+          "file": "test/unit/ledger-groups.test.ts",
+          "name": "a sum with a figure kept from the reader is not told, nor any sum it is part of",
+          "expected": "a sum gives away the figure that was kept"
+        },
+        {
+          "file": "test/unit/ledger-groups.test.ts",
+          "name": "by shop: a total of each group in each column, exact beyond a floating number",
+          "expected": "Cost of sales Total"
+        }
+      ]
+    },
+    {
+      "name": "groups-kept-figure-kept",
+      "claim": "A sum with a figure in it that the reader may not see is not told: less the other lines it would be that figure.",
+      "file": "packages/postgres-provider/src/ledger-groups.ts",
+      "original": "if (amount === null) return null;",
+      "replacement": "if (amount === null) continue;",
+      "test": {
+        "files": ["test/unit/ledger-groups.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ledger-groups.test.ts",
+          "name": "a sum with a figure kept from the reader is not told, nor any sum it is part of",
+          "expected": "a sum gives away the figure that was kept"
+        }
+      ]
+    },
+    {
+      "name": "groups-kind-not-guessed",
+      "claim": "An account whose kind is not known gives no report by shop, never a sum in a guessed group.",
+      "file": "packages/postgres-provider/src/ledger-result-read.ts",
+      "original": "page.rows.every((row) => kinds.has(row.account_id))",
+      "replacement": "page.rows.every((row) => row.account_id)",
+      "test": {
+        "files": ["test/unit/ledger-groups.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ledger-groups.test.ts",
+          "name": "by shop: a total of each group in each column, exact beyond a floating number",
+          "expected": "a group was guessed"
+        }
+      ]
+    },
+    {
+      "name": "groups-budget-in-its-own-group",
+      "claim": "The budget of an account with nothing posted counts in the group of its kind.",
+      "file": "packages/postgres-provider/src/ledger-budget-read.ts",
+      "original": "accounts.set(row.code, { ...row, group });",
+      "replacement": "accounts.set(row.code, { ...row, group: 'northstar.ledger:role.expense' });",
+      "test": {
+        "files": ["test/postgres/statement-groups.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/statement-groups.test.ts",
+          "name": "an account with a budget and nothing posted stands in its own group",
+          "expected": "a budgeted account is in the wrong group"
+        }
+      ]
+    },
+    {
+      "name": "groups-kinds-books-right",
+      "claim": "The database tells the accounts of a company only to who may read its books.",
+      "file": "db/migrations/0353_ledger_account_kinds.sql",
+      "original": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/statement-groups.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/statement-groups.test.ts",
+          "name": "the kinds of the accounts are told to who reads the books, of one company",
+          "expected": "the accounts are told to who may not read the books"
+        }
+      ]
+    },
+    {
+      "name": "groups-kinds-of-this-company",
+      "claim": "It tells the accounts of that company only.",
+      "file": "db/migrations/0353_ledger_account_kinds.sql",
+      "original": "(a.tenant_id,a.environment_id,a.company_id)=\n      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company)",
+      "replacement": "(a.tenant_id,a.environment_id)=\n      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())",
+      "test": {
+        "files": ["test/postgres/statement-groups.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/statement-groups.test.ts",
+          "name": "the kinds of the accounts are told to who reads the books, of one company",
+          "expected": "another company's account is told"
+        }
+      ]
+    }
+  ]
+}
