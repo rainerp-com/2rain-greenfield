@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import type { StockRead } from '../../compiler/src/document-stock-dependencies.js';
 import { readMergeCosts } from './document-stock-cost-inputs.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import {
@@ -261,6 +262,7 @@ export async function planCarry(
     throw notCarried(
       'no stock action with a cost is switched on, or you may not see what stock cost. Ask somebody who may see it to take them back.',
     );
+  const reads: StockRead[] = action.reads;
   const pairs = mergePairs(lines);
   const costs = async (reader: PoolClient, proposed: CostMovement[]) => {
     try {
@@ -303,7 +305,7 @@ export async function planCarry(
     lines,
     digest: mergeLineDigest(company, pair, lines),
     costDigest: priced.digest,
-    reads: action.reads,
+    reads,
     costs,
     reviewed: {
       merge: { into: keepId, carry: back.transactionId },
