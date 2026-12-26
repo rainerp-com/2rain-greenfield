@@ -5,7 +5,6 @@
  * what it holds while it waits is asked of the database too: no race.
  */
 import assert from 'node:assert/strict';
-import type { TestContext } from 'node:test';
 
 import pg from 'pg';
 
@@ -15,9 +14,9 @@ import { acquireStockIdentityLocks } from '../../packages/postgres-provider/src/
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { deadlocks, lostOfSeveral } from './lost-of-several.js';
-import { REPORT, UNDO } from './lost-of-several-steps.js';
+import { LOST_OF_SEVERAL, REPORT, UNDO } from './lost-of-several-steps.js';
 import { at } from './lost-unit-world.js';
-import { entity, type ProofWorld } from './proof-world.js';
+import { entity, withProofWorld, type ProofWorld } from './proof-world.js';
 import { INVOICE, ORDER, RULE, UNIT } from './several-units.js';
 import {
   anyoneWaits,
@@ -28,11 +27,8 @@ import {
   type Writer,
 } from './two-connections.js';
 
-export async function lostOfSeveralLocks(
-  t: TestContext,
-  w: ProofWorld,
-  code = '',
-): Promise<void> {
+/** The company of these proofs, and the connections that hold a lock. */
+async function locksOf(w: ProofWorld) {
   const context = await w.app.runtime.entry.run(
     { headers: { cookie: 'northstar-demo-actor=manager' } },
     (view) => Promise.resolve(trustedContextForRequestRuntimeView(view)),
@@ -46,7 +42,7 @@ export async function lostOfSeveralLocks(
     max: 4,
   } as pg.PoolConfig);
   runtime.on('error', () => undefined);
-  const s = await lostOfSeveral(w, `${code}-K`);
+  const s = await lostOfSeveral(w);
   const day = (days: number) => at(days).slice(0, 10);
   const scope = [context.tenantId, context.environmentId] as const;
   const key = (writer: Writer, text: string) =>
@@ -67,18 +63,37 @@ export async function lostOfSeveralLocks(
         );
     }
   };
-  t.afterEach(endWriters);
+  const writer = () => openWriter(runtime, w.pool, context);
+  return {
+    s,
+    w,
+    day,
+    scope,
+    key,
+    rowsAreFree,
+    writer,
+    end: async () => {
+      await endWriters();
+      await runtime.end();
+    },
+  };
+}
+type Locks = Awaited<ReturnType<typeof locksOf>>;
 
-  await t.test(
-    'an undo waits for the stock and for the customer before it holds a row of the order',
-    async () => {
+const CASES: readonly {
+  readonly name: string;
+  readonly run: (locks: Locks) => Promise<void>;
+}[] = [
+  {
+    name: 'an undo waits for the stock and for the customer before it holds a row of the order',
+    run: async ({ s, w, day, scope, key, rowsAreFree, writer }) => {
       const o = await s.out(at(-5), [at(5), at(5)]);
       const [a] = o.units;
       await w.clock(Date.now());
       await s.report(a!.line, day(-4));
       const undone = await s.review(UNDO, a!.line);
       assert.ok(undone.grant, s.said(undone));
-      const holder = await openWriter(runtime, w.pool, context);
+      const holder = await writer();
       await holder.step((c) =>
         acquireStockIdentityLocks(
           c,
@@ -91,7 +106,7 @@ export async function lostOfSeveralLocks(
           })),
         ),
       );
-      const next = await openWriter(runtime, w.pool, context);
+      const next = await writer();
       await key(
         next,
         counterpartyLockText(
@@ -111,11 +126,10 @@ export async function lostOfSeveralLocks(
       assert.equal((await undo).outcome, 'succeeded');
       assert.equal(await w.state(UNIT, a!.line), 'agreed');
     },
-  );
-
-  await t.test(
-    'one unit is taken back while another of the same order is reported lost: nobody is ended, each is done once',
-    async () => {
+  },
+  {
+    name: 'one unit is taken back while another of the same order is reported lost: nobody is ended, each is done once',
+    run: async ({ s, w, day, scope, key, writer }) => {
       const o = await s.out(at(-5), [at(5), at(5)]);
       const [a, b] = o.units;
       await w.clock(Date.now());
@@ -126,7 +140,7 @@ export async function lostOfSeveralLocks(
       assert.ok(reported.grant, s.said(reported));
       const before = await deadlocks(w);
       // The report has the stock and waits for its bill; the undo comes then.
-      const holder = await openWriter(runtime, w.pool, context);
+      const holder = await writer();
       await key(
         holder,
         recordDraftKey(scope, COMPANY, entity(ORDER), entity(INVOICE), o.id),
@@ -148,15 +162,14 @@ export async function lostOfSeveralLocks(
       assert.deepEqual(await s.cents(b!.line), ['27000']);
       assert.deepEqual(await s.cents(a!.line), []);
     },
-  );
-
-  await t.test(
-    'a report waits for the charges of the order before it holds a row of it',
-    async () => {
+  },
+  {
+    name: 'a report waits for the charges of the order before it holds a row of it',
+    run: async ({ s, w, day, rowsAreFree, writer }) => {
       const o = await s.out(at(-5), [at(5), at(5)]);
       const [a] = o.units;
       await w.clock(Date.now());
-      const holder = await openWriter(runtime, w.pool, context);
+      const holder = await writer();
       await holder.step((c) =>
         c.query('SELECT FROM platform.billing_coverage_lock($1,$2,$3,$4)', [
           COMPANY,
@@ -173,7 +186,37 @@ export async function lostOfSeveralLocks(
       const reviewed = await review;
       assert.ok(reviewed.grant, s.said(reviewed));
     },
-  );
-  await endWriters();
-  await runtime.end();
-}
+  },
+];
+
+/** One world for all of them, opened by the first and closed after the last. */
+let opened: Promise<Locks> | undefined;
+let finish: () => void = () => undefined;
+let whole: Promise<void> | undefined;
+export const locksWorld = {
+  open: () =>
+    (opened ??= new Promise<Locks>((resolve, reject) => {
+      whole = withProofWorld('lost-of-several-locks', LOST_OF_SEVERAL, (w) =>
+        locksOf(w).then(async (locks) => {
+          resolve(locks);
+          await new Promise<void>((done) => (finish = done));
+          await locks.end();
+        }),
+      );
+      whole.catch(reject);
+    })),
+  close: async () => {
+    finish();
+    await whole;
+  },
+};
+export const LOCK_CASES = CASES.map(({ name, run }) => ({
+  name,
+  run: async (locks: Locks) => {
+    try {
+      await run(locks);
+    } finally {
+      await endWriters();
+    }
+  },
+}));

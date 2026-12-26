@@ -171,12 +171,12 @@
       "original": "  await lockCharges?.();\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/lost-of-several.test.ts"],
+        "files": ["test/postgres/lost-of-several-locks.test.ts"],
         "namePattern": "^(?:a report waits for the charges of the order before it holds a row of it)$"
       },
       "kills": [
         {
-          "file": "test/postgres/lost-of-several.test.ts",
+          "file": "test/postgres/lost-of-several-locks.test.ts",
           "name": "a report waits for the charges of the order before it holds a row of it",
           "expected": "could not obtain lock on row"
         }
