@@ -146,7 +146,7 @@ const plainList = (
   query.lifecycle === 'active' &&
   !query.readModel &&
   query.filter.kind === 'booleanPredicate' &&
-  query.filter.value === true &&
+  query.filter.value &&
   query.parameters.length === (query.legalEntityScope ? 1 : 0);
 
 /**
