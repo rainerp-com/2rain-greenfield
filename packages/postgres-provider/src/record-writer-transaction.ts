@@ -432,6 +432,20 @@ export function actionLineIds(): readonly string[] {
   return attempt ? [...(actionLines.get(attempt)?.keys() ?? [])] : [];
 }
 
+/** LOST-UNIT-2: the lot or serial number of the one such a line is about. No
+ * person chooses it: the step that takes the line from stock takes this one. */
+const actionNumbers = new WeakMap<RecordWriterAttempt, Map<string, string>>();
+export function letActionTakeNumber(recordId: string, number: string): void {
+  const attempt = held.getStore()?.attempt;
+  if (!attempt?.whole) throw new Error('Only a confirmed list takes a number');
+  const numbers = actionNumbers.get(attempt) ?? new Map<string, string>();
+  actionNumbers.set(attempt, numbers.set(recordId, number));
+}
+export function actionLineNumber(recordId: string): string | undefined {
+  const attempt = held.getStore()?.attempt;
+  return attempt && actionNumbers.get(attempt)?.get(recordId);
+}
+
 /** The invoice lines a list's own Generate charges drafted for a record: its
  * lines, billed by a later step, then go onto that same invoice. */
 interface ChargedLine {

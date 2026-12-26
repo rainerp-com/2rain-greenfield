@@ -39,6 +39,8 @@ import {
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { fieldLabel } from './supplied-line-words.js';
+import { itemTrackingMode } from './inventory-write-invariants.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { counterpartyLockText } from './issue-locks.js';
 import { uuidV5 } from './linked-step-runner.js';
 import { slipStands } from './step-postings.js';
@@ -77,6 +79,8 @@ export interface LossFacts {
     readonly stands: {
       readonly itemId: string;
       readonly locationId: string;
+      /** The lot or serial number it left under. */
+      readonly trackingNumber?: string;
     } | null;
     readonly later: readonly {
       readonly start: string;
@@ -432,9 +436,13 @@ function movementsOf(storage: StorageTargetPayloadV1) {
   if (found.length !== 1 || !movement?.factStorage)
     throw new Error('Stock has no movements to read');
   const { fieldColumns } = movement.factStorage;
+  const number = movement.columns.find(({ canonicalFieldId }) =>
+    canonicalFieldId?.endsWith(':field.inventory_movement_tracking_number'),
+  );
   return {
     table: fulfillmentTable(movement),
     entityId: movement.entityId,
+    number: number ? `m.${identifier(number.physicalName)}::text` : 'NULL',
     column: (field: keyof typeof fieldColumns) => {
       const name = fieldColumns[field];
       if (!name) throw new Error('A stock movement lacks a column');
@@ -443,24 +451,74 @@ function movementsOf(storage: StorageTargetPayloadV1) {
   };
 }
 
-/** Whether at least one of an item stands at a place. */
+/** Whether at least one of an item, or of one number of it, is at a place. */
 async function inStock(
   { client, storage, scope, under }: PressStepRead,
   company: string,
   item: string,
   place: string,
+  number: string | undefined,
 ): Promise<boolean> {
-  const { table, column } = movementsOf(storage);
+  const { table, column, number: numbered } = movementsOf(storage);
   const { rows } = await under(() =>
     client.query<{ on: boolean }>(
       `SELECT coalesce(sum(${column('quantityDelta')}),0)>=1 AS on FROM ${table} m
         WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
-          AND ${column('itemId')}::text=$4 AND ${column('locationId')}::text=$5`,
-      [scope.tenantId, scope.environmentId, company, item, place],
+          AND ${column('itemId')}::text=$4 AND ${column('locationId')}::text=$5
+          AND ($6::text IS NULL OR ${numbered}=$6)`,
+      [
+        scope.tenantId,
+        scope.environmentId,
+        company,
+        item,
+        place,
+        number === undefined ? null : canonicalStockTrackingNumber(number),
+      ],
     ),
   );
   return rows[0]!.on;
 }
+
+/** LOST-UNIT-2: how an item is followed, in the words of a page; null when it
+ * is not, or not yet. */
+async function followedBy(
+  { client, storage, scope, under }: PressStepRead,
+  item: string,
+): Promise<'serial' | 'lot' | null> {
+  const tracking = itemTrackingMode(storage);
+  const items = storage.entities.find(({ entityId }) =>
+    entityId.endsWith(':entity.item'),
+  );
+  if (!tracking || !items) return null;
+  const { rows } = await under(() =>
+    client.query<{ mode: string | null }>(
+      `SELECT ${tracking.column}::text AS mode FROM ${fulfillmentTable(items)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(items.recordIdentity.column)}=$3`,
+      [scope.tenantId, scope.environmentId, item],
+    ),
+  );
+  const mode = tracking.modeOf(rows[0]?.mode);
+  return mode === 'none' ? null : mode === 'unit' ? 'serial' : 'lot';
+}
+/** The field that is the booked one's own number, where the role's stock names
+ * one. Nothing else says which number it has. */
+const numberFieldOf = (
+  view: RequestRuntimeView,
+  slotId: string,
+): string | undefined => {
+  for (const operation of catalogOf(view)) {
+    const block = (operation as { readonly documentPosting?: unknown })
+      .documentPosting as
+      | {
+          readonly custody?: { readonly slotId?: string };
+          readonly roles?: { readonly trackingNumber?: string };
+        }
+      | undefined;
+    if (block?.custody?.slotId === slotId && block.roles?.trackingNumber)
+      return block.roles.trackingNumber;
+  }
+  return undefined;
+};
 
 /** Where the booked one stands in stock: where its hand-over took it, or, when
  * none moved stock, the place its own link names, while one is there. */
@@ -490,10 +548,26 @@ async function whereItStands(
     value && 'relationId' in value ? cells[value.relationId] : null;
   const item = stands?.itemId ?? at(itemLink);
   const place = stands?.locationId ?? at(placeLink);
+  const followed = item ? await followedBy(read, item) : null;
+  // The number that left; else the one its own record has now.
+  const numberField = followed && numberFieldOf(read.view, line.slotId);
+  const number = !followed
+    ? undefined
+    : (stands?.trackingNumber ??
+      (numberField
+        ? (await cellsOf(read, unit, [numberField]))[numberField]?.trim() ||
+          undefined
+        : undefined));
   const onHand =
-    !!item && !!place && (await inStock(read, company, item, place));
-  return { item, place, onHand, itemLink };
+    !!item && !!place && (await inStock(read, company, item, place, number));
+  return { item, place, onHand, itemLink, followed, numberField, number };
 }
+/** `serial number S-1`: which one, where its item is followed by number. */
+const numberWords = (
+  followed: 'serial' | 'lot' | null,
+  number: string | undefined,
+): string | undefined =>
+  followed && number ? `${followed} number ${number}` : undefined;
 
 /** For the list's locks, before anything is written: each booked one its steps
  * act on, with its item and the place it stands at. */
@@ -563,12 +637,15 @@ async function addLine(
       ),
     ),
   ]);
-  const { item, place, onHand, itemLink } = await whereItStands(
-    read,
-    line,
-    { unit, stands },
-    company,
-  );
+  const { item, place, onHand, itemLink, followed, numberField, number } =
+    await whereItStands(read, line, { unit, stands }, company);
+  if (onHand && followed && !number)
+    return stop(
+      numberField
+        ? `${namedRecord(unit)} has no ${labelOf(view, 'fields', numberField)}, and its item is followed by ${followed} number, so it is not known which one is lost. Fill it in on that record, then try again.`
+        : `The item of ${namedRecord(unit)} is followed by ${followed} number, and nothing says which one it is: its hand-over moved no stock. Ask whoever may change the application to let Hand over and Return of this booking move the stock, in Customize, and to choose there which field is its number; then try again.`,
+    );
+  const numbered = numberWords(followed, number);
   if (line.currency) {
     const { recordFieldId, priceIn } = line.currency;
     const own = entityOf(storage, ownerOf(view, line.slotId));
@@ -667,11 +744,19 @@ async function addLine(
       values,
       relations: { ...relations, [line.parentRelationId]: recordId },
     } as Record<string, ImmutableJsonValue>,
-    digest: digestOf({ values, relations, onHand }),
+    digest: digestOf({
+      values,
+      relations,
+      onHand,
+      ...(numbered ? { numbered } : {}),
+    }),
+    ...(onHand && numbered ? { takes: number! } : {}),
     notes: onHand
-      ? []
+      ? numbered
+        ? [`${namedRecord(unit)}: ${numbered} leaves stock.`]
+        : []
       : [
-          `${namedRecord(unit)} is not in stock, so nothing is taken out of stock for it.`,
+          `${namedRecord(unit)}${numbered ? `, ${numbered},` : ''} is not in stock, so nothing is taken out of stock for it.`,
         ],
   };
 }
@@ -856,7 +941,12 @@ export async function takeBackPlan(
     const block = storage.documentStock?.operations.find(
       ({ operationId }) => operationId === step.operationId,
     )?.block;
-    const { table, column, entityId: movement } = movementsOf(storage);
+    const {
+      table,
+      column,
+      entityId: movement,
+      number: numbered,
+    } = movementsOf(storage);
     const transactionId =
       block &&
       documentStockCompanionId(
@@ -865,8 +955,8 @@ export async function takeBackPlan(
         recordId,
       );
     const taken = await under(() =>
-      client.query<{ item: string; place: string }>(
-        `SELECT ${column('itemId')}::text AS item,${column('locationId')}::text AS place FROM ${table} m
+      client.query<{ item: string; place: string; number: string | null }>(
+        `SELECT ${column('itemId')}::text AS item,${column('locationId')}::text AS place,${numbered} AS number FROM ${table} m
           WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
             AND ${column('sourceType')}='documentStock' AND ${column('sourceId')}::text=$4`,
         [scope.tenantId, scope.environmentId, company, transactionId],
@@ -889,9 +979,15 @@ export async function takeBackPlan(
       !taken.rows.length
     )
       return stop('What was taken out of stock cannot be put back here.');
+    const numbers: string[] = [];
+    for (const { item: of, number } of taken.rows) {
+      const words = number && numberWords(await followedBy(read, of), number);
+      if (words) numbers.push(words);
+    }
     slips.push({
       entityId: step.targetEntityId,
       recordId,
+      ...(numbers.length ? { numbers } : {}),
       draftOperationId: drafts.operationId,
       confirmOperationId: take.lineStock.return.returnOperation,
       transactionId,

@@ -1311,6 +1311,8 @@ export interface PressStepAnswer {
   /** The moment it counts to. The yes uses the one the person read, so a clock
    * that goes on meanwhile changes nothing. */
   readonly moment?: string;
+  /** LOST-UNIT-2: the lot or serial number of the one the line is about. */
+  readonly takes?: string;
 }
 interface TakenBack {
   readonly operationId: string;
@@ -1329,6 +1331,8 @@ export interface TakeBackPlan {
     readonly draftOperationId: string;
     readonly confirmOperationId: string;
     readonly transactionId: string;
+    /** "serial number S-1", of each piece that has one. */
+    readonly numbers?: readonly string[];
   }[];
   readonly moves: readonly (TakenBack & { readonly label: string })[];
   readonly removes: readonly TakenBack[];
@@ -5401,8 +5405,11 @@ export class SemanticOperationGateway {
         executor.takeBackRefusal?.bind(executor),
       );
     };
-    const backs: { readonly operationId: string; readonly recordId: string }[] =
-      [];
+    const backs: {
+      readonly operationId: string;
+      readonly recordId: string;
+      readonly numbers: readonly string[];
+    }[] = [];
     for (const slip of plan.slips) {
       const { made } = await press(slip.draftOperationId, {
         recordId: slip.recordId,
@@ -5416,7 +5423,11 @@ export class SemanticOperationGateway {
             'You may not open what puts stock back, so you cannot confirm it. Nothing was changed. Ask somebody who may.',
           ),
         );
-      backs.push({ operationId: slip.confirmOperationId, recordId: drafted });
+      backs.push({
+        operationId: slip.confirmOperationId,
+        recordId: drafted,
+        numbers: slip.numbers ?? [],
+      });
     }
     await inWords(
       step,
@@ -5448,6 +5459,8 @@ export class SemanticOperationGateway {
         notes.push(
           `What was taken out of stock comes back at the cost it left at: ${review.summary}`,
         );
+      for (const number of back.numbers)
+        notes.push(`Its ${number} comes back.`);
     }
     if (plan.loss) {
       await press(plan.loss.operationId, {

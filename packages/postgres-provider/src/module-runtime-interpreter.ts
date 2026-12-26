@@ -309,6 +309,7 @@ import {
   insideRecordWrite,
   rehearsedForApproval,
   actionLineOwner,
+  letActionTakeNumber,
   letActionWriteLine,
   recordWriterAttempt,
   withConfirmedStepRequest,
@@ -1590,11 +1591,11 @@ export class PostgresModuleRuntimeInterpreter
       given: request.given,
       ...(request.moment === undefined ? {} : { moment: request.moment }),
     });
-    if (request.step.acts === 'addLine')
-      letActionWriteLine(
-        owner,
-        String((answer.input as { recordId: unknown }).recordId),
-      );
+    if (request.step.acts === 'addLine') {
+      const line = String((answer.input as { recordId: unknown }).recordId);
+      letActionWriteLine(owner, line);
+      if (answer.takes) letActionTakeNumber(line, answer.takes);
+    }
     return answer;
   }
   async takeBackPlan(

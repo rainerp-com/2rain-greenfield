@@ -43,10 +43,11 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 
 -- Where the unit of this booking stands in stock since it left: the way out that nothing brought
--- back. Null when no hand-over of it moved stock.
+-- back, with the lot or serial number it left under. Null when no hand-over of it moved stock.
 CREATE FUNCTION north_star_internal.booking_stock_stands(t uuid,e uuid,b uuid,of_key uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT jsonb_build_object('itemId',a.reviewed#>>'{lines,0,itemId}','locationId',a.reviewed#>>'{lines,0,toLocationId}')
+  SELECT jsonb_strip_nulls(jsonb_build_object('itemId',a.reviewed#>>'{lines,0,itemId}','locationId',a.reviewed#>>'{lines,0,toLocationId}',
+      'trackingNumber',a.reviewed#>>'{lines,0,trackingNumber}'))
     FROM platform.inventory_document_grants a JOIN platform.booking_resources d ON d.resource_key=of_key
       AND (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(a.tenant_id,a.environment_id,a.source_entity_id,a.source_record_id)
     WHERE a.reviewed ? 'custody' AND (a.tenant_id,a.environment_id,a.reviewed#>>'{custody,bookingId}')=(t,e,b::text)
@@ -62,12 +63,16 @@ DECLARE same boolean:=(NEW.after_fact->>'resource_key') IS NOT DISTINCT FROM (NE
   link text; key text; fixed boolean:=north_star_internal.booking_stock_corrected(NEW); lost text:=north_star_internal.booking_loss_event(NEW);
   stands jsonb; BEGIN
   -- LOST-UNIT-1B: nothing comes back, or what had left does. As many pieces must leave the place it
-  -- stands at, or come back to it, as this transaction says are lost or found there.
+  -- stands at, or come back to it, as this transaction says are lost or found there; and of an item
+  -- followed by number, under the very number that left: another of its kind is another one.
   IF lost IS NOT NULL THEN
     stands:=north_star_internal.booking_stock_stands(NEW.tenant_id,NEW.environment_id,NEW.booking_id,(NEW.after_fact->>'resource_key')::uuid);
     IF stands IS NOT NULL AND (SELECT coalesce(sum(CASE lost WHEN 'lost' THEN -m.quantity_delta ELSE m.quantity_delta END),0) FROM platform.inventory_movement_facts m
         WHERE (m.tenant_id,m.environment_id,m.item_id::text,m.location_id::text)=(NEW.tenant_id,NEW.environment_id,stands->>'itemId',stands->>'locationId')
-          AND m.effect=CASE lost WHEN 'lost' THEN 'issue' ELSE 'return' END AND age(m.xmin)<=0)
+          AND m.effect=CASE lost WHEN 'lost' THEN 'issue' ELSE 'return' END AND age(m.xmin)<=0
+          AND (stands->>'trackingNumber' IS NULL OR EXISTS (SELECT FROM platform.inventory_document_grants a CROSS JOIN LATERAL jsonb_array_elements(a.reviewed->'lines') line
+            WHERE (a.tenant_id,a.environment_id,a.transaction_id)=(m.tenant_id,m.environment_id,m.transaction_id) AND line->>'itemId'=m.item_id::text
+              AND north_star_internal.stock_number_key(line->>'trackingNumber')=north_star_internal.stock_number_key(stands->>'trackingNumber'))))
       <(SELECT count(*) FROM platform.booking_history h WHERE (h.tenant_id,h.environment_id)=(NEW.tenant_id,NEW.environment_id) AND age(h.xmin)<=0
           AND north_star_internal.booking_loss_event(h)=lost AND north_star_internal.booking_stock_stands(h.tenant_id,h.environment_id,h.booking_id,(h.after_fact->>'resource_key')::uuid)=stands)
       THEN RAISE EXCEPTION 'booking.lossStockRequired'; END IF;
