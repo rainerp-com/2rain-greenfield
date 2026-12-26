@@ -137,7 +137,11 @@ const actionsOf = (view: View, entityId: string) =>
 const waitsOf = (effect: { readonly conditions?: unknown }) =>
   ((effect.conditions ?? []) as readonly CompiledMoveCondition[]).flatMap(
     (one) =>
-      one.kind === 'linkedHereIn' && one.otherwise === 'refuse' ? [one] : [],
+      one.kind === 'linkedHereIn' &&
+      !one.throughLines &&
+      one.otherwise === 'refuse'
+        ? [one]
+        : [],
   );
 
 const collectStages = (view: View, entityId: string) =>

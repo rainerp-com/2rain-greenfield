@@ -159,7 +159,7 @@ test('the parts of one work order under the section each line names', (t) =>
         const page = await w.page(SECTION, roof);
         // 14.70 are its own; the work order beside it adds the gate's 7.35.
         assert.match(page, /0\.00 0\.00 14\.70 14\.70 -14\.70/u);
-        assert.match(page, /Jobs CAD 0\.00 7\.35 -7\.35/u);
+        assert.match(page, /Jobs \(1\) CAD 0\.00 7\.35 -7\.35/u);
         assert.doesNotMatch(page, /22\.05/u);
       },
     );

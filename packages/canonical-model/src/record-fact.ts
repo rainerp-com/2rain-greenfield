@@ -259,8 +259,16 @@ export interface LinkedHere {
   readonly stateFieldId: string;
   readonly states: readonly { readonly id: string; readonly label: string }[];
   readonly readQueryId: string;
+  /** PARTS-BY-SECTION-1: it is a line of that type that links here; the stage
+   * is the one of the record the line stands on. */
+  readonly throughLines?: LinkedThroughLines;
 }
-/** Lines of the record are not among them: `linesIn` looks at those. */
+export interface LinkedThroughLines {
+  readonly lineEntityId: string;
+  /** From the line to its record. */
+  readonly parentRelationId: string;
+}
+/** Lines of the record itself are not among them: `linesIn` looks at those. */
 export function linkedHereOf(
   revision: unknown,
   entityId: string,
@@ -278,7 +286,16 @@ export function linkedHereOf(
       target(r.targetEntity) !== entityId
     )
       return [];
-    const sourceEntityId = target(r.sourceEntity);
+    const from = target(r.sourceEntity);
+    // A line has no stage of its own here: its record's is asked.
+    const parent = rows(revision, 'relations').find(
+      (p) =>
+        active(p) &&
+        p.ownership === 'parentScopedChild' &&
+        target(p.sourceEntity) === from,
+    );
+    const sourceEntityId = parent ? target(parent.targetEntity) : from;
+    if (parent && sourceEntityId === entityId) return [];
     const machine = rows(revision, 'stateMachines').find(
       (m) => active(m) && target(m.entity) === sourceEntityId,
     );
@@ -288,7 +305,15 @@ export function linkedHereOf(
           {
             relationId: String(r.relationId),
             sourceEntityId,
-            label: labelOf(revision, sourceEntityId),
+            label: parent
+              ? `${labelOf(revision, sourceEntityId)} with a line of ${labelOf(revision, from)}`
+              : labelOf(revision, sourceEntityId),
+            ...(parent && {
+              throughLines: {
+                lineEntityId: from,
+                parentRelationId: String(parent.relationId),
+              },
+            }),
             stateFieldId: stateFieldIdOf(machine),
             states: rows(machine, 'states').map((s) => ({
               id: String(s.stateId),
@@ -299,6 +324,30 @@ export function linkedHereOf(
         ]
       : [];
   });
+}
+/** PARTS-BY-SECTION-1: an action waits for records by the link of their lines;
+ * an older runtime would look for that link on the record itself. */
+export function waitsThroughLines(revision: unknown): boolean {
+  const lines = new Set(
+    rows(revision, 'relations')
+      .filter((r) => r.ownership === 'parentScopedChild')
+      .map((r) => target(r.sourceEntity)),
+  );
+  return rows(revision, 'stateMachines').some((machine) =>
+    rows(machine, 'transitions').some((t) =>
+      rows(t, 'conditions').some(
+        (c) =>
+          c.kind === 'linkedHereIn' &&
+          lines.has(
+            target(
+              rows(revision, 'relations').find(
+                (x) => x.relationId === c.relationId,
+              )?.sourceEntity,
+            ),
+          ),
+      ),
+    ),
+  );
 }
 const labelOf = (revision: unknown, entityId: string) =>
   String(
@@ -698,6 +747,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         (one) => one.relationId === condition.relationId,
       );
       return from &&
+        !(from.throughLines && condition.stays) &&
         condition.stateIds.every((id) => from.states.some((s) => s.id === id))
         ? null
         : 'a condition on what links here names the link of a record type with states that the same company owns and people can read, and states of that type';
@@ -711,6 +761,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
             kind: c.kind,
             relationId: c.relationId,
             sourceEntityId: from.sourceEntityId,
+            ...(from.throughLines && { throughLines: from.throughLines }),
             sourceStateFieldId: from.stateFieldId,
             stateIds: [...c.stateIds],
             ...(c.whenNone ? { whenNone: c.whenNone } : {}),

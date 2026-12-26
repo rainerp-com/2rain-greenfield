@@ -222,6 +222,10 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     kind: z.literal('linkedHereIn'),
     relationId: id,
     sourceEntityId: id,
+    /** PARTS-BY-SECTION-1: the link is one of its lines'. */
+    throughLines: z
+      .strictObject({ lineEntityId: id, parentRelationId: id })
+      .optional(),
     sourceStateFieldId: id,
     stateIds: z.array(id).min(1).max(12),
     whenNone: z.literal('allow').optional(),

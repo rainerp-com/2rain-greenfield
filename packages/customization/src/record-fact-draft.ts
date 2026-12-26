@@ -72,7 +72,9 @@ export function recordFactOffers(
   canStay: (sourceEntityId: string) => boolean = () => false,
 ): RecordFactOffers {
   const linkedHere = linkedHereOf(source, entityId).map((from) =>
-    canStay(from.sourceEntityId) ? { ...from, stays: true as const } : from,
+    !from.throughLines && canStay(from.sourceEntityId)
+      ? { ...from, stays: true as const }
+      : from,
   );
   const counts = lineCountsOf(source, entityId);
   const texts = givenTextsOf(source, entityId);
@@ -127,6 +129,8 @@ export function recordFactCondition(
   );
   if (!from)
     return `No record type with stages links to ${type} through "${requires.link}".`;
+  if (from.throughLines && requires.stays)
+    return `What a line of ${from.label} says cannot be kept so on a finished ${type}. Leave that out.`;
   const stateIds: string[] = [];
   for (const wanted of requires.states) {
     const state = from.states.find((one) => same(one.label, wanted));
@@ -181,6 +185,8 @@ export function recordFactSentence(
       (state) => from?.states.find((one) => one.id === state)?.label ?? state,
     ),
   );
+  if (from?.throughLines)
+    return `${moves} on ${type} ${ends} while a record of ${linked} that names it is not ${wanted}: the stage is that of the record the line stands on. Which ones is told only to a person who may read them. A ${type} that no line names ${condition.whenNone ? 'is not affected' : `${ends} too`}. An archived line or record is not looked at.${condition.otherwise === 'refuse' ? ` With more than ${String(MAX_LINKED_HERE)} such records it is refused. This is looked at when the action is made: a line can still be added afterwards.` : ''}`;
   return `${moves} on ${type} ${ends} while a ${linked} record that links to it is not ${wanted}. Which ones is told only to a person who may read them. A ${type} that no ${linked} record links to ${condition.whenNone ? 'is not affected' : `${ends} too`}. An archived one is not looked at.${condition.otherwise === 'refuse' ? ` With more than ${String(MAX_LINKED_HERE)} that are not archived it is refused.${condition.stays ? ` ${staysSentence(type, linked)}` : ` This is looked at when the action is made: a ${linked} record can still be added or reopened afterwards.`}` : ''}`;
 }
 

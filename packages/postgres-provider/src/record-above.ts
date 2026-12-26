@@ -51,6 +51,8 @@ export function belongingLinks(
     for (const one of conditions ?? [])
       if (
         one.kind === 'linkedHereIn' &&
+        // A record one line names does not belong to it.
+        !one.throughLines &&
         one.otherwise === 'refuse' &&
         one.whenNone !== 'allow'
       )
