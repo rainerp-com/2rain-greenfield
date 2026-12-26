@@ -1,6 +1,6 @@
 # ASSET-LINES-1 — Each bill line on a fixed asset account is a journal line of its own
 
-Status: BUILDING
+Status: BUILDING (code final; waits for the independent review)
 CI tier: pending full
 Branch `packet/ASSET-LINES-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, provisional. No question for the owner: no new account, role, permission, ledger role or tax rule.
 
@@ -38,3 +38,30 @@ It stays one line of 28,800.00. Splitting it on "Put asset in service" is not sm
 
 ## Locks (ADR-0094 point 9)
 The plan only reads. No lock is added, none changes its order.
+
+## What changed
+- `db/migrations/0353_asset_lines.sql`: the function above; `db/schema.snapshot.json` moves by these two functions only (cluster with C.utf8).
+- `open-item-capability-executor.ts`: `billLineWords`; the review of a supplier's bill reads each line's name and number also without tax. Under "Component" an asset line says "Line 2" or "Line 2: " and the line's own words.
+- The guarantees file, the row on fixed assets. Shards 729 and 730, provisional. Not `ledger_write_entry`, not the register, not a text of BILL-PRICE-1.
+
+## Controls, both run red and restored in the sandbox (money)
+`al-each-machine-its-own-line`, `al-machine-bears-its-own-tax`. No older control moves: the text of 0326 keeps its file. The check that the shares add up has no control of its own: the entry's balance would refuse the same fault.
+
+## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
+- Red first, without 0353: one journal line of 28,800.00.
+- New: `asset-lines` 9/9, `asset-lines-taxed` 1/1, unit `bill-line-words` 1/1.
+- PostgreSQL beside it, 0 failed: `credit-line-accounts` 1, `credit-line-accounts-taxed` 1, `asset-void-guard` 8, `fixed-assets` 24, `fixed-assets-product` 19, `intercompany-reversal-asset` 7, `result-marks-same` 9, `result-marks-bill` 12, `goods-marks-same` 7, `goods-marks-credit` 4, `supplier-tax-cost` 12, `supplier-tax-clicks` 5, `bill-price` 12, `bill-price-taxed` 4, `batch-273-taxed` 4, `builder-payable` 1, `open-item-payable-posting` 8, `prepaid-costs` 16, `posting-rule-mirror-guards` 1, `ledger-close` 23, `ledger-entry-plans` 10, `merge-records` 15, `standing-authority` 15.
+- Types, production build, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate`, schema check (353 migrations): green.
+- Unit files that name the executor, a migration or the guarantees: 306/306. Ten architecture files and `semantic-gateways`: 165 of 168; `repository-hygiene` 12 of 13.
+- **For the orchestrator, they need a real Docker:** `dependency-boundaries` "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "matrix pre-lock guard does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition"; `repository-hygiene` "matrix lock and legacy-process waits fail busy at their bounded deadline".
+- Not run: the other architecture, unit, compiler, integration and browser files; full CI; the real sign-in.
+
+## Filed
+- ASSET-SPLIT-1, above.
+- The review of "Put asset in service" shows date, account and amount of the journal line, not the bill line: two equal machines read alike there. The ledger's page shows the line's ID under "Qualifier", as it shows a tax's.
+- Freight that belongs to a machine is typed into the machine's own line; no part shares it out over asset lines.
+
+## Test it yourself
+1. A supplier's bill with two lines of 14,400.00 on Equipment. Issue: the review shows two lines, "Line 1" and "Line 2", and what is owed is 28,800.00.
+2. "Put asset in service" twice, with the entry's number and each of the two line numbers: assets #1 and #2, each with its own start and life. Dispose of #1: Equipment keeps 14,400.00.
+3. `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/asset-lines.test.ts` (about 90 seconds).
