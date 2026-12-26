@@ -36,6 +36,11 @@
           "file": "test/postgres/mark-up.test.ts",
           "name": "a table that answers twice stops no save",
           "expected": "have the same"
+        },
+        {
+          "file": "test/postgres/mark-up.test.ts",
+          "name": "a long name costs neither the note nor the save",
+          "expected": "1687500.00"
         }
       ]
     },
@@ -92,6 +97,11 @@
           "file": "test/unit/mark-up.test.ts",
           "name": "what the price would be now is said beside it, once",
           "expected": "202"
+        },
+        {
+          "file": "test/unit/mark-up.test.ts",
+          "name": "the note always fits its field: a name or the advice gives way, never an amount",
+          "expected": "187500.00 more is missing"
         }
       ]
     },

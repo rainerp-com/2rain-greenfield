@@ -68,8 +68,7 @@ Its release bytes, offers, prompt and approver's text are the same. `company-rul
 Operation reader 242 (240 in the lane), shards 595 and 596 are provisional. `resolveStartingValues` and `resolveStoredValues` take the pinned view now. Nothing of LOST-UNIT-1A or -1B was read.
 
 ## Filed
-- After a void the note says "on an issued bill" until the cost changes again; emptying works. Emptied on a drafted bill with no cost, or none the table covers, the price is blank and the line leaves the draft, named at the press.
-- A currency emptied in the same save is compared with the old one. "Ordered cost" and a first bill for a part: SMALL-GAPS-271, not touched.
+- After a void the note says "on an issued bill" until the cost changes again; emptying works. Emptied on a drafted bill with no cost, or none the table covers, the price is blank and the line leaves the draft, named at the press. A currency emptied in the same save is compared with the old one. "Ordered cost" and a first bill for a part: SMALL-GAPS-271, not touched.
 - The names of a rule are kept as the labels read when it was set, so a renamed "Cost" keeps its old name in the notes (as before).
 
 ## Test it yourself
