@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { customerCreditPage, MANAGER } from '../helpers/credit-limit-world.js';
 import { BILL, NS } from '../helpers/taken-billing-fixture.js';
 import {
   CREDIT,
@@ -583,6 +584,41 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
           await credit(sold.bill, sold.billLine, '10', '2'),
         );
         assert.equal((await press(sold.id)).drafted, 1);
+      },
+    );
+    await t.test(
+      'PRICES-HOME-1: without a credit rule the customer’s page says that its own invoices are not counted',
+      async () => {
+        const buyer = await company.master(
+          'party',
+          {
+            number: 'C-LIMIT',
+            name: 'Harbour',
+            contact_summary: 'Terms',
+            default_currency: `${NS}option.party_default_currency_cad`,
+            credit_limit: '100',
+          },
+          false,
+        );
+        const sold = await order(
+          'Owed',
+          [{ quantity: '1', price: '90', total: '90', perSlip: '1' }],
+          buyer,
+        );
+        await ship(sold.id);
+        const { documentId } = await press(sold.id);
+        await issue(documentId!, '90');
+        // 90.00 is owed: neither 0.00 open nor 100.00 left may stand there.
+        assert.deepEqual(
+          await customerCreditPage(company.runtime, MANAGER, buyer),
+          {
+            limit: '100.00',
+            open: null,
+            agreed: null,
+            available: null,
+            status: 'Not worked out: your own invoices are not counted here',
+          },
+        );
       },
     );
   });

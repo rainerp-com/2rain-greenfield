@@ -160,25 +160,82 @@ async function figures(
   return { open: centsUp(open), agreed: centsUp(together) - centsUp(open) };
 }
 
+/** Said in the place of a status that looks complete and is not. */
+export const OWN_NOT_COUNTED =
+  'Not worked out: your own invoices are not counted here';
+
+/**
+ * Whether the company bills this customer type with invoices of its own. The
+ * design says it plainly: a type with an open amount that a customer owes
+ * (`openItems`). Nothing is guessed from a type that merely has an amount.
+ */
+export function billsWithOwn(
+  definition: unknown,
+  customerEntityId: string,
+): boolean {
+  const { openItems = [], relations = [] } = definition as {
+    readonly openItems?: readonly {
+      readonly direction: string;
+      readonly counterpartyRelationId: string;
+    }[];
+    readonly relations?: readonly {
+      readonly relationId: string;
+      readonly targetEntity: { readonly targetId: string };
+    }[];
+  };
+  return openItems.some(
+    (item) =>
+      item.direction === 'receivable' &&
+      relations.find((r) => r.relationId === item.counterpartyRelationId)
+        ?.targetEntity.targetId === customerEntityId,
+  );
+}
+
 /** `next`, and on the customer's page the figures the company's rule counts. */
 export function withOwnCredit(
   pool: Pool,
   policy: CurrentPolicyGateway,
-  storage: () => StorageTargetPayloadV1,
+  release: () => {
+    readonly definition: unknown;
+    readonly storage: StorageTargetPayloadV1;
+  },
   next: SemanticQueryReadModelExecutor,
 ): SemanticQueryReadModelExecutor {
   return async (request) => {
     const result = await next(request);
     const { definition, gateway, view } = request;
     const model = definition.readModel;
-    // The page of the customer type the company's rule is about.
-    if (
-      !model?.queries.companies ||
-      result.outcome !== 'exact' ||
-      companyCreditLimit(view, definition.sourceEntityId) === null
-    )
-      return result;
+    const status = model?.resultFields.customer_credit_status;
+    if (!model || !status || result.outcome !== 'exact') return result;
+    const rule = companyCreditLimit(view, definition.sourceEntityId);
     const ns = definition.sourceEntityId.split(':')[0]!;
+    const customerType = `${ns}:entity.party`;
+    // No rule names the company's own invoices, so only the built-in ones were
+    // added up: a figure would look complete and is not. The limit stays, and
+    // a hold is a hold.
+    if (
+      companyCreditLimit(view, customerType) === null &&
+      billsWithOwn(release().definition, customerType)
+    )
+      return {
+        ...result,
+        records: result.records.map((row) => ({
+          ...row,
+          values: {
+            ...row.values,
+            ...Object.fromEntries(
+              (['open_balance', 'on_order', 'available_credit'] as const).map(
+                (name) => [model.resultFields[`customer_${name}`]!, null],
+              ),
+            ),
+            ...(row.values[status] === 'On hold'
+              ? {}
+              : { [status]: OWN_NOT_COUNTED }),
+          },
+        })),
+      };
+    // The page of the customer type the company's rule is about.
+    if (!rule) return result;
     const records = [];
     for (const row of result.records) {
       const { own, hold, limitCents, limitCurrency } = storedCredit(
@@ -203,7 +260,7 @@ export function withOwnCredit(
                   const read = () =>
                     figures(
                       client,
-                      storage(),
+                      release().storage,
                       view,
                       own,
                       row.recordId,

@@ -378,6 +378,15 @@ export function composeServingGateways(
     release: ServingRelease,
     policy: PostgresCurrentPolicyGateway = policyFor(release),
   ): ReleaseServing => {
+    let openItems: OpenAccountsRelease | undefined;
+    const openAccounts = () =>
+      (openItems ??= {
+        definition: parseNormalizedApplicationPackageJson(
+          release.normalizedDefinitionBytes,
+        ),
+        storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+          .payload as unknown as StorageTargetPayloadV1,
+      });
     const queryGateway = new SemanticQueryGateway(
       policy,
       interpreter,
@@ -391,9 +400,7 @@ export function composeServingGateways(
         [COMMERCIAL_CAPABILITY_ID]: withOwnCredit(
           runtimePool,
           policy,
-          () =>
-            release.projection(PROJECTION_FAMILY_IDS.storageTarget)
-              .payload as unknown as StorageTargetPayloadV1,
+          openAccounts,
           readModels[COMMERCIAL_CAPABILITY_ID],
         ),
       },
@@ -422,7 +429,6 @@ export function composeServingGateways(
         raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
-    let openItems: OpenAccountsRelease | undefined;
     return Object.freeze({
       operationGateway: new SemanticOperationGateway(
         policy,
@@ -435,14 +441,7 @@ export function composeServingGateways(
       ),
       policy,
       queryGateway,
-      openItems: () =>
-        (openItems ??= {
-          definition: parseNormalizedApplicationPackageJson(
-            release.normalizedDefinitionBytes,
-          ),
-          storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
-            .payload as unknown as StorageTargetPayloadV1,
-        }),
+      openItems: openAccounts,
       storageTargetHash: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
         .contentHash,
       storageTarget: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
