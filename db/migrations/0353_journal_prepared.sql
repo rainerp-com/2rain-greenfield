@@ -156,10 +156,11 @@ CREATE FUNCTION platform.ledger_repeat_prepare(released uuid, company uuid, repe
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   person uuid; latest platform.ledger_journal_repeats; last platform.ledger_journal_repeat_runs; BEGIN
-  person := north_star_internal.ledger_repeat_access(released, company, true);
   -- Neither a run nor an AI employee says yes to work with nobody present.
-  IF nullif(current_setting('north_star.standing_authority_id', true), '') IS NOT NULL OR north_star_internal.is_not_a_person(t, e, person)
-    THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  IF nullif(current_setting('north_star.standing_authority_id', true), '') IS NOT NULL
+    OR north_star_internal.is_not_a_person(t, e, nullif(current_setting('north_star.principal_id', true), '')::uuid)
+    THEN RAISE EXCEPTION 'ledger.repeatRunPerson'; END IF;
+  person := north_star_internal.ledger_repeat_access(released, company, true);
   IF repeated IS NULL OR read_version IS NULL OR answer IS NULL THEN RAISE EXCEPTION 'ledger.repeatInvalid'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('northstar.ledger-repeat:' || t || ':' || e || ':' || repeated, 0));
   SELECT * INTO latest FROM platform.ledger_journal_repeats r WHERE (r.tenant_id, r.environment_id, r.company_id, r.repeat_id) = (t, e, company, repeated)

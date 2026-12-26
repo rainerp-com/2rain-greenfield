@@ -505,6 +505,8 @@ export function repeatRefusalWords(
       return 'That day is before the books of this company start.';
     case 'booksNotStarted':
       return 'The books of this company have not started yet.';
+    case 'repeatRunPerson':
+      return 'Only a person asks that a draft is prepared by itself.';
     case 'unavailable':
       return 'You may not make a journal draft in this company.';
     default:

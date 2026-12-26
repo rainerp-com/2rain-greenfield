@@ -670,7 +670,7 @@ test(
                       (client) => client.query(sql),
                     ),
                   ),
-                  /ledger\.unavailable|standing\.notAPerson/u,
+                  /ledger\.repeatRunPerson|standing\.notAPerson/u,
                   'the run answered for a person',
                 );
               // It makes its draft, and may not touch it any more.

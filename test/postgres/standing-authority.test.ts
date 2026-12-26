@@ -1095,6 +1095,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "north_star_internal.tax_granted($1,'northstar.tax:permission.registration_write','company') OR north_star_internal.tax_granted(NULL,'northstar.tax:permission.tax_catalog_write','tenant') OR north_star_internal.tax_granted(NULL,'northstar.tax:permission.tax_catalog_read','any')",
         [w.west],
       ],
+      // JOURNAL-READY-1: who asks that a journal is prepared by itself.
+      'platform.ledger_repeat_prepare': [
+        'platform.ledger_repeat_prepare($1,$2,$1,1,true)',
+        [some, w.west],
+      ],
       'north_star_internal.schedule_member': [
         'north_star_internal.schedule_member($1)',
         [w.west],
@@ -1109,7 +1114,9 @@ test('every place that asks whether somebody is a person answers no for a robot'
       assert.ok(
         answer === false ||
           (typeof answer === 'string' &&
-            /refused|ownerOnly|issuanceRefused|unavailable/u.test(answer)),
+            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson/u.test(
+              answer,
+            )),
         `${name} took a robot for a person: ${String(answer)}`,
       );
     }
