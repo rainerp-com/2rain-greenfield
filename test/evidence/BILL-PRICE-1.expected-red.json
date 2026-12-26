@@ -357,6 +357,96 @@
           "expected": "Cannot read properties of null"
         }
       ]
+    },
+    {
+      "name": "bill-price-shop-of-each-take",
+      "claim": "The difference of goods already gone stands on the shop each take was booked for.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "            north_star_internal.stock_mark(c,m.movement_id) AS marks,sum((z->>'part')::numeric) AS part\n",
+      "replacement": "            NULL::jsonb AS marks,sum((z->>'part')::numeric) AS part\n",
+      "test": {
+        "files": ["test/postgres/bill-price-places.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "each shop that took goods, and what named none",
+          "expected": "the difference stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "a job of two shops, and goods it makes itself",
+          "expected": "the difference stands on the wrong shop"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-section-part",
+      "claim": "The difference of a job’s goods counts for the section each line names.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "    CONTINUE WHEN a.split NOT IN ('value','quantity','typed','bill');\n",
+      "replacement": "    CONTINUE WHEN a.split NOT IN ('value','quantity','typed');\n",
+      "test": {
+        "files": ["test/postgres/bill-price-places.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "the section each line of the job names",
+          "expected": "'24\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-own-goods-each-shop",
+      "claim": "Goods a job makes itself are left out on the shop that gave them, once.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "\n            AND coalesce(g->'dimensions','[]')=coalesce(north_star_internal.ledger_dimension_split(n.members)->'dimensions','[]')),0)",
+      "replacement": "),0)",
+      "test": {
+        "files": ["test/postgres/bill-price-places.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "a job of two shops, and goods it makes itself",
+          "expected": "the finished goods took the wrong part"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-order-not-held",
+      "claim": "Issue holds no order while it waits for goods, so receiving on that order and Issue never wait for each other.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(facts->'billClaims') c WHERE c ? 'lineCostMinor'));\n    PERFORM north_star_internal.bill_issue_exact_lock(binding,storage,company,facts->'billClaims');\n",
+      "replacement": "    PERFORM north_star_internal.bill_issue_exact_lock(binding,storage,company,facts->'billClaims');\n    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(facts->'billClaims') c WHERE c ? 'lineCostMinor'));\n",
+      "test": {
+        "files": ["test/postgres/bill-price-races.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-races.test.ts",
+          "name": "the rest of the order arrives beside its first bill",
+          "expected": "an act holds the order and waits for the item"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-finished-first",
+      "claim": "A cheaper bill after the job’s cost went into finished goods is refused before the yes.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "    IF short THEN RAISE",
+      "replacement": "    IF false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/bill-price-finish.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-finish.test.ts",
+          "name": "cheaper after the job was finished",
+          "expected": "the review promised a cheaper bill"
+        }
+      ]
     }
   ]
 }

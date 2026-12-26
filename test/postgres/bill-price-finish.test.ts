@@ -112,6 +112,26 @@ test('BILL-PRICE-1: a difference on a job goes once into what the job made', asy
         assert.deepEqual(await told(made), ['1', 'CAD 130.00', 'CAD 130']);
         assert.equal(await w.onRecord(job), 0);
       });
+
+      await t.test('cheaper after the job was finished', async () => {
+        const part = await w.item('PARTE');
+        const made = await w.item('MADE4');
+        const lot = await w.lot(part, '20', '12');
+        const job = await making(made, [[part, '10']]);
+        await finish(job, made);
+        assert.equal(await w.onRecord(job), 0);
+        // The review says so; nobody reads it only after the yes.
+        await assert.rejects(
+          w.review(await w.drafted(lot, '20', '11'), op.issueBill),
+          /finished goods have already taken its cost into stock, so a lower price can take nothing off it any more\. Bill these goods at the price they came in at, and enter the difference as a credit note\./u,
+          'the review promised a cheaper bill',
+        );
+        // Dearer stays on the job, as freight that comes afterwards does.
+        await w.billed(lot, '20', '13');
+        assert.equal(await w.onRecord(job), 1000);
+        assert.deepEqual(await told(part), ['10', 'CAD 130.00', 'CAD 13']);
+        await w.agree('billed after finishing');
+      });
     },
     billPriceApplication(makingDesign()),
   );

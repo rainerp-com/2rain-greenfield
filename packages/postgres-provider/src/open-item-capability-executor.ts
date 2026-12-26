@@ -2528,8 +2528,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const given = (
       item.posting?.counterRole.dimensionLinks ??
       item.credits?.invoice.dimensionLinks ??
-      // SHOP-RESULT-2: a price difference takes the mark of the goods.
-      (item.returned
+      // SHOP-RESULT-2, BILL-PRICE-1: a price difference takes the mark of the goods.
+      (item.returned || marked?.legs.some(({ dimensions }) => dimensions)
         ? goodsKinds(view).map((dimensionId) => ({ dimensionId }))
         : [])
     ).map(({ dimensionId }) => dimensionId);

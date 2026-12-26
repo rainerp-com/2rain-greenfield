@@ -13,6 +13,7 @@ import { withBillPrice } from '../helpers/bill-price-world.js';
 import { T } from '../helpers/supplier-credit-world.js';
 
 const ITEMS = physicalNameFor('table', 'northstar.app:entity.item');
+const ORDERS = physicalNameFor('table', `northstar.app:entity.${T.order}`);
 
 test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (t) => {
   await withBillPrice('bill-price-races', async (w) => {
@@ -31,6 +32,8 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
       item: string,
       first: () => Promise<A>,
       second: () => Promise<B>,
+      /** Whom both also need: held by neither while they wait for the item. */
+      order?: string,
     ) => {
       const db = await w.pool.connect();
       let runs: Promise<[PromiseSettledResult<A>, PromiseSettledResult<B>]>;
@@ -52,6 +55,15 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
         const two = second();
         two.catch(() => undefined);
         await until(2);
+        if (order)
+          await w.pool
+            .query(
+              `SELECT FROM north_star_module.${ORDERS} WHERE record_id=$1 FOR UPDATE NOWAIT`,
+              [order],
+            )
+            .catch(() =>
+              assert.fail('an act holds the order and waits for the item'),
+            );
         runs = Promise.allSettled([one, two]);
       } finally {
         await db.query('ROLLBACK');
@@ -157,18 +169,15 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
         const bill = await w.drafted(lot, '6', '13');
         const seen = await w.review(bill, op.issueBill);
         for (const billFirst of [true, false]) {
+          // Both on this one order: whoever holds it waits for nobody's goods.
           const issue = billFirst
             ? seen
             : await w.review(
-                await w.drafted(
-                  await w.lot(item, '1', '12', new Date()),
-                  '1',
-                  '13',
-                ),
+                await w.drafted(await w.arrived(lot, '1', '12'), '1', '13'),
                 op.issueBill,
               );
           // Received last: stock takes no arrival dated before another one.
-          const rest = await w.arrive(lot, '2', '12');
+          const rest = await w.arrive(lot, billFirst ? '2' : '1', '12');
           const receipt = await w.review(rest, op.receive);
           const acts = [
             () => w.post(issue, op.issueBill),
@@ -178,11 +187,18 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
             item,
             acts[billFirst ? 0 : 1],
             acts[billFirst ? 1 : 0],
+            lot.order,
           );
-          for (const one of done)
-            if (one.status === 'rejected')
-              assert.match(String(one.reason), /previewChanged|review/iu);
+          assert.equal(done[0].status, 'fulfilled', JSON.stringify(done[0]));
+          // Whoever is second may be shown the goods anew, and says yes again.
+          if (done[1].status === 'rejected') {
+            failed(done[1], /previewChanged|review/iu);
+            await (billFirst
+              ? w.confirm(rest, op.receive)
+              : w.confirm(issue.review.input.recordId as string, op.issueBill));
+          }
         }
+        assert.deepEqual(await told(item), ['10', 'CAD 127.00', 'CAD 12.7']);
         await w.agree('the rest beside the bill');
       },
     );

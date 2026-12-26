@@ -160,6 +160,14 @@ async function onTop(w: CreditWorld) {
       supplierId: supplier,
       itemId: item,
     };
+    return arrived(bought, came, cost);
+  };
+  /** That much of the rest of the order, received as well. */
+  const arrived = async (
+    bought: Bought,
+    came: string,
+    cost: string,
+  ): Promise<Bought> => {
     const receipt = await arrive(bought, came, cost);
     await w.confirm(receipt, op.receive);
     const { rows } = await w.pool.query<{ line: string }>(
@@ -196,17 +204,22 @@ async function onTop(w: CreditWorld) {
       );
     return bill;
   };
-  /** A job that takes these goods, all at once. */
-  const jobWith = async (
+  /** An open job that asks for these goods. */
+  const jobFor = async (
     parts: readonly (readonly [item: string, quantity: string])[],
     values: Record<string, string> = {},
     links: Record<string, string> = {},
+    /** What each line says beside its goods, once the job is there. */
+    lineLinks: (
+      job: string,
+    ) => Promise<readonly Record<string, string>[]> = () => Promise.resolve([]),
   ) => {
     const job = await w.create(
       T.sale,
       { name: 'Job', currency: 'CAD', ...values },
       { location: w.location, customer: supplier, ...links },
     );
+    const said = await lineLinks(job);
     for (const [i, [product, quantity]] of parts.entries())
       await w.create(
         T.sale + '_lines',
@@ -217,11 +230,25 @@ async function onTop(w: CreditWorld) {
           unit_price: '1',
           amount: quantity,
         },
-        { parent: job, product },
+        { parent: job, product, ...said[i] },
       );
     await w.move(T.sale, job, 'open');
+    return job;
+  };
+  /** A job that takes these goods, all at once. */
+  const jobWith = async (...asked: Parameters<typeof jobFor>) => {
+    const job = await jobFor(...asked);
     await w.takeOf(job);
     return job;
+  };
+  /** A job and the slip of all its goods, not confirmed yet. */
+  const jobSlip = async (...asked: Parameters<typeof jobFor>) => {
+    const job = await jobFor(...asked);
+    const drafted = await w.world.invoke(T.sale + '_lines_stock_draft_take', {
+      recordId: job,
+    });
+    assert.equal(drafted.outcome, 'succeeded', JSON.stringify(drafted));
+    return { job, slip: drafted.readBack!.recordId };
   };
   /** A refused return is taken apart, so it no longer holds the arrival. */
   const dropReturn = async (sent: { id: string; lines: readonly string[] }) => {
@@ -239,28 +266,7 @@ async function onTop(w: CreditWorld) {
   };
   /** The slip of a new job for these goods, dated `at`, not confirmed yet. */
   const slipAt = async (item: string, quantity: string, at: Date) => {
-    const job = await w.create(
-      T.sale,
-      { name: 'Job', currency: 'CAD' },
-      { location: w.location, customer: supplier },
-    );
-    await w.create(
-      T.sale + '_lines',
-      {
-        line_number: '1',
-        description: 'Goods',
-        ordered: quantity,
-        unit_price: '1',
-        amount: quantity,
-      },
-      { parent: job, product: item },
-    );
-    await w.move(T.sale, job, 'open');
-    const drafted = await w.world.invoke(T.sale + '_lines_stock_draft_take', {
-      recordId: job,
-    });
-    assert.equal(drafted.outcome, 'succeeded');
-    const slip = drafted.readBack!.recordId;
+    const { job, slip } = await jobSlip([[item, quantity]]);
     await dated(T.sale + '_lines_stock_slip', slip, 'taken_at', at);
     return { job, slip };
   };
@@ -308,9 +314,11 @@ async function onTop(w: CreditWorld) {
     onRecord,
     entriesOf,
     arrive,
+    arrived,
     buyPart,
     billOf,
     jobWith,
+    jobSlip,
     dropReturn,
     slipAt,
     takeAt,

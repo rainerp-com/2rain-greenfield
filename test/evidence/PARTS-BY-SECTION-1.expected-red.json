@@ -39,9 +39,9 @@
     {
       "name": "pbs-later-cost-forgotten",
       "claim": "A cost that comes later is told on the section of each line it is part of.",
-      "file": "db/migrations/0334_line_cost_places.sql",
-      "original": "x(i,v) WHERE v<>0;",
-      "replacement": "x(i,v) WHERE false;",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "stock_cost_allocate(one.amount,one.parts)) x(i,v) WHERE v<>0;",
+      "replacement": "stock_cost_allocate(one.amount,one.parts)) x(i,v) WHERE false;",
       "test": {
         "files": ["test/postgres/parts-by-section.test.ts"]
       },
@@ -280,7 +280,7 @@
     {
       "name": "pbs-through-line-closed",
       "claim": "A condition that looks through a line stays closed in the real sign-in until its own review (a permission).",
-      "file": "db/migrations/0347_lost_unit.sql",
+      "file": "db/migrations/0348_bill_price.sql",
       "original": "      ('guardMove','$.**.throughLines'),\n",
       "replacement": "      ('guardMove','$.**.throughLines_'),\n",
       "test": {

@@ -1,5 +1,7 @@
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { readRecordLabels } from './record-labels.js';
 import { bankDecimal } from './bank-completion-review.js';
+import { resultMarkNames, type ResultMark } from './result-marks.js';
 
 /**
  * BILL-PRICE-1: the difference of a bill's prices as the ledger planned it
@@ -19,6 +21,8 @@ export interface PriceDifference {
       readonly entity: string | null;
       readonly record: string | null;
       readonly amount: string;
+      /** SHOP-RESULT-2: the shop, department or place that take was booked for. */
+      readonly dimensions?: readonly ResultMark[];
     }[];
   }[];
 }
@@ -37,6 +41,7 @@ export function priceDifferenceSentence(
   currency: string,
   scale: number,
   recordName: (record: string) => string,
+  markName: (mark: ResultMark) => string = () => '',
 ): string {
   const money = (minor: bigint) =>
     `${currency} ${bankDecimal(String(minor < 0n ? -minor : minor), scale)}`;
@@ -45,8 +50,12 @@ export function priceDifferenceSentence(
   const gone = amount - stocked;
   const less = amount < 0n;
   const on = line.gone
-    .filter((g) => g.record !== null && g.amount !== '0')
-    .map((g) => `${money(BigInt(g.amount))} on ${recordName(g.record!)}`);
+    .filter((g) => (g.record !== null || g.dimensions) && g.amount !== '0')
+    .map(
+      (g) =>
+        `${money(BigInt(g.amount))}${g.record === null ? '' : ` on ${recordName(g.record)}`}` +
+        (g.dimensions ? ` for ${g.dimensions.map(markName).join(', ')}` : ''),
+    );
   const parts = [
     ...(stocked !== 0n || gone === 0n
       ? [
@@ -67,7 +76,7 @@ export function priceDifferenceSentence(
 
 /** Every line with a difference, in the names this person may read. */
 export async function priceDifferenceSummary(
-  gateway: Parameters<typeof readRecordLabels>[0],
+  gateway: SemanticQueryGateway,
   view: Parameters<typeof readRecordLabels>[1],
   company: string,
   billEntityId: string,
@@ -97,6 +106,12 @@ export async function priceDifferenceSummary(
       true,
     ))
       records.set(id, label);
+  const markName = await resultMarkNames(
+    gateway,
+    view,
+    company,
+    lines.flatMap((line) => line.gone),
+  );
   return lines
     .map((line) =>
       priceDifferenceSentence(
@@ -105,6 +120,7 @@ export async function priceDifferenceSummary(
         currency,
         scale,
         (record) => records.get(record)!,
+        markName,
       ),
     )
     .join(' ');

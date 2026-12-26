@@ -79,7 +79,7 @@
     {
       "name": "goods-finished-once",
       "claim": "A job that took parts for two shops goes into stock at its cost, not at twice that: each line counts the goods of its own shop.",
-      "file": "db/migrations/0330_goods_marks.sql",
+      "file": "db/migrations/0348_bill_price.sql",
       "original": "            AND coalesce(north_star_internal.stock_mark(c,m.movement_id),'[]')=coalesce(north_star_internal.ledger_dimension_split(n.members)->'dimensions','[]')\n",
       "replacement": "",
       "test": {
@@ -106,7 +106,7 @@
     {
       "name": "goods-finish-asks-for-the-job",
       "claim": "Parts whose cost names a shop but not the job still refuse the finish; otherwise the goods cost too little.",
-      "file": "db/migrations/0330_goods_marks.sql",
+      "file": "db/migrations/0348_bill_price.sql",
       "original": "          AND d.members @> '[{\"dimensionId\":\"costObject\"}]') AND",
       "replacement": "          AND d.members @> '[]') AND",
       "test": {
