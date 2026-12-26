@@ -347,7 +347,7 @@
     {
       "name": "lu1b-undo-stopped-by-a-standing-booking",
       "claim": "A booking that stood before the report does not stop its undo.",
-      "file": "db/migrations/0347_lost_unit.sql",
+      "file": "db/migrations/0348_rent_stops.sql",
       "original": "AND h.recorded_at>closing.recorded_at",
       "replacement": "AND h.recorded_at>'-infinity'",
       "test": {
@@ -636,8 +636,8 @@
       "name": "lu1b-losses-read-as-pauses",
       "claim": "A record billed by its own dates may report losses: they are no time that is not charged.",
       "file": "packages/canonical-model/src/billing-pauses.ts",
-      "original": "['pauses', 'chargeStops']",
-      "replacement": "['pauses', 'chargeStops', 'losses']",
+      "original": ": ['pauses', 'chargeStops', 'moments']",
+      "replacement": ": ['pauses', 'chargeStops', 'moments', 'losses']",
       "test": {
         "files": ["test/postgres/lost-unit-dates.test.ts"],
         "namePattern": "^(?:by the dates of the order: the time stops with the loss)$"

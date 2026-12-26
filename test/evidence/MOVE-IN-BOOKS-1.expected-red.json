@@ -266,7 +266,7 @@
     {
       "name": "mib-place-closed-for-staff",
       "claim": "A signed-in owner cannot open the change of place before its own review.",
-      "file": "db/migrations/0347_lost_unit.sql",
+      "file": "db/migrations/0348_rent_stops.sql",
       "original": "      ('addBookingSlotTasks','$.**.placeChanges'),\n",
       "replacement": "",
       "test": {

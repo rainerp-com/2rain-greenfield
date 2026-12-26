@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "packet": "RENT-STOPS-1",
+  "entries": [
+    {
+      "name": "rs1-down-time-ends-for-good",
+      "claim": "Down time that a stop had ended goes on when the stop is taken back: 5 days are charged, not the days it stood broken.",
+      "file": "db/migrations/0348_rent_stops.sql",
+      "original": "p.effective_end:=CASE WHEN until<=decision THEN greatest(until,p.effective_start) END;",
+      "replacement": "p.effective_end:=p.effective_end;",
+      "test": {
+        "files": ["test/postgres/rent-stops-moments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "down time that a moment ended ends with it as it stands",
+          "expected": "5 days before it was down"
+        }
+      ]
+    },
+    {
+      "name": "rs1-planned-stop-lost",
+      "claim": "A stop planned for a later day counts again when the collection that took it off is taken back: 330.00, not 420.00.",
+      "file": "db/migrations/0348_rent_stops.sql",
+      "original": "p.voided:=false; p.effective_end:=back; now_.stopped",
+      "replacement": "p.effective_end:=back; now_.stopped",
+      "test": {
+        "files": ["test/postgres/rent-stops-moments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "a planned stop that a collection took off counts again without it",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "rs1-stop-after-collection",
+      "claim": "Out, stopped, collected, back: a stop later than the collection is refused, whichever is entered first.",
+      "file": "db/migrations/0348_rent_stops.sql",
+      "original": "IF effective>(north_star_internal.booking_moments(f)).collected THEN",
+      "replacement": "IF effective IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/rent-stops-moments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "another order is refused, and nothing moves",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "rs1-charged-again-on-the-truck",
+      "claim": "What is on its way back is charged to nobody again.",
+      "file": "db/migrations/0348_rent_stops.sql",
+      "original": "      -- RENT-STOPS-1: collected, so it is used on by nobody.\n      IF (north_star_internal.booking_moments(f)).collected IS NOT NULL THEN",
+      "replacement": "      -- RENT-STOPS-1: collected, so it is used on by nobody.\n      IF effective IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/rent-stops-moments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "another order is refused, and nothing moves",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "rs1-correction-reaches-the-use",
+      "claim": "The button that puts a stop or a collection right cannot move the hand-over: stock would not follow it.",
+      "file": "db/migrations/0348_rent_stops.sql",
+      "original": "    IF binding->>'records' IS NOT DISTINCT FROM 'moments' THEN\n      ev:=",
+      "replacement": "    IF binding->>'records' IS NOT DISTINCT FROM 'moments' AND ev.evidence_kind='pause' THEN\n      ev:=",
+      "test": {
+        "files": ["test/postgres/rent-stops-moments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rent-stops-moments.test.ts",
+          "name": "this button reaches the two moments only, never the hand-over",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "rs1-correction-without-the-right",
+      "claim": "Whoever may only hand over does not change what is charged: the correction asks the right to correct.",
+      "file": "packages/customization/src/booking-slot-moments.ts",
+      "original": "        targetId: String(b.stewardPermission),",
+      "replacement": "        targetId: String((start.permission as Row).targetId),",
+      "test": {
+        "files": ["test/unit/rent-stops-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rent-stops-customize.test.ts",
+          "name": "it adds two operations under rights that exist, and touches nothing else",
+          "expected": "strictly"
+        }
+      ]
+    },
+    {
+      "name": "rs1-place-told-without-the-right",
+      "claim": "That a unit is on its way back is told only to who may read the bookings of the record that has it.",
+      "file": "packages/postgres-provider/src/booking-places.ts",
+      "original": "        if (!(await maySee(role.ownerEntity)))",
+      "replacement": "        if (!role.ownerEntity)",
+      "test": {
+        "files": ["test/postgres/rent-stops-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rent-stops-together.test.ts",
+          "name": "another company, and who may not read the bookings, learn nothing of it",
+          "expected": "With the customer"
+        }
+      ]
+    },
+    {
+      "name": "rs1-loss-before-the-collection",
+      "claim": "What was collected was not lost by the customer before that: such a loss would bill the customer for it.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "  if (collected && Date.parse(at) < Date.parse(collected)) {",
+      "replacement": "  if (collected && !at) {",
+      "test": {
+        "files": ["test/postgres/rent-stops-lost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rent-stops-lost.test.ts",
+          "name": "RENT-STOPS-1: lost before it was collected is refused; lost on its way back is charged until the stop",
+          "expected": "strictly equal"
+        }
+      ]
+    }
+  ]
+}

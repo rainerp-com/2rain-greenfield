@@ -261,6 +261,34 @@ test(
           },
         );
         await t.test(
+          'this button reaches the two moments only, never the hand-over',
+          async () => {
+            const on = await out();
+            await on.elapsed(4 * DAY);
+            const use = async () =>
+              (
+                await pool.query<{ id: string; revision: number; start: Date }>(
+                  `SELECT DISTINCT ON (u.evidence_id) u.evidence_id AS id, u.revision, u.effective_start AS start
+                     FROM platform.booking_use_revisions u
+                     JOIN platform.booking_commitments f USING (tenant_id,environment_id,booking_id)
+                     JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+                    WHERE o.record_id=$1 AND u.evidence_kind='use' ORDER BY u.evidence_id, u.revision DESC`,
+                  [on.recordId],
+                )
+              ).rows[0]!;
+            const was = await use();
+            await refused(
+              step(on, 'correct_moment', {
+                evidenceId: was.id,
+                evidenceRevision: was.revision,
+                start: at(1),
+              }),
+              'invalidCorrection',
+            );
+            assert.deepEqual(await use(), was);
+          },
+        );
+        await t.test(
           'down time that a moment ended ends with it as it stands',
           async () => {
             const on = await out();
