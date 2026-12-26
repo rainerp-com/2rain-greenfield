@@ -26,6 +26,7 @@ const GONE = {
     "plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || jsonb_build_array(control));",
   ],
   open_item_post_claimed: [
+    '(tenant_id,environment_id,company_id,entity_id,record_id,reason_code,grant_id,release_id,inputs_digest)',
     "(c->>'quantity')::numeric,(c->>'clearingMinor')::bigint,(c->>'clearingMinor')::bigint,0,0",
     "FROM jsonb_array_elements(facts->'billClaims') c ORDER BY c->>'lineId'; END IF; END",
   ],
@@ -53,6 +54,11 @@ const GONE = {
   delivery_undo_hold: [
     "AND m.effect = 'receive' AND m.reversal_of_movement_id IS NULL AND p.billed)",
   ],
+  stock_cost_taken_keep: [
+    "CONTINUE WHEN a.split NOT IN ('value','quantity','typed');",
+    'WHERE n.addition_id=a.addition_id AND n.share_minor>0 LOOP',
+    "FROM jsonb_array_elements(north_star_internal.stock_cost_trace(a.company_id,share.movement_id,share.item_id,share.share_minor)->'gone') g; END LOOP;",
+  ],
   stock_finish_lines: [
     '(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,n.entry_id)',
   ],
@@ -76,9 +82,7 @@ const GONE = {
     'FROM platform.stock_cost_additions a LEFT JOIN platform.stock_cost_shares s USING (tenant_id,environment_id,company_id,addition_id)',
     'GROUP BY a.tenant_id,a.environment_id,a.company_id,a.addition_id,a.currency_code,a.amount_minor,a.entry_id),',
   ],
-  staff_member_closed_part: [
-    "('addDerivedValue','$.**.kind ? (@ == \"made\")')",
-  ],
+  staff_member_closed_part: [],
   staff_form_set_member: [],
 };
 
