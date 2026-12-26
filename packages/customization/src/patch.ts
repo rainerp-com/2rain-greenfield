@@ -387,13 +387,26 @@ const extendLifecycle = z
          * only where a move holds.
          */
         waitsFrom: label.nullable().optional(),
+        /**
+         * LINES-FOLLOW-1: what happens when a line changes after its stock was
+         * held or taken. All three answers at once; three times no takes the
+         * choice off.
+         */
+        linesFollow: z
+          .strictObject({
+            held: z.boolean(),
+            putBack: z.boolean(),
+            help: z.boolean(),
+          })
+          .optional(),
       })
       .refine(
         (value) =>
           value.moves !== undefined ||
           value.takeIn !== undefined ||
           value.beforeApproval !== undefined ||
-          value.waitsFrom !== undefined,
+          value.waitsFrom !== undefined ||
+          value.linesFollow !== undefined,
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),

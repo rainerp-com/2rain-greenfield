@@ -8044,7 +8044,32 @@ export function lineStockEditForms(
       const waits = t.waits
         ? `<input type="hidden" name="shown_waits_from" value="${escapeHtml(t.waits.from ?? '')}"><label>Its lines wait for stock from this step on <select name="waits_from"><option value="">Only where a move holds stock</option>${t.waits.steps.map((step) => `<option value="${escapeHtml(step)}"${step === t.waits!.from ? ' selected' : ''}>${escapeHtml(step)}</option>`).join('')}</select></label><p>Goods that come in for nobody are then held for the line that was made first. Leave it as it is where a first step is an offer: an offer takes no stock.</p>`
         : '';
-      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
+      // LINES-FOLLOW-1: three answers about a line that changes later.
+      const follow = Object.values(t.mayFollow).includes(true)
+        ? `<fieldset><legend>When a line is changed later</legend><input type="hidden" name="follow_shown" value="1">${(
+            [
+              [
+                'held',
+                'Its held stock follows it: lowered, the rest is free; raised, more is held as far as it is free',
+              ],
+              [
+                'putBack',
+                'Lowered below what was taken, the page asks what goes back and where, and one yes does both',
+              ],
+              [
+                'help',
+                'Lines of the same record help each other before anybody else gets the stock',
+              ],
+            ] as const
+          )
+            .map(([key, words]) =>
+              t.mayFollow[key] || t.follow[key]
+                ? `${t.follow[key] ? `<input type="hidden" name="shown_follow:${key}" value="1">` : ''}<label><input type="checkbox" name="follow:${key}" value="1"${t.follow[key] ? ' checked' : ''}> ${escapeHtml(words)}</label>`
+                : '',
+            )
+            .join('')}</fieldset>`
+        : '';
+      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}${follow}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
     })
     .join('');
 }
@@ -8073,6 +8098,14 @@ export function lineStockEditSubmission(
           key.startsWith(prefix) && ['1', 'on'].includes(String(form[key])),
       )
       .map((key) => key.slice(prefix.length));
+  const followTicks = (prefix: string) => {
+    const keys = ticked(prefix);
+    return {
+      held: keys.includes('held'),
+      putBack: keys.includes('putBack'),
+      help: keys.includes('help'),
+    };
+  };
   const takeIn = ticked('take_in:');
   const takeShown = form.take_shown === '1';
   return {
@@ -8084,6 +8117,10 @@ export function lineStockEditSubmission(
     ...(typeof form.waits_from === 'string' && {
       waitsFrom: form.waits_from || null,
       shownWaitsFrom: String(form.shown_waits_from ?? '') || null,
+    }),
+    ...(form.follow_shown === '1' && {
+      linesFollow: followTicks('follow:'),
+      shownLinesFollow: followTicks('shown_follow:'),
     }),
     ...(form.before_shown === '1' && {
       beforeApproval: {

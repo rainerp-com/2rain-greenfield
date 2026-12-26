@@ -39,6 +39,8 @@ import {
   lineStockRuleCOf,
   lineStockStepsOf,
   lineStockUnheldTakePath,
+  linesFollowProblem,
+  returnsByLine,
 } from '../../../canonical-model/src/line-stock.js';
 import type { LineStockMoveRole } from '../patch.js';
 import { orderedOnDerived, withOrderedOn } from './ordered-on.js';
@@ -71,6 +73,13 @@ export interface LineStockEdit {
       }
     | undefined;
   readonly waitsFrom?: string | null | undefined;
+  readonly linesFollow?:
+    | {
+        readonly held: boolean;
+        readonly putBack: boolean;
+        readonly help: boolean;
+      }
+    | undefined;
 }
 
 export const HOLD_EDIT_SENTENCES = Object.freeze({
@@ -116,6 +125,15 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
     `Say first on what the lines of ${record} are ordered when they are short (Add to ${record}). Only then can they wait for stock.`,
   waitsNowhere: (step: string) =>
     `Nothing is held for a record at ${step}, so its lines cannot wait for stock from there on. Choose a step before the record ends.`,
+  /** LINES-FOLLOW-1: what each choice needs first. */
+  follow: {
+    held: (record: string) =>
+      `No move of ${record} holds stock, so there is no hold that could follow its line. Say first which move holds stock.`,
+    putBack: (record: string) =>
+      `Only a whole slip of ${record} can come back now. Say first that part of a slip can come back (Add to ${record}).`,
+    help: (record: string) =>
+      `Nothing is held for the lines of ${record}, so they have nothing to help each other with. Say first which move holds stock.`,
+  },
   lost: (record: string, path: string) =>
     `This change would drop ${path} from how the ${record} takes stock. Nothing is dropped without being named; keep a move that holds stock, or change that setting on its own first.`,
   /**
@@ -300,6 +318,10 @@ const DROPPABLE = new Set([
   'orderedOn.waits',
   'orderedOn.waits.from',
   'orderedOn.waits.states',
+  'linesFollow',
+  'linesFollow.held',
+  'linesFollow.putBack',
+  'linesFollow.help',
   'beforeApproval',
   ...DERIVED_BEFORE.map((k) => `beforeApproval.${k}`),
 ]);
@@ -693,6 +715,19 @@ export function redeclareLineStock(
         holdMoves: gate.holdMoves,
       };
     else delete next.beforeApproval;
+    if (edit?.linesFollow) {
+      const said = Object.entries(edit.linesFollow).filter(([, on]) => on);
+      if (said.length) next.linesFollow = Object.fromEntries(said);
+      else delete next.linesFollow;
+    }
+    const cannot = linesFollowProblem(
+      next as Parameters<typeof linesFollowProblem>[0],
+      returnsByLine(
+        authored,
+        String(((binding.lineStock as Json).return as Json).returnOperation),
+      ),
+    );
+    if (cannot) return invalid(HOLD_EDIT_SENTENCES.follow[cannot](recordLabel));
     const lost = lostStockAttribute(host, next);
     if (lost) return invalid(HOLD_EDIT_SENTENCES.lost(recordLabel, lost));
     // Review M4 (HOLD-WRITERS-1, owner ruling 6), narrowed by review B1

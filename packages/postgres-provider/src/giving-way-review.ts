@@ -14,9 +14,11 @@ import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gate
 import { fulfillmentDecimal, fulfillmentQuantity } from './fulfillment.js';
 import {
   linesWait,
+  planLineStockHoldRelief,
   planLineStockSentBack,
   type FreedStock,
 } from './line-stock-hold.js';
+import { frozenLineStockBindings } from './line-stock-guard.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { withRecordWrite } from './record-writer-transaction.js';
@@ -101,6 +103,65 @@ export async function givingWayWords(
           plans.flatMap(({ rows }) =>
             rows.map((r) => [r.line, String(r.relief), String(r.quantity)]),
           ),
+        ),
+      )
+      .digest('hex'),
+  };
+}
+
+/**
+ * LINES-FOLLOW-1: before the yes to a slip, which other lines of its own record
+ * give some of what they hold beyond their need. The posting's own plan; it
+ * works it out again under its locks. The person takes for this very record, so
+ * its lines are no news to them.
+ */
+export async function helpingWords(
+  pool: Pool,
+  view: IssuedRequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  company: string,
+  slip: {
+    readonly operationId: string;
+    readonly recordId: string;
+    readonly lines: Parameters<typeof planLineStockHoldRelief>[7];
+  },
+): Promise<{ readonly words: string; readonly digest: string } | null> {
+  const catalog = view.projections.operation.payload;
+  if (
+    !frozenLineStockBindings(catalog).some(
+      ({ binding: { host, slip: own } }) =>
+        own.issueOperation === slip.operationId && host.linesFollow?.help,
+    )
+  )
+    return null;
+  const context = trustedContextForRequestRuntimeView(view);
+  const plan = await withRecordWrite(pool, context, (client) =>
+    withModuleRuntimeRole(client, () =>
+      planLineStockHoldRelief(
+        client,
+        target,
+        catalog,
+        slip.operationId,
+        context,
+        company,
+        slip.recordId,
+        slip.lines,
+      ),
+    ),
+  );
+  const helps = (plan?.rows ?? []).filter((row) => row.helps);
+  if (!helps.length) return null;
+  return {
+    words: ` What is free does not reach, so other lines of this record help with what they hold and do not need: ${helps
+      .map(
+        (row) =>
+          `line ${row.lineNumber} gives ${fulfillmentDecimal(row.helps!)} of the ${fulfillmentDecimal(row.quantity)} ${row.unit} held for it`,
+      )
+      .join('; ')}.`,
+    digest: createHash('sha256')
+      .update(
+        JSON.stringify(
+          helps.map((r) => [r.line, String(r.helps), String(r.quantity)]),
         ),
       )
       .digest('hex'),

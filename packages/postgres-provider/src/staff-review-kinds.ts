@@ -209,7 +209,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
     // LOST-UNIT-1B: an action that asks, and shares a right that is there.
-    extendLifecycle: ['stock', 'cancels', 'waitsFrom', 'asks', 'right'],
+    // LINES-FOLLOW-1: what held and taken stock does when its line changes.
+    extendLifecycle: [
+      'stock',
+      'cancels',
+      'waitsFrom',
+      'linesFollow',
+      'asks',
+      'right',
+    ],
     // ... and what is worked out at the press: a booking, stock and money.
     addLinkedStep: [
       'madeBy',

@@ -464,6 +464,7 @@ const TAKES: Record<keyof LineStockBinding['host'], string> = {
   hold: 'asked: the reservation names the part and its record, while it is live',
   orderedOn:
     'asked: the "For" link of an order\'s line, until the order is closed',
+  linesFollow: 'three answers of the design, no record',
   costPlan:
     'kept as planned then: it names the part of that day, as its issues do',
   costFor: 'asked: the link of the line to what its parts are for, like any',

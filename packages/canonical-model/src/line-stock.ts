@@ -66,6 +66,11 @@ export const LINE_STOCK_DIRECT_OPERATION_READER = 229;
  * said is held for the lines that wait from this step on.
  */
 export const LINE_STOCK_WAITS_OPERATION_READER = 230;
+/**
+ * LINES-FOLLOW-1: a runtime below this rung parses the binding strictly and
+ * would refuse the whole catalog; it knows no hold that follows its line.
+ */
+export const LINES_FOLLOW_OPERATION_READER = 256;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -229,6 +234,22 @@ export const LineStockBinding = z.strictObject({
           .strictObject({ from: id, states: z.array(id).min(1).max(64) })
           .optional(),
       })
+      .optional(),
+    /**
+     * LINES-FOLLOW-1: what the company chose for a line that changes after its
+     * stock was held or taken. `held`: a hold that a move placed follows its
+     * line, as every other hold does; without it the hold is released first.
+     * `putBack`: a line lowered below what is out asks which of it goes back,
+     * and one yes does both. `help`: the lines of one record serve each other,
+     * never another record's. Nothing of it when absent.
+     */
+    linesFollow: z
+      .strictObject({
+        held: z.literal(true).optional(),
+        putBack: z.literal(true).optional(),
+        help: z.literal(true).optional(),
+      })
+      .refine((said) => Object.values(said).includes(true))
       .optional(),
     /**
      * MADE-PLAN-1: the stages in which the record counts as opened. The move
@@ -1064,6 +1085,39 @@ export function hasLineStockWaits(value: unknown): boolean {
       record(lineStock.host.orderedOn) &&
       Object.hasOwn(lineStock.host.orderedOn, 'waits'),
   );
+}
+
+/** LINES-FOLLOW-1: stock and parts follow a changed line. */
+export function hasLinesFollow(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'linesFollow'),
+  );
+}
+
+/**
+ * LINES-FOLLOW-1: what a choice needs of the same setting, or null. A hold can
+ * follow only where a move holds; a part can be put back only where the return
+ * has lines of its own; and lines help each other only where a move holds.
+ */
+export function linesFollowProblem(
+  host: Pick<LineStockBinding['host'], 'linesFollow' | 'hold'>,
+  partReturns: boolean,
+): 'held' | 'putBack' | 'help' | null {
+  const said = host.linesFollow;
+  if (said?.held && !host.hold) return 'held';
+  if (said?.putBack && !partReturns) return 'putBack';
+  return said?.help && !host.hold ? 'help' : null;
+}
+
+/** Whether the return of this binding names what came back line by line. */
+export function returnsByLine(value: unknown, returnOperation: string) {
+  const post = rows(value, 'operations').find(
+    (o) => o.operationId === returnOperation,
+  )?.documentPosting;
+  return record(post) && record(post.lines);
 }
 
 /** MADE-PLAN-1: an older runtime would open a record and keep no plan. */
@@ -1925,6 +1979,13 @@ export function lineStockDeclarationProblem(
           return fail('lineStock.direct');
       }
     }
+    if (
+      linesFollowProblem(
+        b.host,
+        returnsByLine(revision, b.return.returnOperation),
+      )
+    )
+      return fail('lineStock.linesFollow');
     // MADE-PLAN-1: stages of this record's own lifecycle, never the one it
     // starts in, which no move opens.
     if (b.host.costPlan !== undefined) {

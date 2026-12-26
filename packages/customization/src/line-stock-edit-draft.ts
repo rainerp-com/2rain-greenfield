@@ -12,6 +12,7 @@ import {
   lineStockCancellingMoves,
   lineStockEndingMoves,
   lineStockWaits,
+  returnsByLine,
 } from '../../canonical-model/src/line-stock.js';
 import { HOLD_EDIT_SENTENCES } from './apply/line-stock-edit.js';
 import { isTenantId } from './apply/shared.js';
@@ -28,6 +29,24 @@ const targetOf = (value: unknown): string | undefined =>
     : undefined;
 const isObject = (value: unknown): value is Row =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** LINES-FOLLOW-1: the three answers of a line that changes. */
+export interface LinesFollowChoice {
+  readonly held: boolean;
+  readonly putBack: boolean;
+  readonly help: boolean;
+}
+const FOLLOW = ['held', 'putBack', 'help'] as const;
+const followOf = (host: Row): LinesFollowChoice => {
+  const said = isObject(host.linesFollow) ? host.linesFollow : {};
+  return {
+    held: said.held === true,
+    putBack: said.putBack === true,
+    help: said.help === true,
+  };
+};
+const sameFollow = (a: LinesFollowChoice, b: LinesFollowChoice) =>
+  FOLLOW.every((key) => a[key] === b[key]);
 
 export interface LineStockEditTarget {
   readonly recordType: string;
@@ -64,6 +83,9 @@ export interface LineStockEditTarget {
     readonly steps: readonly string[];
     readonly from: string | null;
   };
+  /** LINES-FOLLOW-1: what is chosen now, and what can be chosen. */
+  readonly follow: LinesFollowChoice;
+  readonly mayFollow: LinesFollowChoice;
   /** The names allowed before the approval today, by label. */
   readonly beforeApproval: {
     readonly take: readonly string[];
@@ -182,6 +204,17 @@ export function lineStockEditTargets(source: unknown): LineStockEditTarget[] {
             : null,
         },
       }),
+      follow: followOf(host),
+      mayFollow: {
+        held: place.length > 0,
+        putBack: returnsByLine(
+          source,
+          String(
+            isObject(binding.return) ? binding.return.returnOperation : '',
+          ),
+        ),
+        help: place.length > 0,
+      },
       beforeApproval: {
         take: ((stored.takeStates as string[] | undefined) ?? []).map((s) =>
           stateLabel(s),
@@ -226,6 +259,9 @@ export interface LineStockEditChoice {
   /** WAITING-STOCK-1: the step lines wait from, null for none; and as shown. */
   readonly waitsFrom?: string | null;
   readonly shownWaitsFrom?: string | null;
+  /** LINES-FOLLOW-1: the three ticks, and as shown. */
+  readonly linesFollow?: LinesFollowChoice;
+  readonly shownLinesFollow?: LinesFollowChoice;
   readonly shownBeforeApproval?: {
     readonly take: readonly string[];
     readonly hold: readonly string[];
@@ -337,7 +373,25 @@ export function draftLineStockEdit(
       throw new Error(HOLD_EDIT_SENTENCES.noState(choice.waitsFrom));
     waitsFrom = choice.waitsFrom;
   }
-  if (!moves.length && !takeIn && !before && waitsFrom === undefined)
+  let linesFollow: LinesFollowChoice | undefined;
+  if (
+    choice.linesFollow !== undefined &&
+    !sameFollow(choice.linesFollow, choice.shownLinesFollow ?? target.follow)
+  ) {
+    if (
+      choice.shownLinesFollow !== undefined &&
+      !sameFollow(choice.shownLinesFollow, target.follow)
+    )
+      throw stale('what happens when a line is changed');
+    linesFollow = choice.linesFollow;
+  }
+  if (
+    !moves.length &&
+    !takeIn &&
+    !before &&
+    waitsFrom === undefined &&
+    !linesFollow
+  )
     throw new Error(
       'Change what a move does to held stock, or the steps where Take works.',
     );
@@ -352,6 +406,7 @@ export function draftLineStockEdit(
       ...(takeIn && { takeIn }),
       ...(before && { beforeApproval: before }),
       ...(waitsFrom !== undefined && { waitsFrom }),
+      ...(linesFollow && { linesFollow }),
     },
   };
 }
@@ -379,6 +434,33 @@ export function waitsSentence(
   return now === null
     ? `Lines of ${label} no longer wait for stock from ${was ?? 'a step'} on, only where a move holds stock. What is held for them now stays held.`
     : `Lines of ${label} wait for stock from ${now} on${was === null ? '' : ` (until now from ${was} on)`}. Goods that name no line, or more than a line needs, are held for them by themselves when they come in, are put back or are let go: for the line that was made first and still needs them and has none on order, then the next. At ${now} already nobody else can take them. A person can let them go. Nothing else is held, taken or ordered by this, and what is in stock now stays free.`;
+}
+
+/** LINES-FOLLOW-1: what a changed line does to its stock, for the approver. */
+export function linesFollowSentences(
+  label: string,
+  was: LinesFollowChoice,
+  now: LinesFollowChoice,
+): string[] {
+  const words: Readonly<
+    Record<keyof LinesFollowChoice, readonly [on: string, off: string]>
+  > = {
+    held: [
+      `A line of ${label} can be changed while stock is held for it, in every stage in which its lines can be edited. The hold follows in the same save: lowered, the rest is free for others; raised, more is held as far as it is free; removed, all of it is free.`,
+      `A line of ${label} is no longer changed while a move holds stock for it. The hold is released first.`,
+    ],
+    putBack: [
+      `When a line of ${label} is lowered below what was taken for it, or removed, the page asks which of it goes back and where. One yes puts it back in stock at the cost it left at and changes the line, or does neither. It asks for the rights to put back that are there today.`,
+      `A line of ${label} is no longer lowered below what was taken for it. The parts are put back from their slip first.`,
+    ],
+    help: [
+      `The lines of one ${label} help each other: what one line gives up is held for its other lines first, and taking for a line may use what another line of the same record holds beyond its own need. The review names that line. Never the stock of another record.`,
+      `The lines of one ${label} no longer use each other’s held stock.`,
+    ],
+  };
+  return FOLLOW.flatMap((key) =>
+    was[key] === now[key] ? [] : [words[key][now[key] ? 0 : 1]],
+  );
 }
 
 /** Review L3: the take steps, before and after; none means every step. */
@@ -438,6 +520,10 @@ export function lineStockEditSentences(
     lines.push(
       waitsSentence(target.label, target.waits?.from ?? null, stock.waitsFrom),
     );
+  if (stock.linesFollow)
+    lines.push(
+      ...linesFollowSentences(target.label, target.follow, stock.linesFollow),
+    );
   const holdsNow = target.moves.filter((m) => m.does === 'holds');
   const holding = (stock.moves ?? [])
     .filter((m) => m.does === 'holds')
@@ -482,7 +568,18 @@ export function lineStockChangeSentences(from: unknown, to: unknown): string[] {
     const moves = heldWas.length || heldNow.length ? changed : [];
     const waitWas = was.waits?.from ?? null;
     const waitNow = target.waits?.from ?? null;
-    if (!moves.length && !takeChanged && !names.length && waitWas === waitNow)
+    const follows = linesFollowSentences(
+      target.label,
+      was.follow,
+      target.follow,
+    );
+    if (
+      !moves.length &&
+      !takeChanged &&
+      !names.length &&
+      !follows.length &&
+      waitWas === waitNow
+    )
       continue;
     out.push(
       `How the ${target.label} holds stock for its ${target.linesLabel}, move by move:`,
@@ -493,7 +590,7 @@ export function lineStockChangeSentences(from: unknown, to: unknown): string[] {
     if (takeChanged) out.push(takeSentence(takeWas, takeNow));
     if (waitWas !== waitNow)
       out.push(waitsSentence(target.label, waitWas, waitNow));
-    out.push(...names);
+    out.push(...follows, ...names);
     const leaving = moves
       .filter(({ m, prior }) => prior === undefined && m.does === 'leaves')
       .map(({ m }) => m.label);

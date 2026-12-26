@@ -132,6 +132,7 @@ import {
   type LetGoStock,
   itemsTaken,
   lineStockHoldIdentities,
+  helpOwnLines,
   holdSavedLine,
   settleArrivedHolds,
 } from './line-stock-hold.js';
@@ -13538,6 +13539,17 @@ async function settleHeldLines(
         request.context,
         company,
       );
+  // LINES-FOLLOW-1: the record's other lines first, where the company said so.
+  await helpOwnLines(
+    client,
+    storage,
+    lines,
+    entity.entityId,
+    inputs.map(({ recordId }) => recordId),
+    givenUp.flatMap(({ freed }) => freed),
+    request.context,
+    company,
+  );
   for (const freed of givenUp)
     await passOn(
       { client, target: storage, view: request.view, scope: request.context },

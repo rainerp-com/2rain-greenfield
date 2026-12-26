@@ -1338,9 +1338,11 @@ export async function applyLineStockHold(
       // gives up what it does not (`settleArrivedHolds`, `holdSavedLine`).
       // Rule J: so can any line where its goods can be ordered for it and the
       // design does not say that the record's stage holds.
+      // LINES-FOLLOW-1: or where the company chose that the hold follows.
       if (
         role === 'lines' &&
-        (!holds.some((h) => h.line === write.recordId && placedByMove(h)) ||
+        (binding.host.linesFollow?.held === true ||
+          !holds.some((h) => h.line === write.recordId && placedByMove(h)) ||
           (binding.host.orderedOn !== undefined &&
             !(await lineStockRecordHolds(
               client,
@@ -1553,6 +1555,8 @@ export interface LineStockHoldReliefRow {
   readonly reason?: string | null;
   /** WAITING-STOCK-1: it was made of free stock; so is the rest of it. */
   readonly given?: boolean;
+  /** LINES-FOLLOW-1: how much of `relief` other lines of the record take. */
+  readonly helps?: bigint;
 }
 
 /** What one slip's posting relieves, read under the kernel's stock locks. */
@@ -2710,6 +2714,61 @@ export async function holdSavedLine(
 }
 
 /**
+ * LINES-FOLLOW-1: what a changed line gave up is held for the other lines of
+ * its own record that still lack it, in the order of the record, before anybody
+ * else gets it. Only stock that was given up, at the place it lies: the caller
+ * has its keys. Each is held as its own save would hold it (`holdSavedLine`).
+ */
+export async function helpOwnLines(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  entityId: string,
+  /** The lines this write changed; they hold what they need already. */
+  written: readonly string[],
+  freed: readonly FreedStock[],
+  scope: Scope,
+  company: string,
+): Promise<void> {
+  if (!freed.length) return;
+  const storage = new LineStockStorage(target);
+  const shelves = new Set(
+    freed.map((f) => lineStockHoldIdentityKey(f.item, f.location)),
+  );
+  for (const { binding } of holdingBindings(catalog)) {
+    if (binding.host.lineEntity !== entityId || !binding.host.linesFollow?.help)
+      continue;
+    const line = storage.entity(entityId);
+    const { rows } = await client.query<{ host: string }>(
+      `SELECT DISTINCT ${storage.relation(line, binding.host.lines)}::text AS host
+         FROM ${storage.table(line)}
+        WHERE ${storage.id(line)} = ANY($1::uuid[])
+          AND ${storage.company(line)} = $2::uuid`,
+      [written, company],
+    );
+    const own = await readLinesOf(client, target, storage, binding, company, {
+      hostIds: rows.map(({ host }) => host),
+    });
+    for (const one of own.sort((a, b) => Number(a.number) - Number(b.number)))
+      if (
+        !written.includes(one.id) &&
+        one.item &&
+        one.location &&
+        shelves.has(lineStockHoldIdentityKey(one.item, one.location))
+      )
+        await holdSavedLine(
+          client,
+          target,
+          catalog,
+          entityId,
+          one.id,
+          scope,
+          company,
+        );
+  }
+}
+
+/**
  * After the put-back's movements and its move to Returned: hold again, per
  * record line and place, what came back, no more than the line still needs
  * beyond what is held for it, and never more than is free.
@@ -3043,6 +3102,36 @@ export async function planLineStockHoldRelief(
   const holds = (await liveHolds(client, cols, scope, company, hostId)).filter(
     (h) => h.state === cols.active,
   );
+  // LINES-FOLLOW-1: what the slip takes beyond its lines' own holds and what is
+  // free comes from what other lines of this record hold beyond their need.
+  const own = new Map<string, bigint>();
+  for (const hold of holds) {
+    const key = `${hold.line}\u001f${lineStockHoldIdentityKey(hold.item, hold.location)}`;
+    const left = taking.get(key) ?? 0n;
+    const relief = left < hold.quantity ? left : hold.quantity;
+    if (relief <= 0n) continue;
+    own.set(hold.id, relief);
+    taking.set(key, left - relief);
+  }
+  const helps = binding.host.linesFollow?.help
+    ? await helpFromOwnLines(client, target, catalog, {
+        take,
+        binding,
+        cols,
+        scope,
+        company,
+        hostId,
+        holds,
+        own,
+        wanted: taking,
+        posted: posted.flatMap((p) => {
+          const line = hostLineOf.get(p.slipLineId);
+          return line
+            ? [{ line, quantity: fulfillmentQuantity(p.quantity) }]
+            : [];
+        }),
+      })
+    : new Map<string, bigint>();
   const numbers = await client.query<{ id: string; number: string }>(
     `SELECT ${storage.id(storage.entity(binding.host.lineEntity))}::text AS id,
             ${storage.column(storage.entity(binding.host.lineEntity), `${binding.host.lineEntity.replace(':entity.', ':field.')}_line_number`)}::text AS number
@@ -3054,11 +3143,9 @@ export async function planLineStockHoldRelief(
   const numberOf = new Map(numbers.rows.map((r) => [r.id, r.number]));
   const rows: LineStockHoldReliefRow[] = [];
   for (const hold of holds) {
-    const key = `${hold.line}\u001f${lineStockHoldIdentityKey(hold.item, hold.location)}`;
-    const left = taking.get(key) ?? 0n;
-    if (left <= 0n) continue;
-    const relief = left < hold.quantity ? left : hold.quantity;
-    taking.set(key, left - relief);
+    const helped = helps.get(hold.id) ?? 0n;
+    const relief = (own.get(hold.id) ?? 0n) + helped;
+    if (relief <= 0n) continue;
     rows.push({
       holdId: hold.id,
       line: hold.line,
@@ -3070,6 +3157,7 @@ export async function planLineStockHoldRelief(
       relief,
       reason: hold.reason,
       given: hold.given === true,
+      ...(helped > 0n && { helps: helped }),
     });
   }
   if (!rows.length) return null;
@@ -3089,6 +3177,106 @@ export async function planLineStockHoldRelief(
     slipName: head.rows[0]!.name,
     rows,
   };
+}
+
+/**
+ * LINES-FOLLOW-1: how much each hold of the same record gives to lines whose own
+ * hold and whose free stock do not reach. Only what its line holds beyond what
+ * it needs once this slip is posted: a line never lacks for having helped.
+ */
+async function helpFromOwnLines(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  at: {
+    readonly take: string;
+    readonly binding: LineStockBinding;
+    readonly cols: HoldColumns;
+    readonly scope: Scope;
+    readonly company: string;
+    readonly hostId: string;
+    readonly holds: readonly LiveHold[];
+    /** What the slip's lines take of their own holds. */
+    readonly own: ReadonlyMap<string, bigint>;
+    /** What they take beyond that, by line, item and place. */
+    readonly wanted: ReadonlyMap<string, bigint>;
+    readonly posted: readonly {
+      readonly line: string;
+      readonly quantity: bigint;
+    }[];
+  },
+): Promise<Map<string, bigint>> {
+  const { binding, cols, scope, company, hostId, holds, own } = at;
+  const given = new Map<string, bigint>();
+  const shelves = new Map<string, bigint>();
+  for (const [key, left] of at.wanted) {
+    if (left <= 0n) continue;
+    const shelf = key.slice(key.indexOf('\u001f') + 1);
+    shelves.set(shelf, (shelves.get(shelf) ?? 0n) + left);
+  }
+  if (!shelves.size) return given;
+  const storage = new LineStockStorage(target);
+  const lines = await readLinesOf(client, target, storage, binding, company, {
+    hostIds: [hostId],
+  });
+  const position = lineStockPosition(
+    lines.map((l) => ({
+      lineId: l.id,
+      lineNumber: Number(l.number),
+      itemId: l.item,
+      stocked: l.stocked,
+      direct: l.direct,
+      quantity: l.quantity,
+    })),
+    (
+      await slipLinesOf(
+        client,
+        target,
+        storage,
+        catalog,
+        at.take,
+        binding,
+        lineStockMachines(catalog, at.take, binding),
+        hostId,
+        company,
+      )
+    ).filter((s) => s.slipState === 'taken'),
+  );
+  // What each line holds beyond its need, once the slip has its goods.
+  const spare = new Map<string, bigint>();
+  for (const { id } of lines) {
+    const status = position.lines.find((p) => p.lineId === id)?.status;
+    const takes = at.posted
+      .filter((p) => p.line === id)
+      .reduce((sum, p) => sum + p.quantity, 0n);
+    const needs =
+      (status?.kind === 'toTake' ? fulfillmentQuantity(status.quantity) : 0n) -
+      takes;
+    const keeps = holds
+      .filter((h) => h.line === id)
+      .reduce((sum, h) => sum + h.quantity - (own.get(h.id) ?? 0n), 0n);
+    spare.set(id, keeps - (needs > 0n ? needs : 0n));
+  }
+  for (const [shelf, wanted] of shelves) {
+    const [item, location] = shelf.split('\u001f') as [string, string];
+    const free = await freeAt(client, cols, scope, company, item, location);
+    let lacks = wanted - (free > 0n ? free : 0n);
+    for (const hold of holds) {
+      if (
+        lacks <= 0n ||
+        lineStockHoldIdentityKey(hold.item, hold.location) !== shelf
+      )
+        continue;
+      const left = hold.quantity - (own.get(hold.id) ?? 0n);
+      const over = spare.get(hold.line) ?? 0n;
+      const gives = [lacks, left, over].reduce((a, b) => (a < b ? a : b));
+      if (gives <= 0n) continue;
+      given.set(hold.id, gives);
+      spare.set(hold.line, over - gives);
+      lacks -= gives;
+    }
+  }
+  return given;
 }
 
 /** A reservation row the relief wrote, as the kernel reads it back. */
