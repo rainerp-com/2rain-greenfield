@@ -191,9 +191,9 @@ test(
         );
 
         await t.test(
-          'the night the clock goes back: a day is the same hour of the next day',
+          'the night the clock changes: a day is the same hour of the next day',
           async () => {
-            const night = '2025-11-01T09:00';
+            const night = '2026-03-07T09:00';
             const day = async (hours: number) =>
               (
                 await billed(
@@ -202,9 +202,9 @@ test(
                   night,
                 )
               ).amount;
-            // 25 hours to 09:00 of 2 November are one day; 09:30 begins another.
-            assert.equal(await day(25), 30);
-            assert.equal(await day(25.5), 60);
+            // 23 hours to 09:00 of 8 March are one day; 09:30 begins another.
+            assert.equal(await day(23), 30);
+            assert.equal(await day(23.5), 60);
           },
         );
       },

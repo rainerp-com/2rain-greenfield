@@ -191,6 +191,8 @@ export interface BillingDraftsWorld {
         | 'down'
         | 'works_again'
         | 'down_undo'
+        | 'charge_stop'
+        | 'collected'
         | 'correctActuals',
       args: Record<string, ImmutableJsonValue>,
     ) => Promise<BookingStep>;
@@ -565,6 +567,8 @@ export async function withBillingDraftsWorld(
                 | 'down'
                 | 'works_again'
                 | 'down_undo'
+                | 'charge_stop'
+                | 'collected'
                 | 'correctActuals',
               args: Record<string, ImmutableJsonValue>,
             ) => {

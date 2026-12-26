@@ -24,6 +24,8 @@ import {
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { slotMomentsMember } from '../../packages/customization/src/booking-slot-moments.js';
+import { slotStopMember } from '../../packages/customization/src/booking-slot-stop.js';
 import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
@@ -280,6 +282,8 @@ export interface BillingDraftsOptions {
     readonly exchange?: boolean;
     /** PAUSE-RENT-1: the role records down time, by the product's own member. */
     readonly pause?: boolean;
+    /** RENT-STOPS-1: and its charge can stop, and it is collected. */
+    readonly stops?: boolean;
     /** PAUSE-RENT-1: its hours are billed too, by readings on the agreement:
      * `included` a week, `hourly` for each one over (METER_READINGS). */
     readonly meter?: boolean;
@@ -360,6 +364,12 @@ export function possessionSlotPatches(
       ? [another(AGREEMENT, 'attachment', 'Attachment')]
       : []),
     ...(options.pause ? [slotPauseMember(POSSESSION_SLOT, true)] : []),
+    ...(options.stops
+      ? [
+          slotStopMember(POSSESSION_SLOT, true),
+          slotMomentsMember(POSSESSION_SLOT, true),
+        ]
+      : []),
   ];
 }
 

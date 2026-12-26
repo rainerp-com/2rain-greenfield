@@ -130,7 +130,7 @@ export function pauseNeedsReadings(zone: string, missing: readonly string[]) {
   return new BillingReviewRefusal(
     'billing.pauseNeedsReadings',
     'Billing meter readings do not reach a pause',
-    `It is marked as down for a while, and its hours are billed by meter readings, so a reading is needed at ${times}. Enter ${missing.length === 1 ? 'it' : 'them'} on this record, or take the down time off and bill these hours by hand, then generate charges again.`,
+    `Some of its time is not charged, because it was down or its charge stopped, and its hours are billed by meter readings, so a reading is needed at ${times}. Enter ${missing.length === 1 ? 'it' : 'them'} on this record, or take that entry off and bill these hours by hand, then generate charges again.`,
     { zone },
   );
 }
@@ -138,6 +138,9 @@ export function pauseNeedsReadings(zone: string, missing: readonly string[]) {
  * PAUSE-RENT-1: the starts and ends of pauses at which a meter has no reading,
  * where a period of it is `pending`. A pause tells its hours apart only there:
  * without them the hours of the whole period are left out.
+ * RENT-STOPS-1: a stop, a collection behind it and down time overlap, so what
+ * they cover together has two ends; and nothing is counted behind the return,
+ * so one that lasts until it asks for no reading there.
  */
 export function unreadPauseEdges(
   plan: {
@@ -147,15 +150,30 @@ export function unreadPauseEdges(
     }[];
   },
   {
-    pauses,
+    pauses: entered,
+    bands,
     meterReadings = [],
-  }: Pick<BillingQuoteEvidence, 'pauses' | 'meterReadings'>,
+  }: Pick<BillingQuoteEvidence, 'pauses' | 'bands' | 'meterReadings'>,
   pending: readonly { readonly start: string; readonly end: string }[],
 ): string[] {
   const at = Date.parse;
   const streams = plan.components.flatMap((c) =>
     c.kind === 'meter' && c.streamId !== undefined ? [c.streamId] : [],
   );
+  const legs = bands.flatMap((band) => band.intervals);
+  const back = legs.some(({ end }) => end === null)
+    ? null
+    : Math.max(...legs.map(({ end }) => at(end!)));
+  const pauses: { band: string; start: string; end: string | null }[] = [];
+  for (const { bandId: band = '', start, end } of [...entered].sort(
+    (a, b) => at(a.start) - at(b.start),
+  )) {
+    const before = pauses.findLast((one) => one.band === band);
+    if (!before || (before.end !== null && at(before.end) < at(start)))
+      pauses.push({ band, start, end });
+    else if (before.end !== null && (end === null || at(end) > at(before.end)))
+      before.end = end;
+  }
   const edges = pauses
     .filter((pause) =>
       pending.some(
@@ -164,7 +182,10 @@ export function unreadPauseEdges(
           (pause.end === null || at(period.start) < at(pause.end)),
       ),
     )
-    .flatMap((pause) => [pause.start, ...(pause.end ? [pause.end] : [])])
+    .flatMap((pause) => [
+      pause.start,
+      ...(pause.end && at(pause.end) !== back ? [pause.end] : []),
+    ])
     .filter((edge) =>
       streams.some(
         (stream) =>
