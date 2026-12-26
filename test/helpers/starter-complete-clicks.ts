@@ -14,10 +14,13 @@ export const said = async (page: Page) =>
   (await page.locator('main').innerText()).replace(/\s+/gu, ' ').trim();
 
 /** Every step with where it is, as the page shows it. */
-export async function shownSteps(page: Page): Promise<Record<string, string>> {
+export async function shownSteps(
+  page: Page,
+  starter = 'distribution',
+): Promise<Record<string, string>> {
   return Object.fromEntries(
     await page
-      .locator('[data-starter="page"] [data-starter-step]')
+      .locator(`[data-starter-id="${starter}"] [data-starter-step]`)
       .evaluateAll((lines) =>
         lines.map((line) => [
           line.getAttribute('data-starter-step') ?? '',
@@ -27,8 +30,10 @@ export async function shownSteps(page: Page): Promise<Record<string, string>> {
   );
 }
 
-export const starterForm = (page: Page) =>
-  page.locator('form[data-customize-form="starter"]');
+export const starterForm = (page: Page, starter = 'distribution') =>
+  page.locator(
+    `[data-starter-id="${starter}"] form[data-customize-form="starter"]`,
+  );
 
 /** The steps ticked as the page offers them. */
 export const tickedSteps = (page: Page) =>

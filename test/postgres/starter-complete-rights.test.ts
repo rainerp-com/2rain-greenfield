@@ -6,12 +6,77 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import {
   said,
   shownSteps,
   starterForm,
 } from '../helpers/starter-complete-clicks.js';
+import { COUNTER } from '../helpers/starter-counter.js';
 import { withStarterWorld } from '../helpers/starter-world.js';
+
+test('every starter of the file stands on the page, and a step that is undone leaves the others', async () => {
+  await withStarterWorld(
+    'starter-undone',
+    async ({ app, person }) => {
+      const { page } = await person('manager');
+      const address = `${app.baseUrl}/?customize`;
+      await page.goto(address);
+      assert.deepEqual(
+        await page
+          .locator('[data-starter="page"]')
+          .evaluateAll((all) =>
+            all.map((one) => one.getAttribute('data-starter-id')),
+          ),
+        ['distribution', 'counter'],
+      );
+      const live = async (starter: string, step: string) => {
+        await page.goto(address);
+        const form = starterForm(page, starter);
+        for (const box of await form.locator('input[type="checkbox"]').all())
+          await box.setChecked(
+            (await box.getAttribute('name')) === `step:${step}`,
+          );
+        for (const name of ['Review these steps', 'Approve', 'Activate now']) {
+          const button = (
+            name === 'Review these steps' ? form : page.locator('main')
+          ).getByRole('button', { name, exact: true });
+          await button.first().click({ timeout: 240_000 });
+          await page.waitForLoadState('load');
+        }
+        assert.match(await said(page), /The change is live/u);
+        await page.goto(address);
+      };
+      // The second starter's own step goes live; the first says nothing of it.
+      await live('counter', 'sales-orders');
+      const own = await shownSteps(page, 'counter');
+      assert.equal(own['sales-orders'], 'live');
+      assert.equal(own['customer-returns'], 'open');
+      assert.equal((await shownSteps(page))['sales-orders'], 'open');
+      await live('counter', 'customer-returns');
+      assert.equal(
+        (await shownSteps(page, 'counter'))['customer-returns'],
+        'live',
+      );
+      await page
+        .getByRole('button', { name: 'Roll back the latest change' })
+        .click({ timeout: 240_000 });
+      await page.waitForLoadState('load');
+      await page.goto(address);
+      const undone = await shownSteps(page, 'counter');
+      // Its change stands under Changes, where it can be switched on again.
+      assert.equal(undone['customer-returns'], 'saved');
+      assert.match(
+        await said(page),
+        /Customers bring part of it back: Not live: its change stands under Changes on this page\./u,
+      );
+      assert.equal(undone['sales-orders'], 'live');
+      assert.equal(undone['credit-notes'], 'open');
+    },
+    undefined,
+    [DISTRIBUTION_STARTER, COUNTER],
+  );
+});
 
 test('a starter step sent twice is one change, and nobody without the right to customize sees or sends one', async () => {
   await withStarterWorld('starter-rights', async ({ app, person, pool }) => {
@@ -25,7 +90,7 @@ test('a starter step sent twice is one change, and nobody without the right to c
       ).rows[0]!.n;
     const post = (form: Record<string, string>) =>
       page.request.post(address, {
-        form: { action: 'starter', ...form },
+        form: { action: 'starter', starter: 'distribution', ...form },
         headers: { origin: app.baseUrl },
         timeout: 120_000,
       });
@@ -33,7 +98,7 @@ test('a starter step sent twice is one change, and nobody without the right to c
     await starterForm(page)
       .locator('input[name="step:sales-orders"]')
       .uncheck();
-    await page
+    await starterForm(page)
       .getByRole('button', { name: 'Review these steps' })
       .click({ timeout: 120_000 });
     await page.waitForLoadState('load');

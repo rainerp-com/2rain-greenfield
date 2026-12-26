@@ -843,6 +843,23 @@ export type StarterSet =
     }
   | { readonly refusal: string };
 
+/** Whether an invoice, bill, payment or credit counts under a prefix already. */
+function numbersUnder(
+  design: Readonly<Record<string, unknown>>,
+  prefix: string,
+): boolean {
+  const numbers = new Set(
+    ((design.openItems ?? []) as { numberFieldId?: unknown }[]).map(
+      (item) => item.numberFieldId,
+    ),
+  );
+  return (
+    design.fields as { fieldId: unknown; numbering?: { prefix?: unknown } }[]
+  ).some(
+    (field) => field.numbering?.prefix === prefix && numbers.has(field.fieldId),
+  );
+}
+
 /**
  * STARTER-2: the steps a person ticked, drafted one after another on the live
  * design by the functions behind the forms, as one change. Each must be open
@@ -875,6 +892,10 @@ export function draftStarterSteps(
     if (step.kind === 'parts' && step.alone && requests.length > 1)
       return {
         refusal: `${step.name} is reviewed by itself. Take the other steps first, or this one alone.`,
+      };
+    if (request.prefix !== undefined && numbersUnder(at, request.prefix))
+      return {
+        refusal: `${request.name.trim()}: The number prefix ${request.prefix} is already used in this app. Choose another one.`,
       };
     let put: StarterDraft;
     if (step.kind === 'parts')

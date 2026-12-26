@@ -18,9 +18,19 @@ export const COUNTER: StarterDefinition = {
     step('sales-orders'),
     step('list-price'),
     step('customer-returns'),
-    step('credit-notes'),
+    {
+      ...step('credit-notes'),
+      name: 'Money off',
+      second: 'Money off uses',
+      prefix: 'MO',
+    } as (typeof REPAIR_SHOP)['steps'][number],
     step('return-credit'),
-    step('customer-refunds'),
+    {
+      ...step('customer-refunds'),
+      name: 'Paid back',
+      second: 'Paid back uses',
+      prefix: 'PBK',
+    } as (typeof REPAIR_SHOP)['steps'][number],
     ...(papers.kind === 'parts'
       ? [
           {

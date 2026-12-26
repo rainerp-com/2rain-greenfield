@@ -23,6 +23,7 @@ import {
   draftOrder,
   invoiceAndCollect,
   openRecord,
+  payBack,
   receive,
   REPAIRS as w,
   sendBackForCredit,
@@ -140,6 +141,33 @@ test('a repair shop works on every step under its own names', async (t) => {
           await o.press('Save draft');
           await o.press('Open over the limit');
           assert.match(await o.text(), /is over\. You can still confirm\./u);
+          // Whoever loses that right meanwhile cannot confirm it, nor see it.
+          const right = async (revoked: string) =>
+            assert.ok(
+              (
+                await pool.query(
+                  `UPDATE platform.current_policy_permission_grants SET revoked_at=${revoked}
+                    WHERE permission_id LIKE '%:permission.custom_repairs_%open_over_the_limit%'`,
+                )
+              ).rowCount,
+              'there is no right of its own',
+            );
+          await right('now()');
+          await o.press('Confirm Open over the limit').catch(() => undefined);
+          assert.doesNotMatch(
+            await said(page),
+            /Open over the limit complete/u,
+            'opened over the limit without the right',
+          );
+          await page.goto(app.baseUrl);
+          assert.match(
+            await openRecord(o, w.orders, 'Sale 3'),
+            /Sale 3 Draft/u,
+          );
+          assert.ok(!(await o.buttons()).includes('Open over the limit'));
+          await right('NULL');
+          await openRecord(o, w.orders, 'Sale 3');
+          await o.press('Open over the limit');
           await o.press('Confirm Open over the limit');
           // It holds as the ordinary way does: the 5 that nobody holds.
           assert.match(
@@ -160,6 +188,35 @@ test('a repair shop works on every step under its own names', async (t) => {
           ['1000', '0.00', '50.00'],
           ['1050', '60.00', '0.00'],
           ['1100', '0.00', '10.00'],
+          ['1200', '32.50', '0.00'],
+          ['2000', '5.00', '0.00'],
+          ['4000', '0.00', '50.00'],
+          ['5000', '12.50', '0.00'],
+        ]);
+        assert.deepEqual(books.whole, [
+          ['CAD', '110.00', '110.00', '0.00', 'Balanced'],
+        ]);
+      });
+
+      await t.test('the credit is paid back, once', async () => {
+        const review = await payBack(
+          o,
+          page,
+          'Refund 1',
+          'Customer A',
+          '10.00',
+        );
+        assert.match(review, /10\.00/u);
+        assert.match(
+          await openRecord(o, 'Credit notes', 'Goods back on Sale 1'),
+          /Balance 0\.00 CAD/u,
+        );
+        // Nothing is left on it, so it cannot be paid back again.
+        await payBack(o, page, 'Refund 2', 'Customer A', '10.00', 'nothing');
+        const books = await shownBooks(o);
+        assert.deepEqual(books.accounts, [
+          ['1000', '0.00', '60.00'],
+          ['1050', '60.00', '0.00'],
           ['1200', '32.50', '0.00'],
           ['2000', '5.00', '0.00'],
           ['4000', '0.00', '50.00'],

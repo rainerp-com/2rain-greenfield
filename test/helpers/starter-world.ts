@@ -9,6 +9,7 @@ import {
   startComposedApplication,
   type RunningComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import type { StarterDefinition } from '../../packages/customization/src/index.js';
 import { ownerClicks, type OwnerClicks } from './owner-clicks.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
@@ -27,12 +28,15 @@ export async function withStarterWorld(
   run: (world: StarterWorld) => Promise<void>,
   /** A release that is installed already; else the shipped application. */
   compiledApplication?: unknown,
+  /** The ready-made companies; else the ones shipped with the release. */
+  starters?: readonly StarterDefinition[],
 ) {
   await withEphemeralPostgres(
     name,
     async ({ connection: c, pool }) => {
       const app = await startComposedApplication({
         ...(compiledApplication ? { compiledApplication } : {}),
+        ...(starters ? { starters } : {}),
         databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
         port: 0,
         seedProfile: 'blank',

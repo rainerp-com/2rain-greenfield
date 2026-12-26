@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 
+import type { Page } from '@playwright/test';
 import type { Pool, PoolClient } from 'pg';
 
 import {
@@ -39,6 +40,9 @@ export interface TradeWords {
   readonly receipts: string;
   readonly bills: string;
   readonly supplierPayments: string;
+  /** Goods sent back to the supplier, and taken in again. */
+  readonly sentBack: string;
+  readonly takenAgain: string;
 }
 /** A repair shop with a counter (`starter-repair-shop.ts`). */
 export const REPAIRS: TradeWords = {
@@ -57,6 +61,8 @@ export const REPAIRS: TradeWords = {
   receipts: 'Parts received',
   bills: 'Parts bills',
   supplierPayments: 'Parts payments',
+  sentBack: 'Parts sent back',
+  takenAgain: 'Parts taken again',
 };
 export const DISTRIBUTOR: TradeWords = {
   orders: 'Sales orders',
@@ -74,6 +80,8 @@ export const DISTRIBUTOR: TradeWords = {
   receipts: 'Goods receipts',
   bills: 'Supplier bills',
   supplierPayments: 'Supplier payments',
+  sentBack: 'Returned to supplier',
+  takenAgain: 'Return taken back',
 };
 
 const local = (name: string) =>
@@ -188,8 +196,8 @@ export const stockOperations = (w: TradeWords): readonly string[] => [
   `operation.${local(w.receipts)}_action_receive_stock`,
   `operation.${local(w.orders)}_lines_stock_slip_take`,
   `operation.${local(w.orders)}_lines_stock_return_put_back`,
-  'operation.custom_returned_to_supplier_action_move_goods',
-  'operation.custom_return_taken_back_action_move_goods',
+  `operation.${local(w.sentBack)}_action_move_goods`,
+  `operation.${local(w.takenAgain)}_action_move_goods`,
 ];
 
 /** An order to the supplier, opened: what is ordered at 2.50. */
@@ -483,7 +491,7 @@ export async function sendBackForCredit(
 ) {
   await openRecord(o, w.receipts, receipt);
   await task(o, 'Send goods back');
-  await list(o, 'Returned to supplier');
+  await list(o, w.sentBack);
   await o.openRow(word(receipt), 'Draft');
   await o.press('Edit');
   await o.fill('Name', 'Back 1');
@@ -525,4 +533,41 @@ export async function shownBooks(o: OwnerClicks) {
     ]),
     whole: shown.trial[1]!.rows,
   };
+}
+
+/**
+ * Money paid back from the credit note of what came back, up to the review and
+ * confirmed. With `left` 'nothing' the credit must not be offered any more.
+ */
+export async function payBack(
+  o: OwnerClicks,
+  page: Page,
+  name: string,
+  customer: string,
+  amount: string,
+  left: 'all' | 'nothing' = 'all',
+): Promise<string> {
+  await list(o, 'Customer refunds');
+  await o.press('New');
+  await o.fill('Customer', customer);
+  await o.fill('Name', name);
+  await o.fill('Currency', 'CAD');
+  await o.fill('Document date', companyToday());
+  await o.fill('Amount', amount);
+  await o.press('Save');
+  await o.open(name);
+  await o.press('Issue');
+  const offered = await o.text();
+  if (left === 'nothing') {
+    assert.doesNotMatch(offered, /CN-000001/u, 'the credit is offered again');
+    return offered;
+  }
+  await page
+    .getByLabel('Goods back on Sale 1 · CN-000001', { exact: true })
+    .check();
+  await o.press('Review');
+  const reviewed = await o.text();
+  await o.press('Confirm Issue');
+  assert.match(await o.text(), /Issue complete\./u);
+  return reviewed;
 }

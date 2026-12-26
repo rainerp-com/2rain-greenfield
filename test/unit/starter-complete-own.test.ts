@@ -230,18 +230,21 @@ test('two starters stand beside each other, each with its own steps', () => {
     ]),
     'nothing of the first reads as the second',
   );
-  // Both bring credit notes; the second one's get names of their own.
-  const names: Record<string, object> = {
-    'credit-notes': { name: 'Money off', second: 'Money off uses' },
-    'customer-refunds': { name: 'Paid back', second: 'Paid back uses' },
-  };
   for (let round = 0; counter.ticked().length; round += 1) {
     assert.ok(round < 6, JSON.stringify(counter.states()));
-    const set = counter.draft(
-      counter
-        .ticked()
-        .map((step) => ({ step: step.id, ...step.names, ...names[step.id] })),
-    );
+    const asked = counter
+      .ticked()
+      .map((step) => ({ step: step.id, ...step.names }));
+    if (asked.some(({ step }) => step === 'credit-notes'))
+      assert.match(
+        JSON.stringify(
+          counter.draft(
+            asked.map((one) => (one.prefix ? { ...one, prefix: 'CN' } : one)),
+          ),
+        ),
+        /Money off: The number prefix CN is already used in this app\./u,
+      );
+    const set = counter.draft(asked);
     assert.ok('change' in set, JSON.stringify(set));
     counter.put(set.change);
   }
