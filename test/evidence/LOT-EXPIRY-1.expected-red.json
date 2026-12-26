@@ -104,6 +104,11 @@
           "file": "test/postgres/lot-expiry-arrival.test.ts",
           "name": "a company that refuses an expired lot: no yes opens it, none given before either",
           "expected": "ERR_ASSERTION|did not match|Expected values"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "the list: by place, within the days the company set, and what it is worth",
+          "expected": "did not match|Expected values"
         }
       ]
     },
@@ -126,6 +131,11 @@
           "file": "test/postgres/lot-expiry-arrival.test.ts",
           "name": "days from a spreadsheet: all rows or none, each wrong one by its row",
           "expected": "ERR_ASSERTION|did not match|Expected values"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "the list: by place, within the days the company set, and what it is worth",
+          "expected": "did not match|Expected values"
         }
       ]
     },
