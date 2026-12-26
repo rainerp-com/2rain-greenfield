@@ -172,8 +172,18 @@ const callKeys = {
     'reason',
   ],
   releaseUnit: ['bookingId', 'bookingRevision', 'resourceId', 'reason'],
-  addMember: ['resourceId', 'membershipRevision', 'reason'],
-  removeMember: ['resourceId', 'membershipRevision', 'reason'],
+  // KIND-COUNT-1: `asNow`, whatever else joined or left the kind meanwhile.
+  addMember: ['resourceId', 'membershipRevision', 'reason', 'asNow'],
+  removeMember: ['resourceId', 'membershipRevision', 'reason', 'asNow'],
+  // KIND-COUNT-1: the picked one, and the record that takes it by name when
+  // that is not the one that asked.
+  chooseUnit: [
+    'bookingId',
+    'bookingRevision',
+    'resourceId',
+    'intoRecordId',
+    'reason',
+  ],
   recordOutage: ['resourceId', 'interval', 'reason'],
 } as const;
 function refused(
@@ -215,6 +225,7 @@ interface BookingDecision {
   unitId?: string;
   placesNamed?: number;
   shortPlaces?: number;
+  stillAsked?: number;
   releasedPlaces?: number;
   conflictPlaces?: number;
   limit?: boolean;
@@ -235,6 +246,7 @@ export function bookingDecision(result: BookingDecision) {
     'unitId',
     'placesNamed',
     'shortPlaces',
+    'stillAsked',
     'releasedPlaces',
     'conflictPlaces',
     'limit',
@@ -358,6 +370,15 @@ async function refuseSecondPossession(
           ? args.sourceKey
           : null,
     });
+  // KIND-COUNT-1: a pick makes a booking by name, on the record that takes it.
+  if (booking.bindingVersion === 'booking.class/v1' && booking.names)
+    creates.push({
+      operationId: booking.names.holdOperationId,
+      ownerEntity: booking.ownerEntity,
+      recordId: String(args.intoRecordId || input.recordId),
+      slotId: booking.names.slotId,
+      sourceKey: null,
+    });
   if (
     booking.operation === 'hold' &&
     (booking.bindingVersion === 'booking.kit/v1' ||
@@ -467,11 +488,18 @@ async function refuseCancelledOwner(
     !booking ||
     !object(input) ||
     typeof input.recordId !== 'string' ||
-    ![...BOOKING_LIMITED_COMMANDS, 'swap'].includes(booking.operation)
+    ![...BOOKING_LIMITED_COMMANDS, 'swap', 'chooseUnit'].includes(
+      booking.operation,
+    )
   )
     return;
   const catalog = request.view.projections.operation.payload;
   const owners = [{ entity: booking.ownerEntity, recordId: input.recordId }];
+  if (object(input.arguments) && input.arguments.intoRecordId)
+    owners.push({
+      entity: booking.ownerEntity,
+      recordId: String(input.arguments.intoRecordId),
+    });
   if (object(input.arguments) && Array.isArray(input.arguments.members)) {
     const operations = parsePinnedOperationCatalog(catalog);
     for (const m of input.arguments.members) {

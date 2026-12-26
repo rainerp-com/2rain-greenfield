@@ -263,7 +263,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     // EXCHANGE-ASKS-1: and what an exchange asks and is written down as.
-    addBookingSlotTasks: ['corrections', 'dates', 'asks'],
+    addBookingSlotTasks: ['corrections', 'dates', 'asks', 'byKind'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
@@ -388,6 +388,8 @@ const onNoForm = (change: unknown): boolean => {
             'dates',
             // EXCHANGE-ASKS-1: what an exchange asks, as the database says too.
             'asks',
+            // KIND-COUNT-1: what is booked by name asked for by kind too.
+            'byKind',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&

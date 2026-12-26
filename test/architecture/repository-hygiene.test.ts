@@ -265,6 +265,7 @@ const suiteDefinitions = [
       'test/unit/item-flow-customize.test.ts',
       'test/unit/job-gaps-276.test.ts',
       'test/unit/kept-records.test.ts',
+      'test/unit/kind-count.test.ts',
       'test/unit/label-key.test.ts',
       'test/unit/labour-cost-routes.test.ts',
       'test/unit/language-conformance-ledger.test.ts',

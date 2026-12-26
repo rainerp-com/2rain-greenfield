@@ -215,11 +215,13 @@ import {
   BOOKING_EXCHANGE_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
+  BOOKING_KIND_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   hasBookingPlan,
   hasStockedCorrection,
   hasBookingPauses,
+  hasBookingKindChoice,
   hasLaterBookings,
   hasStockedExchange,
   hasBookingRelease,
@@ -593,6 +595,8 @@ export function postingOperationReaderFloors(
   if (hasStockedCorrection(revision))
     declared.push(BOOKING_CORRECTION_OPERATION_READER);
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
+  if (hasBookingKindChoice(revision))
+    declared.push(BOOKING_KIND_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))

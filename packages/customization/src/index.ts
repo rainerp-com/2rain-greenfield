@@ -163,6 +163,13 @@ export {
   type SlotExchangeTarget,
 } from './booking-slot-exchange.js';
 export {
+  draftSlotKind,
+  slotKindIds,
+  slotKindSentence,
+  slotKindTargets,
+  type SlotKindTarget,
+} from './booking-slot-kind.js';
+export {
   SLOT_PAUSE_SENTENCES,
   draftSlotPause,
   slotPauseIds,

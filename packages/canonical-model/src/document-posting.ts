@@ -1,3 +1,4 @@
+import { kindsNameTheirMembers } from './booking-kind.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
@@ -961,15 +962,8 @@ function stockTransferProblem(
     })
   )
     return 'A role whose unit is stock cannot be part of a kit or a set.';
-  if (
-    active.some((o) => {
-      const booking = bookingOf(o);
-      return (
-        booking?.bindingVersion === 'booking.class/v1' &&
-        booking.memberEntity === b.header.entity
-      );
-    })
-  )
+  // KIND-COUNT-1: unless the kind books whatever is picked by its name.
+  if (!kindsNameTheirMembers(active, b.header.entity))
     return 'A unit whose stock moves cannot be a member of a class.';
   if (
     active.some(

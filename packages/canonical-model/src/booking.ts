@@ -98,6 +98,10 @@ export const BOOKING_CORRECTION_OPERATION_READER = 205;
  * bounds its operations, the end of a pause and the pauses of the live read
  * need migration 0282; an older runtime would refuse the key unnamed. */
 export const BOOKING_PAUSE_OPERATION_READER = 195;
+/** KIND-COUNT-1: a kind whose picked member is booked by name (`chooseUnit`)
+ * needs migration 0345; an older runtime would refuse the command unnamed, and
+ * would count things that have not arrived. */
+export const BOOKING_KIND_OPERATION_READER = 253;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
@@ -188,6 +192,15 @@ export function hasBookingPauses(value: unknown): boolean {
   return (value.operations as unknown[]).some(
     (op) =>
       record(op) && record(op.booking) && op.booking.records !== undefined,
+  );
+}
+
+/** Any operation of a definition or catalog that names what was asked by kind. */
+export function hasBookingKindChoice(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) && record(op.booking) && op.booking.operation === 'chooseUnit',
   );
 }
 
@@ -519,6 +532,7 @@ export function bookingDeclarationProblem(
   const exactRevisions = new Map<string, string>();
   const setPermissions = new Map<string, string>();
   const memberTypes = new Map<string, string>();
+  const kindCounts = new Map<string, string>();
   for (const query of pkg.queries) {
     if (
       'readModel' in query &&
@@ -782,6 +796,42 @@ export function bookingDeclarationProblem(
           b.ownerEntity !== b.resourceEntity)
       )
         return operation.operationId;
+      if (b.names && operation.lifecycle === 'active') {
+        const { names } = b;
+        const hold = pkg.operations.find(
+          (o) => o.operationId === names.holdOperationId,
+        );
+        const named = hold && 'booking' in hold ? hold.booking : undefined;
+        const day =
+          b.countsFrom === undefined
+            ? undefined
+            : pkg.fields.find((f) => f.fieldId === b.countsFrom);
+        // One answer for each kind: whoever books counts the same things, and
+        // is stopped or told alike.
+        const counting = JSON.stringify([
+          b.memberEntity,
+          b.short ?? null,
+          b.countsFrom ?? null,
+        ]);
+        const other = kindCounts.get(b.resourceEntity);
+        if (
+          hold?.lifecycle !== 'active' ||
+          named?.bindingVersion !== 'booking.commitment/v1' ||
+          named.operation !== 'hold' ||
+          named.kind !== 'unit' ||
+          named.slotId !== names.slotId ||
+          named.ownerEntity !== b.ownerEntity ||
+          named.resourceEntity !== b.memberEntity ||
+          named.resourceReadPermission !== b.memberReadPermission ||
+          (other !== undefined && other !== counting) ||
+          (b.countsFrom !== undefined &&
+            (day?.lifecycle !== 'active' ||
+              day.entity.targetId !== b.memberEntity ||
+              day.fieldType.kind !== 'dateFieldType'))
+        )
+          return operation.operationId;
+        kindCounts.set(b.resourceEntity, counting);
+      }
     }
     if (b.bindingVersion === 'booking.exactSet/v1') {
       const signature = JSON.stringify([b.setId, b.ownerEntity, b.slots]);

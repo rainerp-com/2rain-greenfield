@@ -436,6 +436,16 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
     : 'Changes the words on the invoice lines of';
 }
 
+/** KIND-COUNT-1: what a role asks for by kind, or null for its other choices. */
+function slotKindPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('byKind' in choices)) return null;
+  return choices.byKind === null
+    ? 'Stops asking for what is booked by its kind'
+    : 'Lets what is booked be asked for by its kind';
+}
+
 /** "Adds the field “Due date”", or the kind's phrase alone. */
 export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
@@ -447,6 +457,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotCorrectionsPhrase(member) ??
     slotPausePhrase(member) ??
     slotStopPhrase(member) ??
+    slotKindPhrase(member) ??
     linkedStepPhrase(member) ??
     wordsPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
@@ -485,7 +496,9 @@ export function changeMemberKindEffects(member: {
   if (
     slotStockPhrase(member) !== null ||
     slotExchangePhrase(member) !== null ||
-    slotCorrectionsPhrase(member) !== null
+    slotCorrectionsPhrase(member) !== null ||
+    // Its read of how many are free is a right of its own.
+    slotKindPhrase(member) !== null
   )
     return ['permission', 'stock'];
   const carriesStock =

@@ -49,6 +49,7 @@ import { draftSlotStock } from './booking-slot-stock.js';
 import { draftSlotCorrections } from './booking-slot-corrections.js';
 import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
+import { draftSlotKind } from './booking-slot-kind.js';
 import { draftSlotPause } from './booking-slot-pause.js';
 import { draftSlotStop } from './booking-slot-stop.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
@@ -890,6 +891,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for stopping the charge before the booked record is back (addBookingSlotTasks with action allowChargeStop or removeChargeStop): whether it can today (allowed), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotChargeStop.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotKinds?.length
+      ? [
+          'Booking roles that book one thing by its name, for asking for some of a kind as well (addBookingSlotTasks with action askByKind or stopByKind): the record types that can be the kinds (kinds), the dates of the thing from which it can count (days), what is chosen today (byKind), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotKinds.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.timelines?.length
@@ -2643,6 +2650,8 @@ function convertMember(
         setting.action === 'removeChargeStop'
       )
         return [draftSlotStop(local().bookingSlotChargeStop ?? [], setting)];
+      if (setting.action === 'askByKind' || setting.action === 'stopByKind')
+        return [draftSlotKind(local().bookingSlotKinds ?? [], setting)];
       return setting.action === 'add'
         ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
         : setting.action === 'takePeriod' || setting.action === 'leavePeriod'

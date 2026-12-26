@@ -304,10 +304,21 @@ const classCommand = commitment.extend({
     'addMember',
     'removeMember',
     'recordOutage',
+    'chooseUnit',
   ]),
   kind: z.literal('class'),
   memberEntity: id,
   memberReadPermission: id,
+  /** KIND-COUNT-1: on `chooseUnit` only. The role by name that the picked
+   * member is booked in from then on, by its Hold: one asked for by kind less,
+   * one booked by name more, in one commit. */
+  names: z.strictObject({ slotId: id, holdOperationId: id }).optional(),
+  /** On `chooseUnit` only: more may be promised than there is. Left out, a
+   * booking that no longer fits is refused; there, it is only said. */
+  short: z.literal('warn').optional(),
+  /** On `chooseUnit` only: the day from which a member counts, one of its own
+   * date fields. Not arrived before that day; one without a day is here. */
+  countsFrom: id.optional(),
   /** UNIT-DOWN-1 (G4): a member of this class is blocked while its own field
    * has one of these values. The class record's own status stays
    * `resourceBlocks`. */
@@ -322,6 +333,17 @@ export const BookingOperationBinding = z
     classCommand,
   ])
   .refine((binding) => binding.kind === 'pool' || binding.scale === 0)
+  .refine(
+    (binding) =>
+      binding.bindingVersion !== 'booking.class/v1' ||
+      (binding.operation === 'chooseUnit') === (binding.names !== undefined),
+  )
+  .refine(
+    (binding) =>
+      binding.bindingVersion !== 'booking.class/v1' ||
+      binding.operation === 'chooseUnit' ||
+      (binding.short === undefined && binding.countsFrom === undefined),
+  )
   .refine(
     (binding) =>
       binding.operation !== 'setCapacity' ||
