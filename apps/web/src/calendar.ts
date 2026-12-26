@@ -2,7 +2,6 @@ import {
   isViewerBoundView,
   readsLinkedRecords,
 } from '@north-star/canonical-model';
-import { CivilCalendar } from '../../../packages/canonical-model/src/civil-calendar.js';
 import { readCalendarSelection } from '../../../packages/runtime/src/calendar-read.js';
 import {
   formatRecordZone,
@@ -22,7 +21,28 @@ import type {
 } from '@north-star/runtime/request-runtime-view';
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 import type { SurfaceRuntimeGateways } from './surface-runtime.js';
-import { surfaceHref } from './component-registry.js';
+import {
+  findRelatedSurface,
+  surfaceHref,
+  surfaceSupportsRuntimeIntent,
+} from './component-registry.js';
+import {
+  formFieldIds,
+  readCompiledSurfaceDataBinding,
+} from './surface-contract.js';
+import {
+  barSpan,
+  barWarnings,
+  dayWords,
+  drawBar,
+  moveParameters,
+  percentDone,
+  timelineAxis,
+  timelineGrid,
+  timelineScale,
+  type IntervalSource,
+  type TimelineBar,
+} from './timeline-chart.js';
 import { readDeclaredListState } from './list-declaration.js';
 import { escapeHtml as h } from './html.js';
 import { workPlanSlots } from './work-plan.js';
@@ -370,8 +390,8 @@ async function resourceRowSlots(
     '"></label><button>Go</button></form></nav>';
   const rangeStart = Date.parse(page.start),
     rangeEnd = Date.parse(page.end);
-  const civilAxis = new CivilCalendar(page.zone);
-  const boundaryOffset = Date.parse('1970-01-01T' + page.boundary + 'Z');
+  const scale = timelineScale(page);
+  const now = Date.parse(page.readInstant);
   const position = (instant: number) =>
     Math.max(
       0,
@@ -397,6 +417,82 @@ async function resourceRowSlots(
       s.kind === 'bookingSlot' ? [[s.slotId, s.roleLabel] as const] : [],
     ),
   );
+  const grid = timelineGrid(scale, now);
+  const bars = body.sources[0];
+  const context = { view, legalEntitySelection: company ? [company] : [] };
+  const changeDates =
+    bars?.kind === 'relatedInterval'
+      ? await dateForm(view, surfaces, record, bars, company, gateways)
+      : null;
+  const factLabel = (fieldId: string) =>
+    owner.list!.columns.find((c) => c.field === fieldId)?.label;
+  const intervals = (row: (typeof page.rows)[number]) => {
+    if (bars?.kind !== 'relatedInterval') return '';
+    const drawn = row.entries.flatMap((entry): TimelineBar[] =>
+      entry.kind === 'interval'
+        ? [
+            {
+              entry,
+              label: entry.facts[body.title.fieldId] || entry.ownerId,
+              ...barSpan(scale, bars, entry),
+            },
+          ]
+        : [],
+    );
+    return drawn
+      .map((bar) => {
+        const { entry, label } = bar;
+        const done = percentDone(bars, entry.facts);
+        const warnings = barWarnings(bars, bar, drawn);
+        const early = warnings.some((w) => w.startsWith('Starts before'));
+        const { after } = entry;
+        const move = changeDates
+          ? surfaceHref(changeDates, entry.ownerId, false, context) +
+            moveParameters(surface.surfaceId, page.date)
+          : null;
+        const length = Math.max(
+          1,
+          Math.round(
+            (Date.parse(entry.end) - Date.parse(entry.start)) / 86400000,
+          ) + (bars.interval.endConvention === 'inclusiveCivil' ? 1 : 0),
+        );
+        const facts = body.facts.flatMap((f) => {
+          const value = entry.facts[f.fieldId];
+          if (!value) return [];
+          const name = factLabel(f.fieldId);
+          return [`<span>${name ? h(name) + ': ' : ''}${h(value)}</span>`];
+        });
+        const dates = entry.allDay
+          ? `${dayWords(entry.start)} – ${dayWords(entry.end)}`
+          : `${when(entry.start)} – ${when(entry.end)}`;
+        return (
+          `<li data-kind="interval" data-gantt-id="${h(entry.ownerId)}"` +
+          (after && after !== 'hidden'
+            ? ` data-gantt-after="${h(after.recordId)}"${early ? ' data-gantt-early' : ''}`
+            : '') +
+          (move
+            ? ` data-gantt-move="${h(move)}" data-gantt-length="${String(length)}"`
+            : '') +
+          `><a class="timeline-assignment" href="${h(surfaceHref(record, entry.ownerId, false, context))}">` +
+          drawBar(scale, bar, done, warnings.length > 0, move !== null) +
+          `<span>${h(label)}</span></a>` +
+          (warnings.length
+            ? `<p class="gantt-warning">${warnings.map(h).join('. ')}.</p>`
+            : '') +
+          `<div class="gantt-detail"><strong aria-hidden="true">${h(label)}</strong><span>${h(dates)}</span>` +
+          (done === null ? '' : `<span>${String(done)} % done</span>`) +
+          (after
+            ? `<span>Waits for ${after === 'hidden' ? 'a record you may not open' : h(after.label) + (after.end ? '' : ', which has no finish')}</span>`
+            : '') +
+          facts.join('') +
+          (move
+            ? `<a href="${h(move)}" aria-label="Change dates: ${h(label)}">Change dates</a>`
+            : '') +
+          '</div></li>'
+        );
+      })
+      .join('');
+  };
   const rows = page.rows
     .map((row) => {
       const resourceLink = link(row.label ?? row.recordId, {
@@ -404,123 +500,112 @@ async function resourceRowSlots(
         resourceType: row.entityId,
         resourceId: row.recordId,
       });
-      const bars = row.entries
-        .map((entry) => {
-          const busy = entry.kind === 'busy',
-            label = busy
-              ? 'Busy'
-              : (entry.facts[body.title.fieldId] ?? entry.ownerId);
-          const civil = entry.kind === 'interval' && entry.allDay;
-          const start = civil
-            ? civilAxis.resolveBoundary(
-                Date.parse(entry.start + 'T00:00:00Z') + boundaryOffset,
-              )
-            : Date.parse(entry.start);
-          const source = body.sources[0];
-          const inclusive =
-            civil &&
-            source?.kind === 'relatedInterval' &&
-            source.interval.endConvention === 'inclusiveCivil';
-          const end = civil
-            ? civilAxis.resolveBoundary(
-                Date.parse(entry.end + 'T00:00:00Z') +
-                  boundaryOffset +
-                  (inclusive ? 86400000 : 0),
-              )
-            : Date.parse(entry.end);
-          const occupiedRange =
-            entry.kind === 'booking' &&
-            entry.occupiedStart &&
-            (entry.overdue ||
-              entry.occupiedStart !== entry.start ||
-              entry.occupiedEnd !== entry.end)
-              ? rectangle(
-                  Date.parse(entry.occupiedStart),
-                  entry.occupiedEnd ? Date.parse(entry.occupiedEnd) : rangeEnd,
-                  true,
-                )
-              : '';
-          const bar =
-            '<svg class="timeline-track" viewBox="0 0 1000 9" preserveAspectRatio="none" aria-hidden="true">' +
-            rectangle(start, end) +
-            occupiedRange +
-            '</svg>';
-          const details = busy
-            ? ''
-            : entry.kind === 'booking'
-              ? ' · ' +
-                h(role.get(entry.slotId) ?? entry.slotId) +
-                ' · ' +
-                h(entry.state)
-              : '';
-          const title = busy
-            ? bar + h(label)
-            : '<a class="timeline-assignment" href="' +
-              h(
-                surfaceHref(record, entry.ownerId, false, {
-                  view,
-                  legalEntitySelection: [company],
-                }),
-              ) +
+      const drawn =
+        row.entries
+          .map((entry) => {
+            if (entry.kind === 'interval') return '';
+            const busy = entry.kind === 'busy',
+              label = busy
+                ? 'Busy'
+                : (entry.facts[body.title.fieldId] ?? entry.ownerId);
+            const start = Date.parse(entry.start),
+              end = Date.parse(entry.end);
+            const occupiedRange =
+              entry.kind === 'booking' &&
+              entry.occupiedStart &&
+              (entry.overdue ||
+                entry.occupiedStart !== entry.start ||
+                entry.occupiedEnd !== entry.end)
+                ? rectangle(
+                    Date.parse(entry.occupiedStart),
+                    entry.occupiedEnd
+                      ? Date.parse(entry.occupiedEnd)
+                      : rangeEnd,
+                    true,
+                  )
+                : '';
+            const bar =
+              '<svg class="timeline-track" viewBox="0 0 1000 9" preserveAspectRatio="none" aria-hidden="true">' +
+              rectangle(start, end) +
+              occupiedRange +
+              '</svg>';
+            const details = busy
+              ? ''
+              : entry.kind === 'booking'
+                ? ' · ' +
+                  h(role.get(entry.slotId) ?? entry.slotId) +
+                  ' · ' +
+                  h(entry.state)
+                : '';
+            const title = busy
+              ? bar + h(label)
+              : '<a class="timeline-assignment" href="' +
+                h(
+                  surfaceHref(record, entry.ownerId, false, {
+                    view,
+                    legalEntitySelection: [company],
+                  }),
+                ) +
+                '">' +
+                bar +
+                '<span>' +
+                h(label) +
+                '</span></a>';
+            const sourceZone =
+              entry.kind === 'booking' &&
+              typeof entry.calendar.zone === 'string'
+                ? entry.calendar.zone
+                : null;
+            const captured =
+              sourceZone && sourceZone !== page.zone && entry.kind === 'booking'
+                ? '<span>Booked in ' +
+                  h(sourceZone) +
+                  ' · ' +
+                  h(String(entry.entered.start ?? '')) +
+                  ' – ' +
+                  h(String(entry.entered.end ?? '')) +
+                  '</span>'
+                : '';
+            const occupied =
+              entry.kind === 'booking' &&
+              entry.occupiedStart &&
+              (entry.overdue ||
+                entry.occupiedStart !== entry.start ||
+                entry.occupiedEnd !== entry.end)
+                ? '<span>Occupied ' +
+                  h(when(entry.occupiedStart)) +
+                  ' – ' +
+                  (entry.occupiedEnd
+                    ? h(when(entry.occupiedEnd))
+                    : 'Overdue · still in use') +
+                  '</span>'
+                : '';
+            const facts = busy
+              ? ''
+              : body.facts
+                  .flatMap((f) =>
+                    entry.facts[f.fieldId] ? [h(entry.facts[f.fieldId]!)] : [],
+                  )
+                  .join(' · ');
+            return (
+              '<li data-kind="' +
+              entry.kind +
               '">' +
-              bar +
+              '<div>' +
+              title +
+              details +
               '<span>' +
-              h(label) +
-              '</span></a>';
-          const sourceZone =
-            entry.kind === 'booking' && typeof entry.calendar.zone === 'string'
-              ? entry.calendar.zone
-              : null;
-          const captured =
-            sourceZone && sourceZone !== page.zone && entry.kind === 'booking'
-              ? '<span>Booked in ' +
-                h(sourceZone) +
-                ' · ' +
-                h(String(entry.entered.start ?? '')) +
-                ' – ' +
-                h(String(entry.entered.end ?? '')) +
-                '</span>'
-              : '';
-          const occupied =
-            entry.kind === 'booking' &&
-            entry.occupiedStart &&
-            (entry.overdue ||
-              entry.occupiedStart !== entry.start ||
-              entry.occupiedEnd !== entry.end)
-              ? '<span>Occupied ' +
-                h(when(entry.occupiedStart)) +
-                ' – ' +
-                (entry.occupiedEnd
-                  ? h(when(entry.occupiedEnd))
-                  : 'Overdue · still in use') +
-                '</span>'
-              : '';
-          const facts = busy
-            ? ''
-            : body.facts
-                .flatMap((f) =>
-                  entry.facts[f.fieldId] ? [h(entry.facts[f.fieldId]!)] : [],
-                )
-                .join(' · ');
-          return (
-            '<li data-kind="' +
-            entry.kind +
-            '">' +
-            '<div>' +
-            title +
-            details +
-            '<span>' +
-            h(when(entry.start)) +
-            ' – ' +
-            h(when(entry.end)) +
-            '</span>' +
-            captured +
-            occupied +
-            (facts ? '<span>' + facts + '</span>' : '') +
-            '</div></li>'
-          );
-        })
-        .join('');
+              h(when(entry.start)) +
+              ' – ' +
+              h(when(entry.end)) +
+              '</span>' +
+              captured +
+              occupied +
+              (facts ? '<span>' + facts + '</span>' : '') +
+              '</div></li>'
+            );
+          })
+          .join('') + intervals(row);
       return (
         '<section class="timeline-row" data-resource-type="' +
         h(row.entityId) +
@@ -528,14 +613,15 @@ async function resourceRowSlots(
         row.recordId +
         '"><h3>' +
         resourceLink +
-        '</h3><div>' +
+        '</h3><div class="timeline-lane">' +
+        grid +
         (row.capacity === 'blocked'
           ? '<p>Resource blocked</p>'
           : row.capacity === 'unavailable'
             ? '<p>Unavailable for this window</p>'
             : '') +
-        (bars
-          ? '<ul>' + bars + '</ul>'
+        (drawn
+          ? '<ul>' + drawn + '</ul>'
           : row.incompleteFrom || page.continuation
             ? ''
             : '<p>No displayed assignments</p>') +
@@ -563,11 +649,12 @@ async function resourceRowSlots(
       dateNavigator: nav,
       calendarEntries:
         '<h2>' +
-        h(page.date) +
-        ' · ' +
+        h(dayWords(page.date)) +
+        (scale.days.length > 1 ? ' – ' + h(dayWords(scale.days.at(-1)!)) : '') +
+        '</h2><p class="timeline-asof">' +
         h(page.zone) +
-        '</h2><p>As of ' +
-        h(when(page.readInstant)) +
+        ' · as of ' +
+        h(when(page.readInstant.replace(/\.\d+Z$/u, 'Z'))) +
         '</p>' +
         (id
           ? link('All resources', { resourceId: null, resourceType: null })
@@ -575,12 +662,20 @@ async function resourceRowSlots(
         (notice ? '<p role="status">' + h(notice) + '</p>' : '') +
         (page.restart
           ? link('Restart window', { date: page.date })
-          : '<div class="timeline-axis" aria-label="Time axis"><time>' +
+          : '<p class="sr-only">From ' +
             h(when(page.start)) +
-            '</time><time>' +
+            ' to ' +
             h(when(page.end)) +
-            '</time></div>' +
+            '</p>' +
+            (changeDates && rows
+              ? '<p class="gantt-hint">Drag a bar to move it, or an end to make it longer or shorter. You save on the next page.</p>'
+              : '') +
+            '<div class="gantt" data-gantt="' +
+            String(scale.days.length) +
+            '">' +
+            (rows ? timelineAxis(scale, page.zone, now) : '') +
             rows +
+            '<svg class="gantt-links" data-gantt-links aria-hidden="true"></svg></div>' +
             (!rows && !page.partial
               ? '<p>No resources in this selection.</p>'
               : '') +
@@ -589,4 +684,41 @@ async function resourceRowSlots(
               : '')),
     },
   };
+}
+
+/**
+ * SCREENS-UPGRADE-1: the Edit form of the bar's record, when this person may
+ * use it and it holds both dates. A bar without one opens its record only.
+ */
+async function dateForm(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  record: CompiledSurfaceDefinition,
+  source: IntervalSource,
+  company: string | null,
+  gateways: SurfaceRuntimeGateways,
+): Promise<CompiledSurfaceDefinition | null> {
+  if (source.interval.start.granularity !== 'date') return null;
+  const form = findRelatedSurface(view, record, surfaces, 'form');
+  if (!form || !surfaceSupportsRuntimeIntent(view, form, surfaces, 'update'))
+    return null;
+  const update = readCompiledSurfaceDataBinding(view, form).operations.find(
+    (o) => o.intent === 'update',
+  );
+  const shown = new Set(formFieldIds(form));
+  const dates = [source.interval.start.fieldId, source.interval.end.fieldId];
+  if (
+    !update ||
+    !dates.every(
+      (id) =>
+        shown.has(id) &&
+        (update.inputFields === null ||
+          update.inputFields.some((f) => f.fieldId === id)),
+    )
+  )
+    return null;
+  const allowed = await gateways.operationGateway
+    .previewTaskEligibility(view, [update.operationId], company)
+    .catch(() => 'ineligible');
+  return allowed === 'eligible' ? form : null;
 }

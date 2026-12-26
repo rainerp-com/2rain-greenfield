@@ -16262,6 +16262,60 @@ async function readRelatedTimeline(
   const size = Math.min(20, resourceQuery.maximumResultCount);
   const jobsLimit = Math.min(100, req.definition.maximumResultCount);
   const relation = relationTargetPlans(storage, owner, [source.relationId])[0]!;
+  // SCREENS-UPGRADE-1: the records the shown bars wait for, read under the
+  // same company scope and the same read of the type; one that is archived or
+  // not readable stays unnamed.
+  const waits = source.afterRelationId
+    ? relationTargetPlans(storage, owner, [source.afterRelationId])[0]!
+    : null;
+  const readAwaited = async (rows: readonly Record<string, unknown>[]) => {
+    const ids = [
+      ...new Set(
+        rows.flatMap((r) =>
+          typeof r[waits!.column] === 'string'
+            ? [r[waits!.column] as string]
+            : [],
+        ),
+      ),
+    ];
+    const found = new Map<
+      string,
+      { recordId: string; label: string; end: string | null }
+    >();
+    if (!ids.length) return found;
+    const params: unknown[] = [],
+      terms = archivePredicate(owner, false);
+    appendLegalEntityReadScopePredicate(owner, scope, params, terms);
+    appendQueryFilterPredicates(
+      owner,
+      req.filterPlans,
+      params,
+      terms,
+      undefined,
+      req.parameterValues,
+    );
+    terms.push(
+      quoted(owner.recordIdentity.column) +
+        '=ANY(' +
+        parameter(params, ids) +
+        '::uuid[])',
+    );
+    for (const raw of (await client.query(selectSql(owner, terms, ''), params))
+      .rows) {
+      const dto = toDto(
+        owner,
+        rawRecord(owner, raw),
+        req.definition.selections,
+      );
+      const end = dto.values[source.interval.end.fieldId];
+      found.set(dto.recordId, {
+        recordId: dto.recordId,
+        label: String(dto.values[timeline.body.title.fieldId] ?? dto.recordId),
+        end: typeof end === 'string' ? end : null,
+      });
+    }
+    return found;
+  };
   const load = async (after: string | null) => {
     const values: unknown[] = [],
       predicates = archivePredicate(resource, false);
@@ -16337,11 +16391,12 @@ async function readRelatedTimeline(
           owner,
           terms,
           'ORDER BY ' + quoted(owner.recordIdentity.column) + ' LIMIT 513',
-          [relation.column],
+          [relation.column, ...(waits ? [waits.column] : [])],
         ),
         params,
       )
     ).rows;
+    const awaited = waits ? await readAwaited(candidates) : null;
     const entries = candidates
       .slice(0, 512)
       .flatMap((raw) => {
@@ -16353,10 +16408,11 @@ async function readRelatedTimeline(
           entry = calendarEntry(dto, source.interval, window);
         if (!entry.selected || !entry.start || !entry.end) return [];
         const facts = Object.fromEntries(
-          [timeline.body.title, ...timeline.body.facts].map((f) => [
-            f.fieldId,
-            String(dto.values[f.fieldId] ?? ''),
-          ]),
+          [
+            timeline.body.title,
+            ...timeline.body.facts,
+            ...(source.progress ? [source.progress] : []),
+          ].map((f) => [f.fieldId, String(dto.values[f.fieldId] ?? '')]),
         );
         return [
           {
@@ -16370,6 +16426,13 @@ async function readRelatedTimeline(
               start: entry.start,
               end: entry.end,
               facts,
+              ...(waits && typeof raw[waits.column] === 'string'
+                ? {
+                    after:
+                      awaited!.get(raw[waits.column] as string) ??
+                      ('hidden' as const),
+                  }
+                : {}),
             },
           },
         ];
@@ -16985,6 +17048,22 @@ async function readBoardPage(
       columnFor(f.fieldId) + '::text = ' + parameter(values, f.value),
     );
   }
+  // A civil date, and a date and time, read as every other read of the type
+  // reads them: the driver would make a date midnight in the server's zone.
+  // The last of two columns of one name is the one the row keeps.
+  const dated = entity.columns.flatMap((column) => {
+    const reference = 'ranked.' + quoted(column.physicalName);
+    const text = dateTimeColumnExpression(
+      entity,
+      column.physicalName,
+      reference,
+    );
+    return text
+      ? [`, ${text} AS ${quoted(column.physicalName)}`]
+      : column.fieldContract.fieldKind === 'dateFieldType'
+        ? [', ' + rawFieldSelection(column, reference)]
+        : [];
+  });
   // The row ceiling bounds ranking. The statement deadline also bounds finding
   // sparse authorized rows on an existing table without a covering index.
   await client.query('SAVEPOINT board_page_read');
@@ -17001,7 +17080,7 @@ async function readBoardPage(
       SELECT inspected.*,row_number() OVER (PARTITION BY ${stageColumn} ORDER BY ${id}) AS board_rank
         FROM inspected WHERE ${predicates.join(' AND ')}
     ), coverage AS (SELECT EXISTS(SELECT 1 FROM candidates OFFSET 512) AS board_partial)
-    SELECT ranked.*, coverage.board_partial FROM coverage LEFT JOIN ranked ON ranked.board_rank <= ${parameter(values, perStage + 1)}
+    SELECT ranked.*${dated.join('')}, coverage.board_partial FROM coverage LEFT JOIN ranked ON ranked.board_rank <= ${parameter(values, perStage + 1)}
     ORDER BY ranked.${id}`,
       values,
     );

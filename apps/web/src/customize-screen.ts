@@ -235,6 +235,7 @@ import {
   draftWorkPlan,
   timelineViewChoices,
   timelineViewDefaults,
+  timelineExtraWords,
   timelineNotShown,
   type TimelineViewTarget,
   defaultBoardChoices,
@@ -5281,6 +5282,34 @@ function timelineEditor(
         `<label><input type="checkbox" name="fact:${h(f.fieldId)}" value="yes"${chosen?.factFieldIds.includes(f.fieldId) ? ' checked' : ''}> ${h(f.label)}</label>`,
     )
     .join('');
+  // SCREENS-UPGRADE-1: what a bar also says. Offered only where it can be.
+  const none = (picked: string | undefined, options: string) =>
+    `<option value=""${picked ? '' : ' selected'}>Not shown</option>` + options;
+  const also =
+    `<fieldset><legend>Bars also show</legend>` +
+    (target.progress.length
+      ? `<label>Percent done <select name="progress">${none(
+          chosen?.progressFieldId,
+          target.progress
+            .map(
+              (f) =>
+                `<option value="${h(f.fieldId)}"${f.fieldId === chosen?.progressFieldId ? ' selected' : ''}>${h(f.label)}</option>`,
+            )
+            .join(''),
+        )}</select></label>`
+      : '') +
+    (target.waits.length
+      ? `<label>Waits for <select name="after">${none(
+          chosen?.afterRelationId,
+          target.waits
+            .map(
+              (w) =>
+                `<option value="${h(w.relationId)}"${w.relationId === chosen?.afterRelationId ? ' selected' : ''}>${h(w.label)}</option>`,
+            )
+            .join(''),
+        )}</select></label>`
+      : `<p>To show what a ${h(target.ownerLabel)} waits for, first add a link from ${h(target.ownerLabel)} to ${h(target.ownerLabel)}.</p>`) +
+    `<label><input type="checkbox" name="overlap" value="warn"${chosen?.overlap ? ' checked' : ''}> Say when two bars in one row overlap</label></fieldset>`;
   const edits = target.views
     .map(
       (v) =>
@@ -5299,7 +5328,7 @@ function timelineEditor(
   return (
     pageHeading(previous ? 'Edit timeline' : 'Add Timeline view') +
     edits +
-    `<form method="post" class="panel">${source}<label>View name <input name="label" required maxlength="240" value="${h(previous?.label ?? target.listLabel + ' timeline')}"></label><label>One row per <select name="relation">${links}</select></label><label>Start <select name="start">${dates(chosen?.startFieldId ?? guess.startFieldId)}</select></label><label>Finish <select name="end">${dates(chosen?.endFieldId ?? guess.endFieldId)}</select></label><p>Two dates: the bar includes the finish day. Two date and times: the bar ends at the finish.</p><p>${h(timelineNotShown(target.links.length === 1 ? target.links[0]!.label : 'link'))}</p><fieldset><legend>Key facts (up to three)</legend>${facts}</fieldset>${target.links.length ? '<button class="primary-action" name="lifecycle" value="active">Draft timeline</button>' : ''}${previous?.lifecycle === 'active' ? '<button name="lifecycle" value="retired">Draft removal</button>' : ''}</form>`
+    `<form method="post" class="panel">${source}<label>View name <input name="label" required maxlength="240" value="${h(previous?.label ?? target.listLabel + ' timeline')}"></label><label>One row per <select name="relation">${links}</select></label><label>Start <select name="start">${dates(chosen?.startFieldId ?? guess.startFieldId)}</select></label><label>Finish <select name="end">${dates(chosen?.endFieldId ?? guess.endFieldId)}</select></label><p>Two dates: the bar includes the finish day. Two date and times: the bar ends at the finish.</p><p>${h(timelineNotShown(target.links.length === 1 ? target.links[0]!.label : 'link'))}</p><fieldset><legend>Key facts (up to three)</legend>${facts}</fieldset>${also}${target.links.length ? '<button class="primary-action" name="lifecycle" value="active">Draft timeline</button>' : ''}${previous?.lifecycle === 'active' ? '<button name="lifecycle" value="retired">Draft removal</button>' : ''}</form>`
   );
 }
 function timelineSubmission(
@@ -5326,6 +5355,9 @@ function timelineSubmission(
       factFieldIds: target.facts
         .filter((f) => form['fact:' + f.fieldId] === 'yes')
         .map((f) => f.fieldId),
+      ...(form.progress && { progressFieldId: form.progress }),
+      ...(form.after && { afterRelationId: form.after }),
+      ...(form.overlap === 'warn' && { overlap: 'warn' as const }),
     },
     previous,
     form.lifecycle === 'retired' ? 'retired' : 'active',
@@ -5342,7 +5374,12 @@ function timelinePreview(
   const label = (id: string) =>
     target.points.find((p) => p.point.fieldId === id)?.label ?? id;
   const link = target.links.find((l) => l.relationId === source.relationId);
-  return `<section class="panel" aria-label="Timeline preview"><h2>Timeline preview</h2><p>One row per ${escapeHtml(link?.rowLabel ?? '')}, by the link “${escapeHtml(link?.label ?? '')}”; each ${escapeHtml(target.ownerLabel)} is a bar from ${escapeHtml(label(source.interval.start.fieldId))} to ${escapeHtml(label(source.interval.end.fieldId))}. ${escapeHtml(timelineNotShown(link?.label ?? 'link'))} It adds no permissions.</p></section>`;
+  const extra = timelineExtraWords(
+    source,
+    (id) => target.progress.find((f) => f.fieldId === id)?.label ?? id,
+    (id) => target.waits.find((w) => w.relationId === id)?.label ?? id,
+  );
+  return `<section class="panel" aria-label="Timeline preview"><h2>Timeline preview</h2><p>One row per ${escapeHtml(link?.rowLabel ?? '')}, by the link “${escapeHtml(link?.label ?? '')}”; each ${escapeHtml(target.ownerLabel)} is a bar from ${escapeHtml(label(source.interval.start.fieldId))} to ${escapeHtml(label(source.interval.end.fieldId))}. ${escapeHtml(extra)} ${escapeHtml(timelineNotShown(link?.label ?? 'link'))} It adds no permissions.</p></section>`;
 }
 function calendarPreview(
   target: CalendarTarget,

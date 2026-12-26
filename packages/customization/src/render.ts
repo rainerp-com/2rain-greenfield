@@ -212,6 +212,7 @@ import type {
 } from '../../canonical-model/src/document-template-schema.js';
 import { workPlanSentences } from './work-plan-revision.js';
 import {
+  timelineExtraWords,
   timelineLinkLabel,
   timelineNotShown,
 } from './timeline-view-revision.js';
@@ -1726,10 +1727,18 @@ export function renderReleaseDiff(input: {
         related.relationId,
         rowType,
       );
+      const extra = timelineExtraWords(related, field, (relationId) =>
+        timelineLinkLabel(
+          to as never,
+          rows.body.listSurfaceId,
+          relationId,
+          owner,
+        ),
+      );
       lines.push(
         s.lifecycle === 'retired'
           ? `Removes the timeline “${name}”. The ${owner} records stay.`
-          : `${before ? 'Changes' : 'Adds'} the timeline “${name}” to ${owner}: one row per ${rowType}, by the link “${linkName}”, each ${owner} a bar from ${field(related.interval.start.fieldId)} to ${field(related.interval.end.fieldId)}${related.interval.endConvention === 'inclusiveCivil' ? ' (inclusive)' : ''}. Key facts: ${rows.body.facts.map((f) => field(f.fieldId)).join(', ') || 'none'}. ${timelineNotShown(linkName)} It adds no permissions; a person sees only the records they may already read.`,
+          : `${before ? 'Changes' : 'Adds'} the timeline “${name}” to ${owner}: one row per ${rowType}, by the link “${linkName}”, each ${owner} a bar from ${field(related.interval.start.fieldId)} to ${field(related.interval.end.fieldId)}${related.interval.endConvention === 'inclusiveCivil' ? ' (inclusive)' : ''}. Key facts: ${rows.body.facts.map((f) => field(f.fieldId)).join(', ') || 'none'}. ${extra ? extra + ' ' : ''}${timelineNotShown(linkName)} It adds no permissions; a person sees only the records they may already read.`,
       );
     } else if (
       rows?.body.sources[0]?.kind === 'plannedWork' &&

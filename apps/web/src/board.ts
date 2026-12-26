@@ -362,7 +362,14 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
         : page.partial
           ? '<p role="status">Narrow the search. This stage is partially loaded.</p>'
           : '';
-      return `<section class="board-column" data-selected="${stage.stateId === currentStage}"><h2>${h(stage.label)}</h2>${
+      // A count is exact only when the whole stage was read on this page.
+      const whole = !next && !page.partial && !after;
+      const count = whole
+        ? String(cards.length)
+        : cards.length
+          ? `${String(cards.length)}+`
+          : '';
+      return `<section class="board-column" data-selected="${stage.stateId === currentStage}" data-board-stage="${h(stage.stateId)}"${stage.role ? ` data-status-role="${h(stage.role)}"` : ''}><div class="board-column-head"><h2>${h(stage.label)}</h2>${count ? `<span class="board-count">${count}<span class="sr-only"> ${whole ? (cards.length === 1 ? 'card' : 'cards') : 'cards or more'}</span></span>` : ''}</div>${
         cards.length
           ? `<ul>${cards
               .map((r) => {
@@ -376,7 +383,11 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
                         body.title.fieldId,
                         titleValue,
                       );
-                const movable = recordMoves(c, r, moves).length > 0;
+                const offered = recordMoves(c, r, moves);
+                const movable = offered.length > 0;
+                // SCREENS-UPGRADE-1: the stages this card may be dropped on,
+                // named by the server. A drop only opens the review.
+                const targets = [...new Set(offered.map((m) => m.toStateId))];
                 if (movable && r.recordId === focusRecordId) focusCard = true;
                 const recordHref = surfaceHref(c.record, r.recordId, false, {
                   view: c.view,
@@ -384,7 +395,7 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
                 });
                 const controls =
                   (movable
-                    ? `<form method="post" action="${h(link(url, {}))}">${hidden('boardAction', 'open')}${hidden('recordId', r.recordId)}${hidden('expectedRevision', r.revision)}${hidden('sourceState', stage.stateId)}<button id="move-${h(r.recordId)}"${r.recordId === focusRecordId ? ' autofocus' : ''} aria-label="Move card: ${h(title)}">Move card</button></form>`
+                    ? `<form method="post" action="${h(link(url, {}))}">${hidden('boardAction', 'open')}${hidden('recordId', r.recordId)}${hidden('expectedRevision', r.revision)}${hidden('sourceState', stage.stateId)}<input type="hidden" name="targetState" value=""><button id="move-${h(r.recordId)}"${r.recordId === focusRecordId ? ' autofocus' : ''} aria-label="Move card: ${h(title)}">Move card</button></form>`
                     : '') +
                   (canReadRecord
                     ? recordMoves(c, r, doors)
@@ -404,7 +415,7 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
                         ];
                   })
                   .join('');
-                return `<li>${canReadRecord ? `<a href="${h(surfaceHref(c.record, r.recordId, false, { view: c.view, legalEntitySelection: c.company ? [c.company] : [] }))}">${h(title)}</a>` : h(title)}<span class="status-pill"${stage.role ? ` data-status-role="${h(stage.role)}"` : ''}>${h(stage.label)}</span>${facts ? `<dl>${facts}</dl>` : ''}${controls}</li>`;
+                return `<li${movable ? ` data-board-card data-board-title="${h(title)}" data-board-targets="${h(JSON.stringify(targets))}"` : ''}>${canReadRecord ? `<a href="${h(surfaceHref(c.record, r.recordId, false, { view: c.view, legalEntitySelection: c.company ? [c.company] : [] }))}">${h(title)}</a>` : h(title)}<span class="status-pill"${stage.role ? ` data-status-role="${h(stage.role)}"` : ''}>${h(stage.label)}</span>${facts ? `<dl>${facts}</dl>` : ''}${controls}</li>`;
               })
               .join('')}</ul>`
           : page.partial
@@ -425,7 +436,7 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
         ...(v.viewId === currentView && { current: 'page' }),
       })),
     ),
-    stageSelector: renderViewTabs(
+    stageSelector: `<div class="board-stages"${visible.length === stages.length ? ' data-all-shown' : ''}>${renderViewTabs(
       'board-stage-tabs',
       'Select stage',
       stages.map((s) => ({
@@ -433,7 +444,7 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
         label: s.label,
         ...(s.stateId === currentStage && { current: 'true' }),
       })),
-    ),
+    )}</div>`,
     columns: message + `<div class="board-columns">${columns}</div>`,
   };
 }
@@ -528,25 +539,11 @@ export async function boardTask(
     html: `<section class="composition-task-context" data-board-task><h1>Move card</h1><p>${title} · ${h(start)}</p>${html}${back}</section>`,
     statusCode: 200,
   });
-  if (form.boardAction === 'open') {
-    if (!moves.length)
-      return refuse('No move is available for this card.', 403);
-    const nonce = randomUUID();
-    return task(
-      formStart(
-        'choose',
-        nonce,
-        seal(frame, [recordId, revision, state, nonce, 'choose']),
-      ) +
-        `<label>Destination and action <select name="operationId">${moves.map((m) => `<option value="${h(m.operationId)}">${h(stages.find((s) => s.stateId === m.toStateId)!.label)} · ${h(c.moveLabel(m))}</option>`).join('')}</select></label><button>Review move</button></form>`,
-    );
-  }
-  const move = moves.find((m) => m.operationId === opId);
-  const operation = c.binding.operations.find(
-    (o) => o.operationId === move?.operationId,
-  );
-  if (!move || !operation) return refuse('This move is unavailable.', 403);
-  if (form.boardAction === 'choose') {
+  const review = async (
+    move: Move,
+    operation: CompiledSurfaceOperationBinding,
+    reviewKey: string,
+  ) => {
     const grant =
       operation.confirmation === 'humanRequired'
         ? await c.gateways.operationMediation.renderConfirmationGrant(
@@ -562,12 +559,52 @@ export async function boardTask(
     return task(
       `<p>${h(c.moveLabel(move))} moves ${title} from ${h(start)} to ${h(stages.find((s) => s.stateId === move.toStateId)!.label)}.</p>` +
         (warning ? `<p role="alert" data-held-money>${h(warning)}</p>` : '') +
-        formStart('confirm', key, seal(frame, [...intent, opId])) +
-        hidden('operationId', opId) +
+        formStart(
+          'confirm',
+          reviewKey,
+          seal(frame, [
+            recordId,
+            revision,
+            state,
+            reviewKey,
+            operation.operationId,
+          ]),
+        ) +
+        hidden('operationId', operation.operationId) +
         (grant ? hidden('confirmationGrant', grant) : '') +
         `<button>Confirm ${h(c.moveLabel(move))}</button></form>`,
     );
+  };
+  if (form.boardAction === 'open') {
+    if (!moves.length)
+      return refuse('No move is available for this card.', 403);
+    const nonce = randomUUID();
+    // SCREENS-UPGRADE-1: a card dropped on a stage names it. One way there
+    // opens its review; several ask which; none leaves the card where it is.
+    const target = form.targetState || null;
+    const there = target ? moves.filter((m) => m.toStateId === target) : moves;
+    if (!there.length)
+      return refuse('This card cannot move to that stage. Nothing changed.');
+    const only = target && there.length === 1 ? there[0]! : null;
+    const direct = c.binding.operations.find(
+      (o) => o.operationId === only?.operationId,
+    );
+    if (only && direct) return review(only, direct, nonce);
+    return task(
+      formStart(
+        'choose',
+        nonce,
+        seal(frame, [recordId, revision, state, nonce, 'choose']),
+      ) +
+        `<label>Destination and action <select name="operationId">${there.map((m) => `<option value="${h(m.operationId)}">${h(stages.find((s) => s.stateId === m.toStateId)!.label)} · ${h(c.moveLabel(m))}</option>`).join('')}</select></label><button>Review move</button></form>`,
+    );
   }
+  const move = moves.find((m) => m.operationId === opId);
+  const operation = c.binding.operations.find(
+    (o) => o.operationId === move?.operationId,
+  );
+  if (!move || !operation) return refuse('This move is unavailable.', 403);
+  if (form.boardAction === 'choose') return review(move, operation, key);
   return refuse('Review this move before confirming.');
 }
 

@@ -19,10 +19,24 @@ export const BOOKING_TIMELINE_READER = 80;
 /** SHOP-PLAN-1: a timeline whose bars are worked out, not typed. An older
  * runtime does not know the source and is refused by the floor. */
 export const WORK_PLAN_READER = 207;
+/** SCREENS-UPGRADE-1: bars that also say how far along, what they wait for or
+ * that they overlap. Not at or below 238: other packets hold those. */
+export const TIMELINE_DETAIL_READER = 240;
+/** The kinds of number that read as percent done. */
+export const PROGRESS_FIELD_KINDS: readonly string[] = [
+  'integerFieldType',
+  'exactDecimalFieldType',
+];
 export const timelineDigest = (body: TimelineBody) =>
   canonicalizeAndHash(body).contentHash;
 export function timelineReader(body: TimelineBody) {
-  const kind = body.sources[0]?.kind;
+  const source = body.sources[0];
+  const kind = source?.kind;
+  if (
+    source?.kind === 'relatedInterval' &&
+    (source.progress || source.afterRelationId || source.overlap)
+  )
+    return TIMELINE_DETAIL_READER;
   return kind === 'plannedWork'
     ? WORK_PLAN_READER
     : kind === 'bookingSlot'
@@ -33,7 +47,11 @@ export function timelineProblem(
   model: BoardSource & { relations?: readonly Record<string, unknown>[] },
   body: TimelineBody,
 ) {
-  const fields = [body.title, ...body.facts];
+  const bars = body.sources[0];
+  const progress = bars?.kind === 'relatedInterval' ? bars.progress : undefined;
+  if (progress && !PROGRESS_FIELD_KINDS.includes(progress.fieldType))
+    return progress.fieldId;
+  const fields = [body.title, ...body.facts, ...(progress ? [progress] : [])];
   const collection = collectionBindingConflicts(model, body, fields)[0];
   if (collection) return collection.subject;
   const query = (id: string) =>
@@ -101,6 +119,19 @@ export function timelineProblem(
         ref(rel.targetEntity) !== s.resourceEntityId
       )
         return s.relationId;
+      if (s.afterRelationId) {
+        const after = model.relations?.find(
+          (r) => r.relationId === s.afterRelationId && r.lifecycle === 'active',
+        );
+        if (
+          !after ||
+          after.cardinality !== 'manyToOne' ||
+          after.joinEligibility !== 'query' ||
+          ref(after.sourceEntity) !== body.entityId ||
+          ref(after.targetEntity) !== body.entityId
+        )
+          return s.afterRelationId;
+      }
       if (calendarEndpointProblem(s.interval)) return s.interval.end.fieldId;
       const conflict = calendarBindingConflicts(model, {
         ...body,

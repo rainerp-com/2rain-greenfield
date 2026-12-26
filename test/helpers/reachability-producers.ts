@@ -75,6 +75,7 @@ export const reachabilityProducers = [
     'test/unit/dev-environment.test.ts',
     'test/unit/ledger-dimensions.test.ts',
     'test/unit/dispatch-timeline.test.ts',
+    'test/unit/timeline-chart.test.ts',
     'test/unit/hold-writers.test.ts',
     'test/unit/recognition.test.ts',
     'test/unit/declare-prepared-bills-customize.test.ts',

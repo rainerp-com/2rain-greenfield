@@ -1912,6 +1912,181 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   });
 })();
 (() => {
+  // SCREENS-UPGRADE-1 (ADR-0036 behaviour 8): dragging a Board card. The card
+  // stays where it is; a label follows the pointer and the stages the server
+  // offered are lit. A drop posts the card's own Move form with that stage, so
+  // the server reviews it. Touch, keyboard and no script use the same form.
+  let drag = null;
+  // The release that ends a drag is not a press on what it is over.
+  const noPress = () => {
+    const swallow = (click) => { click.preventDefault(); click.stopPropagation(); };
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+  };
+  const stageAt = (x, y) => document.elementFromPoint(x, y)?.closest('[data-board-stage]') ?? null;
+  const stages = () => document.querySelectorAll('[data-board-stage]');
+  const end = () => {
+    if (!drag) return;
+    drag.label?.remove();
+    delete drag.card.dataset.dragging;
+    for (const stage of stages()) { delete stage.dataset.dropOffered; delete stage.dataset.dropOver; }
+    drag = null;
+  };
+  const start = () => {
+    drag.card.dataset.dragging = '';
+    for (const stage of stages()) if (drag.targets.includes(stage.dataset.boardStage)) stage.dataset.dropOffered = '';
+    const label = document.createElement('div');
+    label.className = 'drag-label';
+    label.setAttribute('aria-hidden', 'true');
+    label.textContent = drag.card.dataset.boardTitle;
+    document.body.append(label);
+    drag.label = label;
+  };
+  document.addEventListener('pointerdown', (event) => {
+    const card = event.target.closest?.('[data-board-card]');
+    if (!card || event.button !== 0 || !event.isPrimary || event.pointerType === 'touch' || event.target.closest('button, input, select')) return;
+    drag = { card, id: event.pointerId, x: event.clientX, y: event.clientY, targets: JSON.parse(card.dataset.boardTargets), label: null };
+  });
+  document.addEventListener('dragstart', (event) => { if (event.target.closest?.('[data-board-card]')) event.preventDefault(); });
+  document.addEventListener('pointermove', (event) => {
+    if (!drag || drag.id !== event.pointerId) return;
+    if (!drag.label) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+      start();
+    }
+    event.preventDefault();
+    drag.label.style.transform = 'translate(' + (event.clientX + 12) + 'px,' + (event.clientY + 12) + 'px)';
+    const over = stageAt(event.clientX, event.clientY);
+    for (const stage of stages()) if (stage === over && 'dropOffered' in stage.dataset) stage.dataset.dropOver = ''; else delete stage.dataset.dropOver;
+  });
+  document.addEventListener('pointerup', (event) => {
+    if (!drag || drag.id !== event.pointerId) return;
+    const { card, targets, label } = drag;
+    const stage = label ? stageAt(event.clientX, event.clientY)?.dataset.boardStage : null;
+    end();
+    if (!label) return;
+    noPress();
+    const form = card.querySelector('form');
+    if (!stage || !targets.includes(stage) || !form) return;
+    form.elements.targetState.value = stage;
+    form.requestSubmit();
+  });
+  document.addEventListener('pointercancel', end);
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !drag) return;
+    // The button is still down: its release is not a press either.
+    if (drag.label) window.addEventListener('pointerup', noPress, { capture: true, once: true });
+    end();
+  });
+  window.addEventListener('blur', end);
+  window.addEventListener('pageshow', () => { for (const input of document.querySelectorAll('[data-board-card] [name=targetState]')) input.value = ''; });
+})();
+(() => {
+  // SCREENS-UPGRADE-1 (ADR-0036 behaviour 8): a timeline's bars. The lines join
+  // bars the server said wait for each other. A drag shows where the bar would
+  // go and opens the record's own Edit form there: the server works the dates
+  // out from what is stored, and the person saves. "Change dates" is the same
+  // way without a pointer.
+  const NS = 'http://www.w3.org/2000/svg';
+  const shape = (name, attributes) => {
+    const made = document.createElementNS(NS, name);
+    for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value);
+    return made;
+  };
+  const join = (chart) => {
+    const layer = chart.querySelector('[data-gantt-links]');
+    if (!layer) return;
+    layer.replaceChildren();
+    const box = layer.getBoundingClientRect();
+    if (!box.width) return;
+    const bars = new Map();
+    for (const item of chart.querySelectorAll('[data-gantt-id]')) bars.set(item.dataset.ganttId, item);
+    for (const item of bars.values()) {
+      const from = bars.get(item.dataset.ganttAfter)?.querySelector('.gantt-bar .gantt-fill')?.getBoundingClientRect();
+      const to = item.querySelector('.gantt-bar .gantt-fill')?.getBoundingClientRect();
+      if (!from?.width || !to?.width) continue;
+      const early = 'ganttEarly' in item.dataset ? ' gantt-early' : '';
+      const x1 = from.right - box.left, y1 = from.top + from.height / 2 - box.top;
+      const x2 = to.left - box.left, y2 = to.top + to.height / 2 - box.top;
+      const down = y2 > y1 ? 1 : -1;
+      const line = x2 - x1 > 20
+        ? 'M' + x1 + ' ' + y1 + 'H' + (x1 + 10) + 'V' + y2 + 'H' + (x2 - 6)
+        : 'M' + x1 + ' ' + y1 + 'h8V' + (y2 - down * 17) + 'H' + (x2 - 14) + 'V' + y2 + 'H' + (x2 - 6);
+      layer.append(shape('path', { class: early.trim(), d: line }), shape('path', { class: 'gantt-head' + early, d: 'M' + x2 + ' ' + y2 + 'l-7 -4v8z' }));
+    }
+  };
+  // The release that ends a drag is not a press on what it is over.
+  const noPress = () => {
+    const swallow = (click) => { click.preventDefault(); click.stopPropagation(); };
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+  };
+  const charts = document.querySelectorAll('[data-gantt]');
+  if (!charts.length) return;
+  const watch = new ResizeObserver((seen) => { for (const { target } of seen) join(target); });
+  for (const chart of charts) watch.observe(chart);
+  let drag = null;
+  const end = () => {
+    drag?.shadow?.remove();
+    drag?.label?.remove();
+    if (drag) delete drag.chart.dataset.dragging;
+    drag = null;
+  };
+  document.addEventListener('pointerdown', (event) => {
+    const bar = event.target.closest?.('.gantt-bar');
+    const item = bar?.closest('[data-gantt-move]');
+    if (!item || event.button !== 0 || !event.isPrimary || event.pointerType === 'touch') return;
+    const chart = item.closest('[data-gantt]'), track = bar.closest('.gantt-track');
+    drag = { item, chart, track, bar, id: event.pointerId, x: event.clientX, by: 0,
+      edge: event.target.dataset.edge ?? 'both', length: Number(item.dataset.ganttLength),
+      day: track.getBoundingClientRect().width / Number(chart.dataset.gantt), shadow: null, label: null };
+  });
+  document.addEventListener('dragstart', (event) => { if (event.target.closest?.('[data-gantt-move]')) event.preventDefault(); });
+  document.addEventListener('pointermove', (event) => {
+    if (!drag || drag.id !== event.pointerId) return;
+    if (!drag.shadow) {
+      if (Math.abs(event.clientX - drag.x) < 6) return;
+      drag.chart.dataset.dragging = '';
+      drag.shadow = shape('rect', { class: 'gantt-ghost', y: '1', height: '26', rx: '5' });
+      drag.track.append(drag.shadow);
+      drag.label = document.createElement('div');
+      drag.label.className = 'drag-label';
+      drag.label.setAttribute('aria-hidden', 'true');
+      document.body.append(drag.label);
+    }
+    event.preventDefault();
+    const { edge, length, day } = drag;
+    let by = Math.max(-366, Math.min(366, Math.round((event.clientX - drag.x) / day)));
+    if (edge === 'start') by = Math.min(by, length - 1);
+    if (edge === 'end') by = Math.max(by, 1 - length);
+    drag.by = by;
+    const box = drag.track.getBoundingClientRect(), own = drag.bar.querySelector('.gantt-fill').getBoundingClientRect();
+    const left = own.left - box.left + (edge === 'end' ? 0 : by * day);
+    const width = own.width + (edge === 'end' ? by * day : edge === 'start' ? -by * day : 0);
+    drag.shadow.setAttribute('x', left);
+    drag.shadow.setAttribute('width', Math.max(4, width));
+    const days = Math.abs(by) + (Math.abs(by) === 1 ? ' day ' : ' days ');
+    drag.label.textContent = by === 0 ? 'No change' : edge === 'both' ? days + (by > 0 ? 'later' : 'earlier') : (edge === 'start' ? 'Starts ' : 'Finishes ') + days + (by > 0 ? 'later' : 'earlier');
+    drag.label.style.transform = 'translate(' + (event.clientX + 12) + 'px,' + (event.clientY + 14) + 'px)';
+  });
+  document.addEventListener('pointerup', (event) => {
+    if (!drag || drag.id !== event.pointerId) return;
+    const { item, by, edge, shadow } = drag;
+    end();
+    if (!shadow) return;
+    noPress();
+    if (by) location.assign(item.dataset.ganttMove + '&move=' + edge + '&by=' + by);
+  });
+  document.addEventListener('pointercancel', end);
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !drag) return;
+    // The button is still down: its release is not a press either.
+    if (drag.label) window.addEventListener('pointerup', noPress, { capture: true, once: true });
+    end();
+  });
+  window.addEventListener('blur', end);
+})();
+(() => {
   // NUMBER-OWN-1: after the person's press the page asks for the next part by
   // itself, until none is left, a fault stops it or the person leaves.
   const form = document.querySelector('form[data-numbers-go-on]');

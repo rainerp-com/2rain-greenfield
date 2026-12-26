@@ -1,4 +1,5 @@
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
+import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
   OLD_TAX_CODES,
   TAX_TITLE,
@@ -3690,6 +3691,27 @@ async function renderSurfaceRuntimeWithDataInContext(
         }
         if (layout)
           data = { ...data, addressLayout: layout, addressMaps: maps };
+      }
+      // SCREENS-UPGRADE-1: opened from a timeline bar, with its new dates.
+      const barOf = url.searchParams.get(MOVE_TIMELINE);
+      const moved =
+        barOf &&
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'form' &&
+        data.records[0] &&
+        !data.records[0].archived
+          ? selection.surfaces.find(
+              (s) => s.surfaceId === barOf && s.lifecycle === 'active',
+            )
+          : undefined;
+      if (moved && data.status === 'READY') {
+        const proposed = proposedDates(
+          moved,
+          data.records[0]!,
+          url.searchParams,
+          formFieldLabels(view, selection.selected, selection.surfaces, 'edit'),
+        );
+        if (proposed) data = { ...data, proposedDates: proposed };
       }
       if (
         data.status === 'READY' &&
@@ -13022,10 +13044,36 @@ async function submitSurfaceRuntimeIntentInContext(
           request,
         )
       : null;
+  // SCREENS-UPGRADE-1: saved from a timeline bar, so the way back stays.
+  const savedFrom = request.searchParams.get(MOVE_TIMELINE);
+  const savedBack =
+    savedFrom && intent === 'update'
+      ? selection.surfaces.find(
+          (s) => s.surfaceId === savedFrom && s.lifecycle === 'active',
+        )
+      : undefined;
+  const savedDates = savedBack
+    ? proposedDates(
+        savedBack,
+        result.readBack,
+        new URLSearchParams(
+          [...request.searchParams.entries()].filter(
+            ([name]) => !['move', 'by'].includes(name),
+          ),
+        ),
+        String,
+      )
+    : null;
   return renderSelectedSurface(
     view,
     selection,
-    { records: [result.readBack], status: 'READY' },
+    {
+      records: [result.readBack],
+      status: 'READY',
+      ...(savedDates && {
+        proposedDates: { ...savedDates, words: 'The dates are saved.' },
+      }),
+    },
     feedback,
     offeredOperations,
     200,

@@ -1,3 +1,4 @@
+import { moveParameters, type ProposedDates } from './timeline-chart.js';
 import {
   taxReasonRows,
   type TaxReasons,
@@ -912,6 +913,8 @@ export type SurfaceDataRenderState =
       readonly documentsSection?: string;
       /** True when the document gateway can accept uploads for this page. */
       readonly documentsUploads?: boolean;
+      /** SCREENS-UPGRADE-1: dates a timeline bar was moved to, not saved. */
+      readonly proposedDates?: ProposedDates;
       readonly contactCommands?: string;
       readonly contactEvents?: readonly ContactRecordEvent[];
       /** HOLD-EDIT-1: why a customer's decision is refused now. */
@@ -2394,7 +2397,7 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
         : '';
     return slotPanel(
       context,
-      `<header class="surface-heading surface-heading--slot page-header" data-page-header="${header}" role="region" aria-labelledby="page-title">${breadcrumbHtml(context)}<div class="page-header__title"><div><p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p><h1 id="page-title" tabindex="-1">${escapeHtml(title)}</h1></div>${status}${unsaved}</div>${header === 'form' ? formSectionNavigation(context, record) : ''}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback)}`,
+      `<header class="surface-heading surface-heading--slot page-header" data-page-header="${header}" role="region" aria-labelledby="page-title">${breadcrumbHtml(context)}<div class="page-header__title"><div><p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p><h1 id="page-title" tabindex="-1">${escapeHtml(title)}</h1></div>${status}${unsaved}</div>${header === 'form' ? formSectionNavigation(context, record) : ''}</header>${calendarRecordDiagnostics(context, record)}${proposedDatesNote(context)}${feedbackHtml(context.feedback)}`,
       'title-status-slot',
     );
   }
@@ -2403,6 +2406,23 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
     `<header class="surface-heading surface-heading--slot"><div>${record || form ? `<p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p>` : ''}<h1>${escapeHtml(title)}</h1></div>${status}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback)}`,
     'title-status-slot',
   );
+}
+
+/** SCREENS-UPGRADE-1: what the bar's drag filled in, and the way back. */
+function proposedDatesNote(context: SurfaceComponentContext): string {
+  const moved =
+    context.data?.status === 'READY' &&
+    (!context.feedback || 'record' in context.feedback)
+      ? context.data.proposedDates
+      : undefined;
+  const timeline = context.surfaces?.find(
+    (s) => s.surfaceId === moved?.timeline,
+  );
+  if (!moved || !timeline) return '';
+  const back =
+    surfaceHref(timeline, undefined, false, context) +
+    (moved.shown ? '&date=' + encodeURIComponent(moved.shown) : '');
+  return `<p role="status" class="proposed-dates" data-proposed-dates>${escapeHtml(moved.words)} <a href="${escapeHtml(back)}">Back to ${escapeHtml(timeline.label)}</a></p>`;
 }
 
 /**
@@ -7919,12 +7939,17 @@ function renderSections(context: SurfaceComponentContext): string {
     ? ''
     : feedbackHtml(context.feedback);
   const fields = renderFormFields(context, operation, record);
+  const moved =
+    context.data?.status === 'READY' ? context.data.proposedDates : undefined;
+  const fromTimeline = moved
+    ? moveParameters(moved.timeline, moved.shown ?? '')
+    : '';
   const layoutBound = context.surface.layouts?.some(
     (l) => l.body.mode === (record ? 'edit' : 'create'),
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
 }
@@ -8887,6 +8912,10 @@ function renderFormFields(
     context.feedback && 'validation' in context.feedback
       ? context.feedback.validation
       : null;
+  const moved =
+    record && context.data?.status === 'READY'
+      ? context.data.proposedDates
+      : undefined;
   const invalid = new Set(validation?.fieldIds ?? []);
   const more: string[] = [];
   const moreLabels: string[] = [];
@@ -8926,7 +8955,7 @@ function renderFormFields(
       const value =
         validation && Object.hasOwn(validation.proposedValues, fieldId)
           ? validation.proposedValues[fieldId]
-          : record?.values[fieldId];
+          : (moved?.values[fieldId] ?? record?.values[fieldId]);
       const field = fieldsById.get(fieldId);
       const inputField = inputFieldsById.get(fieldId);
       // A stored decimal is shown in canonical spelling -- `12.5`, not
