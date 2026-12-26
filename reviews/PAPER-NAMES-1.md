@@ -1,4 +1,36 @@
 Verdict: ACCEPT
+4eb1be50331b3d32ddaac99dba03757e4e211c78
+
+Small read of the difference since d3e0b756e, compared with the merged packet/BATCH-276 45ab775a90, so only this piece was read. By git reads only; nothing was run. The record still has `@@CONTROLS@@` and `@@GATES@@` open and says nine controls where there are eleven now.
+
+## Blocking
+
+None.
+
+## Who reads a name, door by door
+- **Print and reprint:** unchanged, by the maker's own rights in the gateway, then again in the database. `document_names_right` (0348:15-33) now asks as the gateway does: a right to a type all companies share counts when held for every company, by the tick that shows such a record, or in a role of this company that holds the right and the mark for names. One company's records are asked as before.
+- **File and older paper:** `mayOpen` asks for every record and field on it; the withheld field now has its test and control.
+- **Signature section and bundle:** `signatures()` asks `mayOpen` for the paper of each line and for the paper of each earlier signature, as the bundle did already. Who may not open the paper is told neither its name, nor the signer, nor the time. The database alone closes it too for a right held in one company. Tested without the mark (no line), with it (one line), and with a hidden figure (no line).
+- **Signature link and email:** both go through the same database function, so they are narrower than before and nowhere wider. The customer's bytes are untouched.
+
+## The rest of the note
+- **Join:** 0348 has all 71 rows of 0347's closed list and one more, `via`; `placeChanges` and the nine of LOST-UNIT-2 stand in it. The unit test compares the last text with the worker's list. None of the other ten functions in 0348 is stated in 0346 or 0347, so nothing newer is overwritten. In packages and apps the piece is the same as before the join, but for reader 256 and the signature door. Reader 256 is free.
+- **Tests:** an item renamed after Issue prints "Filter 10 inch" in the issued bill's lines and "new kind" on the draft; an archived item prints on a slip's line; a type all companies share cannot link to one company's record at all, so that case cannot arise.
+- **Controls:** the two new ones (`paper-names-shared-right`, `paper-names-signature-hidden-field`) break what they name and fail for that reason.
+
+## Build in (no new round)
+- **A false "is not signed".** `unsignedSentence` (exchange-asks.ts:136) takes a missing line for a missing signature. A person who may not open the signed paper now gets no line, so at an exchange they read "“Agreement” is not signed. You can still confirm." though it was signed. It was so already for who lacked the right to the type; a hidden figure or field now joins it. Its own comment promises silence in this case. No name gets out, the sentence stops nothing, and the parts it needs are closed in the real sign-in. Cure: let `signatures()` say that a line was kept back, without which, and say nothing then. One test.
+- **`sh-open-in-database`** (SELL-HOME-1) points at 0348 here, but sell-home.test.ts:359 still reads 0341, so it survives. BATCH-276 is repairing that test to read the last text; take that repair at the next join.
+
+## Filed
+- The six types with a shared name now stand in SQL as well as in `SHARED_NAME_FIELDS`; no test compares the two lists.
+- A mark for names held only in another company is enough for the gateway and not for the database: such a paper is refused, not shown.
+
+---
+
+# Earlier read, at d3e0b756e
+
+Verdict: ACCEPT
 d3e0b756e0f3b6afe81db1e5a6dd18a6ef3f6c85
 
 Code review of PAPER-NAMES-1, the packet's own commits on base 8ad8ed8eb, after my design read of 714973f11. Read by `git show`, `git grep`, `git diff` and `git log` only; nothing was run, so what a test proves is read from its text. The commit that came on top meanwhile (09a035f756: the pages walked once for link names, tests alone otherwise) was read too and changes nothing below. The record still has `@@CONTROLS@@` and `@@GATES@@` open; this verdict does not stand in for the gates.
