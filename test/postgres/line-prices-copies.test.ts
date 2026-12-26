@@ -116,8 +116,8 @@ const COPIES = [
         },
       ],
       lines: {
-        fromRelation: relation(`${QUOTES}_lines_parent`),
-        toRelation: relation(`${LINES}_parent`),
+        from: relation(`${QUOTES}_lines_parent`),
+        to: relation(`${LINES}_parent`),
         map: [
           ...same(`${QUOTES}_lines`, LINES, ['what', 'quantity', 'price']),
           {

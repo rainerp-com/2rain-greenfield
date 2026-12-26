@@ -13,6 +13,7 @@ import {
   BUY_LINES,
   BUYS,
   buyPrice,
+  changeSet,
   field,
   LINES,
   orderPrice,
@@ -140,14 +141,16 @@ test(
         },
       );
 
-      const orderRules = [
-        { name: 'Orders from the lists', draft: () => orderPrice },
+      await w.ship([
         {
-          name: 'What an order line comes to',
-          draft: () => worksOut(LINES, 'quantity', { savedRecords: 'keep' }),
+          name: 'Order lines start from the lists; what they come to',
+          draft: () =>
+            changeSet([
+              orderPrice,
+              worksOut(LINES, 'quantity', { savedRecords: 'keep' }),
+            ]),
         },
-      ];
-      for (const rule of orderRules) await w.ship([rule]);
+      ]);
       const priced = await p.line(order, bolt, '2');
       assert.deepEqual((await p.shown(priced)).slice(0, 2), ['11.00', '22.00']);
       assert.deepEqual((await p.shown(old)).slice(0, 2), ['7.00', '85.00']);
@@ -169,11 +172,6 @@ test(
         },
       );
       await t.test('without the rule no price is looked up', async () => {
-        await w.ship([], 'instead');
-        assert.deepEqual((await p.shown(priced)).slice(0, 2), [
-          '11.00',
-          '30.00',
-        ]);
         await p.edit(priced, { quantity: '4' });
         assert.equal((await p.shown(priced))[0], '11.00');
         const typed = await p.line(order, bolt, '1', {

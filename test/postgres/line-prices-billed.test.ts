@@ -178,13 +178,17 @@ test('a billed line keeps its price', { timeout: 900_000 }, (t) =>
       async () => {
         const id = await line({ article: await p.item('No price') });
         assert.equal(await amount(id), null);
-        const done = await w.tried(
+        const done = await w.press(
           'custom_job_invoice_generate',
           await w.onRecord('custom_job', job),
         );
-        const said = JSON.stringify(done);
-        console.log(`# billed with an empty amount: ${said.slice(0, 700)}`);
-        assert.match(said, /amount|Bolts|line/iu);
+        // The bill is drafted for the rest, and names the line it left out.
+        assert.match(
+          JSON.stringify(done.capabilityResult),
+          /is blank and was not billed/u,
+        );
+        await w.edit(LINES, id, { piece_price: '5' });
+        assert.equal(await amount(id), 60);
       },
     );
   }),
