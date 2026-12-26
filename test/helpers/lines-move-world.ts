@@ -40,7 +40,7 @@ export type LinesMoveWorld = Awaited<ReturnType<typeof worldOf>>;
 export const linesMoveWorld = (
   run: (world: LinesMoveWorld) => Promise<void>,
   slug = 'lines-move',
-  more: readonly Json[] = [],
+  release = linesMoveRelease(),
 ): Promise<void> =>
   followsWorld(
     async (w) => {
@@ -55,7 +55,7 @@ export const linesMoveWorld = (
       }
     },
     slug,
-    linesMoveRelease(more),
+    release,
   );
 
 async function worldOf(w: FollowsWorld, time: TimeWorld) {
@@ -244,6 +244,7 @@ async function worldOf(w: FollowsWorld, time: TimeWorld) {
   ) => time.clockOut(time.ana, `custom_${TASK}`, taskId, entryId, revision);
   return {
     ...w,
+    company: COMPANY,
     time,
     review,
     offer,

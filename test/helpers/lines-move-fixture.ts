@@ -20,6 +20,12 @@ import {
 export const WO = 'work_order';
 export const TASK = 'work_order_lines';
 export const PARTS = 'work_order_parts';
+export const STAGE = 'stage_of_work';
+export const MAKE = id('operation', `${STAGE}_${WO}_generate`);
+export const UNDO = id(
+  'operation',
+  `${STAGE}_undo_${STAGE}_${WO}_generate_generate`,
+);
 export const DELIVERY = 'delivery';
 export const GOODS = 'delivery_lines';
 export const MOVE = id(
@@ -91,7 +97,8 @@ export const moveGoods: Json = {
     lines: id('relation', `${GOODS}_parent`),
   },
 };
-export const linesMoveTypes = (): Json[] => {
+/** `made`: a button makes the tasks, so no total can count them. */
+export const linesMoveTypes = (made = false): Json[] => {
   const types: Json[] = [
     type('Unit', []),
     type('Work order', []),
@@ -103,12 +110,24 @@ export const linesMoveTypes = (): Json[] => {
         { label: 'Open' },
         { label: 'Under way', role: 'inProgress' },
         { label: 'Done', role: 'success' },
+        { label: 'Cancelled', role: 'blocked' },
       ],
       [
         { label: 'Start', from: 'Open', to: 'Under way' },
         { label: 'Finish', from: 'Under way', to: 'Done' },
+        { label: 'Cancel', from: 'Open', to: 'Cancelled', cancels: true },
       ],
     ),
+    // What a work order is made from: a stage of a job, with tasks of its own.
+    type('Stage of work', []),
+    link(STAGE, 'Customer', '../party'),
+    link(STAGE, 'Unit', 'unit'),
+    lines(STAGE, 'Tasks', [
+      text('Task'),
+      number('Hours', 2),
+      number('Cost', 2, { required: true }),
+    ]),
+    link(WO, 'Stage of work', STAGE),
     lines(WO, 'Tasks', [
       text('Task'),
       number('Hours', 2),
@@ -116,7 +135,7 @@ export const linesMoveTypes = (): Json[] => {
     ]),
     lines(WO, 'Parts', [text('Part'), number('Needed', 0)]),
     link(PARTS, 'Task', TASK),
-    total(WO, TASK, `${TASK}_cost`),
+    ...(made ? [] : [total(WO, TASK, `${TASK}_cost`)]),
     {
       kind: 'extendLifecycle',
       entity: entity(WO),
@@ -150,5 +169,44 @@ const fixTarget = (one: Json): Json =>
   one.kind === 'addLink' && String(one.target).includes('../')
     ? { ...one, target: 'northstar.app:entity.party' }
     : one;
+/** A stage makes its work order, once, and that press can be undone. */
+const makes: readonly Json[] = [
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Make work order',
+    source: entity(STAGE),
+    target: {
+      kind: 'create',
+      entity: entity(WO),
+      backLink: id('relation', `${WO}_stage_of_work`),
+      header: [
+        { from: id('field', `${STAGE}_name`), to: id('field', `${WO}_name`) },
+        ...['customer', 'unit'].map((name) => ({
+          from: id('relation', `${STAGE}_${name}`),
+          to: id('relation', `${WO}_${name}`),
+        })),
+      ],
+      lines: {
+        from: id('relation', `${STAGE}_lines_parent`),
+        to: id('relation', `${TASK}_parent`),
+        map: ['task', 'hours', 'cost'].map((name) => ({
+          from: id('field', `${STAGE}_lines_${name}`),
+          to: id('field', `${TASK}_${name}`),
+        })),
+      },
+      repeat: 'once',
+    },
+  },
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Undo this start',
+    source: entity(STAGE),
+    target: { kind: 'takeBack', press: MAKE },
+  },
+];
 export const linesMoveRelease = (more: readonly Json[] = []) =>
   followsRelease([...linesMoveTypes(), moveButton(), moveGoods, ...more]);
+export const linesMadeRelease = () =>
+  followsRelease([...linesMoveTypes(true), ...makes, moveButton()]);
