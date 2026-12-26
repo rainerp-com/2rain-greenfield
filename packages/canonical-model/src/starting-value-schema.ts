@@ -22,6 +22,12 @@ import { z } from 'zod';
  *
  * `referenceValueFieldId` keeps what was looked up and `basisFieldId` where
  * it came from, in words. Only the server writes either.
+ *
+ * LINK-START-1: `fieldId` may be a link of the record, and a source the link
+ * of the linked record that points to the same record type. `through` is one
+ * link further on; `next` are the places that are asked, in order, after the
+ * first and before `otherwise`. What is no number has no
+ * `referenceValueFieldId`: whether a person chose it stands in the words.
  */
 export const STARTING_VALUE_KIND = 'start' as const;
 
@@ -99,17 +105,33 @@ function startingPrices(id: z.ZodType<string>) {
   };
 }
 
+/** With the first and the last: four places at most. */
+export const MAXIMUM_NEXT_PLACES = 2;
+
 function shared(id: z.ZodType<string>) {
   return {
     kind: z.literal(STARTING_VALUE_KIND),
     fieldId: id,
     relationId: id.optional(),
+    through: id.optional(),
     sourceFieldId: id,
+    next: z
+      .array(
+        z.strictObject({
+          relationId: id,
+          through: id.optional(),
+          fieldId: id,
+        }),
+      )
+      .min(1)
+      .max(MAXIMUM_NEXT_PLACES)
+      .optional(),
     otherwise: z
       .discriminatedUnion('kind', [
         z.strictObject({
           kind: z.literal('linked'),
           relationId: id,
+          through: id.optional(),
           fieldId: id,
         }),
         z.strictObject({ kind: z.literal('fixed'), value: DECIMAL }),
@@ -120,11 +142,17 @@ function shared(id: z.ZodType<string>) {
       .optional(),
     percent: PERCENT.optional(),
     atLeastFieldId: id.optional(),
+    /**
+     * LINK-START-1: the form offers it, already chosen, and a person saves it;
+     * nothing is filled in without one. For a link that is more than a name.
+     */
+    suggest: z.literal(true).optional(),
     basisFieldId: id,
-    referenceValueFieldId: id,
+    referenceValueFieldId: id.optional(),
     /** The words of the evidence, as the owner's labels read when it was set. */
     names: z.strictObject({
       source: NAME,
+      next: z.array(NAME).min(1).max(MAXIMUM_NEXT_PLACES).optional(),
       otherwise: NAME.optional(),
       bands: NAME.optional(),
       upTo: NAME.optional(),
@@ -153,6 +181,30 @@ export function startingValueSchemas(id: z.ZodType<string>) {
   ]);
   const compiled = z.strictObject({
     ...shared(id),
+    /** LINK-START-1: every linked place in the order it is asked. */
+    places: z
+      .array(
+        z.strictObject({
+          relationId: id,
+          /** The link further on, and the record type it is a link of. */
+          through: id.optional(),
+          viaEntityId: id,
+          entityId: id,
+          fieldId: id,
+          name: NAME,
+          /** A choice: which of the target's stands for each of the source's. */
+          options: z.record(z.string(), z.string()).optional(),
+        }),
+      )
+      .min(1)
+      .max(MAXIMUM_NEXT_PLACES + 2)
+      .optional(),
+    /** The record type the link points to, where the field is one. */
+    linkTo: id.optional(),
+    /** The most characters the field holds, where a place may have more. */
+    longest: z.int().min(1).optional(),
+    /** Fixed at creation: it is looked up then, and never again. */
+    once: z.literal(true).optional(),
     /**
      * MARKUP-1: money whose record names its currency. The value is looked up
      * only when the source and the table are in the currency of the field.
@@ -234,6 +286,7 @@ const priceReads = (
 /** Every field of another record a starting value reads. */
 export function startingValueReads(rule: {
   readonly sourceFieldId: string;
+  readonly next?: CompiledStartingValue['next'];
   readonly otherwise?: CompiledStartingValue['otherwise'];
   readonly bands?: CompiledStartingValue['bands'];
   readonly percent?: string | undefined;
@@ -243,6 +296,7 @@ export function startingValueReads(rule: {
   return [
     rule.sourceFieldId,
     ...priceReads(rule.prices),
+    ...(rule.next ?? []).map(({ fieldId }) => fieldId),
     ...(rule.otherwise?.kind === 'linked' ? [rule.otherwise.fieldId] : []),
     ...(rule.bands ? [rule.bands.upToFieldId, rule.bands.percentFieldId] : []),
     ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
@@ -261,6 +315,7 @@ export function startingValueCopies(
     ...(rule.prices?.source.kind === 'lists'
       ? rule.prices.source.own.map(({ fieldId }) => fieldId)
       : []),
+    ...(rule.next ?? []).map(({ fieldId }) => fieldId),
     ...(rule.otherwise?.kind === 'linked' ? [rule.otherwise.fieldId] : []),
     ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
   ];
@@ -270,9 +325,76 @@ export function startingValueCopies(
 export function startingValueFields(rule: {
   readonly fieldId: string;
   readonly basisFieldId: string;
-  readonly referenceValueFieldId: string;
+  readonly referenceValueFieldId?: string | undefined;
 }): readonly string[] {
-  return [rule.fieldId, rule.basisFieldId, rule.referenceValueFieldId];
+  return [rule.fieldId, ...startingEvidence(rule)];
+}
+
+/** What only the server writes for it: where it came from, and what it was. */
+export function startingEvidence(rule: {
+  readonly basisFieldId: string;
+  readonly referenceValueFieldId?: string | undefined;
+}): readonly string[] {
+  return [
+    rule.basisFieldId,
+    ...(rule.referenceValueFieldId === undefined
+      ? []
+      : [rule.referenceValueFieldId]),
+  ];
+}
+
+/**
+ * LINK-START-1: a link, a choice, a text, an address and the like, or a value
+ * from several places or from one link further on. An older runtime would leave
+ * it empty, read one place only, or not ask whether the writer may read it.
+ */
+export function startsByPlaces(
+  rule: Pick<
+    StartingValueDeclaration,
+    'referenceValueFieldId' | 'next' | 'through' | 'otherwise' | 'suggest'
+  >,
+): boolean {
+  return (
+    rule.referenceValueFieldId === undefined ||
+    rule.next !== undefined ||
+    rule.through !== undefined ||
+    (rule.otherwise?.kind === 'linked' && rule.otherwise.through !== undefined)
+  );
+}
+/**
+ * The key of a new record's input that names what a person left empty on
+ * purpose: blank means "fill it in". Amounts keep their promise that an empty
+ * one is looked up.
+ */
+export const LEFT_EMPTY_INPUT = 'leftEmpty';
+export const mayBeLeftEmpty = (
+  contract:
+    { readonly resolvedValues?: readonly object[] | undefined } | undefined,
+): readonly string[] =>
+  (startingValues(contract?.resolvedValues) as readonly CompiledStartingValue[])
+    .filter(
+      ({ places, referenceValueFieldId }) =>
+        places !== undefined && referenceValueFieldId === undefined,
+    )
+    .map(({ fieldId }) => fieldId);
+
+/** The links the form suggests and nothing fills in. */
+export const suggestedStarts = (
+  contract:
+    { readonly resolvedValues?: readonly object[] | undefined } | undefined,
+): readonly CompiledStartingValue[] =>
+  (
+    startingValues(contract?.resolvedValues) as readonly CompiledStartingValue[]
+  ).filter(({ suggest }) => suggest === true);
+
+export const START_PLACES_OPERATION_READER = 259;
+export function declaresStartPlaces(definition: unknown): boolean {
+  const rules = (definition as { resolvedValues?: unknown } | null)
+    ?.resolvedValues;
+  return (
+    Array.isArray(rules) &&
+    startingValues(rules as StartingValueDeclaration[]).some(startsByPlaces)
+  );
 }
 
 export const STARTING_VALUE_OPERATION_READER = 211;

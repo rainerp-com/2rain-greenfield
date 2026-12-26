@@ -588,6 +588,7 @@ export const reachabilityProducers = [
     'test/unit/prices-home.test.ts',
     'test/unit/paper-names.test.ts',
     'test/unit/starter-complete.test.ts',
+    'test/unit/link-start.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

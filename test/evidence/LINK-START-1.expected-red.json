@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "packet": "LINK-START-1",
+  "entries": [
+    {
+      "name": "link-start-decides-in-silence",
+      "claim": "A link that decides who sees, approves, is billed, booked or counted is never filled in by itself, nor one that nobody has ruled on.",
+      "file": "packages/canonical-model/src/link-start.ts",
+      "original": "    if (why) return why;\n    if (!LINK_ONLY_A_NAME.some((one) => one.test(path)))",
+      "replacement": "    if (why && path === '') return why;\n    if (path === '')",
+      "test": {
+        "files": ["test/unit/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-start.test.ts",
+          "name": "a link that is more than a name is closed, and says why",
+          "expected": "it decides whose records a role sees"
+        },
+        {
+          "file": "test/unit/link-start.test.ts",
+          "name": "each use of a link: only a name, or more than one, and why",
+          "expected": "own records"
+        },
+        {
+          "file": "test/unit/link-start.test.ts",
+          "name": "a use added after the rule is refused, and both ways out are named",
+          "expected": "must be of type string"
+        }
+      ]
+    },
+    {
+      "name": "link-start-copied-into-a-bill",
+      "claim": "A link that a button copies onto the billed customer is closed as that one is.",
+      "file": "packages/canonical-model/src/link-start.ts",
+      "original": "    if (!below.has(to)) {",
+      "replacement": "    if (below.has(to)) {",
+      "test": {
+        "files": ["test/unit/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-start.test.ts",
+          "name": "each use of a link: only a name, or more than one, and why",
+          "expected": "a button copies it to the billed customer"
+        }
+      ]
+    },
+    {
+      "name": "link-start-next-place-for-one-not-shown",
+      "claim": "A place the writer may not read stops the search: the next one is never taken for it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (answer.why === 'unseen')\n",
+      "replacement": "    if (answer.why === 'long')\n",
+      "test": {
+        "files": ["test/postgres/link-start-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start-rights.test.ts",
+          "name": "who may not read a place gets nothing, in the same words, and never the next one",
+          "expected": "the readable next place was taken for the one not shown"
+        }
+      ]
+    },
+    {
+      "name": "link-start-asks-no-right",
+      "claim": "What the writer may not read is not filled in.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  const asks = rule.referenceValueFieldId === undefined;",
+      "replacement": "  const asks = false as boolean;",
+      "test": {
+        "files": ["test/postgres/link-start-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start-rights.test.ts",
+          "name": "who may not read a place gets nothing, in the same words, and never the next one",
+          "expected": "the next place was taken for one not shown"
+        }
+      ]
+    },
+    {
+      "name": "link-start-replaces-a-choice",
+      "claim": "What a person chose, or left empty, stays when the link it would come from changes.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    !(saysChosen(said) || (said === null && current !== null)) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "what a person chose stays, and so does what a person left empty",
+          "expected": "Chosen by a person"
+        },
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "an old record gets nothing at an unrelated edit, an emptied one stays empty; an amount is looked up as before",
+          "expected": "Mine"
+        }
+      ]
+    },
+    {
+      "name": "link-start-keeps-the-old-charge",
+      "claim": "A link that follows takes the amounts that start from it along, in the same save.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  relinks.add(fieldId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "a changed customer changes the depot, and the depot its delivery charge, in one save",
+          "expected": "85"
+        }
+      ]
+    },
+    {
+      "name": "link-start-fills-at-any-edit",
+      "claim": "An unrelated edit of a saved record gives it no person, choice or text.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "(!isAmount || (!emptied && !(await fillable())))",
+      "replacement": "(!emptied && !(await fillable()))",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "an old record gets nothing at an unrelated edit, an emptied one stays empty; an amount is looked up as before",
+          "expected": "Ring at the blue gate"
+        },
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "what a person chose stays, and so does what a person left empty",
+          "expected": "Left empty by a person"
+        }
+      ]
+    },
+    {
+      "name": "link-start-changes-the-currency",
+      "claim": "The currency of a saved record never changes by itself.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (prior && rule.once) return input;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "every kind of field is filled from the site, exactly",
+          "expected": "USD"
+        }
+      ]
+    },
+    {
+      "name": "link-start-fills-a-suggestion",
+      "claim": "What is only suggested is filled in by nobody but the person who saves the form.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (rule.suggest) {",
+      "replacement": "  if (rule.suggest && prior) {",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "what is only suggested is filled in by nobody, and says so",
+          "expected": "a person chooses this on the form"
+        }
+      ]
+    },
+    {
+      "name": "link-start-on-an-older-server",
+      "claim": "A server that does not know the places refuses the release.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "    declared.push(START_PLACES_OPERATION_READER);",
+      "replacement": "    void START_PLACES_OPERATION_READER;",
+      "test": {
+        "files": ["test/unit/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-start.test.ts",
+          "name": "the rule asks for its own reader; one that existed keeps its own",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "link-start-fill-takes-a-moment",
+      "claim": "A button that fills in lines still works once the hour of a line starts from its record.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "              expandedInput(line, prepared.input),",
+      "replacement": "              prepared.input,",
+      "test": {
+        "files": ["test/postgres/link-start-fill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start-fill.test.ts",
+          "name": "lines filled in by a button start at the hour of their record, as typed ones do",
+          "expected": "ordinary module fields accept scalar values only"
+        }
+      ]
+    },
+    {
+      "name": "link-start-one-holds-back-all",
+      "claim": "One value that cannot follow a changed link does not hold back the others, amounts among them, in silence.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!accepted && effect.kind === 'setRelationEffect') {",
+      "replacement": "  if (!accepted && effect.kind !== 'setRelationEffect') {",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "one value that cannot follow stays and says so; the link and all the others follow",
+          "expected": "2.5 !== 9"
+        }
+      ]
+    },
+    {
+      "name": "link-start-address-of-before",
+      "claim": "A changed link takes the whole address along, or empties the whole old one.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  await updateRecord(client, entity, expandedInput(entity, prepared.input));",
+      "replacement": "  await updateRecord(\n    client,\n    entity,\n    expandDateTimeInputs(entity, prepared.input),\n  );",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "every kind of field is filled from the site, exactly",
+          "expected": "the gate is still the one of before"
+        },
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "one value that cannot follow stays and says so; the link and all the others follow",
+          "expected": "Otherham"
+        }
+      ]
+    },
+    {
+      "name": "link-start-order-of-the-rules",
+      "claim": "An amount that must be filled in stays and says so where the new record has none; the order of the rules never changes what the others do.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      if (old && (moved || otherwiseMoved) && !typeable) {\n        filledIn(fill, fieldId);\n        patch[basisFieldId] = staysFilled(",
+      "replacement": "      if (old && relinked === '') {\n        filledIn(fill, fieldId);\n        patch[basisFieldId] = staysFilled(",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "a price that must be filled in stays at 85.00 where the new site has none, and the note follows, in either order of the rules",
+          "expected": "this field must be filled\\. Type the value yourself"
+        }
+      ]
+    },
+    {
+      "name": "link-start-tells-the-amount",
+      "claim": "Who may not see a price or a cost reads none of the stored words about it, not in the answer of a save either.",
+      "file": "packages/runtime/src/item-costs.ts",
+      "original": "        Object.entries(values).filter(([fieldId]) => !fieldIds.has(fieldId)),",
+      "replacement": "        Object.entries(values).filter(\n          ([fieldId]) =>\n            !fieldIds.has(fieldId) || fieldId.endsWith('_comes_from'),\n        ),",
+      "test": {
+        "files": ["test/postgres/link-start-seen.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start-seen.test.ts",
+          "name": "the answer of a save tells nothing of a price that stayed to a person who may see neither price nor cost",
+          "expected": "the answer of the save tells what is hidden"
+        }
+      ]
+    }
+  ]
+}

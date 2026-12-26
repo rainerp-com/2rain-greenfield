@@ -2,6 +2,7 @@ import { recordReadQuery } from '../../canonical-model/src/record-read-query.js'
 import { opensOf } from '../../canonical-model/src/opened-record.js';
 import { isCustomizableRecordType } from '../../canonical-model/src/layout.js';
 import {
+  startingEvidence,
   startingValueCopies,
   startingValueReads,
   startingValues,
@@ -389,10 +390,8 @@ export function guardedFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
 }
 
 /** What says where a value came from, and what it was then. */
-const evidenceOf = (rule: FormerStart): readonly string[] => [
-  rule.basisFieldId,
-  rule.referenceValueFieldId,
-];
+const evidenceOf = (rule: FormerStart): readonly string[] =>
+  startingEvidence(rule);
 
 /**
  * LOOKUP-KEEP-1: while a rule is on, a role that reads its evidence must read

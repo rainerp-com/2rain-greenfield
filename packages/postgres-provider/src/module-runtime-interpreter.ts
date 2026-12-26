@@ -17,6 +17,10 @@ import {
 } from '../../canonical-model/src/role-reads.js';
 import {
   pricedValues,
+  LEFT_EMPTY_INPUT,
+  mayBeLeftEmpty,
+  suggestedStarts,
+  startingEvidence,
   startingValueFields,
   startingValues,
   type CompiledStartingValue,
@@ -27,10 +31,21 @@ import {
   inAnotherCurrency,
   namesOf,
   notTypedOver,
+  chosenByPerson,
+  couldNotFollow,
+  LEFT_EMPTY,
+  ONLY_SUGGESTED,
+  nothingInPlaces,
   sameStartingValue,
+  samePlaceValue,
+  saysChosen,
+  saysStays,
+  type PlaceAnswer,
+  type PlaceRefusal,
   saysSince,
   sinceThen,
   startingValueOf,
+  staysFilled,
   StartingValueRefusal,
   TYPED_ONLY,
   typedOver,
@@ -508,6 +523,7 @@ import {
   throughRefusal,
 } from './credit-limit-fact.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
+import { hasOwnRecords, ownRecordsFor } from '../../runtime/src/role-reads.js';
 import { countsOthersRecords, creditLimitRules } from './credit-exposure.js';
 import { requireAgreedWithinLimit } from './credit-limit-kept.js';
 import {
@@ -600,6 +616,7 @@ import type {
   SemanticOperationExecutionRequest,
   OwnedRecordsRequest,
   SemanticOperationExecutor,
+  SuggestedLink,
   SemanticOperationNonAcceptedRequest,
   SemanticOperationParentGuard,
   SemanticOperationResultEnvelope,
@@ -855,6 +872,40 @@ interface MutationInput {
     target: string | null;
     targetReadable?: boolean;
   }>;
+  /**
+   * LINK-START-1: the links of a saved record that start from a linked record
+   * and are filled, or follow it, in this write. Set only by
+   * `resolveStartingValues`; never parsed from a caller.
+   */
+  startedLinks?: Readonly<Record<string, StartedLink>>;
+  /** LINK-START-1: the link a person has just changed on this record. */
+  relinked?: string;
+  /** LINK-START-1: what a person left empty on purpose on the form of a new
+   * record: blank means "fill it in", this means "none". */
+  leftEmpty?: readonly string[];
+}
+
+interface StartedLink {
+  readonly column: string;
+  readonly target: string | null;
+  readonly before: string | null;
+}
+
+/** LINK-START-1: whether the writer may read this record, and these fields of
+ * it, as a page of it would show them to them. */
+interface StartReads {
+  readonly may: (
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    read: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly fieldIds: readonly string[];
+      readonly company: string | null;
+    },
+  ) => Promise<boolean>;
+  /** The linked records read so far in this press, by type and ID. */
+  readonly records: Map<string, QueryResultRow | null>;
 }
 
 interface MutationPreparation {
@@ -2148,6 +2199,66 @@ export class PostgresModuleRuntimeInterpreter
     });
   }
 
+  /**
+   * LINK-START-1: each place a value starts from is read by the writer's own
+   * right: the record type and its company as a get of the record is, the
+   * fields as the page withholds them, and whose record it is.
+   */
+  #startReads(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'>,
+  ): StartReads {
+    // One press asks once per type, field and company, and reads a linked
+    // record once, whatever number of lines it makes.
+    const rights = new Map<string, Promise<readonly OwnRecordsPlan[] | null>>();
+    const may: StartReads['may'] = async (
+      client,
+      storage,
+      { entityId, recordId, fieldIds, company },
+    ) => {
+      if (this.#documentNumbers === 'verificationSentinel') return true;
+      const { view, context } = request;
+      const companies = company === null ? [] : [company];
+      const key = JSON.stringify([entityId, fieldIds, company]);
+      const decided = rights.get(key);
+      const asked =
+        decided ??
+        this.#decideOnWrite(client, context, async () => {
+          if (
+            !this.#validationReadPolicy ||
+            !(await this.#authorizeLinkTargetRead(
+              { view, policyVersion: null },
+              company,
+              entityId,
+            ))
+          )
+            return null;
+          const policy = await this.#validationReadPolicy(
+            view.release.releaseId,
+          );
+          const hidden = await fieldsWithheldFrom(
+            policy,
+            view,
+            fieldIds,
+            undefined,
+            companies,
+          );
+          if (fieldIds.some((id) => hidden.has(id))) return null;
+          return hasOwnRecords(view)
+            ? ((await ownRecordsFor(policy, view, companies)).get(entityId) ??
+                [])
+            : [];
+        });
+      rights.set(key, asked);
+      const own = await asked;
+      return (
+        own !== null &&
+        (own.length === 0 ||
+          (await isOwnRecord(client, storage, recordId, own)))
+      );
+    };
+    return { may, records: new Map() };
+  }
+
   #quantityGrant(
     context: SemanticOperationExecutionRequest['context'],
     view: SemanticOperationExecutionRequest['view'],
@@ -2202,6 +2313,67 @@ export class PostgresModuleRuntimeInterpreter
     };
     return (client, queryId, company) =>
       this.#decideOnWrite(client, context, () => decide(queryId, company));
+  }
+
+  /** LINK-START-1: read in the places the owner named, by this person's own
+   * right, in the company of the new record. Nothing is written. */
+  async suggestLinks({
+    definition,
+    relations,
+    company,
+    ...request
+  }: Parameters<
+    NonNullable<SemanticOperationExecutor['suggestLinks']>
+  >[0]): Promise<readonly SuggestedLink[]> {
+    // What is no ID suggests nothing; the save that follows refuses it.
+    const links = Object.fromEntries(
+      Object.entries(relations).filter(([, id]) => uuidPattern.test(id)),
+    );
+    if (company !== null && !uuidPattern.test(company)) return [];
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        const entity = requiredEntity(
+          storage,
+          definition.effect.entity.targetId,
+        );
+        const contract = definition.inputContract?.systemInput;
+        const input: MutationInput = {
+          recordId: randomUUID(),
+          expectedRevision: null,
+          patch: {},
+          relations: links,
+          systemInput:
+            contract && company !== null ? { contract, value: company } : null,
+        };
+        const reads = this.#startReads(request);
+        return withModuleRuntimeRole(client, async () => {
+          const found: SuggestedLink[] = [];
+          for (const rule of suggestedStarts(definition.inputContract)) {
+            if (relations[rule.fieldId]) continue;
+            const { value, basis } = await readPlaces(
+              client,
+              storage,
+              entity,
+              rule,
+              input,
+              links,
+              0,
+              reads,
+            );
+            if (typeof value === 'string' && basis !== null)
+              found.push({
+                relationId: rule.fieldId,
+                recordId: value,
+                from: basis,
+              });
+          }
+          return found;
+        });
+      },
+    );
   }
 
   async previewLineFill(request: LineFillRequest): Promise<LineFillPreview> {
@@ -2450,6 +2622,7 @@ export class PostgresModuleRuntimeInterpreter
             );
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
           const generated: string[] = [];
+          const startReads = this.#startReads({ view, context });
           for (const row of preview.rows) {
             const id = randomUUID();
             const seed = parseMutationInput(
@@ -2489,6 +2662,7 @@ export class PostgresModuleRuntimeInterpreter
                 numbered,
                 {
                   verifying: this.#documentNumbers === 'verificationSentinel',
+                  reads: startReads,
                 },
               ),
             );
@@ -2522,7 +2696,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               scope.storage,
               line,
-              prepared.input,
+              expandedInput(line, prepared.input),
               request.parentGuards,
               view.projections.operation.payload,
               this.#documentNumbers,
@@ -3901,6 +4075,7 @@ export class PostgresModuleRuntimeInterpreter
       null,
       this.#quantityGrant(request.context, request.view, policyVersion),
     );
+    const startReads = this.#startReads(request);
     const args = [
       request.view.release.releaseId,
       request.view.pointer.fence,
@@ -4247,6 +4422,7 @@ export class PostgresModuleRuntimeInterpreter
                     authorizeOverride,
                     verifier,
                     fill,
+                    startReads,
                   ),
                 );
                 await lockTotalledParents(
@@ -4254,7 +4430,8 @@ export class PostgresModuleRuntimeInterpreter
                   currentStorage,
                   currentEntity,
                   request.definition,
-                  entered,
+                  // LINK-START-1: a link that was filled in counts too.
+                  { ...entered, relations: derived.input.relations },
                 );
                 const input = derived.input;
                 const preparation = await prepareMutation(
@@ -4370,6 +4547,15 @@ export class PostgresModuleRuntimeInterpreter
                         verifier,
                         this.#boundWriteInvariants(currentStorage),
                         fill,
+                        startReads,
+                        (edit, started) =>
+                          this.#decideOnWrite(client, request.context, () =>
+                            this.#authorizeValidationReads(
+                              { ...request, definition: edit },
+                              started,
+                              started.editCompany ?? null,
+                            ),
+                          ),
                       )
                     : null;
                 if (refilled) mutationResult = await readBackNow();
@@ -4524,6 +4710,8 @@ export class PostgresModuleRuntimeInterpreter
                         surfacePayload,
                         authorizeOverride,
                         verifier,
+                        undefined,
+                        startReads,
                       ),
                     );
                     const derivedSeed = await prepareMutation(
@@ -4548,7 +4736,7 @@ export class PostgresModuleRuntimeInterpreter
                       currentStorage,
                       line,
                       // X7: a derived date-time is expanded into its columns.
-                      expandDateTimeInputs(line, derivedSeed.input),
+                      expandedInput(line, derivedSeed.input),
                       request.parentGuards,
                       request.view.projections.operation.payload,
                       this.#documentNumbers,
@@ -4721,7 +4909,12 @@ export class PostgresModuleRuntimeInterpreter
             naming(raised?.label, () =>
               acceptCreate(request, parsedInput, raised, selection, fill),
             );
-          let accepted = await fillingWhatMayChange(client, request, accept);
+          let accepted = await fillingWhatMayChange(
+            client,
+            request,
+            accept,
+            () => startReads.records.clear(),
+          );
           // X5-DOCGEN-3 (batch, design note §Batch): a per-line Raise's
           // further records, each through this same create path in this one
           // transaction; each is persisted as its own accepted command (its
@@ -6194,7 +6387,10 @@ export class PostgresModuleRuntimeInterpreter
    * (review N2).
    */
   async #authorizeLinkTargetRead(
-    request: SemanticOperationExecutionRequest,
+    request: Pick<SemanticOperationExecutionRequest, 'view'> & {
+      /** Null: as decided now. */
+      readonly policyVersion: string | null;
+    },
     company: string | null,
     targetEntityId: string | null,
   ): Promise<boolean> {
@@ -6240,7 +6436,8 @@ export class PostgresModuleRuntimeInterpreter
     const policy = await this.#validationReadPolicy(view.release.releaseId);
     const current = (decision: { decision: string; policyVersion: string }) =>
       decision.decision === 'ALLOW' &&
-      decision.policyVersion === request.policyVersion;
+      (request.policyVersion === null ||
+        decision.policyVersion === request.policyVersion);
     for (const definition of definitions) {
       if (!definition) return false;
       const scope = definition.legalEntityScope?.operand.parameterId;
@@ -7605,7 +7802,7 @@ function withoutUnseen(
         ({ entityId }) =>
           entityId === request.definition.effect.entity.targetId,
       )
-      .flatMap((rule) => [rule.basisFieldId, rule.referenceValueFieldId]),
+      .flatMap(startingEvidence),
   ]);
   if (!left.size) return input;
   const patch = Object.fromEntries(
@@ -7627,7 +7824,8 @@ function formerEvidenceOf(
   const former = (request.view.formerStarts ?? []).filter(
     (rule) =>
       rule.entityId === entity.entityId &&
-      [rule.fieldId, rule.basisFieldId, rule.referenceValueFieldId].every(
+      // A link is no column of its own here; its evidence says enough.
+      (rule.places ? startingEvidence(rule) : startingValueFields(rule)).every(
         (id) => entity.columns.some((column) => column.canonicalFieldId === id),
       ),
   );
@@ -7653,7 +7851,18 @@ interface StartingFill {
   made: boolean;
   /** Set when the prices themselves gave no one answer: no further try. */
   refused?: boolean;
+  /** LINK-START-1: which fields and links that were. */
+  readonly filled: Set<string>;
+  /** These could not follow a changed link and keep what they hold. */
+  readonly stay?: ReadonlySet<string>;
+  /** The page may not say so either: the record takes no write of it. */
+  readonly unsaid?: true;
 }
+const filledIn = (fill: StartingFill | undefined, fieldId: string): void => {
+  if (!fill) return;
+  fill.made = true;
+  fill.filled.add(fieldId);
+};
 
 /**
  * D1: filling in is the platform's own addition to a save, so it never costs
@@ -7662,11 +7871,16 @@ interface StartingFill {
  * rule refuses it, everything is taken back to where it began and the same
  * write is made without it, which is what the platform did before a field
  * could start from another record. That one's answer is the answer.
+ *
+ * LINK-START-1: where a link was changed, one value that cannot follow does
+ * not hold back the others. Each is tried, and the one that stays says so.
  */
 async function fillingWhatMayChange<T>(
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
   accept: (fill?: StartingFill) => Promise<T>,
+  /** What was read under a lock that the way back gave up. */
+  forget: () => void,
 ): Promise<T> {
   const { effect } = request.definition;
   if (
@@ -7683,32 +7897,65 @@ async function fillingWhatMayChange<T>(
   // Review B3: a decided change is written as it was read and approved, and
   // nothing is added to it.
   if (stagedChangeApplication.getStore())
-    return accept({ allowed: false, staged: true, made: false });
-  await client.query('SAVEPOINT starting_values');
-  const attempt = async (tries: readonly StartingFill[]): Promise<T> => {
-    const [fill, ...rest] = tries;
+    return accept({
+      allowed: false,
+      staged: true,
+      made: false,
+      filled: new Set(),
+    });
+  const back = async () => {
+    await client.query('ROLLBACK TO SAVEPOINT starting_values');
+    forget();
+  };
+  /** Null: refused with what was filled in, and taken back. */
+  const tried = async (
+    how: Partial<
+      Pick<StartingFill, 'allowed' | 'says' | 'stay' | 'unsaid'>
+    > = {},
+    filled = new Set<string>(),
+  ): Promise<{ readonly done: T } | null> => {
+    const fill: StartingFill = { allowed: true, ...how, made: false, filled };
     try {
-      return await accept(fill);
+      return { done: await accept(fill) };
     } catch (error) {
       const { code } = error as { readonly code?: unknown };
       if (
-        !rest.length ||
-        !fill!.made ||
-        fill!.refused ||
+        !(fill.made || how.stay) ||
+        fill.refused ||
         !(error instanceof ModuleRuntimeInterpreterError) ||
         code === 'MODULE_REVISION_CONFLICT'
       )
         throw error;
-      await client.query('ROLLBACK TO SAVEPOINT starting_values');
-      return attempt(rest);
+      await back();
+      return null;
     }
   };
-  const done = await attempt([
-    { allowed: true, made: false },
-    // Where not even the note may be written, the save is made without it.
-    { allowed: false, says: true, made: false },
-    { allowed: false, made: false },
-  ]);
+  const without = () =>
+    accept({ allowed: false, made: false, filled: new Set() });
+  await client.query('SAVEPOINT starting_values');
+  const filled = new Set<string>();
+  let accepted = await tried({}, filled);
+  if (!accepted && effect.kind === 'setRelationEffect') {
+    // The link itself may be refused: then that is the answer.
+    await without();
+    await back();
+    const stay = new Set(filled);
+    if (filled.size > 1)
+      for (const fieldId of filled) {
+        const others = new Set(stay);
+        others.delete(fieldId);
+        if (!(await tried({ stay: others, unsaid: true }))) continue;
+        stay.delete(fieldId);
+        await back();
+      }
+    accepted =
+      (await tried({ stay })) ??
+      (stay.size < filled.size ? await tried({ stay, unsaid: true }) : null);
+  }
+  // PRICE-LIST-ANY-1: a price that may not change says what it would be. Where
+  // not even the note may be written, the save is made without it.
+  else accepted ??= await tried({ allowed: false, says: true });
+  const { done } = accepted ?? { done: await without() };
   await client.query('RELEASE SAVEPOINT starting_values');
   return done;
 }
@@ -7718,19 +7965,26 @@ function startingUpdateOf(
   request: Pick<SemanticOperationExecutionRequest, 'view'>,
   entityId: string,
 ): RegisteredRecordOperationDefinition | undefined {
-  return parsePinnedOperationCatalog(
+  return updatesOf(request, entityId).find(
+    (op) => startingValues(op.inputContract?.resolvedValues).length > 0,
+  );
+}
+const anyUpdateOf = (
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  entityId: string,
+) => updatesOf(request, entityId)[0];
+const updatesOf = (
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  entityId: string,
+) =>
+  parsePinnedOperationCatalog(
     request.view.projections.operation.payload,
-  ).find(
+  ).filter(
     (op): op is RegisteredRecordOperationDefinition =>
       op.lifecycle === 'active' &&
       op.effect.kind === 'updateRecordEffect' &&
-      op.effect.entity.targetId === entityId &&
-      startingValues(
-        (op as RegisteredRecordOperationDefinition).inputContract
-          ?.resolvedValues,
-      ).length > 0,
+      op.effect.entity.targetId === entityId,
   );
-}
 
 /** PRICE-LIST-ANY-1: the edits of the lines whose price is the one of the
  * customer this link of their record names. */
@@ -7804,12 +8058,14 @@ async function resolveStartingValues(
     otherParty = false,
     fill,
     verifying = false,
+    reads,
   }: {
     readonly relinked?: string | null;
     /** The record these lines belong to has another customer. */
     readonly otherParty?: boolean;
     readonly fill?: StartingFill | undefined;
     readonly verifying?: boolean;
+    readonly reads?: StartReads | undefined;
   } = {},
 ): Promise<MutationInput> {
   const rules = startingValues(definition.inputContract?.resolvedValues);
@@ -7831,7 +8087,11 @@ async function resolveStartingValues(
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   const reader = { view, verifying };
   const old = prior?.values;
-  const patch = { ...input.patch };
+  const given = input.patch;
+  const patch = { ...given };
+  /** The links changed in this transaction, by a person or because they start
+   * from one that was. */
+  const relinks = new Set(relinked === null ? [] : [relinked]);
   /** D1: a record or a line that stands on an invoice is not filled in. */
   let mayFill: boolean | undefined;
   const fillable = async () =>
@@ -7860,9 +8120,32 @@ async function resolveStartingValues(
     return { ...old, ...written };
   };
   for (const rule of rules) {
-    const { fieldId, basisFieldId, referenceValueFieldId } = rule;
-    delete patch[basisFieldId];
-    delete patch[referenceValueFieldId];
+    for (const id of startingEvidence(rule)) delete patch[id];
+    const stays = fill?.stay?.has(rule.fieldId) === true;
+    // A price that stays says what it would be, further down.
+    if (stays && !rule.prices) {
+      // What the person changed by hand has words of its own.
+      if (!fill!.unsaid && rule.fieldId !== relinked)
+        patch[rule.basisFieldId] = couldNotFollow(
+          movedPlace(rule, relinks),
+          namesOf(rule),
+        );
+      continue;
+    }
+    if (rule.places) {
+      input = await startFromPlaces(client, storage, entity, rule, input, {
+        prior,
+        given,
+        patch,
+        relinks,
+        fill,
+        fillable,
+        reads,
+      });
+      continue;
+    }
+    const { fieldId, basisFieldId } = rule;
+    const referenceValueFieldId = rule.referenceValueFieldId!;
     const own =
       rule.relationId === undefined
         ? await image([
@@ -7887,18 +8170,16 @@ async function resolveStartingValues(
     const kept = old?.[referenceValueFieldId] ?? null;
     // Only the link the value came from: a change of the other one is no
     // reason to read a price again that nobody touched.
-    const otherwiseMoved =
-      relinked !== null &&
-      rule.relationId !== relinked &&
-      rule.otherwise?.kind === 'linked' &&
-      rule.otherwise.relationId === relinked &&
-      notTypedOver(old?.[basisFieldId]) === rule.names.otherwise;
     const moved =
       askedAgain ||
-      (relinked !== null &&
-        (rule.relationId === relinked ||
-          (prices?.party.via.length === 0 &&
-            prices.party.relationId === relinked)));
+      (rule.relationId !== undefined && relinks.has(rule.relationId)) ||
+      (prices?.party.via.length === 0 && relinks.has(prices.party.relationId));
+    const otherwiseMoved =
+      !moved &&
+      rule.otherwise?.kind === 'linked' &&
+      relinks.has(rule.otherwise.relationId) &&
+      (notTypedOver(old?.[basisFieldId]) === rule.names.otherwise ||
+        saysStays(old?.[basisFieldId]));
     if (old && !moved && !otherwiseMoved && current !== null) {
       // Nothing is looked up again: only what the evidence says can change.
       // It is also put right where it was left behind: the value was edited
@@ -7938,7 +8219,7 @@ async function resolveStartingValues(
               old[basisFieldId] ?? null,
             )
           ) {
-            if (fill) fill.made = true;
+            filledIn(fill, fieldId);
             Object.assign(patch, said);
           }
           continue;
@@ -7951,7 +8232,7 @@ async function resolveStartingValues(
           sameStartingValue(basis, old[basisFieldId] ?? null)
         )
           continue;
-        if (fill) fill.made = true;
+        filledIn(fill, fieldId);
       }
       patch[basisFieldId] = basis;
       continue;
@@ -7972,7 +8253,7 @@ async function resolveStartingValues(
     // again wherever they may write it, on a drafted bill too, or the write is
     // refused. Left blank it would come off that bill.
     const emptied = cleared && !fill?.staged;
-    if (follows && !emptied && !(await fillable())) {
+    if (follows && !emptied && (stays || !(await fillable()))) {
       // Emptied by the person all the same: nothing is left to explain.
       if (current === null && old?.[fieldId] != null) {
         patch[basisFieldId] = null;
@@ -7983,9 +8264,11 @@ async function resolveStartingValues(
       else if (
         prices &&
         moved &&
-        (fill?.allowed !== false || fill.staged || fill.says)
+        (stays
+          ? !fill!.unsaid
+          : fill?.allowed !== false || fill.staged || fill.says)
       ) {
-        if (fill) fill.made = true;
+        filledIn(fill, fieldId);
         Object.assign(
           patch,
           await sinceSaid(
@@ -8014,7 +8297,8 @@ async function resolveStartingValues(
         storage,
         entity,
         rule,
-        input,
+        // LINK-START-1: a currency that was just filled in is read as typed.
+        { ...input, patch },
         update,
         otherwiseMoved,
         own ?? asked,
@@ -8030,6 +8314,16 @@ async function resolveStartingValues(
         if (fill) fill.refused = true;
         throw failure('MODULE_STARTING_VALUE_REFUSED', error.message, fieldId);
       }
+      // LINK-START-1: a changed link never stops at one value of many: that
+      // one stays as it was and says so, whatever the order of the rules.
+      else if (old && (moved || otherwiseMoved)) {
+        filledIn(fill, fieldId);
+        patch[basisFieldId] = couldNotFollow(
+          movedPlace(rule, relinks),
+          namesOf(rule),
+        );
+        continue;
+      }
       // Nor does an edit of something else wait for one.
       else if (old && !moved && !otherwiseMoved && old[fieldId] == null)
         continue;
@@ -8044,12 +8338,27 @@ async function resolveStartingValues(
       entity.columns.some(
         (column) => column.canonicalFieldId === fieldId && !column.nullable,
       )
-    )
+    ) {
+      // BATCH-277: a person who changes the quantity can type the price, so
+      // the old one is not kept for them; one who changes a link cannot.
+      const typeable = prices && relinked === null && !otherParty;
+      if (typeable && fill) fill.refused = true;
+      if (old && (moved || otherwiseMoved) && !typeable) {
+        filledIn(fill, fieldId);
+        patch[basisFieldId] = staysFilled(
+          found.basis,
+          namesOf(rule),
+          rule,
+          current as StartingValue['value'],
+        );
+        continue;
+      }
       throw failure(
         'MODULE_STARTING_VALUE_REFUSED',
         `${found.basis ?? 'Nothing was found'}, and this field must be filled. Type the value yourself.`,
         fieldId,
       );
+    }
     patch[referenceValueFieldId] = found.value;
     if (follows) {
       patch[fieldId] = found.value;
@@ -8071,15 +8380,479 @@ async function resolveStartingValues(
         )
           delete patch[id];
       if (
-        fill &&
         follows &&
         !emptied &&
         !sameStartingValue(patch[fieldId] ?? null, input.patch[fieldId] ?? null)
       )
-        fill.made = true;
+        filledIn(fill, fieldId);
     }
   }
   return { ...input, patch };
+}
+
+interface PlacesWrite {
+  readonly prior: RawRecord | null;
+  /** What the person wrote. */
+  readonly given: MutationInput['patch'];
+  /** The patch of this write; the value and its evidence are put in it. */
+  readonly patch: Record<string, ImmutableJsonValue>;
+  readonly relinks: Set<string>;
+  readonly fill: StartingFill | undefined;
+  readonly fillable: () => Promise<boolean>;
+  readonly reads: StartReads | undefined;
+}
+
+/**
+ * LINK-START-1: one link, choice, text and the like, or a value from several
+ * places. The same promises as above; what differs is said here.
+ *
+ * - Whether a person chose it is told by the evidence alone.
+ * - An amount (it keeps what was looked up) is filled and withheld as today:
+ *   an empty one also at a later save, whoever saves.
+ * - Everything else is filled when the record is made and when the link it
+ *   came through is changed, never by another edit, and only from what the
+ *   writer may read. What a person left or made empty stays empty.
+ * - The link it came through was changed: what nobody chose follows, from that
+ *   place on, also to empty. A place after the one it came from moves nothing.
+ */
+async function startFromPlaces(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  input: MutationInput,
+  { prior, given, patch, relinks, fill, fillable, reads }: PlacesWrite,
+): Promise<MutationInput> {
+  const { fieldId, basisFieldId, referenceValueFieldId, linkTo } = rule;
+  const places = rule.places!;
+  const isAmount = referenceValueFieldId !== undefined;
+  // Fixed when the record was made: nobody writes it afterwards.
+  if (prior && rule.once) return input;
+  const old = prior?.values;
+  const links = prior
+    ? await storedLinks(client, storage, entity, input, [
+        ...places.map(({ relationId }) => relationId),
+        ...(linkTo === undefined ? [] : [fieldId]),
+      ])
+    : input.relations;
+  const before =
+    linkTo === undefined ? (old?.[fieldId] ?? null) : (links[fieldId] ?? null);
+  const typed = linkTo === undefined && Object.hasOwn(given, fieldId);
+  const wanted: ImmutableJsonValue = typed ? (given[fieldId] ?? null) : before;
+  const current = wanted === '' ? null : wanted;
+  const said = old?.[basisFieldId] ?? null;
+  const names = namesOf(rule);
+  /** A string: what is there does not fit this field, and why. */
+  const look = async (from: number) => {
+    try {
+      return await readPlaces(
+        client,
+        storage,
+        entity,
+        rule,
+        input,
+        links,
+        from,
+        reads,
+      );
+    } catch (error) {
+      if (error instanceof StartingValueRefusal) return error.message;
+      throw error;
+    }
+  };
+  const say = (basis: string | null, value: ImmutableJsonValue) => {
+    patch[basisFieldId] = basis;
+    if (referenceValueFieldId !== undefined)
+      patch[referenceValueFieldId] = value;
+  };
+  const required =
+    linkTo === undefined
+      ? entity.columns.some(
+          (column) => column.canonicalFieldId === fieldId && !column.nullable,
+        )
+      : !resolvedRelation(storage, fieldId).relationColumn.nullable;
+  const mustBeFilled = (why: string) =>
+    failure(
+      'MODULE_STARTING_VALUE_REFUSED',
+      `${why}, and this must be filled in. Choose it yourself.`,
+      fieldId,
+    );
+  // A person has just set or taken away this very link.
+  const setNow = linkTo !== undefined && relinks.has(fieldId);
+  // Left empty, or emptied, by a person: that is an answer too.
+  // So is one that was approved: nothing is added to it but these words.
+  const emptied =
+    current === null &&
+    !(fill?.staged && isAmount) &&
+    (prior
+      ? setNow || (typed && before !== null)
+      : isLeftEmpty(input, fieldId));
+  if (emptied && !isAmount) {
+    if (required) throw mustBeFilled('It was left empty');
+    if (setNow) filledIn(fill, fieldId);
+    say(LEFT_EMPTY, null);
+    return input;
+  }
+  if (rule.suggest) {
+    if (
+      current === null ? !prior : !prior || !samePlaceValue(current, before)
+    ) {
+      if (current === null && required) throw mustBeFilled(ONLY_SUGGESTED);
+      say(current === null ? ONLY_SUGGESTED : chosenByPerson(null, []), null);
+    }
+    return input;
+  }
+  const cameFrom = places.findIndex(({ name }) => name === said);
+  const movedAt = setNow
+    ? -1
+    : places.findIndex(({ relationId }) => relinks.has(relationId));
+  const follows =
+    prior !== null &&
+    movedAt >= 0 &&
+    !(saysChosen(said) || (said === null && current !== null)) &&
+    samePlaceValue(current, before) &&
+    (cameFrom < 0 || movedAt <= cameFrom);
+  if (current !== null && !follows) {
+    if (prior && !setNow && samePlaceValue(current, before)) return input;
+    // A person's own value needs no answer from the places.
+    const asked = await look(0);
+    const found =
+      typeof asked === 'string' ? { value: null, basis: null } : asked;
+    if (setNow) filledIn(fill, fieldId);
+    const same = found.value !== null && samePlaceValue(found.value, current);
+    say(
+      same
+        ? found.basis
+        : chosenByPerson(found.value === null ? null : found.basis, names),
+      isAmount ? found.value : null,
+    );
+    return input;
+  }
+  if (prior && !follows && (!isAmount || (!emptied && !(await fillable())))) {
+    if (before !== null && current === null) say(null, null);
+    return input;
+  }
+  if (prior && follows && !(await fillable())) return input;
+  const found = await look(follows && cameFrom >= 0 ? movedAt : 0);
+  if (typeof found === 'string') {
+    // An edit of something else does not wait for an amount that is empty.
+    if (prior && !follows && !emptied && before === null) return input;
+    if (!follows)
+      throw failure('MODULE_STARTING_VALUE_REFUSED', found, fieldId);
+    filledIn(fill, fieldId);
+    patch[basisFieldId] = couldNotFollow(movedPlace(rule, relinks), names);
+    return input;
+  }
+  if (found.value === null && required) {
+    // On a saved record nobody can leave it empty: what stands there stays.
+    if (!follows || before === null)
+      throw mustBeFilled(found.basis ?? 'Nothing was found');
+    const stays = staysFilled(
+      found.basis,
+      names,
+      rule,
+      before as StartingValue['value'],
+    );
+    if (stays !== said) {
+      filledIn(fill, fieldId);
+      // What was looked up stays with it: nobody typed it.
+      patch[basisFieldId] = stays;
+    }
+    return input;
+  }
+  // A person who changes something else is told nothing new.
+  if (
+    prior &&
+    !emptied &&
+    samePlaceValue(found.value, before) &&
+    found.basis === said
+  )
+    return input;
+  if (prior && !emptied) filledIn(fill, fieldId);
+  say(found.basis, isAmount ? found.value : null);
+  if (linkTo === undefined) {
+    patch[fieldId] = found.value;
+    return input;
+  }
+  const target = found.value as string | null;
+  if (!prior)
+    return target === null
+      ? input
+      : {
+          ...input,
+          relations: Object.freeze({ ...input.relations, [fieldId]: target }),
+        };
+  if (samePlaceValue(target, before)) return input;
+  const relation = resolvedRelation(storage, fieldId);
+  if (target !== null)
+    await requireRelationTarget(
+      client,
+      storage,
+      relation,
+      target,
+      [],
+      await startCompany(client, entity, input),
+    );
+  relinks.add(fieldId);
+  return {
+    ...input,
+    startedLinks: Object.freeze({
+      ...input.startedLinks,
+      [fieldId]: Object.freeze({
+        column: relation.relationColumn.physicalName,
+        target,
+        before: before as string | null,
+      }),
+    }),
+  };
+}
+
+/** What the place is called whose link was changed. */
+const movedPlace = (
+  { names, otherwise, places }: CompiledStartingValue,
+  relinks: ReadonlySet<string>,
+): string =>
+  places?.find(({ relationId }) => relinks.has(relationId))?.name ??
+  (otherwise?.kind === 'linked' && relinks.has(otherwise.relationId)
+    ? names.otherwise
+    : undefined) ??
+  names.source;
+
+const isLeftEmpty = (input: MutationInput, fieldId: string) =>
+  input.leftEmpty?.includes(fieldId) === true;
+
+/** The company of the record that is written; null on a shared one. */
+const startCompany = async (
+  client: PoolClient,
+  entity: StorageEntity,
+  input: MutationInput,
+): Promise<string | null> =>
+  !entity.legalEntity
+    ? null
+    : (input.editCompany ??
+      writerCompany(entity, input) ??
+      (definitionCreates(input)
+        ? null
+        : await readRecordCompany(client, entity, input.recordId)));
+
+/** The links of a saved record, as this write leaves them. */
+async function storedLinks(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  relationIds: readonly string[],
+): Promise<Readonly<Record<string, string | null>>> {
+  const wanted = [...new Set(relationIds)];
+  const values: unknown[] = [input.recordId];
+  const ofCompany = editCompanyClause(entity, values, input.editCompany);
+  const { rows } = await client.query<Record<string, string | null>>(
+    `SELECT ${wanted
+      .map(
+        (id, at) =>
+          `${quoted(resolvedRelation(storage, id).relationColumn.physicalName)}::text AS l${String(at)}`,
+      )
+      .join(', ')}
+       FROM ${resolvedTable(entity)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(entity.recordIdentity.column)} = $1::uuid
+        ${ofCompany}`,
+    values,
+  );
+  return Object.fromEntries(
+    wanted.map((id, at) => {
+      const started = input.startedLinks?.[id];
+      return [
+        id,
+        started ? started.target : (rows[0]?.[`l${String(at)}`] ?? null),
+      ];
+    }),
+  );
+}
+
+/** What the places give, asked in the owner's order from `from` on. */
+async function readPlaces(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  input: MutationInput,
+  links: Readonly<Record<string, string | null>>,
+  from: number,
+  reads: StartReads | undefined,
+): Promise<{
+  readonly value: ImmutableJsonValue;
+  readonly basis: string | null;
+}> {
+  const company = await startCompany(client, entity, input);
+  const asked: { name: string; why?: PlaceRefusal }[] = [];
+  const amount = (source: ImmutableJsonValue) =>
+    rule.decimal
+      ? startingValueOf(rule, { source: source as string | number }).value
+      : source;
+  for (const place of rule.places!.slice(from)) {
+    const answer = await readPlace(
+      client,
+      storage,
+      rule,
+      place,
+      links[place.relationId] ?? null,
+      company,
+      reads,
+    );
+    if (answer.value !== null && answer.value !== '')
+      return {
+        value: amount(answer.value as ImmutableJsonValue),
+        basis: place.name,
+      };
+    asked.push({
+      name: place.name,
+      ...(answer.why === undefined ? {} : { why: answer.why }),
+    });
+    // The next place is only for where this one has nothing, and that is not
+    // known to this person.
+    if (answer.why === 'unseen')
+      return { value: null, basis: nothingInPlaces(asked, namesOf(rule)) };
+  }
+  return rule.otherwise?.kind === 'fixed'
+    ? {
+        value: startingValueOf(rule, {
+          source: null,
+          otherwise: rule.otherwise.value,
+        }).value,
+        basis: rule.names.otherwise ?? null,
+      }
+    : { value: null, basis: nothingInPlaces(asked, namesOf(rule)) };
+}
+
+/** One place: the linked record, or the one it links to in turn. */
+async function readPlace(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  rule: CompiledStartingValue,
+  place: NonNullable<CompiledStartingValue['places']>[number],
+  linked: string | null,
+  company: string | null,
+  reads: StartReads | undefined,
+): Promise<PlaceAnswer> {
+  const { linkTo } = rule;
+  // An amount is read whoever writes, and withheld from who may not see it.
+  const asks = rule.referenceValueFieldId === undefined;
+  const open = async (
+    entityId: string,
+    recordId: string,
+    fieldIds: readonly string[],
+    lock: 'FOR KEY SHARE' | 'FOR NO KEY UPDATE' | 'FOR SHARE',
+  ): Promise<
+    | { readonly why: PlaceRefusal }
+    | { readonly record: RawRecord; readonly row: QueryResultRow }
+  > => {
+    const entity = requiredEntity(storage, entityId);
+    if (
+      asks &&
+      !(await reads?.may(client, storage, {
+        entityId,
+        recordId,
+        fieldIds,
+        company,
+      }))
+    )
+      return { why: 'unseen' };
+    const key = `${entityId} ${recordId} ${lock} ${String(company)}`;
+    let row = reads?.records.get(key);
+    if (row === undefined) {
+      const values: unknown[] = [recordId];
+      const predicates = [
+        'tenant_id = north_star_internal.trusted_tenant_id()',
+        'environment_id = north_star_internal.trusted_environment_id()',
+        `${quoted(entity.recordIdentity.column)} = $1::uuid`,
+      ];
+      if (entity.legalEntity)
+        predicates.push(
+          `${quoted(entity.legalEntity.column)} = ${parameter(values, company)}::uuid`,
+        );
+      const { rows } = await client.query<QueryResultRow>(
+        selectSql(
+          entity,
+          predicates,
+          entity.confirmedFact ? 'LIMIT 1' : `LIMIT 1 ${lock}`,
+          storage.relations
+            .filter(
+              ({ sourceEntityId, relationColumn }) =>
+                sourceEntityId === entityId &&
+                relationColumn.origin !== 'field',
+            )
+            .map(({ relationColumn }) => relationColumn.physicalName),
+        ),
+        values,
+      );
+      row = rows[0] ?? null;
+      // The record a line stands on changes with its lines.
+      if (lock !== 'FOR NO KEY UPDATE') reads?.records.set(key, row);
+    }
+    return row === null
+      ? { why: 'company' }
+      : { record: rawRecord(entity, row), row };
+  };
+  const linkOf = (row: QueryResultRow, relationId: string) => {
+    const value: unknown =
+      row[resolvedRelation(storage, relationId).relationColumn.physicalName];
+    return typeof value === 'string' ? value : null;
+  };
+  if (linked === null) return { value: null };
+  const fieldIds = linkTo === undefined ? [place.fieldId] : [];
+  let at = await open(
+    place.viaEntityId,
+    linked,
+    place.through === undefined ? fieldIds : [],
+    // As a linked record a formula reads, and as the record a line stands on.
+    resolvedRelation(storage, place.relationId).ownership ===
+      'parentScopedChild'
+      ? 'FOR NO KEY UPDATE'
+      : 'FOR KEY SHARE',
+  );
+  if ('why' in at) return { value: null, why: at.why };
+  if (place.through !== undefined) {
+    const further = linkOf(at.row, place.through);
+    if (further === null) return { value: null };
+    at = await open(place.entityId, further, fieldIds, 'FOR KEY SHARE');
+    if ('why' in at) return { value: null, why: at.why };
+  }
+  if (linkTo !== undefined) {
+    const target = linkOf(at.row, place.fieldId);
+    if (target === null) return { value: null };
+    // Held as the insert holds it: nobody archives it in between.
+    const named = await open(linkTo, target, [], 'FOR SHARE');
+    if ('why' in named) return { value: null, why: named.why };
+    return named.record.archivedAt === null
+      ? { value: target }
+      : { value: null, why: 'archived' };
+  }
+  const value = at.record.values[place.fieldId] ?? null;
+  if (value === null) return { value: null };
+  if (place.options) return { value: place.options[String(value)] ?? null };
+  if (
+    rule.longest !== undefined &&
+    typeof value === 'string' &&
+    [...value].length > rule.longest
+  )
+    return { value: null, why: 'long' };
+  const moment = SavedDateTimeSchema.safeParse(value);
+  if (moment.success) {
+    const { zoneSource } = moment.data;
+    return zoneSource.kind === 'companyBusinessCalendar' &&
+      company !== null &&
+      zoneSource.companyId !== company
+      ? { value: null, why: 'company' }
+      : { value: value as PlaceAnswer['value'] };
+  }
+  const address = SavedAddressSchema.safeParse(value);
+  return {
+    value: (address.success
+      ? addressJson({ ...address.data, revision: randomUUID() })
+      : value) as PlaceAnswer['value'],
+  };
 }
 
 /**
@@ -8118,7 +8891,7 @@ async function sinceSaid(
   if (now.value !== null && sameStartingValue(now.value, current))
     return {
       [rule.basisFieldId]: now.basis,
-      [rule.referenceValueFieldId]: now.value,
+      [rule.referenceValueFieldId!]: now.value,
     };
   return {
     [rule.basisFieldId]: sinceThen(
@@ -8190,14 +8963,25 @@ async function withSinceSaid(
  * looked-up one again when it is the same amount, else typed over it.
  */
 function basisOfTyped(
-  rule: Pick<CompiledStartingValue, 'basisFieldId' | 'referenceValueFieldId'>,
+  rule: Pick<
+    CompiledStartingValue,
+    'fieldId' | 'basisFieldId' | 'referenceValueFieldId'
+  > & { readonly places?: unknown },
   old: RawRecord['values'],
   current: ImmutableJsonValue,
 ): string | null {
-  const kept = old[rule.referenceValueFieldId] ?? null;
+  if (rule.places) {
+    const said = old[rule.basisFieldId];
+    if (current === null) return null;
+    if (samePlaceValue(current, old[rule.fieldId]))
+      return typeof said === 'string' ? said : null;
+    return chosenByPerson(null, []);
+  }
+  const kept = old[rule.referenceValueFieldId!] ?? null;
   const before = notTypedOver(old[rule.basisFieldId]);
   if (current === null) return null;
-  if (kept === null) return TYPED_ONLY;
+  if (kept === null || (saysStays(before) && !sameStartingValue(current, kept)))
+    return TYPED_ONLY;
   return sameStartingValue(current, kept)
     ? before
     : typedOver({ value: null, basis: before });
@@ -8226,7 +9010,11 @@ async function evidenceOfMoved(
         )
       : []),
     ...former,
-  ].filter((rule) => Object.hasOwn(input.patch, rule.fieldId));
+  ].filter(
+    (rule) =>
+      Object.hasOwn(input.patch, rule.fieldId) ||
+      input.relinked === rule.fieldId,
+  );
   if (!written.length) return {};
   const old = (
     prior ??
@@ -8244,12 +9032,14 @@ async function evidenceOfMoved(
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   return Object.fromEntries(
     written.flatMap((rule) => {
-      const basis = basisOfTyped(rule, old, input.patch[rule.fieldId]!);
+      const basis =
+        input.relinked === rule.fieldId
+          ? chosenByPerson(null, [])
+          : basisOfTyped(rule, old, input.patch[rule.fieldId]!);
       // Nothing was ever looked up for this record: nothing to explain.
       if (
         former.some(({ fieldId }) => fieldId === rule.fieldId) &&
-        old[rule.referenceValueFieldId] == null &&
-        old[rule.basisFieldId] == null
+        startingEvidence(rule).every((id) => old[id] == null)
       )
         return [];
       return sameStartingValue(basis, old[rule.basisFieldId] ?? null)
@@ -8277,18 +9067,27 @@ async function refillAfterLinkSet(
   verifying: boolean,
   writeInvariants: BoundWriteInvariants,
   fill: StartingFill | undefined,
+  reads: StartReads,
+  rulesRead: RulesRead,
 ): Promise<{
   readonly changes: readonly BusinessFieldChangeInput[];
 } | null> {
-  const update = startingUpdateOf(request, entity.entityId);
   const { recordId, editCompany } = written;
   const relinked = written.linkSet!.relationId;
+  // LINK-START-1: while the rule is off, what the evidence says of a link a
+  // person changes is put right all the same: put on again, it would follow.
+  const evidence = formerEvidenceOf(request, entity).some(
+    (rule) => rule.fieldId === relinked,
+  );
+  const update =
+    startingUpdateOf(request, entity.entityId) ??
+    (evidence ? anyUpdateOf(request, entity.entityId) : undefined);
   const again = (
     of: StorageEntity,
     definition: RegisteredRecordOperationDefinition,
     id: string,
     company: string | null | undefined,
-    how: { readonly relinked?: string; readonly otherParty?: true },
+    how: Refill,
   ) =>
     refillRecord(
       client,
@@ -8303,9 +9102,14 @@ async function refillAfterLinkSet(
       verifying,
       writeInvariants,
       fill,
+      reads,
+      rulesRead,
     );
   const prepared = update
-    ? await again(entity, update, recordId, editCompany, { relinked })
+    ? await again(entity, update, recordId, editCompany, {
+        relinked,
+        evidence,
+      })
     : null;
   const lines = prepared
     ? await rederiveHeaderLines(
@@ -8323,9 +9127,10 @@ async function refillAfterLinkSet(
   // PRICE-LIST-ANY-1: another customer has other prices. The lines are taken
   // as a change of the record takes them: held without waiting, in one order.
   const repriced: BusinessFieldChangeInput[] = [];
-  for (const { update: edit, parentRelationId } of linesPricedBy(
-    request,
-    relinked,
+  // The customer may itself have started from the link that was changed.
+  const relinks = [relinked, ...(prepared?.startedLinks ?? [])];
+  for (const { update: edit, parentRelationId } of relinks.flatMap((link) =>
+    linesPricedBy(request, link),
   )) {
     const line = requiredEntity(storage, edit.effect.entity.targetId);
     const company = line.legalEntity
@@ -8407,6 +9212,20 @@ async function heldLines(
   }
 }
 
+/** Why a record is filled in once more. */
+interface Refill {
+  /** This link of it was changed. */
+  readonly relinked?: string;
+  /** The record it is a line of has another customer. */
+  readonly otherParty?: true;
+  /** The rule of the link is off, and its evidence is put right. */
+  readonly evidence?: boolean;
+}
+type RulesRead = (
+  edit: RegisteredRecordOperationDefinition,
+  input: MutationInput,
+) => Promise<ReadonlySet<string>>;
+
 /** One record whose link, or whose customer, was changed: its values follow as
  * its own edit would write them. Null: nothing follows. */
 async function refillRecord(
@@ -8418,10 +9237,13 @@ async function refillRecord(
   update: RegisteredRecordOperationDefinition,
   recordId: string,
   editCompany: string | null | undefined,
-  how: { readonly relinked?: string; readonly otherParty?: true },
+  { evidence = false, ...how }: Refill,
   verifying: boolean,
   writeInvariants: BoundWriteInvariants,
   fill: StartingFill | undefined,
+  reads: StartReads,
+  /** The reads a rule of the record type's edit takes, for this person. */
+  rulesRead: RulesRead,
 ) {
   const prior = await loadRawRecord(
     client,
@@ -8446,11 +9268,12 @@ async function refillRecord(
       patch: {},
       relations: {},
       systemInput: null,
+      ...(how.relinked === undefined ? {} : { relinked: how.relinked }),
       ...(editCompany ? { editCompany } : {}),
     },
-    { ...how, fill, verifying },
+    { ...how, fill, verifying, reads },
   );
-  if (!Object.keys(started.patch).length) return null;
+  if (!Object.keys(started.patch).length && !evidence) return null;
   const derived = await deriveStoredDecimals(
     client,
     storage,
@@ -8472,7 +9295,9 @@ async function refillRecord(
     entity,
     derived.input,
     verifying,
-    new Set(),
+    derived.input.startedLinks
+      ? await rulesRead(update, derived.input)
+      : new Set(),
     writeInvariants,
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
@@ -8484,16 +9309,15 @@ async function refillRecord(
     prepared.input,
     verifying,
   );
-  await updateRecord(
-    client,
-    entity,
-    expandDateTimeInputs(entity, prepared.input),
-  );
+  // The evidence said it already.
+  if (!Object.keys(prepared.input.patch).length) return null;
+  await updateRecord(client, entity, expandedInput(entity, prepared.input));
   await keepPartsOut();
   return {
     asEdit,
     patch: prepared.input.patch,
     changes: prepared.changes,
+    startedLinks: Object.keys(derived.input.startedLinks ?? {}),
   };
 }
 
@@ -8749,7 +9573,13 @@ async function linkedAt(
   let found: string | null = null;
   for (const id of [...via, relationId]) {
     const relation = resolvedRelation(storage, id);
-    found = recordId === null ? (input.relations[id] ?? null) : null;
+    // BATCH-277: one that has just followed another link is read as it follows.
+    const started: StartedLink | undefined =
+      recordId === null ? input.startedLinks?.[id] : undefined;
+    if (started && started.target === null) return null;
+    found =
+      started?.target ??
+      (recordId === null ? (input.relations[id] ?? null) : null);
     if (found === null && (recordId !== null || update)) {
       const stored: QueryResult<{ id: string | null }> = await client.query(
         `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS id
@@ -8799,7 +9629,11 @@ async function currencyAt(
   };
   for (const relationId of where.via) {
     const relation = resolvedRelation(storage, relationId);
+    const started: StartedLink | undefined =
+      recordId === null ? input.startedLinks?.[relationId] : undefined;
+    if (started && started.target === null) return null;
     const next: string | null =
+      started?.target ??
       (recordId === null ? input.relations[relationId] : null) ??
       (await stored(quoted(relation.relationColumn.physicalName)));
     if (next === null) return null;
@@ -8881,6 +9715,7 @@ async function resolveStoredValues(
   ) => Promise<void>,
   verifying: boolean,
   fill?: StartingFill,
+  reads?: StartReads,
 ): Promise<MutationInput> {
   input = await resolveStartingValues(
     client,
@@ -8889,7 +9724,7 @@ async function resolveStoredValues(
     definition,
     view,
     input,
-    { fill, verifying },
+    { fill, verifying, reads },
   );
   const rules: readonly CompiledPricedValue[] | undefined = pricedValues(
     definition.inputContract?.resolvedValues,
@@ -10761,7 +11596,8 @@ async function readHeaderOperands(
             ${editCompanyClause(entity, rowValues, input.editCompany)}`,
         rowValues,
       );
-      const value = row.rows[0]?.parent_record_id;
+      const started = input.startedLinks?.[relationId];
+      const value = started ? started.target : row.rows[0]?.parent_record_id;
       parentId = typeof value === 'string' ? value : null;
       const owner = row.rows[0]?.owner;
       company = typeof owner === 'string' ? owner : null;
@@ -11324,7 +12160,7 @@ async function prepareMutationOnClient(
   let kept: KeptAfter | null = null;
   let billed: KeptAfter | null = null;
   let dropped: BusinessFieldChangeInput | null = null;
-  const prepared = await prepareMutationBody(
+  let prepared = await prepareMutationBody(
     grant,
     client,
     request,
@@ -11336,6 +12172,23 @@ async function prepareMutationOnClient(
     writeInvariants,
     authorizeAggregate,
   );
+  // LINK-START-1: a link that starts is told in the history as a chosen one.
+  const started = Object.entries(prepared.input.startedLinks ?? {});
+  if (started.length)
+    prepared = {
+      ...prepared,
+      changes: [
+        ...prepared.changes,
+        ...started.sort(compareEntry).map(([relationId, link]) =>
+          Object.freeze({
+            classification: 'INTERNAL' as const,
+            fieldId: auditFieldId(relationId),
+            newState: valueState(link.target),
+            oldState: valueState(link.before),
+          }),
+        ),
+      ],
+    };
   if (!verifying && entity.legalEntity) {
     const { effect } = request.definition;
     // SERVICE-DUE-1: an automation waits as the button does: while one
@@ -12528,8 +13381,10 @@ function validationBindingsFor(
         (Object.keys(binding.watchedFields).some((field) =>
           Object.hasOwn(input.patch, field),
         ) ||
-          (binding.watchedRelationIds ?? []).some((id) =>
-            Object.hasOwn(input.relations, id),
+          (binding.watchedRelationIds ?? []).some(
+            (id) =>
+              Object.hasOwn(input.relations, id) ||
+              Object.hasOwn(input.startedLinks ?? {}, id),
           ))
       );
     },
@@ -13150,7 +14005,9 @@ async function loadFormulaPaths(
     const recordId =
       prior && input.linkSet?.relationId === relationId
         ? input.linkSet.target
-        : stored;
+        : prior && input.startedLinks?.[relationId]
+          ? input.startedLinks[relationId].target
+          : stored;
     relationKeys[relationId] = recordId;
     const target = requiredEntity(storage, relation.targetEntityId);
     // G16: RLS fences only the tenant and environment, so a company-owned
@@ -14882,6 +15739,13 @@ export async function resolveDateTimeInput(
   }
 }
 
+/** Whole moments and addresses, as the columns that hold them. */
+const expandedInput = (
+  entity: StorageEntity,
+  input: MutationInput,
+): MutationInput =>
+  expandDateTimeInputs(entity, expandAddressInputs(entity, input));
+
 function expandAddressInputs(
   entity: StorageEntity,
   input: MutationInput,
@@ -15318,6 +16182,8 @@ async function updateRecord(
   }
   const values: unknown[] = [];
   const assignments = columnAssignments(entity, input, values);
+  for (const { column, target } of Object.values(input.startedLinks ?? {}))
+    assignments.push(`${quoted(column)} = ${parameter(values, target)}::uuid`);
   assignments.push(
     `${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1`,
   );
@@ -25327,10 +26193,14 @@ export function parseMutationInput(
   const recordId = requiredUuid(input.recordId, 'recordId');
   switch (definition.effect.kind) {
     case 'createRecordEffect':
-      assertAllowedKeys(input, contract.closedArgumentKeys);
+      assertAllowedKeys(input, [
+        ...contract.closedArgumentKeys,
+        ...(mayBeLeftEmpty(contract).length ? [LEFT_EMPTY_INPUT] : []),
+      ]);
       return validateMutationInput(
         contract,
         {
+          ...leftEmptyOf(contract, input),
           expectedRevision: null,
           patch: immutableRecord(input.values, 'values'),
           recordId,
@@ -25432,6 +26302,26 @@ export function parseMutationInput(
         systemInput: null,
       });
   }
+}
+
+/** The fields and links left empty on purpose; a name that no rule fills in is
+ * refused, not passed over. */
+function leftEmptyOf(
+  contract: RegisteredOperationInputContract,
+  input: Readonly<Record<string, ImmutableJsonValue>>,
+): Pick<MutationInput, 'leftEmpty'> {
+  const named = input[LEFT_EMPTY_INPUT];
+  if (named === undefined) return {};
+  const known = new Set(mayBeLeftEmpty(contract));
+  if (
+    !Array.isArray(named) ||
+    named.some((id) => typeof id !== 'string' || !known.has(id))
+  )
+    throw failure(
+      'MODULE_INPUT_MALFORMED',
+      'what is left empty on purpose is not a field that is filled in',
+    );
+  return { leftEmpty: Object.freeze([...(named as string[])]) };
 }
 
 /** A typed price without the zeros that say nothing, read once from its end. */

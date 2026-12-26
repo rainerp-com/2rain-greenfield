@@ -1,6 +1,6 @@
 # BATCH-277 — accepted pieces joined, and their crossings with batch 276
 
-Status: BUILDING (three pieces joined; four wait for their reviewers; tests are running)
+Status: BUILDING (six pieces joined; joined save ready; KIND-COUNT-1 waits for its reviewer; tests are running)
 CI tier: pending full
 Branch `packet/BATCH-277` from `packet/BATCH-276` `396cceaa4`. Integrator lane: no new feature.
 
@@ -10,10 +10,22 @@ Branch `packet/BATCH-277` from `packet/BATCH-276` `396cceaa4`. Integrator lane: 
 | BILL-PRICE-1 | `a5a25c313` | 0348, operation 256 | A supplier's bill may say another price than the goods came in at. The difference goes to the goods still here and to the jobs that used the rest, and voiding the bill takes it back to the cent. |
 | PAPER-NAMES-1 | `ec45fe853` | 0349, page 257 | A printed paper can show the name, address or number of a linked record. Who may not see that record is told which place stays empty, and never the name. |
 | STARTER-2 | `3a49edf79` | none | The ready-made company can take fifteen more steps, such as holding stock, credit limits, returns and papers. Each is an ordinary change with its own review, and nothing is added by itself. |
+| PRICE-LIST-ANY-1 | `fa0ad36d3` | 0350, operation 258 | The price of a line can come from a price list, by customer, quantity, unit, day and currency, and the line says which row it took. Two equal prices are refused in words instead of guessed. |
+| PICK-LIST-1 | `c06312a1a` | 0351 | The list of what to fetch now also names booked units, each with its place and the hire it is for. A lost or hidden unit is said in words, and nobody is sent to fetch it. |
+| LINK-START-1 | `0a352f14c` | none, operation 259 | Choosing a customer or an item can fill in other links and fields, also from two or three places in turn. What a person typed stays, and the page says why a value stayed. |
 
 ## Where they meet
 1. **The parts closed in the sign-in.** `staff_member_closed_part` is stated by BILL-PRICE-1 (0348) and PAPER-NAMES-1 (0349); 0349 starts from 0348's text and adds its row, so every row of 0347 stands. `staff_part_waits`: last text 0347.
 2. **`document_sources_held`** (0301) has its last text in 0349: ROLE-CHOICES-1's control `role-choices-paper-asks-every-source` follows it there.
+
+3. **The joined save (PRICE-LIST-ANY-1 with LINK-START-1): joined save ready.** `module-runtime-interpreter.ts`; tests `batch-277-item-fills` and `batch-277-paper-link`.
+   - Lines are asked again when the customer or an item changed, by a person or by another link, also when the order itself has no starting rule: 108.00 becomes 102.00. `linkedAt` reads `startedLinks` first.
+   - One `fillingWhatMayChange`: a refusal ends all tries; then "Since then"; also for orders where only the lines are priced.
+   - Two equal prices are refused before any "stays" branch. A quantity a person changed, with no price for it, refuses too: the old price never stays in silence.
+   - Links first, then quantity, unit and day, then the price. `refillRecord` carries `reads`, `rulesRead`, the evidence and `startedLinks`.
+   - `v6` is one shape that holds both; reader 258 refuses prices and 259 refuses places on an older server.
+4. **An order whose bill is compared (BILL-PRICE-1 with PRICE-LIST-ANY-1)** keeps its price required; without one the save is refused in words. Test `batch-277-supplier-price`.
+5. **A lost unit on the pick list (PICK-LIST-1 with LOST-UNIT-2):** "The booked one is lost, choose another". Test `batch-277-lost-list`.
 
 ## The general rule: does a compile check become stricter for something that could be live?
 BILL-PRICE-1, STARTER-2: no. PAPER-NAMES-1: a stored number is refused only through a link (`via`), which is new; an old template that prints one still opens.

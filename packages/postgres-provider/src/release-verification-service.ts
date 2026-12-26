@@ -4128,7 +4128,9 @@ class SemanticVerificationExecutor {
           'operation relation input has no storage relation contract',
         );
       }
-      if (!relationInput.required) continue;
+      // LINK-START-1: one that starts from a linked record may be left out by a
+      // person, but it is stored: these records have nothing to start from.
+      if (!relationInput.required && relation.relationColumn.nullable) continue;
       const target = await this.#create(
         relation.targetEntityId,
         arrangementPathToken(token, relationInput.relationId),

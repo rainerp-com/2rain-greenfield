@@ -11,6 +11,8 @@ import {
   declaresMarkedUpValues,
   declaresPricedStarts,
   declaresStartingValues,
+  declaresStartPlaces,
+  START_PLACES_OPERATION_READER,
   MARKED_UP_OPERATION_READER,
   PRICED_START_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
@@ -479,6 +481,10 @@ export function postingOperationReaderFloors(
   // PRICE-LIST-ANY-1: a lower runtime would find no price and say nothing.
   if (declaresPricedStarts(revision))
     declared.push(PRICED_START_OPERATION_READER);
+  // LINK-START-1: a lower runtime fills no link, asks one place only, and does
+  // not ask whether the writer may read it.
+  if (declaresStartPlaces(revision))
+    declared.push(START_PLACES_OPERATION_READER);
   // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
   // or archive what was agreed.
   if (declaresPartsSettled(revision))

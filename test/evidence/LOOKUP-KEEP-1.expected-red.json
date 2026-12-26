@@ -84,8 +84,8 @@
       "name": "start-costs-the-save",
       "claim": "Where a rule refuses what would be filled in, the save goes on without it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        !fill!.made ||\n",
-      "replacement": "        fill!.allowed ||\n",
+      "original": "        !(fill.made || how.stay) ||\n",
+      "replacement": "        fill.allowed ||\n",
       "test": {
         "files": ["test/postgres/starting-values-billed.test.ts"]
       },
@@ -101,8 +101,8 @@
       "name": "start-keeps-the-old-link",
       "claim": "When the customer of a job is changed, a value nobody typed over follows.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        (rule.relationId === relinked ||\n",
-      "replacement": "        (rule.relationId === `${relinked}!` ||\n",
+      "original": "      (rule.relationId !== undefined && relinks.has(rule.relationId)) ||\n",
+      "replacement": "      (rule.relationId !== undefined && relinks.has(`${rule.relationId}!`)) ||\n",
       "test": {
         "files": ["test/postgres/starting-values-links.test.ts"]
       },
@@ -320,8 +320,8 @@
       "name": "start-forged-while-off",
       "claim": "While the rule is off nobody writes the evidence.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      .flatMap((rule) => [rule.basisFieldId, rule.referenceValueFieldId]),",
-      "replacement": "      .flatMap((rule) => [rule.referenceValueFieldId]),",
+      "original": "      .flatMap(startingEvidence),\n  ]);",
+      "replacement": "      .flatMap((rule) => [rule.referenceValueFieldId ?? '']),\n  ]);",
       "test": {
         "files": ["test/postgres/starting-values-withheld.test.ts"]
       },
@@ -354,8 +354,8 @@
       "name": "start-adds-to-what-was-approved",
       "claim": "An approved change writes what was approved and fills in nothing.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (stagedChangeApplication.getStore())\n    return accept({ allowed: false, staged: true, made: false });",
-      "replacement": "  if (stagedChangeApplication.getStore()?.operationId === '')\n    return accept({ allowed: false, staged: true, made: false });",
+      "original": "  if (stagedChangeApplication.getStore())\n    return accept({\n      allowed: false,",
+      "replacement": "  if (stagedChangeApplication.getStore()?.operationId === '')\n    return accept({\n      allowed: false,",
       "test": {
         "files": ["test/postgres/starting-values-agreed.test.ts"]
       },
@@ -376,8 +376,8 @@
       "name": "start-other-link-prices-again",
       "claim": "A change of the link a value did not come from reads no price again.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      notTypedOver(old?.[basisFieldId]) === rule.names.otherwise;",
-      "replacement": "      rule.names.otherwise !== undefined;",
+      "original": "      (notTypedOver(old?.[basisFieldId]) === rule.names.otherwise ||\n        saysStays(old?.[basisFieldId]));",
+      "replacement": "      (rule.names.otherwise !== undefined ||\n        saysStays(old?.[basisFieldId]));",
       "test": {
         "files": ["test/postgres/starting-values-links.test.ts"]
       },
@@ -512,8 +512,8 @@
       "name": "start-forged-evidence",
       "claim": "Nobody writes the evidence of a value.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    delete patch[basisFieldId];\n    delete patch[referenceValueFieldId];\n    const own =",
-      "replacement": "    const own =",
+      "original": "    for (const id of startingEvidence(rule)) delete patch[id];\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/starting-values.test.ts"]
       },
@@ -529,8 +529,8 @@
       "name": "start-cleared-link-keeps",
       "claim": "A cleared link is a change: the value goes with it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    ? await again(entity, update, recordId, editCompany, { relinked })",
-      "replacement": "    ? await again(entity, update, recordId, editCompany, {\n        relinked: (written.linkSet!.target && relinked) as string,\n      })",
+      "original": "        relinked,\n        evidence,\n",
+      "replacement": "        relinked: (written.linkSet!.target && relinked) as string,\n        evidence,\n",
       "test": {
         "files": ["test/postgres/starting-values-links.test.ts"]
       },

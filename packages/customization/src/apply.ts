@@ -1,3 +1,5 @@
+import { linkNames } from './starting-value-offers.js';
+import { startedLinkProblem } from '../../canonical-model/src/link-start.js';
 import {
   pricesTellingCosts,
   roleReadsProblem,
@@ -427,6 +429,18 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_KEPT_WHILE_INVALID' as const,
         message: loose.rule,
+        patchIndex: patches.length - 1,
+      });
+    // LINK-START-1: a link that is filled in by itself and is made to decide
+    // something, whichever came last. Both ways out are named.
+    const decides = recorded
+      ? null
+      : startedLinkProblem(authored, linkNames(authored));
+    if (decides)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_STARTING_VALUE_INVALID' as const,
+        message: decides,
         patchIndex: patches.length - 1,
       });
     // READ-SCOPE-1: a paper, a rule or a value that would show what a role is

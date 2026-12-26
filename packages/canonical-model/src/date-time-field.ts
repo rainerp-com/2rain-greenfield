@@ -591,6 +591,15 @@ export function dateTimeConsumerRefusal(
       // a shift, or is one; its binder types every position by logical type
       // (bindLineTotals) and refuses a number position.
       if (path.startsWith('derivedDecimals.')) return;
+      // LINK-START-1: a moment starts as the same kind of moment of a linked
+      // record; its binder asks that both keep time the same way.
+      if (
+        /^resolvedValues\.(?:(?:next|otherwise)\.fieldId|fieldId|sourceFieldId)$/u.test(
+          path,
+        ) &&
+        ancestors.some((node) => node.kind === 'start')
+      )
+        return;
       if (path.startsWith('formulaRules.')) {
         const operand = ancestors.findLast(
           (node) => node.kind === 'field' || node.kind === 'path',
