@@ -22,8 +22,10 @@
 // SCREENS-UPGRADE-1 (2026-12-25) moved it from 71 to 179: six colours for the
 // parts of a chart and six accents a company may choose, each stated as light
 // and as both dark copies, all inside the token block.
+// SCREENS-UPGRADE-1 (2026-12-26) moved it from 179 to 209: five page grounds a
+// company may choose beside the standard one, in the same three copies.
 export const WEB_SURFACE_HEX_LITERAL_BASELINE = Object.freeze({
-  occurrenceCount: 179,
+  occurrenceCount: 209,
   sourceRoot: 'apps/web/src',
   tokenBlock: Object.freeze({
     end: '/* token-definition-block:end */',
