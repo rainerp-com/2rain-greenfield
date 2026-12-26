@@ -23,9 +23,12 @@ import {
   withRhythm,
   type AuthoredBillingPlan,
 } from '../../packages/canonical-model/src/billing.js';
+import type { BillingQuoteEvidence } from '../../packages/canonical-model/src/billing-evidence.js';
+import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { billingPlanDigest } from '../../packages/postgres-provider/src/billing-quote.js';
 import { firstToSay } from '../../packages/postgres-provider/src/billing-rhythm.js';
+import { AHEAD_RATES, aheadPlan } from '../helpers/credit-ahead-plan.js';
 import { answered, followingPlan } from '../helpers/rhythm-plan.js';
 import {
   at,
@@ -314,6 +317,105 @@ test('every pair of rhythms, changed at every fifth day, comes to one bill at th
         if (before !== after && made.length > 1) changed += 1;
       }
   assert.ok(changed > 300, String(changed));
+});
+
+test('a percentage of the time follows it under every rhythm', () => {
+  const own = aheadPlan({});
+  const { rhythm } = followingPlan('days28', { ahead: true }).bindings!;
+  // 100.00 a day, 400.00 a week, 1,000.00 for 28 days, and 12 % beside it.
+  const plan = withRhythm(
+    BillingPlanSchema.parse({
+      ...own,
+      bindings: { ...own.bindings, rhythm },
+    }),
+    month(31),
+  );
+  const { plan: compiled, digest } = compileRatePlan(plan);
+  const [from, to] = [
+    '2027-06-01T06:00:00.000Z',
+    '2027-08-01T06:00:00.000Z',
+  ] as const;
+  const bill = (
+    asOf: string,
+    billed: { readonly time: number; readonly fee: number } | null,
+    pins: object[] = [],
+  ) => {
+    const result = reviewArrearsCharges(compiled, {
+      schemaVersion: 'northstar.billing-quote-evidence/v1',
+      tenantId: '00000000-0000-4000-8000-000000000001',
+      environmentId: '00000000-0000-4000-8000-000000000002',
+      companyId: '00000000-0000-4000-8000-000000000003',
+      serviceId: '00000000-0000-4000-8000-000000000004',
+      sourceQueryId: 'source',
+      sourceRevision: '1',
+      cursor: '1',
+      release: 'r',
+      customerId: 'c',
+      currency: 'CAD',
+      serviceUnit: 'each',
+      zone: 'America/Edmonton',
+      anchor: from,
+      periodStart: billed ? '2027-07-01T06:00:00.000Z' : from,
+      serviceEnd: to,
+      asOf,
+      basis: 'agreed',
+      bands: [
+        {
+          id: 'b',
+          quantity: '1',
+          intervals: [{ id: 'x', revision: '1', start: from, end: to }],
+        },
+      ],
+      pauses: [],
+      usage: [],
+      tables: [
+        {
+          schemaVersion: 'northstar.billing-rate-table/v1',
+          version: '1',
+          planDigest: digest,
+          currency: 'CAD',
+          effectiveFrom: '2026-01-01T00:00:00.000Z',
+          selector: { kind: 'base' },
+          values: AHEAD_RATES,
+          publishedAt: '2026-01-02T00:00:00.000Z',
+        },
+      ],
+      assignments: [],
+      allocations: billed
+        ? [
+            ['time', JSON.stringify(['time', 'b']), billed.time],
+            [
+              'waiver',
+              JSON.stringify(['pct', JSON.stringify(['time', 'b'])]),
+              billed.fee,
+            ],
+          ].map(([componentId, occurrence, cents]) => ({
+            componentId,
+            occurrence,
+            allocatedCents: String(cents),
+            reservedCents: '0',
+          }))
+        : [],
+      ...(pins.length && { termPins: pins }),
+    } as unknown as BillingQuoteEvidence);
+    assert.ok(result.status === 'due');
+    return {
+      pins: result.quote.terms as object[],
+      lines: Object.fromEntries(
+        result.quote.lines.map((l) => [
+          l.componentId,
+          Number(l.differenceCents),
+        ]),
+      ),
+    };
+  };
+  const june = bill('2027-07-01T06:00:00.000Z', null);
+  assert.deepEqual(june.lines, { time: 120000, waiver: 14400 });
+  assert.deepEqual(
+    bill('2027-08-01T06:00:00.000Z', { time: 120000, fee: 14400 }, june.pins)
+      .lines,
+    { time: 120000, waiver: 14400 },
+  );
 });
 
 test('a month that ends with a day of its own, in short months and across the clock change', () => {

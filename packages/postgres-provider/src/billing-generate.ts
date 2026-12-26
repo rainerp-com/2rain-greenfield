@@ -1647,7 +1647,7 @@ export async function reviewChargeBinding(
         (tooMuch && !corrected
           ? (paused ? overBilledByPauseWords : overBilledWords)(
               tooMuch,
-              reachedPercentages(plan).length > 0,
+              reachedPercentages(declaredPlan(plan)).length > 0,
             )
           : back?.credits.length
             ? unusedTimeWords({
@@ -1875,7 +1875,7 @@ function chargeReasons(
   const time = new Set(
     plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
   );
-  const percentages = new Set(reachedPercentages(plan));
+  const percentages = new Set(reachedPercentages(declaredPlan(plan)));
   for (const line of quote.lines) {
     const source = sources.get(reasonKey(line)) ?? '';
     // Which quantity invoiced days are charged for is said before all else,
