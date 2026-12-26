@@ -360,8 +360,8 @@
       "name": "rc1-planned-called-billed",
       "claim": "The record page calls money billed only when a stored invoice line holds it (silent harm: a clerk who reads that bills went out that nobody made).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "              (line) => !storedIds.has(line.lineId),\n",
-      "replacement": "              (line) => storedIds.size < 0 && line.issued,\n",
+      "original": "liveLines.filter((line) => !storedIds.has(line.lineId)),",
+      "replacement": "liveLines.filter((line) => storedIds.size < 0 && line.issued),",
       "test": {
         "files": ["test/postgres/rate-card.test.ts"]
       },

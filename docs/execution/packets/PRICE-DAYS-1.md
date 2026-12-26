@@ -35,7 +35,7 @@ Design read at `d4669c20a`: REVISE, one point (a machine's use beside a monthly 
 3. A begun month can no longer be charged whole under a month price alone.
 
 ## Controls (`test/evidence/PRICE-DAYS-1.expected-red.json`)
-`pd1-share-by-time-used` (1), `pd1-month-by-its-own-days` (2), `pd1-days-from-the-agreed-start` (3), `pd1-old-rule-by-days` and `pd1-other-form-billed-anew` (5), `pd1-hours-cut-at-midnight` (7). Repaired, their code moved: `rs1-months-from-agreed-start`, `bc20-reached-form-billed-on`, `fee28-percentage-on-invoiced-time`, `rc1-weeks-cut-at-month-edge`.
+`pd1-share-by-time-used` (1), `pd1-month-by-its-own-days` (2), `pd1-days-from-the-agreed-start` (3), `pd1-old-rule-by-days` and `pd1-other-form-billed-anew` (5), `pd1-hours-cut-at-midnight` (7). Repaired, their code moved: `rs1-months-from-agreed-start`, `bc20-reached-form-billed-on`, `fee28-percentage-on-invoiced-time`, `rc1-weeks-cut-at-month-edge`, `rc1-planned-called-billed`.
 
 ## Gates
 GATES
