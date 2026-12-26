@@ -72,7 +72,7 @@
     },
     {
       "name": "le1-day-changed-in-silence",
-      "claim": "A lot that has a day gets another one only with a reason, so an arrival never moves the day of goods that are here already. The mutant writes it.",
+      "claim": "A lot that has a day gets another one only with a reason, so an arrival never moves the day of goods that are here already. The mutant writes it. The company that refuses an expired lot fails with it: its lots carry the days that were written over.",
       "file": "db/migrations/0327_lot_expiry_arrival.sql",
       "original": "  IF stands IS NOT NULL AND (why IS NULL",
       "replacement": "  IF false AND (why IS NULL",
@@ -94,6 +94,11 @@
           "file": "test/postgres/lot-expiry-arrival.test.ts",
           "name": "days from a spreadsheet: all rows or none, each wrong one by its row",
           "expected": "ERR_ASSERTION|did not match"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "a company that refuses an expired lot: no yes opens it, none given before either",
+          "expected": "ERR_ASSERTION|did not match|Expected values"
         }
       ]
     },
