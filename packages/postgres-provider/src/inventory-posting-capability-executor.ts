@@ -11,10 +11,17 @@ import {
   differenceRefusal,
   previewDifference,
   stockOpeningAt,
+  placeNames,
   productNames,
   stockHolders,
   type DifferenceDocument,
 } from './stock-difference.js';
+import {
+  previewTransfer,
+  transferApproval,
+  transferRefusal,
+  type BookedTransfer,
+} from './stock-transfer-books.js';
 import { DocumentStockExecutor } from './document-stock-executor.js';
 import { legacyInventoryRoute } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -517,7 +524,11 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             actor,
             command.command,
             request.view.pointer,
-            legacyStockApproval(this.context, request),
+            await transferApproval(
+              this.context,
+              request,
+              this.#transferred(draft),
+            ),
           )
         : this.#posting.postAdjustment(
             request.context,
@@ -526,9 +537,19 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             request.view.pointer,
             await this.#approval(request, difference!),
           );
+    // MOVE-IN-BOOKS-1: a transfer in the books says why its day is closed.
     const posted = await (difference
       ? post().catch(this.#refusedDifference(request, difference))
-      : post());
+      : post().catch(async (error: unknown) => {
+          throw !request.definition.stockBinding &&
+            (await companyKeepsStockInBooks(
+              this.context,
+              request,
+              draft.legalEntityId,
+            ).catch(() => false))
+            ? transferRefusal(error)
+            : error;
+        }));
     let readBack;
     try {
       readBack = await this.context.queryGateway.invoke(request.view, {
@@ -604,6 +625,20 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     };
   }
 
+  #transferred(draft: HydratedAdjustmentDraft): BookedTransfer {
+    return {
+      company: draft.legalEntityId,
+      entityId: this.#binding.transaction.entityId,
+      effectiveAt: requiredInstant(
+        draft.values[
+          fieldId(draft.values, 'inventory_transaction_effective_at')
+        ],
+        'effectiveAt',
+      ),
+      lines: transferLines(draft),
+    };
+  }
+
   #adjusted(draft: HydratedAdjustmentDraft): DifferenceDocument {
     return {
       company: draft.legalEntityId,
@@ -676,6 +711,33 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         request.recordId,
         request.company,
       );
+      if (draft.kind === 'transfer') {
+        if (
+          draft.currentRevision !== request.expectedRevision ||
+          !(await companyKeepsStockInBooks(
+            this.context,
+            request,
+            draft.legalEntityId,
+          ))
+        )
+          return null;
+        const { entityId } = this.#binding.transaction;
+        // Lines a person has still to put right are named by Post itself.
+        try {
+          assertDocumentLines(draft);
+        } catch (error) {
+          if (error instanceof InventoryPostingError) return null;
+          throw error;
+        }
+        return previewTransfer(
+          this.context,
+          request,
+          this.#transferred(draft),
+          productNames(this.context, request.view, entityId),
+          placeNames(this.context, request.view, entityId),
+          translateInventoryPostingError,
+        );
+      }
       if (draft.kind !== 'adjustment') return null;
       // Asked before the lines are judged: outside the books the refusal of
       // Post itself names the mistake, as it always did.

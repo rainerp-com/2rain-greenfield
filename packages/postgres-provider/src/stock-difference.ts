@@ -546,29 +546,36 @@ export const stockHolders =
       await reservedFor(context.queryGateway, view, company, error),
     );
 
-/** A product's name as this person's own reads show it. */
-export const productNames =
+type NameReads = Pick<
+  PostgresCapabilityOperationExecutorContext,
+  'queryGateway'
+>;
+const namesOf =
+  (local: string, words: string) =>
   (
-    context: Pick<PostgresCapabilityOperationExecutorContext, 'queryGateway'>,
+    context: NameReads,
     view: TaskStepPreviewRequest['view'],
     entityId: string,
   ) =>
-  async (itemId: string): Promise<string> => {
+  async (recordId: string): Promise<string> => {
     const ns = entityId.split(':')[0]!;
     try {
       const read = await context.queryGateway.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: getOf(`${ns}:entity.item`),
-        arguments: { recordId: itemId, includeArchived: true },
+        queryId: getOf(`${ns}:entity.${local}`),
+        arguments: { recordId, includeArchived: true },
       });
-      const name = read.records[0]?.values[`${ns}:field.item_name`];
-      return typeof name === 'string' && name ? name : 'a product';
+      const name = read.records[0]?.values[`${ns}:field.${local}_name`];
+      return typeof name === 'string' && name ? name : `a ${words}`;
     } catch (error) {
       if (error instanceof SemanticQueryPolicyDeniedError)
-        return 'a product you may not open';
+        return `a ${words} you may not open`;
       throw error;
     }
   };
+/** A product's, or a place's, name as this person's own reads show it. */
+export const productNames = namesOf('item', 'product');
+export const placeNames = namesOf('location', 'place');
 
 /**
  * What a posted count or stock document booked, for its own page: sentences,

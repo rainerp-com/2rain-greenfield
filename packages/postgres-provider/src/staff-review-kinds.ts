@@ -225,7 +225,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     addMeasureRevision: ['kind=chart'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
-    addBookingSlotTasks: ['corrections', 'dates'],
+    // MOVE-IN-BOOKS-1: the place of booked stock, changed on a saved record.
+    addBookingSlotTasks: ['corrections', 'dates', 'placeChanges'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
@@ -251,6 +252,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and MOVE-IN-1, asked by the posting too (migration 0309): opening stock at its
  * cost against opening balance equity:
  *   openingStock
+ * and MOVE-IN-BOOKS-1, asked by the posting too (migration 0327): a transfer by
+ * hand in a company that keeps its stock in the books:
+ *   stockTransfers
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
@@ -269,6 +273,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'fillGaps',
   'stockDifferences',
   'openingStock',
+  'stockTransfers',
   'approvalAmount',
   'roleChoices',
   'lotExpiry',
@@ -334,9 +339,13 @@ const onNoForm = (change: unknown): boolean => {
             (part) => carries(one, part),
           )) ||
         (one.kind === 'addBookingSlotTasks' &&
-          ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
-            carries(one, part),
-          )) ||
+          [
+            'downTime',
+            'chargeStop',
+            'corrections',
+            'dates',
+            'placeChanges',
+          ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           carries(one, 'within')) ||
