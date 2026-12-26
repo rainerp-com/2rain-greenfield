@@ -223,6 +223,20 @@ async function onTop(w: CreditWorld) {
     await w.takeOf(job);
     return job;
   };
+  /** A refused return is taken apart, so it no longer holds the arrival. */
+  const dropReturn = async (sent: { id: string; lines: readonly string[] }) => {
+    await w.move(T.sent, sent.id, 'reopen');
+    for (const [type, id] of [
+      ...sent.lines.map((line) => [T.sent + '_lines', line] as const),
+      [T.sent, sent.id] as const,
+    ]) {
+      const gone = await w.world.invoke(type + '_archive', {
+        recordId: id,
+        expectedRevision: await w.revision(type, id),
+      });
+      assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+    }
+  };
   /** The slip of a new job for these goods, dated `at`, not confirmed yet. */
   const slipAt = async (item: string, quantity: string, at: Date) => {
     const job = await w.create(
@@ -297,6 +311,7 @@ async function onTop(w: CreditWorld) {
     buyPart,
     billOf,
     jobWith,
+    dropReturn,
     slipAt,
     takeAt,
     backAt,

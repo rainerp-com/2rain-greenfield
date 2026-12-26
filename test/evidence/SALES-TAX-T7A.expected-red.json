@@ -108,7 +108,7 @@
     {
       "name": "t7a-goods-unclaimed",
       "claim": "Received goods billed with tax that is not claimed in full are refused in words (without this check a second one still refuses, by a code).",
-      "file": "db/migrations/0317_supplier_tax.sql",
+      "file": "db/migrations/0328_bill_price.sql",
       "original": "  IF FOUND THEN RAISE EXCEPTION 'billClaim.taxNotClaimed: %',unclaimed; END IF;\n",
       "replacement": "",
       "test": {

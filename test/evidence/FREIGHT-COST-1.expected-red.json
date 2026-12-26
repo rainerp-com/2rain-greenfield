@@ -164,7 +164,7 @@
     {
       "name": "late-cost-bill-in-use",
       "claim": "A bill whose cost is in stock is not voided first.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0328_bill_price.sql",
       "original": "AND north_star_internal.stock_cost_standing(NEW.company_id,a.addition_id)) THEN RAISE EXCEPTION 'stockCost.sourceInUse'",
       "replacement": "AND false) THEN RAISE EXCEPTION 'stockCost.sourceInUse'",
       "test": {
@@ -282,7 +282,7 @@
     {
       "name": "late-cost-arrival-kept",
       "claim": "An arrival that carries an added cost is not taken back first.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0328_bill_price.sql",
       "original": "IF NEW.reversal_of_movement_id IS NOT NULL AND EXISTS (SELECT FROM platform.stock_cost_shares s",
       "replacement": "IF false AND EXISTS (SELECT FROM platform.stock_cost_shares s",
       "test": {
@@ -367,7 +367,7 @@
     {
       "name": "late-cost-check-names",
       "claim": "The check of the books compares each added cost with its own journal.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0328_bill_price.sql",
       "original": "FILTER (WHERE stocked IS DISTINCT FROM booked OR shared IS DISTINCT FROM amount_minor)",
       "replacement": "FILTER (WHERE shared IS DISTINCT FROM amount_minor)",
       "test": {
@@ -562,7 +562,7 @@
     {
       "name": "late-cost-before-its-day",
       "claim": "Goods that leave before the day of an added cost never carry it.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0328_bill_price.sql",
       "original": "AND s.stocked_minor<>0) THEN\n    SELECT a.* INTO cost",
       "replacement": "AND false) THEN\n    SELECT a.* INTO cost",
       "test": {
@@ -843,7 +843,7 @@
     {
       "name": "late-cost-goods-go-back",
       "claim": "Goods that carry a later cost may go back to the supplier; only a void of their arrival is held to the cost.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0328_bill_price.sql",
       "original": "WHERE o.operation_id=NEW.operation_id AND (s.tenant_id",
       "replacement": "WHERE (s.tenant_id",
       "test": {

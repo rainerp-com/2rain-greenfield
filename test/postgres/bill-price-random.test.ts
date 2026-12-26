@@ -20,7 +20,7 @@ import {
 import { dayOf, T } from '../helpers/supplier-credit-world.js';
 
 const STEPS = 72;
-const SEED = 5;
+const SEED = 7;
 /** A small repeatable generator (mulberry32); a failure names its step. */
 function generator(seed: number) {
   let state = seed;
@@ -331,11 +331,13 @@ test(
           const part = BigInt(1 + pick(Number(most)));
           const billed = unbilled === 0n;
           if (!billed && part > unbilled) {
-            const refusal = await tried(
-              w
-                .draftReturn(line.lot, [{ quantity: String(part) }], now())
-                .then(({ id }) => w.confirm(id, op.sendBack)),
+            const mixed = await w.draftReturn(
+              line.lot,
+              [{ quantity: String(part) }],
+              now(),
             );
+            const refusal = await tried(w.confirm(mixed.id, op.sendBack));
+            await w.dropReturn(mixed);
             assert.match(
               refusal ?? 'went through',
               units
@@ -367,6 +369,7 @@ test(
               refusal ?? 'went through',
               /counts from|was made void on|on goods that are no longer there/u,
             );
+            await w.dropReturn(sent);
             count('sendBackRefused');
             return true;
           }

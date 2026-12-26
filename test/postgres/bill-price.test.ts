@@ -222,6 +222,7 @@ test('BILL-PRICE-1: the difference of a bill follows the goods', async (t) => {
           w.review(seven.id, op.sendBack),
           /Only 4 of this line are not billed yet, and what is not billed goes back first\. Send back 4 on this return, and the rest of the 7, which is billed, on another return after it\./u,
         );
+        await w.dropReturn(seven);
         const four = await w.draftReturn(lot, [{ quantity: '4' }]);
         assert.deepEqual(await changed(() => w.confirm(four.id, op.sendBack)), {
           accrued_liability: 4800,
