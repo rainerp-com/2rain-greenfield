@@ -4,20 +4,44 @@ Status: BUILDING
 CI tier: pending full
 Branch `packet/CLOSED-WORDS-1` from `packet/BATCH-277` 13bc904ac. Words only: no rule, right, figure or migration changes. Findings F6 and F7 of TASKS-BOOKS, "Words only" and the archive line of TASKS-RENTAL and TASKS-BOOKS. No question to the owner.
 
-## What exists and is reused
-- `plain-refusals.ts` says the refusals that carry a sentence; `ledger-refusals.ts`, `refusal-sentences.ts`, `tax` and `void` tables hold sentences by code. All of them speak first, as today.
-- `operationMessageRef` picks the ordinary diagnostic for everything else: "Save unavailable" or "Operation refused".
-- `db/schema.snapshot.json` holds the last text of every database function, so the codes the database can raise are read from it.
+## What a person reads now
+- **(a) A closed month:** "The books are closed through 31 January 2026. Use a later date, or ask who may reopen them."
+- **(b) Closed too early:** "A month can be closed from the day after its last day." A step that the database refused by name never says "Earlier steps may have committed"; steps before it "are done and stay done".
+- **(c) A list that is not theirs** is not in the menu. Its address says "You may not open Customer invoices. Ask who gives out roles here.", the same for a record that is there and one that is not. A company they do not work in keeps "Company access required".
+- **(d) "Ready to check"** says "is billed at its start" or "at its end" as the price rule says; a rule that is gone says neither.
+- **(e) A hand-over taken back** names the linked job: "Delivery job Deliver L-1 is linked to this hire and stays “Done”. Move it yourself where that no longer fits."
+- **(f) An archive** names every kind in the way and the first three records of each that the person may see; of a kind they may not see only that something is there.
 
-## What is new
-1. **One list, `refusal-words.ts`:** a sentence for each code that has none, said only where the page would have drawn the ordinary diagnostic. A code no person can cause is on the same list under a kind (changed meanwhile, a right, an inner check) and gets that kind's sentence. No value of a refusal is shown, but a closing day.
-2. **An architecture test** reads the codes from the database picture and from the services' source. A code without a sentence turns it red and is named.
-3. (a) a closed month names its day and the way out; (b) closing a month too early says when it can be closed, and a first step the books refused never says that earlier steps may have committed; (c) a menu leaves out a list the person may not open, and its typed address says so by the list's name alone; (d) "Ready to check" reads when the plan bills; (e) taking a hand-over back names the linked job that stays done; (f) an archive names the kinds and the first three records in the way that the person may see.
+## The list, `apps/web/src/refusal-words.ts`
+- The 1,152 codes of the database’s live functions and 509 of the services were read by script. Each has its own sentence, one from a table that was there before, or that of its kind: changed meanwhile, a missing right, busy, input, set-up missing, an inner check (this one gives the code to pass on).
+- The older tables speak first. The list is asked only where the page would have drawn "Save unavailable" or "Operation refused"; the diagnostic code of the page stays. No value of a refusal is shown, but the last closed day.
+- A missing right does not claim that nothing was written, and such a step keeps the cautious text beside its sentence. An unknown code keeps today's text.
+- `test/architecture/refusal-words.test.ts` keeps it whole: a new code without a sentence turns it red by name; so do a code listed twice, one nothing raises, and a sentence with a hole in it. Files that never answer a press stand there with the reason.
 
-## Doors and functions that change
-- `plain-refusals.ts` (the list behind it), the places of `surface-runtime.ts`, `surface-composition.ts`, `step-actions.ts` and `monthly-books.ts` that drew the ordinary diagnostic; the menu and the "Company access required" page in `surface-runtime.ts`; the words of prepared bills; the review of a taken-back hand-over; `dependentsSentence`.
-- An unknown code keeps today's cautious text.
+## Functions that change
+- `refusalSentence` (plain-refusals.ts), `renderApplicationDiagnostic`, `messageBody`; `typedRefusal` and the refused step in surface-composition.ts; `stepActionRefusal`, `madeRefusal`, `repeatRefusal`, `runRefusal`.
+- `closedLists`, `linkedRecords`, `openCompanies` (linked-records.ts), `loadShellMenu`, `resolveWorkspaceEntry` (says which companies refused), `notYoursPage`.
+- `billedWhen`, `whyNow`; `linkedMovesThatStay`; `blockedBySentence`, `assertNoActiveDependents` (gives every link in the way, in the same one statement).
 
 ## Where it meets the neighbours
-- ROLE-LINE-1 says the sentence of a rule on a line (`MODULE_VALIDATION_OPERAND_UNREADABLE`): this list has only the general words for it, behind theirs.
-- Any piece that adds a refusal code adds its sentence here at the join; the test names the code.
+- ROLE-LINE-1 says the sentence of a rule on a line (`MODULE_VALIDATION_OPERAND_UNREADABLE`): here is only a general one, behind theirs.
+- **The join:** a piece that brings a refusal code adds its sentence here; the test names the code. Do not leave the code out of the test.
+
+## Decisions
+- A Task whose first step the database refused by name closes its journal, after the check that no receipt exists: before, its record page went on saying that the step "may already be done".
+- The menu asks each list once per page from the rights that page already read; above ten companies it leaves the menu as it is.
+- The menu test of `surface-data-binding` counts reads, no longer the menu's question. Journeys that clicked a list that is not theirs now open it by address, and the menu is checked not to name it.
+
+## Filed
+- Refusals the database words without a code ("move approval release changed") cannot be listed by a code; they keep the general text.
+
+## Controls
+None added: words only. `publish-speed-archive-restrict-one-statement` (PUBLISH-SPEED-1) points at the new line.
+
+## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8)
+@@GATES@@
+
+## Test it yourself
+1. Close the books through last month, open a draft invoice dated in it, press Issue: the day and the way out.
+2. On the company page close the books through today: "from the day after its last day".
+3. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/closed-words.test.ts` (4 minutes).

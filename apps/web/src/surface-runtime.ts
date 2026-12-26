@@ -11456,7 +11456,7 @@ async function submitSurfaceRuntimeIntentInContext(
         );
   if (entry && 'closed' in entry && entry.closed)
     return {
-      statusCode: 403,
+      statusCode: 422,
       html: plainRefusalPage('Not yours to open', notYours(selection)),
     };
   if (entry?.invalid)
@@ -15412,7 +15412,7 @@ async function notYoursPage(
 ): Promise<SurfaceRuntimeResponse> {
   await loadShellMenu(view, gateways);
   return {
-    statusCode: 403,
+    statusCode: 422,
     html: shellDocument(
       view,
       selection.surfaces,

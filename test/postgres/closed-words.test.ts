@@ -227,7 +227,7 @@ test(
           );
           assert.equal(await inMenu(), false, 'the menu names a closed list');
           const refused = await get(url);
-          assert.equal(refused.status, 403);
+          assert.equal(refused.status, 422);
           const said = words(refused.html);
           assert.match(
             said,
@@ -245,7 +245,7 @@ test(
             ];
           };
           const there = await page(invoice);
-          assert.equal(there[0], 403);
+          assert.equal(there[0], 422);
           assert.ok(there[1]);
           assert.deepEqual(await page(crypto.randomUUID()), there);
         },
