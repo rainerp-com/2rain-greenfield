@@ -1,0 +1,541 @@
+/**
+ * STAGE-BILLS-1: "When this stage is reached, prepare the bill", and what the
+ * lines of a bill button are. The first writes nothing new: one ordinary step
+ * for each button that bills the record, charges first, and for the action that
+ * leads back the step that takes a press back. The second is one choice of the
+ * line whose options the owner gives a meaning. Nothing is read from a name.
+ */
+import { z } from 'zod';
+
+import {
+  BILL_RULE_PERCENT,
+  billRulesSchema,
+  DIFFERENCE_WORDS,
+  type BillRules,
+} from '../../canonical-model/src/bill-rules.js';
+import { billStagesOf, listOr } from '../../canonical-model/src/bill-stages.js';
+import {
+  billRulesProblem,
+  documentGenerationsOf,
+} from '../../canonical-model/src/document-generation.js';
+import type { DocumentGenerationDeclaration } from '../../canonical-model/src/document-generation-schema.js';
+import {
+  CanonicalIdSchema,
+  normalizeApplicationPackage,
+  VersionedNormalizedApplicationPackageSchema,
+  type VersionedNormalizedApplicationPackage,
+} from '../../canonical-model/src/index.js';
+import {
+  DeclareDocumentGenerationSchema,
+  type DeclareDocumentGeneration,
+} from './document-generation.js';
+import {
+  draftLinkedStep,
+  linkedStepTargets,
+  type LinkedStepChoice,
+} from './linked-step.js';
+
+interface Choice {
+  readonly id: string;
+  readonly label: string;
+}
+/** A record a line can wait for: by a link of the record or of the line, or
+ * every record that names this one. */
+export interface BillWaitChoice extends Choice {
+  readonly stages: readonly Choice[];
+}
+export interface BillRuleButton {
+  readonly button: string;
+  readonly source: string;
+  readonly label: string;
+  readonly description: string;
+  /** The choices of its lines, any of which may say what a line is. */
+  readonly choices: readonly (Choice & {
+    readonly options: readonly Choice[];
+  })[];
+  readonly mayTotal: boolean;
+  /** Whether something is booked that a line can wait for. */
+  readonly books: boolean;
+  readonly waitsFor: readonly BillWaitChoice[];
+  /** Amounts of the line a difference can be worked out from. */
+  readonly costs: readonly Choice[];
+  /** Amounts a deposit can stand in, with the link that leads to it, if any. */
+  readonly deposits: readonly (Choice & { readonly link?: string })[];
+  /** Of a button that bills in shares: its stages. */
+  readonly stages: readonly Choice[];
+  readonly now: BillRules | null;
+}
+
+type Def = Extract<
+  VersionedNormalizedApplicationPackage,
+  { languageVersion: 'v6' }
+>;
+const definitionOf = (source: unknown): Def => {
+  const parsed = VersionedNormalizedApplicationPackageSchema.safeParse(source);
+  return (
+    parsed.success ? parsed.data : normalizeApplicationPackage(source)
+  ) as Def;
+};
+const live = (row: { readonly lifecycle?: string }) =>
+  row.lifecycle !== 'retired';
+
+export function billRuleButtons(source: unknown): BillRuleButton[] {
+  const def = definitionOf(source);
+  const typeName = (id: string) =>
+    def.entities.find((e) => e.entityId === id)?.label ?? id;
+  const stagesOf = (id: string) =>
+    def.stateMachines
+      .filter((m) => live(m) && m.entity.targetId === id)
+      .flatMap((m) =>
+        m.states.map((s) => ({ id: s.stateId as string, label: s.label })),
+      );
+  const fieldsOf = (id: string) =>
+    def.fields.filter((f) => live(f) && f.entity.targetId === id);
+  return documentGenerationsOf(def).flatMap((button): BillRuleButton[] => {
+    const { target, sourceEntityId } = button;
+    if (target.kind !== 'bill' || target.lines.kind === 'time') return [];
+    const { lines } = target;
+    const table = def.relations.find((r) => r.relationId === lines.relationId)
+      ?.sourceEntity.targetId;
+    if (!table) return [];
+    const fits = (rules: BillRules) =>
+      billRulesProblem(def, { ...button, rules }) === null;
+    const choices = fieldsOf(table).flatMap((f) =>
+      f.fieldType.kind === 'enumFieldType'
+        ? [
+            {
+              id: f.fieldId as string,
+              label: f.label,
+              options: f.fieldType.options.map((o) => ({
+                id: o.optionId as string,
+                label: o.label,
+              })),
+            },
+          ]
+        : [],
+    );
+    const amounts = (id: string) =>
+      fieldsOf(id).filter(
+        (f) =>
+          f.fieldType.kind === 'moneyFieldType' ||
+          f.fieldType.kind === 'exactDecimalFieldType',
+      );
+    const any = choices.find(({ options }) => options.length);
+    const waiting = (until: unknown): boolean =>
+      !!any &&
+      fits({
+        marks: {
+          fieldId: any.id,
+          waits: [{ optionId: any.options[0]!.id, until: until as never }],
+        },
+      });
+    const costs = amounts(table).filter(
+      (f) => f.fieldId !== (lines as { amountFieldId?: string }).amountFieldId,
+    );
+    const holders = [
+      { id: sourceEntityId, link: undefined as string | undefined, label: '' },
+      ...def.relations
+        .filter(
+          (r) =>
+            live(r) &&
+            r.ownership === 'reference' &&
+            r.sourceEntity.targetId === sourceEntityId,
+        )
+        .map((r) => ({
+          id: r.targetEntity.targetId as string,
+          link: r.relationId as string,
+          label: `${typeName(r.targetEntity.targetId)}: `,
+        })),
+    ];
+    return [
+      {
+        button: button.operationId,
+        source: sourceEntityId,
+        label: button.label,
+        description: `${typeName(sourceEntityId)} · ${button.label}`,
+        choices,
+        mayTotal:
+          !!any &&
+          fits({ marks: { fieldId: any.id, agreed: [any.options[0]!.id] } }),
+        books: waiting({ kind: 'back' }),
+        waitsFor: def.relations.flatMap((r) => {
+          const other =
+            r.sourceEntity.targetId === sourceEntityId ||
+            r.sourceEntity.targetId === table
+              ? r.targetEntity.targetId
+              : r.sourceEntity.targetId;
+          const stages = stagesOf(other);
+          return live(r) &&
+            stages.length &&
+            waiting({
+              kind: 'linked',
+              relationId: r.relationId,
+              stateIds: [stages[0]!.id],
+            })
+            ? [
+                {
+                  id: r.relationId as string,
+                  label: `${typeName(other)}`,
+                  stages,
+                },
+              ]
+            : [];
+        }),
+        costs:
+          lines.kind === 'relation' && !lines.share && lines.words
+            ? costs.map((f) => ({ id: f.fieldId, label: f.label }))
+            : [],
+        deposits:
+          lines.kind === 'relation' &&
+          lines.share &&
+          !lines.share.depositFieldId
+            ? holders.flatMap(({ id, link, label }) =>
+                amounts(id)
+                  .filter((f) =>
+                    fits({
+                      deposit: {
+                        fieldId: f.fieldId,
+                        ...(link && { relationId: link }),
+                      },
+                    }),
+                  )
+                  .map((f) => ({
+                    id: f.fieldId as string,
+                    label: `${label}${f.label}`,
+                    ...(link && { link }),
+                  })),
+              )
+            : [],
+        stages:
+          lines.kind === 'relation' && lines.share
+            ? billStagesOf(def, sourceEntityId)
+                .filter(
+                  ({ id, cancelled }) =>
+                    !cancelled &&
+                    (!button.gateStateIds || button.gateStateIds.includes(id)),
+                )
+                .map(({ id, label }) => ({ id, label }))
+            : [],
+        now: button.rules ?? null,
+      },
+    ];
+  });
+}
+
+const id = z.string().min(1).max(200);
+/** What the form and the assistant send: listed values only. */
+export const BillRulesDraft = z.strictObject({
+  /** A listed button. */
+  button: id,
+  /** Its rules, of listed IDs; null takes all of them off. */
+  rules: billRulesSchema(CanonicalIdSchema).nullable(),
+});
+
+export function draftBillRules(
+  buttons: readonly BillRuleButton[],
+  input: unknown,
+): DeclareDocumentGeneration {
+  const parsed = BillRulesDraft.safeParse(input);
+  const found =
+    parsed.success && buttons.find((one) => one.button === parsed.data.button);
+  if (!parsed.success || !found)
+    throw new Error(
+      'Choose a listed button that bills the lines of a record, and say what its lines are with its listed choice, amounts and stages.',
+    );
+  return DeclareDocumentGenerationSchema.parse({
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: found.label,
+    source: found.source,
+    target: { kind: 'rules', button: found.button, rules: parsed.data.rules },
+  });
+}
+export { BILL_RULE_PERCENT };
+
+/** What the author and the approver read of these rules, in the owner's words. */
+export function billRulesSentences(
+  source: unknown,
+  button: DocumentGenerationDeclaration,
+): string[] {
+  const def = definitionOf(source);
+  const { rules, target, label } = button;
+  if (!rules)
+    return [
+      `“${label}” bills every line again: no line is an agreed total, waits or is left out, and no difference or deposit is worked out.`,
+    ];
+  if (target.kind !== 'bill' || target.lines.kind === 'time') return [];
+  const type = (entityId: string | undefined) =>
+    def.entities.find((e) => e.entityId === entityId)?.label ?? 'record';
+  const field = (fieldId: string) =>
+    def.fields.find((f) => f.fieldId === fieldId)?.label ?? fieldId;
+  const stage = new Map(
+    def.stateMachines.flatMap((m) =>
+      m.states.map((s) => [s.stateId as string, s.label] as const),
+    ),
+  );
+  const source_ = type(button.sourceEntityId);
+  const { marks, difference, deposit, upTo } = rules;
+  const said: string[] = [];
+  if (marks) {
+    const choice = def.fields.find((f) => f.fieldId === marks.fieldId);
+    const options = new Map(
+      choice?.fieldType.kind === 'enumFieldType'
+        ? choice.fieldType.options.map((o) => [o.optionId as string, o.label])
+        : [],
+    );
+    const named = (ids: readonly string[]) =>
+      listOr(ids.map((one) => `“${options.get(one) ?? one}”`));
+    const of = `“${choice?.label ?? 'a choice'}”`;
+    if (marks.agreed)
+      said.push(
+        `A line whose ${of} is ${named(marks.agreed)} is the agreed total of its ${source_}: while it is there, whatever its amount, nothing else of that ${source_} is billed, by no button and no action: not its other lines, hours, parts or charges. A ${source_} has one such line. It covers this ${source_} only: hours or work billed on another record that is linked to it come beside it. Work that was billed before has to be voided or credited first.`,
+      );
+    if (marks.extra)
+      said.push(
+        `A line whose ${of} is ${named(marks.extra)} is billed on top of an agreed total.`,
+      );
+    if (marks.never)
+      said.push(`A line whose ${of} is ${named(marks.never)} is never billed.`);
+    for (const { optionId, until } of marks.waits ?? []) {
+      const link =
+        until.kind === 'linked'
+          ? def.relations.find((r) => r.relationId === until.relationId)
+          : undefined;
+      const other =
+        link?.sourceEntity.targetId === button.sourceEntityId ||
+        def.relations.find(
+          (r) =>
+            r.relationId ===
+            (target.lines as { relationId?: string }).relationId,
+        )?.sourceEntity.targetId === link?.sourceEntity.targetId
+          ? link?.targetEntity.targetId
+          : link?.sourceEntity.targetId;
+      said.push(
+        `A line whose ${of} is ${named([optionId])} waits: it is billed once ${
+          until.kind === 'back'
+            ? `nothing the ${source_} booked is planned or out any more, whatever way it ended. Where nothing was ever booked it is billed with the rest, and the page says so`
+            : `the ${type(other)} is ${listOr(until.stateIds.map((one) => `“${stage.get(one) ?? one}”`))}`
+        }. Until then the bill names it and what it waits for.`,
+      );
+    }
+    const rest = [...options.keys()].filter(
+      (one) =>
+        ![
+          ...(marks.agreed ?? []),
+          ...(marks.extra ?? []),
+          ...(marks.never ?? []),
+          ...(marks.waits ?? []).map(({ optionId }) => optionId),
+        ].includes(one),
+    );
+    said.push(
+      `A line without one of these${rest.length ? `, also ${named(rest)},` : ''} is an ordinary line. Once a line is on an issued bill, its ${of} stays as it is.`,
+    );
+  }
+  if (difference)
+    said.push(
+      `When “${field(difference.actualFieldId)}” of a line is more than its “${field(difference.expectedFieldId)}”, the difference is billed with ${difference.percent} % on top, as a line of its own that says “${difference.words ?? DIFFERENCE_WORDS}”; the first line stays as it is. Only where the line is billed at “${field(difference.expectedFieldId)}” plus ${difference.percent} %; any other amount is named, to be looked at by hand. When it cost less, the page says how much less, and nothing is credited by itself. The bill never shows a cost or the percentage.`,
+    );
+  if (deposit)
+    said.push(
+      `The deposit in “${field(deposit.fieldId)}”${deposit.relationId ? ` of the ${type(def.relations.find((r) => r.relationId === deposit.relationId)?.targetEntity.targetId)}` : ''} is divided over the lines that were taken up, by what is agreed for each; the last one billed takes the odd cents. Each bill says which part to take off; it is still taken off by applying the customer’s money.`,
+    );
+  for (const { stateId, percent } of upTo ?? [])
+    said.push(
+      `An action that leads to “${stage.get(stateId) ?? stateId}” and bills with “${label}” bills up to ${percent} % of each line.`,
+    );
+  return said;
+}
+
+export interface StageBillAction {
+  readonly action: string;
+  readonly from: string;
+  readonly to: string;
+  /** The buttons it would press, in this order. */
+  readonly bills: readonly string[];
+  /** Buttons left out, and why. */
+  readonly leftOut: readonly string[];
+  /** The actions that lead straight back and do nothing else yet. */
+  readonly backs: readonly string[];
+}
+export interface StageBillTarget {
+  readonly entity: string;
+  readonly label: string;
+  readonly actions: readonly StageBillAction[];
+}
+
+type Row = Readonly<Record<string, unknown>>;
+const targetIdOf = (ref: unknown): string | undefined =>
+  (ref as { targetId?: string } | undefined)?.targetId;
+
+/** The steps that bill the record itself, charges first. */
+function billSteps(
+  source: unknown,
+  steps: readonly LinkedStepChoice[],
+  action: string,
+  stage: string | undefined,
+) {
+  const buttons = documentGenerationsOf(definitionOf(source));
+  const leftOut: string[] = [];
+  const rank = (step: LinkedStepChoice) => (step.acts === 'billTime' ? 0 : 1);
+  const chosen = steps
+    .filter(
+      (step) =>
+        (step.acts === 'billLines' || step.acts === 'billTime') &&
+        !step.link &&
+        !step.madeBy,
+    )
+    .sort((a, b) => rank(a) - rank(b))
+    .filter((step) => {
+      if (step.onlyAfter && !step.onlyAfter.includes(action)) {
+        leftOut.push(
+          `“${step.operationLabel}” does not bill in the stage this action leads to.`,
+        );
+        return false;
+      }
+      const button = buttons.find((b) => b.operationId === step.operation);
+      const lines = button?.target.kind === 'bill' ? button.target.lines : null;
+      if (
+        lines?.kind === 'relation' &&
+        lines.share &&
+        !button!.rules?.upTo?.some(({ stateId }) => stateId === stage)
+      ) {
+        leftOut.push(
+          `“${step.operationLabel}” bills in shares, and nobody said up to which percent this stage bills. Say it under “What the lines of a bill are” first.`,
+        );
+        return false;
+      }
+      return true;
+    });
+  return { chosen, leftOut };
+}
+
+export function stageBillTargets(source: unknown): StageBillTarget[] {
+  const design = source as { readonly stateMachines?: readonly Row[] };
+  return linkedStepTargets(source).flatMap((target): StageBillTarget[] => {
+    const machine = (design.stateMachines ?? []).find(
+      (m) =>
+        targetIdOf(m.entity) === target.entityId && m.lifecycle !== 'retired',
+    );
+    const transitions = (machine?.transitions ?? []) as readonly Row[];
+    const actions = target.moves.flatMap((move): StageBillAction[] => {
+      const { chosen, leftOut } = billSteps(
+        source,
+        target.steps,
+        move.action,
+        move.leadsTo,
+      );
+      const open = chosen.filter(
+        (step) => !move.does?.some((done) => done.operation === step.operation),
+      );
+      if (!open.length) return [];
+      const is = transitions.find((t) => t.label === move.action);
+      return [
+        {
+          action: move.action,
+          from: move.from,
+          to: move.to,
+          bills: open.map((step) => step.operationLabel),
+          leftOut,
+          backs: move.does?.length
+            ? []
+            : target.moves
+                .filter((back) => {
+                  const t = transitions.find(
+                    (one) => one.label === back.action,
+                  );
+                  return (
+                    !back.does?.length &&
+                    targetIdOf(t?.fromState) === targetIdOf(is?.toState) &&
+                    targetIdOf(t?.toState) === targetIdOf(is?.fromState)
+                  );
+                })
+                .map((back) => back.action),
+        },
+      ];
+    });
+    return actions.length
+      ? [{ entity: target.entityId, label: target.label, actions }]
+      : [];
+  });
+}
+
+export const StageBillDraft = z.strictObject({
+  entity: id,
+  /** A listed action, by its label. */
+  action: z.string().min(1).max(80),
+  /** A listed way back, which then takes the draft back. */
+  back: z.string().min(1).max(80).optional(),
+});
+
+/** The steps this choice writes, each as the form for one step drafts it. */
+export function draftStageBill(source: unknown, input: unknown) {
+  const wanted = StageBillDraft.parse(input);
+  const listed = stageBillTargets(source)
+    .find((one) => one.entity === wanted.entity)
+    ?.actions.find((one) => one.action === wanted.action);
+  if (!listed)
+    throw new Error(
+      'Choose a listed record type and one of its actions that can prepare the bill.',
+    );
+  if (wanted.back !== undefined && !listed.backs.includes(wanted.back))
+    throw new Error(
+      `Choose an action that leads straight back from “${listed.to}” to “${listed.from}” and does no step yet.`,
+    );
+  const targets = linkedStepTargets(source);
+  const target = targets.find((one) => one.entityId === wanted.entity)!;
+  const move = target.moves.find((one) => one.action === wanted.action)!;
+  const { chosen } = billSteps(source, target.steps, move.action, move.leadsTo);
+  const patches: Row[] = chosen
+    .filter(
+      (step) => !move.does?.some((done) => done.operation === step.operation),
+    )
+    .map((step) =>
+      draftLinkedStep(targets, {
+        kind: 'addLinkedStep',
+        entity: wanted.entity,
+        action: wanted.action,
+        operation: step.operation,
+        whenNothing: 'goOn',
+      }),
+    );
+  if (wanted.back !== undefined) {
+    const { operations, stateMachines } = source as {
+      readonly operations: readonly Row[];
+      readonly stateMachines: readonly Row[];
+    };
+    const undone = stateMachines
+      .filter((m) => targetIdOf(m.entity) === wanted.entity)
+      .flatMap((m) => (m.transitions ?? []) as readonly Row[])
+      .find((t) => t.label === wanted.action)!.transitionId as string;
+    patches.push({
+      kind: 'addLinkedStep',
+      entity: wanted.entity,
+      action: wanted.back,
+      operation: String(
+        operations.find(
+          (op) =>
+            op.lifecycle !== 'retired' &&
+            targetIdOf((op.effect as Row | undefined)?.transition) === undone,
+        )!.operationId,
+      ),
+      undoes: undone,
+    });
+  }
+  return { kind: 'changeSet' as const, patches };
+}
+
+/** Said to the author beside the steps it writes. */
+export const stageBillSentence = (
+  type: string,
+  { action, to, bills, leftOut }: StageBillAction,
+  back: string | undefined,
+): string[] => [
+  `When a person confirms “${action}” on a ${type}, which leads to “${to}”, the same page shows what is still to bill and the same yes makes the draft: ${bills.map((one) => `“${one}”`).join(', then ')}. Nothing is issued and nothing is sent. What there is nothing of is passed over.`,
+  ...leftOut,
+  ...(back
+    ? [
+        `“${back}” takes that draft back, while nobody issued it. A bill that was issued since is named, and nothing is undone.`,
+      ]
+    : []),
+  `Only a person on the page can confirm “${action}” from then on: an automation, an import or the assistant that presses it today is refused, and says so.`,
+];

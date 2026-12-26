@@ -438,6 +438,8 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
     return (target as { readonly states?: readonly unknown[] }).states?.length
       ? 'Says what is ready to bill with'
       : 'Takes off the page “Ready to bill” of';
+  // STAGE-BILLS-1: nor does saying what its lines are.
+  if (target?.kind === 'rules') return 'Says how the lines are billed of';
   if (target?.kind === 'takeBack')
     return 'Adds a button that undoes a press on';
   if (target?.kind !== 'words') return null;

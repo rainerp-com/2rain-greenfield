@@ -18,6 +18,8 @@ import type { z } from 'zod';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import { agreedOptions } from '../../canonical-model/src/bill-rules.js';
+import { billKeyOrder, coversKey } from './bill-rules-read.js';
 import { timeBillingKey } from './docgen-time.js';
 import {
   dueAgainOf,
@@ -111,6 +113,17 @@ export function stepKeyTexts(
     const generation = generations.find(
       ({ operationId }) => operationId === compiled.operationId,
     );
+    // STAGE-BILLS-1: whatever bills a record with an agreed total, by a button
+    // or by its charges, and what takes such a bill back.
+    const billed = generation?.sourceEntityId ?? compiled.targetEntityId;
+    if (
+      reviewed.targetRecordId &&
+      generations.some(
+        ({ sourceEntityId, rules }) =>
+          sourceEntityId === billed && agreedOptions(rules).length,
+      )
+    )
+      engines.add(coversKey(at, billed, reviewed.targetRecordId));
     if (!generation) continue;
     const { target, sourceEntityId } = generation;
     const recordId = reviewed.targetRecordId;
@@ -456,7 +469,7 @@ export async function lockStepKeys(
     ...engines,
     ...drafts,
     ...customers.map((id) => counterpartyLockText(scope, company, id)),
-  ].sort();
+  ].sort(billKeyOrder);
   await take(turns);
   await lockCharges?.();
   const booked = steps

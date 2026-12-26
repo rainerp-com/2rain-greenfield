@@ -12,7 +12,11 @@
  * its revision. The refusal sentences come from the same binder the compiler
  * calls (`documentGenerationProblem`), so an applied generation compiles.
  */
-import { readyStagesProblem } from '../../../canonical-model/src/document-generation.js';
+import type { BillRules } from '../../../canonical-model/src/bill-rules.js';
+import {
+  billRulesProblem,
+  readyStagesProblem,
+} from '../../../canonical-model/src/document-generation.js';
 import {
   DOCGEN_CAPABILITY,
   docgenLineUnit,
@@ -149,6 +153,7 @@ function buildGeneration(
   const target = patch.target;
   if (target.kind === 'words') return setLineWords(authored, patch, target);
   if (target.kind === 'ready') return setReadyStages(authored, patch, target);
+  if (target.kind === 'rules') return setBillRules(authored, patch, target);
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
   // BILLABLE-SOURCES-1: a collect button sits on the invoice type itself.
@@ -1002,6 +1007,57 @@ function setReadyStages(
     button,
   );
   if (problem) return invalid(problem);
+  authored.documentGenerations = work.documentGenerations;
+  return null;
+}
+
+/** STAGE-BILLS-1: the button, its amounts and its right stay as they are. What a
+ * line is holds for the line, so every button that bills the same lines says
+ * the same. */
+function setBillRules(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'rules' }>,
+): Outcome | null {
+  const work = structuredClone(authored);
+  const buttons = (work.documentGenerations ??
+    []) as unknown as (DocumentGenerationDeclaration & { rules?: BillRules })[];
+  const button = buttons.find(
+    (g) =>
+      g.operationId === asked.button &&
+      g.sourceEntityId === patch.source &&
+      g.label === patch.label,
+  );
+  if (button?.target.kind !== 'bill' || button.target.lines.kind === 'time')
+    return invalid('Choose a button that bills the lines of a record.');
+  if (
+    JSON.stringify(asked.rules ?? null) === JSON.stringify(button.rules ?? null)
+  )
+    return invalid(`“${button.label}” already says that.`);
+  if (asked.rules) button.rules = asked.rules;
+  else delete button.rules;
+  const { relationId } = button.target.lines;
+  const { marks } = asked.rules ?? {};
+  for (const other of buttons) {
+    if (
+      other === button ||
+      other.target.kind !== 'bill' ||
+      other.target.lines.kind === 'time' ||
+      other.target.lines.relationId !== relationId
+    )
+      continue;
+    const { marks: _was, ...rest } = other.rules ?? {};
+    const rules = { ...(marks && { marks }), ...rest };
+    if (Object.keys(rules).length) other.rules = rules;
+    else delete other.rules;
+  }
+  const def = normalizeApplicationPackage(
+    work,
+  ) as VersionedNormalizedApplicationPackage;
+  for (const one of buttons) {
+    const problem = billRulesProblem(def, one);
+    if (problem) return invalid(problem);
+  }
   authored.documentGenerations = work.documentGenerations;
   return null;
 }

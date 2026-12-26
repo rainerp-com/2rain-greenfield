@@ -232,6 +232,9 @@ interface AgreedRecord {
   readonly state: string | null;
   readonly live: boolean;
   readonly parts: { readonly id: string; readonly amount: string | null }[];
+  /** STAGE-BILLS-1: lines an agreed total stands for, or that are never billed:
+   * the customer does not owe them. */
+  readonly notOwed: ReadonlySet<string>;
 }
 
 /** The live records of one type, each with the amounts it consists of. */
@@ -276,12 +279,14 @@ async function readRecords(
     live: boolean;
     part: string | null;
     amount: string | null;
+    mark: string | null;
   }>(
     `SELECT ${of.id}::text AS id, ${of.company} AS company, ${customer}::text AS customer,
             ${currencySql(of, work.currency, next)} AS currency,
             ${of.column(work.stateFieldId)}::text AS state, ${of.live} AS live,
             ${lines ? `${line(lines.id)}::text` : `${of.id}::text`} AS part,
-            ${lines ? line(lines.column(fieldId)) : of.column(fieldId)}::text AS amount
+            ${lines ? line(lines.column(fieldId)) : of.column(fieldId)}::text AS amount,
+            ${lines && work.marks ? `${line(lines.column(work.marks.fieldId))}::text` : 'NULL::text'} AS mark
        FROM ${of.table} t
        ${
          lines
@@ -296,10 +301,28 @@ async function readRecords(
     values,
   );
   if (rows.length > MAX_AGREED_LINES) return null;
-  const records = new Map<string, AgreedRecord>();
-  for (const { part, amount, ...row } of rows) {
-    const record = records.get(keyOf(row)) ?? { ...row, parts: [] };
-    if (part !== null) record.parts.push({ id: part, amount });
+  const records = new Map<
+    string,
+    AgreedRecord & { readonly notOwed: Set<string> }
+  >();
+  const has = (kind: 'agreed' | 'extra' | 'never', mark: string | null) =>
+    mark !== null && !!work.marks?.[kind].includes(mark);
+  const totals = new Set(
+    rows.flatMap((row) => (has('agreed', row.mark) ? [keyOf(row)] : [])),
+  );
+  for (const { part, amount, mark, ...row } of rows) {
+    const record = records.get(keyOf(row)) ?? {
+      ...row,
+      parts: [],
+      notOwed: new Set<string>(),
+    };
+    if (
+      part !== null &&
+      (has('never', mark) ||
+        (totals.has(keyOf(row)) && !has('agreed', mark) && !has('extra', mark)))
+    )
+      record.notOwed.add(part);
+    else if (part !== null) record.parts.push({ id: part, amount });
     records.set(keyOf(row), record);
   }
   return [...records.values()];
@@ -489,6 +512,7 @@ export async function ownAmount(
   const parts = new Map(stored?.parts.map(({ id, amount }) => [id, amount]));
   for (const [id, amount] of after.parts ?? [])
     if (amount === undefined) parts.delete(id);
+    else if (stored?.notOwed.has(id)) continue;
     else parts.set(id, amount);
   const partKey = (id: string) => keyOf({ id, company: recordOf.company });
   const rests = new Map<string, bigint | null>();

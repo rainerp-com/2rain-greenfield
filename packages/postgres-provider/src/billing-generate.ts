@@ -1,4 +1,4 @@
-import { agreedTotalOf } from './bill-rules-read.js';
+import { agreedTotalOf, lockCovers } from './bill-rules-read.js';
 import { BILL_RULE_WORDS } from '../../canonical-model/src/bill-rules.js';
 import {
   noteListCharges,
@@ -2782,6 +2782,8 @@ function generateExecutor(
             if (!row.rows[0]) throw unbound();
             return row.rows[0];
           };
+          // STAGE-BILLS-1: before the coverage, as a list of steps takes it.
+          await lockCovers(client, r.view, scope, entity.entityId, recordId);
           // The record's row first, for every press of the record and whatever
           // else changes what its lines owe: whoever comes second finds the
           // first one's draft, and lines are read only once it is held.

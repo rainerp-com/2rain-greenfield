@@ -652,6 +652,7 @@ function applyRefusal(
               ]
             : patch.target.kind === 'words' ||
                 patch.target.kind === 'ready' ||
+                patch.target.kind === 'rules' ||
                 patch.target.kind === 'takeBack'
               ? []
               : patch.target.sources.flatMap((src) => [

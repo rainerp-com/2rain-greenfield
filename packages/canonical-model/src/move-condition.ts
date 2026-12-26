@@ -386,6 +386,15 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
             relationId: id.optional(),
             lineEntityId: id.optional(),
           }),
+          /** STAGE-BILLS-1: which lines a total stands for, or never bills. */
+          marks: z
+            .strictObject({
+              fieldId: id,
+              agreed: z.array(id).max(12),
+              extra: z.array(id).max(12),
+              never: z.array(id).max(12),
+            })
+            .optional(),
           currency: creditCurrency,
           lines: z.array(z.strictObject({ relationId: id, entityId: id })),
           readQueryIds: z.array(id).min(1).max(2),

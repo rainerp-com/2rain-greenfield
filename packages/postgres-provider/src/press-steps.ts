@@ -117,7 +117,7 @@ const entityOf = (storage: StorageTargetPayloadV1, id: string): Entity => {
 };
 /** The label of a field, or of a stage by its own ID. */
 const labelOf = (
-  view: RequestRuntimeView,
+  view: Pick<RequestRuntimeView, 'projections'>,
   kind: 'fields' | 'states',
   id: string,
 ): string => {
@@ -139,8 +139,10 @@ const labelOf = (
     .find(({ optionId }) => optionId === id)?.label;
   return typeof label === 'string' ? `“${label}”` : 'another stage';
 };
-export const stateLabel = (view: RequestRuntimeView, id: string): string =>
-  labelOf(view, 'states', id);
+export const stateLabel = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  id: string,
+): string => labelOf(view, 'states', id);
 const civil = (instant: string, zone: string) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: zone,
@@ -1324,7 +1326,11 @@ async function draftsOf(
     }>(
       `SELECT line_id::text, item_id::text, issued, released
          FROM platform.open_item_supplied_by_receipt($1,$2,$3)`,
-      [press.principal, step.operationId, stepRequestKey(press.key, step.stepId)],
+      [
+        press.principal,
+        step.operationId,
+        stepRequestKey(press.key, step.stepId),
+      ],
     );
     for (const row of rows) {
       if (row.released || voided.has(row.item_id)) continue;
@@ -1343,7 +1349,11 @@ async function draftsOf(
         effect.kind === 'archiveRecordEffect' &&
         effect.entity.targetId === entityId,
     );
-    const expectedRevision = await revisionOf(read, { entityId, recordId }, 'asItIs');
+    const expectedRevision = await revisionOf(
+      read,
+      { entityId, recordId },
+      'asItIs',
+    );
     if (!archive || !expectedRevision)
       return stop(
         'What it drafted cannot be taken off its bill here. Remove it from the draft by hand first.',
@@ -1355,7 +1365,9 @@ async function draftsOf(
       expectedRevision,
     });
   };
-  for (const [recordId, lines] of [...made].sort(([a], [b]) => (a < b ? -1 : 1)))
+  for (const [recordId, lines] of [...made].sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  ))
     for (const { item } of types) {
       if (!item.lines) continue;
       const entity = (id: string) =>
@@ -1380,7 +1392,12 @@ async function draftsOf(
             WHERE h.tenant_id=$3 AND h.environment_id=$4 AND h.record_id=$1
               AND h.archived_at IS NULL AND l.archived_at IS NULL
             ORDER BY l.record_id`,
-          [recordId, item.states.draft, read.scope.tenantId, read.scope.environmentId],
+          [
+            recordId,
+            item.states.draft,
+            read.scope.tenantId,
+            read.scope.environmentId,
+          ],
         ),
       );
       if (!rows.length) continue;

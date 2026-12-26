@@ -37,16 +37,17 @@ import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
 import {
-  agreedTotalOf,
   billedBeforeTotal,
   followingDeposit,
-  stillWaits,
+  holdDraftsOf,
+  lockCovers,
+  standingOf,
 } from './bill-rules-read.js';
 import {
   BILL_RULE_WORDS,
   differenceOwed,
   differenceText,
-  lineMark,
+  withPercent,
 } from '../../canonical-model/src/bill-rules.js';
 import { DueTermsRefusal } from './due-terms.js';
 import { firstStageOf } from './first-stage.js';
@@ -106,7 +107,11 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { recordsAbove } from './record-above.js';
-import { actionLineOwner, listCharges } from './record-writer-transaction.js';
+import {
+  actionLineOwner,
+  inActionList,
+  listCharges,
+} from './record-writer-transaction.js';
 import { letGoLines } from './let-go.js';
 import { mergedInto } from './record-merge-state.js';
 import {
@@ -204,19 +209,6 @@ function refused(reason: string): never {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
 }
-
-/** STAGE-BILLS-1: a refusal of a press that has nothing to do, with why. */
-const nothingToBill = (
-  why: readonly { readonly text: string }[],
-  nothing: string,
-): Error =>
-  Object.assign(
-    new Error(oneSentenceEach([...why.map(({ text }) => text), nothing])),
-    {
-      code: 'SEMANTIC_OPERATION_INPUT_INVALID',
-      nothingLeft: why.map(({ text }) => text),
-    },
-  );
 
 /** CUSTOMER-TERMS-1: days to pay that cannot be told refuse the press. */
 const dueRefused = (error: unknown): never => {
@@ -781,6 +773,9 @@ export async function executeBill(
         }))
       )
         throw unbound();
+      // STAGE-BILLS-1: before it, one at a time for a record whose agreed total
+      // stands for all of it, whichever button or list bills it.
+      await lockCovers(client, r.view, scope, source.entityId, sourceId);
       // 1. The generation key: no row lock is taken before it (B4).
       await client.query(
         "SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen.bill:' || $1, 0))",
@@ -869,6 +864,16 @@ export async function executeBill(
             [recordName, ...read.lines.map(shownName)],
           ),
         );
+      /** STAGE-BILLS-1: nothing went wrong, and there is nothing to bill. */
+      const nothingToBill = (...sentences: readonly PressSentence[]): never => {
+        const said = sayFor(sentences, readable).map(({ text }) => text);
+        throw Object.assign(
+          new Error(
+            oneSentenceEach(said, [recordName, ...read.lines.map(shownName)]),
+          ),
+          { code: 'SEMANTIC_OPERATION_INPUT_INVALID', nothingLeft: said },
+        );
+      };
       const nameOf = (line: (typeof read.lines)[number]) =>
         `${shownName(line)} on ${recordName}`;
       const cannotBill = (line: (typeof read.lines)[number], why: string) =>
@@ -1321,10 +1326,12 @@ export async function executeBill(
               ),
             )
           : undefined;
-      if (followed === null)
-        refused(BILL_RULE_WORDS.depositMoved(recordName));
       const stageUpTo =
-        share && !typed && rules?.upTo ? percentUnits(rules.upTo) : null;
+        share && !typed
+          ? percentUnits(
+              rules?.upTo?.find(({ stateId }) => stateId === state)?.percent,
+            )
+          : null;
       if (share)
         for (const line of read.lines) {
           const agreedMinor = cents(line.cells.amount ?? null);
@@ -1356,7 +1363,7 @@ export async function executeBill(
           // A blank, zero, negative or broken amount is told as ever, below.
           if (agreedMinor == null || agreedMinor <= 0n) continue;
           const depositMinor = rules?.deposit
-            ? (followed?.get(line.record_id) ?? null)
+            ? (followed?.parts.get(line.record_id) ?? null)
             : cents(line.cells.deposit ?? null);
           shares.set(
             line.record_id,
@@ -1366,71 +1373,54 @@ export async function executeBill(
           );
         }
       const withdraw: string[] = [];
+      const notes: PressSentence[] = [];
+      const refusals: PressSentence[] = [];
       // STAGE-BILLS-1: the lines the owner's rules leave out of this bill, why.
-      const marked = (line: (typeof read.lines)[number]) =>
-        lineMark(rules?.marks, blank(line.cells.mark));
       const ruleScope = { client, storage, view: r.view, company };
       const thisRecord = { entityId: source.entityId, recordId: sourceId };
-      const total = rules?.marks
+      const marksNow = rules?.marks
         ? await withModuleRuntimeRole(client, () =>
-            agreedTotalOf(ruleScope, thisRecord),
+            standingOf(ruleScope, thisRecord),
           )
         : null;
-      const totalLines = new Set(total?.lineIds);
+      const total = marksNow?.totals[0];
       const leftOut = new Map<string, PressSentence>();
-      if (rules?.marks)
-        for (const line of read.lines) {
-          const mark = marked(line);
-          const why =
-            mark.kind === 'never'
-              ? BILL_RULE_WORDS.never(nameOf(line))
-              : total && mark.kind !== 'extra' && !totalLines.has(line.record_id)
-                ? BILL_RULE_WORDS.covered(nameOf(line), total.name)
-                : null;
-          if (why !== null)
-            leftOut.set(
-              line.record_id,
-              ofTaken(why, 'A line of this record is not billed.', [
-                ...told,
-                ...(total ? [total.entityId] : []),
-              ]),
-            );
-          else if (mark.kind === 'waits') {
-            const until = await withModuleRuntimeRole(client, () =>
-              stillWaits(
-                ruleScope,
-                thisRecord,
-                { entityId: lineEntity.entityId, recordId: line.record_id },
-                mark.until,
-                r.view,
-              ),
-            );
-            const amount = taken ? null : cents(line.cells.amount ?? null);
-            const code =
-              'code' in bill.currency
-                ? bill.currency.code
-                : blank(head.cells.currency);
-            if (until !== null)
-              leftOut.set(
-                line.record_id,
-                ofLine(
-                  BILL_RULE_WORDS.waits(
+      for (const line of marksNow ? read.lines : []) {
+        const is = marksNow!.lines.get(line.record_id);
+        if (!is) continue;
+        const amount = cents(is.amount);
+        const code =
+          'code' in bill.currency
+            ? bill.currency.code
+            : blank(head.cells.currency);
+        const why =
+          is.mark === 'never'
+            ? BILL_RULE_WORDS.never(nameOf(line))
+            : is.covered
+              ? BILL_RULE_WORDS.covered(nameOf(line), total!.name)
+              : is.waits !== null
+                ? BILL_RULE_WORDS.waits(
                     nameOf(line),
                     amount && code ? `${code} ${centsText(amount)}` : null,
-                    until,
-                  ),
-                  'A line of this record is not billed yet.',
-                ),
-              );
-          }
-        }
-      /** What the rules said: nothing went wrong, so a list goes on. */
-      const quiet = new Set<PressSentence>();
+                    is.waits,
+                  )
+                : null;
+        if (why !== null)
+          leftOut.set(
+            line.record_id,
+            ofLine(why, 'A line of this record is not billed now.'),
+          );
+        else if (is.neverBooked)
+          notes.push(
+            ofLine(
+              BILL_RULE_WORDS.neverBooked(nameOf(line)),
+              'A line of this record was to wait, and there is nothing to wait for.',
+            ),
+          );
+      }
       const sayLeftOut = (lineId: string) => {
         const why = leftOut.get(lineId);
-        if (!why || quiet.has(why)) return;
-        quiet.add(why);
-        notes.push(why);
+        if (why && !notes.includes(why)) notes.push(why);
       };
       /**
        * PRICED-SUPPLY-1: draft rows to replace, by source line. `kept`: issue
@@ -1452,8 +1442,6 @@ export async function executeBill(
           quantity: string | null;
         }
       >();
-      const notes: PressSentence[] = [];
-      const refusals: PressSentence[] = [];
       // CREDIT-FREES-1: the deposit of a share that was credited and is billed
       // again is proposed a second time; whether it was used is said.
       const again = [...shares].flatMap(([lineId, next]) =>
@@ -1852,15 +1840,33 @@ export async function executeBill(
         for (const line of read.lines) {
           const row = draftedNow.get(line.record_id);
           const price = cents(line.cells.amount ?? null);
+          const expected = cents(line.cells.expected ?? null);
+          const actual = cents(line.cells.actual ?? null);
+          // Only where the line is billed at the price of its expected cost:
+          // any other amount was somebody's own, and theirs to look at.
+          const priced =
+            price != null &&
+            expected != null &&
+            price === withPercent(expected, difference.percent);
           const owed =
-            !held || !price || price < 0n || leftOut.has(line.record_id)
+            !held || !priced || price <= 0n || leftOut.has(line.record_id)
               ? null
-              : differenceOwed(
-                  cents(line.cells.expected ?? null),
-                  cents(line.cells.actual ?? null),
-                  difference.percent,
-                );
-          const open = owed === null ? 0n : owed - (done.get(line.record_id) ?? 0n);
+              : differenceOwed(expected, actual, difference.percent);
+          if (
+            held &&
+            !priced &&
+            !leftOut.has(line.record_id) &&
+            actual != null &&
+            actual !== expected
+          )
+            notes.push(
+              ofLine(
+                BILL_RULE_WORDS.byHand(nameOf(line)),
+                'A line of this record came in at another cost. Look at it by hand.',
+              ),
+            );
+          const open =
+            owed === null ? 0n : owed - (done.get(line.record_id) ?? 0n);
           const now = row && states.get(row.line_id);
           const stands =
             row !== undefined &&
@@ -1889,7 +1895,6 @@ export async function executeBill(
               ),
               'A line of this record came in lower than expected.',
             );
-            quiet.add(why);
             notes.push(why);
           }
           if (open > 0n && !stands) pending.push({ line, more: open });
@@ -1899,24 +1904,48 @@ export async function executeBill(
         withdraw.push(...[...draftedNow.values()].map((row) => row.line_id));
       }
       // STAGE-BILLS-1: the total stands for all of it, so it is never owed
-      // beside work that was billed before it was agreed.
-      const before =
-        total && pending.some(({ line }) => totalLines.has(line.record_id))
-          ? await withModuleRuntimeRole(client, () =>
-              billedBeforeTotal(ruleScope, thisRecord),
-            )
-          : [];
-      /** STAGE-BILLS-1: work for nobody, such as on a machine of our own. */
+      // beside work that was billed before it was agreed. The drafts that hold
+      // such work are held first: one that is being issued is waited for.
+      /** Work for nobody, such as on a machine of our own. */
       let nobody: PressSentence | undefined;
-      if (before.length)
-        refusals.push({
-          text: BILL_RULE_WORDS.billedBefore(
-            total!.name,
-            [...new Set(before.map(({ number }) => number))].join(' and '),
+      if (marksNow && marksNow.totals.length > 1)
+        refusals.push(
+          ofLine(
+            BILL_RULE_WORDS.twoTotals(marksNow.totals.map(({ name }) => name)),
+            'Two lines of this record are both marked as its agreed total.',
           ),
-          plain: BILL_RULE_WORDS.billedBeforePlain,
-          about: toldBill,
-        });
+        );
+      const totalPending =
+        total && pending.some(({ line }) => line.record_id === total.id);
+      if (totalPending) {
+        await holdDraftsOf(client, ruleScope, thisRecord);
+        const before = await withModuleRuntimeRole(client, () =>
+          billedBeforeTotal(ruleScope, thisRecord),
+        );
+        if (before.length)
+          refusals.push({
+            text: BILL_RULE_WORDS.billedBefore(
+              total.name,
+              [...new Set(before.map(({ number }) => number))].join(' and '),
+            ),
+            plain: BILL_RULE_WORDS.billedBeforePlain,
+            about: toldBill,
+          });
+      }
+      if (
+        total &&
+        cents(marksNow!.lines.get(total.id)?.amount ?? null) === null
+      ) {
+        // Nothing beside it is billed either: what is owed is not known yet.
+        const line = liveLines.get(total.id);
+        const why = BILL_RULE_WORDS.totalEmpty(
+          line ? nameOf(line) : total.name,
+        );
+        notes.push(
+          ofLine(why, 'The agreed total of this record has no amount.'),
+        );
+        pending.splice(0);
+      }
       if (shut) refusals.push(shut);
       else if (stop && (pending.length || stop.ended)) refusals.push(stopped());
       else if (pending.length && (party === null || currency === null))
@@ -2065,6 +2094,7 @@ export async function executeBill(
                   : differenceText(
                       said.get(line.record_id) ?? shownName(line),
                       wordsLength,
+                      difference?.words,
                     ),
             });
           if (part && describeFieldId)
@@ -2226,7 +2256,6 @@ export async function executeBill(
               ),
               'A line of this record came in higher than expected; the difference is billed as a line of its own.',
             );
-            quiet.add(why);
             notes.push(why);
           }
           // Said, never blocked: the bill is still a draft.
@@ -2344,7 +2373,6 @@ export async function executeBill(
               notFromStockSentence(takenWords(line)),
               'A line of this record does not come from stock and is not billed by this button.',
             );
-            quiet.add(why);
             notes.push(why);
           }
         if (lines.length && compared.unnamed)
@@ -2382,16 +2410,8 @@ export async function executeBill(
         );
       if (!lines.length && !withdraw.length) {
         notes.push(...(await editedLines([], [])));
-        if (
-          party === null &&
-          refusals.length === 1 &&
-          refusals[0] === nobody &&
-          notes.every((one) => quiet.has(one))
-        )
-          throw nothingToBill(
-            sayFor([nobody!, ...notes], readable),
-            sayFor([nobody!], readable)[0]!.text,
-          );
+        if (party === null && refusals.length === 1 && refusals[0] === nobody)
+          nothingToBill(nobody!, ...notes);
         if (refusals.length)
           refuseWith(
             ...refusals.slice(0, -1),
@@ -2400,7 +2420,10 @@ export async function executeBill(
           );
         // EVERY-LINKED-1: nothing typed is never read as everything.
         if (share && !typed && stageUpTo === null && !refusals.length)
-          refuseWith(ofRecord(SAY_UP_TO, SAY_UP_TO));
+          throw Object.assign(new Error(SAY_UP_TO), {
+            code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+            nothingLeft: [BILL_RULE_WORDS.noPercent(generation.label)],
+          });
         // N6: every live line is zero or blank.
         if (!taken && skipped && skipped === read.lines.length)
           refuseWith(
@@ -2409,23 +2432,10 @@ export async function executeBill(
               'Nothing on this record was billed.',
             ),
           );
-        // STAGE-BILLS-1: only what the owner's rules leave out: nothing went
-        // wrong, so an action that has other steps goes on and says it.
-        if (notes.length && notes.every((one) => quiet.has(one)))
-          throw nothingToBill(
-            sayFor(notes, readable),
-            sayFor(
-              [
-                ofRecord(
-                  `Nothing new to bill on ${recordName}.`,
-                  'Nothing new to bill on this record.',
-                ),
-              ],
-              readable,
-            )[0]!.text,
-          );
         // What this press would have noted is lost with it: say it here.
-        refuseWith(
+        // STAGE-BILLS-1: "nothing to bill", whatever else there is to say, is an
+        // answer: an action that has other steps goes on, and says it.
+        nothingToBill(
           ...notes,
           ofRecord(
             `Nothing new to bill on ${recordName}.`,
@@ -2456,6 +2466,7 @@ export async function executeBill(
             recordId: sourceId,
             counterpartyId: party ?? '',
             currency: currency ?? '',
+            besideCharges: rules !== undefined || inActionList(),
           })))
         : undefined;
       // SECTIONS-ONE-BILL-1: shares of records that belong to one and the same

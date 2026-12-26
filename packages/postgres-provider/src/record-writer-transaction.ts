@@ -491,6 +491,9 @@ export function listCharges(recordId: string): readonly ChargedLine[] {
   const attempt = held.getStore()?.attempt;
   return (attempt && chargedByList.get(attempt)?.get(recordId)) ?? [];
 }
+/** STAGE-BILLS-1: whether a confirmed list of steps runs now. */
+export const inActionList = (): boolean =>
+  held.getStore()?.attempt?.whole === true;
 /** The record type whose stage does not hold this line back, if any. */
 export function actionLineOwner(recordId: string): string | undefined {
   const attempt = held.getStore()?.attempt;

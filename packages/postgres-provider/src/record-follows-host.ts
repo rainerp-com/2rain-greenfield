@@ -4,6 +4,7 @@
  * is over in the stages its design calls off (`overStates`), and started in
  * any stage in which the owner did not say that it still follows.
  */
+import { billKeyOrder } from './bill-rules-read.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -647,7 +648,9 @@ export async function lockFollows(
       ({ recordId }) =>
         `northstar.docgen:${JSON.stringify([view.tenantId, view.environmentId, company, recordId])}`,
     );
-    await take([...new Set([...engines, ...turns, ...sources])].sort());
+    await take(
+      [...new Set([...engines, ...turns, ...sources])].sort(billKeyOrder),
+    );
     const booked = [
       ...listed
         .filter(({ compiled }) => stepFamily(compiled) === 'booking')

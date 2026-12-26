@@ -120,7 +120,7 @@ export function columnOf(
 }
 
 /** The text a line is known by: its first one. */
-const nameColumnOf = (entity: Entity): string | undefined => {
+export const nameColumnOf = (entity: Entity): string | undefined => {
   const text = entity.columns.find(
     (c) =>
       c.fieldContract.fieldKind === 'textFieldType' &&
@@ -1038,8 +1038,13 @@ export async function agreedPriceOf(
       `SELECT record_id::text AS id, ${text ? `${text}::text` : 'NULL::text'} AS name
          FROM ${fulfillmentTable(lines)}
         WHERE ${HERE} AND ${columnOf(storage, lines, relationId)} = $1
-          AND archived_at IS NULL AND ${columnOf(storage, lines, amountFieldId)} > 0
-          ${marked ? `AND ${columnOf(storage, lines, marked.fieldId)}::text = ANY($2::text[])` : ''}
+          AND archived_at IS NULL
+          AND ${
+            // A total of 0.00, or one not filled in, stands for the work too.
+            marked
+              ? `${columnOf(storage, lines, marked.fieldId)}::text = ANY($2::text[])`
+              : `${columnOf(storage, lines, amountFieldId)} > 0`
+          }
         ORDER BY record_id`,
       marked ? [record.recordId, marked.options] : [record.recordId],
     );

@@ -207,6 +207,7 @@ import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
+import { billRulesSentences } from './bill-rules-draft.js';
 import { readySentence } from './ready-to-bill-draft.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
@@ -1495,6 +1496,10 @@ export function renderReleaseDiff(input: {
         ...changedWordsSentences(to, before, generation),
         ...changedDraftName(from, to, before, generation),
         ...changedReadySentences(to, before, generation),
+        ...(JSON.stringify(before.rules ?? null) ===
+        JSON.stringify(generation.rules ?? null)
+          ? []
+          : billRulesSentences(to, generation)),
       );
       // RECORD-FOLLOWS-2: a live button that writes a choice from now on.
       const now = buttonMarkWords(to, generation);

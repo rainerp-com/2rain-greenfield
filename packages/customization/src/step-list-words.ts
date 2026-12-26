@@ -223,6 +223,9 @@ export function storedStepPlace(
       );
 }
 
+const BILLS_OR_GOES_ON =
+  'It bills what is still to bill onto a draft invoice; this step does not issue it, and nothing is sent. When there is nothing new to bill, the action goes on, and the page says what was left out and why. Only a person on the page can confirm the action: an automation, an import or the assistant that presses it today is refused from then on.';
+
 /** What an engine action's step does, for the owner and the approver alike. */
 export function actionStepSentence(
   source: string,
@@ -231,6 +234,8 @@ export function actionStepSentence(
   kind: StepActionKind,
   /** STEPS-2: on a record the list makes itself. */
   made = false,
+  /** STAGE-BILLS-1: with nothing to bill the action goes on. */
+  goesOn = false,
 ): string {
   const draft =
     kind === 'clockIn' || kind === 'clockOut'
@@ -240,7 +245,7 @@ export function actionStepSentence(
         : stepPosts(kind)
           ? ' The person reads the same figures as before that button, and exactly those are posted: if one changed since, nothing happens and they read them again. An automation never does it.'
           : ' The person reads what it drafts before they confirm.';
-  return `When a person confirms “${action}” on a ${source}, the same confirmation also does ${place}. ${made && kind === 'setField' ? 'It is written on the new record, before anything of it is posted, with the same checks as editing it by hand.' : MAKES[kind](source)}${draft} The person needs the right to do it themselves; if they may not, or it is refused, nothing of the action happens.`;
+  return `When a person confirms “${action}” on a ${source}, the same confirmation also does ${place}. ${made && kind === 'setField' ? 'It is written on the new record, before anything of it is posted, with the same checks as editing it by hand.' : goesOn && kind === 'billLines' ? BILLS_OR_GOES_ON : MAKES[kind](source)}${draft} The person needs the right to do it themselves; if they may not, or it is refused, nothing of the action happens.`;
 }
 
 /** The list one action does now, numbered in the order the steps run. */
@@ -290,6 +295,7 @@ export function storedActionSentence(
     storedStepPlace(design, own, step, steps),
     act.kind,
     step.madeBy !== undefined,
+    step.whenNothing === 'goOn',
   );
 }
 

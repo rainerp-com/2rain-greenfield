@@ -765,11 +765,27 @@ export async function openDraftsOf(
     readonly recordId: string;
     readonly counterpartyId: string;
     readonly currency: string;
+    /** STAGE-BILLS-1: also a draft of its charges that stands there already. */
+    readonly besideCharges?: boolean;
   },
 ): Promise<string | undefined> {
   // LOST-UNIT-1B: before any other, what this very list charged for its time.
   const charged = listCharges(asked.recordId);
-  const rows = [...charged, ...(await draftedRows(client, asked))];
+  const rows = [
+    ...charged,
+    ...(await draftedRows(client, asked)),
+    ...(asked.besideCharges
+      ? (
+          await client.query<(typeof charged)[number]>(
+            `SELECT s.line_id::text, s.item_id::text, t.line_revision::text
+               FROM platform.open_item_supplied_by_source($1,$2::uuid) s
+              CROSS JOIN LATERAL platform.open_item_supplied_of(s.item_id) t
+              WHERE NOT s.issued AND t.line_id = s.line_id`,
+            [asked.entityId, asked.recordId],
+          )
+        ).rows
+      : []),
+  ];
   const states = await suppliedLineStates(
     client,
     asked.storage,

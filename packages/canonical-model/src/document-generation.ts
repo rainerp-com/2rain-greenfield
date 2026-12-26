@@ -4,6 +4,7 @@ import type {
   VersionedNormalizedApplicationPackage,
 } from './schemas.js';
 import { SHARE_TEXT_LENGTH } from './bill-share.js';
+import type { BillRules } from './bill-rules.js';
 import { createHash } from 'node:crypto';
 
 import { mayGiveTimeBack } from './billing.js';
@@ -1433,13 +1434,22 @@ export function billRulesProblem(
   const { lines } = target;
   const source = v6.entities.find((e) => e.entityId === decl.sourceEntityId);
   const table = lineTable(v6, decl.sourceEntityId, lines.relationId);
-  if (!source || !table) return 'Choose a button that bills the lines of a record.';
+  if (!source || !table)
+    return 'Choose a button that bills the lines of a record.';
   const { marks, difference, deposit, upTo } = rules;
-  if (
-    upTo !== undefined &&
-    !(lines.kind === 'relation' && lines.share && Number(upTo) <= 100 && Number(upTo) > 0)
-  )
-    return `“${decl.label}” does not bill in shares, or the percent is not above 0 and up to 100.`;
+  if (upTo) {
+    const states = statesOf(v6, source.entityId);
+    if (lines.kind !== 'relation' || !lines.share)
+      return `“${decl.label}” does not bill in shares, so no stage says up to which percent.`;
+    if (
+      new Set(upTo.map(({ stateId }) => stateId)).size !== upTo.length ||
+      upTo.some(
+        ({ stateId, percent }) =>
+          !states.has(stateId) || Number(percent) > 100 || Number(percent) <= 0,
+      )
+    )
+      return `Choose stages of ${source.label}, each once, and a percent above 0 and up to 100 for each.`;
+  }
   if (marks) {
     const choice = v6.fields.find(
       (f) =>
@@ -1456,16 +1466,45 @@ export function billRulesProblem(
       ...(marks.agreed ?? []),
       ...(marks.extra ?? []),
       ...(marks.never ?? []),
-      ...(marks.waits ?? []).map(({ optionId }) => optionId),
     ];
-    if (!named.length) return `Say what at least one “${choice.label}” means.`;
-    if (named.some((one) => !options.has(one)) || new Set(named).size !== named.length)
-      return `Give each “${choice.label}” one meaning.`;
+    const waiting = (marks.waits ?? []).map(({ optionId }) => optionId);
+    if (!named.length && !waiting.length)
+      return `Say what at least one “${choice.label}” means.`;
+    if (
+      [...named, ...waiting].some((one) => !options.has(one)) ||
+      new Set(named).size !== named.length ||
+      new Set(waiting).size !== waiting.length ||
+      waiting.some(
+        (one) => marks.agreed?.includes(one) || marks.never?.includes(one),
+      )
+    )
+      return `Give each “${choice.label}” one meaning. Only an ordinary line or an extra can wait.`;
+    // What a line is holds for the line, whichever button bills it.
+    const other = documentGenerationsOf(def).find(
+      (g) =>
+        g.operationId !== decl.operationId &&
+        g.target.kind === 'bill' &&
+        g.target.lines.kind !== 'time' &&
+        g.target.lines.relationId === lines.relationId &&
+        canonicalize((g.rules?.marks ?? null) as never) !==
+          canonicalize(marks as never),
+    );
+    if (other)
+      return `“${other.label}” bills ${table.label} too, so its lines mean the same there. Say it of both buttons.`;
+    const priced =
+      marks.agreed &&
+      documentGenerationsOf(def).find(
+        (g) =>
+          g.sourceEntityId === source.entityId &&
+          g.target.kind === 'bill' &&
+          g.target.lines.kind === 'relation' &&
+          g.target.lines.share,
+      );
+    if (priced)
+      return `“${priced.label}” bills an agreed price of ${source.label} in shares, so there is no agreed total beside it.`;
     // What was taken has a price for each piece, never one for the record.
     if (marks.agreed && lines.kind === 'taken')
       return `“${decl.label}” bills what was taken from stock. Put the agreed total on a list that is billed by its amount.`;
-    if (marks.agreed && lines.kind === 'relation' && lines.share)
-      return `“${decl.label}” bills a line in shares, which is an agreed price already.`;
     for (const { until } of marks.waits ?? []) {
       if (until.kind === 'back') {
         if (!bookedRoles(v6, decl.sourceEntityId).length)
@@ -1523,7 +1562,9 @@ export function billRulesProblem(
       return `Choose two amounts of ${table.label}, in cents and in the currency that is billed: what it was to cost, and what it did cost.`;
     if (!lines.words)
       return `Say first what each line of “${decl.label}” is for: a difference is a line of its own that says why.`;
-    if ([expected.fieldId, actual.fieldId].includes(lines.amountFieldId as never))
+    if (
+      [expected.fieldId, actual.fieldId].includes(lines.amountFieldId as never)
+    )
       return `Choose costs of ${table.label}, not the amount “${decl.label}” bills.`;
   }
   if (deposit) {
@@ -1550,7 +1591,10 @@ export function billRulesProblem(
 
 /** The record types that book under this one: itself, and its lines. */
 export function bookedRoles(
-  def: { readonly operations: readonly unknown[]; readonly relations: readonly Relation[] },
+  def: {
+    readonly operations: readonly unknown[];
+    readonly relations: readonly Relation[];
+  },
   entityId: string,
 ): readonly string[] {
   const owners = new Set(
@@ -3129,6 +3173,8 @@ export function collectedFromIds(
  */
 export function billedFromIds(
   bill: DocumentGenerationBillTarget,
+  /** STAGE-BILLS-1: what the line is, and the cost its price was made of. */
+  rules?: BillRules,
 ): readonly string[] {
   const { lines, earned } = bill;
   if (lines.kind !== 'relation') return [];
@@ -3144,6 +3190,8 @@ export function billedFromIds(
     ...(lines.copy ?? []).map((cell) => cell.from),
     ...(lines.words?.ownFieldId ? [lines.words.ownFieldId] : []),
     ...(lines.words?.link ? [lines.words.link.relationId] : []),
+    ...(rules?.marks ? [rules.marks.fieldId] : []),
+    ...(rules?.difference ? [rules.difference.expectedFieldId] : []),
   ];
 }
 

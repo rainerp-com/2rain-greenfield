@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import { lockCovers } from './bill-rules-read.js';
+import { inActionList } from './record-writer-transaction.js';
 import {
   BAND_TABLE_ROW_CAP,
   billableCents,
@@ -442,9 +444,14 @@ export async function executeBillTime(
         }))
       )
         throw unbound();
-      // 1. MANY-MAKERS-1: the key of the draft the record's buttons share, then
-      // one press at a time on this record's time, whichever button: the order
-      // in which a list of steps takes them (STAGE-BILLS-1, `stepKeyTexts`).
+      // STAGE-BILLS-1: as the button that bills lines, in the same order.
+      await lockCovers(client, r.view, scope, source.entityId, sourceId);
+      // 1. One press at a time on this record's time, whichever button.
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [timeBillingKey(scope, source.entityId, sourceId)],
+      );
+      // MANY-MAKERS-1: and the key of the draft the record's buttons share.
       await lockRecordDraft(
         client,
         scope,
@@ -452,10 +459,6 @@ export async function executeBillTime(
         source.entityId,
         bill.documentEntityId,
         sourceId,
-      );
-      await client.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        [timeBillingKey(scope, source.entityId, sourceId)],
       );
       const head = (
         await withModuleRuntimeRole(client, () =>
@@ -786,15 +789,8 @@ export async function executeBillTime(
         (entry) => entry.seconds !== null && !covered.has(entry.entryId),
       );
       const running = entries.filter((entry) => entry.seconds === null).length;
-      // STAGE-BILLS-1: what is only not billed yet, or comes to nothing, stops
-      // no action that bills time as one of its steps.
-      const calm = new Set<PressSentence>();
-      const noteCalm = (one: PressSentence) => {
-        calm.add(one);
-        notes.push(one);
-      };
       if (running)
-        noteCalm(
+        notes.push(
           ofTime(
             running === 1
               ? 'One clock is still running; its time is not billed yet.'
@@ -830,7 +826,7 @@ export async function executeBillTime(
         ? ended.length - open.length + (more.length - moreNow.length)
         : 0;
       if (waiting)
-        noteCalm(
+        notes.push(
           ofTime(
             `${String(waiting)} time ${waiting === 1 ? 'entry is' : 'entries are'} not approved: ${
               approvedAt === undefined
@@ -1112,7 +1108,7 @@ export async function executeBillTime(
         });
       }
       if (nothing)
-        noteCalm(
+        notes.push(
           ofTime(
             `${String(nothing)} time ${nothing === 1 ? 'entry comes' : 'entries come'} to 0.00 and ${nothing === 1 ? 'was' : 'were'} not billed.`,
             'Some time of this record comes to nothing and was not billed.',
@@ -1225,7 +1221,8 @@ export async function executeBillTime(
               : [`No new time to bill on ${recordName}.`]),
             ...sayFor(notes, readable).map(({ text }) => text),
           ]),
-          !refusals.length && notes.every((one) => calm.has(one))
+          // STAGE-BILLS-1: an answer, whatever else there is to say.
+          !refusals.length
             ? [
                 `No new time to bill on ${recordName}.`,
                 ...sayFor(notes, readable).map(({ text }) => text),
@@ -1247,6 +1244,7 @@ export async function executeBillTime(
               recordId: sourceId,
               counterpartyId: party,
               currency,
+              besideCharges: inActionList(),
             })
           : undefined);
       const claims = suppliedClaims(r.view, undecided);

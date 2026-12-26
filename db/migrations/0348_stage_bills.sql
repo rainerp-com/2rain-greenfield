@@ -1,17 +1,17 @@
 -- STAGE-BILLS-1: when a stage is reached, prepare the bill.
--- Whether everything these records booked has gone out and is back: the record that is billed and
--- its lines. True only where something did come back and nothing is planned or out; a unit that was
--- reported lost has ended and does not come back. One yes or no, of the caller's own company set.
-CREATE FUNCTION platform.bookings_all_back(owners uuid[]) RETURNS boolean
+-- How the bookings of these records stand, the record that is billed and its lines: `none` was ever
+-- made, one is still `open` (held, confirmed or out), or all of them are `over`, whatever way each
+-- ended: back, cancelled, no show, its hours past, lost or exchanged. One word, and no booking told.
+CREATE FUNCTION platform.bookings_of_records(owners uuid[]) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(bool_and(f.state NOT IN ('hold','confirmed','inUse')) AND bool_or(f.state IN ('returned','completed')), false)
+  SELECT CASE WHEN count(*) = 0 THEN 'none' WHEN bool_or(f.state IN ('hold','confirmed','inUse')) THEN 'open' ELSE 'over' END
     FROM platform.booking_owner_cursors o
     JOIN platform.booking_commitments f USING (tenant_id, environment_id, owner_key)
     WHERE (o.tenant_id, o.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
       AND o.record_id = ANY(owners) AND f.parent_id IS NULL AND f.binding->>'operation' IS DISTINCT FROM 'recordOutage'
 $$;
-REVOKE ALL ON FUNCTION platform.bookings_all_back(uuid[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.bookings_all_back(uuid[]) TO north_star_runtime;
+REVOKE ALL ON FUNCTION platform.bookings_of_records(uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.bookings_of_records(uuid[]) TO north_star_runtime;
 
 -- The bill lines one step of an earlier press supplied, for the action that takes that press back:
 -- by the receipt of the step, whoever pressed it.
