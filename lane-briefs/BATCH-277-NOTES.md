@@ -38,3 +38,10 @@ Base: the head of packet/BATCH-276. Merge its later commits when they come; once
   2. FREE STOCK: the list must subtract what is asked by kind, or say so at the item; else it says "takes 1" where Take refuses (`stock.askedByKind`).
   3. A LOST UNIT: a later hire keeps its booking, marked `unitLost`: the list says "the booked one is lost, choose another"; the hire never vanishes, and nobody is sent to fetch a lost unit.
   One test each in pick-sheet-booked; in booking-binding-schema.ts keep both `quantity` and `unitLost`. Points 1 and 2 when KIND-COUNT-1 joins, point 3 at once.
+- **PRICE-LIST-ANY-1: code accepted, take `9c2843ab5` now** (its last tests and record follow; read origin/claude/review-PRICE-LIST-ANY-1). MIGRATION: next free number, starting from your last text plus this packet's ONE row; its own 0347 would reopen what three other packets closed.
+- **PRICE-LIST-ANY-1 with LINK-START-1: twelve conflicts in the same save. Four lose money rules in silence, BINDING, one test with figures each:**
+  1. The early return in `refillAfterLinkSet` must not skip the LINES when the order itself has no starting rule: a changed customer would keep the old prices (108.00 instead of 102.00).
+  2. When a customer or an item changes because ANOTHER link did, the lines are asked again; `linkedAt` reads `startedLinks` first.
+  3. `fillingWhatMayChange` keeps the stop after a refusal, the "Since then" try, and the entry for orders where only the lines are priced.
+  4. Two equal prices still REFUSE; LINK-START-1 alone would let the old price stay.
+  packet/LINK-SET-LATER-S3 has merged both already (84bda25e6, 85c815b51): look how it settled them, but do not take it over unread, these four may be wrong there too. After this merge push at once and write 'joined save ready' in the record: the reviewer reads only these four points before anything goes to GitHub.
