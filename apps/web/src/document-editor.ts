@@ -95,6 +95,7 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
+import { lineTableLook, pageLook, tonePill } from './page-look.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   DATE_TIME_VALUE_VERSION,
@@ -3685,13 +3686,15 @@ async function editorResponse(
         s.fields.map((f) => [f.id, f.label.text] as const),
       ),
     );
+    // SCREENS-UPGRADE-1: the record page's own look, on its entry form too.
+    const look = pageLook(recordSurface, buffer.header.record);
     const headerParts = await Promise.all(
       headerFields.map(async (boundField, index) => {
         const labelOverride = labels.get(boundField.fieldId);
         const field = labelOverride
           ? { ...boundField, label: labelOverride }
           : boundField;
-        const html = await control(
+        const plain = await control(
           definition.headerFormSurfaceId,
           buffer.header,
           field,
@@ -3699,6 +3702,13 @@ async function editorResponse(
           frozen || lockedHeaderFields.has(field.fieldId),
           null,
         );
+        const off = look?.greyedOut(field.fieldId);
+        const tone = look?.tone('field', field.fieldId);
+        const html =
+          off === undefined
+            ? plain
+            : `<span class="field-off" inert>${plain}</span><p class="form-field__hint" data-field-off>Greyed out: ${h(off)}</p>`;
+        const marks = look?.fieldMarks(field.fieldId) ?? '';
         const label = `${h(field.label)}${
           field.presentation?.kind !== 'derived' &&
           !field.dateOnly &&
@@ -3707,14 +3717,14 @@ async function editorResponse(
             ?.temporal?.timezoneSemantics === 'utcInstant'
             ? ' (UTC)'
             : ''
-        }${required(definition.headerFormSurfaceId, field.fieldId)}`;
+        }${required(definition.headerFormSurfaceId, field.fieldId)}${tone ? tonePill(tone) : ''}`;
         const wide =
           field.presentation?.kind === 'multiline' ? ' form-field--wide' : '';
         return field.reference || unseenIn(buffer.header, field.fieldId)
-          ? `<div class="form-field form-field--reference${wide}" role="group" aria-labelledby="${h(controlId(buffer.header.id, field.fieldId))}-label"><span class="form-field__label" id="${h(controlId(buffer.header.id, field.fieldId))}-label">${label}</span>${html}</div>`
+          ? `<div class="form-field form-field--reference${wide}"${marks} role="group" aria-labelledby="${h(controlId(buffer.header.id, field.fieldId))}-label"><span class="form-field__label" id="${h(controlId(buffer.header.id, field.fieldId))}-label">${label}</span>${html}</div>`
           : // The label names only its control; a problem shown after the
             // control describes it (aria-describedby) without renaming it.
-            `<div class="form-field${wide}"><label class="form-field__label" for="${h(controlId(buffer.header.id, field.fieldId))}">${label}</label>${html}</div>`;
+            `<div class="form-field${wide}"${marks}><label class="form-field__label" for="${h(controlId(buffer.header.id, field.fieldId))}">${label}</label>${html}</div>`;
       }),
     );
     // The fields the job needs first, then the rest behind "More details",
@@ -3744,12 +3754,25 @@ async function editorResponse(
     // visual aid, never the only label.
     // A line's fields declared `disclosure: 'more'` wait in its own More
     // cell (LOOK-1 round 3); each control keeps its own accessible name.
-    const lineMore = lineInputFields.some(
-      (field) => field.disclosure === 'more',
+    // SCREENS-UPGRADE-1: a column the company hid waits there too, so what a
+    // person may or must fill is never out of reach.
+    const linesOf = recordSurface.composition?.children.find((child) =>
+      sameLines(child, definition),
     );
-    const shownLineFields = lineInputFields.filter(
-      (field) => field.disclosure !== 'more',
-    );
+    const lineLook = linesOf
+      ? lineTableLook(recordSurface, linesOf.datasetId)
+      : null;
+    const lineOrder = lineLook
+      ? [
+          ...lineLook.arrange(lineInputFields, (field) => field.fieldId),
+          ...lineInputFields.filter((field) => lineLook.hidden(field.fieldId)),
+        ].filter((field, at, all) => all.indexOf(field) === at)
+      : lineInputFields;
+    const waits = (field: (typeof lineInputFields)[number]) =>
+      field.disclosure === 'more' || lineLook?.hidden(field.fieldId) === true;
+    const lineMore = lineOrder.some(waits);
+    const shownLineFields = lineOrder.filter((field) => !waits(field));
+    const lineWidth = (fieldId: string) => lineLook?.marks(fieldId) ?? '';
     const figure = (fieldId: string) =>
       DECIMAL_KINDS.includes(
         shape(definition.lineFormSurfaceId).inputs.get(fieldId)?.kind ?? '',
@@ -3769,7 +3792,7 @@ async function editorResponse(
         if (line.removed)
           return `<tr data-draft-line="${h(line.id)}" class="draft-line draft-line--removed"><td colspan="${shownLineFields.length + (lineMore ? 2 : 1)}">Line ${number} · removed · pending governed archive</td></tr>`;
         const rendered = await Promise.all(
-          lineInputFields.map(async (field, position) => ({
+          lineOrder.map(async (field) => ({
             field,
             // A saved line's link is shown, never offered: the update
             // contract carries no relations, so a picker would change nothing.
@@ -3780,21 +3803,20 @@ async function editorResponse(
                     definition.lineFormSurfaceId,
                     line,
                     field,
-                    index * 100 + position,
+                    // A control's number stays when its column moves.
+                    index * 100 + lineInputFields.indexOf(field),
                     frozen,
                     `Line ${number} ${field.label.toLowerCase()}`,
                   )) + savedBasis(line, field.fieldId),
           })),
         );
         const cells = rendered
-          .filter(({ field }) => field.disclosure !== 'more')
+          .filter(({ field }) => !waits(field))
           .map(
             ({ field, html }) =>
               `<td data-label="${h(field.label)}"${figure(field.fieldId)} class="draft-line__cell draft-line__cell--${field.reference ? 'reference' : field.presentation?.kind === 'derived' ? 'derived' : 'value'}">${html}</td>`,
           );
-        const moreFields = rendered.filter(
-          ({ field }) => field.disclosure === 'more',
-        );
+        const moreFields = rendered.filter(({ field }) => waits(field));
         const moreHtml = moreFields.map(({ html }) => html).join('');
         const more = lineMore
           ? `<td class="draft-line__cell draft-line__cell--more"><details class="draft-line-more"${moreHtml.includes('aria-invalid="true"') ? ' open' : ''}><summary aria-label="${h(`More for line ${String(number)}`)}">More</summary><div class="draft-line-more__fields">${moreFields.map(({ field, html }) => `<div class="draft-line-more__field"><span aria-hidden="true">${h(field.label)}</span>${html}</div>`).join('')}</div></details></td>`
@@ -3809,7 +3831,7 @@ async function editorResponse(
       `<table class="draft-lines form-fields"><thead><tr>${shownLineFields
         .map(
           (field) =>
-            `<th scope="col"${figure(field.fieldId)} class="draft-lines__heading draft-lines__heading--${field.reference ? 'reference' : field.presentation?.kind === 'derived' ? 'derived' : 'value'}">${h(field.label)}${field.presentation?.kind === 'derived' ? '' : required(definition.lineFormSurfaceId, field.fieldId)}</th>`,
+            `<th scope="col"${figure(field.fieldId)}${lineWidth(field.fieldId)} class="draft-lines__heading draft-lines__heading--${field.reference ? 'reference' : field.presentation?.kind === 'derived' ? 'derived' : 'value'}">${h(field.label)}${field.presentation?.kind === 'derived' ? '' : required(definition.lineFormSurfaceId, field.fieldId)}</th>`,
         )
         .join(
           '',
@@ -3904,6 +3926,17 @@ async function editorResponse(
     throw error;
   }
 }
+
+/** The table of a record page that lists the lines this editor types. */
+const sameLines = (
+  child: NonNullable<
+    CompiledSurfaceDefinition['composition']
+  >['children'][number],
+  editor: SurfaceDocumentEditor,
+) =>
+  child.parent?.relationId === editor.parentRelationId &&
+  child.parent.value.source === 'record' &&
+  child.parent.value.field === 'recordId';
 
 function acknowledge(
   buffer: Buffer,

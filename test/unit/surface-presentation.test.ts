@@ -132,6 +132,8 @@ test('the placement model names every surface kind and a tone target set, derive
     'boardCard',
     'metricCard',
     'homeSection',
+    'button',
+    'lineTable',
   ]);
   assert.ok(TONE_PLACEMENTS.every((k) => PLACEMENT_KINDS.includes(k)));
   const model = normalizeApplicationPackage(base) as unknown as {

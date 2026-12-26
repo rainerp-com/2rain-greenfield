@@ -32,6 +32,7 @@ import {
   renderCorrectionForm,
   renderCorrectionReview,
   loadTimeEntries,
+  linePageOf,
 } from './surface-composition.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
@@ -715,6 +716,7 @@ import {
   type ListTotals,
   ROW_FIELDS,
   ROW_LIST,
+  type PopupButton,
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
@@ -752,6 +754,7 @@ import {
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { loadRowButtons, type RowButton } from './page-look.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import {
@@ -3020,6 +3023,23 @@ async function renderSurfaceRuntimeWithDataInContext(
               saved: url.searchParams.get('saved'),
             },
           };
+        const rowButtons = await loadRowButtons(
+          view,
+          findRelatedSurface(
+            view,
+            selection.selected,
+            selection.surfaces,
+            'record',
+          ),
+          compositionScope ?? null,
+          gateways.operationGateway,
+          !!edit,
+        );
+        if (rowButtons.length && data.declaredList)
+          data = {
+            ...data,
+            declaredList: { ...data.declaredList, rowButtons },
+          };
       }
       if (gateways.recordNumbers && data.status === 'READY') {
         const unnumbered = await gateways.recordNumbers
@@ -3627,6 +3647,22 @@ async function renderSurfaceRuntimeWithDataInContext(
             data.records[0],
           ),
         };
+      }
+      if (data.status === 'READY' && data.composition) {
+        // SCREENS-UPGRADE-1: a line page's own buttons, on each of its rows.
+        const lineButtons: Record<string, readonly RowButton[]> = {};
+        for (const { definition } of data.composition.children) {
+          const found = await loadRowButtons(
+            view,
+            linePageOf(view, definition),
+            compositionScope ?? null,
+            gateways.operationGateway,
+            false,
+          );
+          if (found.length) lineButtons[definition.datasetId] = found;
+        }
+        if (Object.keys(lineButtons).length)
+          data.composition.rowButtons = lineButtons;
       }
       if (
         data.status === 'READY' &&
@@ -13236,8 +13272,8 @@ async function recordPopupButtons(
   scope: string | null,
   gateway: SemanticOperationGateway,
   composition?: CompositionData,
-) {
-  if (!surface.popupActions) return '';
+): Promise<PopupButton[]> {
+  if (!surface.popupActions) return [];
   const offered = await availablePopups(
     view,
     surface.popupActions,
@@ -13246,15 +13282,10 @@ async function recordPopupButtons(
     gateway,
     compositionValueResolver(composition),
   );
-  const buttons = offered
-    .map(
-      ({ revision }) =>
-        `<form method="post" action="${escapeHtml(url)}"><input type="hidden" name="compositionAction" value="${escapeHtml(revision.actionId)}"><button class="secondary-action" data-action-id="${escapeHtml(revision.actionId)}">${escapeHtml(revision.label.text)}</button></form>`,
-    )
-    .join('');
-  return buttons
-    ? `<details class="action-overflow"><summary>Custom actions</summary><div class="action-overflow__menu">${buttons}</div></details>`
-    : '';
+  return offered.map(({ revision }) => ({
+    actionId: revision.actionId,
+    html: `<form method="post" action="${escapeHtml(url)}"><input type="hidden" name="compositionAction" value="${escapeHtml(revision.actionId)}"><button class="secondary-action" data-action-id="${escapeHtml(revision.actionId)}">${escapeHtml(revision.label.text)}</button></form>`,
+  }));
 }
 
 function renderImportRefusal(

@@ -368,6 +368,14 @@ import {
 
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import {
+  pageLook,
+  rowButtonsHtml,
+  toneMark,
+  tonePill as partTonePill,
+  type PageLook,
+  type RowButton,
+} from './page-look.js';
 import { pressNotesHtml, type PressNotes } from './press-notes.js';
 import { renderFilesFields } from './files-fields.js';
 import {
@@ -582,6 +590,8 @@ export interface SurfaceComponentRenderResult {
  * instant the request's "before today" views were counted at.
  */
 export interface DeclaredListRenderData {
+  /** SCREENS-UPGRADE-1: the record page's buttons shown on every row. */
+  readonly rowButtons?: readonly RowButton[];
   /** SCREENS-UPGRADE-1: the Edit form a row's values are typed for. */
   readonly edit?: RecordEdit | null;
   /** The value that was pressed, and the row just saved. */
@@ -931,7 +941,7 @@ export type SurfaceDataRenderState =
       readonly inquirySection?: RecordInquirySection;
       readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
-      readonly popupButtons?: string;
+      readonly popupButtons?: readonly PopupButton[];
       readonly compositionTask?: string;
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
@@ -1830,6 +1840,23 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               ? `${href}#${action.section}`
               : null;
           },
+          ...(detail && data.declaredList.rowButtons?.length
+            ? {
+                rowButtons: (record: SemanticRecordDto, title: string) => {
+                  const form = relatedSurface(context, 'form');
+                  return rowButtonsHtml(
+                    detail,
+                    record,
+                    data.declaredList!.rowButtons!,
+                    detailHref(record) ?? '',
+                    form && editableNow(context, detail, record)
+                      ? surfaceHref(form, record.recordId, false, context)
+                      : null,
+                    title,
+                  );
+                },
+              }
+            : {}),
           selectionCell: hasNamedSlot(context.surface, 'bulkActions')
             ? (record, title) =>
                 selectionCell(formId, record, recordLabel, title)
@@ -2367,6 +2394,7 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
     context.surface.composition?.presentation
   ) {
     const composition = context.data.composition;
+    lookOf(context);
     return slotPanel(
       context,
       renderCompositionHeader(
@@ -5538,6 +5566,39 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   }
 }
 
+/** SCREENS-UPGRADE-1: one added button, before the page's look places it. */
+export interface PopupButton {
+  readonly actionId: string;
+  readonly html: string;
+}
+
+/**
+ * The look of the record this page shows. What the company put beside a field
+ * or in a section is known once the command bar was drawn, so it is drawn
+ * first; the bar's own slot draws it again.
+ */
+function lookOf(context: SurfaceComponentContext): PageLook | null {
+  const data = context.data;
+  const record =
+    (data?.status === 'READY' ? data.composition?.record : undefined) ??
+    recordFrom(data);
+  const look = pageLook(context.surface, record);
+  if (look && record && !look.drawn) {
+    look.startBar();
+    renderCommandBar(context);
+  }
+  return look;
+}
+
+/** The look of a form's record page: how wide its fields are, what is off. */
+function formLook(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto | null,
+): PageLook | null {
+  const page = relatedSurface(context, 'record');
+  return page ? pageLook(page, record) : null;
+}
+
 function renderCommandBar(context: SurfaceComponentContext): string {
   if (context.data?.status === 'READY' && context.data.compositionTask)
     return slotPanel(context, '', 'command-bar-slot');
@@ -5558,6 +5619,10 @@ function renderCommandBar(context: SurfaceComponentContext): string {
   const commands = record ? recordCommands(context, record) : [];
   const composition =
     context.data?.status === 'READY' ? context.data.composition : undefined;
+  const look = pageLook(context.surface, composition?.record ?? record);
+  look?.startBar();
+  const offer = (buttonId: string, html: string) =>
+    look?.offer(buttonId, html) ?? html;
   const next = composition && recordNextStep(context, composition, commands);
   const nextActionId =
     next && 'action' in next ? next.action.actionId : undefined;
@@ -5596,10 +5661,16 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     update &&
     documentEditable &&
     operationAvailableForRecord(update, record)
-      ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, record.recordId, false, context))}">Edit</a>`
+      ? offer(
+          'edit',
+          `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, record.recordId, false, context))}">Edit</a>`,
+        )
       : '';
   const create = form
-    ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`
+    ? offer(
+        'create',
+        `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`,
+      )
     : '';
   const customize =
     context.data?.status === 'READY' && context.data.customizeHref
@@ -5607,9 +5678,17 @@ function renderCommandBar(context: SurfaceComponentContext): string {
         escapeHtml(context.data.customizeHref) +
         '">Customize</a>'
       : '';
+  const added =
+    context.data?.status === 'READY'
+      ? (context.data.popupButtons ?? [])
+          .map(({ actionId, html }) => offer(actionId, html))
+          .join('')
+      : '';
   const popups =
     context.data?.status === 'READY'
-      ? (context.data.popupButtons ?? '') + (context.data.contactCommands ?? '')
+      ? (added
+          ? `<details class="action-overflow"><summary>Custom actions</summary><div class="action-overflow__menu">${added}</div></details>`
+          : '') + (context.data.contactCommands ?? '')
       : '';
   if (progressiveActions) {
     const secondary: string[] = [];
@@ -5625,17 +5704,24 @@ function renderCommandBar(context: SurfaceComponentContext): string {
         secondary.length < 2 && visibleTransition(context, command)
           ? secondary
           : overflow;
-      destination.push(renderCapabilityCommand(context, record!, command));
+      const button = offer(
+        command.operationId,
+        renderCapabilityCommand(context, record!, command),
+      );
+      if (button) destination.push(button);
     }
     overflow.push(
       record
-        ? renderLifecycleForm(context, record) + mergeLink(context, record)
+        ? offer('archive', renderLifecycleForm(context, record)) +
+            mergeLink(context, record)
         : '',
       menu,
+      look?.menu ?? '',
     );
     const otherActions = overflow.join('');
     const more = otherActions + technical;
     const controls =
+      (look?.front ?? '') +
       edit +
       secondary.join('') +
       (more
@@ -5652,14 +5738,19 @@ function renderCommandBar(context: SurfaceComponentContext): string {
   }
   const actions = commands
     .sort(commandPresentationOrder)
-    .map((command) => renderCapabilityCommand(context, record!, command))
+    .map((command) =>
+      offer(
+        command.operationId,
+        renderCapabilityCommand(context, record!, command),
+      ),
+    )
     .join('');
   const lifecycle = record
-    ? renderLifecycleOverflow(context, record, technical)
+    ? renderLifecycleOverflow(context, record, technical, look)
     : '';
   return slotPanel(
     context,
-    `${compositionActions}<div class="command-bar" aria-label="Record commands">${popups}${edit}${create}${customize}${actions}${lifecycle}${menu}</div>`,
+    `${compositionActions}<div class="command-bar" aria-label="Record commands">${look?.front ?? ''}${popups}${edit}${create}${customize}${actions}${lifecycle}${menu}</div>`,
     'command-bar-slot',
   );
 }
@@ -5822,6 +5913,8 @@ export function renderLayoutSection(
   mode: 'form' | 'detail',
   mapHtml = '',
   domId = '',
+  /** SCREENS-UPGRADE-1: its colour, its rule's word and buttons put in it. */
+  look?: { readonly mark: string; readonly word: string; readonly end: string },
 ): string {
   const wrap = (html: string) =>
     mode === 'form'
@@ -5854,7 +5947,7 @@ export function renderLayoutSection(
     label = escape(section.label.text);
   return mode === 'form'
     ? `<fieldset class="form-field--wide"${domId ? ` id="${domId}"` : ''} data-layout-section="${id}"><legend>${label}</legend>${content}</fieldset>`
-    : `<section class="panel" data-composition-fields data-layout-section="${id}"><h2>${label}</h2>${content}${mapHtml}</section>`;
+    : `<section class="panel" data-composition-fields data-layout-section="${id}"${look?.mark ?? ''}><h2>${label}${look?.word ?? ''}</h2>${content}${mapHtml}${look?.end ?? ''}</section>`;
 }
 
 function renderLayoutDetailSection(
@@ -5864,9 +5957,13 @@ function renderLayoutDetailSection(
   cells?: Readonly<Record<string, string>>,
   map?: string,
 ): string {
+  const look = lookOf(context);
+  if (look?.hides('formSection', section.id)) return '';
+  const tone = look?.tone('formSection', section.id);
   return renderLayoutSection(
     section,
     (field) => {
+      if (look?.hides('field', field.id)) return undefined;
       // Composed reads have already formatted the bound column. Operation read-backs carry field IDs.
       const value = cells
         ? escapeHtml(cells[field.binding] ?? '—')
@@ -5875,11 +5972,20 @@ function renderLayoutDetailSection(
       const empty = cells
         ? isQuietFigure(cells[field.binding])
         : stored === null || stored === undefined || stored === '';
-      return `<div data-field-id="${escapeHtml(field.id)}"${empty ? ' data-field-quiet' : ''}><dt>${escapeHtml(field.label.text)}</dt><dd>${value}</dd></div>`;
+      const after = look?.fieldAfter(field.id) ?? '';
+      return `<div data-field-id="${escapeHtml(field.id)}"${empty && !after ? ' data-field-quiet' : ''}${look?.fieldMarks(field.id) ?? ''}><dt>${escapeHtml(field.label.text)}</dt><dd>${value}${after}</dd></div>`;
     },
     escapeHtml,
     'detail',
     map,
+    '',
+    look
+      ? {
+          mark: toneMark(tone),
+          word: tone ? partTonePill(tone) : '',
+          end: look.beside('section', section.id),
+        }
+      : undefined,
   );
 }
 
@@ -7888,6 +7994,7 @@ function renderSections(context: SurfaceComponentContext): string {
     context.data?.status === 'READY' ? context.data.addressMaps : undefined;
   if (context.data?.status === 'READY' && context.data.composition) {
     const data = context.data.composition;
+    lookOf(context);
     if (!layout)
       return renderCompositionFields(context.surface, data) + documents;
     const progress = layout.blocks.some((b) => b.kind === 'progression')
@@ -7942,7 +8049,31 @@ function renderSections(context: SurfaceComponentContext): string {
       slotPanel(
         context,
         record
-          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`}`
+          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${
+              layout
+                ? layout.sections
+                    .map((section) =>
+                      renderLayoutDetailSection(
+                        context,
+                        section,
+                        record,
+                        undefined,
+                        maps?.[section.id],
+                      ),
+                    )
+                    .join('')
+                : `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds
+                    .filter(
+                      (fieldId) => !lookOf(context)?.hides('field', fieldId),
+                    )
+                    .map(
+                      (fieldId) =>
+                        `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}${lookOf(context)?.fieldMarks(fieldId) ?? ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}${lookOf(context)?.fieldAfter(fieldId) ?? ''}</dd></div>`,
+                    )
+                    .join(
+                      '',
+                    )}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`
+            }`
           : dataDiagnostic('QUERY_NOT_FOUND'),
         'sections-slot',
       ) + documents
@@ -8410,10 +8541,13 @@ function renderLifecycleOverflow(
   context: SurfaceComponentContext,
   record: SemanticRecordDto,
   extra = '',
+  look: PageLook | null = null,
 ): string {
-  const lifecycleForm = renderLifecycleForm(context, record);
-  return lifecycleForm || extra
-    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${lifecycleForm}${mergeLink(context, record)}${extra}</div></details>`
+  const own = renderLifecycleForm(context, record);
+  const lifecycleForm = look?.offer('archive', own) ?? own;
+  const moved = look?.menu ?? '';
+  return lifecycleForm || extra || moved
+    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${moved}${lifecycleForm}${mergeLink(context, record)}${extra}</div></details>`
     : '';
 }
 
@@ -8862,6 +8996,21 @@ export const ROW_LIST = 'rowList';
  * script (surface-client.ts) adds "Saving…", Ctrl/Cmd+Enter and the
  * unsaved-changes prompt on top.
  */
+/** A document out of its editable stages offers no Edit on its row either. */
+function editableNow(
+  context: SurfaceComponentContext,
+  page: CompiledSurfaceDefinition,
+  record: SemanticRecordDto,
+): boolean {
+  const editor = page.documentEditor;
+  if (!editor?.stateFieldId) return true;
+  const state = record.values[editor.stateFieldId];
+  return (
+    state === undefined ||
+    editor.editableStateIds?.some((one) => one === state) === true
+  );
+}
+
 function renderFormActions(
   context: SurfaceComponentContext,
   record: SemanticRecordDto | null,
@@ -8974,11 +9123,15 @@ function renderFormFields(
                 context,
                 picker,
                 labels.get(picker.relationId),
+              ).replace(
+                '<div class="form-field',
+                `<div${formLook(context, record)?.fieldMarks(picker.relationId) ?? ''} class="form-field`,
               ),
             ] as const,
         )
       : [],
   );
+  const look = formLook(context, record);
   const first = formFieldIds(surface)
     .filter(
       (fieldId) =>
@@ -9091,7 +9244,19 @@ function renderFormFields(
         waits && !refused
           ? ` data-show-when="value:${escapeHtml(waits.on)}" data-show-values="${escapeHtml(JSON.stringify(waits.values))}"`
           : '';
-      const html = `<div class="form-field" id="${domId}"${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
+      // SCREENS-UPGRADE-1: greyed out, a field keeps what it holds and is
+      // sent as it is; the reason stands under it.
+      const off = refused ? undefined : look?.greyedOut(fieldId);
+      const tone = look?.tone('field', fieldId);
+      const controlHtml =
+        off === undefined
+          ? control.html
+          : `<span class="field-off" inert>${control.html}</span><span class="sr-only">${escapeHtml(typeof shown === 'string' ? shown : '')}</span>`;
+      const offHtml =
+        off === undefined
+          ? ''
+          : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${errorHtml}${unavailableValue}${off === undefined ? emptyIntent : ''}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -9958,6 +10123,8 @@ export interface DeclaredListRenderInput {
   readonly recordLabel: string;
   readonly records: readonly SemanticRecordDto[];
   /** Where a row's action leads, or `null` when it cannot be linked. */
+  /** SCREENS-UPGRADE-1: the record page's own buttons put on every row. */
+  readonly rowButtons?: (record: SemanticRecordDto, title: string) => string;
   readonly rowActionHref: (
     record: SemanticRecordDto,
     action: DeclaredListRowAction,
@@ -10585,8 +10752,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       : null;
   };
   const rowActions =
-    (list.rowActions ?? []).length > 0 &&
-    input.records.some((record) => rowAction(record) !== null);
+    !!input.rowButtons ||
+    ((list.rowActions ?? []).length > 0 &&
+      input.records.some((record) => rowAction(record) !== null));
   // The row's one action -- the first whose condition holds -- as a link to
   // its record page at the named section, named with the row it opens.
   const actionCell = (record: SemanticRecordDto, title: string) => {
@@ -10594,9 +10762,11 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     const chosen = rowAction(record);
     const action = chosen?.action;
     const href = chosen?.href;
+    const own = input.rowButtons?.(record, title) ?? '';
     // A row whose only action repeats its title link shows nothing here.
     const declared = chosen ? null : declaredRowAction(list, record);
     if (
+      !own &&
       declared &&
       input.detailHref(record) !== null &&
       input.rowActionHref(record, declared) === input.detailHref(record)
@@ -10605,8 +10775,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     return `<td data-column-label="Actions" data-cell-role="actions">${
       action && href
         ? `<a class="secondary-action" href="${escapeHtml(href)}" data-row-action="${escapeHtml(action.actionId)}" aria-label="${escapeHtml(`${action.label} ${title}`)}">${escapeHtml(action.label)}</a>`
-        : '<span class="muted">—</span>'
-    }</td>`;
+        : own
+          ? ''
+          : '<span class="muted">—</span>'
+    }${own}</td>`;
   };
   // A heading before the first row of each group. The rows come from the
   // server in this order, so a group is never split within the List; its

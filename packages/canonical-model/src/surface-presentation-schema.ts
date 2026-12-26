@@ -18,6 +18,11 @@ import type { ValidationPredicate } from './formula-validation.js';
 export const PRESENTATION_READER = 47;
 /** SCREENS-UPGRADE-1: a column drawn as a bar, which an older reader refuses. */
 export const PRESENTATION_BAR_READER = 241;
+/**
+ * SCREENS-UPGRADE-1: a record page's own look: field widths, line columns,
+ * buttons, and what is hidden, greyed out or coloured when something is true.
+ */
+export const PRESENTATION_PAGE_READER = 245;
 export const PRESENTATION_MEMBER_VERSION = 1;
 
 export const PLACEMENT_KINDS = [
@@ -33,12 +38,16 @@ export const PLACEMENT_KINDS = [
   'boardCard',
   'metricCard',
   'homeSection',
+  'button',
+  'lineTable',
 ] as const;
 export type PlacementKind = (typeof PLACEMENT_KINDS)[number];
 
 /** The placements a tone may target; buttons (slice 2) use the others too. */
 export const TONE_PLACEMENTS = [
   'field',
+  'formSection',
+  'button',
   'listCell',
   'listRow',
   'lineRow',
@@ -50,6 +59,11 @@ export const TONE_PLACEMENTS = [
 export const RENDERED_TONE_PLACEMENTS: ReadonlySet<string> = new Set([
   'listCell',
   'listRow',
+  'field',
+  'formSection',
+  'button',
+  'lineRow',
+  'lineCell',
 ]);
 
 /** The closed STATUS_ROLES plus `neutral` (a status with no role). */
@@ -68,8 +82,44 @@ export const FIELD_SPANS = ['full', 'half', 'third', 'quarter'] as const;
 export const FIELD_HEIGHTS = ['small', 'medium', 'large'] as const;
 export const CARD_SIZES = ['small', 'medium', 'large'] as const;
 export const DENSITIES = ['comfortable', 'compact'] as const;
-/** Sizing targets this release renders. Form fields and cards: slice 4. */
-export const RENDERED_SIZING: ReadonlySet<string> = new Set(['listColumn']);
+/** Sizing targets this release renders. Cards: slice 4. */
+export const RENDERED_SIZING: ReadonlySet<string> = new Set([
+  'listColumn',
+  'formField',
+  'lineColumn',
+  'lineTable',
+]);
+
+/**
+ * What a button is for, never how it is painted: the application gives each
+ * its own colours, so a dangerous one looks the same on every page.
+ */
+export const BUTTON_PURPOSES = ['main', 'ordinary', 'quiet', 'danger'] as const;
+export type ButtonPurpose = (typeof BUTTON_PURPOSES)[number];
+export const BUTTON_ICONS = [
+  'check',
+  'cross',
+  'plus',
+  'edit',
+  'print',
+  'send',
+  'calendar',
+  'clock',
+  'truck',
+  'box',
+  'invoice',
+  'person',
+  'phone',
+  'flag',
+  'wrench',
+  'arrow',
+  'lock',
+] as const;
+export type ButtonIcon = (typeof BUTTON_ICONS)[number];
+/** The buttons every record page has, beside those with an ID of their own. */
+export const PAGE_BUTTONS = ['edit', 'create', 'archive'] as const;
+export const MAX_BUTTON_LOOKS = 24;
+export const MAX_STATE_RULES = 24;
 
 /**
  * The shared CONDITION block is the ADR-0076 kernel unchanged: comparisons,
@@ -130,6 +180,7 @@ const id = z
     /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
   );
 const sectionId = z.string().min(1).max(512);
+export const ButtonIdSchema = z.union([z.enum(PAGE_BUTTONS), id]);
 
 const placement = {
   formHeader: z.strictObject({
@@ -189,6 +240,16 @@ const placement = {
     kind: z.literal('homeSection'),
     slotId: sectionId,
   }),
+  button: z.strictObject({
+    schemaVersion: version,
+    kind: z.literal('button'),
+    buttonId: ButtonIdSchema,
+  }),
+  lineTable: z.strictObject({
+    schemaVersion: version,
+    kind: z.literal('lineTable'),
+    tableId: sectionId,
+  }),
 } as const satisfies Record<PlacementKind, z.ZodType>;
 
 /** A placement by canonical IDs, never labels. */
@@ -205,11 +266,15 @@ export const PlacementSchema = z.discriminatedUnion('kind', [
   placement.boardCard,
   placement.metricCard,
   placement.homeSection,
+  placement.button,
+  placement.lineTable,
 ]);
 export type Placement = z.infer<typeof PlacementSchema>;
 
 export const TonePlacementSchema = z.discriminatedUnion('kind', [
   placement.field,
+  placement.formSection,
+  placement.button,
   placement.listCell,
   placement.listRow,
   placement.lineRow,
@@ -218,6 +283,37 @@ export const TonePlacementSchema = z.discriminatedUnion('kind', [
   placement.metricCard,
 ]);
 export type TonePlacement = z.infer<typeof TonePlacementSchema>;
+
+/** What a rule may hide; a field and a button may be greyed out instead. */
+export const StatePlacementSchema = z.discriminatedUnion('kind', [
+  placement.field,
+  placement.formSection,
+  placement.button,
+  placement.lineTable,
+]);
+export type StatePlacement = z.infer<typeof StatePlacementSchema>;
+
+/**
+ * One button's look. `place` is one of the page's own places, never a
+ * position in pixels: beside a field, at the end of a section, in the bar, in
+ * the More menu, or on every row that lists these records.
+ */
+export const ButtonLookSchema = z.strictObject({
+  schemaVersion: version,
+  buttonId: ButtonIdSchema,
+  purpose: z.enum(BUTTON_PURPOSES).optional(),
+  icon: z.enum(BUTTON_ICONS).optional(),
+  place: z
+    .discriminatedUnion('at', [
+      z.strictObject({ at: z.literal('bar') }),
+      z.strictObject({ at: z.literal('menu') }),
+      z.strictObject({ at: z.literal('rows') }),
+      z.strictObject({ at: z.literal('section'), sectionId }),
+      z.strictObject({ at: z.literal('field'), fieldId: id }),
+    ])
+    .optional(),
+});
+export type ButtonLook = z.infer<typeof ButtonLookSchema>;
 
 export const SizingSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -240,6 +336,26 @@ export const SizingSchema = z.discriminatedUnion('kind', [
     schemaVersion: version,
     kind: z.literal('card'),
     size: z.enum(CARD_SIZES),
+  }),
+  z.strictObject({
+    schemaVersion: version,
+    kind: z.literal('lineColumn'),
+    tableId: sectionId,
+    fieldId: id,
+    width: z.enum(COLUMN_WIDTHS),
+    overflow: z.enum(COLUMN_OVERFLOWS),
+  }),
+  /**
+   * A line table's columns: those named first, in this order, the rest after
+   * them. A hidden one leaves the table; where lines are typed it waits under
+   * More, so nothing a person must fill is ever out of reach.
+   */
+  z.strictObject({
+    schemaVersion: version,
+    kind: z.literal('lineTable'),
+    tableId: sectionId,
+    order: z.array(id).max(40),
+    hidden: z.array(id).max(40),
   }),
 ]);
 export type Sizing = z.infer<typeof SizingSchema>;
@@ -277,6 +393,19 @@ export function surfacePresentationRevisionSchema(
     /** The word shown and the accessible reason ("Short of stock"). */
     reason: LayoutTextSchema,
   });
+  /**
+   * It changes what a person sees, never what they may do: the server judges
+   * every button and field again by its own rules.
+   */
+  const stateRule = z.strictObject({
+    schemaVersion: version,
+    ruleId: id,
+    target: StatePlacementSchema,
+    when: predicate,
+    effect: z.enum(['hide', 'disable']),
+    /** Shown beside what is greyed out ("Already invoiced"). */
+    reason: LayoutTextSchema,
+  });
   return z.strictObject({
     schemaVersion: version,
     version: z.literal(PRESENTATION_MEMBER_VERSION),
@@ -295,12 +424,18 @@ export function surfacePresentationRevisionSchema(
         }),
       )
       .max(8),
+    /** Only on a record page, and only when it states any. */
+    buttons: z.array(ButtonLookSchema).min(1).max(MAX_BUTTON_LOOKS).optional(),
+    states: z.array(stateRule).min(1).max(MAX_STATE_RULES).optional(),
   });
 }
 export type SurfacePresentationRevision = z.infer<
   ReturnType<typeof surfacePresentationRevisionSchema>
 >;
 export type ToneRule = SurfacePresentationRevision['toneRules'][number];
+export type StateRule = NonNullable<
+  SurfacePresentationRevision['states']
+>[number];
 
 /** The compiled surface key: the member, plus pinned operand types per rule. */
 export function compiledPresentationSchema(
