@@ -1,0 +1,219 @@
+/**
+ * STAGE-BILLS-1: the forms “What the lines of a bill are” and “When this stage
+ * is reached, prepare the bill”, over the repair shop of the PostgreSQL test:
+ * what they offer, what they write, what the approver reads, and what is
+ * refused in words.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { billRulesSubmission } from '../../apps/web/src/customize-screen.js';
+import { billRulesProblem } from '../../packages/canonical-model/src/document-generation.js';
+import type { BillRules } from '../../packages/canonical-model/src/bill-rules.js';
+import {
+  billRuleButtons,
+  billRulesSentences,
+  draftBillRules,
+  draftStageBill,
+  stageBillTargets,
+} from '../../packages/customization/src/bill-rules-draft.js';
+import { JOB } from '../helpers/proof-jobs.js';
+import { entity, field, N } from '../helpers/proof-names.js';
+import { COST } from '../helpers/proof2-repair-stock-steps.js';
+import {
+  KIND,
+  kind,
+  SHOP_BEFORE,
+  SHOP_RULES,
+} from '../helpers/stage-bills-steps.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
+
+const authored = composeSteps(SHOP_BEFORE).authored as Record<string, never>;
+const buttons = billRuleButtons(authored);
+const costs = buttons.find(({ label }) => label === 'Bill costs')!;
+
+test('it offers listed values, and an agreed total only for amounts', () => {
+  assert.deepEqual(
+    buttons.map(({ label, mayTotal }) => [label, mayTotal]).sort(),
+    [
+      ['Bill costs', true],
+      ['Bill what was taken', false],
+    ],
+  );
+  assert.deepEqual(
+    costs.choices.map(({ id, options }) => [id, options.length]),
+    [[KIND, 4]],
+  );
+  assert.equal(costs.books, false, 'a job of this shop books nothing');
+  assert.deepEqual(
+    costs.costs
+      .map(({ label }) => label)
+      .filter((one) => /xpected|Came/u.test(one)),
+    ['Expected', 'Came in at'],
+  );
+  assert.equal(costs.now, null);
+});
+
+test('the form sends back exactly the rules it shows', () => {
+  const sent = billRulesSubmission(buttons, {
+    billRules: costs.button,
+    billChoice: KIND,
+    [`is:${kind('agreed_total')}`]: 'agreed',
+    [`is:${kind('extra')}`]: 'extra',
+    [`is:${kind('ours')}`]: 'never',
+    [`is:${kind('ordinary')}`]: '',
+    differenceExpected: field(`${COST}_expected`),
+    differenceActual: field(`${COST}_came_in_at`),
+    differencePercent: '20',
+  });
+  assert.deepEqual(sent, { button: costs.button, rules: SHOP_RULES });
+  assert.deepEqual(draftBillRules(buttons, sent).target, {
+    kind: 'rules',
+    button: costs.button,
+    rules: SHOP_RULES,
+  });
+  // Nothing said takes all of it off.
+  assert.equal(
+    billRulesSubmission(buttons, { billRules: costs.button }).rules,
+    null,
+  );
+  assert.throws(
+    () =>
+      billRulesSubmission(buttons, {
+        billRules: costs.button,
+        differenceExpected: field(`${COST}_expected`),
+      }),
+    /needs both amounts/u,
+  );
+  assert.throws(
+    () => draftBillRules(buttons, { button: 'another', rules: null }),
+    /Choose a listed button/u,
+  );
+});
+
+const refusalOf = (rules: BillRules) => {
+  const design = authored as unknown as Parameters<typeof billRulesProblem>[0];
+  const button = (
+    authored.documentGenerations as unknown as Parameters<
+      typeof billRulesProblem
+    >[1][]
+  ).find((one) => one.label === 'Bill costs')!;
+  return billRulesProblem(design, { ...button, rules });
+};
+test('what cannot be meant is refused in words', () => {
+  const marks = { fieldId: KIND };
+  assert.equal(refusalOf(SHOP_RULES), null);
+  for (const [rules, words] of [
+    [
+      { marks: { ...marks, agreed: [kind('extra')], extra: [kind('extra')] } },
+      /one meaning/u,
+    ],
+    [
+      {
+        marks: {
+          ...marks,
+          agreed: [kind('extra')],
+          waits: [{ optionId: kind('extra'), until: { kind: 'back' } }],
+        },
+      },
+      /Only an ordinary line or an extra can wait/u,
+    ],
+    [
+      {
+        marks: {
+          ...marks,
+          waits: [{ optionId: kind('extra'), until: { kind: 'back' } }],
+        },
+      },
+      /books nothing, so nothing of it comes back/u,
+    ],
+    [{ marks: { ...marks, agreed: ['nowhere'] } }, /one meaning/u],
+    [
+      {
+        difference: {
+          expectedFieldId: field(`${COST}_expected`),
+          actualFieldId: field(`${COST}_expected`),
+          percent: '20',
+        },
+      },
+      /two amounts/u,
+    ],
+    [{ deposit: { fieldId: field(`${COST}_expected`) } }, /billed in shares/u],
+    [
+      { upTo: [{ stateId: `${N}state.${JOB}_completed`, percent: '40' }] },
+      /does not bill in shares/u,
+    ],
+  ] as const)
+    assert.match(String(refusalOf(rules as BillRules)), words);
+});
+
+test('the approver reads what each mark does, and how far it reaches', () => {
+  const button = (
+    authored.documentGenerations as unknown as Parameters<
+      typeof billRulesSentences
+    >[1][]
+  ).find((one) => one.label === 'Bill costs')!;
+  const said = billRulesSentences(authored, {
+    ...button,
+    rules: SHOP_RULES,
+  }).join('\n');
+  assert.match(said, /“Kind” is “Agreed total” is the agreed total/u);
+  assert.match(said, /by no button and no action/u);
+  assert.match(said, /linked to it come beside it/u);
+  assert.match(said, /also “Ordinary”, is an ordinary line/u);
+  assert.match(said, /The bill never shows a cost or the percentage/u);
+  assert.match(
+    billRulesSentences(authored, button).join('\n'),
+    /bills every line again/u,
+  );
+});
+
+test('a stage writes one ordinary step for each button, and the way back', () => {
+  const targets = stageBillTargets(authored);
+  const jobs = targets.find((one) => one.entity === entity(JOB))!;
+  const complete = jobs.actions.find((one) => one.action === 'Complete')!;
+  assert.deepEqual(complete.bills, [
+    'Bill what was taken',
+    'Bill costs',
+    'Bill time',
+  ]);
+  assert.deepEqual(
+    complete.backs.map(({ action }) => action),
+    ['Reopen', 'Undo complete'],
+  );
+  const { member, sentences } = draftStageBill(targets, {
+    entity: entity(JOB),
+    action: 'Complete',
+    back: 'Undo complete',
+  });
+  const { patches } = member as unknown as {
+    patches: Record<string, string>[];
+  };
+  assert.deepEqual(
+    patches.map(({ kind: of, action, whenNothing, undoes }) => [
+      of,
+      action,
+      whenNothing ?? undoes,
+    ]),
+    [
+      ['addLinkedStep', 'Complete', 'goOn'],
+      ['addLinkedStep', 'Complete', 'goOn'],
+      ['addLinkedStep', 'Complete', 'goOn'],
+      ['addLinkedStep', 'Undo complete', `${N}transition.${JOB}_complete`],
+    ],
+  );
+  assert.match(sentences.join('\n'), /Nothing is issued and nothing is sent/u);
+  assert.match(
+    sentences.join('\n'),
+    /an automation, an import or the assistant/u,
+  );
+  assert.throws(
+    () =>
+      draftStageBill(targets, {
+        entity: entity(JOB),
+        action: 'Complete',
+        back: 'Cancel',
+      }),
+    /leads straight back/u,
+  );
+});

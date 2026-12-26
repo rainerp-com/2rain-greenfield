@@ -79,11 +79,13 @@ import {
 import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
 } from '../../packages/canonical-model/src/document-generation.js';
 import {
   LINKED_STEP_PRESS_OPERATION_READER,
+  LINKED_STEP_BILL_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
 } from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
@@ -361,6 +363,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // LOST-UNIT-1B, both in the family of operations.
     BOOKING_LOSS_OPERATION_READER,
     LINKED_STEP_PRESS_OPERATION_READER,
+    // STAGE-BILLS-1: one of operations, one of pages.
+    LINKED_STEP_BILL_OPERATION_READER,
+    DOCGEN_RULES_SURFACE_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

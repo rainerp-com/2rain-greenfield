@@ -13,6 +13,10 @@ import {
   lineBillingKey,
   lineBillingTargets,
 } from '../../packages/customization/src/index.js';
+import {
+  draftReadyStages,
+  readyButtons,
+} from '../../packages/customization/src/ready-to-bill-draft.js';
 import { LOST_BASE, LOST_SLOT } from './lost-unit-design.js';
 import { rulesOf, whenReached } from './stage-bills-steps.js';
 import {
@@ -135,5 +139,16 @@ export const HIRE_STEPS: readonly Step[] = [
     },
   },
   rulesOf('Bill extras', HIRE_RULES),
+  {
+    name: 'A closed order is ready to bill',
+    draft: (authored) => {
+      const buttons = readyButtons(authored);
+      const button = buttons.find((one) => one.label === 'Bill extras')!;
+      return draftReadyStages(buttons, {
+        button: button.button,
+        states: [`${NS}:state.${HIRE}_closed`],
+      });
+    },
+  },
   whenReached(HIRE, 'Close', 'Undo close'),
 ];

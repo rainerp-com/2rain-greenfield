@@ -5,8 +5,11 @@
  * on one bill with the rent of 270.00. A second trade for the same parts.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
 
+import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation-schema.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { TYPES } from '../helpers/three-in-one-setup.js';
 import { at, lostWorld, type LostWorld } from '../helpers/lost-unit-world.js';
 import { EXTRAS, HIRE, HIRE_STEPS, is } from '../helpers/stage-bills-hire.js';
@@ -206,4 +209,84 @@ test('a line waits for a linked job, and the page says there is none', async () 
     /Cleaning on Cleaned \(CAD 80\.00\) waits: .*there is none now/u,
   );
   assert.deepEqual(await amounts(w, before), [['45.00']]);
+});
+
+/** "Ready to bill" of the extras, as the page reads it: by order, the amount
+ * and what of it waits. */
+const ready = async (w: LostWorld) => {
+  const { runtime } = w.world;
+  const read = await runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) =>
+      runtime.unbilledLines.ready(
+        view,
+        w.company,
+        (
+          view.projections.surface.payload as {
+            documentGenerations: DocumentGenerationDeclaration[];
+          }
+        ).documentGenerations.find(({ label }) => label === 'Bill extras')!,
+        null,
+      ),
+  );
+  assert.equal(read.status, 'read');
+  return new Map(
+    (read.status === 'read' ? read.rows : []).map(
+      ({ record, amount, waits }) => [record.recordId, { amount, waits }],
+    ),
+  );
+};
+
+test('cancelled before it went out: the freight waits no longer', async () => {
+  const w = await world();
+  const before = await known(w);
+  const unit = await w.unit('Pump cancelled', null);
+  const hire = await unbooked(w, 'Called off', [
+    'Freight back',
+    '60',
+    'freight_back',
+  ]);
+  await w.book(hire, unit, at(3), at(5));
+  // Still planned: it is on the list in every live stage, with the reason.
+  const listed = (await ready(w)).get(hire);
+  assert.equal(listed?.amount, 'CAD 60.00');
+  assert.match(String(listed?.waits), /is planned or out any more/u);
+  assert.match(await saidOf(billExtras(w, hire)), /waits: it is billed once/u);
+  const booking = await w.booking(hire);
+  await w.press(hire, 'cancel', {
+    bookingId: booking.id,
+    bookingRevision: booking.revision,
+    reason: 'Called off',
+  });
+  await press(w, CLOSE, hire);
+  assert.deepEqual(await amounts(w, before), [['60.00']]);
+  assert.equal((await ready(w)).get(hire), undefined);
+});
+
+test('only a person on the page prepares the bill', async () => {
+  const w = await world();
+  const before = await known(w);
+  const hire = await unbooked(w, 'By itself', ['Delivery', '45']);
+  const reviewed = await w.review(CLOSE, hire);
+  assert.ok(reviewed.grant);
+  const { runtime } = w.world;
+  for (const channel of ['API', 'AGENT', 'WORKFLOW'] as const)
+    await assert.rejects(
+      runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        async (view) =>
+          runtime.operationGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: CLOSE,
+              input: reviewed.input ?? null,
+              idempotencyKey: randomUUID(),
+              confirmationGrant: reviewed.grant ?? null,
+            },
+            runtime.operationMediation.issueInvocation(view, channel as never),
+          ),
+      ),
+    );
+  assert.deepEqual(await amounts(w, before), []);
 });

@@ -187,7 +187,7 @@ export const DOCGEN_READY_SURFACE_READER = 242;
  * STAGE-BILLS-1: a bill button with rules of its own. A runtime below this rung
  * would bill the work beside its agreed total.
  */
-export const DOCGEN_RULES_SURFACE_READER = 248;
+export const DOCGEN_RULES_SURFACE_READER = 257;
 /** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
  * shares. */
 export const DOCGEN_SHARE_SURFACE_READER = 198;
