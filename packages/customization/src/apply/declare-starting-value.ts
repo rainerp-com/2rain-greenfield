@@ -3,8 +3,11 @@ import { bindLineTotals } from '../../../canonical-model/src/line-totals.js';
 import { startingValues } from '../../../canonical-model/src/starting-value-schema.js';
 import type { StartingValueDeclaration } from '../../../canonical-model/src/starting-value-schema.js';
 import type { CustomField, SingleCustomizationPatch } from '../patch.js';
-import { relationLabels } from '../relation-labels.js';
-import { startingKindOf, THIS_RECORD } from '../starting-value-offers.js';
+import {
+  linkNames,
+  startingKindOf,
+  THIS_RECORD,
+} from '../starting-value-offers.js';
 import {
   type Json,
   type Outcome,
@@ -47,9 +50,25 @@ export function applyStartingValue(
       targetOf(row.entity) === patch.entity &&
       row.lifecycle !== 'retired',
   );
-  if (!entity || !field || !isTenantId(patch.entity))
-    return fail('Choose a field of a record type you built.');
-  const label = String(field.label);
+  // LINK-START-1: or a link of it.
+  const link = field
+    ? undefined
+    : list(authored, 'relations').find(
+        (row) =>
+          row.relationId === patch.fieldId &&
+          targetOf(row.sourceEntity) === patch.entity &&
+          row.lifecycle !== 'retired',
+      );
+  if (
+    !entity ||
+    (!field && !link) ||
+    (!isTenantId(patch.entity) && !/\.custom_/u.test(patch.fieldId))
+  )
+    return fail(
+      'Choose a field or a link of a record type you built, or one you added to a built-in record type.',
+    );
+  const nameOfLink = linkNames(authored);
+  const label = field ? String(field.label) : nameOfLink(patch.fieldId);
   const all = (authored.resolvedValues ?? []) as Json[];
   const known = all.findIndex(
     (rule) =>
@@ -62,10 +81,10 @@ export function applyStartingValue(
     if (all.length === 0) delete authored.resolvedValues;
     return null;
   }
-  const kind = startingKindOf(authored, field);
+  const kind = field ? startingKindOf(authored, field) : { added: null };
   if (!kind)
     return fail(
-      `“${label}” cannot start from a linked record. Use a number, an amount in one currency, a date, a yes/no or a text.`,
+      `“${label}” cannot start from a linked record: the system writes it, or a person gives it.`,
     );
   if (patch.from === undefined)
     return fail(`Choose what “${label}” starts as.`);
@@ -73,7 +92,10 @@ export function applyStartingValue(
     return fail(
       'Where there is nothing to look up, choose another field or give a set amount, not both.',
     );
-  const nameOfLink = relationLabels(authored);
+  if (patch.otherwiseNext !== undefined && patch.otherwise === undefined)
+    return fail(
+      'Say first what it starts as where there is none, then where there is none there either.',
+    );
   const labelOf = (key: 'fields' | 'entities', id: string) =>
     String(
       list(authored, key).find(
@@ -81,16 +103,37 @@ export function applyStartingValue(
       )?.label ?? id,
     );
   const pair = (value: string) => {
-    const [relationId = '', fieldId = ''] = value.split(' ');
+    const parts = value.split(' ');
+    const [relationId = '', through] =
+      parts.length > 2 ? parts : [parts[0]!, undefined];
+    const fieldId = parts.at(-1)!;
+    const isField = list(authored, 'fields').some(
+      (row) => row.fieldId === fieldId,
+    );
+    const what = isField ? labelOf('fields', fieldId) : nameOfLink(fieldId);
     return {
       relationId,
+      ...(through === undefined ? {} : { through }),
       fieldId,
       name:
         relationId === THIS_RECORD
-          ? labelOf('fields', fieldId)
-          : `${labelOf('fields', fieldId)} of ${nameOfLink(relationId)}`,
+          ? what
+          : [
+              what,
+              ...(through === undefined ? [] : [nameOfLink(through)]),
+              nameOfLink(relationId),
+            ].join(' of '),
     };
   };
+  const placed = ({
+    relationId,
+    through,
+    fieldId,
+  }: ReturnType<typeof pair>) => ({
+    relationId,
+    ...(through === undefined ? {} : { through }),
+    fieldId,
+  });
   const from = pair(patch.from);
   const atLeast = patch.atLeast === undefined ? null : pair(patch.atLeast);
   if (atLeast && atLeast.relationId !== from.relationId)
@@ -105,9 +148,12 @@ export function applyStartingValue(
         'Give a percentage that is not 0 and takes off less than everything, such as 25 or -10.',
       );
   }
-  const otherwise =
-    patch.otherwise === undefined ? null : pair(patch.otherwise);
-  if (otherwise?.relationId === THIS_RECORD)
+  const second = patch.otherwise === undefined ? null : pair(patch.otherwise);
+  const third =
+    patch.otherwiseNext === undefined ? null : pair(patch.otherwiseNext);
+  const otherwise = third ?? second;
+  const next = third && second ? [second] : [];
+  if ([second, third].some((one) => one?.relationId === THIS_RECORD))
     return fail(
       'Where there is none, choose a field of a linked record or a set amount.',
     );
@@ -116,7 +162,7 @@ export function applyStartingValue(
   // The evidence, once: a rule taken off and set again finds it where it was.
   const evidence = (words: string, added: Json): string | Outcome => {
     const name = `${label.slice(0, NAME_ROOM).trim()} ${words}`;
-    const wanted = `${patch.entity.replace(':entity.', ':field.')}_${slug(name)}`;
+    const wanted = `${patch.entity.replace(':entity.', isTenantId(patch.entity) ? ':field.' : ':field.custom_')}_${slug(name)}`;
     if (list(authored, 'fields').some((row) => row.fieldId === wanted))
       return wanted;
     const refused = addField(authored, patch.entity, {
@@ -127,8 +173,8 @@ export function applyStartingValue(
     offForms(authored, patch.entity, wanted);
     return wanted;
   };
-  const kept = evidence('looked up', kind.added);
-  if (typeof kept !== 'string') return kept;
+  const kept = kind.added ? evidence('looked up', kind.added as Json) : null;
+  if (kept !== null && typeof kept !== 'string') return kept;
   const basis = evidence('comes from', { type: 'text' });
   if (typeof basis !== 'string') return basis;
 
@@ -138,15 +184,11 @@ export function applyStartingValue(
     entityId: patch.entity,
     fieldId: patch.fieldId,
     ...(from.relationId === THIS_RECORD ? {} : { relationId: from.relationId }),
+    ...(from.through === undefined ? {} : { through: from.through }),
     sourceFieldId: from.fieldId,
+    ...(next.length ? { next: next.map(placed) } : {}),
     ...(otherwise
-      ? {
-          otherwise: {
-            kind: 'linked',
-            relationId: otherwise.relationId,
-            fieldId: otherwise.fieldId,
-          },
-        }
+      ? { otherwise: { kind: 'linked', ...placed(otherwise) } }
       : patch.otherwiseAmount !== undefined
         ? { otherwise: { kind: 'fixed', value: patch.otherwiseAmount } }
         : {}),
@@ -162,9 +204,11 @@ export function applyStartingValue(
     ...(patch.percent === undefined ? {} : { percent: patch.percent }),
     ...(atLeast ? { atLeastFieldId: atLeast.fieldId } : {}),
     basisFieldId: basis,
-    referenceValueFieldId: kept,
+    ...(patch.suggest ? { suggest: true as const } : {}),
+    ...(kept === null ? {} : { referenceValueFieldId: kept }),
     names: {
       source: from.name,
+      ...(next.length ? { next: next.map(({ name }) => name) } : {}),
       ...(otherwise
         ? { otherwise: otherwise.name }
         : patch.otherwiseAmount !== undefined

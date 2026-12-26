@@ -1,3 +1,8 @@
+import {
+  LEFT_EMPTY_INPUT,
+  mayBeLeftEmpty,
+  suggestedStarts,
+} from '../../canonical-model/src/starting-value-schema.js';
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 import { datedOwner, ownerDatesInput } from './booking-dates.js';
@@ -813,6 +818,12 @@ export interface LineFillPreview {
   /** JOB-GAPS-276: the amounts that stay empty, and why, in words. */
   readonly notes?: readonly string[];
 }
+/** LINK-START-1: a record the form offers, already chosen, and from where. */
+export interface SuggestedLink {
+  readonly relationId: string;
+  readonly recordId: string;
+  readonly from: string;
+}
 export interface SemanticOperationExecutor {
   /** RECORD-FOLLOWS-1: the reads and the one commit of a press whose record
    * is followed by others. */
@@ -820,6 +831,15 @@ export interface SemanticOperationExecutor {
   /** GREEN-TAG-1: runs a step and the record it opens in one commit. */
   readonly openedRecords?: OpenedRecordHost | undefined;
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
+  /** LINK-START-1: what the form of a new record suggests for the links a
+   * person chooses, read by this person's own right. Writes nothing. */
+  suggestLinks?(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> & {
+      readonly definition: RegisteredRecordOperationDefinition;
+      readonly relations: Readonly<Record<string, string>>;
+      readonly company: string | null;
+    },
+  ): Promise<readonly SuggestedLink[]>;
   /**
    * COMPANY-RULES-1: reads what the rules of this action read, in one short
    * read that is over before a rule runs, and asks them. Null where nothing is
@@ -3351,6 +3371,38 @@ export class SemanticOperationGateway {
     assertRequestRuntimeView(view);
     if (operationIds.length === 0) return 'ineligible';
     return this.#previewEligibility(view, operationIds, legalEntityId, true);
+  }
+
+  /**
+   * LINK-START-1: the links the owner lets the form suggest, for a new record
+   * that names these others. Only who may make the record is told, and only
+   * what they may read. It confers nothing: what they save is their choice.
+   */
+  async suggestLinks(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    relations: Readonly<Record<string, string>>,
+    company: string | null,
+  ): Promise<readonly SuggestedLink[]> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    ) as RegisteredRecordOperationDefinition | undefined;
+    if (
+      definition?.effect.kind !== 'createRecordEffect' ||
+      !suggestedStarts(definition.inputContract).length ||
+      !this.executor?.suggestLinks ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return [];
+    return this.executor.suggestLinks({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      relations,
+      company,
+    });
   }
 
   /**
@@ -7222,6 +7274,13 @@ function assertClosedOperationArguments(
     );
   }
   const admitted = new Set(contract.closedArgumentKeys);
+  // LINK-START-1: a new record names what a person left empty on purpose. The
+  // writer checks every entry.
+  if (
+    definition.effect.kind === 'createRecordEffect' &&
+    mayBeLeftEmpty(contract).length
+  )
+    admitted.add(LEFT_EMPTY_INPUT);
   // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)

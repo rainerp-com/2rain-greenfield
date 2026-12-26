@@ -2742,6 +2742,35 @@ part(
   ]),
 );
 
+// LINK-START-1: a job's supervisor, a link that is only a name.
+part(
+  'record.links',
+  'A supervisor of a job starts as the one of its unit',
+  ['addLink', 'declareStartingValue'],
+  set([
+    {
+      kind: 'addLink',
+      entity: entity(UNIT),
+      target: entity('party'),
+      label: 'Supervisor',
+      required: false,
+    },
+    {
+      kind: 'addLink',
+      entity: entity(JOB),
+      target: entity('party'),
+      label: 'Supervisor',
+      required: false,
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(JOB),
+      fieldId: relation(`${JOB}_supervisor`),
+      from: `${relation(`${JOB}_unit`)} ${relation(`${UNIT}_supervisor`)}`,
+    },
+  ]),
+);
+
 export const PARTS: readonly Part[] = parts;
 
 /** Change kinds that are no part here, and why. */

@@ -1,3 +1,9 @@
+import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  leftEmptyOf,
+  SUGGESTED_FIRST,
+  SUGGESTION_SEEN,
+} from './starting-value-words.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { billButtonsOf } from '../../../packages/runtime/src/bill-stages.js';
 import {
@@ -13521,6 +13527,20 @@ async function submitSurfaceRuntimeIntentInContext(
     );
     return { ...page, statusCode: 422 };
   }
+  // LINK-START-1: a link that is only suggested is shown before it is saved.
+  const suggested =
+    selection.selected.surfaceRole === 'form' && intent === 'create'
+      ? await suggestionsFor(view, gateways, operation, input, submission)
+      : null;
+  if (suggested) {
+    const page = await renderSurfaceRuntimeWithData(
+      view,
+      requestUrl,
+      gateways,
+      { validation: suggested },
+    );
+    return { ...page, statusCode: 422 };
+  }
   if (approvalMove && typeof submission.confirmationGrant !== 'string') {
     if (submission[ASK_APPROVAL_FIELD] === 'yes') {
       const asked = await askApproval(input);
@@ -13892,6 +13912,7 @@ async function submitSurfaceRuntimeIntentInContext(
                     >,
                   }
                 : {}),
+              ...leftEmptyShown(input),
             },
           },
         );
@@ -15511,8 +15532,11 @@ function operationInput(
     // discriminating -- on the provider, by name -- instead of turning it into
     // a uuid-parse failure on an empty string.
     const systemInput = createSystemInput(operation, legalEntitySelection);
+    // LINK-START-1: blank is filled in; ticked "leave empty" is not.
+    const leftEmpty = leftEmptyOf(submission);
     return {
       recordId: submission.recordId ?? '',
+      ...(leftEmpty.length ? { [LEFT_EMPTY_INPUT]: leftEmpty } : {}),
       relations: relationInput(submission),
       ...systemInput,
       values,
@@ -15835,6 +15859,8 @@ type FormFieldRefusal = {
   message: string;
   proposedValues: Readonly<Record<string, unknown>>;
   proposedRelations?: Readonly<Record<string, unknown>>;
+  leftEmpty?: readonly string[];
+  suggested?: Readonly<Record<string, string>>;
 };
 
 function formFieldRefusal(
@@ -15854,8 +15880,59 @@ function formFieldRefusal(
     ...(relations && typeof relations === 'object' && !Array.isArray(relations)
       ? { proposedRelations: relations as Readonly<Record<string, unknown>> }
       : {}),
+    ...leftEmptyShown(input),
   };
 }
+
+/** The form again, with what it suggests for the links left blank; null when
+ * there is nothing to suggest, or the person has seen it already. */
+async function suggestionsFor(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  operation: CompiledSurfaceDataBinding['operations'][number],
+  input: SurfaceOperationInput,
+  submission: SurfaceRuntimeSubmission,
+): Promise<FormFieldRefusal | null> {
+  const relations = (input.relations ?? {}) as Readonly<Record<string, string>>;
+  const company = operation.systemInputArgumentKey
+    ? input[operation.systemInputArgumentKey]
+    : null;
+  const left = leftEmptyShown(input).leftEmpty ?? [];
+  const found = (
+    await gateways.operationGateway.suggestLinks(
+      view,
+      operation.operationId,
+      relations,
+      typeof company === 'string' ? company : null,
+    )
+  ).filter(
+    ({ relationId }) =>
+      submission[`${SUGGESTION_SEEN}${relationId}`] !== 'yes' &&
+      !left.includes(relationId),
+  );
+  if (!found.length) return null;
+  return {
+    ...formFieldRefusal([], input),
+    message: SUGGESTED_FIRST,
+    proposedRelations: {
+      ...relations,
+      ...Object.fromEntries(
+        found.map(({ relationId, recordId }) => [relationId, recordId]),
+      ),
+    },
+    suggested: Object.fromEntries(
+      found.map(({ relationId, from }) => [relationId, from]),
+    ),
+  };
+}
+
+/** LINK-START-1: a refused form comes back with its boxes as they were. */
+const leftEmptyShown = (
+  input: SurfaceOperationInput,
+): { readonly leftEmpty?: readonly string[] } =>
+  Array.isArray(input[LEFT_EMPTY_INPUT])
+    ? { leftEmpty: input[LEFT_EMPTY_INPUT] as readonly string[] }
+    : {};
 
 /** The required text fields a create states as blank, refused by name. */
 function blankRequiredTextRefusal(
@@ -15887,6 +15964,7 @@ function dateTimeEntryRefusal(
   fieldIds: readonly string[];
   message: string;
   proposedValues: Readonly<Record<string, unknown>>;
+  leftEmpty?: readonly string[];
 } | null {
   if (
     !(error instanceof Error) ||
@@ -15915,6 +15993,7 @@ function dateTimeEntryRefusal(
           : {}),
       },
     },
+    ...leftEmptyShown(input),
   };
 }
 

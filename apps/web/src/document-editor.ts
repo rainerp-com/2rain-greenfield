@@ -1,5 +1,12 @@
 import { NAME_NOT_SHOWN } from './withheld-names.js';
-import { startsAsNotes } from './starting-value-words.js';
+import {
+  LEAVE_EMPTY,
+  mayLeaveEmpty,
+  SUGGESTED_FIRST,
+  suggestedFrom,
+  startsAsNotes,
+} from './starting-value-words.js';
+import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { pricedValues } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
 import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
@@ -13,6 +20,7 @@ import {
   lineRemovalWords,
   renderLayoutSection,
   surfaceHref,
+  leaveEmptyBox,
 } from './component-registry.js';
 import {
   FOLLOWS_AGAIN,
@@ -124,6 +132,10 @@ type DraftRow = {
   values: Values;
   removed: boolean;
   enteredValues?: Set<string>;
+  /** LINK-START-1: ticked "leave empty" on a new row. */
+  leftEmpty?: Set<string>;
+  /** LINK-START-1: links the form suggested, each with where it is from. */
+  suggested?: Map<string, string>;
 };
 type SaveStep = {
   label: string;
@@ -2048,6 +2060,56 @@ async function editorResponse(
         );
     return found;
   };
+  /** LINK-START-1: puts a suggestion in each link left blank on a new row, once.
+   * A line that reads its record waits until that record is there. */
+  const suggestLinks = async (): Promise<boolean> => {
+    let any = false;
+    for (const [draft, fields, surfaceId] of [
+      [
+        buffer.header,
+        definition.headerRelations ?? [],
+        definition.headerFormSurfaceId,
+      ] as const,
+      ...buffer.lines
+        .filter((line) => !line.removed)
+        .map(
+          (line) =>
+            [line, lineRelationFields, definition.lineFormSurfaceId] as const,
+        ),
+    ]) {
+      if (draft.record || !fields.length) continue;
+      const chosen = Object.fromEntries(
+        fields.flatMap(({ fieldId }) => {
+          const value = draft.values[fieldId];
+          return typeof value === 'string' && value ? [[fieldId, value]] : [];
+        }),
+      );
+      const { operationId } = operationFor(
+        view,
+        surfaceFor(surfaces, surfaceId),
+        'create',
+      );
+      for (const one of await gateways.operationGateway.suggestLinks(
+        view,
+        operationId,
+        chosen,
+        scope,
+      )) {
+        const field = fields.find(({ fieldId }) => fieldId === one.relationId);
+        if (
+          !field ||
+          draft.leftEmpty?.has(one.relationId) ||
+          draft.suggested?.has(one.relationId) ||
+          !(await readSelectable(field, one.recordId, draft).catch(() => null))
+        )
+          continue;
+        draft.values[one.relationId] = one.recordId;
+        (draft.suggested ??= new Map()).set(one.relationId, one.from);
+        any = true;
+      }
+    }
+    return any;
+  };
   const invalidTarget = () => {
     buffer.notice = warning({ code: 'OPERATION_INPUT_INVALID' });
     statusCode = 422;
@@ -3279,6 +3341,10 @@ async function editorResponse(
                   .join('')}</ul></div>`;
                 buffer.focus = found[0]!.control;
                 statusCode = 422;
+              } else if (await suggestLinks()) {
+                // Shown before it is saved: the person saves it, or another.
+                buffer.notice = `<div role="alert" class="draft-note" data-suggested-first><p>${h(SUGGESTED_FIRST)}</p></div>`;
+                statusCode = 422;
               } else {
                 if (beyond) gateways.orderedFor?.agree(beyond);
                 const pending = plan(view, surfaces, buffer, dated);
@@ -3677,6 +3743,29 @@ async function editorResponse(
     // create's own first field (or first problem) has it.
     const focus = paused ? null : buffer.focus;
     buffer.focus = null;
+    /** LINK-START-1: "leave this empty", on a new row, where blank is filled. */
+    const noneBox = (
+      draft: DraftRow,
+      field: { readonly fieldId: string; readonly label: string },
+      locked: boolean,
+    ) => {
+      if (draft.record || !mayLeaveEmpty(view, field.fieldId)) return '';
+      const name = `${LEAVE_EMPTY}${draft.id}:${field.fieldId}`;
+      const from = draft.values[field.fieldId]
+        ? draft.suggested?.get(field.fieldId)
+        : undefined;
+      return `${from ? ` <strong data-suggested>${h(suggestedFrom(from))}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
+        view,
+        field.fieldId,
+        field.label,
+        {
+          name,
+          checked: draft.leftEmpty?.has(field.fieldId) === true,
+          locked,
+          form: 'draft-editor-form',
+        },
+      )}`;
+    };
     const control = async (
       surfaceId: string,
       draft: DraftRow,
@@ -3854,7 +3943,9 @@ async function editorResponse(
                     index * 100 + position,
                     frozen,
                     `Line ${number} ${field.label.toLowerCase()}`,
-                  )) + savedBasis(line, field.fieldId),
+                  )) +
+                  savedBasis(line, field.fieldId) +
+                  noneBox(line, field, frozen),
           })),
         );
         const cells = rendered
@@ -3964,8 +4055,8 @@ async function editorResponse(
         }${steps}<form id="draft-editor-form" method="post" action="${h(action)}" data-document-editor novalidate>
       <button class="sr-only" name="draftAction" value="refresh" tabindex="-1" data-draft-default>Update draft</button>
       <input type="hidden" name="draftSession" value="${h(buffer.id)}"><input type="hidden" name="draftVersion" value="${buffer.version}">
-      ${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}${startsAsNotes(view, definition.headerFields)}</form></section>`,
-        sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}${startsAsNotes(view, definition.lineFields)}</section>`,
+      ${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}${startsAsNotes(view, headerFields, (field) => noneBox(buffer.header, field, frozen))}</form></section>`,
+        sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}${startsAsNotes(view, lineInputFields)}</section>`,
         commandBar: `<section class="panel"><div class="command-bar"><p data-save-boundary>${h(definition.saveDescription ?? 'Saving keeps this document as a draft.')}</p>${orderAnyway}${commands}</div></section>`,
       },
     };
@@ -4030,6 +4121,13 @@ export function captureDraftFields(
 ): string[] {
   const refused: string[] = [];
   for (const field of fields) {
+    // A box that was on the page says so; an unticked one sends nothing else.
+    const box = `${LEAVE_EMPTY}${row.id}:${field.fieldId}`;
+    if (submission[`${box}:asked`] !== undefined) {
+      row.leftEmpty ??= new Set();
+      if (submission[box] === 'yes') row.leftEmpty.add(field.fieldId);
+      else row.leftEmpty.delete(field.fieldId);
+    }
     if (field.presentation?.kind === 'derived') continue;
     if (unseenIn(row, field.fieldId)) continue;
     const value = submission[inputName(row, field.fieldId)];
@@ -4385,6 +4483,9 @@ function plan(
             ? { [operation.systemInputArgumentKey]: buffer.scope }
             : {}),
           ...(Object.keys(relations).length ? { relations } : {}),
+          ...(row.leftEmpty?.size
+            ? { [LEFT_EMPTY_INPUT]: [...row.leftEmpty].sort() }
+            : {}),
         };
     if (
       row.record &&

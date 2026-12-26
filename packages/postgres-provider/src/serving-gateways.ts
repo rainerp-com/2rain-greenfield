@@ -1307,6 +1307,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).previewEligibility(...args);
   }
 
+  // LINK-START-1: read as the write would read it, never from a page snapshot.
+  override async suggestLinks(
+    ...args: Parameters<SemanticOperationGateway['suggestLinks']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.suggestLinks(...args));
+  }
+
   override async previewLineFill(
     ...args: Parameters<SemanticOperationGateway['previewLineFill']>
   ) {

@@ -1,4 +1,5 @@
 import {
+  mayBeLeftEmpty,
   startingValues,
   type CompiledStartingValue,
 } from '../../../packages/canonical-model/src/starting-value-schema.js';
@@ -36,6 +37,21 @@ export function startsAsNote(
   fieldId: string,
 ): string | undefined {
   const rule = rulesOf(view).get(fieldId);
+  // LINK-START-1: a link, a choice, a text, or a value from several places.
+  if (rule?.places) {
+    const from = rule.places
+      .map(({ name }) => `“${name}”`)
+      .join(', otherwise ');
+    if (rule.suggest)
+      return `Leave it blank and one is suggested when you save, from ${from}. Nothing is saved before you have seen it.`;
+    const last =
+      rule.otherwise?.kind === 'fixed'
+        ? `, otherwise ${rule.otherwise.value}`
+        : '';
+    if (rule.referenceValueFieldId !== undefined)
+      return `Leave it empty and it is filled in when you save, from ${from}${last}. What you type stays.`;
+    return `Leave it blank and it is filled in when you save, from ${from}. What you choose stays.`;
+  }
   if (rule && rule.relationId === undefined)
     return `Leave it empty and it is filled in when you save, from “${rule.names.source}”. It then stays, also when “${rule.names.source}” is changed later or follows another link: empty it and save to have it worked out again.`;
   return (
@@ -48,15 +64,49 @@ export function startsAsNote(
 export function startsAsNotes(
   view: RequestRuntimeView,
   fields: readonly { readonly fieldId: string; readonly label: string }[],
+  /** A new record: its boxes stand beside the notes. */
+  box: (field: {
+    readonly fieldId: string;
+    readonly label: string;
+  }) => string = () => '',
 ): string {
   return fields
-    .flatMap(({ fieldId, label }) => {
-      const note = startsAsNote(view, fieldId);
+    .flatMap((field) => {
+      const note = startsAsNote(view, field.fieldId);
       return note
         ? [
-            `<p class="form-hint" data-starts-as>${escapeHtml(`${label}: ${note}`)}</p>`,
+            `<p class="form-hint" data-starts-as>${escapeHtml(`${field.label}: ${note}`)}${box(field)}</p>`,
           ]
         : [];
     })
     .join('');
 }
+
+/** Before the ID of a link whose suggestion the person has seen. */
+export const SUGGESTION_SEEN = 'suggested:';
+/** Under a link that is already chosen for the person. */
+export const suggestedFrom = (from: string): string =>
+  `Suggested from “${from}”. Save to keep it, or choose another one.`;
+/** Above the form: why nothing was saved yet. */
+export const SUGGESTED_FIRST =
+  'Nothing was saved yet. What you left blank has a suggestion: look at it, change it if it is not right, and save again.';
+
+/** Before the ID of a field or link a person leaves empty on purpose. */
+export const LEAVE_EMPTY = 'leaveEmpty:';
+/** Whether blank means "fill it in", so that "none" needs a box of its own. */
+export function mayLeaveEmpty(
+  view: RequestRuntimeView,
+  fieldId: string,
+): boolean {
+  const rule = rulesOf(view).get(fieldId);
+  return (
+    rule !== undefined && mayBeLeftEmpty({ resolvedValues: [rule] }).length > 0
+  );
+}
+/** The fields and links ticked on the form of a new record. */
+export const leftEmptyOf = (
+  submission: Readonly<Record<string, string | undefined>>,
+): readonly string[] =>
+  Object.entries(submission)
+    .filter(([key, value]) => key.startsWith(LEAVE_EMPTY) && value === 'yes')
+    .map(([key]) => key.slice(LEAVE_EMPTY.length));

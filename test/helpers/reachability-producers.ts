@@ -149,6 +149,7 @@ export const reachabilityProducers = [
     'test/unit/app-size-once.test.ts',
     'test/unit/press-undo.test.ts',
     'test/unit/own-credit-read.test.ts',
+    'test/unit/link-start.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',

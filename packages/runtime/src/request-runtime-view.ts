@@ -280,7 +280,10 @@ export interface FormerStart {
   readonly entityId: string;
   readonly fieldId: string;
   readonly basisFieldId: string;
-  readonly referenceValueFieldId: string;
+  /** LINK-START-1: absent where the evidence is told in words alone. */
+  readonly referenceValueFieldId?: string;
+  /** LINK-START-1: whether a person chose it stands in the words. */
+  readonly places?: true;
   /** The record types whose fields it looked at. */
   readonly sources: readonly string[];
   /** Every field the value was made from, however many steps away. */

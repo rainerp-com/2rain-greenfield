@@ -230,7 +230,9 @@ function fitting(texts: readonly string[], names: readonly string[]): string {
 export const namesOf = (
   rule: Pick<CompiledStartingValue, 'names'>,
 ): readonly string[] =>
-  Object.values(rule.names).filter((name) => name !== undefined);
+  Object.values(rule.names)
+    .flat()
+    .filter((name) => name !== undefined);
 
 /** The evidence of a value somebody typed, beside what would have been. */
 export const typedOver = (
@@ -309,3 +311,93 @@ export const inAnotherCurrency = (name: string): StartingValue => ({
   value: null,
   basis: `“${name}” is not in the currency of this record`,
 });
+
+/**
+ * LINK-START-1: the words beside a value that is looked up in places. They
+ * alone say whether a person chose it, so each begins in its own way, and no
+ * word names a record.
+ */
+export const CHOSEN = 'Chosen by a person';
+const INSTEAD = `${CHOSEN}, not `;
+/** A person took the link away: it stays empty until they choose one. */
+export const LEFT_EMPTY = 'Left empty by a person';
+
+/** Why a place that holds something gives nothing. */
+export type PlaceRefusal = 'unseen' | 'archived' | 'company' | 'long';
+/** What one place gave; a null value without a reason: nothing is there. */
+export interface PlaceAnswer {
+  readonly value: Value | Readonly<Record<string, unknown>>;
+  readonly why?: PlaceRefusal;
+}
+
+export const chosenByPerson = (
+  found: string | null,
+  names: readonly string[],
+): string =>
+  found === null ? CHOSEN : fitting([`${INSTEAD}“${found}”`, CHOSEN], names);
+
+/** The form suggests such a value; nobody else fills it in. */
+export const ONLY_SUGGESTED =
+  'Not filled in: a person chooses this on the form';
+
+/** Whether a person chose what the field holds, or its emptiness. */
+export const saysChosen = (basis: unknown): boolean =>
+  typeof basis === 'string' &&
+  (basis === LEFT_EMPTY ||
+    basis.startsWith(CHOSEN) ||
+    basis === TYPED_ONLY ||
+    basis.startsWith(`${TYPED_OVER}: `));
+
+/** Why the field stays empty: the first place that holds something it may not
+ * give, else that there is nothing in any of them. */
+export function nothingInPlaces(
+  asked: readonly { readonly name: string; readonly why?: PlaceRefusal }[],
+  names: readonly string[],
+): string {
+  const refused = asked.find(({ why }) => why !== undefined);
+  if (refused?.why === 'unseen')
+    return fitting(
+      [`Not filled in: “${refused.name}” is not shown to you`, 'Not filled in'],
+      names,
+    );
+  if (refused)
+    return fitting(
+      [
+        refused.why === 'archived'
+          ? `Not filled in: the record in “${refused.name}” is archived`
+          : refused.why === 'long'
+            ? `Not filled in: what is in “${refused.name}” is too long for this field`
+            : `Not filled in: what is in “${refused.name}” belongs to another company`,
+        'Not filled in',
+      ],
+      names,
+    );
+  return fitting(
+    [
+      `Nothing in ${asked.map(({ name }) => `“${name}”`).join(' or ')}`,
+      'Nothing to look up',
+    ],
+    names,
+  );
+}
+
+/** The same choice, text, moment or address, whatever revision it carries. */
+export function samePlaceValue(left: unknown, right: unknown): boolean {
+  if (sameStartingValue(left ?? null, right ?? null)) return true;
+  const plain = (value: unknown) => {
+    if (typeof value !== 'object' || value === null) return null;
+    const { revision: _revision, ...rest } = value as Record<string, unknown>;
+    void _revision;
+    return JSON.stringify(
+      Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : 1)),
+      (_key, one: unknown) =>
+        typeof one === 'object' && one !== null && !Array.isArray(one)
+          ? Object.fromEntries(
+              Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1)),
+            )
+          : one,
+    );
+  };
+  const [a, b] = [plain(left), plain(right)];
+  return a !== null && a === b;
+}

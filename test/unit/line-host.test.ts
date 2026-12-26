@@ -13,6 +13,7 @@ import {
   FINISHED_PIECE_OPERATION_READER,
   OPENING_CONFIRM_OPERATION_READER,
 } from '../../packages/canonical-model/src/opened-record-schema.js';
+import { START_PLACES_OPERATION_READER } from '../../packages/canonical-model/src/starting-value-schema.js';
 import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
@@ -356,6 +357,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     EXCHANGE_ASKS_OPERATION_READER,
     SET_STOCK_PLACE_OPERATION_READER,
     LINK_LATER_OPERATION_READER,
+    START_PLACES_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

@@ -292,6 +292,7 @@ const suiteDefinitions = [
       'test/unit/link-later.test.ts',
       'test/unit/link-set-dependents.test.ts',
       'test/unit/link-set-later.test.ts',
+      'test/unit/link-start.test.ts',
       'test/unit/linked-document-options.test.ts',
       'test/unit/linked-move-approval.test.ts',
       'test/unit/linked-paper.test.ts',

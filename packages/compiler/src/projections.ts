@@ -10,6 +10,7 @@ import {
 } from '../../canonical-model/src/change-history.js';
 import {
   pricedValues,
+  startingEvidence,
   startingValues,
 } from '../../canonical-model/src/starting-value-schema.js';
 import { bindCompanyBudget } from '../../canonical-model/src/company-budget.js';
@@ -4144,10 +4145,7 @@ function operationInputContract(
   );
   // LOOKUP-KEEP-1: where a starting value came from is nobody's input.
   const startEvidence = new Set(
-    startingValues(lineTotals.resolved).flatMap((rule) => [
-      rule.basisFieldId,
-      rule.referenceValueFieldId,
-    ]),
+    startingValues(lineTotals.resolved).flatMap(startingEvidence),
   );
   // A move that asks for such a field looks nothing up.
   const looked = moveArgumentFields
@@ -4309,7 +4307,12 @@ function operationInputContract(
         ? relations.map((relation) => ({
             archiveBehavior: relation.archiveBehavior,
             relationId: relation.relationId,
-            required: relation.required,
+            // LINK-START-1: one that starts by itself may be left out.
+            required:
+              relation.required &&
+              !lineTotals.resolved?.some(
+                (r) => r.fieldId === relation.relationId,
+              ),
             ...(relationTargets
               ? { targetEntityId: relation.targetEntity.targetId }
               : {}),
