@@ -1,4 +1,41 @@
 Verdict: ACCEPT
+4ada79e3f273ff5d2a6d60dff8626f3125c140b9
+Second read: all eleven pieces are in, PARTS-BY-SECTION-1 with them (`f17525114`). Only what came after `a1630cc48` was read; git texts only, nothing was run. The first read stands below.
+
+## A correction of the first read
+Its "Filed 2" was wrong. PRICE-DAYS-1's two sentences were **already right** in the joined commit `560e15878`: I had quoted the older half of that review. `shareChargeWords` leaves a month out only where live lines cover its own days ("February 1 to 28", not March), and a price charged whole is told as whole ("4-week rate 980.00"). `price-days.test.ts` holds both. **Nothing is to be changed there;** the lane should leave those sentences alone.
+
+## Blocking
+None.
+
+## Checked
+1. **0334.** `staff_member_closed_part` is 0332's text with exactly one row more, `('guardMove','$.**.throughLines')`; the worker's list says the same four parts. 0334 does not state `staff_part_waits`, so 0332's stays the last text, unchanged. Beside its number, 0334 differs from the accepted migration only by the ten rows of 275 it had to keep. Database picture: 9 new functions, 2 tables and their trigger, no function gone, no other one changed; both tables with forced row security and no grant.
+2. **The trigger beside 0330 and 0331.** 0330's later cost still writes all its shares in one statement after the entry, and so does its finish. With marks an entry has one cost line for each record and mark; the trigger adds all of a record's lines, whatever their mark, and divides that sum over the movements. So the sections come to the record's cents, none twice or lost; an undo mirrors the kept parts. 0331 touches none of these functions. The joined test by hand: 1.00 on nine, three gone, 0.33, 0.11 each: frame 20.22, gate 10.11, North 20.22, South 10.11, together 30.33; undone 20.00 and 10.00.
+3. **`module-runtime-interpreter.ts`.** Number mode kept at both callers, `verifying` worked out from it (`:12924`). A line is inserted at three places, and each asks `withCostFor` before the numbers and keeps the place after it: the copy (`:2261`, `:2317`), the create (`:3639`, kept by `partsOutKept`), and the lines a press fills in (`:3995`, `:4058`). In the linked move only an existing record is written. Every other changed product file has the piece's own change to the letter, but for the reader, the migration's number and the closed list.
+4. **Reader 245** is used once, by this part. A line with stages of its own asks for no newer reader and compiles as before.
+5. **`clock-fix-credit-waits-in-sql`** names 0332, which is right: it breaks `staff_part_waits`, and that function's last text is 0332. It must **not** go to 0334 with the closed list. The eight older controls that do break the closed list name 0334. Every changed or new control finds its text exactly once.
+6. **Nothing dropped or weakened.** No test or control deleted, no skip. `ci.yml`: only shards 615 to 617; 648 evidence names, each matched by exactly one pattern, 25 at most in one.
+
+## Not there yet
+The two joined cases are not in `4ada79e3f`. Figures by hand, for the lane (930.00 a month, out 11 June, back 1 August unless said):
+- **Billed ahead, freed, early return:** June 620.00 and July 930.00 billed, July credited whole and freed, back after nine days of July: 270.00, in all 890.00. The same under another rhythm.
+- **Calendar-month price freed, then every 28 days:** July freed: 240.00 through 8 July (860.00 - 620.00), then 690.00; in all 1,550.00. June freed instead: nothing is due at 8 July (860.00 is less than the 930.00 that stands), then one bill of 620.00; in all 1,550.00, never a bill below zero.
+
+## Filed
+- The joined test of the later cost divides evenly (0.33 over three), so the odd cent is not tried with two marks. By reading: 1.00 over three parts, all gone, is 0.67 and 0.33 by shop and 0.34, 0.33, 0.33 by part. The record stays 1.00; one shop and its parts may differ by a cent, as the piece's review says.
+- SMALL-GAPS-275's last head `a6d2d5668` is not joined: only its record, and the control of point 5. Take the record; keep the control at 0332.
+- The record still says BUILDING and "Shards @@SH@@" (now 617). The gates of PARTS-BY-SECTION-1 on this tree are not written down.
+
+## Still owed before the pull request
+1. The two joined cases above.
+2. PostgreSQL on this tree: `parts-by-section*` (5 files, `-both` first), `batch-275-sections`, `-joined`, `-rhythm`, and the list of the first read below; also `cost-plan`, `link-set-later`, `line-host*`, `line-rows`, `record-stays`, `billed-stands`, `stock-cost*`, `stock-finish*`.
+3. Unit part 3 whole, `parts-by-section`, `record-facts`, `staff-review-kinds`, `credit-limit`, `merge-points-at`; the full unit, compiler, integration, agent and architecture lists; both database pictures compared with a fresh install; `regen-shared --check`.
+4. Controls on GitHub: the 16 of PARTS-BY-SECTION-1 (two never seen red), the eight moved to 0334, SHOP-RESULT-2's 29 older ones, and the rest of the first read's list.
+5. `origin/main` merged again if 273 and 274 have landed there (today it is still `1e669d8c2`, contained).
+
+---
+# Below: the first read, as it stood
+Verdict then: ACCEPT
 a1630cc48ca2c0beb64a9014233867c78362c6f5
 PARTS-BY-SECTION-1 is not in this read; it comes as a second one. Ten of eleven pieces are.
 
