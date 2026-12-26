@@ -130,10 +130,12 @@ DECLARE own jsonb := north_star_internal.ledger_own_result(company,released,pinn
       'amount',CASE WHEN NOT kept THEN amount::text END) ORDER BY currency_code COLLATE "C",class DESC,code COLLATE "C",account_id) FROM shown),'[]')) INTO answer;
   RETURN answer; END $$;
 
--- The lines behind one amount. No entry number and no line number: they count the lines
--- of others. `others`: the entry names another one too; not which, and not how much.
+-- What stands behind one amount: one row for each entry, its lines of theirs added up.
+-- Several lines of one entry are said as one sum, so that the wages of a month booked in
+-- one journal tell no person's pay. No entry number and no line number: they count the
+-- lines of others. `others`: the entry names another one too; not which, and not how much.
 CREATE FUNCTION platform.ledger_own_result_entries(company uuid, released uuid, pinned_fence bigint, epoch text, wanted text, through_day date, since_day date,
-  unit text, wanted_account uuid, after_day date, after_entry uuid, after_place integer, page_size integer)
+  unit text, wanted_account uuid, after_day date, after_entry uuid, page_size integer)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET plan_cache_mode = force_custom_plan AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   own jsonb := north_star_internal.ledger_own_result(company,released,pinned_fence,epoch,wanted); storage jsonb; catalog jsonb; answer jsonb; BEGIN
@@ -141,35 +143,34 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF through_day IS NULL OR since_day IS NULL OR unit IS NULL OR wanted_account IS NULL OR page_size NOT BETWEEN 1 AND 50 THEN RETURN NULL; END IF;
   storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
   catalog := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog');
-  WITH lines AS MATERIALIZED (
-    SELECT l.*,row_number() OVER (PARTITION BY l.entry_id ORDER BY l.line_number)::integer AS place
+  WITH rows AS MATERIALIZED (
+    SELECT l.entry_id,l.day,l.entry_kind,l.code,l.label,l.class,l.source_type_id,l.record_id,l.source_header_revision,bool_or(l.goods) AS goods,
+        sum(CASE WHEN (l.side='D')=(l.class='expense') THEN l.amount::numeric ELSE -l.amount::numeric END) AS amount
       FROM north_star_internal.ledger_own_result_lines(company,wanted,(own->>'record')::uuid,since_day,through_day) l
-      WHERE l.account_id=wanted_account AND l.currency_code=unit
+      WHERE l.account_id=wanted_account AND l.currency_code=unit GROUP BY 1,2,3,4,5,6,7,8,9
   ), page AS (
-    SELECT * FROM lines WHERE after_day IS NULL OR (day,entry_id,place)>(after_day,after_entry,after_place) ORDER BY day,entry_id,place LIMIT page_size+1
-  ), held AS (SELECT code,label,class,bool_or(goods) AS goods FROM lines GROUP BY 1,2,3)
+    SELECT * FROM rows WHERE after_day IS NULL OR (day,entry_id)>(after_day,after_entry) ORDER BY day,entry_id LIMIT page_size+1
+  ), held AS (SELECT code,label,class,bool_or(goods) AS goods,sum(amount) AS total FROM rows GROUP BY 1,2,3)
   SELECT own-'record'||CASE WHEN h.goods AND NOT coalesce(north_star_internal.stock_cost_right(company,released),false)
       THEN jsonb_build_object('code',h.code,'accountLabel',h.label,'costHidden',true)
-    ELSE jsonb_build_object('code',h.code,'accountLabel',h.label,'class',h.class,'minorUnit',u.minor_unit,
-      'total',(SELECT sum(CASE WHEN (side='D')=(class='expense') THEN amount::numeric ELSE -amount::numeric END)::text FROM lines),
-      'rows',(SELECT coalesce(jsonb_agg(jsonb_build_object('day',p.day,'entry',p.entry_id,'place',p.place,'kind',p.entry_kind,
-          'amount',(CASE WHEN (p.side='D')=(p.class='expense') THEN p.amount ELSE -p.amount END)::text,
+    ELSE jsonb_build_object('code',h.code,'accountLabel',h.label,'class',h.class,'minorUnit',u.minor_unit,'total',h.total::text,
+      'rows',(SELECT coalesce(jsonb_agg(jsonb_build_object('day',p.day,'entry',p.entry_id,'kind',p.entry_kind,'amount',p.amount::text,
           'others',EXISTS (SELECT FROM platform.ledger_lines o JOIN platform.ledger_dimension_sets s
               ON (s.tenant_id,s.environment_id,s.company_id,s.set_id)=(o.tenant_id,o.environment_id,o.company_id,o.dimension_set_id)
             CROSS JOIN LATERAL jsonb_array_elements(s.members) m
             WHERE (o.tenant_id,o.environment_id,o.company_id,o.entry_id)=(t,e,company,p.entry_id)
               AND m->>'dimensionId'=wanted AND m->>'recordId'<>own->>'record'),
           'source',north_star_internal.ledger_visible_source(t,e,company,p.source_type_id,p.record_id,p.source_header_revision,storage,catalog))
-          ORDER BY p.day,p.entry_id,p.place),'[]') FROM page p)) END
+          ORDER BY p.day,p.entry_id),'[]') FROM page p)) END
     INTO answer FROM held h CROSS JOIN platform.ledger_currencies u WHERE u.currency_code=unit;
   RETURN coalesce(answer,own-'record'||'{"rows":[]}'); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.ledger_own_result(uuid,uuid,bigint,text,text),north_star_internal.ledger_result_period(uuid,date,date),
   north_star_internal.ledger_own_result_lines(uuid,text,uuid,date,date),platform.ledger_own_results(uuid,bigint,text),
   platform.ledger_own_result_page(uuid,uuid,bigint,text,text,date,date),
-  platform.ledger_own_result_entries(uuid,uuid,bigint,text,text,date,date,text,uuid,date,uuid,integer,integer) FROM PUBLIC;
+  platform.ledger_own_result_entries(uuid,uuid,bigint,text,text,date,date,text,uuid,date,uuid,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_own_results(uuid,bigint,text),platform.ledger_own_result_page(uuid,uuid,bigint,text,text,date,date),
-  platform.ledger_own_result_entries(uuid,uuid,bigint,text,text,date,date,text,uuid,date,uuid,integer,integer) TO north_star_runtime;
+  platform.ledger_own_result_entries(uuid,uuid,bigint,text,text,date,date,text,uuid,date,uuid,integer) TO north_star_runtime;
 
 -- From 0301, with the new tick.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_choice_grants(definition jsonb,role jsonb) RETURNS jsonb
@@ -223,4 +224,52 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
           'location_type','location_status','location_status_reason','location_status_changed_at']))
   )
   SELECT coalesce(jsonb_agg(jsonb_build_array(permission,resource) ORDER BY permission COLLATE "C",resource COLLATE "C"),'[]'::jsonb) FROM pairs
+$$;
+
+-- From 0352, with one more name that waits for its own yes where people sign in.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_part_waits(t uuid,e uuid,change jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (SELECT jsonb_path_exists(change,'$.**.gathers')
+        OR jsonb_path_exists(change,'$.**.ownLine') AS makes) held
+    CROSS JOIN LATERAL (VALUES ('finishedGoods',held.makes),
+      ('goodsBack',NOT held.makes AND jsonb_path_exists(change,'$.**.sendStockBack')),
+      ('approvalStock',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "extendLifecycle").stock')),
+      ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),
+      ('fillGaps',jsonb_path_exists(change,'$.**.gaps')),
+      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").steps')),
+      ('directDelivery',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareLineStock").direct')),
+      ('roleChoices',jsonb_path_exists(change,'$.role.choices')),
+      -- ONE-SHOP-ROLE-1: the tick, and the link that says whose it is, by their own name.
+      ('ownResult',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "ownResult")')
+        OR jsonb_path_exists(change,'$.** ? (@.kind == "declareResultMark").person'))) part(name,stands)
+    WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
+    -- Parts of kinds the forms use that no form writes (0277, 0283): one press
+    -- for each linked record, shares, a credit for unused time, time that is not
+    -- charged; BATCH-268: booked hours that change, a hand-over or return put right, a rule that
+    -- prepares its own drafts. No name opens them inside a set. CLOCK-FIX-1: nor a credit for
+    -- corrected time, which only "Correct time" writes. SMALL-GAPS-275: nor the list of what is
+    -- ready to bill. START-UNDO-1: nor a button that undoes a press.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
+      ? (exists(@.perLinked) || exists(@.share) || exists(@.mark) || exists(@.moments)
+        || @.kind == "unusedTime" || @.kind == "correctedTime"
+        || @.kind == "ready" || @.kind == "takeBack")')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
+      ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates)
+        || exists(@.asks) || exists(@.placeChanges) || exists(@.losses) || exists(@.byKind))')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')
+    -- SEVERAL-UNITS-1: a price on a line, billed with its record.
+    OR jsonb_path_exists(change,'$.patches[*]
+      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.within')
+    -- RHYTHM-CUSTOMER-1: how often is billed as the customer or the record says,
+    -- and a month that ends with a day of its own.
+    OR jsonb_path_exists(change,'$.patches[*]
+      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.rhythm')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.closingDay')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").spreadCosts')
+    -- BATCH-272: nor income booked over months.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").recognizeOverTime')
+    -- BATCH-276: nor a credit line by line of a supplier's bill, or of an invoice whose lines choose their account.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItem").creditsLines.eachAccount')
+    -- LINK-DAYS-1: a customer link that stays open for days.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && @.maximumLifetimeHours > 24)')
 $$;

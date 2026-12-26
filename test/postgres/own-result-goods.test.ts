@@ -70,11 +70,11 @@ test(
             async () => {
               const back = await o.give(COMPANY);
               const said = words((await o.page(at)).html);
+              await back();
+              assert.doesNotMatch(said, /400|250|650/u, 'the goods are told');
               assert.match(said, /My result: North/u);
               assert.match(said, /Total costs \| not shown for your role/u);
               assert.match(said, /Result \| not shown for your role/u);
-              assert.doesNotMatch(said, /400|250|650/u, 'the goods are told');
-              await back();
             },
           );
 

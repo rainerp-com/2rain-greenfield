@@ -129,6 +129,11 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         // not on the form of a company without it.
         for (const [tick, label] of Object.entries(ROLE_CHOICE_LABELS))
           assert.equal(opened.includes(label), tick !== 'ownResult', label);
+        const early = await visit(builder, await form(['ownResult']));
+        assert.ok(
+          !early.html.includes('name="previewSave"'),
+          'a box with a yes of its own opened with the others',
+        );
         assert.doesNotMatch(
           opened,
           /name="previewRoleChoice" value="[^"]*" checked/u,

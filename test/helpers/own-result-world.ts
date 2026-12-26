@@ -109,9 +109,10 @@ export async function ownResults(w: Base, actor = 'buyer') {
   };
   // The projection is read as the tenant itself, set for one statement.
   const [at] = (
-    await w.pool.query<{ tbl: string; col: string }>(
+    await w.pool.query<{ tbl: string; col: string; name: string }>(
       `WITH tenant AS MATERIALIZED (SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true))
-       SELECT s->>'physicalTableName' AS tbl,r#>>'{relationColumn,physicalName}' AS col FROM tenant CROSS JOIN platform.active_release_pointers p
+       SELECT s->>'physicalTableName' AS tbl,r#>>'{relationColumn,physicalName}' AS col,
+           (SELECT k->>'physicalName' FROM jsonb_array_elements(s->'columns') k WHERE k->>'canonicalFieldId'='northstar.app:field.custom_shop_name') AS name FROM tenant CROSS JOIN platform.active_release_pointers p
          CROSS JOIN LATERAL north_star_internal.ledger_release_projection(p.release_id,'northstar.compiler:projection-family.storage-target') plan
          CROSS JOIN LATERAL jsonb_array_elements(plan->'relations') r
          JOIN LATERAL jsonb_array_elements(plan->'entities') s ON s->>'entityId'=r->>'sourceEntityId'
@@ -119,6 +120,7 @@ export async function ownResults(w: Base, actor = 'buyer') {
       [tenant, environment, SHOP_MANAGER],
     )
   ).rows;
+  const nameColumn = at!.name;
   /** The shop names this person, or nobody. */
   const named = (shop: string, who: string | null = person) =>
     w.pool.query(
@@ -137,7 +139,7 @@ export async function ownResults(w: Base, actor = 'buyer') {
         ),
       as,
     );
-  return { run, principal, party, person, give, named, page };
+  return { run, principal, party, person, give, named, page, nameColumn };
 }
 
 /** The words of a page's own section, each cell between bars. */

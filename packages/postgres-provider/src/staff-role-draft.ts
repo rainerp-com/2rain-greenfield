@@ -346,8 +346,14 @@ export function staffRoleDraft(
     );
     // ROLE-CHOICES-1: the boxes wait for a yes of their own. A role is never
     // drafted here with a tick while they are closed.
-    const ticksOpen =
-      (await drafts.openedKinds?.(context))?.has('roleChoices') === true;
+    const opened = await drafts.openedKinds?.(context);
+    const ticksOpen = opened?.has('roleChoices') === true;
+    // ONE-SHOP-ROLE-1: one box waits for a yes of its own beside theirs.
+    const waits = (ticks: readonly RoleChoice[] | undefined) =>
+      ticks !== undefined &&
+      ticks.length > 0 &&
+      (!ticksOpen ||
+        (ticks.includes('ownResult') && opened?.has('ownResult') !== true));
     const ticked = new Set(
       (
         (
@@ -359,7 +365,9 @@ export function staffRoleDraft(
     );
     const beside = {
       ticksOpen,
-      ticksOffered: offeredRoleChoices(definition),
+      ticksOffered: offeredRoleChoices(definition).filter(
+        (tick) => !waits([tick]) || tick !== 'ownResult',
+      ),
       anyTicked: ticked.size > 0,
       ownFields: ownFieldsNotShown(definition),
       // Who was not given a role's newer version yet, for a role with a tick: a
@@ -371,7 +379,7 @@ export function staffRoleDraft(
           )
         : [],
     };
-    if (request?.ticks?.length && !ticksOpen)
+    if (waits(request?.ticks))
       return {
         status: 'invalid',
         entityLabel: paired.label,
@@ -405,7 +413,7 @@ export function staffRoleDraft(
             ticks: role.choices as RoleChoice[],
           }),
         };
-        if (choice.ticks && !ticksOpen) continue;
+        if (waits(choice.ticks)) continue;
         const rebuilt = composeStaffRole(
           definition,
           source.held.within(choice.permissionIds, choice.sharedNames === true),

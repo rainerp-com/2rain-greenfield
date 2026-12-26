@@ -170,7 +170,11 @@ test(
             const said = words(html);
             assert.match(said, /^My result: North \|/u);
             assert.match(said, /Account name \| North \| Income/u);
-            assert.match(said, /Total income \| 5,000\.00 \|/u);
+            assert.match(
+              said,
+              /Total income \| 5,000\.00 \|/u,
+              'another income',
+            );
             assert.match(said, /Total costs \| 3,200\.00 \|/u);
             assert.match(said, /Result \| 1,800\.00 \|/u, 'another result');
             assert.match(html, /href="\/\?myResult="?[^>]*>My result</u);
@@ -317,6 +321,7 @@ test(
             assert.deepEqual(
               [mine.name, mine.rows.map(({ amount }) => amount)],
               ['North', ['500000', '320000']],
+              'the database answers with more than North',
             );
             assert.ok(
               !JSON.stringify(mine).includes(North),
@@ -350,20 +355,18 @@ test(
             );
             assert.ok(!south.html.includes('North'));
             await o.named(North);
-            const both = await o.page(at);
-            assert.match(words(both.html), /More than one shop names you/u);
+            const both = words((await o.page(at)).html);
+            await o.named(South, null);
+            await o.named(North, null);
+            const none = words((await o.page(at)).html);
+            await o.named(North);
             assert.doesNotMatch(
-              words(both.html),
+              both,
               /\d\.\d\d|North|South/u,
               'two shops are added or one is chosen',
             );
-            await o.named(South, null);
-            await o.named(North, null);
-            assert.match(
-              words((await o.page(at)).html),
-              /No shop in use names you/u,
-            );
-            await o.named(North);
+            assert.match(both, /More than one shop names you/u);
+            assert.match(none, /No shop in use names you/u);
           },
         );
 
@@ -375,54 +378,116 @@ test(
             await invoice(other.owner, '999', Far, ['999']);
             await o.named(Far);
             const at = { ...YEAR, company: other.owner, kind: 'shop' };
-            assert.equal((await o.page(at)).statusCode, 404);
-            assert.equal(
+            const [closed, answer, here] = [
+              await o.page(at),
               await direct(OWN, other.owner),
-              null,
-              'a right in one company opens another',
-            );
+              words((await o.page({ ...at, company: owner })).html),
+            ];
+            const back = await o.give(other.owner);
+            const list = words((await o.page()).html);
+            const far = words((await o.page(at)).html);
+            await back();
+            await o.named(Far, null);
+            assert.equal(answer, null, 'a right in one company opens another');
+            assert.equal(closed.statusCode, 404);
             // The shop of another company that names him is no second one here.
             assert.match(
-              words((await o.page({ ...at, company: owner })).html),
+              here,
               /My result: North /u,
               'a shop of another company counts here',
             );
-            const back = await o.give(other.owner);
-            const list = words((await o.page()).html);
             assert.match(list, /Far/u);
             assert.match(list, /North/u);
-            assert.match(
-              words((await o.page(at)).html),
-              /My result: Far [\s\S]*Total income \| 999\.00/u,
+            assert.match(far, /My result: Far [\s\S]*Total income \| 999\.00/u);
+          },
+        );
+
+        await t.test(
+          'the wages of a month in one journal are one sum: 4,500.00, and no person’s pay',
+          async () => {
+            const pay = await company();
+            const East = await w.shop(pay.owner, 'East');
+            const West = await w.shop(pay.owner, 'West');
+            await cost(pay.owner, '6400', [
+              ['2400', East],
+              ['2100', East],
+              ['1900', West],
+            ]);
+            await cost(pay.owner, '80', [['80', East]]);
+            await o.named(East);
+            const back = await o.give(pay.owner);
+            const at = {
+              ...YEAR,
+              company: pay.owner,
+              kind: 'shop',
+              account: pay.id['6000']!,
+              currency: 'CAD',
+            };
+            const { html } = await o.page(at);
+            const entries = JSON.stringify(
+              await direct(
+                `platform.ledger_own_result_entries($1,r,f,v,'shop','2025-12-31','2025-01-01','CAD','${pay.id['6000']!}',NULL,NULL,50)`,
+                pay.owner,
+              ),
             );
             await back();
-            await o.named(Far, null);
+            await o.named(East, null);
+            assert.doesNotMatch(
+              words(html) + entries,
+              /2,?400|2,?100|1,?900|6,?400/u,
+              'the page tells what one person is paid',
+            );
+            assert.match(words(html), /CAD 4,580\.00/u);
+            assert.match(words(html), /\| 4,500\.00 \| Also names another/u);
+            assert.equal(html.match(/<tr><td>2025/gu)?.length, 2);
+          },
+        );
+
+        await t.test(
+          'a shop renamed keeps its amounts under its new name; one out of use shows nothing',
+          async () => {
+            const at = { ...YEAR, company: owner, kind: 'shop' };
+            const rename = (from: string, to: string) =>
+              w.pool.query(
+                `UPDATE ${w.table} SET "${o.nameColumn}"=$2 WHERE "${o.nameColumn}"=$1`,
+                [from, to],
+              );
+            await rename('North', 'Harbour');
+            const renamed = words((await o.page(at)).html);
+            await rename('Harbour', 'North');
+            await w.setShopArchived(North, true);
+            const closed = words((await o.page(at)).html);
+            await w.setShopArchived(North, false);
+            assert.match(
+              renamed,
+              /My result: Harbour [\s\S]*Result \| 1,800\.00/u,
+            );
+            assert.match(closed, /No shop in use names you/u);
+            assert.doesNotMatch(closed, /\d\.\d\d|North/u);
           },
         );
 
         await t.test(
           'who may change the list, and so name themselves, is shown none as their own',
           async () => {
-            const back = await o.give(
-              owner,
-              ['ownResult'],
-              ['northstar.app:permission.custom_shop_update'],
-            );
-            const page = await o.page({
-              ...YEAR,
-              company: owner,
-              kind: 'shop',
-            });
-            assert.match(
-              words(page.html),
-              /You may change that list yourself/u,
-            );
-            assert.doesNotMatch(
-              words(page.html),
-              /\d\.\d\d|North/u,
-              'he could name himself on every shop',
-            );
-            await back();
+            // To change one, and to make a new one only.
+            for (const right of ['update', 'create']) {
+              const back = await o.give(
+                owner,
+                ['ownResult'],
+                [`northstar.app:permission.custom_shop_${right}`],
+              );
+              const said = words(
+                (await o.page({ ...YEAR, company: owner, kind: 'shop' })).html,
+              );
+              await back();
+              assert.doesNotMatch(
+                said,
+                /\d\.\d\d|North/u,
+                'he could name himself on every shop',
+              );
+              assert.match(said, /You may change that list yourself/u);
+            }
           },
         );
 
@@ -433,7 +498,11 @@ test(
             const at = { ...YEAR, company: owner, kind: 'shop' };
             const page = await o.page(at);
             const said = words(page.html);
-            assert.match(said, /Total income \| 5,000\.00/u);
+            assert.match(
+              said,
+              /Total income \| 5,000\.00/u,
+              'it is not the result of North',
+            );
             assert.match(said, /6000 \| [^|]* \| 3,200\.00/u);
             assert.match(
               said,
@@ -455,8 +524,8 @@ test(
                 })
               ).html,
             );
-            assert.match(opened, /your role may not read it/u);
             assert.doesNotMatch(opened, /640/u, 'the entries tell the cost');
+            assert.match(opened, /your role may not read it/u);
             // The same shop, for somebody who may read what items cost.
             const reads = await o.run((view) =>
               (
@@ -497,7 +566,59 @@ test(
                 404,
                 'it still opens',
               );
-            assert.equal(await direct(OWN, owner), null);
+            assert.equal(
+              await direct(OWN, owner),
+              null,
+              'a tick taken off still answers',
+            );
+          },
+        );
+
+        await t.test(
+          'where people sign in it waits for its own name, also when the boxes and the kind are open',
+          async () => {
+            // As if each were open one day: today the kind may not be at all.
+            const open = (...names: string[]) =>
+              w.trusted([
+                ["SET LOCAL session_replication_role='replica'", []],
+                [
+                  `INSERT INTO north_star_internal.staff_change_admissions(tenant_id,environment_id,change_kind,opened,opened_by,ruling)
+                     SELECT $1,$2,n,true,session_user,'test ruling: the owner on this one' FROM unnest($3::text[]) n`,
+                  [...w.scope, names],
+                ],
+              ]);
+            const waits = async (change: unknown) =>
+              (
+                await w.trusted<{ waits: boolean }>([
+                  [
+                    'SELECT north_star_internal.staff_part_waits($1,$2,$3::jsonb) AS waits',
+                    [...w.scope, JSON.stringify(change)],
+                  ],
+                ])
+              )[0]!.waits;
+            const role = (...choices: string[]) => ({
+              kind: 'saveStaffRole',
+              role: { choices },
+            });
+            const link = {
+              kind: 'declareResultMark',
+              person: 'northstar.app:relation.custom_shop_manager',
+            };
+            const all = [
+              role('items', 'ownResult'),
+              link,
+              { kind: 'changeSet', patches: [link] },
+            ];
+            await open('roleChoices', 'declareResultMark');
+            assert.equal(await waits(role('items')), false);
+            for (const change of all)
+              assert.equal(
+                await waits(change),
+                true,
+                'it opens with the yes to something else',
+              );
+            await open('ownResult');
+            for (const change of all) assert.equal(await waits(change), false);
           },
         );
       },

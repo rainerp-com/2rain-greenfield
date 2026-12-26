@@ -322,6 +322,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
+ * and ONE-SHOP-ROLE-1, rights (migration 0353), beside the two above it stands on:
+ *   ownResult      that tick for the result of one's own shop, and the link of
+ *                  the list that says whose it is
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
@@ -339,11 +342,27 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockTransfers',
   'approvalAmount',
   'roleChoices',
+  'ownResult',
   'lotExpiry',
   'pickList',
   'directDelivery',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
+
+/** ONE-SHOP-ROLE-1: the tick, or the person of a “Result by...”, alone or in a set. */
+const namesOwnResult = (change: unknown): boolean => {
+  const { role, patches } = change as {
+    role?: { choices?: unknown };
+    patches?: unknown;
+  };
+  return (
+    (Array.isArray(role?.choices) && role.choices.includes('ownResult')) ||
+    (Array.isArray(patches) ? patches : [change]).some(
+      (one: { kind?: unknown; person?: unknown }) =>
+        one.kind === 'declareResultMark' && one.person !== undefined,
+    )
+  );
+};
 
 const partsHeld = (change: unknown): readonly StaffPart[] => {
   const makes = carries(change, 'gathers') || carries(change, 'ownLine');
@@ -379,6 +398,7 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),
+    ...(namesOwnResult(change) ? ['ownResult' as const] : []),
   ];
 };
 

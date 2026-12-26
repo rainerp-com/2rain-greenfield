@@ -54,7 +54,6 @@ const page = z.discriminatedUnion('state', [
 const entry = z.object({
   day: z.iso.date(),
   entry: z.uuid(),
-  place: z.int().positive(),
   kind: z.string(),
   amount,
   others: z.boolean(),
@@ -122,7 +121,7 @@ export interface OwnResultGateway {
 }
 
 export const OWN_RESULT_PAGE = 50;
-const AFTER = /^(\d{4}-\d{2}-\d{2})_([0-9a-f-]{36})_(\d{1,6})$/u;
+const AFTER = /^(\d{4}-\d{2}-\d{2})_([0-9a-f-]{36})$/u;
 
 /** Whether the release names a person for any kind: without, nothing is read. */
 export function namesOwnResults(view: RequestRuntimeView): boolean {
@@ -188,7 +187,7 @@ export function createOwnResultGateway(
       if (request.after && !after) return null;
       const answer = await ask(
         view,
-        `SELECT platform.ledger_own_result_entries($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::uuid,$10::date,$11::uuid,$12::integer,$13) AS answer`,
+        `SELECT platform.ledger_own_result_entries($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9::uuid,$10::date,$11::uuid,$12) AS answer`,
         [company],
         [
           kind,
@@ -198,7 +197,6 @@ export function createOwnResultGateway(
           request.account,
           after?.[1] ?? null,
           after?.[2] ?? null,
-          after?.[3] ?? null,
           OWN_RESULT_PAGE,
         ],
       );
@@ -229,7 +227,7 @@ export function createOwnResultGateway(
         })),
         next:
           last && found.rows.length > shown.length
-            ? `${last.day}_${last.entry}_${String(last.place)}`
+            ? `${last.day}_${last.entry}`
             : null,
       };
     },

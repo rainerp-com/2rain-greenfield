@@ -15,17 +15,17 @@
         {
           "file": "test/postgres/own-result.test.ts",
           "name": "North: 5,000.00 income, 3,200.00 cost, 1,800.00, and no other column",
-          "expected": "another result"
+          "expected": "another income"
         },
         {
           "file": "test/postgres/own-result.test.ts",
           "name": "an amount opens its own entries; one shared with another shop says so and no more",
-          "expected": "TBD"
+          "expected": "the entries are not those of North"
         },
         {
           "file": "test/postgres/own-result.test.ts",
           "name": "the database itself answers with this shop and refuses every report of the whole",
-          "expected": "TBD"
+          "expected": "the database answers with more than North"
         },
         {
           "file": "test/postgres/own-result.test.ts",
@@ -34,13 +34,18 @@
         },
         {
           "file": "test/postgres/own-result.test.ts",
-          "name": "another company: its shop is not his, and a right in one is none in the other",
-          "expected": "TBD"
+          "name": "what items cost stays hidden from who may not read it, with every sum that would tell it",
+          "expected": "it is not the result of North"
         },
         {
           "file": "test/postgres/own-result.test.ts",
-          "name": "what items cost stays hidden from who may not read it, with every sum that would tell it",
-          "expected": "TBD"
+          "name": "the wages of a month in one journal are one sum: 4,500.00, and no person’s pay",
+          "expected": "the page tells what one person is paid"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "a shop renamed keeps its amounts under its new name; one out of use shows nothing",
+          "expected": "1,800"
         }
       ]
     },
@@ -62,7 +67,7 @@
         {
           "file": "test/postgres/own-result.test.ts",
           "name": "the tick taken off: the next press finds nothing, on an open page too",
-          "expected": "TBD"
+          "expected": "a tick taken off still answers"
         }
       ]
     },
@@ -96,7 +101,7 @@
         {
           "file": "test/postgres/own-result.test.ts",
           "name": "who may change the list, and so name themselves, is shown none as their own",
-          "expected": "TBD"
+          "expected": "he could name himself on every shop"
         }
       ]
     },
@@ -113,7 +118,7 @@
         {
           "file": "test/postgres/own-result.test.ts",
           "name": "moved to South he reads South from then on, also by an old address; two or none show nothing",
-          "expected": "TBD"
+          "expected": "two shops are added or one is chosen"
         }
       ]
     },
@@ -147,7 +152,7 @@
         {
           "file": "test/postgres/own-result.test.ts",
           "name": "what items cost stays hidden from who may not read it, with every sum that would tell it",
-          "expected": "TBD"
+          "expected": "the entries tell the cost"
         }
       ]
     },
@@ -164,7 +169,7 @@
         {
           "file": "test/postgres/own-result-goods.test.ts",
           "name": "without the right to read costs: no figure",
-          "expected": "TBD"
+          "expected": "the goods are told"
         }
       ]
     },
@@ -182,6 +187,40 @@
           "file": "test/unit/own-result-customize.test.ts",
           "name": "what cannot say whose shop it is is refused in words",
           "expected": "the compiler would take a link to anything"
+        }
+      ]
+    },
+    {
+      "name": "own-result-no-persons-pay",
+      "claim": "Several lines of one entry are told as one sum. Line by line, the wages of a month in one journal tell what each person is paid.",
+      "file": "db/migrations/0353_own_result.sql",
+      "original": "GROUP BY 1,2,3,4,5,6,7,8,9\n",
+      "replacement": "GROUP BY 1,2,3,4,5,6,7,8,9,l.line_number\n",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "the wages of a month in one journal are one sum: 4,500.00, and no person’s pay",
+          "expected": "the page tells what one person is paid"
+        }
+      ]
+    },
+    {
+      "name": "own-result-its-own-yes",
+      "claim": "Where people sign in the database waits for a yes to exactly this, also when the other boxes and the kind are open.",
+      "file": "db/migrations/0353_own_result.sql",
+      "original": "jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"ownResult\")')",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "where people sign in it waits for its own name, also when the boxes and the kind are open",
+          "expected": "it opens with the yes to something else"
         }
       ]
     }

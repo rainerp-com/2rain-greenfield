@@ -28,6 +28,7 @@ import {
 import { resultMarkLists } from '../../packages/customization/src/apply/declare-result-mark.js';
 import { resultMarkSentences } from '../../packages/customization/src/result-mark-words.js';
 import { roleChoiceOpens } from '../../packages/customization/src/role-choice-words.js';
+import { partWaits } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import {
   PARTY,
   SHOP_MANAGER,
@@ -148,6 +149,23 @@ test('the box is on the form only where a list names its people, and brings one 
   assert.match(words, /Never another one, what is not marked, the total/u);
   assert.match(roleChoiceOpens(before, 'ownResult', []), /gives it nothing/u);
   assert.ok(String(PARTY).endsWith('party'));
+});
+
+test('where people sign in the tick and the link wait for one name of their own', () => {
+  const link = {
+    kind: 'declareResultMark',
+    entity: SHOP,
+    sources: [],
+    person: SHOP_MANAGER,
+  };
+  const tick = { kind: 'saveStaffRole', role: { choices: ['ownResult'] } };
+  const open = new Set(['roleChoices', 'declareResultMark']);
+  for (const change of [link, tick, { kind: 'changeSet', patches: [link] }]) {
+    assert.equal(partWaits(change, open), true, 'it opens with another yes');
+    assert.equal(partWaits(change, new Set([...open, 'ownResult'])), false);
+  }
+  const items = { kind: 'saveStaffRole', role: { choices: ['items'] } };
+  assert.equal(partWaits(items, open), false);
 });
 
 test('the address says which period and account, never which shop', () => {
