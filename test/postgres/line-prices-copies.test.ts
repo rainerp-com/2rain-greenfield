@@ -200,15 +200,15 @@ test(
                 },
                 { parent: quote, item: bolt },
               );
-            const done = await w.press(
+            await w.press(
               `${QUOTES}_orders_generate`,
               await w.onRecord(QUOTES, quote),
             );
-            const { documentId, recordId } = done.capabilityResult as Record<
-              string,
-              string
-            >;
-            assert.deepEqual(await linesOf((documentId ?? recordId)!), [
+            const orders = await w.world.list(
+              `northstar.app:query.${ORDERS}_list`,
+            );
+            assert.equal(orders.length, 1);
+            assert.deepEqual(await linesOf(orders[0]!.recordId), [
               ['9.75', '117.00', 'Typed over: Price list “A”, from 10'],
               ['9.00', '108.00', 'Price list “A”, from 10'],
             ]);
