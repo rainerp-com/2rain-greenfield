@@ -168,6 +168,7 @@ test('chosen lines go to another record of the type, or into a new one', (t) =>
             into: twin,
           }),
           /not open for these lines/u,
+          'a line went between two records without a customer',
         );
       },
     );

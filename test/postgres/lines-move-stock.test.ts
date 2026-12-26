@@ -51,7 +51,11 @@ test('what is held goes with a line, and what was booked stays', (t) =>
         ]);
         const books = [await w.ledger(), await entries()];
         assert.equal(await m.move(one.id, choice), 'Moved: 1 line to H-2.');
-        assert.equal(await m.heldSum(one.id), 4);
+        assert.equal(
+          await m.heldSum(one.id),
+          4,
+          'what is held for a line did not go with it',
+        );
         assert.equal(await m.heldSum(other.id), 8);
         assert.deepEqual([await w.ledger(), await entries()], books);
         // It is taken there, and relieves that very hold.
@@ -124,6 +128,7 @@ test('what is held goes with a line, and what was booked stays', (t) =>
       assert.match(
         await m.move(one.id, { lines: [one.tasks[0]!], into: other.id }),
         /not open for these lines/u,
+        'held lines went to a record at another place',
       );
       assert.equal(await m.heldSum(one.id), 6);
       await w.move(JOB, one.id, 'close');
@@ -133,7 +138,11 @@ test('what is held goes with a line, and what was booked stays', (t) =>
       const other = await two('S-2');
       await w.press(`${PART}_stock_draft_take`, { recordId: other.id });
       const choice = { lines: [one.tasks[0]!], into: other.id };
-      assert.match(await m.move(one.id, choice), /wait/iu);
+      assert.match(
+        await m.move(one.id, choice),
+        /wait/iu,
+        'a line went into a record whose slip waits',
+      );
       assert.match(
         await m.move(other.id, { lines: [other.tasks[0]!], into: one.id }),
         /a slip for it is waiting\. Nothing was moved\./u,

@@ -61,7 +61,11 @@ test('what a button made is not made again while its lines stand elsewhere', (t)
             'Moved: 2 lines to Gate, painting.',
           );
           await w.move(WO, one.order, 'cancel');
-          await assert.rejects(press(one.stage), /already raised one/u);
+          await assert.rejects(
+            press(one.stage),
+            /already raised one/u,
+            'the same work was made twice',
+          );
           assert.equal(await count(one.stage), 0);
           // The two come back: then the cancelled one makes room, as ever.
           const [away] = (await w.rows(WO, customer)).filter(({ values }) =>

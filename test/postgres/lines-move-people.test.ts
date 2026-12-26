@@ -135,6 +135,7 @@ test('who may move a line, and what they are told', (t) =>
       assert.match(
         await w.moveLines(a.recordId, { lines: [], into: 'back' }),
         /Something has happened with a moved line since\. Nothing was moved back/u,
+        'a line that was changed since was moved back',
       );
     });
     await t.test(

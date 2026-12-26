@@ -1,0 +1,210 @@
+{
+  "version": 1,
+  "packet": "LINES-MOVE-1",
+  "entries": [
+    {
+      "name": "move-credit-asked",
+      "claim": "Money: a line that goes into agreed work is asked for the credit limit there.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "...(move && { moved: { from: move.from, to: move.to } }),",
+      "replacement": "...(move && !move.to && { moved: { from: move.from, to: move.to } }),",
+      "test": {
+        "files": ["test/postgres/lines-move-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-credit.test.ts",
+          "name": "101.25 out of a draft into an agreed order: 1,051.25 is refused",
+          "expected": "a line went past the credit limit into an agreed order"
+        }
+      ]
+    },
+    {
+      "name": "move-billed-line",
+      "claim": "Money: a line on a bill or a draft of one does not move.",
+      "file": "packages/postgres-provider/src/lines-moved.ts",
+      "original": "words(line, { billed: BILLED, ...STAYS })",
+      "replacement": "words(line, STAYS)",
+      "test": {
+        "files": ["test/postgres/lines-move-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-credit.test.ts",
+          "name": "on a draft of a bill, billed, or into a billed order: no",
+          "expected": "a line on a draft of a bill was moved"
+        }
+      ]
+    },
+    {
+      "name": "move-ordered-billed",
+      "claim": "Money: a line stays while a bill for what was ordered for it names its record as the cost.",
+      "file": "packages/postgres-provider/src/lines-moved.ts",
+      "original": "found.push([rows.find((row) => row.id === id)!.line, 'orderBilled', 1]);",
+      "replacement": "found.push([rows.find((row) => row.id === id)!.line, 'ordered', 1]);",
+      "test": {
+        "files": ["test/postgres/lines-move-ordered.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-ordered.test.ts",
+          "name": "billed with this job as its cost: the line stays, 125.00 on one job",
+          "expected": "a line went away from the bill of what was ordered for it"
+        }
+      ]
+    },
+    {
+      "name": "move-into-agreed",
+      "claim": "Money: a record that stays as it was agreed takes no line in.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "const keptThere = asNew && (await keptBy(asNew));",
+      "replacement": "const keptThere = asNew && !move?.to && (await keptBy(asNew));",
+      "test": {
+        "files": ["test/postgres/lines-move-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-agreed.test.ts",
+          "name": "into the agreed one",
+          "expected": "a line went into a section that is agreed"
+        }
+      ]
+    },
+    {
+      "name": "move-hold-follows",
+      "claim": "Stock: what is held for a line goes with it; the sum of both records stays.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "SET ${cols.record} = $6, revision",
+      "replacement": "SET ${cols.record} = coalesce($5, $6), revision",
+      "test": {
+        "files": ["test/postgres/lines-move-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-stock.test.ts",
+          "name": "4 and 2 held: 6 before, 6 after, on two records",
+          "expected": "what is held for a line did not go with it"
+        }
+      ]
+    },
+    {
+      "name": "move-same-place",
+      "claim": "Stock: lines go only to a record that takes its stock from the same place.",
+      "file": "packages/canonical-model/src/line-move.ts",
+      "original": "(party(ref(r.targetEntity)) || stock.includes(String(r.relationId)))",
+      "replacement": "(party(ref(r.targetEntity)) || stock.includes(''))",
+      "test": {
+        "files": ["test/postgres/lines-move-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-stock.test.ts",
+          "name": "another place: not a place for these lines",
+          "expected": "held lines went to a record at another place"
+        }
+      ]
+    },
+    {
+      "name": "move-waiting-there",
+      "claim": "Stock: no line comes into a record while a slip of it waits.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (move) {\n      await requireNothingWaiting(",
+      "replacement": "    if (move) {\n      if (!move.to) await requireNothingWaiting(",
+      "test": {
+        "files": ["test/postgres/lines-move-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-stock.test.ts",
+          "name": "a slip that waits, on either record, stops it",
+          "expected": "a line went into a record whose slip waits"
+        }
+      ]
+    },
+    {
+      "name": "move-once-store",
+      "claim": "Money and stock: a record that a button made keeps its source while lines that left it stand elsewhere.",
+      "file": "db/migrations/0348_lines_move.sql",
+      "original": "   WHERE NOT EXISTS (SELECT FROM north_star_internal.lines_stand_elsewhere(target_entity, ARRAY[x]))",
+      "replacement": "   WHERE x IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/lines-move-made.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-made.test.ts",
+          "name": "cancelled with 2 of its 5 tasks elsewhere: the button makes none",
+          "expected": "the same work was made twice"
+        }
+      ]
+    },
+    {
+      "name": "move-no-customer",
+      "claim": "Company separation: two records without a customer are not of the same one.",
+      "file": "packages/postgres-provider/src/lines-moved.ts",
+      "original": "${customers.has(id) ? '=' : 'IS NOT DISTINCT FROM'}",
+      "replacement": "${customers.has('') ? '=' : 'IS NOT DISTINCT FROM'}",
+      "test": {
+        "files": ["test/postgres/lines-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move.test.ts",
+          "name": "only one open record of the same customer and unit",
+          "expected": "a line went between two records without a customer"
+        }
+      ]
+    },
+    {
+      "name": "move-own-company",
+      "claim": "Company separation: the lines of a record are told only in its own company.",
+      "file": "packages/postgres-provider/src/lines-moved.ts",
+      "original": "if (seen?.source.company !== at.company) return null;",
+      "replacement": "if (!seen) return null;",
+      "test": {
+        "files": ["test/postgres/lines-move-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-people.test.ts",
+          "name": "another company: as if it did not exist",
+          "expected": "the lines were told in a company they do not belong to"
+        }
+      ]
+    },
+    {
+      "name": "move-clock-told",
+      "claim": "Permissions: that somebody is on the clock is told only to who may read it.",
+      "file": "packages/postgres-provider/src/lines-moved.ts",
+      "original": "(told(line, what) ? of[what]! : UNTOLD)",
+      "replacement": "of[what]!",
+      "test": {
+        "files": ["test/postgres/lines-move-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-people.test.ts",
+          "name": "who may not see clocked time reads no name",
+          "expected": "who is on the clock was told to somebody who may not read it"
+        }
+      ]
+    },
+    {
+      "name": "move-back-untouched",
+      "claim": "Stock, time and money: a move is taken back only while its lines are as it left them.",
+      "file": "packages/postgres-provider/src/lines-moved.ts",
+      "original": "      now?.revision !== line.revision ||",
+      "replacement": "      !now ||",
+      "test": {
+        "files": ["test/postgres/lines-move-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-move-people.test.ts",
+          "name": "a second move, or a changed line: no way back",
+          "expected": "a line that was changed since was moved back"
+        }
+      ]
+    }
+  ]
+}
