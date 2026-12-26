@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { withProofWorld } from '../helpers/proof-world.js';
+import { withProofWorld, type ProofWorld } from '../helpers/proof-world.js';
 import { draftPriceRule } from '../../packages/customization/src/index.js';
 import { hires, later } from '../helpers/proof-hire-price.js';
 import {
@@ -185,7 +185,74 @@ import {
  */
 {
   const CREDIT = 'custom_hire_credit';
-  const [START, END] = ['2027-06-01T00:00', '2027-08-01T00:00'];
+  const END = '2027-08-01T00:00';
+
+  type Price = Parameters<ReturnType<typeof hires>['priced']>[2];
+  /** Hires of one customer, with an invoice, its credit note and a price. */
+  const company = async (w: ProofWorld, price: Price, start: string) => {
+    await w.books();
+    await historyOnTheClock(w);
+    await w.clock('2027-05-01T09:00');
+    const h = hires(w);
+    const cedar = await w.party('Cedar');
+    await says(w, 'party', cedar, { days: 28 });
+    await h.priced(HIRE, cedar, price);
+    // The fee once at the start has a price of nothing: only time counts.
+    const holder = await h.hire(
+      HIRE,
+      cedar,
+      '2026-05-01T09:00',
+      '2026-05-02T09:00',
+    );
+    await w.publish(HIRE.local, holder.id, 'Delivery', { price: '0' });
+    const { issued } = answering(w.app.runtime, CREDIT);
+    type Hire = Awaited<ReturnType<typeof h.hire>>;
+    const out = async () => {
+      await w.clock('2027-05-20T09:00');
+      const one = await h.hire(HIRE, cedar, start, END);
+      await one.book();
+      await one.out();
+      return one;
+    };
+    /** The live charges for time, in their order. */
+    const time = async (one: Hire) =>
+      (await w.charges(one.id)).filter((c) => c.component !== 'delivery');
+    const stands = async (one: Hire, expected: readonly string[]) =>
+      assert.deepEqual(
+        (await time(one)).map((c) => (Number(c.cents) / 100).toFixed(2)),
+        expected,
+      );
+    const billed = async (one: Hire, expected: readonly string[]) => {
+      assert.equal(await one.generate(), 'succeeded');
+      await stands(one, expected);
+    };
+    /** The bill of this charge, credited whole: "Bill it again". */
+    const credited = async (charge: string, day: string, which = 0) => {
+      const { invoice, line, cents } = (await w.charges(charge)).filter(
+        (c) => c.component !== 'delivery',
+      )[which]!;
+      const id = await w.create(
+        CREDIT,
+        { name: 'Wrong', currency: 'CAD', document_date: day },
+        { customer: cedar, invoice },
+      );
+      await w.create(
+        `${CREDIT}_lines`,
+        { line_number: '1', amount: String(Number(cents) / 100) },
+        { parent: id, invoice_line: line },
+      );
+      await issued(id, 'bill');
+      return id;
+    };
+    const voidCredit = async (id: string) =>
+      w.press(`${CREDIT}_action_void`, await w.onRecord(CREDIT, id, {})).then(
+        () => 'done',
+        (error: Error & { sentence?: string }) =>
+          error.sentence ?? error.message,
+      );
+
+    return { out, billed, stands, time, credited, voidCredit };
+  };
 
   test(
     'credited whole, billed again in another rhythm: 2,010.00',
@@ -195,69 +262,8 @@ import {
         'batch-275-freed-rhythm',
         RHYTHM_AHEAD_STEPS,
         async (w) => {
-          await w.books();
-          await historyOnTheClock(w);
-          await w.clock('2027-05-01T09:00');
-          const h = hires(w);
-          const cedar = await w.party('Cedar');
-          await says(w, 'party', cedar, { days: 28 });
-          await h.priced(HIRE, cedar, STANDARD);
-          // The fee once at the start has a price of nothing: only time counts.
-          const holder = await h.hire(
-            HIRE,
-            cedar,
-            '2026-05-01T09:00',
-            '2026-05-02T09:00',
-          );
-          await w.publish(HIRE.local, holder.id, 'Delivery', { price: '0' });
-          const { issued } = answering(w.app.runtime, CREDIT);
-          type Hire = Awaited<ReturnType<typeof h.hire>>;
-          const out = async () => {
-            await w.clock('2027-05-20T09:00');
-            const one = await h.hire(HIRE, cedar, START, END);
-            await one.book();
-            await one.out();
-            return one;
-          };
-          /** The live charges for time, in their order. */
-          const time = async (one: Hire) =>
-            (await w.charges(one.id)).filter((c) => c.component !== 'delivery');
-          const stands = async (one: Hire, expected: readonly string[]) =>
-            assert.deepEqual(
-              (await time(one)).map((c) => (Number(c.cents) / 100).toFixed(2)),
-              expected,
-            );
-          const billed = async (one: Hire, expected: readonly string[]) => {
-            assert.equal(await one.generate(), 'succeeded');
-            await stands(one, expected);
-          };
-          /** The bill of this charge, credited whole: "Bill it again". */
-          const credited = async (charge: string, day: string) => {
-            const { invoice, line, cents } = (await w.charges(charge)).find(
-              (c) => c.component !== 'delivery',
-            )!;
-            const id = await w.create(
-              CREDIT,
-              { name: 'Wrong', currency: 'CAD', document_date: day },
-              { customer: cedar, invoice },
-            );
-            await w.create(
-              `${CREDIT}_lines`,
-              { line_number: '1', amount: String(Number(cents) / 100) },
-              { parent: id, invoice_line: line },
-            );
-            await issued(id, 'bill');
-            return id;
-          };
-          const voidCredit = async (id: string) =>
-            w
-              .press(`${CREDIT}_action_void`, await w.onRecord(CREDIT, id, {}))
-              .then(
-                () => 'done',
-                (error: Error & { sentence?: string }) =>
-                  error.sentence ?? error.message,
-              );
-
+          const { out, billed, stands, time, credited, voidCredit } =
+            await company(w, STANDARD, '2027-06-01T00:00');
           await t.test(
             'the only bill, then by the month: 1,020.00 and 990.00',
             async () => {
@@ -312,8 +318,159 @@ import {
               assert.equal((await time(one)).length, cents.length);
             },
           );
+
+          /** 28 days ahead, twice: both issued, the second credited and freed. */
+          const secondFreed = async () => {
+            const one = await out();
+            await says(w, HIRE.local, one.id, { days: 28, ahead: true });
+            await w.clock('2027-06-01T01:00');
+            await billed(one, ['840.00']);
+            await w.clock('2027-06-29T00:00');
+            await one.issue('2027-06-28');
+            await w.clock('2027-06-29T01:00');
+            await billed(one, ['840.00', '840.00']);
+            // A bill for days to come is issued once they have passed.
+            await w.clock('2027-07-27T00:00');
+            await one.issue('2027-07-26');
+            await w.clock('2027-07-28T09:00');
+            await credited(one.id, '2027-07-28', 1);
+            await stands(one, ['840.00']);
+            return one;
+          };
+          await t.test(
+            'billed ahead, credited, then by the month: 180.00 and 990.00',
+            async () => {
+              const one = await secondFreed();
+              await says(w, HIRE.local, one.id, {
+                days: null,
+                day: 31,
+                ahead: false,
+              });
+              await billed(one, ['840.00', '180.00']);
+              await one.issue('2027-06-30');
+              await one.back(END);
+              await billed(one, ['840.00', '180.00', '990.00']);
+              await billed(one, ['840.00', '180.00', '990.00']);
+            },
+          );
+          await t.test(
+            'billed ahead, credited, back after 37 days: 510.00 and no more',
+            async () => {
+              // 28 days, a week and two days: 840.00 + 330.00 + 180.00.
+              const one = await secondFreed();
+              await one.lateBack('2027-07-08T00:00');
+              await billed(one, ['840.00', '510.00']);
+              await billed(one, ['840.00', '510.00']);
+            },
+          );
         },
       );
+    },
+  );
+
+  /**
+   * The same with a price per month by the calendar (PRICE-DAYS-1): 930.00, from
+   * 11 June to 1 August 1,550.00.
+   */
+  test(
+    'a month credited whole, billed again every 28 days: 1,550.00',
+    { timeout: 1_200_000 },
+    async () => {
+      const steps = RHYTHM_AHEAD_STEPS.map((step) =>
+        step.name === `${HIRE.label}: price rule`
+          ? {
+              ...step,
+              draft: (authored: Parameters<typeof step.draft>[0]) =>
+                draftPriceRule(
+                  authored,
+                  ruleChoice({
+                    unit: 'month',
+                    also: [],
+                    schedule: 'calendarMonth',
+                  }),
+                ),
+            }
+          : step,
+      );
+      await withProofWorld('batch-275-freed-month', steps, async (w) => {
+        const { out, billed, stands, time, credited, voidCredit } =
+          await company(w, { price: '930' }, '2027-06-11T00:00');
+        const one = await out();
+        await says(w, HIRE.local, one.id, { day: 31 });
+        await w.clock('2027-07-01T00:00');
+        await billed(one, ['620.00']);
+        await one.issue('2027-06-30');
+        await w.clock('2027-07-02T09:00');
+        const credit = await credited(one.id, '2027-07-02');
+        await stands(one, []);
+        await says(w, HIRE.local, one.id, { days: 28, day: null });
+        await w.clock('2027-07-09T00:00');
+        await billed(one, ['860.00']);
+        assert.match(
+          await voidCredit(credit),
+          /creditVoidBilledAgain|would be billed twice/u,
+        );
+        await one.issue('2027-07-08');
+        await one.back(END);
+        await billed(one, ['860.00', '690.00']);
+        await billed(one, ['860.00', '690.00']);
+
+        /** Billed ahead by the month: June 620.00 and July 930.00, both issued
+         * once their days have passed; then this one credited and freed. */
+        const ahead = async (freed: 0 | 1) => {
+          const hire = await out();
+          await says(w, HIRE.local, hire.id, { day: 31, ahead: true });
+          await w.clock('2027-06-11T01:00');
+          await billed(hire, ['620.00']);
+          await w.clock('2027-07-01T00:00');
+          await hire.issue('2027-06-30');
+          await w.clock('2027-07-01T01:00');
+          await billed(hire, ['620.00', '930.00']);
+          await w.clock('2027-08-01T00:00');
+          await hire.issue('2027-07-31');
+          await w.clock('2027-08-01T09:00');
+          await credited(hire.id, '2027-08-01', freed);
+          await stands(hire, [freed ? '620.00' : '930.00']);
+          return hire;
+        };
+        /** What stands for time once Generate has nothing more to add. */
+        const inAll = async (hire: Awaited<ReturnType<typeof out>>) => {
+          for (let press = 0; press < 2; press += 1)
+            assert.equal(await hire.generate(), 'succeeded');
+          return (await time(hire)).map((c) => Number(c.cents) / 100);
+        };
+        const sum = (amounts: readonly number[]) =>
+          amounts.reduce((all, amount) => all + amount, 0);
+
+        // Nine of 31 days of July: 270.00, with June 890.00.
+        const early = await ahead(1);
+        await early.lateBack('2027-07-10T00:00');
+        assert.deepEqual(await inAll(early), [620, 270]);
+
+        // July again every 28 days: 860.00 - 620.00 = 240.00, then 690.00.
+        const other = await ahead(1);
+        await says(w, HIRE.local, other.id, {
+          days: 28,
+          day: null,
+          ahead: false,
+        });
+        await other.lateBack(END);
+        const again = await inAll(other);
+        assert.equal(sum(again), 1550, again.join(' '));
+        assert.equal(again[0], 620);
+
+        // June again while July stands: 620.00, and July is not touched.
+        const june = await ahead(0);
+        await says(w, HIRE.local, june.id, {
+          days: 28,
+          day: null,
+          ahead: false,
+        });
+        await june.lateBack(END);
+        const both = await inAll(june);
+        assert.equal(sum(both), 1550, both.join(' '));
+        assert.equal(both[0], 930);
+      });
     },
   );
 }
