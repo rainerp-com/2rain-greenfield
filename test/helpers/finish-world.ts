@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient, PoolConfig } from 'pg';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { finishDesign, FINISHED, IDS, UNDONE } from './finish-designs.js';
 import {
@@ -76,7 +77,7 @@ export async function finishSteps<W extends PartForRecordWorld>(
     parts: readonly Part[],
     /** What else a design's jobs say. */
     more: {
-      readonly values?: Readonly<Record<string, string>>;
+      readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
       readonly links?: Readonly<Record<string, string>>;
     } = {},
   ) => {

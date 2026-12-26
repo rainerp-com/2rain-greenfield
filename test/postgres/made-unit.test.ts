@@ -55,6 +55,7 @@ test(
                 job: order,
                 finish: first,
                 made: rows[0]!.day,
+                promised: '2027-03-04',
                 colour: 'Red',
                 live: true,
                 company: COMPANY,

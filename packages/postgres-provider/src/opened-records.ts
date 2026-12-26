@@ -884,28 +884,24 @@ export async function planOpenedRecord(
     const cells: (string | null)[] = [];
     for (const pair of header) {
       const from = ofPiece(pair.from);
-      const at = piece && dateTimeCheck(piece.header, pair.from);
-      if (at && !dateTimeCheck(created, pair.to)) {
-        // The day of the finish as the company counts its days.
-        const { rows } = await client.query<{ day: string | null }>(
-          `SELECT (${q(at.columns.civil)} - coalesce(${q(at.columns.dayBoundary)}, time '00:00')::interval)::date::text AS day
-             FROM north_star_module.${q(source.physicalTableName)}
-            WHERE ${SCOPE} AND ${q(source.recordIdentity.column)} = $1`,
-          [request.recordId],
-        );
-        own.shift();
-        cells.push(rows[0]?.day ?? null);
-        continue;
-      }
-      if (from && piece && line) {
-        const read = await tables.row(
-          client,
-          from,
-          from === piece.line ? line.id : line.madeOn,
-          [pair.from],
-        );
-        if (!read) throw gone();
-        cells.push(read.cells[0] ?? null);
+      if (piece && line) {
+        const at = from ?? source;
+        const id =
+          from === undefined
+            ? request.recordId
+            : from === piece.line
+              ? line.id
+              : line.madeOn;
+        const moment = dateTimeCheck(at, pair.from);
+        // The day of a date-time, as the company counts its days.
+        const cell = moment
+          ? await civilDay(client, at, moment, id)
+          : from
+            ? await tables.row(client, at, id, [pair.from])
+            : { cells: [own.shift() ?? null] };
+        if (!cell) throw gone();
+        if (moment && !from) own.shift();
+        cells.push(cell.cells[0] ?? null);
         continue;
       }
       const cell = (ofReturned(pair.from) ? theirs : own).shift() ?? null;
@@ -999,6 +995,22 @@ export async function planOpenedRecord(
           : null,
     };
   });
+}
+
+/** The civil day a saved date-time falls on in the company it was typed in. */
+async function civilDay(
+  client: PoolClient,
+  entity: Entity,
+  { columns }: NonNullable<ReturnType<typeof dateTimeCheck>>,
+  recordId: string,
+): Promise<{ readonly cells: readonly (string | null)[] } | undefined> {
+  const { rows } = await client.query<{ day: string | null }>(
+    `SELECT (${q(columns.civil)} - coalesce(${q(columns.dayBoundary)}, time '00:00')::interval)::date::text AS day
+       FROM north_star_module.${q(entity.physicalTableName)}
+      WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = $1`,
+    [recordId],
+  );
+  return rows[0] && { cells: [rows[0].day] };
 }
 
 /** The one line of a finish: its record, and whether its item is followed by
