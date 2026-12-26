@@ -9,6 +9,7 @@ import type { PoolClient } from 'pg';
 import { docgenLineNumberFieldId } from '../../canonical-model/src/document-generation.js';
 import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { labelOf } from './opened-records.js';
 
 type Host<K extends 'dayWanted' | 'namedWork'> = (
   client: PoolClient,
@@ -51,6 +52,7 @@ export const dayWanted: Host<'dayWanted'> = async (
   return {
     withJob: wanted.withJob,
     company: wanted.company,
+    label: labelOf(storage, entityId),
     name: `${wanted.name.slice(0, Math.max(0, room)).trim()} ${wanted.day}`.trim(),
   };
 };
@@ -71,13 +73,14 @@ export const namedWork: Host<'namedWork'> = async (
   const number = work.columns.find((one) => one.canonicalFieldId === numberId);
   const scope = `tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()`;
+  const label = labelOf(storage, entityId);
   // The same request again: its record stands, whatever was added since.
   const { rowCount } = await client.query(
     `SELECT 1 FROM platform.semantic_operation_receipts
       WHERE (tenant_id, environment_id, action_id, idempotency_key) = ($1, $2, $3, $4)`,
     [context.tenantId, context.environmentId, createOperationId, createKey],
   );
-  if (rowCount) return { done: true, company: '', number: {} };
+  if (rowCount) return { done: true, label, company: '', number: {} };
   return withModuleRuntimeRole(client, async () => {
     const found = await client.query<{ company: string }>(
       `SELECT ${q(parent.legalEntity?.column)}::text AS company
@@ -88,7 +91,7 @@ export const namedWork: Host<'namedWork'> = async (
     );
     const company = found.rows[0]?.company;
     if (!company) return null;
-    if (!number) return { done: false, company, number: {} };
+    if (!number) return { done: false, label, company, number: {} };
     // A line taken off keeps its number, so none is given twice.
     const { rows } = await client.query<{ next: string }>(
       `SELECT (coalesce(max(${q(number.physicalName)}), 0) + 1)::text AS next
@@ -98,6 +101,7 @@ export const namedWork: Host<'namedWork'> = async (
     );
     return {
       done: false,
+      label,
       company,
       number: { [numberId]: rows[0]!.next },
     };

@@ -1036,6 +1036,8 @@ export interface OwnedRecordsRequest {
   }[];
 }
 
+const RECORD_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 /** CLOCKS-1: what goes with a Clock in: work that was named, or the day. */
 interface ClockStarts {
   readonly named?: {
@@ -1063,13 +1065,6 @@ function clockStarts(
     ? {}
     : null;
 }
-/** A record type in words: `ns:entity.custom_work_day` is "Work day". */
-const definitionLabel = (entityId: string): string =>
-  (entityId.split(':entity.')[1] ?? entityId)
-    .replace(/^custom_/u, '')
-    .replaceAll('_', ' ')
-    .replace(/^./u, (first) => first.toUpperCase());
-
 /** A step that opens a record; `stepId`: it is a step of the pressed action. */
 interface OpeningStep {
   readonly step: RegisteredOperationDefinition;
@@ -5164,6 +5159,8 @@ export class SemanticOperationGateway {
         let opened: { entityId: string; recordId: string } | null = null;
         if (named) {
           if (!named.text) throw openedRecordRefusal('timeClock.workUnnamed');
+          if (!RECORD_ID.test(named.on))
+            throw openedRecordRefusal('timeClock.endpointUnavailable');
           const { entityId } = definition.timeClock!;
           const { relationId, textFieldId, createOperationId } = named.rule;
           const work = await host.namedWork({
@@ -5188,8 +5185,7 @@ export class SemanticOperationGateway {
                 values: { ...work.number, [textFieldId]: named.text },
                 relations: { [relationId]: named.on },
               },
-              refusal: (error) =>
-                partRefusal(step, definitionLabel(entityId), 'add', error),
+              refusal: (error) => partRefusal(step, work.label, 'add', error),
             });
           own = { ...request, input: { recordId } };
         }
@@ -5225,7 +5221,7 @@ export class SemanticOperationGateway {
     if (!wanted) return;
     const recordId = openedRecordKey(key, 'day-record');
     const refusal = (error: unknown) =>
-      partRefusal(step, definitionLabel(entityId), 'day', error);
+      partRefusal(step, wanted.label, 'day', error);
     await this.#clockPart(view, invocation, host, {
       operationId: createOperationId,
       key: openedRecordKey(key, 'day-create'),

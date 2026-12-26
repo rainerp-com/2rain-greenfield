@@ -172,6 +172,10 @@ test('a person names what they do: one task with that text, without a second pre
     /timeClock\.workUnnamed/u,
   );
   assert.match(
+    await outcome(c.name(w.ben, TASK, 'no-record', 'On nothing')),
+    /timeClock\.endpointUnavailable/u,
+  );
+  assert.match(
     await outcome(c.name(w.ben, TASK, randomUUID(), 'On nothing')),
     /timeClock\.endpointUnavailable/u,
   );
@@ -180,7 +184,7 @@ test('a person names what they do: one task with that text, without a second pre
   await memberships(w, w.ben, [COMPANY]);
   assert.match(
     await outcome(c.name(w.ben, TASK, theirs, 'Not mine')),
-    /You need permission to add one/u,
+    /it also opens a Tasks record and that was refused\. You need permission to add one/u,
   );
   await memberships(w, w.ben, [null]);
   const lines = await w.world.list(`${NS}:query.${TASK}_list`, {
@@ -447,7 +451,7 @@ test('by the pages: she says what she does on the job, the page counts the clock
   const page = `${at0.pathname}${at0.search}`;
   try {
     const named = formOf(await get(page), /data-clock-named/u);
-    assert.match(named, /without a price/u);
+    assert.match(named, /It is added to Tasks without a price/u);
     const refused = await press(named, { text: ' ' });
     assert.equal(refused.status, 422);
     assert.match(await refused.text(), /Say in a few words what you do/u);

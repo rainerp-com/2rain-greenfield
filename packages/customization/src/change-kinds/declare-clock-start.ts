@@ -33,17 +33,6 @@ export const ClockStartPatch = z.strictObject({
   jobAtEnd: z.enum(['ends', 'asks']).optional(),
 });
 
-/** The field chosen now on a type's own Clock in. */
-export const clockStartNow = (
-  definition: unknown,
-  entityId: string,
-): string | undefined =>
-  clockOperations(definition).flatMap(({ clock }) =>
-    clock.entityId === entityId
-      ? [clock.named?.textFieldId ?? clock.startsWithJob?.nameFieldId ?? []]
-      : [],
-  )[0] as string | undefined;
-
 export function clockStartOffers(
   definition: Readonly<Record<string, unknown>>,
 ): ClockStartOffer[] {

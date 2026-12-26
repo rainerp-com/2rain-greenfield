@@ -62,7 +62,7 @@ type Labelled = StorageTargetPayloadV1 & {
     readonly entities: readonly Readonly<Record<string, unknown>>[];
   };
 };
-const labelOf = (storage: StorageTargetPayloadV1, entityId: string) =>
+export const labelOf = (storage: StorageTargetPayloadV1, entityId: string) =>
   String(
     (storage as Labelled).guardLabels?.entities.find(
       (e) => e.entityId === entityId,

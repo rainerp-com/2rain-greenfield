@@ -1170,7 +1170,7 @@ async function clockNamed(
     if (may === 'eligible')
       return {
         entityId: rule.entityId,
-        label: entityWords(rule.entityId),
+        label: resourceLabel(view, rule.entityId),
         key: randomUUID(),
       };
   }

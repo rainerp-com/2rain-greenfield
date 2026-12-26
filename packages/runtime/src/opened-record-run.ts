@@ -202,6 +202,8 @@ export interface OpenedRecordHost {
   }): Promise<{
     readonly withJob: string;
     readonly company: string;
+    /** What the day's record type is called. */
+    readonly label: string;
     readonly name: string;
   } | null>;
   /** CLOCKS-1: the company of the record that named work belongs to, and the
@@ -217,6 +219,7 @@ export interface OpenedRecordHost {
     readonly createKey: string;
   }): Promise<{
     readonly done: boolean;
+    readonly label: string;
     readonly company: string;
     readonly number: Readonly<Record<string, string>>;
   } | null>;
