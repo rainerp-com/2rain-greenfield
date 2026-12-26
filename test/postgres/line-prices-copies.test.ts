@@ -18,9 +18,9 @@ import {
   ORDERS,
   PRICE_RULES,
   PRICE_SETUP,
-  pricesWorld,
   relation,
 } from '../helpers/line-prices-fixture.js';
+import { pricesWorld } from '../helpers/line-prices-world.js';
 import { withProofWorld } from '../helpers/proof-world.js';
 
 const QUOTES = 'custom_quotes';

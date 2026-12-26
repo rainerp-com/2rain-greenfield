@@ -12,7 +12,7 @@ import test from 'node:test';
 
 import { CHARGE } from '../helpers/billed-charge-fixture.js';
 import { entity, field, relation } from '../helpers/line-prices-fixture.js';
-import { pricesWorld } from '../helpers/line-prices-fixture.js';
+import { pricesWorld } from '../helpers/line-prices-world.js';
 import { withProofWorld } from '../helpers/proof-world.js';
 import { LINES, SETUP } from '../helpers/starting-billed-steps.js';
 

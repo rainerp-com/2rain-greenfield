@@ -10,7 +10,7 @@ Branch `packet/PRICE-LIST-ANY-1` from `packet/BATCH-276` 8ad8ed8eb, joined once 
 3. **Supplier prices**: item, supplier, currency, price, from how many, from and to, the supplier's own number, days to deliver. The same change makes this record type of the company where it is missing. A bought line starts from it, typed by hand or made from the buying list; with none, from the **last price paid** (only orders really placed), and it says which of the two.
 4. **Another currency or another unit gets no price**, and the note says so. A price field that had to be typed may then be empty.
 5. **A typed amount becomes quantity × price**, also over saved records: the owner ticks that saved lines keep their amount until their quantity or price changes, and the approver reads the same.
-6. **A price with more places than the field is never rounded in silence**: the field stays empty with the price in words, and the form offers one that keeps all places ("Price exact"). It is hidden by itself from every role and place where "Price" is; "Price" may be empty from then on. The approver reads both.
+6. **A price with more places than the field is never rounded in silence**: the field stays empty with the price in words, and the form offers one that keeps all places ("Price exact"). It says of itself which price it tells (`fields[].tellsFieldId`), and `hiddenWith`, the one list every door reads, hides it from every role from which "Price" is hidden, whenever that is decided and also while its rule is off. It stands on no page without "Price". "Price" may be empty from then on; an amount still made of "Price" is named to the approver.
 
 Why supplier prices are no price list: whoever reads selling prices would read what goods cost; a business that is customer and supplier would be sold to at its own purchase list; a list has no place for the supplier's number and days.
 
@@ -30,11 +30,13 @@ Built in too: the second try after a refusal keeps the old price and says "Since
 
 **Round 2, ACCEPT at aedaf1cad.** Its small points and the orchestrator's rulings, red first: "Price exact" hidden with "Price"; a required "Price" becomes optional in the same change; the page of the older priced document prices -2 and -12 as the server does; the test of two equal prices no longer depends on random ids.
 
+**Round 3, ACCEPT at 3b1462793; round 4, ACCEPT at 9c2843ab5.** Ruled between them: hidden *whenever*, not when it is made (red first: hidden later, and while the rule is off, the technician read 0.125). On PostgreSQL a technician then reads it in no record, list, search, page, history or assistant, and in all of them again once "Price" is given back; no door showed it. A paper, an email, a customer link or an automatic step that names it stops the hiding. Lines have no download of their own; a download reads the same list.
+
 **Found by the lane after round 2:** a design whose lines take the price of *today* could not be installed in a new business: the check of the first release saves sample lines in a company whose calendar nobody may read yet. Red first (`line-prices-buying`, second test); the check now takes the day in UTC, a person's save the company's day as before.
 
 ## Controls (money, permissions, company separation)
-`test/evidence/PRICE-LIST-ANY-1.expected-red.json`: 23, @@CONTROLS@@
-Re-pointed at the text as it reads now, each red again: `bfl-cancelled-covers`, `bfl-sent-back-not-counted`, `bfl-cancelled-price`, `bfl-amount-cut-off`, `g15-existing-tie`, `start-keeps-the-old-link`, `start-cleared-link-keeps`, `start-costs-the-save`, `mark-up-comes-off-the-draft`, `logic-block-site-rederive`, `mt-open-in-worker`.
+`test/evidence/PRICE-LIST-ANY-1.expected-red.json`: 23, each red for its declared reason and restored. For PostgreSQL the mutated half was run for each and the restored half once for each file; `pla-saved-price-moves` and `pla-quantity-keeps-the-price` also whole by the official runner.
+Re-pointed at the text as it reads now, each red again: twelve on `staff_member_closed_part`, now 0347 (one of them, `sh-open-in-database`, was dead before this packet: its test read 0341; it reads the last text now), and `bfl-cancelled-covers`, `bfl-sent-back-not-counted`, `bfl-cancelled-price`, `bfl-amount-cut-off`, `g15-existing-tie`, `start-keeps-the-old-link`, `start-cleared-link-keeps`, `start-costs-the-save`, `mark-up-comes-off-the-draft`, `logic-block-site-rederive`, `mt-open-in-worker`.
 
 ## Gates
 @@GATES@@
