@@ -76,7 +76,8 @@ test('what can be moved is said, and what cannot is refused in words', () => {
     refusal(moveButton({ along: undefined })),
     /Parts name a line of Tasks by “Tasks”\. Let them go along, so nothing is left behind\./u,
   );
-  const { gate: _, ...open } = moveButton();
+  const open = moveButton();
+  delete open.gate;
   assert.match(
     refusal(open),
     /Choose the stages of Work order in which its lines may be moved\./u,
