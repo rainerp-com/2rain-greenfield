@@ -451,7 +451,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'An action waits for the stage of the record it links to, or of every record that links here; it can ask that the linked record is not archived, and that two links lead to one record, also at every save. Limit: at most 500 of these at once, and a rule by which two of them would wait for each other for good is refused.',
+      'An action waits for the stage of the record it links to, or of every record that links here; it can ask that the linked record is not archived, and that two links lead to one record, also at every save. A save and an action ask whether a link is filled in or empty, and a save the stage or a yes/no of the linked record, alone or with a choice. Limit: at most 500 of these at once, and a rule by which two of them would wait for each other for good is refused.',
       'packages/canonical-model/src/record-fact.ts',
       'export const MAX_LINKED_HERE = 500;',
     ],
@@ -876,9 +876,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'raise',
-      'silent',
-      'A rule holds an action, never a button that makes or bills a record.',
-      ...GUARD_KINDS,
+      'together',
+      'A button is there only while up to three facts of its own record hold: a choice, a link or a field that is filled in or empty, a yes/no. Limit: never what a linked record says; the action of the record it makes waits for that.',
+      CU + 'button-condition-draft.ts',
+      'stands on, never of one a link leads to.',
     ],
     [
       'price',
@@ -1249,10 +1250,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'calc',
-      'silent',
-      'No total reads booked hours; clocked hours have one.',
-      APPLY + 'derived-value.ts',
-      'Choose the records to total, or the time clocked on this record.',
+      'together',
+      'A total of whole months, weeks and days from the first hand-over to the last return, by the price rule’s own calendar. Limit: empty while it is out; time that is not charged is not taken out.',
+      CU + 'booked-time-draft.ts',
+      'export function draftBookedTime(',
     ],
     [
       'view',
@@ -2089,7 +2090,6 @@ export const CAUSES = {
   start: {
     label: 'Only its own button starts a step of a block',
     pairs: [
-      'rule+raise',
       'rule+owed',
       'approval+booking',
       'approval+raise',
@@ -2127,7 +2127,6 @@ export const CAUSES = {
       'approval+cost',
       'booking+raise',
       'booking+paper',
-      'booking+calc',
       'count+paper',
       'count+calc',
       'price+calc',
@@ -2203,6 +2202,7 @@ export const CHOICES = {
     numberGiven: ['record+rule', 'stage+rule'],
     hasLine: ['line+rule', 'stage+rule'],
     filesGiven: ['rule+paper', 'stage+paper'],
+    whenThen: ['record+rule', 'link+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What the owner can say about one action of a lifecycle. */
@@ -2273,12 +2273,14 @@ export const CHOICES = {
     words: ['line+raise', 'link+raise', 'raise+owed'],
     // The page of what a button has not billed yet.
     ready: ['stage+raise', 'raise+view'],
+    condition: ['rule+raise', 'link+raise'],
   },
   /** What a total reads. */
   'total reads': {
     relationId: ['link+calc', 'line+calc', 'stage+calc'],
     timeEntries: ['time+calc'],
     made: ['raise+calc', 'owed+calc'],
+    booking: ['booking+calc'],
   },
   /** What "A reading of a meter" names on a record type. */
   'a reading names': {

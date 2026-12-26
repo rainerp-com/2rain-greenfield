@@ -137,6 +137,12 @@ test('the time between two dates', { timeout: 900_000 }, async (t) => {
         await one.book();
         await one.out();
         await one.exchange('2027-08-05T12:00', second);
+        // The first one is back, the second still out: no time yet.
+        assert.deepEqual(
+          (await figures(w, one.id)).slice(0, 4),
+          [null, null, null, null],
+          'a time of a booking that is still out',
+        );
         await one.back('2027-08-20T09:00');
         assert.deepEqual(
           (await figures(w, one.id)).slice(0, 4),
@@ -179,11 +185,15 @@ test('the time between two dates', { timeout: 900_000 }, async (t) => {
         const READ = grants.find(({ id }) => /bookings/u.test(id))!.id;
         const [mine] = await asked(READ);
         assert.equal(mine!.whole, true);
-        assert.deepEqual(await asked(`${N}permission.nobody_has_this`), []);
+        assert.deepEqual(
+          await asked(`${N}permission.nobody_has_this`),
+          [],
+          'somebody without the right read the bookings',
+        );
         // Another company's name on it finds nothing of it.
         const other = '00000000-0000-4000-8000-00000000abcd';
         for (const row of await asked(READ, other))
-          assert.equal(row.out_at, null);
+          assert.equal(row.out_at, null, 'read under another company');
       },
     );
 

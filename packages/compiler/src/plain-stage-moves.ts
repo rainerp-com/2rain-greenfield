@@ -7,7 +7,10 @@
  */
 import { compiledApprovalBindings } from '../../canonical-model/src/move-approval.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
-import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
 import { guardableMachineIds } from './workflows.js';
 
 type Revision = Extract<
@@ -20,7 +23,7 @@ export function plainStageMoves(
 ): (stateFieldId: string) => ReadonlyMap<string, readonly string[]> | null {
   let waits: ReadonlySet<string> | undefined;
   let guardable: ReadonlySet<string> | undefined;
-  let machines: Revision['stateMachines'] | undefined;
+  let design: ReturnType<typeof mergedSteps<Revision>> | undefined;
   return (stateFieldId) => {
     waits ??= new Set([
       ...(revision.formulaRules ?? []).flatMap(
@@ -31,9 +34,10 @@ export function plainStageMoves(
       ).moves.keys(),
     ]);
     guardable ??= guardableMachineIds(revision);
-    machines ??= mergedSteps(revision)
-      .stateMachines as unknown as Revision['stateMachines'];
-    const machine = machines.find(
+    const merged = (design ??= mergedSteps(revision));
+    const machine = (
+      merged.stateMachines as unknown as Revision['stateMachines']
+    ).find(
       (one) =>
         one.lifecycle !== 'retired' && one.stateField.fieldId === stateFieldId,
     );
@@ -43,9 +47,8 @@ export function plainStageMoves(
     ]);
     if (!guardable.has(machine.machineId)) return ways;
     const moves = machine.transitions.flatMap((transition) => {
-      const { conditions, linkedSteps } = transition as {
+      const { conditions } = transition as {
         conditions?: readonly unknown[];
-        linkedSteps?: readonly unknown[];
       };
       const operation = revision.operations.find(
         ({ effect, lifecycle }) =>
@@ -55,7 +58,7 @@ export function plainStageMoves(
       );
       return operation &&
         !conditions?.length &&
-        !linkedSteps?.length &&
+        !stepsOfMove(merged, transition).length &&
         !waits!.has(operation.operationId)
         ? [
             {

@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "FACTS-OF-DATES-1",
+  "entries": [
+    {
+      "name": "fod-started-day",
+      "file": "packages/canonical-model/src/civil-calendar.ts",
+      "claim": "Money: a started day counts, in the price block and in an allowance alike. The mutant leaves the last started day out.",
+      "original": "  while (calendar.day(days) < end) days++;\n",
+      "replacement": "  while (calendar.day(days + 1) <= end) days++;\n",
+      "test": {
+        "files": ["test/unit/facts-of-dates-count.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/facts-of-dates-count.test.ts",
+          "name": "a started day is a day, and the clocks change nothing",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "fod-bookings-right",
+      "file": "db/migrations/0348_booking_moments.sql",
+      "claim": "Permissions: the time of a booking is told only to somebody who may see the bookings.",
+      "original": "       WHERE north_star_internal.time_holds(t,e,p,c.company_id,permission,entity)\n",
+      "replacement": "       WHERE true\n",
+      "test": {
+        "files": ["test/postgres/facts-of-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/facts-of-dates.test.ts",
+          "name": "an exchange is one time; who may not see bookings reads Hidden",
+          "expected": "somebody without the right read the bookings"
+        }
+      ]
+    },
+    {
+      "name": "fod-other-company",
+      "file": "db/migrations/0348_booking_moments.sql",
+      "claim": "Company separation: a record is read only under the company it is booked in.",
+      "original": "          ON (o.tenant_id,o.environment_id,o.entity_id,o.record_id,o.company_id)=(t,e,entity,asked.record_id,asked.company_id)\n",
+      "replacement": "          ON (o.tenant_id,o.environment_id,o.entity_id,o.record_id)=(t,e,entity,asked.record_id)\n",
+      "test": {
+        "files": ["test/postgres/facts-of-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/facts-of-dates.test.ts",
+          "name": "an exchange is one time; who may not see bookings reads Hidden",
+          "expected": "read under another company"
+        }
+      ]
+    },
+    {
+      "name": "fod-still-out",
+      "file": "db/migrations/0348_booking_moments.sql",
+      "claim": "Bookings: a booking that is still out has no time yet, also after an exchange.",
+      "original": "           nullif(max(coalesce(used.effective_end,'infinity')),'infinity'),\n",
+      "replacement": "           max(used.effective_end),\n",
+      "test": {
+        "files": ["test/postgres/facts-of-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/facts-of-dates.test.ts",
+          "name": "an exchange is one time; who may not see bookings reads Hidden",
+          "expected": "a time of a booking that is still out"
+        }
+      ]
+    },
+    {
+      "name": "fod-button-asks-again",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "claim": "Money and stock: a button whose condition does not hold makes nothing, whoever or whatever presses it. The page leaving it out is not enough.",
+      "original": "      if (generation.gateWhen)\n",
+      "replacement": "      if (generation.gateWhen && generation.label === '')\n",
+      "test": {
+        "files": ["test/postgres/when-then.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/when-then.test.ts",
+          "name": "a button is there only while its facts hold, and a press asks again",
+          "expected": "is there only while"
+        }
+      ]
+    },
+    {
+      "name": "fod-links-closed-in-sign-in",
+      "file": "db/migrations/0349_dates_and_links_closed.sql",
+      "claim": "Permissions: in the real sign-in no name opens a rule about a link.",
+      "original": "      ('addValidation','$.**.whenThen'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "fod-condition-waits",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "claim": "Permissions: in the real sign-in no set of a ready form brings a condition of a button.",
+      "original": "            'kind=condition',\n          ].some(",
+      "replacement": "          ].some(",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "a button of the kind condition is taken"
+        }
+      ]
+    }
+  ]
+}

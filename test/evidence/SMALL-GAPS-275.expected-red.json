@@ -5,7 +5,7 @@
     {
       "name": "sg275-ready-list-open-in-sql",
       "claim": "A signed-in owner cannot install the list of what is ready to bill inside a set before it has had its own review; the database closes it as the worker does.",
-      "file": "db/migrations/0347_lost_unit.sql",
+      "file": "db/migrations/0349_dates_and_links_closed.sql",
       "original": "\n        || @.kind == \"ready\"",
       "replacement": "",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "sg275-linked-rules-open-in-sql",
       "claim": "A signed-in owner cannot yet decide by a linked record who may be agreed; the database closes the part as the worker does.",
-      "file": "db/migrations/0347_lost_unit.sql",
+      "file": "db/migrations/0349_dates_and_links_closed.sql",
       "original": "      ('guardMove','$.**.kind ? (@ == \"linksAgree\")'),\n",
       "replacement": "",
       "test": {
