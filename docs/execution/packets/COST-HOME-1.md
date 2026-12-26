@@ -1,6 +1,6 @@
 # COST-HOME-1 — What goods cost comes from the movement that brought them in, whoever's record it is
 
-Status: CODE FINAL (slices 1 to 3; the price difference is BILL-PRICE-1's)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/COST-HOME-1` from `packet/BATCH-274` 610cd3762. Critical: stock figures and who sees a cost. One migration, **0327 provisional**. No new right, role, account, change kind or AI exception; nothing new opens in the real sign-in.
 
@@ -32,8 +32,8 @@ Branch `packet/COST-HOME-1` from `packet/BATCH-274` 610cd3762. Critical: stock f
 ## Design read (`claude/review-COST-HOME-1`, REVISE, seven points)
 1, 2, 5 and 6 are in slice 1, 3 in slice 2, 4 in 0327, 7 above. Point 5: the review would refuse the press; the orchestrator's note hides the cost, which is what is built.
 
-## Code review (`claude/review-COST-HOME-1-code` at a17fc4750, REVISE: B1; the rest found right or filed)
-B1, red first: after that rollback a company with stock in its books could not confirm goods sent back or taken in again, since the booking asked who may SEE the cost. It asks who may press now, as a take does. No cost is shown; the take-stock tick opens neither. Side effect: who sees items by the "Sees items" tick can now send back with books, as the role page promises.
+## Code review (`claude/review-COST-HOME-1-code`): **ACCEPT at 05d2c1759**, ddade392f
+The first read, at a17fc4750, was REVISE for B1 alone. B1, red first: after that rollback a company with stock in its books could not confirm goods sent back or taken in again, since the booking asked who may SEE the cost. It asks who may press now, as a take does. No cost is shown; the take-stock tick opens neither. Side effect: who sees items by the "Sees items" tick can now send back with books, as the role page promises.
 
 ## Controls (`test/evidence/COST-HOME-1.expected-red.json`, 10)
 `cost-home-` press-without-arrivals, value-page-open, opening-cost-open, gone-type-told, gone-type-freight, half-read-as-none, take-before-arrival, lost-role-unsaid, margin-of-withheld-cost, send-back-after-rollback. All ten red and restored on PostgreSQL or in unit tests.
@@ -50,9 +50,10 @@ Sandbox: Node 22.24.0 (not the pinned 22.22.2), PostgreSQL 16.
 - **Not verified:** hosted CI; a browser on a design without the built-in orders; the new sentences seen on a page.
 
 ## For the integrator
-- **0327 must come after BATCH-275's 0331** (`renumber-migrations`; the stream must be contiguous, so 0332 cannot be used on this base). 0331 restates `inventory_valued_route`; the wrapper here renames that body to `inventory_valued_route_reads`. In the other order 0331 would drop the wrapper; `cost-home-rights` then fails.
+- **0327 must come after BATCH-275's 0331; batch 276 starts at 0335** (`renumber-migrations`; the stream must be contiguous, so 0332 cannot be used on this base). 0331 restates `inventory_valued_route`; the wrapper here renames that body to `inventory_valued_route_reads`. In the other order 0331 would drop the wrapper; `cost-home-rights` then fails.
 
 ## Filed
+- From the ACCEPT: no test of its own for a role that sees items but not costs (the "Sees items" tick) sending goods back in a company with stock books; and Customize reads two whole designs on each open, only without built-in types: measure it on a large design.
 - **BUILT-IN-OUT-1** must settle the built-in receipts still in the books when purchasing is taken out: `stock_cost_source_gone` looks at owner-built arrivals only, so freight and counts would not notice them, and the value, order, shipment and invoice pages would fail ("Posted receipt valuation source is missing").
 - After a rollback finishing goods, merging items and "returned, credit expected" are refused or empty; their words should name the missing type. A shop without arrivals should read on those pages why standard and opening costs are hidden. Order pages say "unvalued" where only an opening stock's cost is withheld.
 - Speed without built-in types: order, shipment and invoice pages read the whole cost book; measure on STOCK-SPEED-1's company.
