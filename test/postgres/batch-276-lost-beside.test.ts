@@ -17,6 +17,7 @@ import { linkedRecords } from '../helpers/exchange-asks-world.js';
 import { seedInventoryValuation } from '../helpers/inventory-valuation-fixture.js';
 import { LOST_BESIDE_STEPS, SWAP } from '../helpers/lost-beside-steps.js';
 import {
+  at,
   lostWorld,
   REPORT,
   UNDO,
@@ -61,8 +62,15 @@ test(
           w.state(SWAP, recordId),
         ),
       );
-    /** One exchange now, as its page makes it. */
-    const exchange = async (order: string, other: string, reason: string) => {
+    /** One exchange, now or some days ago at 09:00, as its page makes it. */
+    const exchange = async (
+      order: string,
+      other: string,
+      reason: string,
+      daysAgo?: number,
+    ) => {
+      const effectiveAt =
+        daysAgo === undefined ? undefined : await w.instant(at(-daysAgo));
       const operationId = op(`${RENTAL}_unit_exchange`);
       const booked = await w.booking(order);
       return w.world.runtime.entry.run(MANAGER, async (view) => {
@@ -82,6 +90,7 @@ test(
             bookingRevision: booked.revision,
             replacementResourceId: other,
             reason,
+            ...(effectiveAt && { effectiveAt }),
             ...moves?.arguments,
           },
         } as Record<string, ImmutableJsonValue>;
@@ -123,7 +132,8 @@ test(
     );
     await w.receive(['9400']);
     const units: string[] = [];
-    for (let n = 1; n <= 10; n += 1) units.push(await w.unit(`L-${String(n)}`));
+    for (let n = 1; n <= 10; n += 1)
+      units.push(await w.unit(`L-${String(n)}`, n === 2 ? '8800' : '11300'));
     const [first, other, third, fourth] = units as [
       string,
       string,
@@ -136,10 +146,20 @@ test(
     await t.test(
       'exchanged for a reason, then lost: no exchange back, and nothing moves',
       async () => {
-        await exchange(order, other, 'The boom is cracked');
+        await exchange(order, other, 'The boom is cracked', 2);
         assert.deepEqual(await stock(), [9, 1, 10]);
         assert.deepEqual(await written(order), ['open']);
-        await w.report(order, w.day(0));
+        await w.report(order, w.day(-1));
+        // Out three days ago at 09:00, exchanged a day later, lost yesterday and
+        // charged until its 24:00: two days and fifteen hours are three days,
+        // 300.00, over both units; the delivery; and the second one's price.
+        const [bill, ...more] = await w.bills();
+        assert.deepEqual(more, []);
+        assert.ok(bill!.lines.some(({ amount }) => Number(amount) === 8800));
+        assert.equal(
+          bill!.lines.reduce((sum, { amount }) => sum + Number(amount), 0),
+          9125,
+        );
         assert.equal(await w.state(TYPES.unit, other), 'lost');
         assert.deepEqual(await stock(), [9, 0, 10]);
         await assert.rejects(
@@ -159,6 +179,10 @@ test(
         assert.equal(await w.state(TYPES.unit, other), 'available');
         assert.deepEqual(await stock(), [9, 1, 10]);
         assert.deepEqual(await written(order), ['open'], 'the loss touched it');
+        assert.deepEqual(
+          (await w.bills()).map(({ state }) => state),
+          ['void'],
+        );
         await exchange(order, first, 'It was found after all');
         assert.deepEqual(await stock(), [9, 1, 10]);
         assert.deepEqual(await written(order), ['taken_back']);
