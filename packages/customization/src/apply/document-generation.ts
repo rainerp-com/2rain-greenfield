@@ -115,6 +115,28 @@ export function declareCorrectedTimeCredit(
 }
 export const CORRECTED_TIME_LABEL = 'Draft a credit for corrected time';
 
+/**
+ * APP-SIZE-1: what trying one pair writes, copied, and nothing else: the whole
+ * design was copied for every pair of record types, so the offers of a large
+ * company took most of a minute. Added rows, the presence of a field, and the
+ * actions and slots of the source's page. The rest stays the served release's
+ * own, which is frozen: a write that is forgotten here throws.
+ */
+function probedCopy(authored: Json, detailId: string): Json {
+  const copy = (table: string) => [...rows(authored, table)];
+  return {
+    ...authored,
+    permissions: copy('permissions'),
+    operations: copy('operations'),
+    capabilityRequirements: copy('capabilityRequirements'),
+    documentGenerations: copy('documentGenerations'),
+    fields: rows(authored, 'fields').map((field) => ({ ...field })),
+    surfaces: rows(authored, 'surfaces').map((surface) =>
+      surface.surfaceId === detailId ? structuredClone(surface) : surface,
+    ),
+  };
+}
+
 function buildGeneration(
   authored: Json,
   patch: DeclareDocumentGeneration,
@@ -195,7 +217,10 @@ function buildGeneration(
       `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that creates a ${String(created.label)}.`,
     );
 
-  const work = structuredClone(authored);
+  const detailId = `${namespace}:surface.${localOf(patch.source)}_detail`;
+  const work = probe
+    ? probedCopy(authored, detailId)
+    : structuredClone(authored);
   const find = (table: Json[], key: string, value: string) =>
     table.find((row) => row[key] === value)!;
   rows(work, 'permissions').push({
@@ -395,10 +420,7 @@ function buildGeneration(
 
   // The record Task on the source's page: one step bound to the record and
   // its revision, as Generate charges is placed (bindRatePlan).
-  const detail = rows(work, 'surfaces').find(
-    (s) =>
-      s.surfaceId === `${namespace}:surface.${localOf(patch.source)}_detail`,
-  );
+  const detail = rows(work, 'surfaces').find((s) => s.surfaceId === detailId);
   if (!detail || detail.surfaceRole !== 'record')
     return invalid('Choose a company-owned record type you built.');
   const actions = recordComposition(work, detail, patch.source)

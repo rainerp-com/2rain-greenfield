@@ -1,3 +1,4 @@
+import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
   documentTaxTies,
   salesTaxTargets,
@@ -1155,6 +1156,31 @@ export function documentOffers(
   };
 }
 
+/** Every level, also below an object that is itself frozen already: the page
+ * of everybody who opens Customize reads these same lists. */
+function freezeWhole(value: unknown, seen: Set<object>): void {
+  if (typeof value !== 'object' || value === null || seen.has(value)) return;
+  seen.add(value);
+  Object.freeze(value);
+  for (const entry of Object.values(value)) freezeWhole(entry, seen);
+}
+
+/**
+ * APP-SIZE-1: what `customizationTargets` offers on one design, frozen, and
+ * whether every form of it could be read. A caller that keeps the offers of a
+ * live design keeps only whole ones: an error that passes must not hide a form
+ * for as long as the release is live. They name nobody: who asks, and what
+ * they may do, is added to them outside, at each opening.
+ */
+export function readOffers(
+  definition: Parameters<typeof customizationTargets>[0],
+): { readonly targets: CustomizationTargets; readonly whole: boolean } {
+  const before = unreadOffers();
+  const targets = customizationTargets(definition);
+  freezeWhole(targets, new Set());
+  return { targets, whole: unreadOffers() === before };
+}
+
 export function customizationTargets(definition: {
   readonly customerLinks?:
     | readonly {
@@ -2270,6 +2296,7 @@ function timeClockOffers(definition: unknown): {
   try {
     offered = timeEntriesTargets(source);
   } catch {
+    noteUnreadOffer();
     return {};
   }
   if (!offered.length) return {};
@@ -2284,6 +2311,7 @@ function timeClockOffers(definition: unknown): {
         try {
           change = timeEntriesChange(source, { entityId: target.entityId });
         } catch {
+          noteUnreadOffer();
           change = null;
         }
       const own =
@@ -2346,6 +2374,7 @@ function formOffers(definition: unknown): {
     try {
       return read();
     } catch (error) {
+      noteUnreadOffer();
       console.error(
         `Customize could not read the ${name} catalog; its form is hidden.`,
         error,
@@ -2512,6 +2541,7 @@ function guardMoveOffers(definition: unknown): {
     );
     return offered.length ? { guardMoves: offered } : {};
   } catch {
+    noteUnreadOffer();
     return {};
   }
 }
@@ -2524,6 +2554,7 @@ function bookingStatesOffers(definition: unknown): {
     const offered = bookingStatesTargets(definition);
     return offered.length ? { bookingStates: offered } : {};
   } catch {
+    noteUnreadOffer();
     return {};
   }
 }
@@ -2538,6 +2569,7 @@ function workLogOffers(definition: unknown): {
     );
     return offered.length ? { workLogs: offered } : {};
   } catch {
+    noteUnreadOffer();
     return {};
   }
 }
@@ -2552,6 +2584,7 @@ function lineFillTargets(definition: unknown): {
     );
     return offered.length ? { lineFills: offered } : {};
   } catch {
+    noteUnreadOffer();
     return {};
   }
 }

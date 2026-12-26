@@ -67,6 +67,19 @@ export interface BoardChoices {
   factFieldIds: readonly string[];
 }
 
+/** The live single-record queries of one type, found once for all its uses. */
+const getQueriesOf = (def: BoardSource, entityId: string) =>
+  new Set<unknown>(
+    def.queries
+      .filter(
+        (q) =>
+          q.queryType === 'get' &&
+          live(q) &&
+          target(q.sourceEntity) === entityId,
+      )
+      .map((q) => q.queryId),
+  );
+
 /**
  * The authoring eligibility gates. They run when an author drafts, and again
  * only on that authoring base when the patch applies. Normalization, serving
@@ -114,17 +127,10 @@ export function collectionOffer(def: BoardSource, listSurfaceId: string) {
     )
   )
     return null;
+  const gets = getQueriesOf(def, entityId);
   const records = def.surfaces.filter(
     (s) =>
-      s.surfaceRole === 'record' &&
-      live(s) &&
-      def.queries.some(
-        (q) =>
-          q.queryId === target(s.dataSource) &&
-          q.queryType === 'get' &&
-          live(q) &&
-          target(q.sourceEntity) === entityId,
-      ),
+      s.surfaceRole === 'record' && live(s) && gets.has(target(s.dataSource)),
   );
   const record =
     records.find(
@@ -225,21 +231,18 @@ export function boardOffer(
     fromState: { targetId: string };
     toState: { targetId: string };
   }[];
+  const gets = getQueriesOf(def, entityId);
+  const moving = (def.operations ?? []).filter(
+    (op) => (op.effect as Row | undefined)?.kind === 'transitionStateEffect',
+  );
   const moves = transitions
     .flatMap((t) =>
-      (def.operations ?? [])
+      moving
         .filter(
           (op) =>
             op.tier === 'o0' &&
             live(op) &&
-            def.queries.some(
-              (q) =>
-                q.queryId === target(op.readBack) &&
-                q.queryType === 'get' &&
-                live(q) &&
-                target(q.sourceEntity) === entityId,
-            ) &&
-            (op.effect as Row).kind === 'transitionStateEffect' &&
+            gets.has(target(op.readBack)) &&
             target((op.effect as Row).transition) === t.transitionId,
         )
         .map((op) => {

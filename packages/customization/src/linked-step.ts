@@ -315,6 +315,17 @@ export function linkedStepRemovals(design: unknown): LinkedStepRemoval[] {
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
+/** What `linkableAction` asks first of an operation, without looking for it
+ * by its ID again: the page asks it of every operation for every record type. */
+const mayBeAction = (op: Row, target: string): boolean => {
+  const effect = op.effect as Row | undefined;
+  return (
+    effect?.kind === 'registeredCapabilityEffect' ||
+    (effect?.kind === 'updateRecordEffect' &&
+      targetOf(effect.entity) === target)
+  );
+};
+
 export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
   const source = mergedSteps(design as Readable);
   const entities = new Map(
@@ -390,6 +401,7 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
     operations.filter(
       (op) =>
         active(op) &&
+        mayBeAction(op, made) &&
         stepPosts(linkableAction(source, String(op.operationId), made)?.kind),
     );
   /** STEPS-2: which step makes what this one posts, by its operation. */
@@ -567,6 +579,7 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
       through?: { readonly link: string; readonly linkLabel: string },
     ): LinkedStepChoice[] =>
       operations.flatMap((op) => {
+        if (!mayBeAction(op, target)) return [];
         const act = linkableAction(source, String(op.operationId), target);
         if (!act?.kind || !active(op) || stepPosts(act.kind)) return [];
         const fields =
@@ -601,6 +614,7 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
         ];
       });
     for (const op of operations.filter(active)) {
+      if (!mayBeAction(op, entityId)) continue;
       const act = linkableAction(
         source as Parameters<typeof linkableAction>[0],
         String(op.operationId),

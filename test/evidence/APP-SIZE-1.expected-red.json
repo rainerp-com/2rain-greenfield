@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "APP-SIZE-1",
+  "entries": [
+    {
+      "name": "shared-release-is-one-whole-load",
+      "file": "packages/runtime/src/request-runtime-view.ts",
+      "claim": "Requests share the text of one whole load of a release, never one part of it by its digest: what is kept under one part is worked out from the others, so a go-live that only adds “price minus cost” would go on showing the cost to a person who may not see it.",
+      "original": "    payload: shared\n      ? projection.payload\n",
+      "replacement": "    payload: shared\n      ? (((globalThis as Record<string, unknown>)[\n          expectedFamily + projection.semanticDigest\n        ] ??= projection.payload) as typeof projection.payload)\n",
+      "test": {
+        "files": ["test/unit/app-size-once.test.ts"],
+        "namePattern": "a go-live that only adds"
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-size-once.test.ts",
+          "name": "a go-live that only adds “price minus cost” withholds it at once",
+          "expected": "a figure worked out from the cost is shown after the go-live"
+        }
+      ]
+    }
+  ]
+}

@@ -104,7 +104,8 @@ import {
   serializeRelease,
   renderedDiffDigest,
   storageElements,
-  customizationTargets,
+  type customizationTargets,
+  readOffers,
   draftPatchFromRequest,
   AUTHORING_RULES,
   CHANGE_KINDS,
@@ -3043,6 +3044,33 @@ export class PostgresCustomizationService {
     return (await this.#targetsAndDefinition(actor)).targets;
   }
 
+  /**
+   * APP-SIZE-1: the design that is live and what it offers, worked out once.
+   * A stored revision never changes, and which one is live is read from the
+   * pointer at every opening, so a go-live or a rollback is seen at once. One
+   * design is held, whatever other designs are parsed in between.
+   */
+  #offers:
+    | {
+        readonly key: string;
+        readonly definition: Parameters<typeof customizationTargets>[0];
+        readonly targets: CustomizationTargets;
+      }
+    | undefined;
+
+  async #liveOffers(context: TrustedRequestContext, revisionId: MintedUuid) {
+    const key = `${context.tenantId}/${context.environmentId}/${revisionId}`;
+    const held = this.#offers;
+    if (held?.key === key) return held;
+    const definition = parseNormalizedApplicationPackageJson(
+      await this.#desiredState(context, revisionId),
+    ) as unknown as Parameters<typeof customizationTargets>[0];
+    const { targets, whole } = readOffers(definition);
+    const live = Object.freeze({ key, definition, targets });
+    if (whole) this.#offers = live;
+    return live;
+  }
+
   async #targetsAndDefinition(actor?: TrustedRequestContext): Promise<{
     targets: CustomizationTargets;
     definition: Record<string, unknown>;
@@ -3050,11 +3078,11 @@ export class PostgresCustomizationService {
     const context = await this.#context(actor);
     const pointer = await this.#livePointer(context);
     const active = await this.#identity(context, pointer.releaseId);
-    const definition = parseNormalizedApplicationPackageJson(
-      await this.#desiredState(context, active.revisionId),
-    ) as unknown as Parameters<typeof customizationTargets>[0];
+    const { definition, targets } = await this.#liveOffers(
+      context,
+      active.revisionId,
+    );
     const roles = await this.#permissionRoles(context);
-    const targets = customizationTargets(definition);
     const options = targets.popupActions ?? [];
     const permitted =
       options.length && roles.length

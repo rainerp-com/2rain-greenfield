@@ -1,3 +1,4 @@
+import { noteUnreadOffer } from './unread-offers.js';
 import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
 import {
   billStagesOf,
@@ -221,6 +222,7 @@ export function documentGenerationTargets(
   try {
     def = catalogDefinition(source);
   } catch {
+    noteUnreadOffer();
     return [];
   }
   if (def.languageVersion !== 'v6') return [];
