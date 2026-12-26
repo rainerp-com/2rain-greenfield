@@ -1,5 +1,4 @@
 import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
-import { renderSeries } from './number-series.js';
 import { inStockAlready } from '../../../packages/canonical-model/src/stock-numbers.js';
 import {
   NOT_SHOWN_FOR_ROLE,
@@ -133,6 +132,7 @@ import {
   canonicalDecimal,
   decimalProblem,
   renderChoice,
+  renderSeries,
 } from './control-semantics.js';
 import {
   offsetLabel,

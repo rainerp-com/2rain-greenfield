@@ -1,7 +1,7 @@
 // unit-suite: unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { renderSeries } from '../../apps/web/src/number-series.js';
+import { renderSeries } from '../../apps/web/src/control-semantics.js';
 import {
   numberSeries,
   readNumbers,

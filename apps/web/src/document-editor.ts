@@ -109,7 +109,7 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
-import { renderSeries } from './number-series.js';
+import { renderSeries } from './control-semantics.js';
 import {
   namedNumbers,
   numbersText,
