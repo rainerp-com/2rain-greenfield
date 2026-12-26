@@ -147,6 +147,7 @@ export function addDerivedValue(
           schemaVersion: 'v6',
           fieldId: value.fieldId,
           entityId: patch.entity,
+          ...(value.savedRecords ? { keepsSaved: true } : {}),
         });
         return null;
       }
@@ -185,6 +186,7 @@ export function addDerivedValue(
         expression,
         // BILLING-RULES-REDO-1: a priced line rounds once, half to even.
         rounding: value.pricing ? 'halfEven' : 'halfAwayFromZero',
+        ...(value.savedRecords ? { keepsSaved: true } : {}),
         ...(value.absentAs ? { absentAs: value.absentAs } : {}),
         ...(value.pricing ? { pricing: value.pricing } : {}),
       });

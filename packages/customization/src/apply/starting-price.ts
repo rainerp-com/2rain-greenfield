@@ -3,7 +3,6 @@
  * price. It says which link names the item, whose price it is, which quantity
  * and which day; the binder in the canonical model stays the authority.
  */
-import { currencyBindingOf } from '../../../canonical-model/src/line-totals.js';
 import type {
   DeclaredPrices,
   StartingValueDeclaration,
@@ -25,6 +24,7 @@ import {
   list,
   namespaceOf,
   recordTypeEntityId,
+  version,
 } from './shared.js';
 
 type Patch = Extract<SingleCustomizationPatch, { kind: 'declareStartingValue' }>;
@@ -35,6 +35,21 @@ export const startsFromPrice = (from: string | undefined) =>
   [PRICE_LISTS, SUPPLIER_PRICES].includes(from.split(' ')[0]!);
 
 const targetOf = (value: unknown) => String((value as Json).targetId);
+
+/** Those chosen once, when a record is made. */
+const fixedFields = (authored: Json) =>
+  (authored.createOnlyFields ?? []) as Json[];
+
+/** The field that names the currency of an amount; none where it is fixed. */
+function storedCurrencyOf(authored: Json, fieldId: string): string | undefined {
+  const named = list(authored, 'entities')
+    .flatMap(
+      (entity) =>
+        ((entity.reportSource as Json | undefined)?.amounts ?? []) as Json[],
+    )
+    .find((amount) => amount.fieldId === fieldId)?.currency as Json | undefined;
+  return named?.kind === 'stored' ? String(named.fieldId) : undefined;
+}
 
 type Price = Required<Pick<StartingValueDeclaration, 'prices'>> &
   Pick<StartingValueDeclaration, 'relationId' | 'sourceFieldId' | 'names'>;
@@ -113,7 +128,10 @@ export function startingPrice(
   // Money names its currency; for a plain number it is the one currency its
   // record, or the one it belongs to, has.
   let currency: DeclaredPrices['currency'];
-  if (currencyBindingOf(authored as never, field as never) === null) {
+  const money = list(authored, 'logicalFields').some(
+    (one) => one.fieldId === field.fieldId && one.logicalType === 'money',
+  );
+  if (!money) {
     const codes = list(authored, 'logicalFields').filter(
       (one) => one.logicalType === 'currencyCode',
     );
@@ -131,6 +149,28 @@ export function startingPrice(
     if (named.length !== 1)
       return `“${label}” is a plain number, and its record names ${named.length ? 'more than one currency' : 'no currency'}, so it is not known in which one a price would be. Use an amount of money.`;
     [currency] = named;
+  }
+  // A price is in one currency for as long as the record is there: from now on
+  // it is chosen when the record is made, and saved records keep theirs.
+  const stored = money ? storedCurrencyOf(authored, String(field.fieldId)) : currency?.fieldId;
+  if (
+    stored &&
+    !fixedFields(authored).some(
+      (one) => one.fieldId === stored,
+    )
+  ) {
+    const code = list(authored, 'fields').find((one) => one.fieldId === stored);
+    if (code?.presence !== 'required')
+      return `“${String(code?.label)}” may be left empty, so it is not known in which currency a price would be. Make it a field that must be filled in.`;
+    authored.createOnlyFields = [
+      ...fixedFields(authored),
+      {
+        schemaVersion: version,
+        entityId: targetOf(code.entity),
+        fieldId: stored,
+        keepsSaved: true,
+      },
+    ];
   }
   const unitFieldId = `${patch.entity.replace(':entity.', ':field.')}_unit`;
   const unit = list(authored, 'fields').some(

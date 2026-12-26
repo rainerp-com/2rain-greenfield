@@ -117,6 +117,17 @@ export function startingKindOf(def: Row, field: Row): StartingKind | null {
       return { text: 'date', added: { type: 'date' } };
     case 'booleanFieldType':
       return { text: 'yes/no', added: { type: 'yesNo' } };
+    // PRICE-LIST-ANY-1: a price written as a plain number names no currency, so
+    // it is never the same kind as another record's; it starts from a price.
+    case 'exactDecimalFieldType':
+      return {
+        text: `price ${fieldId}`,
+        added: {
+          type: 'exactDecimal',
+          precision: type.precision,
+          scale: type.scale,
+        },
+      };
     default:
       return null;
   }
@@ -312,7 +323,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
                 label: `${String(f.label)} of the same record, with a mark-up`,
               }));
         const asked =
-          amount || kind.text === 'decimal'
+          amount || /^(?:decimal$|price )/u.test(kind.text)
             ? questionsOf(entityId)
             : undefined;
         const prices = (asked?.items ?? []).flatMap(({ value, label }) => [

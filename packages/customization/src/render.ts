@@ -2308,7 +2308,11 @@ export function renderReleaseDiff(input: {
     );
     if (!field || before) return '';
     const label = `“${valueLabel(String(entry.fieldId))}”`;
-    return ` Saved records keep the ${label} they have until something it is made of is changed on them; then it is worked out, and what was typed is gone.${
+    return `${
+      entry.keepsSaved === true
+        ? ` Saved records keep the ${label} they have until something it is made of is changed on them; then it is worked out, and what was typed is gone.`
+        : ''
+    }${
       field.presence === 'required'
         ? ` ${label} had to be filled in until now; it is empty while something it is made of is empty.`
         : ''
@@ -2340,7 +2344,7 @@ export function renderReleaseDiff(input: {
     [
       'createOnlyFields',
       (entry) =>
-        `Fixes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} when a record is created; it cannot be changed later.`,
+        `Fixes “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} when a record is created; it cannot be changed later.${entry.keepsSaved === true ? ' Saved records keep the one they have, and it can no longer be changed on them either.' : ''}`,
     ],
   ];
   for (const [key, describe] of computedLines) {

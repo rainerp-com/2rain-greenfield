@@ -2021,7 +2021,8 @@ export function currencyBindingOf(
   if (field.fieldType.kind === 'moneyFieldType')
     return `fixed:${field.fieldType.currencyCode}`;
   const logical = logicalDecimals(revision).get(field.fieldId);
-  if (logical?.logicalType !== 'money') return null;
+  if (logical?.logicalType !== 'money')
+    return namedCurrencyOf(revision, field.fieldId);
   for (const entity of revision.entities as readonly {
     reportSource?: {
       amounts?: readonly {
@@ -2038,6 +2039,25 @@ export function currencyBindingOf(
           ? `fixed:${amount.currency.currencyCode}`
           : `stored:${[...(amount.currency.via ?? []), amount.currency.fieldId].join('>')}`;
   return undefined;
+}
+
+/**
+ * PRICE-LIST-ANY-1: a plain number that starts from a price is an amount in the
+ * currency its rule names, so quantity times it may be an amount of money.
+ */
+function namedCurrencyOf(revision: PackageV6, fieldId: string): string | null {
+  const { currency } =
+    startingValues(
+      (
+        revision as {
+          readonly resolvedValues?: readonly StartingValueDeclaration[];
+        }
+      ).resolvedValues,
+    ).find((one) => [one.fieldId, one.referenceValueFieldId].includes(fieldId))
+      ?.prices ?? {};
+  return currency
+    ? `stored:${[...currency.via, currency.fieldId].join('>')}`
+    : null;
 }
 
 function storedBindingField(binding: string | null): {
@@ -3500,11 +3520,13 @@ export function bindLineTotals(
     )
       return 'The unit is a text of the same record.';
     // The currency: the one of the money, or for a plain number a named one.
-    const stored = storedBindingField(amount.binding);
-    if (amount.currency !== null && prices.currency)
+    const money =
+      v6.logicalFields?.find((one) => one.fieldId === target.fieldId)
+        ?.logicalType === 'money';
+    if (money && prices.currency)
       return `${name} names its currency itself.`;
-    const where = stored ?? prices.currency;
-    if (amount.currency === null && !prices.currency)
+    const where = storedBindingField(amount.binding);
+    if (amount.currency === null)
       return `${name} is a plain number, so say which field names its currency.`;
     if (where) {
       const owner = where.via.length > 1 ? null : standsOn(where.via);

@@ -64,7 +64,7 @@ const fixedAtCreation = (of: string) => ({
   value: { kind: 'createOnly', fieldId: field(`${of}_currency`) },
 });
 /** Quantity times price, on a field that a person typed until then. */
-export const worksOut = (of: string, quantity = 'quantity') => ({
+export const worksOut = (of: string, quantity = 'quantity', more: Json = {}) => ({
   kind: 'addDerivedValue',
   schemaVersion: 'v6',
   entity: entity(of),
@@ -77,6 +77,7 @@ export const worksOut = (of: string, quantity = 'quantity') => ({
       left: { kind: 'field', fieldId: field(`${of}_${quantity}`) },
       right: { kind: 'field', fieldId: field(`${of}_price`) },
     },
+    ...more,
   },
 });
 const CURRENCY = { label: 'Currency', type: 'currency', required: true };
@@ -91,7 +92,6 @@ export const PRICE_SETUP = [
       type('Orders', [CURRENCY, { label: 'Order date', type: 'date' }]),
       type('Buys', [CURRENCY, { label: 'Order date', type: 'date' }]),
       type('Repairs', []),
-      fixedAtCreation(ORDERS),
       fixedAtCreation(BUYS),
       link(ORDERS, 'party', 'Customer'),
       link(BUYS, 'party', 'Supplier'),
@@ -152,7 +152,10 @@ export const buyPrice = {
 };
 export const PRICE_RULES = [
   step('A line starts from the price lists', orderPrice),
-  step('What an order line comes to', worksOut(LINES)),
+  step(
+    'What an order line comes to',
+    worksOut(LINES, 'quantity', { savedRecords: 'keep' }),
+  ),
   step(
     'A part and a bought line too',
     changeSet([partPrice, buyPrice]),

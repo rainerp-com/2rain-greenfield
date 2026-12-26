@@ -104,20 +104,30 @@ export async function lastPaidPrice(
   if (!paid.length) return null;
   // When an order was made is kept with its history, which the runtime's own
   // login reads; the role a record is written in is taken up again after it.
-  const { rows: roles } = await client.query<{ role: string }>(
-    'SELECT current_user AS role',
+  const { rows: roles } = await client.query<{
+    role: string;
+    tenant: string;
+    environment: string;
+  }>(
+    `SELECT current_user AS role,
+            north_star_internal.trusted_tenant_id()::text AS tenant,
+            north_star_internal.trusted_environment_id()::text AS environment`,
   );
   const writing = roles[0]!.role === 'north_star_module_runtime';
   if (writing) await client.query('RESET ROLE');
   const { rows: made } = await client.query<{ order_id: string; at: string }>(
     `SELECT record_id AS order_id, min(recorded_at)::text AS at
        FROM platform.trust_business_change_documents
-      WHERE tenant_id = north_star_internal.trusted_tenant_id()
-        AND environment_id = north_star_internal.trusted_environment_id()
+      WHERE tenant_id = $3::uuid AND environment_id = $4::uuid
         AND record_type = $1 AND record_id = ANY($2::text[])
       GROUP BY record_id
       ORDER BY min(recorded_at) DESC, record_id DESC LIMIT 1`,
-    [order.entityId, [...new Set(paid.map((one) => one.order_id))]],
+    [
+      order.entityId,
+      [...new Set(paid.map((one) => one.order_id))],
+      roles[0]!.tenant,
+      roles[0]!.environment,
+    ],
   );
   if (writing) await client.query('SET LOCAL ROLE north_star_module_runtime');
   const [newest] = made;

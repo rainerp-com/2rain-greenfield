@@ -1,0 +1,199 @@
+/**
+ * PRICE-LIST-ANY-1: what Customize offers, refuses and says where a line that
+ * is there starts from a price, and what the release of it holds.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { buyingOrdersDeclared } from '../../packages/canonical-model/src/buying-orders.js';
+import {
+  PRICED_START_OPERATION_READER,
+  startingValues,
+} from '../../packages/canonical-model/src/starting-value-schema.js';
+import { rankedPriceSql } from '../../packages/postgres-provider/src/starting-prices.js';
+import {
+  applyCustomizationPatches,
+  customPermissionBindings,
+  CustomizationPatchSchema,
+  preparePatchForRecording,
+} from '../../packages/customization/src/index.js';
+import { changedStoredComputations } from '../../packages/postgres-provider/src/derived-value-admission.js';
+import { startingValueOffers } from '../../packages/customization/src/starting-value-offers.js';
+import {
+  AMOUNT_WORKED_OUT,
+  SUPPLIER_PRICED,
+  withBuying,
+} from '../helpers/buying-orders.js';
+import { firstPartyAuthored } from '../helpers/customization-fixture.js';
+import {
+  entity,
+  field,
+  LINES,
+  orderPrice,
+  ORDERS,
+  PRICE_SETUP,
+  relation,
+  SUPPLIER_PRICES,
+  worksOut,
+} from '../helpers/line-prices-fixture.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { changed } from '../helpers/part-for-record-designs.js';
+
+type Json = Record<string, unknown>;
+const refused = (authored: Json, patch: unknown): string => {
+  const applied = applyCustomizationPatches(
+    authored,
+    [preparePatchForRecording(CustomizationPatchSchema.parse(patch))],
+    undefined,
+    true,
+  );
+  assert.notEqual(applied.status, 'applied');
+  return JSON.stringify(applied);
+};
+const orders = PRICE_SETUP.reduce<Json>(
+  (design, step) => changed(design, step.draft()),
+  firstPartyAuthored as unknown as Json,
+);
+const compile = (authored: Json) =>
+  rentalApplication(authored as never, customPermissionBindings(authored));
+
+test('the price of a line is offered with what it asks', () => {
+  const offer = startingValueOffers(orders).find(
+    ({ fieldId }) => fieldId === field(`${LINES}_price`),
+  )!;
+  const { prices } = offer;
+  assert.deepEqual(
+    prices?.sources.map(({ value }) => value),
+    [
+      `priceLists ${relation(`${LINES}_item`)}`,
+      `supplierPrices ${relation(`${LINES}_item`)}`,
+    ],
+  );
+  assert.deepEqual(prices.quantities, [
+    { value: field(`${LINES}_quantity`), label: 'Quantity' },
+  ]);
+  assert.deepEqual(prices.parties, [
+    { value: relation(`${ORDERS}_customer`), label: 'Customer of Orders' },
+  ]);
+  assert.deepEqual(prices.days, [
+    { value: field(`${ORDERS}_order_date`), label: 'Order date of Orders' },
+  ]);
+  assert.equal(prices.lastPaid, false);
+});
+
+test('a line that is there starts from the price lists, and compiles', () => {
+  const priced = changed(
+    changed(orders, orderPrice),
+    worksOut(LINES, 'quantity', { savedRecords: 'keep' }),
+  );
+  compile(priced);
+  const [rule] = startingValues(
+    priced.resolvedValues as never,
+  ) as unknown as readonly Json[];
+  assert.equal(rule!.fieldId, field(`${LINES}_price`));
+  for (const name of ['price', 'amount'])
+    assert.equal(
+      (priced.fields as Json[]).find(
+        (one) => one.fieldId === field(`${LINES}_${name}`),
+      )!.presence,
+      'optional',
+      name,
+    );
+  assert.ok(
+    postingOperationReaderFloors(
+      normalizeApplicationPackage(structuredClone(priced) as never),
+    ).includes(PRICED_START_OPERATION_READER),
+  );
+});
+
+test('what does not hold together is refused in words', () => {
+  const say = (more: Json) => refused(orders, { ...orderPrice, ...more });
+  assert.match(say({ quantityField: undefined }), /Choose the quantity/u);
+  assert.match(say({ whose: undefined }), /whose price it is: the customer/u);
+  assert.match(say({ day: undefined }), /which day counts/u);
+  assert.match(say({ percent: '10' }), /taken as it is/u);
+  assert.match(say({ lastPrice: 'yes' }), /belongs to what a supplier asks/u);
+  assert.match(
+    say({
+      from: `supplierPrices ${relation(`${LINES}_item`)}`,
+      lastPrice: 'yes',
+    }),
+    /count as on order/u,
+  );
+});
+
+test('the currency of a priced record is fixed with the rule', () => {
+  const fixed = (design: Json) =>
+    ((design.createOnlyFields ?? []) as Json[]).filter(
+      (one) => one.fieldId === field(`${ORDERS}_currency`),
+    );
+  assert.deepEqual(fixed(orders), []);
+  const priced = changed(orders, orderPrice);
+  assert.equal(fixed(priced)[0]!.keepsSaved, true);
+  // A currency that may be left empty names none.
+  const loose = structuredClone(orders);
+  (loose.fields as Json[]).find(
+    (one) => one.fieldId === field(`${ORDERS}_currency`),
+  )!.presence = 'optional';
+  assert.match(refused(loose, orderPrice), /must be filled in/u);
+});
+
+test('a typed amount is worked out over saved records only where it says so', () => {
+  const entries = (more: Json) =>
+    changedStoredComputations(
+      orders,
+      changed(orders, worksOut(LINES, 'quantity', more)),
+    );
+  assert.deepEqual(entries({}), [entity(LINES)]);
+  assert.deepEqual(entries({ savedRecords: 'keep' }), []);
+  const marked = changed(
+    orders,
+    worksOut(LINES, 'quantity', { savedRecords: 'keep' }),
+  );
+  // It may end again; another formula, which leaves worked-out amounts of the
+  // old one, may not go live over them.
+  assert.deepEqual(changedStoredComputations(marked, orders), []);
+  const other = structuredClone(marked);
+  (other.derivedDecimals as Json[]).find(
+    (one) => one.fieldId === field(`${LINES}_amount`),
+  )!.expression = { kind: 'field', fieldId: field(`${LINES}_price`) };
+  assert.deepEqual(changedStoredComputations(marked, other), [entity(LINES)]);
+});
+
+test('supplier prices: one record type, made with the first rule', () => {
+  const buying = withBuying();
+  assert.ok(buyingOrdersDeclared(buying)?.amount);
+  const priced = changed(changed(buying, SUPPLIER_PRICED), AMOUNT_WORKED_OUT);
+  assert.ok(
+    (priced.entities as Json[]).some(
+      (one) => one.entityId === entity(SUPPLIER_PRICES),
+    ),
+  );
+  // The line works its amount out: the buying list no longer writes it.
+  assert.equal(buyingOrdersDeclared(priced)?.amount, undefined);
+  compile(priced);
+});
+
+test('the closest price is one text, with and without a list', () => {
+  const at = {
+    live: () => 'TRUE',
+    column: (_: unknown, id: string) => id,
+    table: () => 'x',
+    key: () => 'id',
+    link: (id: string) => id,
+  } as never;
+  const rows = { optimisticRevision: { column: 'rev' } } as never;
+  const sql = rankedPriceSql({
+    sql: at,
+    rows,
+    valueFieldId: 'price',
+    minimumFieldId: 'minimum',
+    isItem: 'TRUE',
+    quantity: '5',
+    dated: { asOf: 'today', range: { fromFieldId: 'f', toFieldId: 't' } },
+  });
+  assert.match(sql, /ORDER BY r\.minimum DESC, r\.f DESC NULLS LAST/u);
+  assert.doesNotMatch(sql, / t\./u);
+});
