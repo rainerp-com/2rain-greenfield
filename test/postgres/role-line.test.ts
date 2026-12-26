@@ -12,6 +12,7 @@ import test from 'node:test';
 import type { RoleChoice } from '../../packages/canonical-model/src/index.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
+import { validationRefusalForOperation } from '../../apps/web/src/validation-refusal.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import { NS } from '../agent/agent-world.js';
 import {
@@ -21,13 +22,16 @@ import {
   CALL,
   COMPANY,
   GOODS,
+  GRADING,
   hiddenPriceRule,
   lineChanges,
   lineWorld,
+  saidOf,
   OFFER,
   ownJobRule,
   PLACING,
   PLAN,
+  QUOTE,
 } from '../helpers/role-line-world.js';
 import {
   field,
@@ -79,27 +83,20 @@ async function opened() {
   return { ...w, customer, shelf, book, arrivals, goods };
 }
 
-test('F1: with the tick “Items” the line of 2 EA is saved, and a wrong unit is refused with the words of the rule', async () => {
+test('F1: the line of 2 EA is saved with or without the tick “Items”, and a wrong unit is refused with the words of the rule', async () => {
   const w = await world();
-  await w.benHolds({ company: COMPANY, ticks: ['items'] });
-  assert.equal(await w.goods('2', 'EA'), 'succeeded');
-  assert.equal(await w.goods('3', 'BOX'), refused(BASE_UNIT));
-  assert.equal(await w.goods('0', 'EA'), refused(BASE_UNIT));
-});
-
-test('without the tick the save is refused, and the words say why and tell no value', async () => {
-  const w = await world();
-  await w.benHolds({ company: COMPANY, ticks: ['customers', 'locations'] });
-  const right = await w.goods('2', 'EA');
-  assert.equal(right, notSeen('Base unit', 'Product'));
-  // Right and wrong, and a half of the rule that is false by itself, read
-  // the same: nothing can be found out by trying.
-  assert.equal(await w.goods('2', 'BOX'), right);
-  assert.equal(await w.goods('0', 'EA'), right);
+  for (const ticks of [['items'], []] as const) {
+    await w.benHolds({ company: COMPANY, ticks });
+    assert.equal(await w.goods('2', 'EA'), 'succeeded', ticks.join());
+    assert.equal(await w.goods('3', 'BOX'), refused(BASE_UNIT));
+    assert.equal(await w.goods('0', 'EA'), refused(BASE_UNIT));
+  }
 });
 
 test('each list the ticks know: its own tick lets its rule read, and no other tick does', async () => {
   const w = await world();
+  const named = (said: string) =>
+    w.benSaves(OFFER, { name: 'Offer', item_said: said }, { product: w.pump });
   const rows: readonly {
     tick: RoleChoice;
     save: (said: string) => Promise<string>;
@@ -109,10 +106,10 @@ test('each list the ticks know: its own tick lets its rule read, and no other ti
   }[] = [
     {
       tick: 'items',
-      save: (said) => w.goods('1', said),
-      right: 'EA',
-      wrong: refused(BASE_UNIT),
-      sees: notSeen('Base unit', 'Product'),
+      save: (said) => named(said),
+      right: 'Fuel pump',
+      wrong: refused('That is not the name of this product.'),
+      sees: notSeen('Item name', 'Product'),
     },
     {
       tick: 'customers',
@@ -159,31 +156,33 @@ test('a tick in one company reads nothing for a record of the other', async () =
     { company: COMPANY, ticks: ['items'] },
     { company: w.companyB },
   );
-  assert.equal(await w.goods('2', 'EA'), 'succeeded');
-  assert.equal(
-    await w.goods('2', 'EA', w.companyB),
-    notSeen('Base unit', 'Product'),
-  );
+  const offer = (company: string) =>
+    w.benSaves(
+      OFFER,
+      { name: 'Offer', item_said: 'Fuel pump' },
+      { product: w.pump },
+      company,
+    );
+  const kept = notSeen('Item name', 'Product');
+  assert.equal(await offer(COMPANY), 'succeeded');
+  assert.equal(await offer(w.companyB), kept);
   // A role there that names the read of items holds it in one company, which
   // opens no shared list, so it stands in for no tick either.
   await w.benHolds(
     { company: COMPANY, ticks: ['items'] },
     { company: w.companyB, names: ['item'] },
   );
-  assert.equal(
-    await w.goods('2', 'EA', w.companyB),
-    notSeen('Base unit', 'Product'),
-  );
+  assert.equal(await offer(w.companyB), kept);
   await w.benHolds({ company: w.companyB, ticks: ['items'], names: ['item'] });
-  assert.equal(await w.goods('2', 'EA', w.companyB), 'succeeded');
+  assert.equal(await offer(w.companyB), 'succeeded');
 });
 
 test('the tick reads no field it does not show: a rule on a field the company added to items is refused in words', async () => {
   const w = await world();
   const offer = (grade: string) =>
     w.benSaves(
-      OFFER,
-      { name: 'Offer', grade_said: grade },
+      GRADING,
+      { name: 'Grading', grade_said: grade },
       { product: w.pump },
     );
   await w.benHolds({ company: COMPANY, ticks: ['items'] });
@@ -204,7 +203,7 @@ test('a field that is withheld from the role is not read for its rule', async ()
   // The offer starts at what the pump costs: 52.00.
   const offer = await w.made(OFFER, { name: 'Offer' }, { product: w.pump });
   const plan = (atLeast: string) =>
-    w.benSaves(PLAN, { name: 'Plan', at_least: atLeast }, { offer });
+    w.benSaves(QUOTE, { name: 'Quote', at_least: atLeast }, { offer });
   const both = [{ company: null, names: ['item', BOOK] }] as const;
   await w.benHolds(...both);
   assert.equal(await plan('50'), 'succeeded');
@@ -249,11 +248,11 @@ test('a shared list no tick knows is refused in words', async () => {
 
 test('an edit is decided the same way, in the company of the record', async () => {
   const w = await world();
-  const made = async (company: string) =>
+  const made = (company: string) =>
     w.made(
-      GOODS,
-      { line_number: '900', received: '2', unit: 'EA' },
-      { parent: w.arrivals.get(company)!, product: w.pump },
+      OFFER,
+      { name: 'Offer', item_said: 'Fuel pump' },
+      { product: w.pump },
       w.ana,
       company,
     );
@@ -263,48 +262,40 @@ test('an edit is decided the same way, in the company of the record', async () =
     { company: COMPANY, ticks: ['items'] },
     { company: w.companyB },
   );
-  let revision = 1;
-  const edit = async (recordId: string, unit: string, received: string) => {
-    try {
-      await w.invokeAs(w.ben, `${GOODS}_update`, {
+  const edit = (recordId: string, revision: number, said: string) =>
+    saidOf(
+      w.invokeAs(w.ben, `${OFFER}_update`, {
         recordId,
-        expectedRevision: recordId === home ? revision : 1,
-        patch: {
-          [field(`${GOODS}_unit`)]: unit,
-          [field(`${GOODS}_received`)]: received,
-        },
-      });
-      revision += 1;
-      return 'succeeded';
-    } catch (error) {
-      const { code, message } = error as { code?: string; message: string };
-      return `${String(code)} ${message}`;
-    }
-  };
-  assert.equal(await edit(home, 'EA', '3'), 'succeeded');
-  assert.equal(await edit(home, 'BOX', '3'), refused(BASE_UNIT));
-  assert.equal(await edit(away, 'EA', '3'), notSeen('Base unit', 'Product'));
+        expectedRevision: revision,
+        patch: { [field(`${OFFER}_item_said`)]: said },
+      }),
+    );
+  assert.equal(
+    await edit(home, 1, 'no such'),
+    refused('That is not the name of this product.'),
+  );
+  assert.equal(await edit(home, 1, 'Fuel pump'), 'succeeded');
+  // What the rule does not read may be changed by anybody who may edit.
+  assert.equal(
+    await saidOf(
+      w.invokeAs(w.ben, `${OFFER}_update`, {
+        recordId: away,
+        expectedRevision: 1,
+        patch: { [field(`${OFFER}_name`)]: 'Offer 2' },
+      }),
+    ),
+    'succeeded',
+  );
+  assert.equal(await edit(away, 2, 'no such'), notSeen('Item name', 'Product'));
 });
 
-test('the page says the sentence, and the assistant is decided as the person is', async () => {
+test('the page says the sentence beside the field, and an assistant is decided as the person is', async () => {
   const w = await world();
-  const line = (unit: string) => ({
-    recordId: randomUUID(),
-    legalEntityId: COMPANY,
-    values: {
-      [field(`${GOODS}_line_number`)]: String(700 + Math.random() * 99).slice(
-        0,
-        3,
-      ),
-      [field(`${GOODS}_received`)]: '2',
-      [field(`${GOODS}_unit`)]: unit,
-    },
-    relations: {
-      [relation(`${GOODS}_parent`)]: w.arrivals.get(COMPANY)!,
-      [relation(`${GOODS}_product`)]: w.pump,
-    },
+  const offer = (said: string) => ({
+    values: { name: 'Offer', item_said: said },
+    relations: { product: w.pump },
   });
-  const byAssistant = async (unit: string) => {
+  const byAssistant = async (said: string) => {
     const session = new OperationsAgentSession({
       immediateEdits: firstPartyImmediateEdits(),
       runtime: w.world.runtime,
@@ -317,34 +308,45 @@ test('the page says the sentence, and the assistant is decided as the person is'
       autoApproveReversible: true,
       approve: async () => true,
     });
-    const { recordId, values, relations } = line(unit);
-    return JSON.stringify(
+    const planned = (
       await session.call('erp_plan', {
-        intents: [
-          {
-            operationId: `${NS}:operation.${GOODS}_create`,
-            target: recordId,
-            input: { recordId, legalEntityId: COMPANY, values, relations },
-          },
-        ],
-      }),
+        intents: [{ operationId: `${OFFER}_create`, ...offer(said) }],
+      })
+    ).content as { planId?: string };
+    assert.ok(planned.planId, JSON.stringify(planned));
+    return JSON.stringify(
+      (
+        await session.call('erp_execute', {
+          planId: planned.planId,
+          executionIdempotencyKey: randomUUID(),
+        })
+      ).content,
     );
   };
   await w.benHolds({ company: COMPANY });
-  const error = await w.invokeAs(w.ben, `${GOODS}_create`, line('EA')).then(
-    () => null,
-    (caught: unknown) => caught,
+  const error = await w
+    .made(OFFER, offer('Fuel pump').values, { product: w.pump }, w.ben)
+    .then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+  const words = notSeen('Item name', 'Product').slice(NOT_SEEN.length + 1);
+  assert.equal(plainRefusalSentence(error), words);
+  await w.run('buyer', async (view) =>
+    assert.deepEqual(
+      validationRefusalForOperation(
+        view,
+        `${NS}:operation.${OFFER}_create`,
+        error,
+      ),
+      { fieldAnchors: [field(`${OFFER}_item_said`)], message: words },
+    ),
   );
-  assert.equal(
-    `${NOT_SEEN} ${String(plainRefusalSentence(error))}`,
-    notSeen('Base unit', 'Product'),
-  );
-  const kept = await byAssistant('EA');
-  assert.match(kept, /which you may not see/u);
+  assert.ok((await byAssistant('Fuel pump')).includes('which you may not see'));
   await w.benHolds({ company: COMPANY, ticks: ['items'] });
-  assert.doesNotMatch(await byAssistant('EA'), /may not see|UNREADABLE/u);
+  assert.match(await byAssistant('Fuel pump'), /succeeded|committed/u);
   assert.match(
-    await byAssistant('BOX'),
-    /MODULE_VALIDATION_REFUSED|positive quantity/u,
+    await byAssistant('no such'),
+    /That is not the name of this product\./u,
   );
 });

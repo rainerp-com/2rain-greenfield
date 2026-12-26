@@ -15,6 +15,32 @@ import {
  * person reads the same sentence on either path.
  */
 
+/**
+ * ROLE-LINE-1: a rule of a save reads a field of the linked record that this
+ * person may not see. The same words whichever the reason, and whatever the
+ * field holds: they name the field and the link, never a value or a record.
+ */
+export const ruleReadNotSeen = (field: string, link: string): string =>
+  `This needs “${field}” of the linked “${link}”, which you may not see. Nothing was saved. Ask somebody who may see it.`;
+/** What they may see changed under the save, or could not be asked. */
+export const RULE_READ_UNSURE =
+  'What you may see changed while this was being saved, or could not be checked. Nothing was saved. Try again.';
+/** The detail that marks a refusal which carries one of the two sentences. */
+export const RULE_READ_REFUSED = 'notSeen';
+export function ruleReadSentence(error: unknown): string | null {
+  const { code, details, message } = (error ?? {}) as {
+    readonly code?: unknown;
+    readonly details?: Readonly<Record<string, unknown>>;
+    readonly message?: unknown;
+  };
+  return (code === 'MODULE_VALIDATION_OPERAND_UNREADABLE' ||
+    code === 'MODULE_TRANSITION_GUARD_REFUSED') &&
+    details?.[RULE_READ_REFUSED] === 'true' &&
+    typeof message === 'string'
+    ? message
+    : null;
+}
+
 /** An instant shown in the business calendar's zone, to the minute. */
 export function zoned(instant: string, zone: string | null): string {
   const date = new Date(instant);

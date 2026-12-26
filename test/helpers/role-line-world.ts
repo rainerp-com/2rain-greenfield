@@ -38,6 +38,8 @@ export const OFFER = 'custom_offers';
 /** A field the company added to items itself. */
 export const GRADE = 'custom_item_grade';
 export const BOOK = 'custom_price_books';
+export const GRADING = 'custom_gradings';
+export const QUOTE = 'custom_quotes';
 export const PLAN = 'custom_plans';
 /** The words of F1's rule, for a wrong unit or quantity. */
 export const BASE_UNIT =
@@ -145,14 +147,17 @@ export const lineChanges: readonly unknown[] = [
       link(CALL, 'Customer', 'party'),
       type('Placings', [text('Name said')]),
       link(PLACING, 'Place', 'location'),
-      type('Offers', [text('Grade said'), cad('Price')]),
+      type('Offers', [text('Item said'), cad('Price')]),
       link(OFFER, 'Product', 'item'),
+      type('Gradings', [text('Grade said')]),
+      link(GRADING, 'Product', 'item'),
+      type('Quotes', [cad('At least')]),
+      link(QUOTE, 'Offer', OFFER),
       // A field the company added to items itself: no tick shows it.
       { kind: 'addField', entity: entity('item'), field: text('Grade') },
       type('Price books', [text('Code')], 'tenantShared'),
-      type('Plans', [text('Code said'), cad('At least')]),
+      type('Plans', [text('Code said')]),
       link(PLAN, 'Price book', BOOK),
-      link(PLAN, 'Offer', OFFER),
       {
         kind: 'addField',
         entity: entity(VISIT),
@@ -179,6 +184,14 @@ export const lineChanges: readonly unknown[] = [
   ),
   against(
     OFFER,
+    'item_said',
+    'equal',
+    'product',
+    'item_name',
+    'That is not the name of this product.',
+  ),
+  against(
+    GRADING,
     'grade_said',
     'equal',
     'product',
@@ -202,7 +215,7 @@ export const lineChanges: readonly unknown[] = [
     from: `${relation(`${OFFER}_product`)} ${field('item_standard_cost_cad')}`,
   },
   against(
-    PLAN,
+    QUOTE,
     'at_least',
     'lessThanOrEqual',
     'offer',
@@ -239,6 +252,17 @@ const SHARED = [
   'location',
   BOOK,
 ];
+
+/** 'succeeded', or the code and the words of the refusal. */
+export async function saidOf(work: Promise<unknown>): Promise<string> {
+  try {
+    await work;
+    return 'succeeded';
+  } catch (error) {
+    const { code, message } = error as { code?: string; message: string };
+    return `${String(code)} ${message}`;
+  }
+}
 
 export async function lineWorld(name: string) {
   const w = await roleReadsWorldOf(
@@ -320,15 +344,7 @@ export async function lineWorld(name: string) {
     values: Row,
     links: Record<string, string> = {},
     company: string = COMPANY,
-  ): Promise<string> => {
-    try {
-      await w.made(local, values, links, w.ben, company);
-      return 'succeeded';
-    } catch (error) {
-      const { code, message } = error as { code?: string; message: string };
-      return `${String(code)} ${message}`;
-    }
-  };
+  ): Promise<string> => saidOf(w.made(local, values, links, w.ben, company));
   /** A record every company shares, made by Ana. */
   const sharedOne = async (local: string, values: Row) => {
     const recordId = randomUUID();

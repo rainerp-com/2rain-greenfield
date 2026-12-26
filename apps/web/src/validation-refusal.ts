@@ -1,5 +1,6 @@
 import { parseFormulaValidationBindings } from '../../../packages/canonical-model/src/formula-validation-projection.js';
 import { MOVE_BOOKINGS_OPEN } from '../../../packages/canonical-model/src/cancel-effects.js';
+import { ruleReadSentence } from '../../../packages/runtime/src/refusal-sentences.js';
 import type { FormulaValidationRule } from '@north-star/canonical-model';
 import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 
@@ -34,15 +35,21 @@ export function validationRefusalForOperation(
     !formula ||
     !(error instanceof Error) ||
     !('code' in error) ||
-    error.code !== 'MODULE_VALIDATION_REFUSED' ||
     !('subjectId' in error)
   )
     return undefined;
-  return parseFormulaValidationBindings(formula.payload).find(
-    ({ rule }) =>
-      rule.ruleId === error.subjectId &&
-      rule.boundOperationIds.includes(operationId),
+  // ROLE-LINE-1: a rule that could not be read stands beside its fields too,
+  // in its own words: what was typed is no fault.
+  const notSeen = ruleReadSentence(error);
+  if (error.code !== 'MODULE_VALIDATION_REFUSED' && !notSeen) return undefined;
+  const rule = parseFormulaValidationBindings(formula.payload).find(
+    (binding) =>
+      binding.rule.ruleId === error.subjectId &&
+      binding.rule.boundOperationIds.includes(operationId),
   )?.rule;
+  return rule && notSeen
+    ? { fieldAnchors: rule.fieldAnchors, message: notSeen }
+    : rule;
 }
 
 /**

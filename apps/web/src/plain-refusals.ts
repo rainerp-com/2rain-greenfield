@@ -4,6 +4,7 @@ import { stockCostSentence } from '../../../packages/canonical-model/src/stock-c
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
 import {
   lateStockSentence,
+  ruleReadSentence,
   supplyRefusalSentence,
 } from '../../../packages/runtime/src/refusal-sentences.js';
 import { followsRefusalSentence } from '../../../packages/runtime/src/record-follows.js';
@@ -135,6 +136,10 @@ export function plainRefusalSentence(error: unknown): string | null {
   // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
   const supply = supplyRefusalSentence(error);
   if (supply) return supply;
+  // ROLE-LINE-1: what a rule needed and this person may not see. It names the
+  // field and the link of the record they are writing, never a value.
+  const kept = ruleReadSentence(error);
+  if (kept) return kept;
   // SHOP-STOCK-1: stock typed in later than the company allows: days only.
   // RECORD-FOLLOWS-1: a record that follows. Its sentences name only records
   // the person may read; what the follower itself refused is told as ever.

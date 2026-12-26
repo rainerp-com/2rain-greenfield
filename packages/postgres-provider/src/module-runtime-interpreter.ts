@@ -531,6 +531,8 @@ import {
 } from '../../runtime/src/refusal-sentences.js';
 import { LINKED_RULE_READ_POLICY_INPUT_KIND } from '../../canonical-model/src/formula-validation.js';
 import { sharedRecordFieldIds } from '../../canonical-model/src/role-choices.js';
+import { isUnitOfItem } from '../../canonical-model/src/shared-names.js';
+import { linkLabel } from './page-labels.js';
 import { countsOthersRecords, creditLimitRules } from './credit-exposure.js';
 import { requireAgreedWithinLimit } from './credit-limit-kept.js';
 import {
@@ -579,6 +581,12 @@ const RULE_READS_UNSURE = 'ruleReadsUnsure';
 /** One field that a rule reads through a link, as a person may read it. */
 const ruleField = (path: BoundValidationPath) =>
   `${path.readQueryId} ${path.fieldId}`;
+/** Whether they may; an item's unit is read for whoever may write the line. */
+const mayReadForRule = (
+  reads: ReadonlySet<string>,
+  path: BoundValidationPath,
+): boolean =>
+  isUnitOfItem(path.targetEntityId, path.fieldId) || reads.has(ruleField(path));
 /** BOOKING-EDGES-1: the holders' reads this person was granted for a write. */
 const holderReads = new WeakMap<object, ReadonlySet<string>>();
 /** SELL-HOME-1: of a linked step's own request, the record that is pressed. */
@@ -1043,8 +1051,8 @@ export interface RaisedCreateLines {
         readonly lineEntityId: string;
         readonly parentRelationId: string;
         readonly lineNumberFieldId?: string | undefined;
-        /** MAKE-STOCK-1: rules of the line may read what it links to, as when
-         * the person adds the line. Only a line made from the record itself. */
+        /** MAKE-STOCK-1: the one line is made from the record itself. (The
+         * rules of every made line read what it links to, ROLE-LINE-1.) */
         readonly readsLinks?: true;
       }
     | undefined;
@@ -6533,7 +6541,8 @@ export class PostgresModuleRuntimeInterpreter
           (binding) => binding.paths ?? [],
         )
       : [];
-    for (const path of paths) reads.set(path.readQueryId, path.readPermissionId);
+    for (const path of paths)
+      reads.set(path.readQueryId, path.readPermissionId);
     await this.#grantedReads(
       view,
       reads,
@@ -13757,7 +13766,7 @@ async function requireFormulaValidation(
         ? RULE_READ_UNSURE
         : ruleReadNotSeen(
             frozenFieldLabel(storage, kept.fieldId),
-            frozenFieldLabel(storage, kept.relationId),
+            linkLabel(request.view, entity.entityId, kept.relationId),
           ));
     throw failure(
       // X3: false, unknown, unreadable and malformed all refuse the move
@@ -14225,7 +14234,7 @@ async function loadFormulaPaths(
     // tells a denied writer nothing.
     const relationPaths = pathsByRelation.get(relationId) ?? [];
     for (const path of relationPaths)
-      if (!authorizedQueries.has(ruleField(path))) unseen.add(ruleField(path));
+      if (!mayReadForRule(authorizedQueries, path)) unseen.add(ruleField(path));
     if (
       relationPaths.some(
         (path) =>

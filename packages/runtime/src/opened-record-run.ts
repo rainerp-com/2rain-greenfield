@@ -10,6 +10,7 @@
  * returned once, a stage is left once), the same request answers its stored
  * receipts, and every key below is derived from the step's own key.
  */
+import { ruleReadSentence } from './refusal-sentences.js';
 import { createHash } from 'node:crypto';
 
 import type { ExchangeRecord } from '../../canonical-model/src/exchange-asks-schema.js';
@@ -394,7 +395,10 @@ export function partRefusal(
         ? `${start} The record it moves changed meanwhile. Nothing was changed; try again.`
         : `${start} The record its first move also moves could not be moved. Nothing was changed.`,
     );
-  if (!WORDED.has(code) || !/[.!?]\)?$/u.test(error.message.trim()))
+  if (
+    !(WORDED.has(code) || ruleReadSentence(error)) ||
+    !/[.!?]\)?$/u.test(error.message.trim())
+  )
     return null;
   return openedRecordRefusal(
     `${start} ${error.message.trim().slice(0, 360)}${/Nothing was changed\.$/u.test(error.message.trim()) ? '' : ' Nothing was changed.'}`,

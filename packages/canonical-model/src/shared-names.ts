@@ -75,6 +75,15 @@ export function sharedNameFieldIds(entityId: string): ReadonlySet<string> {
   return new Set(nameFields(entityId));
 }
 
+/**
+ * ROLE-LINE-1: the unit an item is counted in, the one field of the list above
+ * that says how much a typed quantity is. The check of a line reads it for
+ * whoever may write that line, whatever they see of items.
+ */
+export const isUnitOfItem = (entityId: string, fieldId: string): boolean =>
+  family(entityId, 'entity')?.local === 'item' &&
+  fieldId === `${family(entityId, 'entity')!.namespace}:field.item_base_unit`;
+
 const rows = (value: Json, key: string): readonly Record<string, Json>[] => {
   const list =
     typeof value === 'object' && value !== null

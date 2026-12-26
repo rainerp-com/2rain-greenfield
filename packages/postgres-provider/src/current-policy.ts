@@ -28,6 +28,7 @@ import {
   ITEM_COST_POLICY_INPUT_KIND,
   sharedRecordPermissionId,
 } from '@north-star/canonical-model';
+import { LINKED_RULE_READ_POLICY_INPUT_KIND } from '../../canonical-model/src/formula-validation.js';
 import { ROLE_READS_POLICY_INPUT_KIND } from '../../canonical-model/src/role-reads.js';
 import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -180,6 +181,7 @@ const SHARED_NAME_READ_KINDS: ReadonlySet<string> = new Set([
 /** ROLE-CHOICES-1: the same reads, and the filter of a pick list. */
 const SHARED_RECORD_READ_KINDS: ReadonlySet<string> = new Set([
   ...SHARED_NAME_READ_KINDS,
+  LINKED_RULE_READ_POLICY_INPUT_KIND,
   'registeredSemanticListRelatedFilterPolicyInput',
 ]);
 /** The tick that shows whole records of the type a read is about. */
@@ -645,10 +647,14 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           ),
         });
       }
+      // ROLE-LINE-1: a rule asks in the company of its record, for a tick held
+      // there; a shared record's own read counts in every company or not.
+      const askedOfRule =
+        isRecord(input) && input.kind === LINKED_RULE_READ_POLICY_INPUT_KIND;
       const allowed =
         binding.scopeMode === 'membershipOnly'
           ? memberships.length > 0
-          : scope.legalEntityIds.length === 0
+          : askedOfRule || scope.legalEntityIds.length === 0
             ? global
             : global ||
               scope.legalEntityIds.every((id) => memberships.includes(id));
@@ -896,6 +902,7 @@ const REUSABLE_READ_DECISION_KINDS: ReadonlySet<string> = new Set([
   // ADR-0094: a get's on-read total, read under its lines' list query.
   'registeredSemanticDependentReadPolicyInput',
   ITEM_COST_POLICY_INPUT_KIND,
+  LINKED_RULE_READ_POLICY_INPUT_KIND,
   ROLE_READS_POLICY_INPUT_KIND,
   'registeredSemanticListFiguresPolicyInput',
   'registeredSemanticListProgressPolicyInput',

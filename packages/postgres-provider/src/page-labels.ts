@@ -1,0 +1,40 @@
+/** What the pages of a release call its fields and its links. */
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+
+type Row = Record<string, unknown>;
+
+export const surfacesOf = (view: RequestRuntimeView) =>
+  (view.projections.surface.payload as { readonly surfaces?: readonly Row[] })
+    .surfaces ?? [];
+
+/** A field's own words, from any list or record page that shows it. */
+export function fieldLabel(
+  view: RequestRuntimeView,
+  fieldId: string,
+): string | null {
+  for (const surface of surfacesOf(view)) {
+    const { columns } = (surface.list ?? {}) as { columns?: readonly Row[] };
+    const { fields } = (surface.composition ?? {}) as {
+      fields?: readonly Row[];
+    };
+    for (const shown of [...(columns ?? []), ...(fields ?? [])])
+      if (shown.field === fieldId && typeof shown.label === 'string')
+        return shown.label;
+  }
+  return null;
+}
+
+/** What the pages call a link of a record type. */
+export function linkLabel(
+  view: RequestRuntimeView,
+  entityId: string,
+  relationId: string,
+): string {
+  const shown = fieldLabel(view, relationId);
+  if (shown) return shown;
+  const local = relationId
+    .replace(/^.*:relation\./u, '')
+    .replace(`${entityId.replace(/^.*:entity\./u, '')}_`, '')
+    .replaceAll('_', ' ');
+  return local.charAt(0).toUpperCase() + local.slice(1);
+}
