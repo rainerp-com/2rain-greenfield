@@ -1,3 +1,12 @@
+import type {
+  LinePutBackAsk,
+  LinePutBackChoice,
+} from '../../../packages/runtime/src/line-put-back.js';
+import {
+  PUT_BACK_PLACE,
+  PUT_BACK_QUANTITY,
+  type SetAsidePlace,
+} from './line-put-back-form.js';
 import {
   taxReasonRows,
   type TaxReasons,
@@ -11595,6 +11604,44 @@ export function recordMergeBody(
   return page(
     `<p>${self} is the duplicate. Which record should stay?</p><form method="get" action="/"><input type="hidden" name="merge" value="${escapeHtml(ask.duplicateId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><label>Search by name or code <input type="search" name="find" maxlength="64" value="${escapeHtml(ask.search)}"></label> <button type="submit" class="secondary-action">Search</button></form>${results}${mergeAlikeHtml(ask, standing.alike)}${from}`,
   );
+}
+
+/** LINES-FOLLOW-1: the question of a line lowered below what was taken for it.
+ * Every control belongs to the draft's own form, so one yes sends both. */
+export function linePutBackForm(
+  ask: LinePutBackAsk,
+  places: readonly SetAsidePlace[],
+  /** What was typed before, and why it was not enough. */
+  before?: { readonly choice: LinePutBackChoice; readonly why: string | null },
+): string {
+  const unit = ask.unit ? ` ${ask.unit}` : '';
+  const only = ask.rows.length === 1 ? ask.rows[0]! : null;
+  const rows = ask.rows.map((row) => {
+    const typed = before?.choice.rows.find(
+      (one) => one.slipLineId === row.slipLineId,
+    );
+    const id = `put-back-${row.slipLineId}`;
+    const origin = `${row.place}${row.number ? ` · number ${row.number}` : ''}, where it came from`;
+    return `<div class="form-fields" data-put-back-row><div class="form-field"><label class="form-field__label" for="${escapeHtml(id)}">Back from slip ${escapeHtml(row.slip)}${row.number ? ` · number ${escapeHtml(row.number)}` : ''} (${escapeHtml(row.out)}${escapeHtml(unit)} out)</label><input form="draft-editor-form" id="${escapeHtml(id)}" name="${escapeHtml(`${PUT_BACK_QUANTITY}${row.slipLineId}`)}" inputmode="decimal" value="${escapeHtml(typed ? (typed.quantity === '0' ? '' : typed.quantity) : row.suggested === '0' ? '' : row.suggested)}"></div>${
+      places.length
+        ? `<div class="form-field"><label class="form-field__label" for="${escapeHtml(id)}-place">Put it on</label><select form="draft-editor-form" id="${escapeHtml(id)}-place" name="${escapeHtml(`${PUT_BACK_PLACE}${row.slipLineId}`)}"><option value="">${escapeHtml(origin)}</option>${places
+            .map(
+              (place) =>
+                `<option value="${escapeHtml(place.id)}"${typed?.place === place.id ? ' selected' : ''}>${escapeHtml(place.name)} (not offered again)</option>`,
+            )
+            .join('')}</select></div>`
+        : `<p>${escapeHtml(`It goes back to ${origin}.`)}</p>`
+    }</div>`;
+  });
+  return `<div role="alert" class="draft-note" data-put-back>${
+    before?.why ? `<p data-put-back-why>${escapeHtml(before.why)}</p>` : ''
+  }<p><strong>${escapeHtml(
+    only
+      ? `Put ${ask.back}${unit} back on ${only.place}?`
+      : `Put ${ask.back}${unit} back? Say from which slip.`,
+  )}</strong></p><p>${escapeHtml(
+    `Not saved yet. Line ${ask.lineNumber} · ${ask.item}: ${ask.out}${unit} were taken from stock, and the line then ${ask.removed ? 'is removed' : `asks for ${ask.asks}${unit}`}. What goes back is in stock again at the cost it left at.`,
+  )}</p>${rows.join('')}<p>One yes puts it back and saves the line. If one of the two cannot be done, neither is.</p></div>`;
 }
 
 /** PARTS-BY-SECTION-1: choose the other record, read what moves, say yes, done. */

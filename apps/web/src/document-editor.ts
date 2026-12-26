@@ -14,6 +14,7 @@ import {
   lineRemovalWords,
   renderLayoutSection,
   surfaceHref,
+  linePutBackForm,
 } from './component-registry.js';
 import {
   FOLLOWS_AGAIN,
@@ -102,11 +103,7 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
-import {
-  linePutBackChoice,
-  linePutBackForm,
-  type SetAsidePlace,
-} from './line-put-back-form.js';
+import { linePutBackChoice, type SetAsidePlace } from './line-put-back-form.js';
 import {
   LINE_PUT_BACK_CHANGED,
   type LinePutBackAsk,

@@ -480,11 +480,11 @@ test(
           await w.shelve(cap, '6');
           const a = await sales.open('As before', [[cap, '6']]);
           for (const work of [
-            sales.need(a.lines[0]!, '4'),
-            sales.remove(a.lines[0]!),
+            () => sales.need(a.lines[0]!, '4'),
+            () => sales.remove(a.lines[0]!),
           ])
             assert.match(
-              await refusal(work),
+              await refusal(work()),
               /Release the hold before changing the lines/u,
             );
           assert.equal(await w.heldFor(a.lines[0]!), 6);
