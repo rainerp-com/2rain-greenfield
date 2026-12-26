@@ -231,11 +231,7 @@ test('COST-HOME-1: the approver reads which roles a new arrival at cost takes so
     staffRoles,
   })) as unknown as Parameters<typeof costSourceSentences>;
   const said = costSourceSentences(from, to);
-  assert.equal(
-    said.length,
-    2,
-    'the approver does not read which role loses the press',
-  );
+  assert.equal(said.length, 2, said.join('\n'));
   assert.match(
     said[0]!,
     /^Access change: “Deliveries” and “.*” will also bring goods in at a cost\./u,
@@ -243,6 +239,7 @@ test('COST-HOME-1: the approver reads which roles a new arrival at cost takes so
   assert.match(
     said[1]!,
     /^The role “Receiver” can then no longer press “.*” and see what goods cost, until it may read “Deliveries” and “.*”\.$/u,
+    'the approver does not read which role loses the press',
   );
   // Nothing is said of a design that keeps the built-in records.
   const kept = withoutOrderingFor();
