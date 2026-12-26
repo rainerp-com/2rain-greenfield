@@ -1,0 +1,258 @@
+{
+  "version": 1,
+  "packet": "ROLE-PDF-1",
+  "entries": [
+    {
+      "name": "role-papers-type-by-type",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "claim": "The tick brings papers of the types the same role reads, and of no other type.",
+      "original": "    for (const entityId of reads)\n      grants.push([documentPaperPermission(entityId), entityId]);",
+      "replacement": "    for (const entityId of active)\n      grants.push([documentPaperPermission(entityId), entityId]);",
+      "test": {
+        "files": ["test/unit/role-choices.test.ts"],
+        "namePattern": "a tick brings only its own grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-choices.test.ts",
+          "name": "a tick brings only its own grants, over what the same role reads",
+          "expected": "the tick for papers brings more than papers of what the role reads"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-database-asks-the-tick",
+      "file": "db/migrations/0353_role_papers.sql",
+      "claim": "The database gives a paper, and the name of the company, to who holds the tick for that type, not to everybody who reads the type.",
+      "original": "      AND platform.document_granted(scope, replace(entity, ':entity.', ':permission.document_paper_'), entity)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-papers.test.ts"],
+        "namePattern": "a role makes and opens papers of records it reads whole, and nothing else"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-papers.test.ts",
+          "name": "the database itself keeps to whole papers of this company",
+          "expected": "false !== true"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-company-name-asks-the-tick",
+      "file": "db/migrations/0353_role_papers.sql",
+      "claim": "The name of the company is given for the tick alone.",
+      "original": "  IF platform.document_fields(scope, entity, 'paper') IS NULL THEN RETURN; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-papers.test.ts"],
+        "namePattern": "a role makes and opens papers of records it reads whole, and nothing else"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-papers.test.ts",
+          "name": "the database itself keeps to whole papers of this company",
+          "expected": "the name of the company is given without the tick"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-whole-in-the-database",
+      "file": "db/migrations/0353_role_papers.sql",
+      "claim": "A paper with parts left out neither is stored nor opens by the tick, whatever the server says.",
+      "original": "source ? 'leftOut' OR platform.document_fields(scope, entity, 'paper')",
+      "replacement": "platform.document_fields(scope, entity, 'paper')",
+      "test": {
+        "files": ["test/postgres/role-papers.test.ts"],
+        "namePattern": "a role makes and opens papers of records it reads whole, and nothing else"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-papers.test.ts",
+          "name": "the database itself keeps to whole papers of this company",
+          "expected": "a paper with parts left out opens"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-name-and-nothing-else",
+      "file": "db/migrations/0353_role_papers.sql",
+      "claim": "Of the company the paper of a role carries the name alone.",
+      "original": "jsonb_path_query_array(brand, '$.fields[*].fieldId') = '[",
+      "replacement": "jsonb_path_query_array(brand, '$.fields[*].fieldId') @> '[",
+      "test": {
+        "files": ["test/postgres/role-papers.test.ts"],
+        "namePattern": "a role makes and opens papers of records it reads whole, and nothing else"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-papers.test.ts",
+          "name": "the database itself keeps to whole papers of this company",
+          "expected": "more of the company than its name opens"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-own-company",
+      "file": "db/migrations/0353_role_papers.sql",
+      "claim": "And the name is that of the company the record belongs to.",
+      "original": "      AND jsonb_path_query_array(brand, '$.rows[*].recordId') = jsonb_build_array(scope)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-papers.test.ts"],
+        "namePattern": "a role makes and opens papers of records it reads whole, and nothing else"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-papers.test.ts",
+          "name": "the database itself keeps to whole papers of this company",
+          "expected": "a paper with another company’s name opens"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-never-in-part",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "claim": "By the tick nobody is offered a paper in part: what the person may not see refuses it.",
+      "original": "    if (byTick && leftOut.length)\n      throw new DocumentRequestError(403, PAPER_NOT_WHOLE);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-papers.test.ts"],
+        "namePattern": "a role makes and opens papers of records it reads whole, and nothing else"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-papers.test.ts",
+          "name": "a line, a linked name or a type that is not read makes no paper and opens none",
+          "expected": "409"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-never-by-email",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "claim": "The tick makes papers for use here; it does not send one.",
+      "original": "          throw new DocumentRequestError(403, PAPER_NOT_EMAILED);",
+      "replacement": "          void PAPER_NOT_EMAILED;",
+      "test": {
+        "files": ["test/postgres/role-papers.test.ts"],
+        "namePattern": "a role makes and opens papers of records it reads whole, and nothing else"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-papers.test.ts",
+          "name": "and nothing else comes with the tick",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-hidden-price",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "claim": "An older paper that prints a field hidden from the role since does not open by the tick.",
+      "original": "    await this.mayOpen(view, target, shown, deadline, byTick, whole);",
+      "replacement": "    if (!byTick)\n      await this.mayOpen(view, target, shown, deadline, byTick, whole);",
+      "test": {
+        "files": ["test/postgres/role-papers-later.test.ts"],
+        "namePattern": "a price hidden from the role closes the papers that were made before"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-papers-later.test.ts",
+          "name": "a price hidden from the role closes the papers that were made before",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-hidden-price-without-tick",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "claim": "A design may now print what one role does not see. That role opens such a paper by its files and its read of the company no more than by the tick.",
+      "original": "    if (hidden.some((fieldId) => printed.has(fieldId))) return true;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-papers-later.test.ts"],
+        "namePattern": "a price hidden from the role closes the papers that were made before"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-papers-later.test.ts",
+          "name": "a price hidden from the role closes the papers that were made before",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-signed-stays",
+      "file": "db/migrations/0353_role_papers.sql",
+      "claim": "A signed paper stays with who could open it: the tick neither names nor opens it.",
+      "original": "o.version_id, o.kind) = (v.tenant_id, v.environment_id, v.version_id, 'signed'))",
+      "replacement": "o.version_id, o.kind) = (v.tenant_id, v.environment_id, v.version_id, 'no'))",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"],
+        "namePattern": "a named contact signs the exact issued version"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "ROLE-CHOICES-1 a signed paper and its signer are shown only to who may read all it was made from",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-wait-in-sql",
+      "file": "db/migrations/0353_role_papers.sql",
+      "claim": "Where people sign in, papers wait for a yes of their own, also where the other ticks are open.",
+      "original": "      ('rolePapers',jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"makePapers\")'))",
+      "replacement": "      ('rolePapers',false)",
+      "test": {
+        "files": ["test/postgres/role-choices-role.test.ts"],
+        "namePattern": "a box on a role waits for its own yes, and gives and takes exactly what it says"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-role.test.ts",
+          "name": "a box on a role waits for its own yes, and gives and takes exactly what it says",
+          "expected": "papers came with the other ticks"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-wait-in-the-worker",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "claim": "The worker that prepares a change waits the same.",
+      "original": "    ...(ticksPapers((change as { role?: unknown }).role)\n",
+      "replacement": "    ...(ticksPapers(undefined)\n",
+      "test": {
+        "files": ["test/unit/role-choices.test.ts"],
+        "namePattern": "a role with ticks waits for its own yes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-choices.test.ts",
+          "name": "a role with ticks waits for its own yes where people sign in",
+          "expected": "false !== true"
+        }
+      ]
+    },
+    {
+      "name": "role-papers-linked-still-refused",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "claim": "Only a paper’s own fields may stand beside a hidden field; one read through a link is refused with it, as before.",
+      "original": "        printsOwn(mention.row, id)\n      )\n        continue;",
+      "replacement": "        mention.row\n      )\n        continue;",
+      "test": {
+        "files": ["test/unit/paper-names.test.ts"],
+        "namePattern": "is on no paper: the two are refused together"
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-names.test.ts",
+          "name": "what a role does not see, a field or the records of others, is on no paper: the two are refused together",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}

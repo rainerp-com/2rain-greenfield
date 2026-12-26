@@ -81,7 +81,7 @@
     },
     {
       "name": "role-choices-wait-in-sql",
-      "file": "db/migrations/0352_kind_count.sql",
+      "file": "db/migrations/0353_role_papers.sql",
       "claim": "The database refuses a role with ticks until its own yes is recorded: were it not asked, the boxes would be open in the real sign-in before their review.",
       "original": "('roleChoices',jsonb_path_exists(change,'$.role.choices'))",
       "replacement": "('roleChoices',false)",
@@ -99,7 +99,7 @@
     },
     {
       "name": "role-choices-all-rights-take-none",
-      "file": "db/migrations/0301_role_choices.sql",
+      "file": "db/migrations/0353_role_papers.sql",
       "claim": "A role with all rights takes no tick, whatever is written on it: were it read, Admin would silently get what the owner ticks one by one.",
       "original": "     WHERE jsonb_typeof(role->'applicationPermissions')='array' AND jsonb_typeof(role->'choices')='array'",
       "replacement": "     WHERE jsonb_typeof(role->'choices')='array'",

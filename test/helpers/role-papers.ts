@@ -114,8 +114,7 @@ export const paperOf = (
   draftDocumentTemplate(targets, {
     kind: 'addDocumentTemplateRevision',
     entity: entity(of),
-    ...(template && { template }),
-    templateEdit,
+    templateEdit: { ...templateEdit, ...(template && { template }) },
   } as never) as unknown as { templateId: string };
 
 /** A role that sees its own jobs only, as a company writes it. */

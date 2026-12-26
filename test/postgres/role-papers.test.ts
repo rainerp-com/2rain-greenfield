@@ -385,6 +385,19 @@ test(
               assert.equal(await held(company, entity('hire')), true);
               assert.equal(await held('shared', entity('hire')), false);
               assert.equal(await held(company, entity('job')), false);
+              const names = async (of: string) =>
+                (
+                  await client.query<{ name: string }>(
+                    'SELECT name FROM platform.document_paper_company($1,$2)',
+                    [company, of],
+                  )
+                ).rows.length;
+              assert.equal(await names(entity('hire')), 1);
+              assert.equal(
+                await names(entity('job')),
+                0,
+                'the name of the company is given without the tick',
+              );
               assert.equal(
                 await held(
                   company,
