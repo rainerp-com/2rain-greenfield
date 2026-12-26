@@ -64,8 +64,39 @@ const PRINTED_KINDS: ReadonlySet<string> = new Set([
   'dateTimeFieldType',
 ]);
 
+const numbersOf = new WeakMap<object, ReadonlySet<string>>();
+/**
+ * The text fields that hold another record's own number, as the pages say it:
+ * each stands there with the list its name is read from (`reference`). Printed,
+ * such a field would say 36 signs that mean nothing to anybody.
+ */
+export function recordNumberFieldIds(
+  definition: Pick<PaperDefinition, 'surfaces'>,
+): ReadonlySet<string> {
+  const known = numbersOf.get(definition);
+  if (known) return known;
+  const found = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (typeof node !== 'object' || node === null) return;
+    const row = node as Record<string, unknown>;
+    const id = row.field ?? row.fieldId;
+    if (typeof row.reference === 'object' && typeof id === 'string')
+      found.add(id);
+    // A form names its fields apart, each with the list to choose from.
+    if (Array.isArray(row.references))
+      for (const one of row.references as Record<string, unknown>[])
+        if (typeof one.field === 'string') found.add(one.field);
+    Object.values(row).forEach(walk);
+  };
+  walk(definition.surfaces);
+  numbersOf.set(definition, found);
+  return found;
+}
+
 /** Why this field of a linked record cannot be printed, or null. */
 export function linkedFieldRefusal(
+  definition: PaperDefinition,
   field: PaperDefinition['fields'][number] | undefined,
 ): string | null {
   if (
@@ -74,6 +105,8 @@ export function linkedFieldRefusal(
     (field.classification !== 'public' && field.classification !== 'internal')
   )
     return 'choose a field that the list of the linked records shows.';
+  if (recordNumberFieldIds(definition).has(field.fieldId))
+    return 'it holds the number of another record, not its name.';
   return PRINTED_KINDS.has(field.fieldType.kind)
     ? null
     : 'an amount of a linked record is not printed: it can be a cost, a price or a pay rate.';
@@ -161,6 +194,7 @@ export function linkedPlaceRefusal(
     shows = new Set(query.selections.map(({ field }) => field.targetId));
   }
   return linkedFieldRefusal(
+    definition,
     definition.fields.find(
       (field) =>
         field.fieldId === fieldId &&
@@ -215,7 +249,7 @@ export function linkedChoices(
       return [
         ...list.selections.flatMap(({ field }) => {
           const one = fields.get(field.targetId);
-          return one && linkedFieldRefusal(one) === null
+          return one && linkedFieldRefusal(definition, one) === null
             ? [
                 {
                   via: here,
@@ -233,8 +267,9 @@ export function linkedChoices(
 }
 
 /**
- * How the paper calls a field it prints of linked records only: whose name it
- * is, where the field alone says “Name”. Undefined for a field of its own.
+ * How the paper calls a field it prints of linked records: whose name it is,
+ * where the field alone says “Name”, each place by its own words. Undefined for
+ * a field that stands on it as the record's own only.
  */
 export function linkedLabelOf(
   revision: Pick<DocumentTemplateRevision, 'layout'>,
@@ -250,7 +285,7 @@ export function linkedLabelOf(
           : [],
   );
   const named = places.filter((one) => one.fieldId === fieldId);
-  return named.length && named.every(isLinkedPlace)
+  return named.some(isLinkedPlace)
     ? [...new Set(named.map(({ label }) => label))].join(', ')
     : undefined;
 }

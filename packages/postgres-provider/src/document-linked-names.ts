@@ -9,6 +9,7 @@
 import type { Pool } from 'pg';
 
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
+import { unprintableInPdf } from '../../canonical-model/src/documents.js';
 import {
   linkedPlaceRefusal,
   placeToken,
@@ -77,6 +78,7 @@ export interface LinkedNameSource {
 
 /** Records asked for in one read. */
 const PER_READ = 100;
+const LINKS_PER_READ = 8;
 const EMPTY = '-';
 
 const batches = <T>(all: readonly T[], size: number): readonly T[][] =>
@@ -180,6 +182,19 @@ export function linkedRecordReads(
     }[] = [],
   ): Promise<ReadonlyMap<string, SemanticRecordDto>> => {
     const found = new Map<string, SemanticRecordDto>();
+    // One read states eight links at most; more are asked for in groups.
+    if (links.length > LINKS_PER_READ) {
+      for (const some of batches(links, LINKS_PER_READ))
+        for (const [id, row] of await records({ query } as Access, ids, some))
+          found.set(id, {
+            ...row,
+            relationLabels: {
+              ...found.get(id)?.relationLabels,
+              ...row.relationLabels,
+            },
+          });
+      return found;
+    }
     const wanted = new Set(ids);
     for (const recordIds of batches(
       [...wanted],
@@ -261,7 +276,9 @@ export function linkedRecordReads(
     if (!record) throw unavailableBinding();
     return record;
   };
-  return { access, records, headerLinks };
+  const gone = (queryId: string) =>
+    registeredQueryFromPinnedView(view, queryId)?.lifecycle !== 'active';
+  return { access, gone, records, headerLinks };
 }
 
 /** Whether a person may be told every record and field a paper printed. */
@@ -276,6 +293,9 @@ export async function mayReadLinkedNames(
   }[],
 ): Promise<boolean> {
   for (const { from, path, queryId, recordIds, fieldIds } of shown) {
+    // A list taken away since cannot be asked. The database has asked the right
+    // to its type, by the design the paper was made with (0346).
+    if (reads.gone(queryId)) continue;
     // Each link too: whose customer it is can be what is kept from them.
     const [near, far] = path;
     const lead = far
@@ -283,8 +303,10 @@ export async function mayReadLinkedNames(
       : undefined;
     if (
       !near ||
-      !(await reads.access(from))?.link(near) ||
-      (far && !(lead && (await reads.access(lead.queryId))?.link(far)))
+      (!reads.gone(from) && !(await reads.access(from))?.link(near)) ||
+      (far &&
+        !(lead && reads.gone(lead.queryId)) &&
+        !(lead && (await reads.access(lead.queryId))?.link(far)))
     )
       return false;
     const seen = await reads.access(queryId);
@@ -325,6 +347,11 @@ export async function asIssuedReader(
     return rows[0]?.at ?? null;
   });
   if (issued === null) return null;
+  if (issued === '0')
+    throw new DocumentRequestError(
+      422,
+      'Nothing says any more on which day this was issued, so the names of that day cannot be printed. Nothing was made.',
+    );
   return async (type, recordIds, fieldIds) => {
     const byName = new Map(fieldIds.map((id) => [auditFieldId(id), id]));
     const changed = new Map<string, Map<string, unknown>>();
@@ -404,20 +431,37 @@ export function linkedNamesReader({
   let moment: Promise<AsIssued | null> | undefined;
   const then = () => (moment ??= asIssued());
 
+  /** Told to somebody who may read this very value. */
+  const printable = (text: string, where: string): string => {
+    const character = unprintableInPdf(text);
+    if (character !== null)
+      throw new DocumentRequestError(
+        422,
+        `${where} holds the character “${character}”, which the printed document cannot show. Nothing was made.`,
+      );
+    if (text.length > 1024)
+      throw new DocumentRequestError(
+        422,
+        `${where} is longer than the 1,024 characters a printed place holds. Nothing was made.`,
+      );
+    return safeDocumentPdfText(text);
+  };
   const say = (
     fieldId: string,
     authority: DocumentFieldAuthority,
     value: unknown,
+    where: string,
   ) => {
     if (value === undefined) throw unavailableBinding();
     if (value === null || value === '') return EMPTY;
     const type = fieldsById.get(fieldId)?.fieldType;
     if (type?.kind === 'enumFieldType')
-      return safeDocumentPdfText(
+      return printable(
         type.options.find(({ optionId }) => optionId === value)?.label ??
-          String(value),
+          'a choice this app no longer has',
+        where,
       );
-    return safeDocumentPdfText(
+    return printable(
       formatField(
         {
           values: {
@@ -432,6 +476,7 @@ export function linkedNamesReader({
         { ...authority, fieldId },
         template,
       ),
+      where,
     );
   };
 
@@ -595,7 +640,7 @@ export function linkedNamesReader({
         column.fieldId,
       );
       const token = placeToken(column);
-      for (const rowId of rowIds) {
+      for (const [index, rowId] of rowIds.entries()) {
         const id = recordOf(rowId);
         if (id === null) continue;
         // Linked, and not this person's to see: another's record, or gone.
@@ -603,16 +648,23 @@ export function linkedNamesReader({
         else
           texts.set(
             `${rowId} ${token}`,
-            say(column.fieldId, authority, value(id, column.fieldId)),
+            say(
+              column.fieldId,
+              authority,
+              value(id, column.fieldId),
+              `${name(column).name}${header ? '' : `, line ${String(index + 1)},`}`,
+            ),
           );
       }
     };
 
+    // The bill's own links too: one that nothing posts by can be set anew.
+    const nearNow = await linkBefore(own, linksOf, [...groups.keys()]);
     for (const [nearId, inner] of groups) {
       const nearAccess = (await reads.access(
         [...inner.values()][0]![0]!.via[0]!.queryId,
       ))!;
-      const nearOf = (rowId: string) => named(linksOf.get(rowId), nearId);
+      const nearOf = (rowId: string) => nearNow(rowId, nearId);
       const nearIds = [
         ...new Set(rowIds.map(nearOf).filter((id) => id !== null)),
       ].filter((id) => id !== 'hidden');

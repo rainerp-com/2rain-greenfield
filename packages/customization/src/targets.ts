@@ -72,6 +72,7 @@ import {
   linkedChoices,
   linkedLabelOf,
   placeToken,
+  recordNumberFieldIds,
   type PaperVia,
 } from '../../canonical-model/src/linked-names.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
@@ -903,6 +904,12 @@ export function documentOffers(
       )
       .map((surface) => (surface.dataSource as Json)?.targetId),
   );
+  const recordNumbers = recordNumberFieldIds(
+    definition as unknown as PaperDefinition,
+  );
+  const printedNow = JSON.stringify(
+    (definition.documentTemplateRevisions ?? []).map(({ layout }) => layout),
+  );
   const queryChoices = (query: Json) => ({
     queryId: String(query.queryId),
     fields: ((query.selections ?? []) as Json[]).flatMap(({ field }) => {
@@ -910,7 +917,11 @@ export function documentOffers(
         ({ fieldId }) => fieldId === (field as Json)?.targetId,
       );
       return member?.lifecycle === 'active' &&
-        ['public', 'internal'].includes(String(member.classification))
+        ['public', 'internal'].includes(String(member.classification)) &&
+        // PAPER-NAMES-1: another record's number says nothing on a paper; a
+        // template that already prints one can still be opened.
+        (!recordNumbers.has(String(member.fieldId)) ||
+          printedNow.includes(String(member.fieldId)))
         ? [
             {
               fieldId: String(member.fieldId),

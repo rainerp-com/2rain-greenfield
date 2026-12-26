@@ -5,6 +5,7 @@ import {
   formatRecordZone,
 } from '@north-star/canonical-model';
 import {
+  DOCUMENT_TEMPLATE_MAX_LINES,
   DOCUMENT_TEMPLATE_MAX_ROWS,
   unprintableInPdf,
   type DOCUMENT_TEMPLATE_RENDERER,
@@ -14,13 +15,17 @@ import {
   DocumentRequestError,
   type DocumentTarget,
 } from '../../runtime/src/document-gateway.js';
-import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
+import {
+  SHARED_LIST_QUERY_VERSION,
+  type SharedListCoverage,
+} from '../../runtime/src/list-behavior/index.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type RegisteredQueryDefinition,
   type SemanticQueryGateway,
+  type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { readCivilDate } from '../../runtime/src/civil-date.js';
@@ -273,12 +278,12 @@ export async function readDocumentTemplateSources(
       documentSourceField(context, query, entity, fieldId),
     );
     const scope = query.legalEntityScope;
-    const argumentsForQuery = {
+    const page = (cursor: string | null) => ({
       ...(parentRelationId
         ? {
             list: {
               schemaVersion: SHARED_LIST_QUERY_VERSION,
-              cursor: null,
+              cursor,
               pageSize: DOCUMENT_TEMPLATE_MAX_ROWS,
               search: '',
               matchMode: 'prefix',
@@ -299,34 +304,48 @@ export async function readDocumentTemplateSources(
                 : [target.companyId],
           }
         : {}),
-    };
-    const result = await gateway
-      .invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId,
-        arguments: argumentsForQuery,
-      })
-      .catch((error: unknown) => {
-        signal.throwIfAborted();
-        if (isDocumentSqlCancellation(error))
-          throw new DocumentRequestError(408, 'The file response expired.');
-        throw unavailableBinding();
-      });
-    signal.throwIfAborted();
-    if (
-      result.outcome !== 'exact' ||
-      (parentRelationId
-        ? !result.listCoverage ||
-          result.listCoverage.hasMore ||
-          result.listCoverage.totalCount !== result.records.length ||
-          result.records.length > DOCUMENT_TEMPLATE_MAX_ROWS
-        : result.records.length !== 1 ||
-          result.records[0]?.recordId !== target.recordId) ||
-      result.records.some(
-        (row) => row.archived || row.entityId !== entity.entityId,
+    });
+    const records: SemanticRecordDto[] = [];
+    let cursor: string | null = null;
+    do {
+      const result: SemanticQueryResultEnvelope = await gateway
+        .invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId,
+          arguments: page(cursor),
+        })
+        .catch((error: unknown) => {
+          signal.throwIfAborted();
+          if (isDocumentSqlCancellation(error))
+            throw new DocumentRequestError(408, 'The file response expired.');
+          throw unavailableBinding();
+        });
+      signal.throwIfAborted();
+      const coverage: SharedListCoverage | undefined = result.listCoverage;
+      if (
+        result.outcome !== 'exact' ||
+        (parentRelationId
+          ? !coverage
+          : result.records.length !== 1 ||
+            result.records[0]?.recordId !== target.recordId) ||
+        result.records.some(
+          (row) => row.archived || row.entityId !== entity.entityId,
+        )
       )
-    )
-      throw unavailableBinding();
+        throw unavailableBinding();
+      if (coverage && coverage.totalCount > DOCUMENT_TEMPLATE_MAX_LINES)
+        throw new DocumentRequestError(
+          422,
+          `This record has ${String(coverage.totalCount)} lines and a paper prints at most ${String(DOCUMENT_TEMPLATE_MAX_LINES)}, so it was not made.`,
+        );
+      records.push(...result.records);
+      cursor = coverage?.hasMore ? coverage.nextCursor : null;
+      if (
+        coverage &&
+        (coverage.hasMore ? !cursor : records.length !== coverage.totalCount)
+      )
+        throw unavailableBinding();
+    } while (cursor);
     used.push({
       queryId,
       parentRelationId,
@@ -334,15 +353,15 @@ export async function readDocumentTemplateSources(
       entityId: entity.entityId,
       queryDigest: documentQueryDigest(query),
       fields,
-      rows: result.records.map(({ recordId, revision }) => ({
+      rows: records.map(({ recordId, revision }) => ({
         recordId,
         revision,
       })),
     });
     return {
       rows: parentRelationId
-        ? await withLotDays(result.records, entity.entityId, fieldIds)
-        : result.records,
+        ? await withLotDays(records, entity.entityId, fieldIds)
+        : records,
       fields: new Map(fields.map((field) => [field.fieldId, field])),
     };
   };

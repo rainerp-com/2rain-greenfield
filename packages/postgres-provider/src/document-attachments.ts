@@ -7,6 +7,7 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   DOCUMENT_BLOB_MAX_BYTES,
   DOCUMENT_PERMISSIONS,
+  DOCUMENT_TEMPLATE_MAX_LINES,
   DOCUMENT_TEMPLATE_RENDERER,
   documentAttachPermission,
   documentAttachOperation,
@@ -1027,7 +1028,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
               AND ${identifier(entity.archive.archivedAtColumn)} IS NULL
               AND ${entity.legalEntity ? identifier(entity.legalEntity.column) + ' = $4::uuid' : '$4::uuid IS NULL'}
               AND ${relation ? identifier(relation.relationColumn.physicalName) + ' = $5::uuid' : '$5::uuid IS NULL'}
-            ORDER BY ${identifier(entity.recordIdentity.column)} LIMIT 101 FOR SHARE`,
+            ORDER BY ${identifier(entity.recordIdentity.column)} LIMIT ${String(DOCUMENT_TEMPLATE_MAX_LINES + 1)} FOR SHARE`,
           [
             view.tenantId,
             view.environmentId,
