@@ -22,8 +22,8 @@ None.
 
 ## Join notes
 1. **`staff_choice_grants`: one last text.** 0301 plus the row `document_paper_` (`makePapers`) plus ONE-SHOP-ROLE-1's row (`ownResult`). There is no conflict to warn you; the later text silently drops the other tick.
-2. **`staff_part_waits`: one last text.** This packet's `rolePapers`, `ownResult`, READ-LINK-90-1's row, and what FEE-AT-28-1, BILL-ACCOUNT-1, STAGE-BILLS-1 and JOURNAL-READY-1 bring. The TypeScript lists (`STAFF_PARTS_OPENABLE`, `partsHeld`) hold the same names.
-3. **`staff_member_closed_part`** is not restated here. FEE-AT-28-1 and REPORT-OPENS-1 both restate it: one last text there too.
+2. **`staff_part_waits`: one last text.** This packet's `rolePapers`, `ownResult`, READ-LINK-90-1's row, and what FEE-AT-28-1, BILL-ACCOUNT-1, STAGE-BILLS-1, LINES-MOVE-1, RENT-STOPS-1 and FACTS-OF-DATES-1 bring (whichever of them join). The TypeScript lists (`STAFF_PARTS_OPENABLE`, `partsHeld`) hold the same names.
+3. **`staff_member_closed_part`** is not restated here. FEE-AT-28-1, REPORT-OPENS-1, STAGE-BILLS-1, LINES-FOLLOW-1, LINES-MOVE-1, RENT-STOPS-1 and FACTS-OF-DATES-1 do: one last text there too.
 4. **`document_publish_stage` is restated by FILE-OFF-1 as well** (0136 whole, without files that are off). Not yet in the notes. The later text would drop either the check of the tick or "a file that is off takes no room". One text with both; run `role-papers` and FILE-OFF-1's tests on it.
 5. FILE-OFF-1 also restates `list_document_versions`; this packet does not. A generated paper cannot be taken off there (`document_link_held`), so `list_document_papers` needs no such row now. If papers may ever be taken off, `document_paper_only` must ask it.
 6. The old body of `document_module_generated_allowed` now lives in `document_module_paper_allowed`. A piece that restates the old name from 0349 undoes this packet: put its change into the new function.
