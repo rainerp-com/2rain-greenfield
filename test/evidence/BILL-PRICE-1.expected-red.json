@@ -447,6 +447,23 @@
           "expected": "the review promised a cheaper bill"
         }
       ]
+    },
+    {
+      "name": "bill-price-mark-of-the-take",
+      "claim": "The mark of a take is copied onto the difference: a shop archived since stops neither the bill nor its void.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "AND member->>'dimensionId'<>'costObject' AND EXISTS (",
+      "replacement": "AND member->>'dimensionId'<>'costObject' AND false AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/bill-price-places.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "a shop archived since it took the goods",
+          "expected": "dimensionUnavailable|shop"
+        }
+      ]
     }
   ]
 }

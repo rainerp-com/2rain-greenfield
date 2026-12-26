@@ -329,6 +329,7 @@ test('what is left to credit is said in words, naming no record', () => {
     ['creditUseOverInvoice: CAD 40.00 40.01', /would use 40\.01/u],
     ['creditAccountRetired: 4000 Sales', /account 4000 Sales, which is no/u],
     ['creditInvoiceAccounts', /booked on more than one account/u],
+    ['creditOtherPrice', /issued at another price.*Send the goods back/u],
   ] as const) {
     const said = creditLineRefusal(new Error('openItemPost.' + refusal));
     assert.match(said ?? '', words);

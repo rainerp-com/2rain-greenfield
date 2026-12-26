@@ -75,7 +75,6 @@ test('BILL-PRICE-1: a difference goes to the shop and the section of each take',
           assert.match(said, /CAD 1\.00 on [^,)]+ for South\b/u);
           assert.equal(await w.onRecord(north), 2600);
           assert.deepEqual(await told(item), ['6', 'CAD 78.00', 'CAD 13']);
-          // North is gone from every list since: nobody is asked for it again.
           assert.deepEqual(
             await byShop(() => w.voidIt(T.bill, bill)),
             { North: -200, South: -100, '-': -100 },
@@ -88,6 +87,111 @@ test('BILL-PRICE-1: a difference goes to the shop and the section of each take',
           );
           assert.deepEqual(await told(item), ['6', 'CAD 66.00', 'CAD 11']);
           await w.agree('each shop');
+        },
+      );
+
+      const shopArchived = (id: string, gone: boolean) =>
+        w.pool.query(
+          `UPDATE north_star_module.${physicalNameFor('table', `northstar.app:entity.${SHOP}`)}
+              SET archived_at=CASE WHEN $2 THEN clock_timestamp() END WHERE record_id=$1`,
+          [id, gone],
+        );
+      await t.test('a shop archived since it took the goods', async () => {
+        const item = await w.item('OLDSHOP');
+        const lot = await w.lot(item, '10', '12');
+        await jobFor(item, '2', names.North);
+        const bill = await w.drafted(lot, '10', '13');
+        await shopArchived(names.North, true);
+        // The mark was asked for when the goods went; it is copied, not asked again.
+        assert.deepEqual(
+          await byShop(() => w.confirm(bill, op.issueBill)),
+          { North: 200 },
+          'the difference stands on the wrong shop',
+        );
+        assert.deepEqual(
+          await byShop(() => w.voidIt(T.bill, bill)),
+          { North: -200 },
+          'the void left a part on a shop',
+        );
+        assert.deepEqual(await told(item), ['8', 'CAD 96.00', 'CAD 12']);
+        await w.agree('an archived shop');
+        await shopArchived(names.North, false);
+      });
+
+      await t.test(
+        'the whole way and back, to the cent at every step',
+        async () => {
+          const item = await w.item('ROUND');
+          const lot = await w.lot(item, '10', '12');
+          await jobFor(item, '2', names.North);
+          await jobFor(item, '1', names.South);
+          await jobFor(item, '1');
+          const first = await w.balances();
+          const shops = await shopsInBooks(w.pool, names);
+          const step = async (
+            why: string,
+            run: () => Promise<unknown>,
+            worth: readonly string[],
+            awaited: string,
+          ) => {
+            await run();
+            assert.deepEqual(await told(item), worth, why);
+            assert.equal(await w.agree(why), awaited, why);
+          };
+          const bill = await w.drafted(lot, '10', '13');
+          await step(
+            'billed',
+            () => w.confirm(bill, op.issueBill),
+            ['6', 'CAD 78.00', 'CAD 13'],
+            '0',
+          );
+          const sent = await w.draftReturn(lot, [{ quantity: '5' }]);
+          await step(
+            'sent back',
+            () => w.confirm(sent.id, op.sendBack),
+            ['1', 'CAD 13.00', 'CAD 13'],
+            '6500',
+          );
+          const credit = await w.draftCredit(w.supplierId, sent, [
+            { line: sent.lines[0]!, quantity: '5', amount: '65' },
+          ]);
+          await step(
+            'credited',
+            () => w.confirm(credit, op.issueCredit),
+            ['1', 'CAD 13.00', 'CAD 13'],
+            '0',
+          );
+          assert.deepEqual(await shopsInBooks(w.pool, names), {
+            ...shops,
+            North: (shops.North ?? 0) + 200,
+            South: (shops.South ?? 0) + 100,
+            '-': (shops['-'] ?? 0) + 100,
+          });
+          await step(
+            'the credit void',
+            () => w.voidIt(T.credit, credit),
+            ['1', 'CAD 13.00', 'CAD 13'],
+            '6500',
+          );
+          const again = await w.draftAgain(sent, lot, '5');
+          await step(
+            'taken in again',
+            () => w.confirm(again, op.takeBack),
+            ['6', 'CAD 78.00', 'CAD 13'],
+            '0',
+          );
+          await step(
+            'the bill void',
+            () => w.voidIt(T.bill, bill),
+            ['6', 'CAD 72.00', 'CAD 12'],
+            '0',
+          );
+          assert.deepEqual(
+            await w.balances(),
+            first,
+            'the last is not the first',
+          );
+          assert.deepEqual(await shopsInBooks(w.pool, names), shops);
         },
       );
 

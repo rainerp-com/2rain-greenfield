@@ -888,6 +888,74 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
           AND north_star_internal.stock_mark(company,m.movement_id) @> jsonb_build_array(member)))
 $$;
 
+-- 0338's accounts of a credited bill's lines. The entry of a bill at another price is not its lines: said by its own name.
+CREATE OR REPLACE FUNCTION north_star_internal.open_item_credited_roles(binding jsonb, storage jsonb, item_id uuid, company uuid, facts jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  item jsonb := binding->'item'; credits jsonb := item->'credits'; invoice jsonb := credits->'invoice'; names jsonb; billed uuid; entry uuid;
+  payable boolean := item->>'direction' = 'payable'; issued jsonb; rule jsonb; chosen text; col text; lines jsonb; taken jsonb; ours jsonb; books jsonb; minor smallint;
+  assessed uuid; BEGIN
+  IF credits IS NULL THEN RETURN facts; END IF;
+  names := north_star_internal.open_item_credit_names(storage, item->>'entityId');
+  EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4)',
+    names#>>ARRAY['at', credits->>'invoiceRelationId'], names->>'table') INTO billed USING t, e, item_id, company;
+  entry := north_star_internal.open_item_issue_entry(company, invoice->>'entityId', billed);
+  -- Without an invoice in the books the credit is refused in words by its plan.
+  IF entry IS NULL THEN RETURN facts; END IF;
+  IF EXISTS (SELECT FROM platform.stock_cost_additions a WHERE (a.tenant_id, a.environment_id, a.company_id, a.entry_id, a.split) = (t, e, company, entry, 'bill')) THEN
+    RAISE EXCEPTION 'openItemPost.creditOtherPrice'; END IF;
+  issued := north_star_internal.open_item_issued_under(company, invoice->>'entityId', billed);
+  rule := issued->'counterRole';
+  IF rule IS NULL THEN RAISE EXCEPTION 'openItemPost.creditInvoiceAccounts'; END IF;
+  chosen := rule->>'lineRoleFieldId';
+  names := north_star_internal.open_item_credit_names(storage, invoice#>>'{lines,entityId}');
+  IF chosen IS NOT NULL THEN
+    -- A design put back since may no longer name the field; its column stays.
+    col := coalesce(names#>>ARRAY['at', chosen], north_star_internal.open_item_credit_names(
+      north_star_internal.ledger_release_projection((issued->>'releaseId')::uuid, 'northstar.compiler:projection-family.storage-target'),
+      invoice#>>'{lines,entityId}')#>>ARRAY['at', chosen]);
+    IF col IS NULL THEN RAISE EXCEPTION 'openItemPost.creditInvoiceAccounts'; END IF; END IF;
+  EXECUTE format('SELECT coalesce(jsonb_object_agg(l.record_id::text, jsonb_build_object(''amount'', l.%I::text,
+        ''role'', CASE WHEN $5::text IS NULL THEN $6 ELSE to_jsonb(l)->>$5 END)), ''{}'') FROM north_star_module.%I l
+      WHERE (l.tenant_id,l.environment_id,l.%I,l.legal_entity_id)=($1,$2,$3,$4) AND l.archived_at IS NULL',
+    names#>>ARRAY['at', invoice#>>'{lines,amountFieldId}'], names->>'table', names#>>ARRAY['at', invoice#>>'{lines,relationId}'])
+    INTO lines USING t, e, billed, company, col, rule->>'defaultRoleId';
+  assessed := north_star_internal.tax_live_assessment(company, invoice->>'entityId', billed);
+  SELECT c.minor_unit INTO STRICT minor FROM platform.ledger_entries x JOIN platform.ledger_currencies c USING (currency_code)
+    WHERE (x.tenant_id, x.environment_id, x.entry_id) = (t, e, entry);
+  -- Tax nobody claims back is part of what a supplier's line cost.
+  SELECT jsonb_object_agg(role, amount) INTO ours FROM (
+    SELECT coalesce(l.value->>'role', '') AS role, north_star_internal.ledger_minor_units(sum((l.value->>'amount')::numeric
+        + CASE WHEN payable THEN coalesce((SELECT sum(p.non_recoverable) FROM platform.document_tax_line_components p
+            WHERE (p.tenant_id, p.environment_id, p.assessment_id, p.line_id) = (t, e, assessed, l.key::uuid)), 0) ELSE 0 END), minor) AS amount
+      FROM jsonb_each(lines) l GROUP BY 1) s WHERE amount <> 0;
+  SELECT jsonb_object_agg(role_id, amount) INTO books FROM (
+    SELECT l.role_id, sum(CASE l.side WHEN CASE WHEN payable THEN 'D' ELSE 'C' END THEN l.amount ELSE -l.amount END)::bigint AS amount FROM platform.ledger_lines l
+      WHERE (l.tenant_id, l.environment_id, l.entry_id) = (t, e, entry)
+        AND l.role_id NOT IN ('northstar.ledger:role.receivable', 'northstar.ledger:role.tax_payable',
+          'northstar.ledger:role.payable', 'northstar.ledger:role.tax_recoverable') GROUP BY 1) s;
+  IF ours IS DISTINCT FROM books THEN RAISE EXCEPTION 'openItemPost.creditInvoiceAccounts'; END IF;
+  names := north_star_internal.open_item_credit_names(storage, item#>>'{lines,entityId}');
+  EXECUTE format('SELECT coalesce(jsonb_object_agg(record_id::text, %I::text), ''{}'') FROM north_star_module.%I
+      WHERE (tenant_id,environment_id,%I,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL',
+    names#>>ARRAY['at', credits->>'lineRelationId'], names->>'table', names#>>ARRAY['at', item#>>'{lines,relationId}'])
+    INTO taken USING t, e, item_id, company;
+  -- The asset register keeps what a machine cost by itself, whether it is registered
+  -- already or later: its account is never lowered beside it.
+  IF EXISTS (SELECT FROM jsonb_each_text(taken) l WHERE lines#>>ARRAY[l.value, 'role'] = 'northstar.ledger:role.fixed_asset') THEN
+    -- Only the sentence asks the register: a sold or scrapped asset is never withdrawn,
+    -- and its number is told to who may see the register.
+    RAISE EXCEPTION 'openItemPost.creditAssetLine: %', (SELECT CASE WHEN bool_or(a.disposed_on IS NOT NULL) THEN 'disposed'
+        WHEN NOT (north_star_internal.ledger_may(company, 'northstar.ledger:permission.assets_depreciate', 'northstar.ledger:capability.fixed_assets')
+          OR north_star_internal.ledger_may(company, 'northstar.ledger:permission.assets_configure', 'northstar.ledger:capability.fixed_assets')) THEN 'ask'
+        ELSE coalesce(string_agg('#' || n.asset_number, ', ' ORDER BY n.asset_number), '') END
+      FROM platform.fixed_assets a LEFT JOIN platform.fixed_asset_numbers n USING (tenant_id, environment_id, company_id, asset_id)
+      WHERE (a.tenant_id, a.environment_id, a.company_id, a.source_entry_id) = (t, e, company, entry) AND a.withdrawn_at IS NULL); END IF;
+  -- A line of another invoice keeps the credit's own role; the plan refuses it.
+  RETURN facts || jsonb_build_object('lines', (SELECT coalesce(jsonb_agg(l || jsonb_build_object('role',
+        coalesce(lines#>>ARRAY[taken->>(l->>'lineId'), 'role'], l->>'role')) ORDER BY n), '[]')
+    FROM jsonb_array_elements(facts->'lines') WITH ORDINALITY AS x(l, n))); END $$;
+
 -- 0261's guard. An arrival whose bill stands is kept by the bill, in its own words;
 -- a take dated before a bill whose price counts, or before its void, names the bill.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_cost_movement_guard() RETURNS trigger

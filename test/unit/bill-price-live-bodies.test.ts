@@ -20,6 +20,7 @@ const GONE = {
     "IF (hit->>'billPrice')::numeric<>(posted->0->>'unit_cost')::numeric THEN",
     "RETURN jsonb_build_object('refused','billClaim.priceVariance'); END IF; END LOOP;",
   ],
+  open_item_credited_roles: [],
   open_item_post_claim_plan: [
     'taxes jsonb; unclaimed text; BEGIN',
     'clearing:=clearing || taxes;',

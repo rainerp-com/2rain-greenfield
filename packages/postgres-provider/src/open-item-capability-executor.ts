@@ -306,6 +306,9 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
   // SHOP-RESULT-1A: the invoice's lines now name another one than was booked.
   creditMarkUnknown:
     'The invoice was booked for more than one shop, department or place, and one of its lines now names another one than it was booked for. So the books do not say whose income goes back. Correct it with a journal entry instead.',
+  // BILL-PRICE-1: a part of that bill is in stock or in cost of sales, on no line of it.
+  creditOtherPrice:
+    'This bill was issued at another price than its goods came in at, and the difference is in stock and in cost of sales. So its lines cannot be taken back one by one. Send the goods back to the supplier and credit what was sent back, or enter a credit note for an amount that names no line of the bill.',
   creditInvoiceAccounts:
     'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
   // SALES-TAX-T3A: a release from before tax was turned on, put back.

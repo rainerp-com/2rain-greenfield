@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { withBillPrice } from '../helpers/bill-price-world.js';
 import { dayOf, T } from '../helpers/supplier-credit-world.js';
 
@@ -171,6 +172,43 @@ test('BILL-PRICE-1: every cent has one place', async (t) => {
         /billPrice\.mergedSince/u,
       );
     });
+
+    await t.test(
+      'a credit of its lines, one by one, is refused by its true cause',
+      async () => {
+        const item = await w.item('LINECREDIT');
+        const { bill } = await w.billed(
+          await w.lot(item, '10', '12'),
+          '10',
+          '13',
+        );
+        const type = `northstar.app:entity.${T.bill}`;
+        const { rows } = await w.pool.query<{ line: string }>(
+          `SELECT s.bill_line_id::text AS line FROM platform.bill_clearing_settlements s
+           JOIN platform.bill_clearing_claims c USING (tenant_id,environment_id,company_id,claim_id) WHERE c.record_id=$1`,
+          [bill],
+        );
+        // No design offers it beside arrivals; one put in place since could ask.
+        const binding = {
+          item: {
+            entityId: `${type}_lines`,
+            direction: 'payable',
+            credits: {
+              invoiceRelationId: `northstar.app:relation.${T.bill}_lines_parent`,
+              invoice: { entityId: type },
+            },
+          },
+        };
+        await assert.rejects(
+          w.scoped(
+            `SELECT north_star_internal.open_item_credited_roles($1,north_star_internal.ledger_release_projection(p.release_id,
+              'northstar.compiler:projection-family.storage-target'),$2,$3,'{}') FROM platform.active_release_pointers p`,
+            [JSON.stringify(binding), rows[0]!.line, COMPANY],
+          ),
+          /openItemPost\.creditOtherPrice/u,
+        );
+      },
+    );
 
     await t.test('at the same price nothing is new', async () => {
       const lot = await w.lot(await w.item('SAMEPRICE'), '10', '12');
