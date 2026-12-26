@@ -4,8 +4,6 @@ Status: BUILDING (pieces are still being joined)
 CI tier: pending full
 Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged up to `3fbac7a9d`. Integrator lane: no new feature.
 
-**QUESTION for the orchestrator: test machines.** The seven joined pieces need 607 shards, 605 packed anew; the three still at work bring about 8 more, so about 613. Downloads of the evidence fail from 602. Joining test files into long ones saves at most one machine for each pair and reaches 600 now, not with the three. The clean way: `ci.yml` splits each download by one more digit (at most 32 files each stays, the test is not touched, good for about 1,200 shards). It is a change in `.github/`, so I have not made it. Until an answer: the branch stands at 607, and `test-reachability` is red for it.
-
 ## Pieces
 | Piece | Accepted, joined | Migration, reader | For the owner |
 |---|---|---|---|
@@ -25,12 +23,14 @@ Branch `packet/BATCH-275` from `packet/BATCH-274` `fa483090e`, with 274 merged u
 4. **Two functions, stated by two pieces.** `staff_member_closed_part` and `staff_part_waits`: 0329 holds the parts of 0328 too, so `mark`, `moments`, `rhythm` and `closingDay` are all closed in the real sign-in.
 5. **`ledger_mark_copied`, stated by SHOP-RESULT-2 and STOCK-SPEED-1.** 0331 keeps both: every proof 0330 added, and each row finding the next by its key. It is the only function both name; the other seven of 0331 are its lane's text to the letter. `stock-speed-before.ts` compares with 0330's text.
 6. **SHOP-RESULT-2 stood on an older base.** Nothing on this branch had restated any of its functions (both database pictures compared), so its text stands whole.
-
 7. **A price per month under every rhythm (owed).** 930.00 a month, 11 June to 1 August: 620.00 + 930.00 by the month, 860.00 + 690.00 every 28 days, 1,550.00 once, 155.00 + 915.00 + 480.00 through the 15th; changed from 28 days to monthly on the running hire still 1,550.00. Every bill tells its days. `batch-275-joined`.
 8. **Units, a price per month and the shops (owed).** One order: a whole July 930.00, ten days 300.00, one day 30.00 (930.00 / 31); another order 930.00. By shop: 1,260.00 and 930.00, and the whole is the income statement. `batch-275-joined`.
 
 ## Found on the way
 - **An invoice that Generate drafts cannot get a shop by hand.** The edit of a saved record takes no link (PROOF-3, row 10), so 1A's "Not marked until a person fills it" has no button yet. No amount is wrong; for the orchestrator.
+
+## Test machines
+Shards @@SH@@. The evidence downloads failed from 602 shards; the orchestrator allowed one more digit (his answer of 26 December), alone in `d8c7feecf`: 21 download patterns of the job "Executed-file reachability" become 41, nothing else in `ci.yml` by hand. `test-reachability` is unchanged and proves "exactly once" and "at most 32" for every evidence name: red with a missing pattern, red with a doubled one, green as it stands. Good for 1,280 shards; each matrix stays under 250.
 
 ## The general rule: does a compile check become stricter for something that could be live?
 - **MARKUP-1: yes, cured here.** It refuses a price shown to a role without its cost when the role sees all that the cost is worked out from. The compiler asked that of recorded designs too, so a company with such a price live could never save in Customize again (red: the design before MARKUP-1 compiles, with it not). Now it is asked only of the change being saved, and not where it was so before (`role-reads.ts`, `compiler.ts`, `apply.ts`; `batch-275-older-price`).
