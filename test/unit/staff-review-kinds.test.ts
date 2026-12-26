@@ -200,7 +200,13 @@ test('prices that differ wait for a name of their own in a price rule set, and w
       held,
       'a credit on the accounts of its lines',
     );
-  for (const choice of ['corrections', 'dates', 'asks'])
+  for (const choice of [
+    'corrections',
+    'dates',
+    'asks',
+    'placeChanges',
+    'losses',
+  ])
     assert.equal(
       waits(
         {

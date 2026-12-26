@@ -47,6 +47,7 @@ import {
   stepKeyTexts,
   stepLockRecords,
   type ListedStep,
+  type StepLockRecord,
 } from './step-locks.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -564,11 +565,15 @@ export async function lockFollows(
     readonly booked?: ListedStep;
     /** START-UNDO-1: records that are called off with this press. */
     readonly made?: readonly FollowRecord[] | undefined;
+    /** LOST-UNIT-2: whose turn a list that takes back a press needs. */
+    readonly customers: readonly string[];
   },
   lockCompany: (company: string) => Promise<unknown>,
   /** What the press itself takes before the company; what it returns is taken
    * after it, before the rows. */
   lockFirst?: () => Promise<() => Promise<unknown>>,
+  /** LOST-UNIT-2: filled by `lockFirst`: what it found is locked with the rows. */
+  also: readonly StepLockRecord[] = [],
 ): Promise<void> {
   const { client, storage, view } = scope;
   const { company, records, entries, operationId } = press;
@@ -629,9 +634,10 @@ export async function lockFollows(
         );
     };
     const turns = await under(async () => [
-      ...(
-        await creditedCustomers(client, storage, view, view, press.steps)
-      ).map((id) => counterpartyLockText(view, company, id)),
+      ...[
+        ...(await creditedCustomers(client, storage, view, view, press.steps)),
+        ...press.customers,
+      ].map((id) => counterpartyLockText(view, company, id)),
       ...(await sharedDrafts(client, storage, view, view, company, listed)),
     ]);
     // START-UNDO-1: the button key of each record that is called off, so that
@@ -680,6 +686,7 @@ export async function lockFollows(
       ...rows,
       ...press.named,
       ...acted,
+      ...also,
       ...(await billedLineRecords(client, storage, view, view, listed)),
     ]),
   );

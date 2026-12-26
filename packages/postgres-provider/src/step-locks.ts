@@ -423,6 +423,8 @@ export async function lockStepKeys(
   customers: readonly string[] = [],
   /** The drafts that shares are billed onto (`sharedDrafts`). */
   drafts: readonly string[] = [],
+  /** LOST-UNIT-2: the coverage of the charges a step generates. */
+  lockCharges?: () => Promise<unknown>,
 ): Promise<void> {
   const { engines, sequences, creates } = stepKeyTexts(
     generationsOf(view),
@@ -453,6 +455,7 @@ export async function lockStepKeys(
     ...customers.map((id) => counterpartyLockText(scope, company, id)),
   ].sort();
   await take(turns);
+  await lockCharges?.();
   const booked = steps
     .filter(({ compiled }) => stepFamily(compiled) === 'booking')
     .map(({ compiled, reviewed }) => [
@@ -592,6 +595,8 @@ export async function stepLockRecords(
 ): Promise<readonly StepLockRecord[]> {
   const records: StepLockRecord[] = [own];
   for (const { compiled, reviewed } of steps) {
+    // LOST-UNIT-1B: it acts on what the record has booked (`bookedByList`).
+    if (compiled.acts && compiled.acts !== 'billTime') continue;
     records.push({
       entityId: compiled.targetEntityId,
       recordId: reviewed.targetRecordId,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-656 (estimate 200 s)
+// postgres-suite: postgres-618 (estimate 200 s)
 /**
  * PAPER-NAMES-1 on PostgreSQL, an issued invoice: printed after the customer
  * was renamed it says the name of the day it was issued, by the change
@@ -6,6 +6,7 @@
  * its own right, and shows what stood on the paper when it was made.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
@@ -73,13 +74,35 @@ const paper = () => {
           },
         ],
       },
-      ...plain.layout.slice(1),
+      ...plain.layout.slice(1).map((block) => ({
+        ...block,
+        columns: [
+          ...(block as { columns: object[] }).columns,
+          {
+            fieldId: id('field', 'item_name'),
+            label: 'Part · Name',
+            via: [
+              {
+                relationId: relation('invoice_lines_part'),
+                queryId: id('query', 'item_list'),
+              },
+            ],
+          },
+        ],
+      })),
     ],
   };
 };
 
 /** Where the work was done, and who looks after the place. */
 const SITE = [
+  {
+    kind: 'addLink',
+    entity: entity('invoice_lines'),
+    label: 'Part',
+    target: id('entity', 'item'),
+    required: false,
+  },
   {
     kind: 'addRecordType',
     label: 'Site',
@@ -178,6 +201,7 @@ test(
         field('invoice_name'),
         field('invoice_currency'),
         field('invoice_lines_item'),
+        id('field', 'item_name'),
         field('site_name'),
         field('site_opened'),
         field('site_place'),
@@ -196,6 +220,18 @@ test(
         });
         assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
       };
+      const part = randomUUID();
+      const ITEM = id('field', 'item_name');
+      const created = await world.invoke('item_create', {
+        recordId: part,
+        values: {
+          [ITEM]: 'Filter 10 inch',
+          [id('field', 'item_sku')]: 'F-10',
+          [id('field', 'item_base_unit')]: 'EA',
+        },
+        relations: {},
+      });
+      assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
       const invoice = async (name: string, site?: string) => {
         const { recordId } = await world.create(
           'custom_invoice',
@@ -208,8 +244,8 @@ test(
         );
         const line = await world.create(
           'custom_invoice_lines',
-          { line_number: '1', item: 'Filter 10 inch', amount: '40' },
-          { parent: recordId },
+          { line_number: '1', item: 'Service visit', amount: '40' },
+          { parent: recordId, part },
         );
         return { recordId, line };
       };
@@ -341,6 +377,12 @@ test(
           },
         });
         assert.equal(moved.outcome, 'succeeded', JSON.stringify(moved));
+        const renamed = await world.invoke('item_update', {
+          recordId: part,
+          expectedRevision: (await world.read('item', part)).revision,
+          patch: { [ITEM]: 'Filter, new kind' },
+        });
+        assert.equal(renamed.outcome, 'succeeded', JSON.stringify(renamed));
         ({ versionId } = await publish(issued.recordId));
         const said = await text(versionId);
         for (const words of [
@@ -348,8 +390,11 @@ test(
           'Site · Opened: ',
           'Site · Place: Hill Road 12, gate 10',
           `Site · Keeper · Name: ${before}`,
+          'Part · Name',
+          'Filter 10 inch',
         ])
           assert.ok(said.includes(words), `${words} in:\n${said}`);
+        assert.ok(!said.includes('new kind'), said);
         assert.match(said, /Site · Opened: [^\n]*10:00/u);
         assert.ok(said.includes(`Client · Name: ${before}`), said);
         assert.ok(!said.includes('Maple Farm'), said);
@@ -359,6 +404,7 @@ test(
             'Client · Name: Maple Farm West',
           ),
         );
+        assert.ok((await text(open.versionId)).includes('new kind'));
       });
 
       await t.test(

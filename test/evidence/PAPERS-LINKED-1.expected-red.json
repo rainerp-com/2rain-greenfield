@@ -61,7 +61,7 @@
     {
       "name": "papers-linked-old-paper-closed",
       "claim": "A linked record changed or archived later does not close a paper already made.",
-      "file": "db/migrations/0346_paper_names.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "original": "RETURN NOT verify_revision OR platform.document_path_unchanged(",
       "replacement": "RETURN platform.document_path_unchanged(",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "papers-linked-stale-signed",
       "claim": "A customer signs or approves only a paper whose linked records and lines are still as printed.",
-      "file": "db/migrations/0346_paper_names.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "original": "RETURN NOT verify_revision OR platform.document_path_unchanged(",
       "replacement": "RETURN true OR platform.document_path_unchanged(",
       "test": {
@@ -110,7 +110,7 @@
     {
       "name": "papers-linked-move-on-old-paper",
       "claim": "A move that waits for the signature does not go through once a linked record differs from the signed paper.",
-      "file": "db/migrations/0346_paper_names.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "original": "IF NOT platform.document_path_unchanged(t, e, storage, q, o.company_id::text, record_key, false) THEN RETURN false; END IF;",
       "replacement": "IF platform.document_path_unchanged(t, e, storage, q, o.company_id::text, record_key, false) IS NULL THEN RETURN false; END IF;",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "papers-linked-figure-undisclosed",
       "claim": "A worked-out figure reaches a customer only when its own disclosure is permitted, as a printed field does.",
-      "file": "db/migrations/0346_paper_names.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "original": "        OR NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(figure),figure)))",
       "replacement": "        OR figure IS NULL))",
       "test": {
@@ -144,7 +144,7 @@
     {
       "name": "papers-linked-closed-for-staff",
       "claim": "A signed-in owner cannot open papers of linked records before their own review.",
-      "file": "db/migrations/0346_paper_names.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "original": "      ('addDocumentTemplateRevision','$.**.kind ? (@ == \"linkedTable\")'),\n",
       "replacement": "",
       "test": {

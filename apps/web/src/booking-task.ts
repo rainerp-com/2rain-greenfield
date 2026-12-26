@@ -36,6 +36,7 @@ import {
   ResourceAvailabilityAnswer,
   type BookingExchange,
   type BookingExchangeReason,
+  type BookingLost,
   type BookingRecorded,
   type BookingPauses,
   type LiveBooking,
@@ -85,6 +86,8 @@ export type LiveBookings =
       readonly exchanged?: readonly BookingExchange[];
       /** EXCHANGE-ASKS-1: each exchange with the reason that was typed. */
       readonly exchangeReasons?: readonly BookingExchangeReason[];
+      /** LOST-UNIT-1B: its bookings that ended because what they had is lost. */
+      readonly lost?: readonly BookingLost[];
       /** HIRE-RIGHT-1: bookings that ended without a hand-over, and the Tasks
        * that may still record one. */
       readonly lapsed?: {
@@ -315,6 +318,7 @@ export async function loadLiveBookings(
       ...(answer.exchangeReasons && {
         exchangeReasons: answer.exchangeReasons,
       }),
+      ...(answer.lost && { lost: answer.lost }),
       ...(lapsed.size && {
         lapsed: {
           slots: lapsed,

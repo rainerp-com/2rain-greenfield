@@ -360,7 +360,7 @@ export const reachabilityProducers = [
     'test/unit/settled-plan.test.ts',
     'test/unit/made-unit.test.ts',
     'test/unit/cost-home-sources.test.ts',
-    'test/unit/paper-names.test.ts',
+    'test/unit/lost-unit-design.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',
@@ -466,6 +466,7 @@ export const reachabilityProducers = [
     'test/unit/app-size-claim.test.ts',
     'test/unit/opened-fills.test.ts',
     'test/unit/exchange-asks-customize.test.ts',
+    'test/unit/batch-276-undo-line.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',
@@ -571,6 +572,7 @@ export const reachabilityProducers = [
     'test/unit/app-size-counts.test.ts',
     'test/unit/lot-expiry.test.ts',
     'test/unit/exchange-asks-words.test.ts',
+    'test/unit/paper-names.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

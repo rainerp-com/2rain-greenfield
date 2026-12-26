@@ -214,11 +214,13 @@ import {
   BOOKING_CORRECTION_OPERATION_READER,
   BOOKING_EXCHANGE_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
+  BOOKING_LOSS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   hasBookingPlan,
   hasStockedCorrection,
+  hasBookingLosses,
   hasBookingPauses,
   hasLaterBookings,
   hasStockedExchange,
@@ -250,6 +252,8 @@ import {
   declaresLinkedSteps,
   declaresStepList,
   LINKED_STEP_FIELD_OPERATION_READER,
+  declaresPressStep,
+  LINKED_STEP_PRESS_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
   LINKED_STEP_LIST_OPERATION_READER,
   LINKED_STEP_APPROVAL_OPERATION_READER,
@@ -273,7 +277,9 @@ import {
 } from './progress.js';
 import {
   declaresSetRelation,
+  declaresStockPlaceSet,
   SET_RELATION_OPERATION_READER,
+  SET_STOCK_PLACE_OPERATION_READER,
 } from './link-set.js';
 import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
@@ -532,12 +538,18 @@ export function postingOperationReaderFloors(
   // its stock.
   if (declaresStockStep(design))
     declared.push(LINKED_STEP_STOCK_OPERATION_READER);
+  if (declaresPressStep(design))
+    declared.push(LINKED_STEP_PRESS_OPERATION_READER);
   // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
   // asking the rule.
   if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);
+  // MOVE-IN-BOOKS-1: a runtime below that rung would change where a unit sits
+  // and not ask about its stock.
+  if (declaresStockPlaceSet(revision))
+    declared.push(SET_STOCK_PLACE_OPERATION_READER);
   // FAB-GAPS-2: a runtime below rung 107 cannot read a quotient.
   if (declaresDivision(revision)) declared.push(DIVISION_OPERATION_READER);
   // G16-LINKED-READS-S2: a runtime below rung 114 would write a header
@@ -593,6 +605,7 @@ export function postingOperationReaderFloors(
   if (hasStockedCorrection(revision))
     declared.push(BOOKING_CORRECTION_OPERATION_READER);
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
+  if (hasBookingLosses(revision)) declared.push(BOOKING_LOSS_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))

@@ -19,6 +19,23 @@
           "expected": "a credit on the accounts of its lines"
         }
       ]
+    },
+    {
+      "name": "b276-lost-stands-nowhere",
+      "file": "db/migrations/0347_lost_unit.sql",
+      "claim": "Stock and bookings: a lost unit counts at no yard, so the units that do stand there can still be handed over.",
+      "original": "        AND north_star_internal.booking_unit_lost(d.resource_key)) %s'",
+      "replacement": "        AND false) %s'",
+      "test": {
+        "files": ["test/postgres/batch-276-lost-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-276-lost-beside.test.ts",
+          "name": "L-1 is lost and loose pieces lie at the second yard: L-3 still goes out",
+          "expected": "stockMovedElsewhere"
+        }
+      ]
     }
   ]
 }

@@ -1488,6 +1488,34 @@ export async function previewLinkedSteps(
       });
       continue;
     }
+    // LOST-UNIT-1B: what it acts on and writes is found when its turn comes;
+    // the rehearsal reads it, and its digest binds it.
+    if (step.acts && step.acts !== 'billTime') {
+      const own = await withModuleRole(() =>
+        readActionTarget(
+          client,
+          storage,
+          { stepId: step.stepId, targetEntityId: entityId },
+          request.recordId,
+        ),
+      );
+      if (!own || own.company !== request.company)
+        throw new LinkedStepRefusalError('unavailable', step.stepId);
+      revision = own.revision;
+      actionLines.push({
+        kind: 'action',
+        ...reviewBase(step, request.recordId),
+        outcome: verifying ? 'refused' : 'run',
+      });
+      if (!verifying)
+        reviewed.push({
+          stepId: step.stepId,
+          targetRecordId: request.recordId,
+          targetRevision: own.revision,
+          expect: 'run',
+        });
+      continue;
+    }
     const a = await withModuleRole(() =>
       readLinkedRecord(client, storage, entityId, step, request.recordId),
     );
@@ -2176,8 +2204,9 @@ export async function checkReviewedRevisions(
   },
 ): Promise<void> {
   for (const { compiled, reviewed } of steps) {
-    // The pressed record itself is compared by its own write.
-    if (compiled.relationId === undefined) continue;
+    // The pressed record itself is compared by its own write; a line that the
+    // list adds to the record above is no record yet.
+    if (compiled.relationId === undefined || compiled.addLine) continue;
     if (
       stepFamily(compiled) === 'action' &&
       overHoldLink(source.view, source.definition, compiled)

@@ -12,7 +12,7 @@ import type { DocumentTemplateRevision } from './document-template-schema.js';
 import type { PaperDefinition } from './linked-paper.js';
 
 /** An older reader would print the field of the wrong record, or nothing. */
-export const LINKED_NAME_SURFACE_READER = 253;
+export const LINKED_NAME_SURFACE_READER = 256;
 
 export interface PaperLink {
   readonly relationId: string;

@@ -307,6 +307,29 @@ test('what a role does not see, a field or the records of others, is on no paper
     assert.throws(() => release(...both), /own records of Client/u);
 });
 
+test('no record all companies share leads on to a record of one of them', () => {
+  // So a paper of one company never meets a client of another on its way.
+  assert.throws(
+    () =>
+      release(
+        {
+          kind: 'addRecordType',
+          label: 'Depot',
+          companyOwnership: 'tenantShared',
+          fields: [{ label: 'Name', type: 'text', required: true }],
+        },
+        {
+          kind: 'addLink',
+          entity: entity('depot'),
+          label: 'Run by',
+          target: entity('client'),
+          required: false,
+        },
+      ),
+    /tenant-shared sources can only link to tenant-shared targets/u,
+  );
+});
+
 test('the approver reads whose field it is, and what a paper keeps', () => {
   const drafted = paper(authored, 'slip');
   const words = renderReleaseDiff({

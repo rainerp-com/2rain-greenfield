@@ -5,6 +5,10 @@
  * move that waits for it goes through; a section changed before the answer asks
  * for a new paper, one changed after leaves the signed copy as it was.
  */
+import {
+  SHARED_NAMES_PERMISSION_ID,
+  SHARED_NAMES_RESOURCE_ID,
+} from '../../packages/canonical-model/src/shared-names.js';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -365,6 +369,45 @@ test(
           await assert.rejects(bundle(), /record is unavailable/u);
           await client('NULL');
           assert.equal((await lines()).length, 1);
+          // A right to a record all companies share, held in one of them, shows
+          // nothing of it without the mark for names, and the names with it.
+          const at = [tenantId, environmentId, f.principalId];
+          const held = await f.pool.query<{ role: string }>(
+            `UPDATE platform.current_policy_memberships SET legal_entity_id=$4
+              WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND legal_entity_id IS NULL AND revoked_at IS NULL
+              RETURNING role_id::text AS role`,
+            [...at, company],
+          );
+          assert.ok(held.rows.length);
+          const back = () =>
+            f.pool.query(
+              `UPDATE platform.current_policy_memberships SET legal_entity_id=NULL
+                WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND role_id=ANY($4::uuid[])`,
+              [...at, held.rows.map(({ role }) => role)],
+            );
+          one.after(back);
+          await f.pool.query(
+            `WITH made AS (INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
+               VALUES($1,$2,gen_random_uuid(),'demo-company-names') RETURNING role_id),
+             given AS (INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+               SELECT $1,$2,role_id,'northstar.app:permission.legal_entity_read','northstar.app:entity.legal_entity' FROM made)
+             INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id)
+               SELECT $1,$2,gen_random_uuid(),$3,role_id FROM made`,
+            at,
+          );
+          assert.deepEqual(
+            await lines(),
+            [],
+            'the signatures for a right held in one company',
+          );
+          const names = [SHARED_NAMES_PERMISSION_ID, SHARED_NAMES_RESOURCE_ID];
+          await grant(names[0]!, names[1]!);
+          assert.equal((await lines()).length, 1, 'with the mark for names');
+          await f.pool.query(
+            'DELETE FROM platform.current_policy_permission_grants WHERE permission_id=$1',
+            [names[0]],
+          );
+          await back();
           // Without the list itself the database does not give the signature.
           await read('clock_timestamp()');
           await assert.rejects(bundle(), /record is unavailable/u);
@@ -380,6 +423,7 @@ test(
             /shows something you may not see/u,
             'the signed copy tells a figure',
           );
+          assert.deepEqual(await lines(), [], 'nor who signed such a paper');
           hides.mock.restore();
           const again = await arrange(JOB);
           const next = await request(

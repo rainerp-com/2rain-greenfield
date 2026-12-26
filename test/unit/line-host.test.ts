@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
 import {
   FINISHED_PIECE_OPERATION_READER,
   OPENING_CONFIRM_OPERATION_READER,
@@ -47,6 +48,7 @@ import {
 } from '../../packages/canonical-model/src/billing.js';
 import {
   BOOKING_LATER_OPERATION_READER,
+  BOOKING_LOSS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
 import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
@@ -81,7 +83,10 @@ import {
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
 } from '../../packages/canonical-model/src/document-generation.js';
-import { LINKED_STEP_STOCK_OPERATION_READER } from '../../packages/canonical-model/src/linked-step.js';
+import {
+  LINKED_STEP_PRESS_OPERATION_READER,
+  LINKED_STEP_STOCK_OPERATION_READER,
+} from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
 import {
   MARKED_UP_OPERATION_READER,
@@ -249,7 +254,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
   // HIRE-RIGHT-1, JOB-RIGHT-1, LOOKUP-KEEP-1, NUMBER-OWN-1, HIRE-CORRECT-1 with
   // one number for the page and the operation it presses, CREDIT-LIMIT-2,
-  // READ-SCOPE-1, MADE-PLAN-1) stands above it, and no two of a
+  // READ-SCOPE-1, MADE-PLAN-1, MOVE-IN-BOOKS-1) stands above it, and no two of a
   // family share one.
   assert.equal(QUERY_READER_MAXIMUM, MADE_TOTAL_QUERY_READER);
   const joined = [
@@ -353,6 +358,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // SELL-HOME-1.
     NOBODY_HAS_OPERATION_READER,
     EXCHANGE_ASKS_OPERATION_READER,
+    SET_STOCK_PLACE_OPERATION_READER,
+    // LOST-UNIT-1B, both in the family of operations.
+    BOOKING_LOSS_OPERATION_READER,
+    LINKED_STEP_PRESS_OPERATION_READER,
     // PAPER-NAMES-1.
     LINKED_NAME_SURFACE_READER,
   ];

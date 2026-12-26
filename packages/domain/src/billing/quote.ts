@@ -30,6 +30,7 @@ import {
   daysIn,
   continuousCover,
   continuousMonths,
+  durationEnd,
   durationFloor,
   priceCover,
   timeline,
@@ -566,6 +567,24 @@ const choosesRates = (c: TimeComponent) =>
   !c.minimumDuration &&
   !c.discount &&
   c.partialTime === 'wholeStarted';
+/** LOST-UNIT-1B: the parts of a rule without the terms that hold a fee past the
+ * end. The least amounts of a time price are asked for each of its periods. */
+const withoutTerms = (
+  plan: Pick<BillingPlan, 'components'>,
+): BillingPlan['components'] =>
+  plan.components.map((c) => {
+    if (c.kind !== 'fixed' || !c.minimumTerm) return c;
+    const rest = { ...c };
+    delete rest.minimumTerm;
+    return rest;
+  });
+/** Whether a rule may charge more than the time there was. */
+export const statesMinimum = (plan: Pick<BillingPlan, 'components'>): boolean =>
+  plan.components.some((c) =>
+    c.kind === 'time'
+      ? c.minimumMoney !== undefined || c.minimumDuration !== undefined
+      : c.kind === 'fixed' && c.minimumTerm !== undefined,
+  );
 function calculate(
   planInput: unknown,
   evidenceInput: unknown,
@@ -620,8 +639,9 @@ function calculate(
     hasBillingRules(plan) !== (algorithm === BILLING_RULES_CALCULATION)
   )
     throw new Error('Billing rate rules require calculation v4');
-  const advance = plan.components.filter(isAdvanceFee);
-  const advanceTime = plan.components.filter(isAdvanceTime);
+  const components = e.noMinimum ? withoutTerms(plan) : plan.components;
+  const advance = components.filter(isAdvanceFee);
+  const advanceTime = components.filter(isAdvanceTime);
   const advancing = advance.length > 0 || advanceTime.length > 0;
   if (advancing && (!cycle || e.agreedEnd === undefined))
     throw new Error(
@@ -687,8 +707,8 @@ function calculate(
       e.pauses.length ||
       e.periodMeter.opening.at !== e.periodStart ||
       e.periodMeter.closing.at !== e.coverageThrough ||
-      !plan.components.some((c) => c.kind === 'meter') ||
-      plan.components.some(
+      !components.some((c) => c.kind === 'meter') ||
+      components.some(
         (c) =>
           c.kind === 'meter' &&
           (c.streamId !== e.periodMeter!.streamId ||
@@ -711,7 +731,7 @@ function calculate(
       (a, b) => order(a.streamId, b.streamId) || order(a.id, b.id),
     );
     for (const r of e.meterReadings) {
-      const meter = plan.components.find(
+      const meter = components.find(
         (c) => c.kind === 'meter' && c.streamId === r.streamId,
       );
       if (
@@ -732,7 +752,7 @@ function calculate(
   // `serviceTerm`: one window from the first charged moment, on a calendar of
   // its own that starts there. Invoice cycles stay on the service calendar.
   // Advance time charges from the agreed start whatever the use.
-  const opening = plan.components.some(isAdvanceTime)
+  const opening = components.some(isAdvanceTime)
     ? anchor
     : coverage.active[0]?.start;
   const term =
@@ -804,22 +824,6 @@ function calculate(
     });
   const lengthsOf = (w: PricedWindow, spans: readonly Span[]): MonthDays =>
     term ? continuousMonths(term, w.next, spans) : w.monthDays;
-  /** The least amount of a window; a calendar month has no least time. */
-  const floorOf = (
-    w: PricedWindow,
-    c: TimeComponent,
-    values: Readonly<Record<string, string>>,
-    budget: { remaining: number },
-  ) =>
-    durationFloor(
-      term ?? calendar,
-      w.day,
-      term ? null : w.next,
-      w.monthDays,
-      c,
-      values,
-      budget,
-    );
   const thing = pricedThing(plan, e);
   if (e.priced && !thing)
     throw new Error('Only a plan priced by something names what it prices');
@@ -833,6 +837,39 @@ function calculate(
       )
     : [];
   const windows = windowsThrough(through);
+  /**
+   * The least that the time of one window costs. LOST-UNIT-1B: after a loss the
+   * one of a window that had ended by then stays owed, and so does a minimum
+   * duration that had; the one the loss cuts short is not charged. A calendar
+   * month has no least time.
+   */
+  const floorOf = (
+    w: (typeof windows)[number],
+    declared: TimeComponent,
+    values: Readonly<Record<string, string>>,
+    budget: { remaining: number },
+  ): Fraction => {
+    const at = [
+      term ?? calendar,
+      w.day,
+      term ? null : w.next,
+      w.monthDays,
+    ] as const;
+    const c = { ...declared };
+    if (
+      e.noMinimum &&
+      serviceEnd !== null &&
+      (term || c.minimumScope !== 'perPricingWindow' || w.fullEnd > serviceEnd)
+    ) {
+      delete c.minimumMoney;
+      if (
+        c.minimumDuration &&
+        durationEnd(...at, c.minimumDuration) > serviceEnd
+      )
+        delete c.minimumDuration;
+    }
+    return durationFloor(...at, c, values, budget);
+  };
   // The prices of the window: those of its opening, or those that already
   // billed a part of it, also when a correction moved the opening since.
   if (e.pricedAt && plan.pricingWindow !== 'serviceTerm')
@@ -1620,7 +1657,7 @@ function calculate(
   const spare = hasBillingPriceReached(plan);
   for (const declared of advanceOnly
     ? advanceTime
-    : plan.components.filter((c) => c.kind === 'time')) {
+    : components.filter((c) => c.kind === 'time')) {
     const c = declared;
     if (e.basis === 'usageOnly')
       throw new Error('Time component requires service intervals');
@@ -1974,7 +2011,7 @@ function calculate(
   // cycle, never clipped to the review instant, together with any actual use
   // through it (an overrun past the agreed end is billed on top). An early
   // end never reduces an opened cycle (keepPaidPeriod).
-  for (const c of advanceOnly ? advance : plan.components) {
+  for (const c of advanceOnly ? advance : components) {
     if (c.kind === 'fixed') {
       const fee = c.occurrence;
       // A per-quantity fee multiplies by the service's one commercial
@@ -2049,7 +2086,8 @@ function calculate(
             c,
             occurrenceId('fee', iso(o.fullStart)),
             o.start,
-            o.term ? o.end : o.fullEnd,
+            // A loss ends the period of the line too: nothing of it is ahead.
+            o.term || e.noMinimum ? o.end : o.fullEnd,
             decimal(t.values[c.amount]!).times(fraction).times(units),
             [
               {
@@ -2277,7 +2315,7 @@ function calculate(
   // rated after them on the base's exact gross or net, rounded once. Its
   // rate is read at the base line's opening (for time, the first positive
   // pricing window, as for the enrollment minimum).
-  for (const c of plan.components) {
+  for (const c of components) {
     if (c.kind !== 'percentage') continue;
     for (const base of rated.filter(
       (r) => r.componentId === c.base.componentId,

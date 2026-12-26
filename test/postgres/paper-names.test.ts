@@ -345,17 +345,29 @@ test(
           async () => {
             // A page refuses to archive what a live record names; a merge does
             // it, and leaves the names of older records as they were.
-            const archive = (at: string) =>
-              pool.query(
-                `UPDATE north_star_module.${physicalNameFor('table', entity('client'))} SET archived_at=${at} WHERE record_id=$1`,
-                [farm],
-              );
-            assert.equal((await archive('clock_timestamp()')).rowCount, 1);
+            const archive = async (at: string) => {
+              for (const [type, record] of [
+                [entity('client'), farm],
+                [`${NS}entity.item`, filter],
+              ] as const)
+                assert.equal(
+                  (
+                    await pool.query(
+                      `UPDATE north_star_module.${physicalNameFor('table', type)} SET archived_at=${at} WHERE record_id=$1`,
+                      [record],
+                    )
+                  ).rowCount,
+                  1,
+                );
+            };
+            await archive('clock_timestamp()');
             try {
               const later = await made('slip', slip, papers.slip.templateId);
               inOrder(later.text, [
                 'Client · Name: Maple Farm',
                 'Client · Address: 12 Hill Road',
+                'Filter 10 inch',
+                'F-10',
               ]);
               assert.ok((await first.bytes()).equals(original));
             } finally {
@@ -425,6 +437,21 @@ test(
             );
             await back();
             assert.ok((await first.bytes()).equals(original));
+          },
+        );
+
+        await t.test(
+          'a field kept from the person closes the older paper that shows it',
+          async (one) => {
+            const hides = one.mock.method(
+              app.runtime.queryGateway,
+              'previewWithheldFields',
+              () => Promise.resolve(new Set([field('client_address')])),
+            );
+            const closed = await first.open();
+            hides.mock.restore();
+            assert.equal(closed.status, 404, 'a paper with a withheld field');
+            assert.equal((await first.open()).status, 200);
           },
         );
 
@@ -668,6 +695,21 @@ test(
               /may not see: “Part · Item name” in “In the box”, “Part · SKU” in “In the box”, “Asked line · Part · SKU” in “In the box”\./u,
             );
             assert.equal((await first.open({ as: 'buyer' })).status, 404);
+            const database = async () =>
+              (
+                await pool.query<{ ok: boolean }>(
+                  `WITH who AS MATERIALIZED (SELECT set_config('north_star.tenant_id',$1,true) AS t, set_config('north_star.environment_id',$2,true) AS e,
+                      set_config('north_star.principal_id',$3,true) AS p)
+                   SELECT platform.document_names_right(platform.document_app(who.t::uuid,who.e::uuid,NULL),'northstar.app:query.item_list',$4) AS ok
+                     FROM who WHERE who.p IS NOT NULL`,
+                  [...at, COMPANY],
+                )
+              ).rows[0]!.ok;
+            assert.equal(
+              await database(),
+              false,
+              'the database for a right held in one company',
+            );
             await pool.query(
               `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
                SELECT $1,$2,id,$4,$5 FROM unnest($3::uuid[]) id`,
@@ -688,6 +730,7 @@ test(
             const named = await made('slip', slip, papers.slip.templateId, {
               as: 'buyer',
             });
+            assert.equal(await database(), true, 'with the mark for names');
             inOrder(named.text, ['3', 'Filter 10 inch', 'F-10', 'F-10']);
             assert.equal((await first.open({ as: 'buyer' })).status, 200);
           },

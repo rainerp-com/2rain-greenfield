@@ -5,16 +5,32 @@
 -- stood there when it was made. No new role or permission.
 
 -- Whether this person may see something of the records of a list, as a design
--- names it: by the right to read them, held in this company, or by the tick of
--- a role that shows a shared record (`sharedRecordPermissionId`). How much of
--- them, by names alone or whole, is asked by the gateway record by record.
+-- names it, asked as the gateway asks it. One company's records: by the right
+-- to read them, held in that company. Records every company shares: by that
+-- right held in every company, by the tick of a role that shows such a record
+-- (`sharedRecordPermissionId`), or, for the types that have a shared name
+-- (`SHARED_NAME_FIELDS`), by a role of this company that holds the right and
+-- the names mark (0240). How much of a record, the gateway says, field by field.
 CREATE FUNCTION platform.document_names_right(app jsonb, list text, scope text)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM jsonb_array_elements(app->'queries') q JOIN jsonb_array_elements(app->'permissions') p
       ON p->>'permissionId' = q #>> '{permission,targetId}'
-    WHERE q->>'queryId' = list AND (platform.document_granted(scope, p->>'permissionId', p #>> '{resource,targetId}')
-      OR (coalesce(q->'legalEntityScope', 'null'::jsonb) = 'null'::jsonb AND platform.document_granted(scope,
-        'northstar.roles:permission.sees_' || split_part(p #>> '{resource,targetId}', ':entity.', 2), p #>> '{resource,targetId}'))))
+    WHERE q->>'queryId' = list AND CASE WHEN coalesce(q->'legalEntityScope', 'null'::jsonb) <> 'null'::jsonb
+      THEN platform.document_granted(scope, p->>'permissionId', p #>> '{resource,targetId}')
+      ELSE platform.document_granted('shared', p->>'permissionId', p #>> '{resource,targetId}')
+        OR platform.document_granted(scope, 'northstar.roles:permission.sees_' || split_part(p #>> '{resource,targetId}', ':entity.', 2),
+          p #>> '{resource,targetId}')
+        OR (split_part(p #>> '{resource,targetId}', ':entity.', 2) IN ('item','item_alias','location','party','price_list','tax_code')
+          AND EXISTS (SELECT FROM platform.document_identity() i
+            JOIN platform.current_policy_memberships m USING (tenant_id, environment_id, principal_id)
+            JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+            JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+            JOIN platform.current_policy_permission_grants mark USING (tenant_id, environment_id, role_id)
+            WHERE m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL AND mark.revoked_at IS NULL
+              AND m.legal_entity_id::text = scope
+              AND g.permission_id = p->>'permissionId' AND g.resource_id = p #>> '{resource,targetId}'
+              AND mark.permission_id = 'northstar.runtime:permission.shared_names_read'
+              AND mark.resource_id = 'northstar.runtime:scope.shared-names')) END)
 $$;
 REVOKE ALL ON FUNCTION platform.document_names_right(jsonb,text,text) FROM PUBLIC;
 
@@ -381,7 +397,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg
       AND (v.generated_source ?| ARRAY['leftOut','linkedNames'] OR v.generated_source->'queries' @? '$[*] ? (exists(@.path) || exists(@.worked))')
 $$;
 
--- 0345's list of what stays closed in the real sign-in (STAFF_PARTS_CLOSED
+-- 0347's list of what stays closed in the real sign-in (STAFF_PARTS_CLOSED
 -- holds the same). CREATE OR REPLACE keeps the grants.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -455,11 +471,22 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addBookingSlotTasks','$.**.dates'),
       -- EXCHANGE-ASKS-1: what an exchange asks, and the record it is written down as.
       ('addBookingSlotTasks','$.**.asks'),
+      ('addBookingSlotTasks','$.**.placeChanges'),
       ('saveListView','$.**.link'),
       ('addDerivedValue','$.**.kind ? (@ == "made")'),
       -- BATCH-276: a credit that lowers the account each of its lines was billed to.
       ('declareOpenItem','$.**.eachAccount'),
       -- PARTS-BY-SECTION-1: an action that waits for the record a line stands on.
-      ('guardMove','$.**.throughLines')
+      ('guardMove','$.**.throughLines'),
+      -- LOST-UNIT-2: a loss, and what an action does on the day, on another record and back.
+      ('addBookingSlotTasks','$.**.losses'),
+      ('extendLifecycle','$.**.asks'),
+      ('extendLifecycle','$.**.right'),
+      ('addLinkedStep','$.**.booked'),
+      ('addLinkedStep','$.**.onDay'),
+      ('addLinkedStep','$.**.addLine'),
+      ('addLinkedStep','$.**.whenNothing'),
+      ('addLinkedStep','$.**.undoes'),
+      ('addLinkedStep','$.**.above')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;

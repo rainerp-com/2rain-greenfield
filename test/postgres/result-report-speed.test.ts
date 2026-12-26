@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
-import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { SHOP, withResultMarks } from '../helpers/result-marks-world.js';
 import { UNIT } from '../helpers/ledger-cost-object-fixture.js';
 import { reportOf } from '../helpers/result-report-world.js';
@@ -121,7 +120,8 @@ test(
           });
       },
       false,
-      LINEAGE_INSTALL_VOLUME,
+      // Twice 200,000 lines with their log filled 1 GB (53100). Room, not a bound.
+      { dataSizeMegabytes: 2048 },
     );
   },
 );

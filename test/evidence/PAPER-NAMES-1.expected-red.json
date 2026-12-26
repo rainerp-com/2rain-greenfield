@@ -5,7 +5,7 @@
     {
       "name": "paper-names-signature-told",
       "claim": "Who may not read a linked record printed on a signed paper is told neither the paper's name nor who signed it, and gets no bundle.",
-      "file": "db/migrations/0346_paper_names.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "original": "      WHERE NOT platform.document_names_right(made.app,one->>'queryId',co::text)))",
       "replacement": "      WHERE made.app IS NULL AND NOT platform.document_names_right(made.app,one->>'queryId',co::text)))",
       "test": {
@@ -15,14 +15,48 @@
         {
           "file": "test/postgres/linked-paper-signed.test.ts",
           "name": "the total has its own permission, then the customer reads and signs it",
-          "expected": "the signatures of a paper with an unseen name"
+          "expected": "record is unavailable"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-signature-hidden-field",
+      "claim": "Who may not see a field or a figure that stands on a signed paper is not told who signed it.",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "          version === null || opens.get(version) === true,",
+      "replacement": "          version === null || opens.has(version),",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the total has its own permission, then the customer reads and signs it",
+          "expected": "nor who signed such a paper"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-shared-right",
+      "claim": "The database counts a right to a record every company shares only when it is held in every company, or with the mark for names.",
+      "file": "db/migrations/0348_paper_names.sql",
+      "original": "      ELSE platform.document_granted('shared', p->>'permissionId', p #>> '{resource,targetId}')\n",
+      "replacement": "      ELSE platform.document_granted(scope, p->>'permissionId', p #>> '{resource,targetId}')\n",
+      "test": {
+        "files": ["test/postgres/paper-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-names.test.ts",
+          "name": "a role of one company prints a shared part only by the tick that shows names",
+          "expected": "the database for a right held in one company"
         }
       ]
     },
     {
       "name": "paper-names-other-company",
       "claim": "The database opens no paper with a linked record of another company than the paper's.",
-      "file": "db/migrations/0346_paper_names.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "original": "    OR (one->>'companyId' IS NOT NULL AND one->>'companyId' IS DISTINCT FROM scope)\n    OR (making",
       "replacement": "    OR (making",
       "test": {
@@ -127,7 +161,7 @@
     {
       "name": "paper-names-unaccounted",
       "claim": "The database stores no paper whose design prints a field of a linked record that its source does not account for.",
-      "file": "db/migrations/0346_paper_names.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "original": "          OR one->'fields' @> jsonb_build_array(jsonb_build_object('fieldId', place->'fieldId')))))",
       "replacement": "          OR true)))",
       "test": {
@@ -144,7 +178,7 @@
     {
       "name": "paper-names-undisclosed",
       "claim": "A customer's link shows the name of a linked record only with the right to show that field to a customer.",
-      "file": "db/migrations/0346_paper_names.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "original": "      coalesce(v.generated_source->'linkedNames','[]') || jsonb_build_array(",
       "replacement": "      jsonb_build_array(",
       "test": {
@@ -161,7 +195,7 @@
     {
       "name": "paper-names-closed-for-staff",
       "claim": "A signed-in owner cannot open fields of linked records on a paper before their own review.",
-      "file": "db/migrations/0346_paper_names.sql",
+      "file": "db/migrations/0348_paper_names.sql",
       "original": "      ('addDocumentTemplateRevision','$.**.via'),\n",
       "replacement": "",
       "test": {

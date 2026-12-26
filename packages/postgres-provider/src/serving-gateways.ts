@@ -62,6 +62,7 @@ import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { recordChangesRead } from './record-changes-read.js';
+import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createLineCostMoveGateway } from './line-cost-move.js';
 import { createRecordMergeGateway } from './record-merge.js';
@@ -846,6 +847,12 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // LOST-UNIT-2: who was faster, and which roles may.
+  const pressTold = createPressTold({
+    pool: runtimePool,
+    queryGateway,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
   // MERGE-RECORDS-1: the duplicate's own archive, with where it leads.
   const recordMerges = createRecordMergeGateway({
     pool: runtimePool,
@@ -884,6 +891,7 @@ export function composeServingGateways(
     stepLate,
     heldRoles,
     recordChanges,
+    pressTold,
     recordMerges,
     lineCostMoves,
     recordNumbers,

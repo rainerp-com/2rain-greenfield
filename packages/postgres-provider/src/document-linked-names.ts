@@ -313,7 +313,7 @@ export async function mayReadLinkedNames(
 ): Promise<boolean> {
   for (const { from, path, queryId, recordIds, fieldIds } of shown) {
     // A list taken away since cannot be asked. The database has asked the right
-    // to its type, by the design the paper was made with (0346).
+    // to its type, by the design the paper was made with (0348).
     if (reads.gone(queryId)) continue;
     // Each link too: whose customer it is can be what is kept from them.
     const [near, far] = path;

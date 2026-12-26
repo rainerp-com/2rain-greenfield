@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pending full
-Lane 2026-12-26, `packet/PAPER-NAMES-1` from `packet/BATCH-276` 8ad8ed8eb. Critical: migration `0346_paper_names` (rights of a printed file). Reader rung `LINKED_NAME_SURFACE_READER` 253. Trades: a distributor's packing slip, a repair shop's work order. Design read: REVISE at 714973f11, answered below.
+Lane 2026-12-26, `packet/PAPER-NAMES-1` from `packet/BATCH-276` 8ad8ed8eb. Critical: migration `0348_paper_names` (rights of a printed file). Reader rung `LINKED_NAME_SURFACE_READER` 256. Trades: a distributor's packing slip, a repair shop's work order. Design read: REVISE at 714973f11, answered below.
 
 **The shipped order, shipment and invoice print no linked names** (orchestrator's ruling): they keep the customer and the item as a stored number, not as a link, and orders, slips and invoices are to be built from blocks. No second way was built for them. The slip and the work order are shown on types built from blocks.
 
@@ -27,7 +27,7 @@ Lane 2026-12-26, `packet/PAPER-NAMES-1` from `packet/BATCH-276` 8ad8ed8eb. Criti
 ## The design read, answered
 - **B1:** 51 stored numbers are no longer offered on any type, through a link or as an own field; a template that prints one already still opens. Found by the pages' `reference`, and by the shipped types' own `..._id` names, because 9 are declared nowhere (an item's preferred supplier).
 - **B2:** the first link goes through the same history. **B3:** `document_sources_held` (0301) stated again with `linkedNames`.
-- **Build in:** own table to 300 lines; an unprintable letter named by place, line and character, only to who may read it; a tick counts in 0346; a missing Issue document; a removed choice in words; both labels of one field; more than eight second links in groups; an address prints (it was refused at first).
+- **Build in:** own table to 300 lines; an unprintable letter named by place, line and character, only to who may read it; a tick counts in 0348; a missing Issue document; a removed choice in words; both labels of one field; more than eight second links in groups; an address prints (it was refused at first).
 
 ## Decisions
 - `recordIds` in a list request (at most 100) narrows what the person may read already; it opens nothing.
@@ -46,7 +46,7 @@ Lane 2026-12-26, `packet/PAPER-NAMES-1` from `packet/BATCH-276` 8ad8ed8eb. Criti
 
 ## Controls (`test/evidence/PAPER-NAMES-1.expected-red.json`, 9)
 @@CONTROLS@@
-Older ones that follow restated text to 0346 or to moved lines: BATCH-266, BATCH-268 (2), BATCH-271, BUDGET-CHARTS-1, DOC-GRANTS-1, DOCS-1 (3), DRAFTER-COVERAGE-S1, JOB-GAPS-276, MADE-PLAN-1, PAPERS-LINKED-1 (5), PARTS-BY-SECTION-1, SELL-HOME-1, SIGNED-MOVE-1 (5), SMALL-GAPS-275, X14-CUSTOMER-LINKS-S1. `validate` only.
+Older ones that follow restated text to 0348 or to moved lines: BATCH-266, BATCH-268 (2), BATCH-271, BUDGET-CHARTS-1, DOC-GRANTS-1, DOCS-1 (3), DRAFTER-COVERAGE-S1, JOB-GAPS-276, MADE-PLAN-1, PAPERS-LINKED-1 (5), PARTS-BY-SECTION-1, SELL-HOME-1, SIGNED-MOVE-1 (5), SMALL-GAPS-275, X14-CUSTOMER-LINKS-S1. `validate` only.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
 @@GATES@@

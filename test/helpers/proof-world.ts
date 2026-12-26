@@ -338,11 +338,14 @@ export async function openProofWorld(
         from = '2020-01-01T00:00:00.000Z',
         until,
         customer,
+        own,
         version = randomUUID().slice(0, 8),
       }: {
         readonly from?: string;
         readonly until?: string;
         readonly customer?: string;
+        /** A price agreed for this record alone. */
+        readonly own?: true;
         readonly version?: string;
       } = {},
     ) => {
@@ -352,10 +355,12 @@ export async function openProofWorld(
         ).find((p) => p.id === planId && p.bindings),
       );
       // The binding names its own actions, and the field a proposal is typed in.
-      const own = String(
-        plan.bindings![customer ? 'overrideOperationId' : 'publishOperationId'],
+      const action = String(
+        plan.bindings![
+          customer || own ? 'overrideOperationId' : 'publishOperationId'
+        ],
       ).split(':operation.')[1]!;
-      const proposal = own
+      const proposal = action
         .slice(type.length + 1)
         .replace(/_(?:publish|override)$/u, '_proposal');
       await edit(type, holder, {
@@ -365,14 +370,16 @@ export async function openProofWorld(
           currency: 'CAD',
           selector: customer
             ? { kind: 'customer', customerId: customer }
-            : { kind: 'base' },
+            : own
+              ? { kind: 'record', recordId: holder }
+              : { kind: 'base' },
           planDigest: compileRatePlan(plan).digest,
           effectiveFrom: from,
           ...(until && { effectiveEnd: until }),
           values,
         }),
       });
-      await press(own, await onRecord(type, holder));
+      await press(action, await onRecord(type, holder));
     };
 
     const generate = async (type: string, recordId: string) =>

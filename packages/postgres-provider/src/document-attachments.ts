@@ -427,13 +427,33 @@ export class PostgresDocumentGateway implements DocumentGateway {
       )
     )
       return { roots: [...rootKids], lines: [] };
-    const { lines, failed } = await this.withRecord(
+    const { lines: held, failed } = await this.withRecord(
       view,
       target,
       [DOCUMENT_PERMISSIONS.view],
       documentDeadline(),
       (c, record) => checkedSignatures(c, record, rootKids),
     );
+    // PAPER-NAMES-1: the database asked for the types a paper was made from.
+    // What of them this person sees is asked here, as for the paper itself:
+    // who may not open it is told neither its name nor who signed it.
+    const opens = new Map<string, boolean>();
+    for (const versionId of new Set(
+      held.flatMap((line) => [
+        ...(line.version_id === null ? [] : [line.version_id]),
+        ...line.checked.map(({ o }) => o.versionId),
+      ]),
+    ))
+      opens.set(versionId, await this.opens(view, target, versionId));
+    const lines = held
+      .filter(
+        ({ version_id: version }) =>
+          version === null || opens.get(version) === true,
+      )
+      .map((line) => ({
+        ...line,
+        checked: line.checked.filter(({ o }) => opens.get(o.versionId)),
+      }));
     await this.flagSeals(view, failed);
     const labels = new Map<string, string>(
       (documentDefinition(view)?.fields ?? []).map((f) => [f.fieldId, f.label]),
@@ -1250,6 +1270,29 @@ export class PostgresDocumentGateway implements DocumentGateway {
         worked.some((fieldId) => record.withheldFieldIds?.includes(fieldId))
       )
         throw refuse();
+    }
+  }
+
+  private async opens(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    versionId: string,
+  ): Promise<boolean> {
+    const deadline = documentDeadline();
+    const shown = await this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view],
+      deadline,
+      (client, record) => this.paperShows(client, record, versionId),
+    );
+    try {
+      await this.mayOpen(view, target, shown, deadline);
+      return true;
+    } catch (error) {
+      if (error instanceof DocumentRequestError && error.status === 404)
+        return false;
+      throw error;
     }
   }
 

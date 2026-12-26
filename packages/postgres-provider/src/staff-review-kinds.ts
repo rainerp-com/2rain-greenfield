@@ -209,8 +209,18 @@ export const STAFF_PARTS_CLOSED: Readonly<
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
-    extendLifecycle: ['stock', 'cancels', 'waitsFrom'],
-    addLinkedStep: ['madeBy'],
+    // LOST-UNIT-1B: an action that asks, and shares a right that is there.
+    extendLifecycle: ['stock', 'cancels', 'waitsFrom', 'asks', 'right'],
+    // ... and what is worked out at the press: a booking, stock and money.
+    addLinkedStep: [
+      'madeBy',
+      'booked',
+      'onDay',
+      'addLine',
+      'whenNothing',
+      'undoes',
+      'above',
+    ],
     declareLineStock: ['beforeApproval'],
     // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
     declareDocumentGeneration: [
@@ -264,7 +274,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     // EXCHANGE-ASKS-1: and what an exchange asks and is written down as.
-    addBookingSlotTasks: ['corrections', 'dates', 'asks'],
+    // MOVE-IN-BOOKS-1: the place of booked stock, changed on a saved record.
+    // LOST-UNIT-1B: and what is lost.
+    addBookingSlotTasks: [
+      'corrections',
+      'dates',
+      'losses',
+      'asks',
+      'placeChanges',
+    ],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
@@ -293,6 +311,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and MOVE-IN-1, asked by the posting too (migration 0309): opening stock at its
  * cost against opening balance equity:
  *   openingStock
+ * and MOVE-IN-BOOKS-1, asked by the posting too (migration 0346): a transfer by
+ * hand in a company that keeps its stock in the books:
+ *   stockTransfers
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
@@ -311,6 +332,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'fillGaps',
   'stockDifferences',
   'openingStock',
+  'stockTransfers',
   'approvalAmount',
   'roleChoices',
   'lotExpiry',
@@ -393,6 +415,8 @@ const onNoForm = (change: unknown): boolean => {
             'dates',
             // EXCHANGE-ASKS-1: what an exchange asks, as the database says too.
             'asks',
+            'placeChanges',
+            'losses',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
