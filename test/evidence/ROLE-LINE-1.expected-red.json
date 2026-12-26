@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "packet": "ROLE-LINE-1",
+  "entries": [
+    {
+      "name": "role-line-not-seen-not-read",
+      "claim": "A rule never reads a field of a shared record that this person may not see, so it tells them nothing of its value.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      if (!mayReadForRule(authorizedQueries, path)) unseen.add(ruleField(path));\n",
+      "replacement": "      void path;\n",
+      "test": {
+        "files": [
+          "test/postgres/role-line.test.ts"
+        ],
+        "namePattern": "^(each list the ticks know|a shared list no tick knows)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-line.test.ts",
+          "name": "each list the ticks know: its own tick lets its rule read, and no other tick does",
+          "expected": "customers with the tick items|which you may not see"
+        },
+        {
+          "file": "test/postgres/role-line.test.ts",
+          "name": "a shared list no tick knows is refused in words",
+          "expected": "which you may not see"
+        }
+      ]
+    },
+    {
+      "name": "role-line-tick-of-the-company",
+      "claim": "A tick held in one company reads nothing for a record of another company.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            arguments: company === null ? {} : { legalEntityId: company },\n",
+      "replacement": "            arguments: {},\n",
+      "test": {
+        "files": [
+          "test/postgres/role-line.test.ts"
+        ],
+        "namePattern": "^(a tick in one company|an edit is decided)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-line.test.ts",
+          "name": "a tick in one company reads nothing for a record of the other",
+          "expected": "which you may not see"
+        },
+        {
+          "file": "test/postgres/role-line.test.ts",
+          "name": "an edit is decided the same way, in the company of the record",
+          "expected": "which you may not see"
+        }
+      ]
+    },
+    {
+      "name": "role-line-only-shown-fields",
+      "claim": "The tick of a list reads for a rule only the fields that the tick shows, never one the company added.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          (sharedRecordFieldIds(path.targetEntityId).has(path.fieldId) &&\n",
+      "replacement": "          (path.fieldId !== '' &&\n",
+      "test": {
+        "files": [
+          "test/postgres/role-line.test.ts"
+        ],
+        "namePattern": "^the tick reads no field"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-line.test.ts",
+          "name": "the tick reads no field it does not show: a rule on a field the company added to items is refused in words",
+          "expected": "which you may not see"
+        }
+      ]
+    },
+    {
+      "name": "role-line-withheld-not-read",
+      "claim": "A field that is withheld from the person is not read for a rule, also where they read the record type.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        if (!hidden.has(path.fieldId)) read.add(ruleField(path));\n",
+      "replacement": "        read.add(ruleField(path));\n",
+      "test": {
+        "files": [
+          "test/postgres/role-line.test.ts"
+        ],
+        "namePattern": "^a field that is withheld"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-line.test.ts",
+          "name": "a field that is withheld from the role is not read for its rule",
+          "expected": "which you may not see"
+        }
+      ]
+    },
+    {
+      "name": "role-line-approver-too",
+      "claim": "An automation reads for a rule only what the person who approved it may read too.",
+      "file": "packages/postgres-provider/src/workflow-gateway.ts",
+      "original": "            ...((human.decision === 'ALLOW' || human.sharedRecord === true) &&\n",
+      "replacement": "            ...(human.decisionVersion &&\n",
+      "test": {
+        "files": [
+          "test/postgres/role-line-automation.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-line-automation.test.ts",
+          "name": "an automation reads for a rule what the tick of its role shows, in its company",
+          "expected": "not the approver"
+        }
+      ]
+    }
+  ]
+}
