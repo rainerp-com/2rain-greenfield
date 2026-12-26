@@ -449,7 +449,7 @@
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "agreed work that begins to count for more is asked again, and less never is",
-          "expected": "\\+ undefined"
+          "expected": "-   'kind=creditLimit'"
         },
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
@@ -538,7 +538,7 @@
       "name": "credit-limit-open-for-staff",
       "claim": "The rule is closed for a signed-in owner.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    guardMove: ['kind=creditLimit'],\n",
+      "original": "      'kind=creditLimit',\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/credit-limit.test.ts"]
