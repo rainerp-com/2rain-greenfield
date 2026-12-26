@@ -38,7 +38,11 @@ Smallest cure: in `select-controls`, `snapshot-dispatch` and `select-files`, ref
 Whether the scan then stops reporting it is not verified.
 
 ## Gates
-- PostgreSQL files still running; counts follow. No result is claimed yet.
+- Code final; waits for the independent review.
+- `tsc --noEmit` 0 errors; eslint and prettier on touched files clean; `regen-shared --check` current; `expected-red validate` OK.
+- Unit and integration (`linear-text`, `visible-text`, `tax-report-page`, `invoice-words`, `workflow-host`): 68 pass, 0 fail or skip.
+- PostgreSQL 16, Node 22.22.2: the 34 files that are changed or use a changed helper, 268 pass, 0 fail or skip.
+- `repository-hygiene`: 12 of 13; the other needs a real Docker (`matrix lock and legacy-process waits fail busy at their bounded deadline`).
 - No expected-red control: nothing here is in the five areas (owner's rules of 25 December). No older control changed.
 
 ## Not verified
