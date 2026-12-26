@@ -900,6 +900,11 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .composition-inputs{display:grid;gap:12px;max-width:none}
 .composition-inputs label,.composition-inputs .field{display:grid;gap:5px;color:var(--ink-2);font-size:12px;font-weight:500}
 .composition-inputs .composition-input{display:grid;gap:4px}
+.composition-inputs [data-task-offers]{min-width:0;margin:0;padding:8px 12px;border:1px solid var(--field-border);border-radius:var(--r-sm)}
+.composition-inputs [data-task-offers] ul{margin:0;padding:0;list-style:none}
+.composition-inputs [data-task-offers] label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 10px;min-height:var(--ctl-h);font-size:var(--t-body)}
+.composition-inputs [data-task-offers] input{width:18px;min-height:18px;margin:0}
+.composition-inputs [data-task-offers] small{grid-column:2}
 .composition-inputs input,.composition-inputs select,.composition-inputs textarea{scroll-margin-bottom:7rem}
 .composition-inputs .derived-value{min-height:auto}
 .composition-reviewed-inputs{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0}

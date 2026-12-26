@@ -934,11 +934,12 @@ const signed = (facts: Facts, id: string): string | null =>
 /** What the page offers before anything is chosen. */
 export async function offerLineMove(
   asked: Asked,
-  at: At,
+  at: At & { readonly company: string },
 ): Promise<LineMoveOffer | { readonly refusal: string } | null> {
   const { generation } = asked;
   const seen = await look(asked, at, []);
-  if (!seen) return null;
+  // The right was asked in the company that was named: the record's own.
+  if (seen?.source.company !== at.company) return null;
   const { source, facts, tables } = seen;
   const { view } = at;
   if (
@@ -1154,12 +1155,13 @@ async function planMove(
   if (stopped.length) {
     const said: string[] = [];
     for (const line of stopped.slice(0, 25)) {
-      const who = facts.get(line.id)?.has('running')
-        ? await clockedIn(asked, at, source.company, line)
-        : [];
+      const who =
+        facts.get(line.id)?.has('running') && told(line, 'running')
+          ? await clockedIn(asked, at, source.company, line)
+          : [];
       said.push(
         `${names.get(line.id)!}: ${
-          who.length && told(line, 'running')
+          who.length
             ? `${who.join(' and ')} ${who.length === 1 ? 'is' : 'are'} clocked in on it`
             : stops.get(line.id)!
         }.`,
