@@ -49,7 +49,22 @@
         {
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "transferred first, then put right: [1, 2] of 3, and it goes out from there",
+          "expected": "did not match the regular expression /stock still stands at the old place/u"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "on its page: both places are named before the yes, and a refusal is said in words",
+          "expected": "did not match the regular expression /Its stock still stands at the old place/u"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "units that are out do not count at the yard they are kept at",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "by number: a serial is asked for itself, a lot is counted",
+          "expected": "did not match the regular expression /stock still stands at the old place/u"
         }
       ]
     },
@@ -117,7 +132,7 @@
         {
           "file": "test/postgres/kept-at-change.test.ts",
           "name": "held, booked, out, its own out place, no place: refused in words",
-          "expected": "Missing expected rejection"
+          "expected": "did not match the regular expression /This is booked/u"
         }
       ]
     },
