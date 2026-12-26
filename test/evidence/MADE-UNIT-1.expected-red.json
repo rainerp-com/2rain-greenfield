@@ -50,11 +50,6 @@
           "file": "test/postgres/made-unit.test.ts",
           "name": "goods without numbers of their own",
           "expected": "No Equipment record is made"
-        },
-        {
-          "file": "test/postgres/made-unit.test.ts",
-          "name": "MADE-UNIT-1: one record for each finished piece, never two",
-          "expected": "subtest"
         }
       ]
     },
@@ -106,11 +101,6 @@
           "file": "test/postgres/made-unit-undo.test.ts",
           "name": "merged into another record of a unit",
           "expected": "Missing expected rejection"
-        },
-        {
-          "file": "test/postgres/made-unit-undo.test.ts",
-          "name": "MADE-UNIT-1: the undo takes the record with it, or says what stands on it",
-          "expected": "subtest"
         }
       ]
     }
