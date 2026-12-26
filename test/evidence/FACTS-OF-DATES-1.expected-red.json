@@ -20,7 +20,7 @@
         {
           "file": "test/unit/facts-of-dates-count.test.ts",
           "name": "the count is the price block’s: its month and week windows close on the same days",
-          "expected": "Expected values to be strictly"
+          "expected": "America/Toronto 2026-01-31"
         }
       ]
     },
