@@ -10,7 +10,7 @@
       "replacement": "k.amount>0",
       "test": {
         "files": ["test/postgres/credit-frees.test.ts"],
-        "namePattern": "^60\\.00 of 270\\.00 frees nothing, and the review says so$"
+        "namePattern": "^(?:a whole credit gives back what it credits|60\\.00 of 270\\.00 frees nothing, and the review says so)$"
       },
       "kills": [
         {
@@ -28,7 +28,7 @@
       "replacement": "",
       "test": {
         "files": ["test/postgres/credit-frees.test.ts"],
-        "namePattern": "^the credit is voided: billed as it was; refused once it was billed again$"
+        "namePattern": "^(?:a whole credit gives back what it credits|the credit is voided: billed as it was; refused once it was billed again)$"
       },
       "kills": [
         {
@@ -46,7 +46,7 @@
       "replacement": "        AND w.line_id<>ALL(f.beside) AND n.supplied_at>f.freed_at ORDER BY 1 LOOP",
       "test": {
         "files": ["test/postgres/credit-frees-work.test.ts"],
-        "namePattern": "^hours: two credits voided one after the other, with one entry more on the second bill$"
+        "namePattern": "^(?:hours and shares of a price|hours: two credits voided one after the other, with one entry more on the second bill)$"
       },
       "kills": [
         {
@@ -64,7 +64,7 @@
       "replacement": "        void later;\n",
       "test": {
         "files": ["test/postgres/credit-frees-work.test.ts"],
-        "namePattern": "^shares: the last one is free again; an earlier one waits$"
+        "namePattern": "^(?:hours and shares of a price|shares: the last one is free again; an earlier one waits)$"
       },
       "kills": [
         {
@@ -99,7 +99,7 @@
       "replacement": "  IF NOT FOUND\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
       "test": {
         "files": ["test/postgres/credit-frees.test.ts"],
-        "namePattern": "^only the credit confirmed now frees, and only its own company reads it$"
+        "namePattern": "^(?:a whole credit gives back what it credits|only the credit confirmed now frees, and only its own company reads it)$"
       },
       "kills": [
         {
@@ -117,7 +117,7 @@
       "replacement": "      AND cardinality(companies)>0 AND (f.credit_id",
       "test": {
         "files": ["test/postgres/credit-frees.test.ts"],
-        "namePattern": "^only the credit confirmed now frees, and only its own company reads it$"
+        "namePattern": "^(?:a whole credit gives back what it credits|only the credit confirmed now frees, and only its own company reads it)$"
       },
       "kills": [
         {

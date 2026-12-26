@@ -1,4 +1,4 @@
-// postgres-suite: postgres-595 (estimate 150 s)
+// postgres-suite: postgres-594 (estimate 150 s)
 /**
  * CREDIT-FREES-1 on PostgreSQL: a credit of all of a billed line says whether
  * its work is billed again (PROOF-2, HIRE S38). 270.00 credited whole is billed
