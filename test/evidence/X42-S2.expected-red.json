@@ -5,9 +5,9 @@
     {
       "name": "x42-s2-self-grant",
       "claim": "Staff cannot assign business authority to themselves.",
-      "file": "db/migrations/0118_staff_company_memberships.sql",
-      "original": "IF p=ids[1] THEN RETURN false; END IF;",
-      "replacement": "IF false THEN RETURN false; END IF;",
+      "file": "db/migrations/0353_sole_giver.sql",
+      "original": "    allowed := north_star_internal.staff_self_grant_check(t,e,p,company,ids[2]); END IF;",
+      "replacement": "    allowed := true; END IF;",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
       },
@@ -90,7 +90,7 @@
     {
       "name": "x42-s2-manage-staff",
       "claim": "A company-scoped grantor needs the delegated staff-management permission.",
-      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "file": "db/migrations/0353_sole_giver.sql",
       "original": "AND (g.permission_id,g.resource_id)=('northstar.runtime:permission.staff_company_manage','northstar.runtime:gateway.staff-membership')",
       "replacement": "AND true",
       "test": {

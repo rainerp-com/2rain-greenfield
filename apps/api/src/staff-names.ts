@@ -100,6 +100,19 @@ export function linkSentence(
     ? `Link the sign-in of ${who} to ${contact}.`
     : `Unlink the sign-in of ${who} from ${contact}.`;
 }
+export const SELF_GIVEN_SENTENCE =
+  'You are the only one who can give rights here. This is written in the history.';
+/** SOLE-GIVER-1: one role somebody gave themself, as `staff_self_given` tells. */
+export interface SelfGiven {
+  readonly staff: string;
+  readonly name: string;
+  readonly company: string;
+  readonly role: string;
+  readonly at: string;
+  readonly held: boolean;
+}
+export const selfGivenLine = (row: SelfGiven) =>
+  `${row.name} (Staff ID ${row.staff}) gave themself the role ${row.role} in ${nameWords('company', row.company, null)} at ${new Date(row.at).toISOString()}, while nobody else could give rights there. ${row.held ? 'They still hold it.' : 'They no longer hold it.'}`;
 /**
  * The company role decision in one sentence, from the terms the database
  * returned for the very IDs that are signed; null for every other decision.
@@ -108,8 +121,9 @@ export function roleSentence(
   terms: unknown,
   chosen: VouchedName | null,
 ): string | null {
-  const { kind, company, targets } = (terms ?? {}) as {
+  const { kind, company, principal, targets } = (terms ?? {}) as {
     kind?: unknown;
+    principal?: unknown;
     company?: unknown;
     targets?: readonly Record<string, unknown>[];
   };
@@ -125,6 +139,10 @@ export function roleSentence(
   if (!person || (kind === 'grant' && !role)) return null;
   const who = `${String(person.name)} (Staff ID ${String(person.staff)})`;
   const where = nameWords('company', company, chosen);
+  // SOLE-GIVER-1: the database let a person name themself, which it does only
+  // while nobody else can give rights in this company.
+  if (kind === 'grant' && person.staff === principal)
+    return `Give yourself, ${who}, the role ${String(role!.role)} in ${where}. ${SELF_GIVEN_SENTENCE}`;
   return kind === 'grant'
     ? `Give ${who} the role ${String(role!.role)} in ${where}.`
     : `Remove the company role of ${who} in ${where}.`;

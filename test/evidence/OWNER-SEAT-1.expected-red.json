@@ -5,9 +5,9 @@
     {
       "name": "owner-self-assign-refusal",
       "claim": "A seated, licensed owner can never assign a company role to themself (wider grant).",
-      "file": "db/migrations/0118_staff_company_memberships.sql",
-      "original": "  IF p=ids[1] THEN RETURN false; END IF;\n  IF (kind='grant'",
-      "replacement": "  IF false THEN RETURN false; END IF;\n  IF (kind='grant'",
+      "file": "db/migrations/0353_sole_giver.sql",
+      "original": "    allowed := north_star_internal.staff_self_grant_check(t,e,p,company,ids[2]); END IF;",
+      "replacement": "    allowed := true; END IF;",
       "test": {
         "files": ["test/postgres/staff-owner-seat-boundaries.test.ts"],
         "namePattern": "the install step seats one owner per tenant"
