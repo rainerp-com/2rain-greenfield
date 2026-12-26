@@ -1,7 +1,7 @@
 # BATCH-273 — three accepted pieces and a small clean-up joined, their repairs, and their crossings with batches 271 and 272
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51888075373
 Branch `packet/BATCH-273` from `packet/BATCH-271` `081c3616a`; since 25 December its base is `packet/BATCH-272` (271 and 272 as one pull request), with `origin/main` `96d3ec037`. Integrator lane: no new feature. **Join review: ACCEPT at `6d108786d`** (`origin/claude/review-BATCH-273`); what came after it is listed below.
 
 ## Pieces
@@ -18,7 +18,7 @@ SCAN-CLEAN-1 (`76daaa135`, BUILT, ACCEPT) joined last: no migration, no reader. 
 2. **"Bill it again" asks for later shares, as Void does** (`open-item-voids.ts`, in the same transaction, after the customer's lock). Red: 40 % of 1,000.00 waived, 600.00 issued after it, and the 40 % was freed. Now it is refused and names the bill that is voided first.
 3. **What a button made or billed is refused for a paper at the draft**, also inside a worked-out total (`linked-paper.ts`). Unit test, no control (owner's ruling: outside the five areas).
 
-After the review: a direct delivery whose bill is void and "not to be billed again" said "Void that invoice first", which was done already. It says "Bill it again" first now, as the other guards do (`direct-delivery.ts`); that way out works. Test in `batch-273-direct`.
+After the review: a direct delivery whose bill is void and "not to be billed again" said "Void that invoice first", which was done already. It says "Bill it again" first now, as the other guards do (`direct-delivery.ts`); that way out works. Test in `batch-273-direct`. GitHub found one more fault, of TAKEN-LINE-1: saving a line asked which holds it has also in a company whose lines hold no stock, and the save failed; it asks only where lines hold (`dc4791a33`, a review of its own: ACCEPT). `put-back-rollback-later` lowers an old line by SQL, since a person is now refused.
 
 ## Binding notes, and how each stands
 - **Order when a line is saved:** its own hold is settled, then the line holds what it still needs, then the rest goes to the line that waits longest. Found at the join: lines that one change writes were settled one after the other in the order of their IDs, so chance decided whether a freed part served the same job or the next one. They settle together now: the record's own lines first. One control.
@@ -39,8 +39,8 @@ After the review: a direct delivery whose bill is void and "not to be billed aga
 | `batch-273-taxed` | tax taken back once, charged once when billed again; a deposit beside tax is not compared; income over months ends with a void that says why |
 | `money-asks-let-go-parts` (changed) | its last case expected that the 40 % is freed under a standing 60 %; by the ruling it is refused, and freed after the later bill is void |
 
-## Red, and not of this batch: the page budget
-`test/performance/page-budget.test.ts` ("SPEED-1 page budget") is green on main `96d3ec037` and red on BATCH-272 `c2bc085c4` alone, with the same figures as here: nine pages send 2 to 4 statements above their ceiling (new purchase order 27 / 23, sales order 60 / 56, home 45 / 43). Cause: SHOP-STOCK-1. `loadShellMenu` (`surface-runtime.ts`) asks `dailyStock.shown` on every page, in a role switch of its own: `RESET ROLE`, the role check, `stock_parts_shown()`, `SET LOCAL ROLE`. Statements of one page compared: these four are the whole difference. Ceilings stay; the cure (no statement of its own on a page) belongs to 272, which lands first. Nothing was changed here.
+## The page budget: red with batch 272, cured there
+The menu asked one question of its own on every page. FIX-272 took it into the statement that opens the page; `test/performance/page-budget.test.ts` is green on the joined tree (GitHub, run 51868171567).
 
 ## Found on the way
 - `PROOF-2` still asserted eight answers that these pieces and 271 put right (MAKE 23, 24 and 32, REPAIR S3, S26, S30, S35, S38). Its tests and its list follow.
@@ -55,7 +55,7 @@ After the review: a direct delivery whose bill is void and "not to be billed aga
 553 shards in three jobs of 185, 184 and 184 after one packing at the end. Schema picture made with `--locale=C.utf8`: it holds the two pieces' objects more and lost nothing; the overload of `attest_booking_approval` with `released uuid` stands first. The page golden changed by the script lines of PAPERS-LINKED-1 only. Customer B: her release and the approver's text did not move; the offers, the assistant's words and its schemas did, by the new choice and the two blocks.
 
 ## Controls, all for GitHub
-Only `validate` ran here: 7,727 entries in 614 lists name live text. Not one was run red on the joined tree.
+Only `validate` ran here: 7,727 entries in 614 lists name live text. Then on GitHub, on the joined tree: 90 controls, each red as declared and restored (run 51873573734).
 - **New, `BATCH-273`:** `b273-held-while-declined`, `b273-freed-before-its-own-line`, `b273-bill-again-before-later-share`.
 - **Of the pieces, never run on the joined tree:** MONEY-ASKS-1 all 18; TAKEN-LINE-1 all 16; PAPERS-LINKED-1 all 19 (its lane ran them red on `4b9bcf4d1`).
 - **Repaired for restated text:** CUSTOM-RESERVATION-SOURCE-1 `hold-relief-applied`, `hold-put-back-held-again`; TAKEN-LINE-1 `added-part-not-held`; APPROVAL-COMPOSES-1 `approval-composes-decline-releases`, `approval-composes-approved-holds-again`; BUILDER-VOID-FORM-1 `builder-void-form-input`.
@@ -72,7 +72,7 @@ Only `validate` ran here: 7,727 entries in 614 lists name live text. Not one was
 - **Unit** 480 files, 6,788 tests, none red on its last run: parts 0 to 5 are 1,008 / 1,462 / 1,092 / 1,038 / 1,030 / 1,158. `language-coverage-recursion` 5, `language-conformance-ledger` 24 and `compile-perf-combined` 5 ran out of memory or time beside other runs and are green alone. Parts 0 to 3 and 5 ran before the last commit; what it touches ran again.
 - **Integration** 480: 478 green, 2 skipped. **Compiler** 247: 244 green, 1 skipped, 2 want an idle machine and are green alone (7 of 7). **Architecture** 455: 449 green; six need a real Docker or a user that is not root: the three "matrix pre-lock guard ..." / "matrix refuses to start when a recent planted container remains ...", "matrix lock and legacy-process waits fail busy at their bounded deadline", "the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease".
 - **PostgreSQL** 70 files, 463 tests, each green on its last run, on the joined tree of its hour: all six `batch-273-*`, `batch-271-*` (5) and `batch-272-joined`, `-direct`, `-sections`; the files of the three pieces, `waiting-stock*`, `billed-*`, `hold*`, `part-for-record-*`, `signed-move`, `merge-running-time`, `proof2-*`, `owner-clicks-` contract-deposit, deposit, distribution and prepaid-costs.
-- **Not verified:** the full run on GitHub and every control above; a real Docker and a user that is not root (the six architecture tests); the page budget, red with 272; the PostgreSQL files not named; the real sign-in; a real model.
+- **On GitHub:** the full run https://github.com/rainerp-com/2rain-greenfield/actions/runs/51888075373. `linked-paper-clicks` had looked for the browser only where the sandbox keeps it; it finds GitHub's now. **Not verified:** the real sign-in; a real model.
 
 ## Test it yourself
 1. Job, line of 5 bolts with 2 in stock, open it: "2 here and held", 3 still to order. Lower the line to 3: nothing is lost; cancel another job that holds some: they go to the line that waits.

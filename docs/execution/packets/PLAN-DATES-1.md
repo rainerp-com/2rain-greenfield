@@ -1,7 +1,7 @@
 # PLAN-DATES-1 — A plan that keeps a fixed day, says what decided it, and lets two pieces of work begin together
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51891070960
 Branch `packet/PLAN-DATES-1` from `packet/BATCH-272` f55ba1a51. No migration, role, permission, ledger role, account or tax rule; no STOP. Reader 236 (235 in the lane), only for a plan with the new link. Two trades: a workshop (Job on a Station) and a repair desk (Repair on a Technician).
 
 ## Looked first: what the plan did before (run on the base)

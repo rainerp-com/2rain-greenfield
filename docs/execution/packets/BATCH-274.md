@@ -1,7 +1,7 @@
 # BATCH-274 — six accepted pieces joined, and their crossings with batches 271 to 273
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51891070960
 Branch `packet/BATCH-274` from `packet/BATCH-273` `79e378220`, with 273 merged up to `e18868e4b` (it holds 271 and 272 with every cure). Join review: REVISE at `2d55460ef`, ACCEPT at `abbfa803b`. Integrator lane: no new feature.
 
 ## Pieces
@@ -31,6 +31,7 @@ Owed by RECORD-FOLLOWS-1: (a) without any right on the second type the neutral s
 - **Join review, REVISE at `2d55460ef`, one point, repaired.** A unit taken off a record with a follower held the draft invoice before the company; a line typed on that draft goes the other way. Now, as ADR-0094 point 9 has it: the order's coverage, its lines on drafts, the bookings, then the company, then the draft. The same cure covers "Filed 1": an edit of its line on the draft. Red before, green now, each on two connections (`batch-274-line-leaves`): beside Generate, beside a typed line or a line fill (company, then draft), beside an edit of the line; PostgreSQL ends none.
 - **Can the coverage row cross with keys or turns? No.** The coverage is taken after every key and turn of the press, and Generate, which holds it, asks for no key and no turn.
 - The assistant's short list (cured on 273 too), and `still-to-come.ts` on the list of doors that mint a confirmation (read by the join review: sound).
+- **A test database that could not be fetched** ended two shards of batch 273 in the same second. `startTestPostgres` takes the same digest from the public mirror also when the registry cannot be reached, never once the image has arrived, and names docker's last words.
 - A unit test of SHOP-RESULT-1A started a database through its helper; its design stands apart now. The scaffold of a new change kind looked behind a kind that no longer stood last. Two tests of SEVERAL-UNITS-1 dated an invoice by the UTC day and failed in the evening; they use the company's day now.
 
 ## The general rule: does a compile check become stricter for something that could be live?
@@ -45,7 +46,7 @@ Both texts compared after each piece: release, prompt and approver's text are th
 ## Controls
 - Red and restored here: `batch-274-no-right-not-told` (new), `bc1-write-does-not-wait-for-issue` (repaired, its line changed), `follows-` 2, `ct-` 5, `sob-mixed-draft-joined`, `su-removed-line-comes-off`, `su-issued-line-stays`.
 - Deleted, outside the five areas, tests stay: `ci9-shard-estimate-table-drift` (named a shard tag every packing moves); by the lanes: `shop-plan-day-given-once`, `shop-plan-one-place-each`, `shop-plan-waits`, `batch-258-press-asks-for-a-second-connection`, `invoice-words-rates-name-nothing`.
-- **To run on GitHub:** the 37 new ones (BATCH-274 1, CUSTOMER-TERMS-1 5, PLAN-DATES-1 5, RECORD-FOLLOWS-1 2, SEVERAL-UNITS-1 16, SHOP-RESULT-1A 8) and the 94 that were re-pointed or changed: ACCOUNTING-1 s1a-i 15 and s1a-ii 3, OO-1 7, REVERSE-1 7, ME-3a 6, BILLING-MANY-1 5, JOB-MARK-1 5, X22-S1A-GATES 4, BATCH-268 3, DEFERRED-REVENUE-1 3, POSTING-RULES-1 3, PREPAID-SPREAD-1 3, BOOKING-1 2, JOB-PROFITABILITY-1 2 and -2 2, X21-S1-COST-OBJECT 2, and one each of APPROVE-BY-AMOUNT-1, BATCH-266, -271, -272, BILLED-CHARGE-1, BILLING-BINDINGS-1B2, BUDGET-CHARTS-1, CLOCK-FIX-1, CLOSE-1, COST-MANY-1, DOCUMENT-POSTING-s1, G12-DOCUMENT-POST-s1, INV-BOOKS-RECEIVE, LEDGER-ENTRIES-1, LINK-DAYS-1, MADE-PLAN-1, PAPERS-LINKED-1, RENTAL-FORMS-1, REPEAT-BILL-1, ROLE-CHOICES-1, SALES-TAX-T4A, SALES-TAX-T5.
+- **Run on GitHub, each red for its named reason and restored** (runs 51883189627, 51883193023, 51883196535, 51883199816 on `fa483090e`): the 37 new ones (BATCH-274 1, CUSTOMER-TERMS-1 5, PLAN-DATES-1 5, RECORD-FOLLOWS-1 2, SEVERAL-UNITS-1 16, SHOP-RESULT-1A 8) and the 94 that were re-pointed or changed: ACCOUNTING-1 s1a-i 15 and s1a-ii 3, OO-1 7, REVERSE-1 7, ME-3a 6, BILLING-MANY-1 5, JOB-MARK-1 5, X22-S1A-GATES 4, BATCH-268 3, DEFERRED-REVENUE-1 3, POSTING-RULES-1 3, PREPAID-SPREAD-1 3, BOOKING-1 2, JOB-PROFITABILITY-1 2 and -2 2, X21-S1-COST-OBJECT 2, and one each of APPROVE-BY-AMOUNT-1, BATCH-266, -271, -272, BILLED-CHARGE-1, BILLING-BINDINGS-1B2, BUDGET-CHARTS-1, CLOCK-FIX-1, CLOSE-1, COST-MANY-1, DOCUMENT-POSTING-s1, G12-DOCUMENT-POST-s1, INV-BOOKS-RECEIVE, LEDGER-ENTRIES-1, LINK-DAYS-1, MADE-PLAN-1, PAPERS-LINKED-1, RENTAL-FORMS-1, REPEAT-BILL-1, ROLE-CHOICES-1, SALES-TAX-T4A, SALES-TAX-T5.
 
 ## Gates
 On the last code: types, production build, ESLint on the whole tree, boundaries, app and demo release, `regen-shared --check`, packing, expected-red validate (7,755), `git diff --check`: clean. Database picture on `C.utf8`: 326 migrations, no drift, `released uuid` first; the fresh-tenant picture came out unchanged. Page budget 1/0; `compile-perf-combined` 5/0.
@@ -54,7 +55,7 @@ On the last code: types, production build, ESLint on the whole tree, boundaries,
 - **PostgreSQL, 44 files, none red on its last run.** New: batch-274-units-due 3, -line-leaves 7, -followed-plan 1, -approved-plan 1. several-units 26, -bills 17, -joined 4, -sixty 4, -kind 1; customer-terms 11, -sections 2, -steps 3, -supplier 1; record-follows 9, -people 5, -doors 5, -steps 5, -clicks 5 (Chromium), -posting 1, -billed 1; result-marks-bill 12, -credit 5, -journal 5, -same 9, -goods 1; plan-dates 6, work-plan 17; linked-paper 12, taken-line 9, put-back-rollback-later 3, batch-272-menu 7, batch-272-sections 6, batch-273-let-go 4, money-asks-void 10, -deposit 9; docgen-bill 21, billable-sources 10, sections-one-bill 6, step-posting-words 10, opening-bills 18, job-months-invoice 5, standing-authority 15, staff-finished-goods-closed 1, migrations 10 (on `C.utf8`; on `en_US` its picture sorts otherwise).
 
 ## Not verified
-- The full run on GitHub, the controls above, and the six architecture tests.
+- The full run on GitHub is green: https://github.com/rainerp-com/2rain-greenfield/actions/runs/51891070960 (`2b9e9fda4`, 634 jobs, the six architecture tests among them). It holds batch 273 whole: pull request 374 left the queue because one machine could not start its database, and comes to main with this one.
 - Most PostgreSQL files ran before the last merges of 273, whose changes to the product are the menu's question, `stock_read_held` and the tax report.
 - `check:language-coverage` needs the token of a full run.
 - The shop on an invoice for several units stays empty until somebody fills it in: "Not marked" until then.
