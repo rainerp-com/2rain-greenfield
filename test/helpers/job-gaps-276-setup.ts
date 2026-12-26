@@ -47,6 +47,13 @@ export const EXTRAS = id('entity', 'extras');
 export const EXTRA_TASKS = relation('extras_lines_parent');
 export const EXTRA_PRICE = field('extras_price');
 export const EXTRA_PHOTOS = id('field', 'custom_extras_photos');
+const photos = documentFieldMembers(EXTRAS, 'Photos', {
+  maxCount: 2,
+  accepted: 'images',
+});
+export const EXTRA_PHOTO_CATEGORY = String(
+  (photos.at(-1) as { categoryId?: string }).categoryId,
+);
 export const ASK = id('operation', 'extras_action_ask');
 export const extraTypes = {
   kind: 'changeSet',
@@ -67,10 +74,7 @@ export const extraTypes = {
       label: 'Tasks',
       fields: [{ label: 'Task', type: 'text' }],
     },
-    ...documentFieldMembers(EXTRAS, 'Photos', {
-      maxCount: 2,
-      accepted: 'images',
-    }),
+    ...photos,
     {
       kind: 'declareLifecycle',
       entity: EXTRAS,

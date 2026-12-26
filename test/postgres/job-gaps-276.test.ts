@@ -14,6 +14,7 @@ import { startComposedApplication } from '../../apps/api/src/composition-root.js
 import { COMPANY } from '../agent/agent-world.js';
 import {
   EXTRA,
+  EXTRA_PHOTO_CATEGORY,
   EXTRA_PHOTOS,
   EXTRAS,
   extraTypes,
@@ -35,8 +36,9 @@ const PATTERN = 'custom_pattern';
 const SHEET = 'custom_sheet';
 const FILL = 'custom_sheet_fill_pattern';
 const STATE = `northstar.app:derived_state_field.machine.${EXTRA}`;
+let made: unknown;
 const release = () =>
-  roleReadsRelease(
+  (made ??= roleReadsRelease(
     ...fillHostPatches(),
     ...prices,
     pricedFill(),
@@ -47,12 +49,12 @@ const release = () =>
     needsTask,
     needsPrice,
     needsPhoto,
-  );
+  ));
 let shared: ReturnType<typeof shop> | undefined;
 const world = () => (shared ??= shop());
 async function shop() {
   const w = await roleReadsWorldOf('job-gaps', release());
-  /** A ready-made list that makes one: a frame at 18.50 and a glass at 4.00. */
+  /** A ready-made list that makes one: a frame at 18.50, glass at 4.00 and screws without a price. */
   const kit = async (currency?: string) => {
     const pattern = await w.made(PATTERN, {
       name: 'Door',
@@ -60,8 +62,8 @@ async function shop() {
       ...(currency && { currency }),
     });
     for (const [n, note, amount, price] of [
-      ['1', 'Frame', '1', '18.50'],
-      ['2', 'Glass', '4', '4.00'],
+      ['1', 'Frame', '1', '18.5'],
+      ['2', 'Glass', '4', '4'],
       ['3', 'Screws', '8', null],
     ] as const)
       await w.made(
@@ -204,7 +206,7 @@ test('Ask needs a line under Tasks and a price; In order needs a photo; by a req
   const task = (parent: string) =>
     w.made(`${EXTRA}_lines`, { line_number: '1', task: 'Fit' }, { parent });
   for (const channel of ['UI', 'AGENT'] as const) {
-    const priced = { currency: 'CAD', price: '0.00' };
+    const priced = { currency: 'CAD', price: '0' };
     const bare = await extra('E-1', priced);
     assert.match(
       await press(bare, 'ask', channel),
@@ -242,10 +244,10 @@ test('on the pages: the review says why a price is empty, the added lines hold i
   const w = await world();
   const app = await startComposedApplication({
     databaseUrl: w.world.databaseUrl,
-    tenantSlug: 'job-gaps',
+    tenantSlug: w.world.tenantSlug,
     compiledApplication: release(),
     port: 0,
-  } as never);
+  });
   try {
     const page = (local: string, record: string) => {
       const url = new URL('/', app.baseUrl);
@@ -323,8 +325,8 @@ async function photo(w: Awaited<ReturnType<typeof world>>, recordId: string) {
     [...at, COMPANY, digest, bytes],
   );
   await w.admin.query(
-    `INSERT INTO platform.document_upload_staging (tenant_id, environment_id, upload_id, principal_id, owner_scope, entity_id, record_id, field_id, file_name, content_type, digest, bytes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'photo.png', 'image/png', $9, $10)`,
+    `INSERT INTO platform.document_upload_staging (tenant_id, environment_id, upload_id, principal_id, owner_scope, entity_id, record_id, field_id, file_name, content_type, digest, bytes, category_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'photo.png', 'image/png', $9, $10, $11)`,
     [
       ...at,
       upload,
@@ -335,11 +337,12 @@ async function photo(w: Awaited<ReturnType<typeof world>>, recordId: string) {
       EXTRA_PHOTOS,
       digest,
       bytes,
+      EXTRA_PHOTO_CATEGORY,
     ],
   );
   await w.admin.query(
-    `INSERT INTO platform.document_versions (tenant_id, environment_id, link_id, version_id, upload_id, owner_scope, digest, entity_id, record_id, record_revision, field_id, file_name, actor_id, release_id, scan_policy_version)
-     SELECT $1, $2, gen_random_uuid(), gen_random_uuid(), $3, $4, $5, $6, $7, 1, $8, 'photo.png', $9, release_id, 'fixture/v1'
+    `INSERT INTO platform.document_versions (tenant_id, environment_id, link_id, version_id, upload_id, owner_scope, digest, entity_id, record_id, record_revision, field_id, file_name, actor_id, release_id, scan_policy_version, category_id, retention_class)
+     SELECT $1, $2, gen_random_uuid(), gen_random_uuid(), $3, $4, $5, $6, $7, 1, $8, 'photo.png', $9, release_id, 'fixture/v1', $10, 'northstar.documents:retention.manual'
        FROM platform.active_release_pointers WHERE tenant_id = $1 AND environment_id = $2`,
     [
       ...at,
@@ -350,6 +353,7 @@ async function photo(w: Awaited<ReturnType<typeof world>>, recordId: string) {
       recordId,
       EXTRA_PHOTOS,
       w.ana.principal,
+      EXTRA_PHOTO_CATEGORY,
     ],
   );
 }
