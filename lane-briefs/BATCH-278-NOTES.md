@@ -9,7 +9,7 @@ Wrong without a conflict and perhaps without a red test, on top of 277:
 6. LOCKS: read Raise, held money and LOST-SAYS-1's `lockStepKeys` order together (ADR-0094 point 9).
 Red anyway: migration number with five control paths, the schema picture, the shards.
 
-## LOST-SAYS-1 (REVISE at 526b0d449, two points about the undo; its lock order is accepted)
+## LOST-SAYS-1 (all points accepted at 5ab1c7c55 but one, cured in its lane without a further read: the JOIN REVIEW reads that difference)
 Wrong without a red test, on top of 277 and with LINK-SET-LATER-S3:
 1. LOCKS: 277 takes the diaries AFTER the company. In that conflict keep THIS branch's side (coverage, diaries, company and series, drafts, rows); otherwise the old order is back and the control stays green.
 2. KINDS: in 0352 `lock_record_allocations` also takes the kind's row. Two machines of one kind: one statement ordered by key, or a hand-over can cross.
@@ -17,3 +17,5 @@ Wrong without a red test, on top of 277 and with LINK-SET-LATER-S3:
 4. S3's make button holds its source row before the company, lists do the reverse: at worst "try again". Bring it into one order if it is small.
 5. Migration 0348 is taken by 277 and by S3: a new number and a new schema picture.
 Read `origin/claude/review-LOST-SAYS-1` for the remaining points and the suites to run.
+6. The g16 reader test pins the exact query text of `storedSteps`.
+7. For the join review: a loss whose ordinary linked step was taken off the list since the press can still be undone; the note names before the yes what stays (press-steps.ts near 1343 and 1650).
