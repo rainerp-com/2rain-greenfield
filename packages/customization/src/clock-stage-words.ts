@@ -92,7 +92,7 @@ function openWorkSentences(
     .map((stage) => stage.label);
   return [
     CLOCK_STAGE_SENTENCES.openWork(self, line, stages ?? now.stateIds),
-    `Time clocked on ${line} is not time of the ${self} itself: it has no pay rate, and what bills the time of the ${self} does not bill it. A clock that already runs on a ${self} goes on until its person stops it, and “Correct time” asks nothing.`,
+    `Time clocked on ${line} is not time of the ${self} itself: the pay rates of the ${self} do not cost it, and what bills the time of the ${self} does not bill it. A clock that already runs on a ${self} goes on until its person stops it, and “Correct time” asks nothing.`,
   ];
 }
 

@@ -98,6 +98,8 @@ export async function openedFillsDays(
       assert.deepEqual(await pumps(hire.id), ['P-1']);
       await hire.out();
       assert.equal(await y.pieces(), '2/1');
+      // Out and back at one instant would have no order in the stock.
+      await w.clock(later(today, week * 7 + 1));
       await hire.back();
       assert.equal(await y.pieces(), '3/0');
       assert.deepEqual(await pumps(hire.id), ['P-1', 'P-2']);

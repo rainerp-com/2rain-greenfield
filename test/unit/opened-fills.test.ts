@@ -172,7 +172,7 @@ test('time goes on the open tasks of a job: offered, said, and taken off to the 
   const ruled = design(ON_TASKS);
   assert.deepEqual(clockStageChangeSentences(plain, ruled), [
     'While one of the Tasks of a Job is To do or Doing, a clock starts on one of them and not on the Job: the page of the Job asks which.',
-    'Time clocked on Tasks is not time of the Job itself: it has no pay rate, and what bills the time of the Job does not bill it. A clock that already runs on a Job goes on until its person stops it, and “Correct time” asks nothing.',
+    'Time clocked on Tasks is not time of the Job itself: the pay rates of the Job do not cost it, and what bills the time of the Job does not bill it. A clock that already runs on a Job goes on until its person stops it, and “Correct time” asks nothing.',
   ]);
   const off = design(ON_TASKS, clockStages(JOB_ID, TASK_ID, []));
   assert.equal(JSON.stringify(off), JSON.stringify(plain));

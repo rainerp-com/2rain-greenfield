@@ -26,7 +26,7 @@ Branch `packet/OPENED-FILLS-1` from `610cd3762` (packet/BATCH-274), with PROOF-3
 - One more `of` for `declareClockStages`: a type that has a clock of its own and one link to the record, as its lines or as records of their own. The owner ticks the stages in which one is open; nothing is guessed. While one is, Clock in on the record is refused by its writer, and its page names the open ones as links to their own clock. None ticked: the same bytes as before.
 - Refused in Customize, in both orders: a stage at which no clock can start there; an action that also clocks in on the record.
 - A clock that runs already goes on, and the same press sent twice gets its first answer. "Correct time" asks nothing.
-- Said to the approver: time on such a task has no pay rate and is not billed with the record.
+- Said to the approver: the record's pay rates do not cost time on such a task, and what bills the record's time does not bill it.
 - Read in the clock's own transaction; a task opened in that same moment is not waited for. Operation reader 241.
 
 ## Doors and functions changed
