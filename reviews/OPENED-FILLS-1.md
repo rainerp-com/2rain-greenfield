@@ -1,3 +1,27 @@
+Verdict: ACCEPT
+6b744c6f064fcb7afe9d269f1198e4ab47f38cf8
+
+Second read, code only, no test was run: `git diff 2c1002e7d 6b744c6f06`. Both blocking points of the first read are cured. No new blocking point.
+
+## The two cures
+1. **The plan and time on the tasks: cured.** `begunBelow` (`module-runtime-interpreter.ts`) asks for time, stopped or running, on the lines that have a clock and on the open work the owner chose. It asks only for work the mark could stand on: a "not before" day gone by, no fixed day, not started. That is three statements for each link of a planned type, never one for each job. The time is read under the reader's own Time permission for those records; where it may not be seen, or there are more than 20,000 such records, no mark is said. Hours taken off stay as they were, and the approver of the choice reads both.
+2. **The older choice keeps its meaning: cured.** `clockWorkOwners` leaves out the record the type is a line of, so one choice is listed once, and "only while its Job is Open" is set, changed and taken off as before, to the same bytes. A circle of two or more types is refused in words by the compiler, in either order. A design without the new choice is not touched.
+
+## The tests
+- Red without the cures: the unit tests for the older choice (two offers, other sentences) and for the circle (it was applied before); the PostgreSQL test for a clock on a step (the mark stayed), its hour, its archive, and time that may not be seen.
+- Nothing else in product code changed. The rest is one decision file for the language coverage and two test helpers that import the same names from files without a database.
+
+## Filed (no round)
+- The mark looks one level down. Where time on a job goes on its tasks and time on those tasks goes on their own lines, a clock on such a line does not take the job's mark away. Following the choice from type to type, as the circle check does, would cure it.
+- The record does not name the two cures and still says BUILDING; the lane fills it in with its gates.
+
+## To run at the join
+The list of the first read below, with `work-plan` and `opened-fills` (unit) first, and `check:language-coverage` for the new decision file.
+
+---
+
+# First read (2c1002e7d, REVISE), kept as it was
+
 Verdict: REVISE
 2c1002e7d058e3b0871825538ef98313a52f2255
 
