@@ -350,9 +350,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     HAS_LINE_OPERATION_READER,
     LINE_FILL_AMOUNT_OPERATION_READER,
     // START-UNDO-1, in the family of pages.
-    LINE_MOVE_SURFACE_READER,
     TAKE_BACK_SURFACE_READER,
     FINISHED_PIECE_OPERATION_READER,
+    // LINES-MOVE-1, in the family of pages.
+    LINE_MOVE_SURFACE_READER,
     // OPENED-FILLS-1.
     OPENING_CONFIRM_OPERATION_READER,
     CLOCK_OPEN_WORK_OPERATION_READER,
