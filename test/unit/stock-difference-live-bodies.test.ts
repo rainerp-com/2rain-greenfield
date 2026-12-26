@@ -30,9 +30,9 @@ function bodies(text: string) {
 
 /** The last live body of every function before the migration, by the name it
  * has then: a function that was given a new name keeps its body. */
-function liveBefore() {
+function liveBefore(end: number) {
   const live = new Map<string, readonly string[]>();
-  for (const file of FILES.slice(0, MINE)) {
+  for (const file of FILES.slice(0, end)) {
     const text = readFileSync(file, 'utf8');
     const steps = [
       ...text.matchAll(/ALTER FUNCTION \w+\.(\w+)\([^)]*\) RENAME TO (\w+)/gu),
@@ -188,7 +188,7 @@ const CHANGED: Readonly<
 };
 
 test('what the stock differences state again keeps every clause of the last live body', () => {
-  const live = liveBefore();
+  const live = liveBefore(MINE);
   const seen = Object.fromEntries(
     bodies(readFileSync(FILES[MINE]!, 'utf8'))
       .filter((one) => one.replaces)
@@ -206,4 +206,33 @@ test('what the stock differences state again keeps every clause of the last live
       ]),
   );
   assert.deepEqual(seen, CHANGED);
+});
+
+/** What 0309 changes of them: each line stands again beside opening stock. */
+const OPENED: Readonly<Record<string, readonly string[]>> = {
+  stock_check_fresh: [],
+  stock_books_reconcile_movements: [
+    'AND claim.original_entry_id IS NOT DISTINCT FROM CASE WHEN f.reverses IS NOT NULL THEN o.entry END',
+    "AND (x.role_id,x.side,x.amount)=('northstar.ledger:role.stock_differences',CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END,abs(f.minor)))))",
+  ],
+};
+
+test('what opening stock states again of the check of stock against the books loses no clause', () => {
+  const at = FILES.findIndex((f) => f.endsWith('_opening_stock.sql'));
+  const live = liveBefore(at);
+  const stated = new Map(
+    bodies(readFileSync(FILES[at]!, 'utf8')).map((one) => [
+      one.name,
+      one.lines,
+    ]),
+  );
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.keys(OPENED).map((name) => [
+        name,
+        live.get(name)!.filter((line) => !stated.get(name)!.includes(line)),
+      ]),
+    ),
+    OPENED,
+  );
 });

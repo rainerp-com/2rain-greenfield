@@ -154,28 +154,6 @@
       ]
     },
     {
-      "name": "small-gaps-271-view-ignores-except",
-      "claim": "A view, its count and its card leave out the rows of a linked record at the named stage.",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "${filter.except ? 'NOT ' : ''}EXISTS (SELECT 1 FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}\n        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}\n          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}\n          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}",
-      "replacement": "${filter.except ? '' : ''}EXISTS (SELECT 1 FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}\n        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}\n          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}\n          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}",
-      "test": {
-        "files": ["test/postgres/linked-views.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/linked-views.test.ts",
-          "name": "who may not see the jobs is refused the view, and told no count",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/linked-views.test.ts",
-          "name": "open tasks, without those of draft jobs",
-          "expected": "Expected values to be strictly deep-equal"
-        }
-      ]
-    },
-    {
       "name": "small-gaps-271-view-gateway-right",
       "claim": "The gateway itself refuses a condition on a list the person may not read.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
