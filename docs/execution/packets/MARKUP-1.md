@@ -1,6 +1,6 @@
 # MARKUP-1 — Cost plus a mark-up for more than parts, and outside work at the price of its order
 
-Status: BUILDING (code final, round 2; waits for the code review)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/MARKUP-1` from `packet/BATCH-274` 2d55460ef. Critical: money. All names and amounts are invented. No migration, role, permission, ledger role, account or tax rule; no new kind of change; no question for the owner. Closed in the real sign-in with its kind (`STAFF_KINDS_AFTER_OWN_REVIEW`), so `staff_member_closed_part` needs no new row.
 
@@ -40,7 +40,7 @@ REPAIR S14: one invoice of 395.16 and nobody types a price; pressed again nothin
 
 ## The reviews (`claude/review-MARKUP-1`)
 - Design read, REVISE at 3b458f066: B1, B2 (a) and (b) cured, R1 to R8 built in.
-- Code review, REVISE at eac3ca6dc, five points, each with a test that was red first. **C1** the note always fits its 240 characters: names are shortened, then the advice goes, never an amount; before, a save lost it and an approved cost or an edit of the job failed. **C2** a company's own calculation runs after the price is made, so it may set nothing the price is made of, also through a formula, in either order. **C3** a price typed after the cost changed gets its own difference (160.00: 8.75 more). **C4** the currency, above. **C5** a cost that is a visible amount plus a percentage of the design, or plus a table the role sees, counts as seen for the tick.
+- Code review, REVISE at eac3ca6dc, ACCEPT at dd2dc4ff54cbd37b804c0681fd59bd716181c7db (only a control and this record changed since). Five points, each with a test that was red first. **C1** the note always fits its 240 characters: names are shortened, then the advice goes, never an amount; before, a save lost it and an approved cost or an edit of the job failed. **C2** a company's own calculation runs after the price is made, so it may set nothing the price is made of, also through a formula, in either order. **C3** a price typed after the cost changed gets its own difference (160.00: 8.75 more). **C4** the currency, above. **C5** a cost that is a visible amount plus a percentage of the design, or plus a table the role sees, counts as seen for the tick.
 
 ## Company B
 Its release bytes, offers, prompt and approver's text are the same. `company-rule-pins.json` moved for two digests: of 95 kinds only `declareStartingValue` reads differently (the new `percent` and its words); both texts were printed and compared. A rule without the new parts keeps its bytes and its reader; the new forms ask for operation reader 240.
@@ -58,9 +58,8 @@ Its release bytes, offers, prompt and approver's text are the same. `company-rul
 
 ## Gates (sandbox: Node 22.22.2, PostgreSQL 16)
 - Types, production types, eslint and prettier on touched files, `regen-shared --check`, shard check, boundaries, release lineage, app-release, `expected-red validate`: green.
-- PostgreSQL, 0 failed. Own: `mark-up` 12, `mark-up-links` 1, `proof2-repair-stock` 14 (S14 and S33 there). Neighbours: `starting-values` 11, `-billed` 5, `-links` 3, `-rights` 2, `-withheld` 7, `-clicks` 4, `-agreed` 7, `role-shown-prices` 9, `role-hidden-starts` 3, `mark-up-unseen` 5, `ordered-cost` 5, `-clicks` 1, `cost-plan` 11, `proof2-repair-hours` 22, `-clicks` 4, `proof2-cured` 8, `customer-own-rate` 3, `price-lists` 6, `line-fill` 1, `record-invoiced` 1, `logic-block-rederive` 1. Most neighbours ran on d7ae0dcfb, before the last change of the product (a20576179: the lowest price asks its currency, and the note where a table gives no answer); the three own files, `starting-values`, `-agreed`, `role-shown-prices`, `proof2-repair-clicks` and `proof2-cured` ran on it.
-- Unit folder: 5,537 tests, 7 not ok. Cured and run again: company B's two digests, the list of reader numbers. Red on the untouched base too: `new-change-kind`, one case. The other four are `compile-perf-combined`, over its 90 s on the busy machine; alone it passes, 5 of 5.
-- Part pairs, architecture, compiler, integration, agent and web: 2,882 tests, 11 not ok. Nine are red on the untouched base alike: eight need Docker or a user who is not root, one is the web renderer case that a later commit of BATCH-274 cures. Two are the compile budget, which asks for an idle machine; alone it passes, 7 of 7.
+- PostgreSQL on the accepted code, 0 failed. Own: `mark-up` 14, `mark-up-links` 1, `proof2-repair-stock` 14 (S14 and S33). Neighbours: `starting-values` 11, `-billed` 5, `-links` 3, `-withheld` 7, `-clicks` 4, `-agreed` 7, `role-shown-prices` 9, `mark-up-unseen` 5, `proof2-repair-hours` 22, `logic-block-targets`, `-rederive`, `-record`, `-formula` 1 each. Only on the first round's code: `starting-values-rights` 2, `role-hidden-starts` 3, `ordered-cost` 5, `-clicks` 1, `cost-plan` 11, `proof2-repair-clicks` 4, `proof2-cured` 8, `customer-own-rate` 3, `price-lists` 6, `line-fill` 1, `record-invoiced` 1.
+- Unit, compiler, integration, agent, architecture and web on the accepted code, in two runs (the first was stopped by its time limit, the second took the files it had not finished): over 7,900 passed, 10 not ok, all ten red on the untouched base too: eight need Docker or a user who is not root, one is the web renderer case that a later commit of BATCH-274 cures, one is `new-change-kind`. The two timing files ran alone: 5 of 5 and 7 of 7.
 
 **Not verified:** full CI; a real model; the real sign-in, where the kind is closed; the new form in a browser (its input is tested as the form drafts it).
 
