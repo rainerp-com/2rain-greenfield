@@ -36,15 +36,24 @@ export async function customerCreditPage(
   runtime: Pick<ComposedApplicationRuntime, 'entry' | 'queryGateway'>,
   person: { readonly headers: { readonly cookie: string } },
   recordId: string,
+  /** The page of a built-in order says it of the order's customer. */
+  order?: { readonly query: string; readonly company: string },
 ) {
+  const query = order?.query ?? 'party_credit_get';
   const { values } = await runtime.entry.run(
     person,
     async (view) =>
       (
         await runtime.queryGateway.invoke(view, {
           schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: `${NS}query.party_credit_get`,
-          arguments: { recordId, includeArchived: false },
+          queryId: `${NS}query.${query}`,
+          arguments: {
+            recordId,
+            includeArchived: false,
+            ...(order && {
+              [`${NS}parameter.${query}_legal_entity_scope`]: order.company,
+            }),
+          },
         })
       ).records[0]!,
   );

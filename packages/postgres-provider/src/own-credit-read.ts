@@ -211,8 +211,8 @@ export function withOwnCredit(
     const ns = definition.sourceEntityId.split(':')[0]!;
     const customerType = `${ns}:entity.party`;
     // No rule names the company's own invoices, so only the built-in ones were
-    // added up: a figure would look complete and is not. The limit stays, and
-    // a hold is a hold.
+    // added up: a figure would look complete and is not. The limit stays, a hold
+    // is a hold, and no limit is no limit (a supplier's page too).
     if (
       companyCreditLimit(view, customerType) === null &&
       billsWithOwn(release().definition, customerType)
@@ -228,7 +228,7 @@ export function withOwnCredit(
                 (name) => [model.resultFields[`customer_${name}`]!, null],
               ),
             ),
-            ...(row.values[status] === 'On hold'
+            ...(['On hold', 'No limit'].includes(String(row.values[status]))
               ? {}
               : { [status]: OWN_NOT_COUNTED }),
           },

@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
 import { customerCreditPage, MANAGER } from '../helpers/credit-limit-world.js';
 import { BILL, NS } from '../helpers/taken-billing-fixture.js';
 import {
@@ -589,17 +590,19 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
     await t.test(
       'PRICES-HOME-1: without a credit rule the customer’s page says that its own invoices are not counted',
       async () => {
-        const buyer = await company.master(
-          'party',
-          {
-            number: 'C-LIMIT',
-            name: 'Harbour',
-            contact_summary: 'Terms',
-            default_currency: `${NS}option.party_default_currency_cad`,
-            credit_limit: '100',
-          },
-          false,
-        );
+        const customer = (name: string, limit: Record<string, string>) =>
+          company.master(
+            'party',
+            {
+              number: name,
+              name,
+              contact_summary: 'Terms',
+              default_currency: `${NS}option.party_default_currency_cad`,
+              ...limit,
+            },
+            false,
+          );
+        const buyer = await customer('Harbour', { credit_limit: '100' });
         const sold = await order(
           'Owed',
           [{ quantity: '1', price: '90', total: '90', perSlip: '1' }],
@@ -617,6 +620,40 @@ test('BILL-TAKEN-1: a credited quantity is billable again only when it is sent a
             agreed: null,
             available: null,
             status: 'Not worked out: your own invoices are not counted here',
+          },
+        );
+        // The page of a built-in order for the same customer says the same.
+        const { recordId } = await company.world.create('sales_order', {
+          customer_party_id: buyer,
+          order_date: new Date().toISOString(),
+          currency: 'CAD',
+        });
+        assert.deepEqual(
+          await customerCreditPage(company.runtime, MANAGER, recordId, {
+            query: 'commercial_order_get',
+            company: COMPANY,
+          }),
+          {
+            limit: '100.00',
+            open: null,
+            agreed: null,
+            available: null,
+            status: 'Not worked out: your own invoices are not counted here',
+          },
+        );
+        // Who has no limit has none, whatever is counted.
+        assert.deepEqual(
+          await customerCreditPage(
+            company.runtime,
+            MANAGER,
+            await customer('Mill', {}),
+          ),
+          {
+            limit: null,
+            open: null,
+            agreed: null,
+            available: null,
+            status: 'No limit',
           },
         );
       },
