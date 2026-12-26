@@ -15,6 +15,7 @@ import { COMPANY } from '../agent/agent-world.js';
 import {
   BUY_LINES,
   BUYS,
+  cad,
   entity,
   field,
   ORDERS,
@@ -26,9 +27,6 @@ import {
   REPAIRS,
 } from '../helpers/line-prices-fixture.js';
 import { withProofWorld } from '../helpers/proof-world.js';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
-import { customizationTargets } from '../../packages/customization/src/targets.js';
-import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 
 test('lines that are there start from a price', { timeout: 900_000 }, (t) =>
   withProofWorld('line-prices', PRICE_SETUP, async (w) => {
@@ -318,37 +316,72 @@ test('lines that are there start from a price', { timeout: 900_000 }, (t) =>
     await t.test(
       'a check refuses the new price: the old one stays and says so',
       async () => {
+        const [price, highest] = ['price', 'highest_price'].map((name) => ({
+          schemaVersion: 'v6',
+          kind: 'field',
+          fieldId: field(`${PARTS}_${name}`),
+          select: 'value',
+        }));
+        await w.ship([
+          {
+            name: 'The highest price of a part',
+            draft: () => ({
+              kind: 'addField',
+              entity: entity(PARTS),
+              field: { ...cad('Highest price'), required: false },
+            }),
+          },
+          {
+            name: 'No part above it',
+            draft: () => ({
+              kind: 'addValidation',
+              rule: {
+                kind: 'validationRule',
+                schemaVersion: 'v6',
+                ruleId: 'northstar.app:rule.custom_highest_price',
+                targetId: entity(PARTS),
+                boundOperationIds: ['create', 'update'].map(
+                  (one) => `northstar.app:operation.${PARTS}_${one}`,
+                ),
+                trigger: {
+                  kind: 'afterDefaultsOrChangedFields',
+                  schemaVersion: 'v6',
+                },
+                absence: {
+                  kind: 'validationThreeValued',
+                  schemaVersion: 'v6',
+                },
+                effect: 'refuse',
+                existingRecords: 'grandfather',
+                message: 'The price is above the highest price.',
+                fieldAnchors: [price!.fieldId],
+                predicate: {
+                  kind: 'comparison',
+                  schemaVersion: 'v6',
+                  operator: 'lessThanOrEqual',
+                  left: price,
+                  right: highest,
+                },
+              },
+            }),
+          },
+        ]);
         const job = await w.create(
           REPAIRS,
           { name: 'Pump' },
           { customer: plain },
         );
-        const part = await p.line(job, bolt, '12', {}, PARTS);
-        await w.ship([
-          {
-            name: 'A part comes to 75.00 at most',
-            draft: (authored) =>
-              literalValidationDraft(
-                customizationTargets(
-                  normalizeApplicationPackage(
-                    structuredClone(authored) as never,
-                  ) as never,
-                ).validationTargets!.find(
-                  ({ entityId }) => entityId === entity(PARTS),
-                )!,
-                {
-                  fieldId: field(`${PARTS}_amount`),
-                  check: 'lessThanOrEqual',
-                  limit: '75',
-                  message: 'A part comes to 75.00 at most.',
-                },
-              ),
-          },
-        ]);
-        // 8 at 10.00 are 80.00, too much; 8 at 9.00 are 72.00.
+        const part = await p.line(
+          job,
+          bolt,
+          '12',
+          { highest_price: '9.5' },
+          PARTS,
+        );
+        // 8 at 10.00 is above the highest price; 8 at 9.00 are 72.00.
         await p.edit(part, { quantity: '8' }, PARTS);
-        const [price, amount, note] = await p.shown(part, PARTS);
-        assert.deepEqual([price, amount], ['9.00', '72.00']);
+        const [now, amount, note] = await p.shown(part, PARTS);
+        assert.deepEqual([now, amount], ['9.00', '72.00']);
         assert.match(
           String(note),
           /Since then: Price list “A”, which makes 10\.00, 1\.00 more than here/u,

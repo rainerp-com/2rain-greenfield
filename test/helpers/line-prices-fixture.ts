@@ -27,7 +27,7 @@ export const BUY_LINES = `${BUYS}_lines`;
 export const SUPPLIER_PRICES = 'custom_supplier_prices';
 
 const named = { label: 'Name', type: 'text', required: true };
-const cad = (label: string) => ({
+export const cad = (label: string) => ({
   label,
   type: 'money',
   currency: { kind: 'fixed', code: 'CAD' },
