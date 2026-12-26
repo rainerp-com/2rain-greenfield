@@ -1,4 +1,4 @@
-// postgres-suite: postgres-726 (estimate 200 s)
+// postgres-suite: postgres-726 (estimate 370 s)
 /**
  * BATCH-277: LINK-START-1 beside PRICE-LIST-ANY-1. The words a price list
  * leaves on a line, "The price is 0.125, more decimal places than this field

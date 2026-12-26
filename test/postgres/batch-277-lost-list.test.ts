@@ -1,4 +1,4 @@
-// postgres-suite: postgres-697 (estimate 200 s)
+// postgres-suite: postgres-697 (estimate 420 s)
 /**
  * BATCH-277: PICK-LIST-1 beside LOST-UNIT-2. A machine is lost while a later
  * order has booked it: nobody is sent to fetch it, and that order does not
