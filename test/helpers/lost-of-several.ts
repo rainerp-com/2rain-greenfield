@@ -289,6 +289,7 @@ export async function lostOfSeveralCases(
       // One came back, one is gone, one is still out.
       assert.equal(await s.pieces(), '18/1');
       // B goes on, comes back after four days, and is billed alone.
+      await now();
       await b!.back(instant(-1));
       assert.equal(await w.generate(ORDER, o.id), 'succeeded');
       assert.deepEqual(await s.cents(b!.line), ['36000']);
@@ -317,6 +318,7 @@ export async function lostOfSeveralCases(
       a!.written(2);
       // A comes back now after all: every day since, each begun one whole.
       const days = Math.ceil((Date.now() - at(start)) / 86_400_000);
+      await now();
       await a!.back();
       assert.equal(await w.generate(ORDER, o.id), 'succeeded');
       const standing = (await s.since()).filter(
