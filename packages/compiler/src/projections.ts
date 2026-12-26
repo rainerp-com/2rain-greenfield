@@ -154,6 +154,7 @@ import { reviewsRecognition } from '../../canonical-model/src/recognition.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
+import { laterLinkOf } from '../../canonical-model/src/link-later.js';
 import {
   CAPABILITY_MOVE_OPERATION_READER,
   compiledCapabilityDeclarations,
@@ -1855,6 +1856,11 @@ function resolvedEffect(
       );
     return { ...effect, keeps };
   }
+  // LINK-SET-LATER S3: the kinds of thing asked of a record before its link
+  // changes, worked out from the whole design at each compile, so a part that
+  // came later is asked too.
+  if (effect.kind === 'setRelationEffect' && effect.later)
+    return { ...effect, asks: laterLinkOf(original, effect.relationId).asks };
   if (effect.kind !== 'transitionStateEffect') return effect;
   const machine = packageRevision.stateMachines.find((candidate) =>
     candidate.transitions.some(

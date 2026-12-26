@@ -187,6 +187,7 @@ import { openingBillsSentences } from './apply/opening-bills.js';
 import { dueTermsSentences } from './due-terms-offers.js';
 import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
 import { costPlanSentences } from './apply/declare-cost-plan.js';
+import { linkLaterSentences } from './apply/declare-link-later.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { costsOf } from '../../canonical-model/src/role-reads.js';
@@ -927,6 +928,7 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   lines.push(
     ...costPlanSentences(from as unknown as Json, to as unknown as Json),
+    ...linkLaterSentences(from as unknown as Json, to as unknown as Json),
   );
   // FREIGHT-COST-1: a bill whose costs a person may add to stock.
   for (const sentence of stockCostChangeSentences(from, to))

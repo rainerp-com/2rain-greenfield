@@ -1,0 +1,233 @@
+/**
+ * LINK-SET-LATER slice 3: a link the owner says may be changed on a saved
+ * record. `link-set-dependents.ts` says whether a use of a link lets it change
+ * at all; here stands which KINDS of thing rest on it by that use. Whether one
+ * really stands is asked of the record, under its lock, when a person changes
+ * the link (`link-rests.ts` of the provider).
+ *
+ * The kinds come only from what a design says plainly: whom a button bills, a
+ * rate plan charges, a price is asked for, a paper is signed by or sent to. A
+ * link that is only shown asks nothing. A use nobody has ruled on closes it.
+ */
+import {
+  classifyLinkDependents,
+  LINK_DEPENDENT_REGISTRY,
+  type LinkDependentRule,
+  type LinkSetClassification,
+  linkSetMayBeEmitted,
+} from './link-set-dependents.js';
+import { stockPlaceRelations } from './link-set.js';
+
+/** What may stand on a record, in the order a person is told. */
+export const LINK_RESTS = [
+  'made',
+  'billed',
+  'paid',
+  'posted',
+  'sent',
+  'signed',
+  'agreed',
+  'booked',
+  'stock',
+] as const;
+export type LinkRest = (typeof LINK_RESTS)[number];
+
+/** Whoever a record is for: everything done for him rests on the link. */
+const ALL: readonly LinkRest[] = LINK_RESTS;
+
+interface LaterRule extends LinkDependentRule {
+  readonly rests?: readonly LinkRest[];
+}
+const emit = (reason: string, rests?: readonly LinkRest[]): LaterRule => ({
+  class: 'emit',
+  reason,
+  ...(rests && { rests }),
+});
+
+/**
+ * The uses ruled on for this slice. The older list stays as it is: "Lines take
+ * stock" and "Change place" ask it when an old change is applied again, and a
+ * design of before must keep its bytes.
+ */
+const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
+  'documentGenerations[].target.counterpartyRelationId': emit(
+    'whom the button bills, read at each press',
+    ALL,
+  ),
+  'documentGenerations[].target.sources[].counterpartyRelationId': emit(
+    'whose record is collected, read at each press',
+    ALL,
+  ),
+  'billingPlans[].bindings.agreedInterval.customerFieldId': emit(
+    'whom the rate plan charges, read at each billing',
+    ALL,
+  ),
+  'surfaces[].list.ordersInto.supplier': emit(
+    'who is ordered from; the buying list reads it live',
+    ALL,
+  ),
+  'surfaces[].list.ordersInto.place': emit(
+    'where the goods come in; the buying list reads it live',
+    ['stock'],
+  ),
+  'documentFields[].signers[].party.relationId': {
+    class: 'confirm',
+    reason: 'who signs; a request that is open stops (signature_recipient)',
+    rests: ['sent', 'signed'],
+  },
+  'surfaces[].list.madePlan.makes': emit('worked out at each read'),
+  'surfaces[].list.madePlan.place': emit('worked out at each read'),
+  'surfaces[].list.figures.sums[].rows.match': emit('list figure, read live'),
+  'surfaces[].calendarResourceRows.body.sources[].relationId': emit(
+    'where work is shown, read live',
+  ),
+  'formulaRules[].fieldAnchors[]': emit(
+    'where a rule is told; the rule is asked for the new record (S1)',
+  ),
+  'operations[].effect.keeps.afterArchive[]': emit(
+    'what an Archive leaves; asked when the other record is archived',
+  ),
+  'operations[].effect.keeps.whileLinked[].relationId': emit(
+    'what is agreed stays with its record; the writer refuses (kept-records.ts)',
+  ),
+});
+
+/** What rests on a use the older list knows already. */
+const RESTS_OF_OLDER: Readonly<Record<string, readonly LinkRest[]>> =
+  Object.freeze({
+    'customerLinks[].contactRelationId': ['sent', 'signed'],
+    'documentEmails[].customerRelationId': ['sent'],
+    'documentGenerations[].target.header[].from': ['made', 'billed'],
+  });
+
+const RULES: Readonly<Record<string, LinkDependentRule>> = Object.freeze({
+  ...LINK_DEPENDENT_REGISTRY,
+  ...LATER_RULES,
+});
+
+export interface LaterLink {
+  readonly classification: LinkSetClassification;
+  readonly mayChange: boolean;
+  /** The kinds asked of a record before its link changes. */
+  readonly asks: readonly LinkRest[];
+}
+
+export function laterLinkOf(
+  definition: unknown,
+  relationId: string,
+): LaterLink {
+  const classification = classifyLinkDependents(definition, relationId, RULES);
+  const asked = new Set(
+    classification.references.flatMap(
+      ({ path }) =>
+        LATER_RULES[path]?.rests ??
+        (Object.hasOwn(RESTS_OF_OLDER, path) ? RESTS_OF_OLDER[path]! : []),
+    ),
+  );
+  return Object.freeze({
+    classification,
+    mayChange: linkSetMayBeEmitted(classification),
+    asks: Object.freeze(LINK_RESTS.filter((one) => asked.has(one))),
+  });
+}
+
+type Row = Readonly<Record<string, unknown>>;
+const rows = (definition: unknown, key: string): readonly Row[] => {
+  const found = (definition as Row | null)?.[key];
+  return Array.isArray(found) ? (found as Row[]) : [];
+};
+const target = (reference: unknown) =>
+  String((reference as { targetId?: unknown } | undefined)?.targetId);
+const later = (operation: Row): boolean => {
+  const effect = operation.effect as Row | undefined;
+  return effect?.kind === 'setRelationEffect' && effect.later === true;
+};
+
+/** The links of a design the owner lets change later, by their operation. */
+export function laterLinks(definition: unknown): readonly {
+  readonly operationId: string;
+  readonly entityId: string;
+  readonly relationId: string;
+}[] {
+  return rows(definition, 'operations').flatMap((operation) =>
+    operation.lifecycle !== 'retired' && later(operation)
+      ? [
+          {
+            operationId: String(operation.operationId),
+            entityId: target((operation.effect as Row).entity),
+            relationId: String((operation.effect as Row).relationId),
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * A runtime below it would change such a link and ask nothing of the record,
+ * or refuse a required one it was told may change.
+ */
+export const LINK_LATER_OPERATION_READER = 254;
+export const declaresLaterLink = (definition: unknown): boolean =>
+  rows(definition, 'operations').some(later);
+
+/** Every link of a record type that belongs to it, and is no line's. */
+export function linksOf(definition: unknown, entityId: string): readonly Row[] {
+  const relations = rows(definition, 'relations').filter(
+    (one) => one.lifecycle !== 'retired',
+  );
+  if (
+    relations.some(
+      (one) =>
+        one.ownership === 'parentScopedChild' &&
+        target(one.sourceEntity) === entityId,
+    )
+  )
+    return [];
+  return relations.filter(
+    (one) =>
+      one.ownership === 'reference' &&
+      one.cardinality !== 'manyToMany' &&
+      target(one.sourceEntity) === entityId,
+  );
+}
+
+/** Where a booked record that is stock sits has its own button and checks. */
+export const isPlaceOfStock = (definition: unknown, relationId: string) =>
+  stockPlaceRelations(definition).has(relationId);
+
+/** Why a link cannot change later, as part of a sentence; null when it can. */
+export function laterLinkClosed(
+  definition: unknown,
+  relationId: string,
+): string | null {
+  const { classification, mayChange } = laterLinkOf(definition, relationId);
+  if (mayChange) return null;
+  const at = (one: RegExp) =>
+    classification.references.some(
+      (reference) =>
+        (reference.class === 'never' || reference.class === 'unclassified') &&
+        one.test(reference.path),
+    );
+  if (at(/^(?:openItem|postingRules|ledgerDimensions)|costObjectLink$/u))
+    return 'what is posted in the books names it';
+  if (at(/^documentGenerations|\.opens\./u))
+    return 'a button writes it, and it says where the record came from';
+  if (at(/\.booking\.|linkedSteps/u))
+    return 'a booking or a step of an action goes by it';
+  if (at(/custody|quantityEntries|\.structure\.|lineStock|documentPosting/u))
+    return 'stock is counted by it';
+  return 'nobody has checked yet what else in this application goes by it';
+}
+
+/** Asked of every change that is saved, whichever part came last. */
+export function laterLinkProblem(
+  definition: unknown,
+  nameOf: (relationId: string) => string,
+): string | null {
+  for (const { relationId } of laterLinks(definition)) {
+    const why = laterLinkClosed(definition, relationId);
+    if (why)
+      return `“${nameOf(relationId)}” may be changed on saved records now, and with this change it could not: ${why}. Take “May be changed later” off for it first, or leave this change out.`;
+  }
+  return null;
+}

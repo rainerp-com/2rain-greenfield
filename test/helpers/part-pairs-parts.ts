@@ -594,6 +594,17 @@ part(
   },
 );
 part(
+  'link.later',
+  'The customer of a job may be changed later',
+  'declareLinkLater',
+  {
+    kind: 'declareLinkLater',
+    entity: entity(JOB),
+    links: [relation(`${JOB}_customer`)],
+    change: 'yes',
+  },
+);
+part(
   'rule.clocksStopped',
   'A job finishes when nobody is clocked in',
   'guardMove',
