@@ -92,6 +92,7 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { recordsAbove } from './record-above.js';
+import { actionLineOwner, listCharges } from './record-writer-transaction.js';
 import { letGoLines } from './let-go.js';
 import { mergedInto } from './record-merge-state.js';
 import {
@@ -1780,7 +1781,14 @@ export async function executeBill(
             );
             continue;
           }
-          if (amount === null || amount === 0n) {
+          // LOST-UNIT-2: a line the action itself adds is one somebody chose to
+          // bill, also at 0.00: it stands on the invoice of the charges beside
+          // it and posts nothing. Alone it makes no invoice.
+          const atNothing =
+            amount === 0n &&
+            actionLineOwner(line.record_id) !== undefined &&
+            listCharges(sourceId).length > 0;
+          if (amount === null || (amount === 0n && !atNothing)) {
             skipped += 1;
             unbilled.push({
               unitId: unit?.id ?? line.record_id,

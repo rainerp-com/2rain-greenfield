@@ -35,6 +35,8 @@ import {
   LOST_BARE_STEPS,
   LOST_DATES_STEPS,
   LOST_STEPS,
+  LOST_TAXED_STEPS,
+  LOST_TOLD_STEPS,
 } from './lost-unit-design.js';
 
 const RENTAL = TYPES.rental;
@@ -63,6 +65,10 @@ export interface LostOptions {
   readonly dates?: true;
   /** With it: `LOST_AHEAD_STEPS`. */
   readonly ahead?: true;
+  /** `LOST_TOLD_STEPS`. */
+  readonly told?: true;
+  /** `LOST_TAXED_STEPS`. */
+  readonly taxed?: true;
   /** Without the step of the undo: the owner adds it on the page. */
   readonly undoLeft?: true;
 }
@@ -76,7 +82,11 @@ export function lostRelease(options: LostOptions = {}) {
           ? LOST_BARE_STEPS
           : options.undoLeft
             ? LOST_STEPS.slice(0, -1)
-            : LOST_STEPS,
+            : options.told
+              ? LOST_TOLD_STEPS
+              : options.taxed
+                ? LOST_TAXED_STEPS
+                : LOST_STEPS,
   );
   return {
     company,

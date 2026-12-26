@@ -214,7 +214,14 @@ export const handMark = (bookingId: string, planId: string) =>
 export type Standing = Pick<
   ChargeBalance,
   'issued' | 'byHand' | 'credits' | 'invoices' | 'loose' | 'drafted' | 'taxed'
->;
+> & {
+  /** LOST-UNIT-2: each line with its invoice, less its credits. */
+  readonly lines?: readonly {
+    readonly lineId: string;
+    readonly number: string;
+    readonly cents: string;
+  }[];
+};
 /** Every line and every credit once, whenever each was made. */
 export function addedUp(
   lines: readonly {
@@ -352,6 +359,16 @@ export async function standingOf(
   );
   return {
     ...addedUp(standing, credited, own),
+    lines: standing.map(({ line, number, cents }) => ({
+      lineId: line,
+      number,
+      cents: String(
+        credited.reduce(
+          (left, one) => (one.lineId === line ? left - one.cents : left),
+          BigInt(cents),
+        ),
+      ),
+    })),
     // An issued total above its own lines is the tax it was issued with.
     ...(standing.some((row) => row.taxed) && { taxed: true as const }),
     drafted: drafts
@@ -365,6 +382,58 @@ export async function standingOf(
       ...new Set(standing.map((row) => row.id)),
     ]),
   };
+}
+
+/**
+ * LOST-UNIT-2: what is billed too much, by invoice and days. Each part of the
+ * rule by itself: what its lines ask above its cost lies on its latest days.
+ * Null where the lines do not add up to the sum, because a line made by hand or
+ * one that was let go counts too: the sum is then said without them.
+ */
+export function overOn(
+  tooMuch: bigint,
+  lines: readonly {
+    readonly lineId: string;
+    readonly componentId: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+    readonly number: string;
+    readonly cents: string;
+  }[],
+  costs: Readonly<Record<string, string>>,
+  days: (period: { periodStart: string; periodEnd: string }) => string,
+): NonNullable<ChargeBalance['over']> | null {
+  const found: { number: string; days: string; cents: string; at: string }[] =
+    [];
+  for (const part of new Set(lines.map(({ componentId }) => componentId))) {
+    const own = lines
+      .filter(({ componentId }) => componentId === part)
+      .sort((a, b) => Date.parse(b.periodEnd) - Date.parse(a.periodEnd));
+    let above =
+      own.reduce((sum, { cents }) => sum + BigInt(cents), 0n) -
+      BigInt(costs[part] ?? '0');
+    for (const line of own) {
+      const cents = BigInt(line.cents);
+      if (above <= 0n) break;
+      if (cents <= 0n) continue;
+      const here = cents < above ? cents : above;
+      above -= here;
+      found.push({
+        number: line.number,
+        days: days(line),
+        cents: String(here),
+        at: line.periodEnd,
+      });
+    }
+  }
+  if (
+    !found.length ||
+    found.reduce((sum, { cents }) => sum + BigInt(cents), 0n) !== tooMuch
+  )
+    return null;
+  return found
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .map(({ number, days: on, cents }) => ({ number, days: on, cents }));
 }
 
 interface NetLine {
@@ -382,11 +451,13 @@ export const notBilledAgain = (
     readonly lineId: string;
     readonly componentId: string;
     readonly cents: string;
+    readonly periodStart?: string;
+    readonly periodEnd?: string;
   }[],
   credits: LineCredits,
   letGo: LetGoLines,
-): readonly NetLine[] =>
-  lines.map(({ lineId, componentId, cents }) => {
+) =>
+  lines.map(({ lineId, componentId, cents, periodStart, periodEnd }) => {
     const { own, other } = credits.get(lineId) ?? { own: 0n, other: 0n };
     return {
       lineId,
@@ -394,6 +465,7 @@ export const notBilledAgain = (
       cents: String(BigInt(cents) - own),
       other,
       letGo: letGo.get(lineId),
+      ...(periodStart && periodEnd ? { periodStart, periodEnd } : {}),
     };
   });
 const WAIVED_UNTOLD_WHY =
@@ -409,16 +481,22 @@ export async function chargeBalance(
   },
   standing: Standing,
   /** What of the issued lines counts as billed (`notBilledAgain`). */
-  lines: readonly NetLine[],
+  lines: readonly (NetLine & {
+    readonly periodStart?: string;
+    readonly periodEnd?: string;
+  })[],
   price: () => Promise<{
     readonly cents: string;
     readonly parts: Readonly<Record<string, string>>;
     /** What the lines that were let go count as billed under that price. */
     readonly waived?: ReadonlyMap<string, bigint | null>;
   }>,
+  /** LOST-UNIT-2: how the days of a line are said, to name them. */
+  days?: Parameters<typeof overOn>[3],
 ): Promise<ChargeBalance> {
   const { exchanged, givesBack, ...rest } = told;
-  const known = { ...rest, ...standing };
+  const { lines: net = [], ...stands } = standing;
+  const known = { ...rest, ...stands };
   const unknown = (why: string) => ({
     ...known,
     cost: '0',
@@ -468,9 +546,24 @@ export async function chargeBalance(
       ...(free.length && { letGo: { cents: String(letGo), lines: free } }),
       ...(givesBack && { drafts: String(above > 0n ? above : 0n) }),
     };
-    return untold && owedOf(balance).owed >= 0n
-      ? unknown(WAIVED_UNTOLD_WHY)
-      : balance;
+    if (untold && owedOf(balance).owed >= 0n) return unknown(WAIVED_UNTOLD_WHY);
+    const byLine = new Map(net.map((line) => [line.lineId, line]));
+    const { byHand } = owedOf(balance);
+    const over =
+      days && byHand < 0n
+        ? overOn(
+            -byHand,
+            lines.flatMap(({ lineId, componentId, periodStart, periodEnd }) => {
+              const line = byLine.get(lineId ?? '');
+              return line && periodStart && periodEnd
+                ? [{ ...line, componentId, periodStart, periodEnd }]
+                : [];
+            }),
+            parts,
+            days,
+          )
+        : null;
+    return over ? { ...balance, over } : balance;
   } catch (error) {
     return unknown(
       error instanceof BillingReviewRefusal

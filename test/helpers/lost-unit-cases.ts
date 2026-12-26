@@ -181,6 +181,12 @@ export const LOST_CASES: readonly LostCase[] = [
       const [bill, ...others] = await w.bills(known);
       assert.deepEqual(others, []);
       assert.equal(Number(bill!.total), 525);
+      // LOST-UNIT-2: what was read stands on the invoice too.
+      assert.match(w.said(reviewed), /› is charged at 0\.00/u);
+      assert.deepEqual(
+        bill!.lines.map(({ amount }) => Number(amount)),
+        [500, 25, 0],
+      );
       assert.equal(bill!.state, 'open');
       assert.equal(await w.state(TYPES.unit, unit), 'lost');
       // That invoice is the undo's too, though no line of the loss is on it:
@@ -295,7 +301,15 @@ export const LOST_CASES: readonly LostCase[] = [
       const rent = bill!.lines.find(({ amount }) => Number(amount) === 500)!;
       const credit = await w.credit(bill!.id, rent.id, '100');
       const number = await w.numberOf(TYPES.credit, credit);
-      await refused(w, UNDO, rental, new RegExp(number, 'u'));
+      await refused(
+        w,
+        UNDO,
+        rental,
+        new RegExp(
+          `Invoice ${bill!.number!} cannot be made void: credit ${number} takes back CAD 100[.]00 of [^.]*20[0-9]{2}[.]`,
+          'u',
+        ),
+      );
     },
   },
   {
@@ -440,8 +454,14 @@ export const LOST_BARE_CASES: readonly LostCase[] = [
       const reviewed = await w.review(REPORT, rental, w.lostOn(w.day(-8)));
       const said = w.said(reviewed);
       assert.ok(reviewed.grant, said);
-      assert.match(said, new RegExp(number, 'u'));
-      assert.match(said, /100\.00/u);
+      // LOST-UNIT-2: which invoice, which days, how much; never a choice.
+      assert.match(
+        said,
+        new RegExp(
+          `That is CAD 100[.]00 too much: ${number}, [^;.]*20[0-9]{2}, 100[.]00 too much[.] For it, give a credit for CAD 100[.]00 on ${number}[.]`,
+          'u',
+        ),
+      );
       await w.confirm(REPORT, reviewed);
       // Every charge stands once, and nothing is taken off by itself.
       assert.deepEqual(
@@ -454,7 +474,15 @@ export const LOST_BARE_CASES: readonly LostCase[] = [
         .lines[0]!;
       const credit = await w.credit(early.id, rent.id, '100');
       const named = await w.numberOf(TYPES.credit, credit);
-      await refused(w, UNDO, rental, new RegExp(named, 'u'));
+      await refused(
+        w,
+        UNDO,
+        rental,
+        new RegExp(
+          `credit ${named} gave back CAD 100[.]00 of invoice ${number}, [^.]*20[0-9]{2}[.] .* Void credit ${named} first`,
+          'u',
+        ),
+      );
     },
   },
   {

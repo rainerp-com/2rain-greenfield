@@ -27,6 +27,7 @@ import {
   linkedStepTargets,
   listedSteps,
 } from '../../packages/customization/src/linked-step.js';
+import { documentTaxLineMakers } from '../../packages/customization/src/apply/document-tax.js';
 import {
   bookingRuleTargets,
   draftResourceStatusChange,
@@ -398,5 +399,92 @@ export const LOST_AHEAD_STEPS: readonly Step[] = LOST_BARE_STEPS.map((step) =>
       }
     : step,
 );
+/** LOST-UNIT-2: as the first one, where whoever reports a loss, or takes the
+ * report back, also says why, and the order's page lists its changes. */
+export const LOST_TOLD_STEPS: readonly Step[] = LOST_STEPS.flatMap((step) => {
+  if (step.name !== 'Report lost, and back') return [step];
+  return [
+    {
+      name: 'The order says why, and its page lists what changed',
+      draft: () =>
+        set([
+          {
+            kind: 'addField',
+            entity: order,
+            field: { label: 'Why', type: 'text' },
+          },
+          {
+            kind: 'declareChangeHistory',
+            entity: order,
+            show: true,
+          },
+        ]),
+    },
+    {
+      name: step.name,
+      draft: (authored: Parameters<Step['draft']>[0]) => {
+        const action = structuredClone(step.draft(authored)) as {
+          transitions: { asks?: string[] }[];
+        };
+        for (const one of action.transitions)
+          one.asks = [...(one.asks ?? []), field(`${TYPES.rental}_why`)];
+        return action;
+      },
+    },
+  ];
+});
+/** LOST-UNIT-2: as the first one, with sales tax on the invoice. The company's
+ * own rules name the code of rent and of what is replaced; a delivery has a
+ * code of its own. The order says the place. Every code is invented. */
+export const LOST_TAXED_STEPS: readonly Step[] = [
+  ...LOST_STEPS.slice(0, LOST_BASE.length + lossSetup.length),
+  {
+    name: 'An order says where it is used',
+    draft: () => ({
+      kind: 'addField',
+      entity: order,
+      field: { label: 'Used at', type: 'text' },
+    }),
+  },
+  {
+    name: 'Sales tax on customer invoices and credit notes',
+    draft: (authored) => {
+      const makers = documentTaxLineMakers(authored, entity(TYPES.invoice));
+      const of = (words: RegExp) => {
+        const [found, ...more] = makers.filter(({ label }) =>
+          words.test(label),
+        );
+        assert.ok(
+          found && !more.length,
+          `${String(words)}: ${makers.map(({ label }) => label).join(' | ')}`,
+        );
+        return found.maker;
+      };
+      return set([
+        {
+          kind: 'declareDocumentTax',
+          schemaVersion: 'v6',
+          entity: entity(TYPES.invoice),
+          rules: {
+            places: [
+              { entity: order, field: field(`${TYPES.rental}_used_at`) },
+            ],
+          },
+          lineCodes: [
+            { maker: of(/Time rates/u), kind: 'Rent' },
+            { maker: of(/Delivery/u), code: 'ONLY-A' },
+            { maker: of(/Bill losses/u), kind: 'Replacement' },
+          ],
+        },
+        {
+          kind: 'declareDocumentTax',
+          schemaVersion: 'v6',
+          entity: entity(TYPES.credit),
+        },
+      ]);
+    },
+  },
+  ...reportLost,
+];
 export const composeLost = (steps = LOST_STEPS) => composeSteps(steps);
 export type { CustomizationPatch };

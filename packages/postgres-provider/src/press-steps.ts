@@ -31,6 +31,8 @@ import {
   StepNothingToPost,
   stepRequestKey,
 } from '../../runtime/src/step-actions.js';
+import { centsText } from '../../canonical-model/src/taken-billing-words.js';
+import { periodInWords } from './billing-members.js';
 import { billingPlansIn } from './billing-quote.js';
 import { creditLinesOn } from './billing-credited.js';
 import { planJournalMirrors } from './entry-plan.js';
@@ -751,15 +753,42 @@ async function addLine(
       ...(numbered ? { numbered } : {}),
     }),
     ...(onHand && numbered ? { takes: number! } : {}),
-    notes: onHand
-      ? numbered
-        ? [`${namedRecord(unit)}: ${numbered} leaves stock.`]
-        : []
-      : [
-          `${namedRecord(unit)}${numbered ? `, ${numbered},` : ''} is not in stock, so nothing is taken out of stock for it.`,
-        ],
+    notes: [
+      ...(onHand
+        ? numbered
+          ? [`${namedRecord(unit)}: ${numbered} leaves stock.`]
+          : []
+        : [
+            `${namedRecord(unit)}${numbered ? `, ${numbered},` : ''} is not in stock, so nothing is taken out of stock for it.`,
+          ]),
+      // LOST-UNIT-2: a price of nothing is a price, and is read before the yes.
+      ...(/^0*(?:[.]0*)?$/u.test(
+        String(values[billedAt(view, line.parentRelationId) ?? ''] ?? 'none'),
+      )
+        ? [`${namedRecord(unit)} is charged at 0.00.`]
+        : []),
+    ],
   };
 }
+
+/** What the lines of a table are billed at, by the button that bills them. */
+const billedAt = (view: RequestRuntimeView, relationId: string) =>
+  (
+    view.projections.surface.payload as {
+      readonly documentGenerations?: readonly {
+        readonly target: {
+          readonly kind: string;
+          readonly lines?: {
+            readonly relationId?: string;
+            readonly amountFieldId?: string;
+          };
+        };
+      }[];
+    }
+  ).documentGenerations?.find(
+    ({ target }) =>
+      target.kind === 'bill' && target.lines?.relationId === relationId,
+  )?.target.lines?.amountFieldId;
 
 export function pressStep(
   read: PressStepRead,
@@ -1113,8 +1142,9 @@ export async function takeBackPlan(
       return stop(
         'Somebody changed a part of it at this moment. Nothing was undone. Try again.',
       );
-  await refuseUsed(read, company, invoices);
-  await refuseCredited(read, record, company, invoices, press.at);
+  const charged = await chargedLines(read, record, company);
+  await refuseUsed(read, company, invoices, charged);
+  await refuseCredited(read, company, invoices, press.at, charged);
   return {
     digest: digestOf({
       press: press.key,
@@ -1201,6 +1231,65 @@ function putBackOperation(
   )?.operationId;
 }
 
+/** LOST-UNIT-2: a line a price rule charged this record on an issued invoice,
+ * with its days in words. */
+interface ChargedLine {
+  readonly documentId: string;
+  readonly documentType: string;
+  readonly currency: string;
+  readonly days: string;
+}
+/** Every one that stands, also of a rule that is gone since. */
+async function chargedLines(
+  { client, view }: PressStepRead,
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string,
+): Promise<ReadonlyMap<string, ChargedLine>> {
+  const found = new Map<string, ChargedLine>();
+  const plans = billingPlansIn(view.projections.surface.payload).filter(
+    ({ bindings }) => bindings?.drafts,
+  );
+  const [first] = plans;
+  if (!first) return found;
+  const asked = new Set(plans.map(({ id }) => id));
+  for (const plan of asked) {
+    const { rows } = await client.query<{
+      state: {
+        readonly livePlans: readonly string[];
+        readonly lines: readonly {
+          readonly lineId: string;
+          readonly documentId: string;
+          readonly issued: boolean;
+          readonly released: boolean;
+          readonly periodStart: string;
+          readonly periodEnd: string;
+          readonly currency: string;
+        }[];
+      };
+    }>('SELECT platform.billing_coverage_state($1,$2,$3,$4) AS state', [
+      company,
+      record.entityId,
+      record.recordId,
+      plan,
+    ]);
+    const { livePlans, lines } = rows[0]!.state;
+    for (const one of livePlans) asked.add(one);
+    const own = plans.find(({ id }) => id === plan) ?? first;
+    const zone = own.bindings!.agreedInterval?.zone ?? 'UTC';
+    for (const line of lines)
+      if (line.issued && !line.released)
+        found.set(line.lineId, {
+          documentId: line.documentId,
+          documentType: own.bindings!.drafts!.documentEntityId,
+          currency: line.currency,
+          days: periodInWords(zone, {
+            periodStart: new Date(line.periodStart).toISOString(),
+            periodEnd: new Date(line.periodEnd).toISOString(),
+          }),
+        });
+  }
+  return found;
+}
 /** Rule 6: an invoice of the press that money was used on, or that a credit
  * takes lines of, is not made void: what relies on it is named, with the way
  * out. The void asks once more under its own locks. */
@@ -1208,6 +1297,7 @@ async function refuseUsed(
   read: PressStepRead,
   company: string,
   invoices: TakeBackPlan['invoices'],
+  charged: ReadonlyMap<string, ChargedLine>,
 ): Promise<void> {
   const { client, storage, view, scope, under } = read;
   const items = catalogOf(view).flatMap((op) =>
@@ -1287,8 +1377,12 @@ async function refuseUsed(
           await naming(lines.entityId, lines.relationId, invoice.recordId),
         )
       : [];
-    for (const number of new Set(credits.map((one) => one.number)))
-      found.push(`credit ${number} takes back lines of it`);
+    for (const { number, lineId, cents } of credits) {
+      const line = charged.get(lineId);
+      found.push(
+        `credit ${number} takes back ${line ? `${line.currency} ${centsText(cents)} of ${line.days}` : `${centsText(cents)} of a line of it`}`,
+      );
+    }
     if (found.length)
       stop(
         `Invoice ${invoice.number} cannot be made void: ${[...new Set(found)].join('; ')}. Release what is used on it and void its credits first. Nothing was undone.`,
@@ -1299,47 +1393,28 @@ async function refuseUsed(
 /** Rule 15: rent of this record on another invoice that was credited since the
  * press. After the undo that time would be owed again and nobody would bill it. */
 async function refuseCredited(
-  { client, storage, view, scope }: PressStepRead,
-  record: { readonly entityId: string; readonly recordId: string },
+  read: PressStepRead,
   company: string,
   invoices: readonly { readonly recordId: string }[],
   since: Date,
+  charged: ReadonlyMap<string, ChargedLine>,
 ): Promise<void> {
-  const plans = billingPlansIn(view.projections.surface.payload);
-  const types = new Set(
-    plans.flatMap(({ bindings }) =>
-      bindings?.drafts ? [bindings.drafts.documentEntityId] : [],
-    ),
-  );
-  if (!types.size) return;
+  const { client, storage, view, scope } = read;
   const own = new Set(invoices.map(({ recordId }) => recordId));
-  const lines = new Set<string>();
-  // Also what a price rule charged that is gone since.
-  const asked = new Set(plans.map(({ id }) => id));
-  for (const plan of asked) {
-    const { rows } = await client.query<{
-      state: {
-        readonly livePlans: readonly string[];
-        readonly lines: readonly {
-          readonly lineId: string;
-          readonly documentId: string;
-          readonly issued: boolean;
-          readonly released: boolean;
-        }[];
-      };
-    }>('SELECT platform.billing_coverage_state($1,$2,$3,$4) AS state', [
-      company,
-      record.entityId,
-      record.recordId,
-      plan,
-    ]);
-    const { livePlans, lines: charged } = rows[0]!.state;
-    for (const one of livePlans) asked.add(one);
-    for (const line of charged)
-      if (line.issued && !line.released && !own.has(line.documentId))
-        lines.add(line.lineId);
-  }
-  for (const type of types) {
+  const others = [...charged].filter(
+    ([, { documentId }]) => !own.has(documentId),
+  );
+  const said: string[] = [];
+  const numbers = new Set<string>();
+  for (const type of new Set(others.map(([, one]) => one.documentType))) {
+    const numberField = catalogOf(view).flatMap((op) =>
+      'openItem' in op &&
+      op.openItem &&
+      'item' in op.openItem &&
+      op.openItem.item.entityId === type
+        ? [op.openItem.item.numberFieldId]
+        : [],
+    )[0];
     const credits = await creditLinesOn(
       client,
       {
@@ -1350,20 +1425,35 @@ async function refuseCredited(
         scope: { ...scope, company },
       },
       type,
-      [...lines],
+      others.flatMap(([lineId, one]) =>
+        one.documentType === type ? [lineId] : [],
+      ),
     );
-    for (const { entityId, recordId, number } of credits) {
+    for (const { entityId, recordId, number, lineId, cents } of credits) {
       const after = await client.query(
         `SELECT FROM platform.trust_business_change_documents
           WHERE (tenant_id,environment_id,record_type,record_id)=($1,$2,$3,$4) AND recorded_at>$5 LIMIT 1`,
         [scope.tenantId, scope.environmentId, entityId, recordId, since],
       );
-      if (after.rowCount)
-        stop(
-          `This cannot be taken back: credit ${number} gave back time billed on an earlier invoice since. After taking it back that time would be owed again and nobody would bill it. Void credit ${number} first.`,
-        );
+      if (!after.rowCount) continue;
+      const line = charged.get(lineId)!;
+      const invoice =
+        numberField &&
+        (
+          await cellsOf(read, { entityId: type, recordId: line.documentId }, [
+            numberField,
+          ])
+        )[numberField];
+      numbers.add(number);
+      said.push(
+        `credit ${number} gave back ${line.currency} ${centsText(cents)} of invoice ${invoice ?? 'without a number'}, ${line.days}`,
+      );
     }
   }
+  if (said.length)
+    stop(
+      `This cannot be taken back: since then ${said.join('; ')}. After taking it back that time would be owed again and nobody would bill it. Void ${[...numbers].map((number) => `credit ${number}`).join(' and ')} first.`,
+    );
 }
 
 /** The one plan of both entries, before the first of them. */

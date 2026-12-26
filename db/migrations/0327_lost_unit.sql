@@ -722,11 +722,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT max(CASE WHEN x.state='returned' THEN (SELECT max(ev.effective_end) FROM north_star_internal.booking_current_evidence(x) ev
           WHERE ev.evidence_kind='use' AND NOT ev.voided)
       WHEN x.state='inUse' OR upper(x.agreed_interval)>north_star_internal.booking_now() THEN 'infinity'
-      WHEN x.state='confirmed' AND x.fulfilment_mode<>'tracked' THEN upper(x.agreed_interval) END)
+      -- Its hours over, the engine calls one that nobody hands over 'completed'.
+      WHEN x.state IN ('confirmed','completed') AND x.fulfilment_mode<>'tracked' THEN upper(x.agreed_interval) END)
     FROM platform.booking_commitments x
     WHERE (x.tenant_id,x.environment_id,x.owner_key)=(f.tenant_id,f.environment_id,f.owner_key) AND x.parent_id IS NULL
       AND x.booking_id<>f.booking_id AND x.binding->>'operation' IS DISTINCT FROM 'recordOutage'
-      AND (x.state IN ('confirmed','inUse','returned') OR x.state='hold' AND x.deadline>north_star_internal.booking_now())
+      AND (x.state IN ('confirmed','completed','inUse','returned') OR x.state='hold' AND x.deadline>north_star_internal.booking_now())
 $$;
 
 -- The roles of this record whose last booking ended because its unit was lost, for its page and for

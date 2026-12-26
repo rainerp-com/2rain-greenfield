@@ -1440,6 +1440,11 @@ export async function reviewChargeBinding(
           booked: corrected.booked,
           byNow: corrected.out,
         }),
+      (period) =>
+        periodInWords(b.agreedInterval!.zone, {
+          periodStart: iso(period.periodStart)!,
+          periodEnd: iso(period.periodEnd)!,
+        }),
     );
     const { kind, words } = balanceWords(balance);
     if (
