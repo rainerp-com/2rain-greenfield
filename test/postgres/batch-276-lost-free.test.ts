@@ -46,11 +46,10 @@ test(
     const [bill, ...more] = await w.bills();
     assert.deepEqual(more, []);
     assert.equal(bill!.state, 'open');
-    // The week and the started day are one line, the delivery the other; none
-    // is of the unit.
+    // The week, the started day and the delivery; no line is of the unit.
     assert.deepEqual(
       bill!.lines.map(({ amount }) => Number(amount)),
-      [500, 25],
+      [400, 100, 25],
     );
     assert.deepEqual(await lines(), [['1100 D 52500', '4000 C 52500']]);
 
