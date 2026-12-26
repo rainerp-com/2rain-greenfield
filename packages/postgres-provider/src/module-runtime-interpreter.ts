@@ -3104,7 +3104,7 @@ export class PostgresModuleRuntimeInterpreter
           entity.entityId,
           effect.transition.targetId,
         );
-        const record = await withModuleRuntimeRole(client, () =>
+        const pressed = await withModuleRuntimeRole(client, () =>
           loadRawRecord(
             client,
             entity,
@@ -3115,15 +3115,16 @@ export class PostgresModuleRuntimeInterpreter
             request.company,
           ),
         );
-        if (!record || !rules.length)
+        if (!pressed || !rules.length)
           throw new LinkedStepRefusalError(
             'unavailable',
             effect.linkedSteps![0]!.stepId,
           );
-        return readRules(rules, {
-          ...record,
+        // FACTS-OF-DATES-1: and whether each link it asks about is filled in.
+        const record = {
+          ...pressed,
           values: {
-            ...record.values,
+            ...pressed.values,
             ...(await linkAnswers(
               client,
               storage,
@@ -3132,7 +3133,8 @@ export class PostgresModuleRuntimeInterpreter
               askedLinks(rules),
             )),
           },
-        });
+        };
+        return readRules(rules, record);
       },
     );
     return askRules(read, { tenant: request.context.tenantId });
