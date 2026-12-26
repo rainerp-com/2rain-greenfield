@@ -38,9 +38,14 @@ Branch `packet/STARTER-2` from `packet/BATCH-276` `cbb12a54e`. Data and one gene
 - **2.** Stages chosen for taking goods stay exactly as chosen, and so does the stage lines wait from. Where none was chosen it is every stage but Draft, Closed and Cancelled, and the step says so. A company's own action that ends the record lets the stock go, as the platform asks.
 - **3.** An approval on Open stays; nothing is held or taken before it. "Open over the limit" would go round it, so that step says in words what to add yourself.
 - **4.** Every starter has its panel. The packing slip and the records of goods sent back have names of the starter's own. Two documents with one number prefix are refused in words. Proof: a second small starter, a repair counter, only in `test/helpers/starter-counter.ts`. The signed-in Builder still shows the first alone.
-- **5.** What a step would add is worked out once per page: 2.4 s with 1 waiting draft, 2.5 s with 20.
+- **5.** What a step would add is worked out once per page, also where it cannot be drafted: 2.4 s with 1 waiting draft, 2.5 s with 20; a test counts the reads.
 - **6.** A refund of 10.00 (0.00 left, a second one refused, cash 60.00, 110.00 on both sides); "Open over the limit" refused to who lost the right; one step rolled back, the others live. An undone step reads "Not live: its change stands under Changes", not "Ready": it is approved already and is switched on there.
 - **7.** `starter2-change-asks` now fails on the missing approval itself; `starter2-second-way-holds` declares the platform's own refusal ("with nothing held").
+
+## Review, round 2: ACCEPT at `c3370c9b9` (`claude/review-STARTER-2`), three small build-ins
+1. A live workflow whose stored body is damaged or no longer parses keeps the page open too: same panel, same refusal, Roll back there, and the workflow stays listed with the words that its code cannot be read (`own-numbering-automation`).
+2. The test of point 5 counts reads, not seconds; it goes red when a step that cannot be drafted is worked out again for each draft.
+3. A company that never chose where goods are taken and has a stage before Open is told in one sentence what to choose and under which form; chosen there, the step goes.
 
 ## Proof, all figures by hand
 - **`starter-complete`, clicked from a blank company:** 21 steps in five approvals; 20 at 2.50 in 12 and 8, billed 50.00 and paid; 6 at 10.00 hold 6, 16 hold 14 and 2 are still to order; 60.00 invoiced and collected; one back, credit 10.00; stock 15 at 37.50; 100.00 limit and 160.00 on order: stopped, 60.00 over; trial balance 110.00 and 110.00.
