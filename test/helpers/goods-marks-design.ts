@@ -33,10 +33,12 @@ function partsBack(design: Json): Json {
   return changed(design, change);
 }
 
-/** `plain` leaves the kind out: the same lists and links, and nothing else. */
+/** `plain` leaves the kind out: the same lists and links, and nothing else.
+ * `also` names more record types that get a link to the shop and give it. */
 export function goodsMarksDesign(
   plain = false,
   base = partsBack(finishDesign()),
+  also: readonly string[] = [],
 ): Json {
   const linked = [
     {
@@ -45,7 +47,12 @@ export function goodsMarksDesign(
       companyOwnership: 'tenantShared',
       fields: [{ type: 'text', label: 'Name' }],
     },
-    ...[entity('location'), entity(JOB), entity(OUTSIDE)].map((from) => ({
+    ...[
+      entity('location'),
+      entity(JOB),
+      entity(OUTSIDE),
+      ...also.map(entity),
+    ].map((from) => ({
       kind: 'addLink',
       entity: from,
       label: 'Shop',
@@ -56,7 +63,7 @@ export function goodsMarksDesign(
   const sources = resultMarkSources(linked).filter((s) => s.list === SHOP);
   assert.deepEqual(
     [...new Set(sources.map((s) => s.id))].sort(),
-    [BILL_SHOP, JOB_SHOP, PLACE_SHOP].sort(),
+    [BILL_SHOP, JOB_SHOP, PLACE_SHOP, ...also.map(shopLink)].sort(),
   );
   return changed(linked, {
     kind: 'declareResultMark',

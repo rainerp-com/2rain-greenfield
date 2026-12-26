@@ -8,6 +8,7 @@
  * | 4 of the 10 come back                   | 240.00 | 250.00 |            |
  * | North's job takes 40.00 from South's    | 280.00 | 250.00 |            |
  * | 7.00 from a shelf of no shop            | 280.00 | 250.00 | 7.00       |
+ * | the slip's line says South: 7.00 more for South, whatever job or shelf   |
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,7 +16,12 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { goodsMarksWorld } from '../helpers/goods-marks-world.js';
+import {
+  goodsMarksDesign,
+  goodsMarksWorld,
+} from '../helpers/goods-marks-world.js';
+
+const SLIP_LINES = 'custom_jobs_lines_stock_slip_lines';
 
 test(
   'goods sold, used and back carry the shop they had when they went',
@@ -24,7 +30,12 @@ test(
     await withEphemeralPostgres(
       'goods-marks-taken',
       async ({ connection, pool }) => {
-        const w = await goodsMarksWorld('goods-marks-taken', connection, pool);
+        const w = await goodsMarksWorld(
+          'goods-marks-taken',
+          connection,
+          pool,
+          goodsMarksDesign(undefined, undefined, [SLIP_LINES]),
+        );
         try {
           const { North, South } = w.names;
           const north = await w.shelfOf('NORTH', North);
@@ -219,6 +230,29 @@ test(
                   North: 40000,
                   South: 25000,
                 },
+                'goods stand on the wrong shop',
+              );
+            },
+          );
+
+          await t.test(
+            "the slip's own line decides before the job and the shelf",
+            async () => {
+              // The job and the shelf are North's both.
+              await w.belongs('location', w.main, North);
+              const before = await w.byShop();
+              const slip = await w.takeSlip(
+                await w.jobFor('Job L', North, [[bare, '1']]),
+              );
+              const [line] = await w.linesOf(
+                SLIP_LINES.slice(0, -'_lines'.length),
+                slip,
+              );
+              await w.belongs(SLIP_LINES, line!, South);
+              await w.confirmTake(slip);
+              assert.deepEqual(
+                await w.byShop(),
+                { ...before, South: (before.South ?? 0) + 700 },
                 'goods stand on the wrong shop',
               );
             },
