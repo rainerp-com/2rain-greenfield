@@ -1,36 +1,59 @@
 # FILE-OFF-1 — a file is taken off a record with a reason, and put back
 
-Status: BUILDING
+Status: BUILDING (code final; the last gates run)
 CI tier: pending full
 Branch `packet/FILE-OFF-1` from `packet/BATCH-277` 13bc904ac. Critical by content: who may do it, company separation, and the files that signatures and invoices rest on. No right, role, account or tax rule is added.
 
 **Question for the owner:** may a role take off other people's files? Not built. Today only the person who added a file, and whoever holds all rights on that record's files, can.
 
+## Missing, slice
+- **Missing** (TASKS-REPAIR, F2): a photo or file added to a record stayed there for ever.
+- **Slice:** "Take off" with a reason beside a file, the list "Taken off" with who, when, which file and why, "Open" and "Put back", for every record type with files. Nothing is erased.
+
 ## What exists and is reused
 - A published file is immutable (0048) and stays so: version, bytes and audit are never touched. `document_versions.actor_id` says who added it.
-- `document_fields(…, 'upload')` is the one question for "may this person add files to this record", with the record's read right, the company and the attach right in it. The same question is asked here, so where files may not be added none is taken off or put back. No stage limits adding files today; if one ever does it stands in that question.
-- The locks of a publication, in its order: live release, rights, record `FOR SHARE`, documents lock (FILES-STAGING §4.9). A move holds the record `FOR UPDATE`, so a move and a take-off come one after the other.
-- Parts that stand in no design and are opened by name (`staff open-kinds`, as `lotExpiry`): the row is `takeOffFiles`. Closed: page, lists and answers are as before.
+- `document_fields(…, 'upload')` is the one question for "may this person add files to this record". It is asked here too, so where files may not be added none is taken off or put back. No stage limits adding files today; if one ever does, it stands in that question.
+- The locks of a publication, in its order: live release, rights, record `FOR SHARE`, documents lock. A move holds the record `FOR UPDATE`, so the two come one after the other.
+- Parts that stand in no design and are opened by name (`staff open-kinds`, as `lotExpiry`): `takeOffFiles`. Closed, page and lists are as before.
 
 ## What is new (migration 0353)
-1. **`platform.document_link_events`**, append-only: file, number, off or on, reason, who, when, the record's revision. The last row says how it stands. RLS and the immutability trigger as its siblings; no table grant.
-2. **`platform.turn_document_link`**, the one door for both presses. Who: the person who added the file, while they may add files to the record; or all rights on the record's files, which is view, download, upload, attach **and** voiding a signature. The last one is what no tick of a role brings (ROLE-CHOICES-1), so ticks alone never make an owner. Anybody else is refused in words. The press names how many changes it saw, so of two people at one moment the second reads that it changed.
-3. **What holds a file**, each refused in a sentence that names it: a paper made here; a signature; an invoice issued while the file was on it (its number); a customer link; an update or an email to a customer. Asked by the version itself in every table that names one.
-4. **`platform.document_link_changes`**: what was taken off and put back on this record, by whom, when and why, and which files this person may take off. Names under the rule of the list of changes: a colleague of another company is not named. The file opens by `read_document_version`, whose text stays.
-5. **Page:** "Take off" beside each such file, one question for the reason, and the list "Taken off" with "Open" and "Put back".
+1. **`platform.document_link_events`**, append-only: file, number, off or on, reason, who, when, the record's revision. The last row says how it stands. No table grant.
+2. **`platform.turn_document_link`**, the one door. Who: the person who added the file, while they may add files to the record; or all rights on the record's files: view, download, upload, attach **and** voiding a signature. No tick of a role brings the last one, so ticks never make an owner. The press names how many changes it saw: of two people at one moment the second reads that it changed; the same press sent twice is one.
+3. **What holds a file**, refused in a sentence that names it: a signature; a customer's answer; a link for a customer (by its name); an email to a customer (by its number); an invoice issued while the file was on it (by its number); a paper made here.
+4. **`platform.document_link_changes`**: the list, and which files this person may take off. A person of another company is not named, as in the list of changes.
+5. **Page:** the two buttons, one question for the reason, the list. `/documents`: `changes`, `take-off`, `put-back`; the reason goes in the body, never in the address.
 
-## Doors and functions that change, each from its last text
-- `list_document_versions` (0060): without files that are off.
-- `document_publish_stage` (0136) and `contact_upload_publish` (0128): a file that is off no longer fills its field or category. Putting back asks the same limits.
-- `north_star_internal.transition_guard_evidence` (0087): it no longer counts for a stage that demands a photo. A record already past that stage stays.
-- `north_star_internal.move_approval_attachments` (0119): an approval that waits goes stale out loud, as it does when a file is added.
-- `/documents`: `changes`, `take-off`, `put-back`. `DocumentGateway`: three optional methods.
+## What follows at once, each function from its last text
+- `list_document_versions` (0060): lists and counts. `read_document_version` stays: who may read the file opens it from "Taken off".
+- `document_publish_stage` (0136), `contact_upload_publish` (0128): the place is free again, for staff and for a customer. Putting back asks the same limits.
+- `transition_guard_evidence` (0087): an action that needs a photo asks again. A record already past it stays.
+- `move_approval_attachments` (0119): an approval that waits goes stale out loud, as when a file is added; put back, it stands again.
 - `staff_member_closed_part` is not stated again: nothing here is written in a design, so no change can carry it.
 
 ## Decided here
 - FILES-STAGING §4.9 refused a file that a past move or approval relied on, and knew no way back. The brief rules otherwise on both.
-- A file the customer sent through a link: only the owner may take it off (no colleague added it). The customer's page keeps its receipt, "received": that is what happened, and it lists no files of the record.
-- Bytes that are off still count against the store, because nothing is erased.
+- "Needs 2 photos": the rule there is today asks for at least one file in a place, not for a number. It follows; a number was not built.
+- A file the customer sent through a link: only the owner takes it off, because no colleague added it. The customer's page keeps its receipt, "received": that is what happened, and it lists no files of the record.
+- Who added a file may also put it back after the owner took it off; the history says both.
+- The part is opened for the installation, not for one company in it: it is no part of a company's design.
+- Bytes that are off count against the store, because nothing is erased. No report of files exists; every reader of files goes through the functions above.
+- "Undo this press" goes on treating a record with a file that is off as touched, and closing the part again leaves files as they stand.
 
 ## Where it meets others
-READ-LINK-90-1: a link names its paper in `contact_grants`, asked whatever its days are. ROLE-PDF-1: papers made here are held for everybody; its new right changes nothing here.
+READ-LINK-90-1: a link names its paper in `contact_grants`, asked whatever its days are; its 0353 and this one need numbers at the join. ROLE-PDF-1: papers made here are held for everybody, so its new right changes nothing here; `document-attachments.ts` meets textually.
+
+## Controls (`test/evidence/FILE-OFF-1.expected-red.json`), all ten run red and restored here
+`file-off-only-who-added-or-owns`, `-ticks-make-no-owner`, `-while-they-may-add`, `-closed-until-opened`, `-changes-stay-in-the-company`, `-stranger-not-named`, `-signature-holds`, `-customer-link-holds`, `-issued-invoice-holds`, `-approval-sees-it`.
+**Older controls that follow restated text to 0353, 19, for the orchestrator to run:** DOCS-1 `documents-publication-audit`, `-stored-quota`, `-sql-page-size`, `-rejected-scan-cannot-publish`, `-stage-authority-revocation`, `generated-pdf-file-category-list`, `-count`, `-retention`; FILES-STAGING-1 `files-staging-c7-attach-authority`, `-c8-fence-epoch`, `-c8-release-fence`, `-c24-null-revision`; X14-CUSTOMER-LINKS-S2 `x14-s2-publication-live-grant`, `-stage-grant`, `-clean-verdict`, `-slot-unique`, `-demo-policy`, `-scan-policy`; X3-GUARDED-MOVES `x3-foreign-photo-evidence`. Five of them name a longer piece of the same text.
+
+## Gates (Node 22.22.2, PostgreSQL 16, Chromium of the machine)
+@@GATES@@
+
+## Not verified
+Hosted CI; the older controls above; the page in a real sign-in with a passkey; a real virus scanner (the demo's here, the staged one in `customer-link-uploads`). That a signature, a customer's answer, a link and an email hold an *uploaded* file is proved with rows written by the test: today those are only made with papers made here, which are held anyway.
+
+## Test it yourself
+1. As the installer: `staff open-kinds --ruling "<whose yes, where, when>" takeOffFiles`.
+2. Open a record with photos, add two, press "Take off" under one, type "wrong machine". One is left, and "Taken off" says who, when and why. Open it from there, press "Put back": two.
+3. Sign in as a colleague who adds files: the button stands only under their own.
+4. Or: `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/file-off.test.ts` (about 4 minutes).
