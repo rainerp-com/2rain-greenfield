@@ -748,6 +748,7 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_DRAFT_REFUSED':
     case 'LINE_STOCK_PARTS_OUT': // TAKEN-LINE-1: parts are out for B's line; says how many.
     case 'LINE_COST_OTHER_RECORD': // PARTS-BY-SECTION-1: B's line would be for a record of another one.
+    case 'MODULE_NOT_OWN_LINE': // LINES-FOLLOW-1: another person made B, and this role moves only its own lines.
     case 'INVENTORY_STOCK_BOOKED': // BOOKED-STOCK-1: stock its move would hold is a booked unit's.
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
     case 'MODULE_RECORD_KEPT': // JOB-RIGHT-1: B stays as it was agreed; says so.

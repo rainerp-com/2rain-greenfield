@@ -346,6 +346,12 @@ export const WORDED: ReadonlySet<string> = new Set([
   'LINE_STOCK_PARTS_OUT',
   // PARTS-BY-SECTION-1: the line names what belongs to another record.
   'LINE_COST_OTHER_RECORD',
+  // LINES-FOLLOW-1: another person made the line; what stands in the way of an
+  // item that is chosen later.
+  'MODULE_NOT_OWN_LINE',
+  'MODULE_LINK_SET_LINE',
+  'MODULE_LINK_SET_STATE',
+  'MODULE_LINK_SET_TARGET_UNAVAILABLE',
   'MODULE_RECORD_STILL_HELD',
   // HAS-NOW-1: the opened record would finish with something still out.
   'MODULE_RECORD_STILL_HAS',
