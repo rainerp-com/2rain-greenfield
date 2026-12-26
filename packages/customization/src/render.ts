@@ -2578,6 +2578,16 @@ export function renderReleaseDiff(input: {
           to.fields.find((entry) => entry.fieldId === fieldId)?.label ??
             fieldId,
         );
+      const choice = (value: unknown) =>
+        to.fields
+          .flatMap(
+            (entry) =>
+              ((entry.fieldType as Json | undefined)?.options ?? []) as {
+                optionId: string;
+                label: string;
+              }[],
+          )
+          .find((one) => one.optionId === value)?.label;
       const parts = pageParts(to as never, after as never);
       const named = (
         among: readonly { readonly id: string; readonly label: string }[],
@@ -2617,7 +2627,7 @@ export function renderReleaseDiff(input: {
         const count = presented.toneRules.length;
         for (const [index, rule] of presented.toneRules.entries())
           lines.push(
-            `${on}, rule ${String(index + 1)} of ${String(count)}: show "${rule.reason.text}" as ${rule.tone} on the ${part(rule.target)} when ${describeCondition(rule.when, label)}. An earlier rule that holds wins.`,
+            `${on}, rule ${String(index + 1)} of ${String(count)}: show "${rule.reason.text}" as ${rule.tone} on the ${part(rule.target)} when ${describeCondition(rule.when, label, choice)}. An earlier rule that holds wins.`,
           );
         const sized = new Set(
           presented.sizing.flatMap((entry) =>
@@ -2644,7 +2654,7 @@ export function renderReleaseDiff(input: {
             .map((rule) => `${on}, remove the rule "${rule.reason.text}".`),
           ...(presented.states ?? []).map(
             (rule) =>
-              `${on}, ${rule.effect === 'hide' ? 'hide' : 'grey out'} the ${part(rule.target)}, saying "${rule.reason.text}", when ${describeCondition(rule.when, label)}. This changes what people see, not what they may do.`,
+              `${on}, ${rule.effect === 'hide' ? 'hide' : 'grey out'} the ${part(rule.target)}, saying "${rule.reason.text}", when ${describeCondition(rule.when, label, choice)}. This changes what people see, not what they may do.`,
           ),
         );
         const views = new Set(
@@ -3423,10 +3433,12 @@ const COMPARISON_WORDS: Record<string, string> = {
 function describeCondition(
   when: ValidationPredicate,
   label: (fieldId: string) => string,
+  /** The words of a choice, for a value that is one. */
+  choice: (value: unknown) => string | undefined,
 ): string {
   const operand = (o: ValidationOperand): string =>
     o.kind === 'literal'
-      ? JSON.stringify(o.scalar.value)
+      ? JSON.stringify(choice(o.scalar.value) ?? o.scalar.value)
       : o.kind === 'field'
         ? `${label(o.fieldId)}${o.select === 'textLength' ? ' length' : ''}`
         : `${o.relationIds.join(' > ')} > ${label(o.fieldId)}`;
@@ -3436,11 +3448,13 @@ function describeCondition(
     case 'required':
       return `${operand(when.operand)} has a value`;
     case 'not':
-      return `not (${describeCondition(when.term, label)})`;
+      return when.term.kind === 'required'
+        ? `${operand(when.term.operand)} is empty`
+        : `not (${describeCondition(when.term, label, choice)})`;
     case 'all':
     case 'any':
       return when.terms
-        .map((term) => `(${describeCondition(term, label)})`)
+        .map((term) => `(${describeCondition(term, label, choice)})`)
         .join(when.kind === 'all' ? ' and ' : ' or ');
   }
 }

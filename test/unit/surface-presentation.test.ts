@@ -474,7 +474,7 @@ const sandboxSteps = async (chain: unknown[]) => {
 };
 // The approval diff of one changed list, rendered as the Customize service
 // renders it, without compiling a release for each step.
-const diffLines = (from: Json, to: Json) =>
+const diffLines = (from: Json, to: Json, subjectId = stockList) =>
   customization
     .renderReleaseDiff({
       diff: {
@@ -482,7 +482,7 @@ const diffLines = (from: Json, to: Json) =>
           {
             constructKind: 'surfaceDefinition',
             changeKind: 'changed',
-            subjectId: stockList,
+            subjectId,
           },
         ],
       } as never,
@@ -547,6 +547,38 @@ test('an edited rule keeps its place, so earlier rules still win, and the approv
     lines,
     /rule 2 of 2: show "Reorder soon" as attention on the On hand cell when On hand is below "20"/u,
   );
+});
+
+test('the approval diff names a choice by its label and an empty field in plain words', () => {
+  const clinic = applied(authored, [visit]);
+  const surface = `${ns}:surface.custom_visit_list`;
+  const rule = (reason: string, rest: Json) => ({
+    target: 'row',
+    fieldId: `${ns}:field.custom_visit_outcome`,
+    tone: 'attention',
+    reason,
+    ...rest,
+  });
+  const lines = diffLines(
+    clinic,
+    applied(clinic, [
+      member(clinic, {
+        kind: 'addPresentationRevision',
+        surface,
+        tones: [
+          rule('Missed', {
+            operator: 'equal',
+            compareTo: { value: 'No-show' },
+          }),
+          rule('To fill in', { operator: 'empty' }),
+        ],
+      }),
+    ]),
+    surface,
+  );
+  assert.match(lines, /when Outcome is "No-show"\./u);
+  assert.match(lines, /when Outcome is empty\./u);
+  assert.doesNotMatch(lines, /option\.custom_visit/u);
 });
 
 test('a rule removed and redrafted in one draft comes back, so a narrower band can be listed before a wider one', () => {
