@@ -109,8 +109,9 @@ test('an amount that was changed before says what was approved and what it is no
 function viewOf(release: unknown): RequestRuntimeView {
   const { compiled } = parseCompiledApplication(release).application;
   const of = (familyId: string) => ({
-    familyId,
     ...projectionBinding(compiled, familyId),
+    familyId,
+    payloadSchemaVersion: 'northstar.query-catalog-payload/v0-provisional',
   });
   return {
     projections: {
