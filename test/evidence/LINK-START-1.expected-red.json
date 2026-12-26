@@ -240,6 +240,11 @@
           "file": "test/postgres/link-start.test.ts",
           "name": "every kind of field is filled from the site, exactly",
           "expected": "the gate is still the one of before"
+        },
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "one value that cannot follow stays and says so; the link and all the others follow",
+          "expected": "Otherham"
         }
       ]
     }
