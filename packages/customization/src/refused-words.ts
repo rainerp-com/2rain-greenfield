@@ -374,6 +374,11 @@ const WORDS: readonly (readonly [
       'These credit notes take back lines of this invoice, so sales tax goes on both or on neither. Use the form “Sales tax” in Customize, which turns both on in one change.',
   ],
   [
+    /^A supplier bill and the credit for its goods sent back have sales tax together or not at all/u,
+    () =>
+      'These credits take back goods of this bill, so sales tax goes on both or on neither. Use the form “Sales tax” in Customize, which turns both on in one change.',
+  ],
+  [
     /^“(.+)” waits for the signature “(.+)”, so it must lead to a state where the record can no longer be edited\.$/u,
     (_, found) =>
       `“${found![1]!}” waits for the signature “${found![2]!}”, and what was signed is not edited afterwards, not even with an approval. Take the editing in the stage it leads to off, or let another action wait for the signature.`,

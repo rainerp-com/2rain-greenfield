@@ -118,6 +118,10 @@ function referencedIds(
   } else if (Array.isArray(value)) {
     for (const child of value) referencedIds(child, out, skipped);
   } else if (value && typeof value === 'object') {
+    // FIRST-PAGE-1: a part of a page names its list, view and sum in one word.
+    if ((value as { kind?: unknown }).kind === 'declareFirstPage')
+      for (const part of (value as { parts: readonly string[] }).parts)
+        referencedIds(part.split(/ (?:view=|sum=)?/u), out, skipped);
     const keys =
       (value as { kind?: unknown }).kind === 'saveLogicBlock'
         ? logicBlockProseKeys
@@ -732,7 +736,12 @@ function applyRefusal(
     const collision = (target.fields as Member[]).find(
       (f) =>
         (f.entity as Member)?.targetId === patch.entity &&
-        ['tax', 'tax point'].includes(String(f.label).toLowerCase()),
+        [
+          'tax',
+          'tax point',
+          'tax as printed',
+          ...(patch.rules ? ['place'] : []),
+        ].includes(String(f.label).toLowerCase()),
     );
     if (collision)
       return {

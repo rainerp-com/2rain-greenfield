@@ -4,6 +4,9 @@
  */
 import {
   CONTEXT_OPERAND_IDS,
+  linkedListQueryId,
+  type LinkedViewFilter,
+  MAXIMUM_LINKED_FILTERS,
   RUNNING_CHARGE_PAGE_LIMIT,
   isViewerOperand,
 } from '@north-star/canonical-model';
@@ -211,6 +214,20 @@ export function arrangeLayout(
       'CUSTOMIZE_LIST_VIEW_INVALID',
       `Keep the columns used by the "${String(affected.label)}" view.`,
     );
+  // SMALL-GAPS-271: a view that goes by a linked record needs its link's column.
+  const linkedView = (declared.views as Json[]).find((view) =>
+    ((view.linked as LinkedViewFilter[] | undefined) ?? []).some(
+      ({ relation }) =>
+        !(declared.columns as Json[]).some(
+          (column) => column.field === relation,
+        ),
+    ),
+  );
+  if (linkedView)
+    return refusal(
+      'CUSTOMIZE_LIST_VIEW_INVALID',
+      `Keep the link column used by the "${String(linkedView.label)}" view.`,
+    );
   // LIST-FILTERS: a view that says 'mine' through a link needs that link's
   // column on the list (the reader floor is judged from it).
   const mineView = (declared.views as Json[]).find((view) =>
@@ -345,7 +362,7 @@ export function saveListView(
     patch.filters,
   );
   if ('refusal' in resolved) return resolved.refusal;
-  const filters = resolved.filters;
+  const { filters, linked } = resolved;
 
   if (views.length === 0) {
     views.push({
@@ -385,6 +402,7 @@ export function saveListView(
     label: patch.label,
     orderKey: nextOrder(views),
     filters,
+    ...(linked.length && { linked }),
     layout: { columns: shown, sort },
   });
   return null;
@@ -474,6 +492,91 @@ function runningChargeColumn(
   };
 }
 
+/** A stage or choice of a linked record that a view can go by. */
+export interface LinkedViewChoice {
+  readonly link: string;
+  readonly linkLabel: string;
+  readonly field: string;
+  readonly label: string;
+  readonly options: readonly { value: string; label: string }[];
+}
+
+/**
+ * SMALL-GAPS-271: what the links a List shows can be asked: the stage and the
+ * choices of the record each one names. Of a record type an owner may not
+ * change, only what its own list reads already.
+ */
+export function linkedViewChoices(
+  authored: Json,
+  entityId: string,
+  columns: readonly Json[],
+): LinkedViewChoice[] {
+  return columns.flatMap((column) => {
+    const relation = list(authored, 'relations').find(
+      (candidate) => candidate.relationId === column.field,
+    );
+    const queryId = linkedListQueryId(
+      columns as unknown as Parameters<typeof linkedListQueryId>[0],
+      String(column.field),
+    );
+    if (
+      !relation ||
+      queryId === null ||
+      relation.cardinality !== 'manyToOne' ||
+      (relation.sourceEntity as Json).targetId !== entityId
+    )
+      return [];
+    const target = String((relation.targetEntity as Json).targetId);
+    const query = list(authored, 'queries').find((q) => q.queryId === queryId);
+    const read = new Set(
+      ((query?.selections ?? []) as Json[]).map(
+        (selection) => (selection.field as Json).targetId,
+      ),
+    );
+    const machine = list(authored, 'stateMachines').find(
+      (candidate) => (candidate.entity as Json).targetId === target,
+    );
+    const stage = machine
+      ? `${namespaceOf(authored)}:derived_state_field.${String(machine.machineId).split(':')[1]}`
+      : null;
+    const own = { link: String(column.field), linkLabel: String(column.label) };
+    return [
+      ...(machine && stage
+        ? [
+            {
+              ...own,
+              field: stage,
+              label: 'Status',
+              options: (machine.states as Json[]).map((state) => ({
+                value: String(state.stateId),
+                label: String(state.label),
+              })),
+            },
+          ]
+        : []),
+      ...list(authored, 'fields').flatMap((field) => {
+        const type = field.fieldType as Json;
+        return (field.entity as Json).targetId === target &&
+          field.fieldId !== stage &&
+          field.lifecycle !== 'retired' &&
+          type.kind === 'enumFieldType'
+          ? [
+              {
+                ...own,
+                field: String(field.fieldId),
+                label: String(field.label),
+                options: (type.options as Json[]).map((option) => ({
+                  value: String(option.optionId),
+                  label: String(option.label),
+                })),
+              },
+            ]
+          : [];
+      }),
+    ].filter(({ field }) => read.has(field) || tierBoundary(target) === null);
+  });
+}
+
 const BAD_FILTER =
   "A view can filter on a choice or on status, or on 'mine' through a worker link. Nothing else yet.";
 
@@ -494,11 +597,23 @@ function resolveViewFilters(
   query: Json,
   declared: Json,
   entries: Extract<CustomizationPatch, { kind: 'saveListView' }>['filters'],
-): { filters: { field: string; value: string }[] } | { refusal: Outcome } {
+):
+  | {
+      filters: { field: string; value: string }[];
+      linked: LinkedViewFilter[];
+    }
+  | { refusal: Outcome } {
   const bad = (message: string) => ({
     refusal: refusal('CUSTOMIZE_LIST_VIEW_INVALID', message),
   });
-  if (entries.length > 3 || firstDuplicate(entries.map((entry) => entry.field)))
+  if (
+    entries.length > 3 ||
+    firstDuplicate(
+      entries.map((entry) =>
+        'link' in entry ? `${entry.link} ${entry.field}` : entry.field,
+      ),
+    )
+  )
     return bad('Choose each filter field once, up to three.');
   if (entries.filter((entry) => 'viewer' in entry).length > 1)
     return bad("Choose one 'mine' filter for a view.");
@@ -548,8 +663,21 @@ function resolveViewFilters(
   };
   const selections = query.selections as Json[];
   const out: { field: string; value: string }[] = [];
+  const linked: LinkedViewFilter[] = [];
   for (const entry of entries) {
     const { field } = entry;
+    if ('link' in entry) {
+      const found = linkedViewFilter(
+        authored,
+        entityId,
+        declared.columns as Json[],
+        recordLabel,
+        entry,
+      );
+      if ('problem' in found) return bad(found.problem);
+      linked.push(found.linked);
+      continue;
+    }
     const relation = list(authored, 'relations').find(
       (candidate) => candidate.relationId === field,
     );
@@ -629,5 +757,84 @@ function resolveViewFilters(
       });
     out.push({ field, value: match.value });
   }
-  return { filters: out };
+  if (linked.length > MAXIMUM_LINKED_FILTERS)
+    return bad(
+      `A view goes by at most ${String(MAXIMUM_LINKED_FILTERS)} stages or choices of linked records.`,
+    );
+  return { filters: out, linked };
+}
+
+/** One condition on a linked record, with its values by ID or by label. */
+function linkedViewFilter(
+  authored: Json,
+  entityId: string,
+  columns: readonly Json[],
+  recordLabel: string,
+  entry: {
+    readonly link: string;
+    readonly field: string;
+    readonly values: readonly string[];
+    readonly except?: true | undefined;
+  },
+): { readonly linked: LinkedViewFilter } | { readonly problem: string } {
+  const choices = linkedViewChoices(authored, entityId, columns);
+  const ofLink = choices.filter(({ link }) => link === entry.link);
+  if (!ofLink.length)
+    return {
+      problem: `${recordLabel} shows no such link, or the record it names has neither a stage nor a choice to go by. Show the link as a column first.`,
+    };
+  const choice = ofLink.find(({ field }) => field === entry.field);
+  const names = (all: readonly { readonly label: string }[]) =>
+    all.map(({ label }) => label).join(', ');
+  if (!choice)
+    return {
+      problem: `Choose what the view goes by on ${ofLink[0]!.linkLabel}: ${names(ofLink)}.`,
+    };
+  const values: string[] = [];
+  for (const value of entry.values) {
+    const option =
+      choice.options.find((o) => o.value === value) ??
+      choice.options.find(
+        (o) => o.label.toLowerCase() === value.trim().toLowerCase(),
+      );
+    if (!option)
+      return {
+        problem: `'${value}' is not a ${choice.label} of ${choice.linkLabel}. Choose from: ${names(choice.options)}.`,
+      };
+    if (!values.includes(option.value)) values.push(option.value);
+  }
+  if (values.length === choice.options.length)
+    return {
+      problem: `Every ${choice.label} of ${choice.linkLabel} is chosen, so nothing would be told apart. Leave one out.`,
+    };
+  // The compared value must be one the linked record's own list reads.
+  const query = list(authored, 'queries').find(
+    (candidate) =>
+      candidate.queryId ===
+      linkedListQueryId(
+        columns as unknown as Parameters<typeof linkedListQueryId>[0],
+        entry.link,
+      ),
+  )!;
+  const selections = query.selections as Json[];
+  if (!selections.some((s) => (s.field as Json).targetId === entry.field))
+    selections.push({
+      kind: 'querySelection',
+      schemaVersion: version,
+      selectionId: `${namespaceOf(authored)}:selection.custom_${localOf(String(query.queryId))}_${localOf(entry.field)}`,
+      field: {
+        kind: 'fieldReference',
+        schemaVersion: version,
+        targetId: entry.field,
+      },
+      orderKey: nextOrder(selections),
+    });
+  return {
+    linked: {
+      relation: entry.link,
+      field: entry.field,
+      values,
+      ...(entry.except && { except: true as const }),
+    },
+  };
 }

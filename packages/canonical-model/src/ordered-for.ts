@@ -1,3 +1,4 @@
+import { roundHalfEvenRatio } from './fixed-asset-depreciation.js';
 import { decimalUnits, unitsDecimal } from './line-stock.js';
 
 /**
@@ -19,7 +20,18 @@ export interface OrderedForLine {
   readonly received: string;
   /** The date the order is expected on, where its design keeps one. */
   readonly expected: string | null;
+  /** SECTIONS-ONE-BILL-1: what of it the supplier still has to deliver or
+   * bill; absent where the orders keep no price. */
+  readonly open?: OrderedAmount;
 }
+/** Null: no price is on the line, or nobody has ordered it yet. A currency is
+ * null where the order has none. `otherCurrency`: a bill without a quantity
+ * charges it in another currency, so what is left is not known. */
+export type OrderedAmount =
+  | 'otherCurrency'
+  | { readonly currency: string | null; readonly amount: string }
+  | 'withheld'
+  | null;
 export interface RecordSupplyLine {
   readonly lineId: string;
   readonly lineNumber: number;
@@ -34,6 +46,8 @@ export interface RecordSupplyLine {
   readonly held: string | null;
   /** Still to take and neither held, free on the shelf nor ordered. */
   readonly toOrder: string;
+  /** DROP-SHIP-1: the supplier delivers it to the customer. */
+  readonly direct?: true;
   /** Followed by lot or serial number: nothing is held by itself. */
   readonly followed: boolean;
   /** The holds a person may let go here; empty where a move does it. */
@@ -53,6 +67,8 @@ export type RecordSupply = {
   readonly orderEntityId: string;
   /** An order can be made for this record now. */
   readonly offered: boolean;
+  /** DROP-SHIP-1: and one that the supplier delivers to the customer. */
+  readonly deliverable?: true;
 } & (
   | { readonly status: 'withheld' }
   | {
@@ -63,6 +79,8 @@ export type RecordSupply = {
       readonly status: 'ready';
       /** What is free on the shelf was read and taken off `toOrder`. */
       readonly shelfRead: boolean;
+      /** Lines of some record wait: what is over may be held for them. */
+      readonly waits?: true;
       readonly lines: readonly RecordSupplyLine[];
       /** Orders still in draft that more can be added to. */
       readonly drafts: readonly {
@@ -89,6 +107,13 @@ export interface OrderLinePurpose {
   readonly says:
     /** All that still comes on it is held for the line. */
     | { readonly kind: 'waits' }
+    /** DROP-SHIP-1: the supplier delivers it to the customer. Both figures
+     * null when the person may not read what the line still needs. */
+    | {
+        readonly kind: 'delivered';
+        readonly needs: string | null;
+        readonly coming: string | null;
+      }
     /** Everything on it came, or the order is closed: nothing more comes. */
     | { readonly kind: 'done' }
     /** The person may not read what the line still needs. */
@@ -116,7 +141,12 @@ export interface OrderLinePurpose {
       }
     | { readonly kind: 'hidden' }
     /** The need is gone: the record is at `state`, or its line was removed. */
-    | { readonly kind: 'over'; readonly state: string | null }
+    | {
+        readonly kind: 'over';
+        readonly state: string | null;
+        /** DROP-SHIP-1: it would have gone to the customer. */
+        readonly direct?: true;
+      }
     /** The line still needs less than comes: what is above is free stock. */
     | { readonly kind: 'less'; readonly needs: string }
     | { readonly kind: 'otherItem' }
@@ -125,7 +155,33 @@ export interface OrderLinePurpose {
 }
 export type OrderPurposes =
   | { readonly status: 'withheld' }
-  | { readonly status: 'ready'; readonly lines: readonly OrderLinePurpose[] };
+  | {
+      readonly status: 'ready';
+      /** Lines of some record wait: what is over may be held for them. */
+      readonly waits?: true;
+      readonly lines: readonly OrderLinePurpose[];
+    };
+
+/** WAITING-STOCK-1: what an arrival or a put-back brought that nobody had
+ * ordered for a line, and that was held for the lines that waited longest. */
+export type ArrivalGiven =
+  /** Something of it was held, for records this person may not read. */
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'ready';
+      /** It is the page of a hold a person let go, not of an arrival. */
+      readonly letGo: boolean;
+      /** Null for a record the person may not open: nothing of it is told. */
+      readonly holds: readonly (GivenHoldShown | null)[];
+    };
+export interface GivenHoldShown {
+  readonly quantity: string;
+  readonly unit: string;
+  readonly item: string | null;
+  readonly record: OrderLinePurpose['record'];
+  /** What became of the hold; null while it holds. */
+  readonly ended: string | null;
+}
 
 /** One line of the order's form, filled for a record's short line. */
 export interface OfferedOrderLine {
@@ -138,11 +194,65 @@ export interface OrderOffer {
   /** The record's own name, for the notice above the form. */
   readonly record: string;
   readonly lines: readonly OfferedOrderLine[];
-  /** Links of the order itself that follow from the record (its place). */
+  /** DROP-SHIP-1: the supplier delivers it; whether an address was there. */
+  readonly delivers?: 'filled' | 'empty';
+  /** Links and fields of the order itself that follow from the record: its
+   * place, and where the supplier delivers. */
   readonly header: Readonly<Record<string, string>>;
 }
 
 const positive = (units: bigint) => (units > 0n ? units : 0n);
+
+const CENTS = decimalUnits('0.01');
+/**
+ * SECTIONS-ONE-BILL-1: the part of an order line that no issued bill charges
+ * yet, at the line's own amount, in cents rounded once, half to even. More
+ * that arrived than was ordered will be billed too; of a closed order only
+ * what arrived is. A bill line without a quantity takes its amount off.
+ */
+export function stillToPay(line: {
+  readonly status: OrderedForLine['status'];
+  readonly ordered: string;
+  readonly received: string;
+  readonly amount: string | null;
+  readonly price: string | null;
+  readonly billed: readonly {
+    readonly quantity: string | null;
+    readonly amount: string | null;
+  }[];
+}): string | null {
+  // Nobody has ordered it yet.
+  if (line.status === 'draft' || line.status === 'waiting') return null;
+  const [ordered, received] = [line.ordered, line.received].map(
+    decimalUnits,
+  ) as [bigint, bigint];
+  const due =
+    line.status === 'closed' || received > ordered ? received : ordered;
+  const counted = line.billed.reduce(
+    (sum, { quantity }) => sum + decimalUnits(quantity ?? '0'),
+    0n,
+  );
+  const open = positive(due - counted);
+  let cents: bigint;
+  if (line.amount !== null && ordered > 0n)
+    cents = roundHalfEvenRatio(
+      decimalUnits(line.amount) * open,
+      ordered * CENTS,
+    );
+  else if (line.price !== null)
+    cents = roundHalfEvenRatio(
+      decimalUnits(line.price) * open,
+      decimalUnits('1') * CENTS,
+    );
+  else return null;
+  const plain = line.billed.reduce(
+    (sum, { quantity, amount }) =>
+      quantity === null ? sum + decimalUnits(amount ?? '0') : sum,
+    0n,
+  );
+  const left = positive(cents - plain / CENTS);
+  return `${String(left / 100n)}.${String(left % 100n).padStart(2, '0')}`;
+}
 
 /** What is still to come on one order for a line, and can be for it. */
 export const comingOn = (

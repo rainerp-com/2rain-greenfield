@@ -1,3 +1,4 @@
+import { recordOrderedRead } from '../../../packages/postgres-provider/src/record-ordered-read.js';
 import type { StaffDrafting } from './staff-drafting.js';
 import {
   staffCustomize,
@@ -13,6 +14,7 @@ import {
 } from '../../../packages/postgres-provider/src/record-invoiced-read.js';
 import { orderedForRead } from '../../../packages/postgres-provider/src/ordered-for-read.js';
 import { buyingOrders } from '../../../packages/postgres-provider/src/buying-orders.js';
+import { openingBills } from '../../../packages/postgres-provider/src/opening-bills.js';
 import { whoHasRead } from '../../../packages/postgres-provider/src/who-has-read.js';
 import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
@@ -40,6 +42,8 @@ import {
 } from '../../../packages/postgres-provider/src/document-email.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
+import { dailyStockScreens } from '../../../packages/postgres-provider/src/daily-stock-screens.js';
+import { STOCK_PARTS_SHOWN } from '../../../packages/postgres-provider/src/lot-expiry-screens.js';
 import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
 import { stockTrackingScreens } from '../../../packages/postgres-provider/src/stock-tracking-screens.js';
 import { supplierCreditsWaiting } from '../../../packages/postgres-provider/src/supplier-credits-waiting.js';
@@ -246,6 +250,8 @@ export async function createPilotApplication(options: {
       timeClock,
       openAccounts,
       dueAgain,
+      stepLate,
+      heldRoles,
       recordChanges,
       recordMerges,
       recordNumbers,
@@ -334,6 +340,8 @@ export async function createPilotApplication(options: {
           queryGateway,
           storedInvoiceLinks(pool),
         ),
+        // SMALL-GAPS-271: ordered for a record and not billed yet.
+        recordOrdered: recordOrderedRead(queryGateway),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
         // SIGNIN-CARE-1: a posted journal's reversal, confirmed by a person.
         journalReversals: journalReversalsRead(pool),
@@ -348,6 +356,8 @@ export async function createPilotApplication(options: {
           operationGateway,
           operationMediation,
         ),
+        // MOVE-IN-1: open bills brought in at the start day.
+        openingBills: openingBills(pool, operationGateway, operationMediation),
         // HAS-NOW-1: who has this record now, and what it still has.
         whoHas: whoHasRead(pool, queryGateway),
         // COST-MANY-1: linked records' own figures beside this record's.
@@ -360,6 +370,8 @@ export async function createPilotApplication(options: {
         activationSettings: staffActivationSettings(pool),
         // LOT-SERIAL-2: the owner's lot and serial switch, and the item note.
         stockTracking: stockTrackingScreens(pool),
+        // SHOP-STOCK-1: nothing until `staff open-kinds` opens it by name.
+        dailyStock: dailyStockScreens(pool, queryGateway) as never,
         stockNumbers: {
           ...stockNumbersRead(pool, queryGateway),
           trace: stockNumberTraceRead(pool, queryGateway),
@@ -491,6 +503,8 @@ export async function createPilotApplication(options: {
         timeClock: timeClock as never,
         openAccounts: openAccounts as never,
         dueAgain: dueAgain as never,
+        stepLate: stepLate as never,
+        heldRoles: heldRoles as never,
         recordChanges: recordChanges as never,
         recordMerges: recordMerges as never,
         recordNumbers: recordNumbers as never,
@@ -544,7 +558,8 @@ export async function createPilotApplication(options: {
           options.identityCa,
           chat?.signedOut,
         ),
-        readSnapshot: (work, opts) => withReadSnapshot(pool, work, opts),
+        readSnapshot: (work, opts) =>
+          withReadSnapshot(pool, work, { ...opts, opening: STOCK_PARTS_SHOWN }),
         requestWork: createRequestWorkProbe(),
         pageFailed: goLiveProbe(pool, service),
       },

@@ -22,7 +22,7 @@
     {
       "name": "g12-mirror",
       "claim": "A void cancels the actual issued lines.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0319_job_mark.sql",
       "original": "'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||",
       "replacement": "'side',l.side,'amount',l.amount) ||",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "g12-balanced",
       "claim": "A balanced journal agrees with the issued subtotal.",
-      "file": "db/migrations/0297_document_tax_credits.sql",
+      "file": "db/migrations/0322_tax_customer_proofs.sql",
       "original": "IF subtotal IS NULL OR (subtotal,subtotal+tax_sum) IS DISTINCT FROM ((facts->>'subtotal')::numeric,(facts->>'total')::numeric) THEN",
       "replacement": "IF subtotal IS NULL OR subtotal+tax_sum IS DISTINCT FROM (facts->>'total')::numeric THEN",
       "test": {

@@ -22,7 +22,13 @@ import {
   dueAgainOf,
   dueRulesBehind,
 } from '../../canonical-model/src/due-again.js';
-import { recordDraftKey } from './docgen-open-drafts.js';
+import {
+  invoiceTypesOf,
+  openShareDraft,
+  recordDraftKey,
+  shareDraftKey,
+} from './docgen-open-drafts.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { linkableBooking } from '../../canonical-model/src/linked-step.js';
 import { stepFamily } from '../../canonical-model/src/step-catalog.js';
 import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
@@ -42,6 +48,7 @@ import {
 } from '../../canonical-model/src/open-item.js';
 import { counterpartyLockText } from './issue-locks.js';
 import { readLinkedState } from './linked-step-runner.js';
+import { recordsAbove } from './record-above.js';
 
 export interface StepLockRecord {
   readonly entityId: string;
@@ -249,6 +256,140 @@ export async function creditedCustomers(
 }
 
 /**
+ * SECTIONS-ONE-BILL-1: where the shares of one record go beside others: its
+ * customer, its currency and the record above it. Null for a button that bills
+ * no shares, and for a record that belongs to nothing. Under the module role.
+ */
+async function sharePlaceOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  scope: Scope,
+  generation: Generations[number] | undefined,
+  recordId: string,
+) {
+  const target = generation?.target;
+  if (
+    target?.kind !== 'bill' ||
+    target.lines.kind !== 'relation' ||
+    !target.lines.share
+  )
+    return null;
+  const entity = storage.entities.find(
+    ({ entityId }) => entityId === generation!.sourceEntityId,
+  );
+  const customer = storage.relations.find(
+    ({ relationId }) => relationId === target.counterpartyRelationId,
+  )?.relationColumn.physicalName;
+  const { currency } = target;
+  const stored =
+    'fieldId' in currency
+      ? entity?.columns.find((c) => c.canonicalFieldId === currency.fieldId)
+          ?.physicalName
+      : undefined;
+  if (!entity || !customer || ('fieldId' in currency && !stored)) return null;
+  const { rows } = await client.query<{
+    customer: string | null;
+    currency: string | null;
+  }>(
+    `SELECT ${identifier(customer)}::text AS customer,
+            ${stored ? `${identifier(stored)}::text` : 'NULL::text'} AS currency
+       FROM ${fulfillmentTable(entity)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+    [scope.tenantId, scope.environmentId, recordId],
+  );
+  const code = 'code' in currency ? currency.code : rows[0]?.currency;
+  const above = (
+    await recordsAbove(
+      client,
+      storage,
+      view,
+      scope,
+      entity.entityId,
+      [recordId],
+      target.counterpartyRelationId,
+    )
+  ).get(recordId);
+  return rows[0]?.customer && code && above !== undefined
+    ? {
+        documentEntityId: target.documentEntityId,
+        counterpartyId: rows[0].customer,
+        currency: code,
+        above,
+      }
+    : null;
+}
+
+/** The keys of the drafts that steps which bill in shares may join
+ * (`lockShareDraft`). Under the module role. */
+export async function sharedDrafts(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  scope: Scope,
+  company: string,
+  steps: readonly ListedStep[],
+): Promise<readonly string[]> {
+  const keys: string[] = [];
+  for (const { compiled, reviewed } of steps) {
+    const place = await sharePlaceOf(
+      client,
+      storage,
+      view,
+      scope,
+      generationsOf(view).find(
+        ({ operationId }) => operationId === compiled.operationId,
+      ),
+      reviewed.targetRecordId,
+    );
+    if (place)
+      keys.push(
+        shareDraftKey(
+          [scope.tenantId, scope.environmentId],
+          company,
+          place.documentEntityId,
+          place.counterpartyId,
+          place.currency,
+          place.above,
+        ),
+      );
+  }
+  return keys;
+}
+
+/** The draft itself, for a list's own row locks; none or one. */
+export async function sharedDraftOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  scope: Scope,
+  company: string,
+  generation: Generations[number],
+  recordId: string,
+): Promise<readonly string[]> {
+  const place = await withModuleRuntimeRole(client, () =>
+    sharePlaceOf(client, storage, view, scope, generation, recordId),
+  );
+  const issue =
+    place &&
+    invoiceTypesOf(
+      view.projections.operation.payload,
+      place.documentEntityId,
+    ).find(({ item }) => item.entityId === place.documentEntityId);
+  if (!place || !issue) return [];
+  const found = await openShareDraft(client, {
+    storage,
+    issue,
+    view,
+    tenantId: scope.tenantId,
+    environmentId: scope.environmentId,
+    company,
+    ...place,
+  });
+  return found ? [found] : [];
+}
+
+/**
  * Before the rows: the engines' keys, then the booked units' diaries (which
  * Hand over and Return lock before their records), then, for a list that makes
  * a record, its company (`lockCompany`) and the sequences, in the order every
@@ -264,6 +405,8 @@ export async function lockStepKeys(
   lockCompany: () => Promise<unknown>,
   /** STEPS-2: whose turn Issue takes (`creditedCustomers`). */
   customers: readonly string[] = [],
+  /** The drafts that shares are billed onto (`sharedDrafts`). */
+  drafts: readonly string[] = [],
 ): Promise<void> {
   const { engines, sequences, creates } = stepKeyTexts(
     generationsOf(view),
@@ -284,6 +427,7 @@ export async function lockStepKeys(
   };
   const turns = [
     ...engines,
+    ...drafts,
     ...customers.map((id) => counterpartyLockText(scope, company, id)),
   ].sort();
   await take(turns);

@@ -332,6 +332,20 @@ async function readDays(
       for (const id of row.applications ?? []) applied.set(id, row.day);
     }
   }
+  // MOVE-IN-1: an open bill of the old system that was taken back never stood
+  // in the books: its mirror is of the day it came in on, whenever Void was
+  // pressed.
+  if (voided.size) {
+    const { rows } = await client.query<{
+      entity: string;
+      record: string;
+      day: string;
+    }>(
+      'SELECT entity, record::text AS record, day FROM platform.opening_bills_taken_back($1,$2::uuid[])',
+      [scope.company, [...voided.keys()].map((key) => key.split('/')[1]!)],
+    );
+    for (const row of rows) voided.set(row.entity + '/' + row.record, row.day);
+  }
   return { issued, voided, applied };
 }
 

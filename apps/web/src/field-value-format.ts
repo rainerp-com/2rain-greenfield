@@ -1,4 +1,5 @@
 import { SavedAddressSchema } from '@north-star/canonical-model';
+import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
 import type { DerivedTerm } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
 import type {
@@ -107,6 +108,12 @@ interface PinnedRollup {
   readonly operator?: string;
   readonly source?: string;
   readonly aggregandFieldId?: string;
+  /** MADE-PLAN-1: the currency of what the record's button bills. */
+  readonly made?: {
+    readonly kind: string;
+    readonly currency?:
+      { readonly code: string } | { readonly fieldId: string };
+  };
   /** ROLLUPS-S1: the total this one adds, in place of `aggregandFieldId`. */
   readonly aggregandTotal?: PinnedRollup;
 }
@@ -145,6 +152,27 @@ export function measuresOfTotals(
   const ofRollup = (total: PinnedRollup): Measured => {
     if (total.operator === 'count' || total.source === 'timeEntries')
       return 'number';
+    if (total.made?.currency) {
+      // The invoice lines' amount, in the currency the button copied from here.
+      const { currency } = total.made;
+      const line = of(total.aggregandFieldId ?? '');
+      if (typeof line === 'string') return 'unknown';
+      return 'code' in currency
+        ? ({
+            ...line,
+            currency: { kind: 'fixed', currencyCode: currency.code },
+          } as Measured)
+        : line.currency?.kind === 'stored'
+          ? ({
+              ...line,
+              currency: {
+                kind: 'stored',
+                fieldId: currency.fieldId,
+                codes: line.currency.codes,
+              },
+            } as Measured)
+          : 'unknown';
+    }
     if (!total.aggregandTotal)
       return total.aggregandFieldId ? of(total.aggregandFieldId) : 'unknown';
     const inner = ofRollup(total.aggregandTotal);
@@ -254,6 +282,9 @@ export function displayFieldValue(
   /** The line's header record, when a line is shown under it. */
   header?: SemanticRecordDto,
 ): string {
+  // MADE-PLAN-1: a total that has no value says why.
+  const unread = value === null ? record.unreadTotals?.[fieldId] : undefined;
+  if (unread) return UNREAD_TOTALS[unread];
   // A logical dateTime prints its capture in record zone (ADR-0087).
   const recorded = recordZoneText(value);
   if (recorded !== null) return recorded;

@@ -233,8 +233,8 @@
       "name": "cost-hidden-saved-list",
       "claim": "A saved list narrowed by the cost goes whole: without its filter it would show every item under a name that says otherwise.",
       "file": "apps/web/src/withheld-fields.ts",
-      "original": "      whole([filters, before ?? null]) &&",
-      "replacement": "      whole([before ?? null]) &&",
+      "original": "      whole([filters, before ?? null, linked ?? null]) &&",
+      "replacement": "      whole([before ?? null, linked ?? null]) &&",
       "test": {
         "files": ["test/unit/item-costs.test.ts"],
         "namePattern": "a page loses the columns"

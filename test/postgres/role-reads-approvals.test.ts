@@ -403,6 +403,125 @@ test('the page of waiting workflow steps asks the same question before it shows 
   }
 });
 
+test('a waiting step that makes a record is nothing to who will not see that record', async () => {
+  const w = await world();
+  const make = (
+    who: Person,
+    local: string,
+    relations?: Record<string, string>,
+  ) =>
+    w.approvals(who, (gateway, view) =>
+      gateway.readStep!(view, {
+        operationId: `${N}operation.${local}_create`,
+        companyId: COMPANY,
+        input: {
+          recordId: randomUUID(),
+          legalEntityId: COMPANY,
+          values: { [field(`${local}_name`)]: 'New work' },
+          ...(relations && { relations }),
+        },
+      }),
+    );
+  const technician = `${N}relation.${JOB}_technician`;
+  assert.ok(await make(w.ben, JOB, { [technician]: w.ben.worker }));
+  assert.equal(
+    await make(w.ben, JOB, { [technician]: w.ana.worker }),
+    null,
+    'a job for somebody else is told',
+  );
+  assert.equal(await make(w.ben, JOB), null, 'a job for nobody is told');
+  // A line is whose its job is.
+  const parent = `${N}relation.${TASK}_parent`;
+  assert.ok(await make(w.ben, TASK, { [parent]: w.mine }));
+  assert.equal(
+    await make(w.ben, TASK, { [parent]: w.hers }),
+    null,
+    'a task of somebody else’s job is told',
+  );
+  assert.equal(await make(w.ben, TASK), null);
+  // Who sees every job is asked nothing, nor is a type without the choice.
+  assert.ok(await make(w.ana, JOB, { [technician]: w.ben.worker }));
+  assert.ok(await make(w.ben, VISIT));
+});
+
+test('the page of waiting steps asks it too: neither shown nor decided', async () => {
+  const w = await world();
+  const plan = (technician: string, runId: string) => ({
+    runId,
+    cursor: 1,
+    fence: '1',
+    digest: 'a'.repeat(64),
+    companyId: COMPANY,
+    operationId: `${N}operation.${JOB}_create`,
+    summary: `Make ${runId.slice(0, 8)}`,
+    input: {
+      recordId: randomUUID(),
+      legalEntityId: COMPANY,
+      values: { [field(`${JOB}_name`)]: `Work ${runId.slice(0, 8)}` },
+      relations: { [`${N}relation.${JOB}_technician`]: technician },
+    },
+  });
+  const [his, hers] = [randomUUID(), randomUUID()];
+  const decided: string[] = [];
+  const workflowApprovals = {
+    worklist: () =>
+      Promise.resolve({
+        approvals: [plan(w.ben.worker, his), plan(w.ana.worker, hers)],
+        suspended: [],
+      }),
+    decide: (_: unknown, { runId }: { runId: string }) => {
+      decided.push(runId);
+      return Promise.resolve(true);
+    },
+    remedy: () => Promise.resolve(null),
+  };
+  const { runtime } = w.world;
+  const server = createSurfaceRuntimeServer(
+    runtime.entry,
+    {
+      queryGateway: runtime.queryGateway,
+      operationGateway: runtime.operationGateway,
+      operationMediation: runtime.operationMediation,
+      recordApprovals: runtime.recordApprovals,
+    } as never,
+    undefined,
+    undefined,
+    { workflowApprovals },
+  );
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve()),
+  );
+  try {
+    const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    const { headers: who } = headers(w.ben.actor);
+    const html = await (
+      await fetch(`${base}/?approvals`, { headers: who as never })
+    ).text();
+    assert.ok(html.includes(his), 'his own is not offered');
+    assert.ok(!html.includes(hers.slice(0, 8)), 'another’s new job is told');
+    for (const action of ['approve', 'decline'])
+      for (const runId of [his, hers])
+        await fetch(`${base}/?approvals`, {
+          method: 'POST',
+          headers: {
+            ...(who as Record<string, string>),
+            origin: base,
+            'content-type': 'application/x-www-form-urlencoded',
+          },
+          body: new URLSearchParams({
+            action,
+            runId,
+            cursor: '1',
+            fence: '1',
+            digest: 'a'.repeat(64),
+          }).toString(),
+        });
+    assert.deepEqual(decided, [his, his]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('a saved job given to somebody else is gone from the sight of who gave it', async () => {
   const w = await world();
   const operationId = `${N}operation.${JOB}_set_technician`;

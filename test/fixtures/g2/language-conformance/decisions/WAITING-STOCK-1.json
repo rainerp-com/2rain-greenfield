@@ -1,0 +1,9 @@
+{
+  "packet": "WAITING-STOCK-1",
+  "rationale": {
+    "unobserved": "WAITING-STOCK-1 lets an owner say from which step the lines of a record wait for stock that names no line (`operations[].lineStock.host.orderedOn.waits`). No first-party sample declares it, and its absence is every published design: then lines wait only where a move holds. test/unit/waiting-stock.test.ts covers the choice, its refusals and its sentence; waiting-stock-steps, waiting-stock, -back, -leaves, -doors, -declined, -races, -booked and -clicks run it on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.host.orderedOn.waits.$presence"
+  ]
+}

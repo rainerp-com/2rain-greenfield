@@ -54,6 +54,33 @@ export const TIME_TOTAL_OPEN_NOTE = 'Open clocks are not counted.';
 export const LINE_TIME_TOTAL_NOTE =
   'Open clocks and removed lines are not counted.';
 
+/**
+ * SMALL-GAPS-271: what stands beside a total of clocked time. While somebody
+ * is clocked in it says how much runs; the total itself is what has ended, so
+ * sums and formulas do not move while a clock does.
+ */
+export function timeTotalNote(
+  running: { readonly clocks: number; readonly hours: string } | undefined,
+  ofLines = false,
+): string {
+  if (!running) return ofLines ? LINE_TIME_TOTAL_NOTE : TIME_TOTAL_OPEN_NOTE;
+  return `${running.hours} still running on ${String(running.clocks)} open ${
+    running.clocks === 1 ? 'clock' : 'clocks'
+  }, not counted yet.${ofLines ? ' Removed lines are not counted.' : ''}`;
+}
+/** Beside a figure that is worked out from such a total. */
+export const RUNNING_NOT_IN_FIGURE =
+  'A clock is still running; its time is not in this yet.';
+/** The short form in a list, where the column names the total. */
+export const runningBeside = (
+  running: { readonly hours: string } | null | undefined,
+): string =>
+  running === undefined
+    ? ''
+    : running === null
+      ? ' (a clock is running)'
+      : ` (+ ${running.hours} running)`;
+
 export const TIME_TOTAL_SENTENCES = {
   noClock: (type: string) => `${type} has no clock-in to total.`,
   inRule: (total: string) =>

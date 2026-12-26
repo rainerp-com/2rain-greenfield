@@ -9,9 +9,12 @@ import {
   type BuyingRead,
   type OrderedLine,
   type OrderToMake,
+  type MadePlanRead,
   type PastSupplier,
+  type WorkToMake,
 } from '../../../packages/canonical-model/src/index.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import type { PlanInto } from './made-plan-page.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 
 /**
@@ -54,7 +57,20 @@ export interface BuyingOrdersGateway {
     key: string,
     items: ReadonlyMap<string, string>,
     orders: readonly OrderToMake[],
+    works?: readonly WorkToMake[],
   ): Promise<BuyingPress>;
+  /** MADE-PLAN-1: what the plan makes; null without one in this release. */
+  plans(view: RequestRuntimeView): Promise<PlanInto | null>;
+  plan(
+    view: RequestRuntimeView,
+    company: string,
+    units: ReadonlyMap<string, string>,
+  ): Promise<MadePlanRead>;
+  worked(
+    view: RequestRuntimeView,
+    key: string,
+    works: number,
+  ): Promise<readonly string[] | null>;
 }
 export type OrdersInto = NonNullable<
   Awaited<ReturnType<BuyingOrdersGateway['into']>>
@@ -78,6 +94,8 @@ export interface BuyingRow extends BuyingItem {
   readonly proposed: string;
   /** The supplier it starts with: the preferred one, else the last one. */
   readonly supplierId: string | null;
+  /** MADE-PLAN-1: what the plan says of it, where the need comes from there. */
+  readonly planned?: string;
 }
 export interface Named {
   readonly recordId: string;
@@ -169,6 +187,7 @@ export const basisOf = (row: BuyingRow) =>
     row.upTo ?? '',
     row.facts.drafted,
     String(row.facts.uncounted.length),
+    ...(row.planned === undefined ? [] : [row.planned]),
     row.facts.mark,
   ].join('|');
 

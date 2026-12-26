@@ -29,6 +29,7 @@ const line = (more: object = {}) => ({
   lineNumber: 1,
   itemId: 'kit',
   stocked: true,
+  direct: false,
   quantity: '10',
   unit: null,
   baseUnit: 'EA',

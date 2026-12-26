@@ -1,4 +1,4 @@
-// postgres-suite: postgres-490 (estimate 520 s)
+// postgres-suite: postgres-503 (estimate 520 s)
 /**
  * PROOF-2, SCENARIOS-HIRE.md S21 to S26, S30, S38 and S40 with pumps that are
  * stock: a hand-over or a return is put right, the rent stops or the pump is
@@ -22,7 +22,7 @@ test('hires put right, pumps in stock', { timeout: 1_200_000 }, async (t) => {
     );
     await t.test('S23 it never left', () => stock.neverLeft(s));
     await t.test(
-      'TODAY WRONG S23: once the agreed hours are over, a hand-over that was taken back cannot be recorded again, expected 2/1',
+      'S23 once the agreed hours are over, a hand-over that was taken back is recorded again: 2/1, and 270.00',
       () => stock.neverLeftThenOver(s),
     );
     await t.test('S24 the return was typed wrong', () => stock.returnWrong(s));

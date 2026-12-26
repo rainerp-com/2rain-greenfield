@@ -80,7 +80,17 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
+import { companyBudgetSchemas } from './company-budget.js';
+import { reportChartSchema } from './report-chart.js';
+import { monthlyBookSchemas } from './monthly-books.js';
+import { orderedCostSchemas } from './ordered-cost.js';
 import { dueAgainSchemas } from './due-again-schema.js';
+import {
+  MAXIMUM_LINKED_FILTERS,
+  MAXIMUM_LINKED_VALUES,
+} from './linked-view-filter.js';
+import { firstPageSchemas } from './first-page.js';
+import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -2258,6 +2268,26 @@ const listOrdersInto = z.strictObject({
   price: CanonicalIdSchema.optional(),
   amount: CanonicalIdSchema.optional(),
 });
+/**
+ * MADE-PLAN-1: the plan for made parts beside those orders (`made-plan.ts`).
+ * `figure` names the demand flow of the lines of the records that make
+ * something; the rest are fields and links of that record type and its lines.
+ * Optional v6 key; absence preserves bytes.
+ */
+const listMadePlan = z.strictObject({
+  figure: CanonicalIdSchema,
+  makes: CanonicalIdSchema,
+  quantity: CanonicalIdSchema,
+  name: CanonicalIdSchema,
+  due: CanonicalIdSchema.optional(),
+  place: CanonicalIdSchema.optional(),
+  partsList: CanonicalIdSchema.optional(),
+  lineNumber: CanonicalIdSchema,
+  description: CanonicalIdSchema.optional(),
+  unit: CanonicalIdSchema.optional(),
+  draft: CanonicalIdSchema.optional(),
+  neededOn: CanonicalIdSchema.optional(),
+});
 export const SurfaceListSchema = z.strictObject({
   kind: z.literal('surfaceList'),
   schemaVersion: v6NodeVersion,
@@ -2271,6 +2301,22 @@ export const SurfaceListSchema = z.strictObject({
         label: LabelSchema,
         orderKey: boundedOrderKey,
         filters: z.array(listFieldValue).max(3),
+        /** SMALL-GAPS-271: by the stage or a choice of a linked record. */
+        linked: z
+          .array(
+            z.strictObject({
+              relation: CanonicalIdSchema,
+              field: CanonicalIdSchema,
+              values: z
+                .array(CanonicalIdSchema)
+                .min(1)
+                .max(MAXIMUM_LINKED_VALUES),
+              except: z.literal(true).optional(),
+            }),
+          )
+          .min(1)
+          .max(MAXIMUM_LINKED_FILTERS)
+          .optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({
@@ -2336,6 +2382,7 @@ export const SurfaceListSchema = z.strictObject({
   rowActions: z.array(listRowAction).min(1).max(3).optional(),
   figures: listFigures.optional(),
   ordersInto: listOrdersInto.optional(),
+  madePlan: listMadePlan.optional(),
   /**
    * At compact width the List stays a table that scrolls sideways in its
    * panel, its first columns first, rather than one card per row -- for a
@@ -2516,10 +2563,12 @@ const reportOutputs = z
     z.discriminatedUnion('kind', [
       z.strictObject({ kind: z.literal('table') }),
       z.strictObject({ kind: z.literal('csv') }),
+      // BUDGET-CHARTS-1: drawn from the groups the table shows.
+      reportChartSchema(CanonicalIdSchema),
     ]),
   )
   .min(1)
-  .max(2);
+  .max(3);
 // Slice 1 choices. A v1 body keeps exactly this shape and its bytes.
 const ReportChoicesV1Schema = z.strictObject({
   dimensions: z
@@ -3683,8 +3732,16 @@ const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 const dueAgain = dueAgainSchemas(CanonicalIdSchema);
+// SMALL-GAPS-271: what is ordered for a record beside its posted cost.
+const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
+const firstPages = firstPageSchemas(CanonicalIdSchema);
+const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = changeHistorySchemas(CanonicalIdSchema);
+// BUDGET-CHARTS-1: the owner-built type a company calls its budget.
+const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
+// BOOKS-MONTH-1: which parts of the monthly books a company added.
+const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
 const documentEmails = documentEmailSchemas(CanonicalIdSchema);
 // POSTING-RULES-1: universal posting rules for owner-built documents.
@@ -4213,7 +4270,12 @@ const v6NormalizedShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...orderedCosts,
+  ...firstPages,
+  ...stepDeadlines,
   ...changeHistory,
+  ...companyBudget,
+  ...monthlyBooks,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
@@ -4405,7 +4467,12 @@ const v6AuthoredShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...orderedCosts,
+  ...firstPages,
+  ...stepDeadlines,
   ...changeHistory,
+  ...companyBudget,
+  ...monthlyBooks,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,

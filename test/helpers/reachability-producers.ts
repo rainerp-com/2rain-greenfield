@@ -135,6 +135,12 @@ export const reachabilityProducers = [
     'test/unit/declare-buying-orders-customize.test.ts',
     'test/unit/role-choices.test.ts',
     'test/unit/declare-clock-stages-customize.test.ts',
+    'test/unit/declare-budget-customize.test.ts',
+    'test/unit/opening-bills-customize.test.ts',
+    'test/unit/declare-ordered-cost-customize.test.ts',
+    'test/unit/declare-cost-plan-customize.test.ts',
+    'test/unit/first-page-customize.test.ts',
+    'test/unit/tax-report-page.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -227,6 +233,12 @@ export const reachabilityProducers = [
     'test/unit/stock-difference-live-bodies.test.ts',
     'test/unit/credit-limit.test.ts',
     'test/unit/time-corrections.test.ts',
+    'test/unit/report-chart.test.ts',
+    'test/unit/declare-monthly-books-customize.test.ts',
+    'test/unit/linked-view-filter.test.ts',
+    'test/unit/declare-made-plan-customize.test.ts',
+    'test/unit/step-deadline.test.ts',
+    'test/unit/tax-rules-form.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',
@@ -319,6 +331,11 @@ export const reachabilityProducers = [
     'test/unit/stock-difference.test.ts',
     'test/unit/role-reads.test.ts',
     'test/unit/proof2-refusals.test.ts',
+    'test/unit/shop-stock.test.ts',
+    'test/unit/monthly-books.test.ts',
+    'test/unit/one-of-several-fields.test.ts',
+    'test/unit/made-plan.test.ts',
+    'test/unit/declare-journal-tax-customize.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',
@@ -410,7 +427,12 @@ export const reachabilityProducers = [
     'test/unit/declare-change-history-customize.test.ts',
     'test/unit/declare-numbering-customize.test.ts',
     'test/unit/starting-values.test.ts',
+    'test/unit/budget-paste.test.ts',
+    'test/unit/time-correction-words.test.ts',
     'test/unit/taken-titles.test.ts',
+    'test/unit/waiting-stock.test.ts',
+    'test/unit/made-totals.test.ts',
+    'test/unit/supplier-tax-design.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',
@@ -502,6 +524,12 @@ export const reachabilityProducers = [
     'test/unit/record-changes.test.ts',
     'test/unit/approve-by-amount.test.ts',
     'test/unit/day-clock.test.ts',
+    'test/unit/company-budget.test.ts',
+    'test/unit/whole-shops-amounts.test.ts',
+    'test/unit/direct-delivery.test.ts',
+    'test/unit/cost-plan.test.ts',
+    'test/unit/billed-moves.test.ts',
+    'test/unit/tax-proofs.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -579,7 +607,7 @@ export const reachabilityProducers = [
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
   // CI-SPEED-1: so does the set of general shards -- one producer per
   // `postgres-<n>` any tag names, so a new shard is that tag line alone.
-  // BATCH-258: in the CI job that lists the shard, `postgres` or `postgres-b`.
+  // BATCH-258: in the CI job that lists the shard (CI_SHARD_JOBS).
   ...postgresGeneralShardNumbers().map((number) =>
     postgresSuiteProducer(
       `postgres-${String(number)}`,

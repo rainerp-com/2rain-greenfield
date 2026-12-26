@@ -5,6 +5,7 @@ import type {
   SurfaceLauncher,
   SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
+import type { LateAnswer } from '../../../packages/canonical-model/src/step-deadline.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -91,6 +92,30 @@ export interface LauncherRenderData {
     readonly outcome: ScanOutcomeCode;
   } | null;
 }
+
+/** FIRST-PAGE-1: one part of a role's page, as this person meets it. */
+export type FirstPageShown =
+  | {
+      readonly kind: 'card';
+      readonly key: string;
+      readonly label: string;
+      readonly href: string;
+      /** Null: it could not be read just now. */
+      readonly value: string | null;
+    }
+  | { readonly kind: 'list'; readonly key: string; readonly tile: LauncherTile }
+  | {
+      readonly kind: 'report' | 'create';
+      readonly key: string;
+      readonly label: string;
+      readonly href: string;
+    }
+  | {
+      readonly kind: 'late';
+      readonly key: string;
+      readonly href: string;
+      readonly answer: LateAnswer;
+    };
 
 export async function launcherMetrics(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -801,6 +826,55 @@ function declaresPrimaryAction(surface: CompiledSurfaceDefinition): boolean {
   );
 }
 
+/** The first rows of the list a tile opens; a tile without them is its link. */
+export function renderQueuePreview(
+  tile: LauncherTile,
+  present?: Parameters<typeof declaredCellText>[2],
+  words: {
+    readonly open: string;
+    readonly none: string;
+    readonly unavailable: string;
+    /** On a phone each value stands beside its name. */
+    readonly table?: 'review-pairs';
+  } = {
+    open: 'View queue',
+    none: 'No work is waiting in this queue.',
+    unavailable: 'Queue rows are unavailable. Open the queue to try again.',
+  },
+): string {
+  if (!tile.preview)
+    return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header></section>`;
+  const preview = tile.preview!;
+  // RUNNING-CHARGE: a queue preview reads no charge, and no total.
+  const columns = orderedColumns(preview.list, preview.viewId).filter(
+    (column) => !column.charge && !column.total,
+  );
+  const body =
+    preview.rows === null
+      ? `<p role="status">${words.unavailable}</p>`
+      : preview.rows.length === 0
+        ? `<p>${words.none}</p>`
+        : `<div class="data-table-wrap"><table${words.table ? ` class="${words.table}"` : ''}><thead><tr>${columns.map((column) => `<th scope="col">${h(column.label)}</th>`).join('')}</tr></thead><tbody>${preview.rows
+            .map(
+              ({ record, href }) =>
+                `<tr data-record-id="${h(record.recordId)}">${columns
+                  .map((column) => {
+                    const value = h(
+                      declaredCellText(
+                        column,
+                        record,
+                        present,
+                        preview.withoutLabels,
+                      ) ?? '—',
+                    );
+                    return `<td data-column-label="${h(column.label)}">${column.role === 'title' ? `<a class="record-link" href="${h(href)}">${value}</a>` : value}</td>`;
+                  })
+                  .join('')}</tr>`,
+            )
+            .join('')}</tbody></table></div>`;
+  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${body}</section>`;
+}
+
 /** The decision: one large tile per declared destination, with its count. */
 export function renderLauncherTiles(
   surface: CompiledSurfaceDefinition,
@@ -816,37 +890,7 @@ export function renderLauncherTiles(
   );
   const previews = data.tiles
     .filter((tile) => tile.preview)
-    .map((tile) => {
-      const preview = tile.preview!;
-      // RUNNING-CHARGE: a queue preview reads no charge, and no total.
-      const columns = orderedColumns(preview.list, preview.viewId).filter(
-        (column) => !column.charge && !column.total,
-      );
-      const body =
-        preview.rows === null
-          ? '<p role="status">Queue rows are unavailable. Open the queue to try again.</p>'
-          : preview.rows.length === 0
-            ? '<p>No work is waiting in this queue.</p>'
-            : `<div class="data-table-wrap"><table><thead><tr>${columns.map((column) => `<th scope="col">${h(column.label)}</th>`).join('')}</tr></thead><tbody>${preview.rows
-                .map(
-                  ({ record, href }) =>
-                    `<tr data-record-id="${h(record.recordId)}">${columns
-                      .map((column) => {
-                        const value = h(
-                          declaredCellText(
-                            column,
-                            record,
-                            present,
-                            preview.withoutLabels,
-                          ) ?? '—',
-                        );
-                        return `<td data-column-label="${h(column.label)}">${column.role === 'title' ? `<a class="record-link" href="${h(href)}">${value}</a>` : value}</td>`;
-                      })
-                      .join('')}</tr>`,
-                )
-                .join('')}</tbody></table></div>`;
-      return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">View queue</a></header>${body}</section>`;
-    })
+    .map((tile) => renderQueuePreview(tile, present))
     .join('');
   const starter = data.starter ? starterInvitePanel(data.starter) : '';
   // Every tile left out: the page says so instead of showing nothing.

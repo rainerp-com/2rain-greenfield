@@ -1,0 +1,12 @@
+{
+  "packet": "SMALL-GAPS-271",
+  "rationale": {
+    "unobserved": "SMALL-GAPS-271: a saved view by a linked record (`list.views[].linked`) and what is ordered for a record (`orderedCosts`) are written only by saveListView and declareOrderedCost for record types an owner built; no coverage sample binds either. test/unit/linked-view-filter.test.ts and test/unit/declare-ordered-cost-customize.test.ts declare both in two trades and take them off; test/postgres/linked-views*.test.ts and test/postgres/ordered-cost*.test.ts read rows and real orders by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.orderedCosts.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].linked.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].linked[].except",
+    "authoredLanguage:$.surfaces[].list.views[].linked[].except.$presence"
+  ]
+}

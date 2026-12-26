@@ -112,6 +112,16 @@ test('a withdrawn item stops counting on the day it was withdrawn', () => {
   assert.deepEqual(open('2026-02-03', gone), []);
 });
 
+test('a bill taken back as if it never came lets go of what was on it', () => {
+  // MOVE-IN-1: paid for three weeks, then the payment came off and the bill was
+  // voided; the books drop it on the day it came in on.
+  const never = {
+    ...history,
+    items: [item('bill', { withdrawn: '2026-01-02' }), cash],
+  };
+  assert.deepEqual(open('2026-02-20', never), [['cash', 4000n]]);
+});
+
 test('two currencies are never one total', () => {
   const both = {
     scale: 2,

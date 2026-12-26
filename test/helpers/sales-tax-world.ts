@@ -79,6 +79,8 @@ export const paper = (local: string, label: string): CustomizationPatch =>
 export async function taxCatalog(
   pool: Hires['pool'],
   [tenant, environment, company]: readonly [string, string, string],
+  /** Free account numbers, where a chart holds these two already. */
+  numbers: readonly [string, string] = ['2100', '2110'],
 ) {
   const receipt = async (action: string) => {
     const id = randomUUID();
@@ -138,8 +140,8 @@ export async function taxCatalog(
       [tenant, environment, company, tax, row!.id],
     );
   };
-  await account('2100', TAX_A);
-  await account('2110', TAX_B);
+  await account(numbers[0], TAX_A);
+  await account(numbers[1], TAX_B);
   return { code, account };
 }
 

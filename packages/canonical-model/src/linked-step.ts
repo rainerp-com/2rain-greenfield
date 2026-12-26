@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { billStagesOf, chosenBillStages } from './bill-stages.js';
+import {
+  billStagesOf,
+  chosenBillStages,
+  isCancelledEnd,
+} from './bill-stages.js';
 import {
   stepsOfMove,
   type MergedDesign,
@@ -752,6 +756,15 @@ function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
     add(tax.lineTaxCodeFieldId);
     add(tax.lineExemptionReasonFieldId);
     add(tax.lineExemptComponentsFieldId);
+    if (record(tax.rules)) {
+      add(tax.rules.lineKindFieldId);
+      add(tax.rules.lineReasonFieldId);
+      add(tax.rules.placeFieldId);
+      // The place on a billed record decides the tax as well.
+      if (Array.isArray(tax.rules.sources))
+        for (const source of tax.rules.sources as readonly unknown[])
+          if (record(source)) add(source.fieldId);
+    }
   }
   for (const { counterRole } of source?.openItemPostings ?? [])
     if (record(counterRole)) add(counterRole.lineRoleFieldId);
@@ -835,7 +848,7 @@ export function stepFieldProblem(
 ): string | null {
   const field = fields.find((one) => one.fieldId === fieldId);
   if (!field)
-    return 'A step sets a date, a choice, a yes or no, or a text of the record; never an amount, a quantity, a calculated value, a currency, a tax code, an account, a unit or a number the application gives.';
+    return 'A step sets a date, a choice, a yes or no, or a text of the record; never an amount, a quantity, a calculated value, a currency, a tax code, the place that decides a tax, an account, a unit or a number the application gives.';
   const wrong = `A step cannot set ${field.label} to this value.`;
   if (value.kind === 'today')
     return field.kind === 'date'
@@ -995,7 +1008,7 @@ export function linkableAction(
           problem: null,
           ...states(
             chosenBillStages(generation) ??
-              billStagesOf(revision, targetEntityId)
+              billStagesOf(revision, targetEntityId, isCancelledEnd)
                 .filter((stage) => !stage.cancelled)
                 .map((stage) => stage.id),
           ),

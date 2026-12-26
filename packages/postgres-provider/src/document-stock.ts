@@ -254,6 +254,8 @@ export interface DocumentStockBinding {
   number?: string;
   movementNumber?: { movement: Entity; number: string };
   price?: { unitCost: string; currency: string };
+  /** DROP-SHIP-1: the slip line's link to the arrival its goods came with. */
+  deliveredWith?: string;
   /** MAKE-STOCK-1: the cost of these goods is worked out from the record they
    * were made on, and goes back to it when they are taken out again. */
   gathered?: 'finish' | 'undo';
@@ -274,6 +276,9 @@ export interface DocumentStockLine {
   returnPlace?: string;
   /** SUPPLIER-CREDIT-1: the supplier had billed this line when it was read. */
   billed?: boolean;
+  /** DROP-SHIP-1: the arrival's line these goods came with and leave at once:
+   * at its cents, and only in the transaction that received it. */
+  deliveredWith?: string;
   unitCost?: string;
   currency?: string;
 }
@@ -419,6 +424,7 @@ export async function readDocumentStock(
       `SELECT l.record_id AS id,l.revision::text,i.record_id AS "itemId",p.record_id AS "locationId",c.record_id AS "costId",
        l.${q(b.unit)} AS "unitId",trim_scale(l.${q(b.quantity)})::text AS quantity,
        ${b.number ? 'l.' + q(b.number) + ' AS "trackingNumber",' : ''}
+       ${b.deliveredWith ? 'l.' + q(b.deliveredWith) + ' AS "deliveredWith",' : ''}
        ${b.price ? 'trim_scale(l.' + q(b.price.unitCost) + ')::text AS "unitCost",h.' + q(b.price.currency) + ' AS currency,' : ''}
        jsonb_build_array(i.revision,p.revision,c.revision)::text AS witnesses
      FROM ${table(b.header)} h JOIN ${table(b.line)} l ON
@@ -569,6 +575,7 @@ export async function readDocumentStock(
       currency,
       originalMovementId,
       trackingNumber,
+      deliveredWith,
       ...stated
     }) => ({
       ...(b.price
@@ -579,6 +586,7 @@ export async function readDocumentStock(
         : {}),
       ...(originalMovementId ? { originalMovementId } : {}),
       ...numbered(trackingNumber),
+      ...(deliveredWith ? { deliveredWith } : {}),
       ...('returnPlace' in stated && stated.returnPlace
         ? { returnPlace: stated.returnPlace }
         : {}),

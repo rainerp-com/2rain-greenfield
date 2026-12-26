@@ -54,8 +54,10 @@ test('the same company runs a repair job with parts at cost, taken by a technici
       // The owner reads what the parts cost on the job.
       await o.visit(job.address);
       assert.deepEqual(
-        (await o.tables()).find((table) => table.caption === 'Margin')?.rows,
-        [['CAD', '0.00', '7.50', '0.00', '7.50', '-7.50']],
+        (await o.tables()).find(
+          (table) => table.caption === 'Posted to this record',
+        )?.rows,
+        [['CAD', '0.00', '7.50', '0.00', '7.50']],
       );
 
       await move(o, 'Close');

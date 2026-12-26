@@ -84,11 +84,16 @@ const broken = (run: () => unknown) => {
   return 'accepted';
 };
 
-/** S3: one of two texts, and so one of five. */
+/** S3, cured by SMALL-GAPS-271: one of four texts that may be empty is asked;
+ * with a field that is always filled the rule is refused by its name. */
 export function oneOfSeveral() {
+  assert.equal(
+    broken(() => initialOf(composeSteps([machines, oneThing(5, 1)]))),
+    'accepted',
+  );
   assert.match(
     broken(() => initialOf(composeSteps([machines, oneThing(2)]))),
-    /The compiler could not prove both a satisfying and violating create example\./u,
+    /“Number” must always be filled in, so this rule would never refuse anything\. Leave it out of the rule\./u,
   );
 }
 /** S5: a link is no value a rule compares. */

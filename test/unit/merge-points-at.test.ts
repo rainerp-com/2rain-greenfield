@@ -43,6 +43,8 @@ const ASKED: Answers = {
     time_entry_heads`),
   'an asset still in the books: `require_record_archivable`': words(`
     fixed_assets`),
+  'a proof that a customer is not charged a tax: `tax_proof_stands`': words(`
+    tax_customer_proofs`),
   'what an issued invoice line took up: `open_item_line_invoiced`, `require_record_archivable`':
     words(`
     open_item_supplied_lines`),
@@ -55,6 +57,9 @@ const ASKED: Answers = {
     billing_charge_sets billing_service_coverage`),
   'stock and its cost, which moves with the part: `readMergeStock`': words(`
     inventory_cost_components inventory_movement_facts`),
+  'the expiry date of a lot, its switch and a yes to take it: an item followed by lot is never merged away, with nothing on hand either (`trackedItems`)':
+    words(`
+    stock_expired_taken stock_expired_yes stock_lot_dates stock_part_switches`),
   'a cost added to its goods later, whose cents go along with the stock: `readMergeCosts`':
     words(`
     stock_cost_shares`),
@@ -79,12 +84,15 @@ const HISTORY: Answers = {
     open_item_target_sources stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
+  'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
+    words('cost_plans'),
   'what happened to a booking, a link, a clock or a record; nobody acts on it again':
     words(`
     booking_class_membership_changes booking_history booking_use_revisions
     connection_attempts connection_item_actions connection_items
     connection_reconciliations contact_access_events contact_decisions
-    credit_limit_starts line_fill_claims linked_step_runs record_creation_occurrences
+    credit_limit_starts ledger_journal_repeat_drafts ledger_journal_repeats
+    line_fill_claims linked_step_runs record_creation_occurrences
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
@@ -190,7 +198,8 @@ const NO_RECORD = [
     customization_upgrade_refusals customization_upgrades dated_factors
     discussion_notice_occurrences document_attachment_audit
     document_tax_component_totals document_tax_line_components
-    document_tax_lines document_tax_withdrawals document_tolerances
+    document_tax_line_rules document_tax_lines document_tax_withdrawals
+    document_tolerances
     environments fixed_asset_account_settings fixed_asset_runs
     fresh_tenant_install_evidence
     fresh_tenant_intermediate_release_admissions
@@ -201,7 +210,7 @@ const NO_RECORD = [
     ledger_approval_grants ledger_balances ledger_chart_starter_accounts
     ledger_companies ledger_core_roles ledger_currencies
     ledger_dimension_sets ledger_entry_counters
-    ledger_intercompany_accounts ledger_intercompany_reversals
+    ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
     ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
     open_item_number_counters progress_chain_releases receipt_key_events
@@ -239,7 +248,7 @@ const NO_RECORD = [
     stock_document_routes stock_tracking_switches task_journal_steps
     tax_catalog_codes tax_catalog_receipts tax_catalog_reviews
     tax_catalog_version_components tax_catalog_versions tax_components
-    tax_jurisdictions tax_places tax_registrations tax_starter_codes
+    tax_jurisdictions tax_places tax_registrations tax_rules tax_starter_codes
     tax_starter_components tax_starter_rates tenant_fixture_records
     tenant_release_admissions tenant_release_artifact_links
     tenant_release_chunk_links tenant_release_projection_links
@@ -321,6 +330,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   stateMachines: 'asked: which stage is the last, `finishOf`',
   openItems: 'asked: finished only when nothing is owed, `finishOf`',
   openItemPostings: 'asked: held money and bills of receipts',
+  orderedCosts:
+    'asked: as the order and bill lines that link to it; worked out when read',
   openItemApplications: 'asked: as records that link to the documents',
   documentGenerations: 'asked: what a button still bills, `owedTerms`',
   billingPlans: 'asked: time that runs or is not billed, `unbilledTime`',
@@ -346,6 +357,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   mapPlacements: 'an address stays with the record it is of',
   meterReadings:
     'asked: readings newer than those of the one that stays, `dueLeftBehind`',
+  companyBudget:
+    'rules: names the type of the budget rows; a row names an account by its code',
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   dueRules:
@@ -357,10 +370,12 @@ const DESIGN: Readonly<Record<string, string>> = {
       'calculatedDisplayFields',
       'canonicalizationProfileVersion',
       'capabilityRequirements',
+      'changeHistories',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',
       'documentTaxes',
+      'firstPages',
       'formulaRules',
       'hashAlgorithm',
       'impactAnalyses',
@@ -370,6 +385,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'logicBlocks',
       'logicalFields',
       'modules',
+      'monthlyBooks',
       'normalizationProfileVersion',
       'operationRoleNarrowings',
       'package',
@@ -381,6 +397,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'roleReads',
       'schemaVersion',
       'staffRoles',
+      'stepDeadlines',
       'surfaces',
     ].map((name) => [name, 'rules, words and rights: names no record']),
   ),
@@ -439,6 +456,8 @@ const TAKES: Record<keyof LineStockBinding['host'], string> = {
   hold: 'asked: the reservation names the part and its record, while it is live',
   orderedOn:
     'asked: the "For" link of an order\'s line, until the order is closed',
+  costPlan:
+    'kept as planned then: it names the part of that day, as its issues do',
 };
 test('every part of a take from stock has an answer', () => {
   assert.equal(new Set(Object.values(TAKES)).size, Object.keys(TAKES).length);

@@ -14,6 +14,7 @@ import {
 import {
   billStagesOf,
   chosenBillStages,
+  isCalledOff,
   isCancelledEnd,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
@@ -316,7 +317,7 @@ test('the approver reads where nothing is billed, and when a later change starts
   );
   assert.match(
     said(to, refused),
-    /“Bill again” does not bill a “Orders” that is “Refused”: that is a cancelled record\./u,
+    /“Bill again” does not bill a “Orders” that is “Refused”: that is a cancelled record\. A draft made before stays, but can no longer be issued/u,
   );
   // Refused is marked as cancelling, not Blocked; a Blocked end says so.
   assert.doesNotMatch(said(to, refused), /marked Blocked/u);
@@ -333,6 +334,37 @@ test('the approver reads where nothing is billed, and when a later change starts
     ),
     /that is “Failed”: that is a cancelled record\. .*“Failed” counts as cancelled because it is a last stage marked Blocked/su,
   );
+  // BILLED-STANDS-1: one that only cancelling actions lead to is not billed
+  // either, also where a record may be brought back from there.
+  const back = applied(
+    refused,
+    lifecycle(entity, {
+      transitions: [{ label: 'Bring back', from: 'Refused', to: 'Open' }],
+    }),
+  );
+  assert.equal(
+    billStagesOf(back, entity).find((s) => s.label === 'Refused')!.cancelled,
+    true,
+    'a cancelled stage counts as billed once a record may come back',
+  );
+  // Which marks decide whether billed work is held, only told of without them.
+  const halted = applied(
+    to,
+    lifecycle(entity, {
+      states: [{ label: 'Busy' }, { label: 'Over', role: 'success' }],
+      transitions: [
+        { label: 'Work', from: 'Draft', to: 'Busy' },
+        { label: 'End', from: 'Busy', to: 'Over' },
+        { label: 'Undo', from: 'Busy', to: 'Draft' },
+      ],
+    }),
+  );
+  assert.match(
+    said(to, halted),
+    /A “Orders” with an issued bill goes back from “Busy” to “Draft” after only being told of that bill, because “Busy” is not marked In progress\./u,
+    'the approver is not told that a mark decides it',
+  );
+  assert.doesNotMatch(said(halted, halted), /not marked In progress/u);
   // An end nobody marked is billed, and the author and approver read it.
   const unmarked = applied(
     authored,
@@ -352,6 +384,24 @@ test('the approver reads where nothing is billed, and when a later change starts
   );
   // A change that touches neither says nothing.
   assert.deepEqual(billStageChanges(normalized(to), normalized(to)), []);
+});
+
+test('BATCH-271: the first stage is never called off, though only a cancelling action leads back to it', () => {
+  const moves = [
+    { from: 'new', to: 'planned', cancels: false },
+    { from: 'planned', to: 'new', cancels: true },
+    { from: 'planned', to: 'dropped', cancels: true },
+    { from: 'dropped', to: 'planned', cancels: false },
+  ];
+  const off = (first: string | undefined, blocked = false) =>
+    ['new', 'planned', 'dropped'].filter((stage) =>
+      isCalledOff(stage, moves, blocked, first),
+    );
+  assert.deepEqual(off('new'), ['dropped'], 'a new record is cancelled');
+  assert.deepEqual(off('dropped'), ['new']);
+  // Not known, as on a page: only a stage that is marked Blocked as well.
+  assert.deepEqual(off(undefined), []);
+  assert.deepEqual(off(undefined, true), ['new', 'dropped']);
 });
 
 test('a stage added after the owner chose is not billed, and the approver reads it', () => {

@@ -1,3 +1,4 @@
+import { taxReasonFieldIds } from './document-tax-schema.js';
 import { pricedValues, startingValues } from './starting-value-schema.js';
 import { z } from 'zod';
 import { canonicalize } from './canonicalize.js';
@@ -137,6 +138,12 @@ export function lineFillGuardedFields(
     ...pkg.stateMachines.map((m) => m.stateField.fieldId),
     ...(pkg.documentTaxes ?? []).flatMap((t) =>
       Object.values(t).filter((v): v is string => typeof v === 'string'),
+    ),
+    // SALES-TAX-T4A: a reason is a person's own, and a place decides the tax.
+    // A kind may be filled, as a button may write it.
+    ...taxReasonFieldIds(pkg),
+    ...(pkg.documentTaxes ?? []).flatMap((t) =>
+      t.rules ? [t.rules.placeFieldId] : [],
     ),
     ...(pkg.openItems ?? []).flatMap((i) => [
       i.subtotalFieldId,

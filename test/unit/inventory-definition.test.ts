@@ -641,6 +641,10 @@ test('X9 takes precedence over every legacy command before preparation or execut
       };
     },
   } as never);
+  // Made once: the storage plan and the operations; and for the posting kernel
+  // the operations and the pages again, which name who holds stock
+  // (WAITING-STOCK-1). No command below reads any of them.
+  assert.equal(reads, 4);
   const routes = [];
   for (const op of catalogs.operations.filter(
     (o) => o.effect.capability?.targetId === block.engine,
@@ -675,7 +679,7 @@ test('X9 takes precedence over every legacy command before preparation or execut
     'review',
     'start',
   ]);
-  assert.equal(reads, 2);
+  assert.equal(reads, 4, 'a command read the release before it was refused');
   const legacy = catalogs.operations.find((o) =>
     o.operationId.endsWith(':operation.inventory_transaction_post'),
   )!;

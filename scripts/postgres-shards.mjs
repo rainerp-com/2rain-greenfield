@@ -130,13 +130,18 @@ export function ciMatrixOrder(shards) {
 /**
  * BATCH-258: one GitHub matrix holds at most 256 jobs. With more, GitHub leaves
  * out ALL of them and the run has no database shard at all (run 51253024542).
- * So the shards stand in two jobs, and regen-shared refuses a longer matrix.
+ * So the shards stand in several jobs, and regen-shared refuses a longer
+ * matrix. BATCH-271: a third job, for more than 500 shards.
  */
 export const MATRIX_LIMIT = 250;
-export const CI_SHARD_JOBS = Object.freeze(['postgres', 'postgres-b']);
+export const CI_SHARD_JOBS = Object.freeze([
+  'postgres',
+  'postgres-b',
+  'postgres-c',
+]);
 
 /** The shards of each CI job: dealt in turn from the longest-first order, so
- * each job has about half of them and starts with its longest. */
+ * each job has about as many as the others and starts with its longest. */
 export function ciShardJobs(shards) {
   const order = ciMatrixOrder(shards);
   return CI_SHARD_JOBS.map((job, k) => ({

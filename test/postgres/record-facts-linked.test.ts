@@ -319,16 +319,16 @@ test('a clock left running on a closed job is said on the job and in the personâ
     (await t.entries('manager', job, record)).map((entry) => entry.marks);
   assert.deepEqual(await marks(), [[]]);
   // HAS-NOW-1 (batch 263): a job does not close while somebody is clocked in
-  // on it. People can still clock in on one that is closed.
+  // on it; one its person forgot for a day does not hold it back. No clock
+  // starts on one that is closed (LOOSE-ENDS-271).
   assert.match(
     String(await close()),
     /while someone is still clocked in on this record/u,
     'the job closed with a running clock',
   );
-  const [open] = await t.entries('manager', job, record);
-  await t.clockOut(t.ana, job, record, String(open!.entryId), 1);
+  await t.clock(new Date(Date.now() + 25 * 3_600_000).toISOString());
   assert.equal(await close(), null);
-  await t.clockIn(t.ana, job, record);
+  await t.clock(null);
   assert.deepEqual(
     (await marks()).flat(),
     ['Still running on a finished record'],

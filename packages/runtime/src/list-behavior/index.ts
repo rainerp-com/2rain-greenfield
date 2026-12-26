@@ -1,6 +1,8 @@
 import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
+  MAXIMUM_LINKED_FILTERS,
+  MAXIMUM_LINKED_VALUES,
   VIEWER_OPERAND_IDS,
   type ViewerOperandId,
 } from '@north-star/canonical-model';
@@ -189,8 +191,22 @@ export type SharedListViewerFilter = {
   readonly operand: ViewerOperandId;
 };
 
+/**
+ * SMALL-GAPS-271: rows by the stage or a choice of the record a link names.
+ * `queryId` is that record type's own list: its right and its fields decide
+ * whether this person may be told by it.
+ */
+export type SharedListLinkedFilter = {
+  readonly relationId: string;
+  readonly queryId: string;
+  readonly fieldId: string;
+  readonly values: readonly string[];
+  readonly except?: true;
+};
+
 export type SharedListViewCount = {
   readonly viewId: string;
+  readonly linkedFilters?: readonly SharedListLinkedFilter[];
   readonly filters: readonly {
     readonly fieldId: string;
     readonly value: string;
@@ -214,6 +230,7 @@ export interface SharedListQueryRequest {
   readonly beforeFilters?: readonly SharedListBeforeFilter[];
   /** Fields the server narrows to the viewer; resolved in the read. */
   readonly viewerFilters?: readonly SharedListViewerFilter[];
+  readonly linkedFilters?: readonly SharedListLinkedFilter[];
   /** Exact-filter counts over this query's common scope, search and predicates. */
   readonly viewCounts?: readonly SharedListViewCount[];
   readonly progress?: SharedListProgress;
@@ -280,6 +297,16 @@ export interface AuthorizedSharedListRequest {
   readonly progress?: AuthorizedSharedListProgress;
   readonly figures?: AuthorizedSharedListFigures;
   readonly searchChildren?: readonly AuthorizedSharedListSearchChild[];
+  /** SMALL-GAPS-271: every linked record type a condition reads, by its list. */
+  readonly linkedTargets?: Readonly<
+    Record<
+      string,
+      {
+        readonly targetEntityId: string;
+        readonly own?: readonly OwnRecordsPlan[];
+      }
+    >
+  >;
 }
 
 export interface SharedListCoverage {
@@ -311,6 +338,8 @@ export interface SharedListCoverage {
   readonly beforeFilters?: readonly SharedListBeforeFilter[];
   /** Echoed and REQUIRED to match: an ignored viewer filter lists everyone's rows. */
   readonly viewerFilters?: readonly SharedListViewerFilter[];
+  /** Echoed and REQUIRED to match: ignored, it lists what the view leaves out. */
+  readonly linkedFilters?: readonly SharedListLinkedFilter[];
   /**
    * Present with viewer filters: whether the viewer resolved. False states
    * "not linked" and lists no rows. It never carries an identifier.
@@ -385,6 +414,7 @@ export function parseSharedListArguments(
     progress: progressValue,
     beforeFilters: beforeFiltersValue,
     viewerFilters: viewerFiltersValue,
+    linkedFilters: linkedFiltersValue,
     viewCounts: viewCountsValue,
     sumField,
     figures: figuresValue,
@@ -454,6 +484,10 @@ export function parseSharedListArguments(
     viewerFiltersValue === undefined
       ? undefined
       : parseViewerFilters(viewerFiltersValue);
+  const linkedFilters =
+    linkedFiltersValue === undefined
+      ? undefined
+      : parseLinkedFilters(linkedFiltersValue);
   const searchChildren =
     searchChildrenValue === undefined
       ? undefined
@@ -553,6 +587,7 @@ export function parseSharedListArguments(
     ...(sending ? { sending } : {}),
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
+    ...(linkedFilters ? { linkedFilters } : {}),
     relationLabels,
     ...(referenceLabels ? { referenceLabels } : {}),
     search: list.search,
@@ -575,6 +610,7 @@ export function parseSharedListArguments(
     ...(sending ? { sending } : {}),
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
+    ...(linkedFilters ? { linkedFilters } : {}),
     ...(viewCounts ? { viewCounts } : {}),
     ...(typeof sumField === 'string' ? { sumField } : {}),
     relationLabels,
@@ -713,11 +749,14 @@ export function requireSharedListEcho(
   if (
     !same(
       query.viewCounts as ImmutableJsonValue | undefined,
-      listCoverage.viewCounts?.map(({ viewId, filters, viewerFilters }) => ({
-        viewId,
-        filters,
-        ...(viewerFilters ? { viewerFilters } : {}),
-      })) as ImmutableJsonValue | undefined,
+      listCoverage.viewCounts?.map(
+        ({ viewId, filters, viewerFilters, linkedFilters }) => ({
+          viewId,
+          filters,
+          ...(viewerFilters ? { viewerFilters } : {}),
+          ...(linkedFilters ? { linkedFilters } : {}),
+        }),
+      ) as ImmutableJsonValue | undefined,
     )
   ) {
     throw new SharedListContractError(
@@ -742,6 +781,10 @@ export function requireSharedListEcho(
     !same(
       query.viewerFilters as ImmutableJsonValue | undefined,
       listCoverage.viewerFilters as ImmutableJsonValue | undefined,
+    ) ||
+    !same(
+      query.linkedFilters as ImmutableJsonValue | undefined,
+      listCoverage.linkedFilters as ImmutableJsonValue | undefined,
     ) ||
     !same(
       query.figures as ImmutableJsonValue | undefined,
@@ -867,7 +910,11 @@ function parseViewCounts(
   return Object.freeze(
     value.map((entry) => {
       if (!isRecord(entry)) throw malformed('a view count is an object');
-      const { viewerFilters: viewerValue, ...closed } = entry;
+      const {
+        viewerFilters: viewerValue,
+        linkedFilters: linkedValue,
+        ...closed
+      } = entry;
       assertExactKeys(closed, ['viewId', 'filters']);
       assertCanonicalId(entry.viewId, 'view count id');
       if (ids.has(entry.viewId))
@@ -883,6 +930,49 @@ function parseViewCounts(
         ...(viewerValue === undefined
           ? {}
           : { viewerFilters: parseViewerFilters(viewerValue) }),
+        ...(linkedValue === undefined
+          ? {}
+          : { linkedFilters: parseLinkedFilters(linkedValue) }),
+      });
+    }),
+  );
+}
+
+function parseLinkedFilters(
+  value: ImmutableJsonValue,
+): readonly SharedListLinkedFilter[] {
+  if (
+    !Array.isArray(value) ||
+    value.length < 1 ||
+    value.length > MAXIMUM_LINKED_FILTERS
+  )
+    throw malformed('one or two conditions on a linked record required');
+  return Object.freeze(
+    value.map((entry) => {
+      if (!isRecord(entry))
+        throw malformed('a condition on a linked record is an object');
+      const { except, ...closed } = entry;
+      assertExactKeys(closed, ['fieldId', 'queryId', 'relationId', 'values']);
+      assertCanonicalId(entry.fieldId, 'linked filter fieldId');
+      assertCanonicalId(entry.queryId, 'linked filter queryId');
+      assertCanonicalId(entry.relationId, 'linked filter relationId');
+      const { values } = entry;
+      if (
+        !Array.isArray(values) ||
+        values.length < 1 ||
+        values.length > MAXIMUM_LINKED_VALUES ||
+        new Set(values).size !== values.length ||
+        values.some((v) => typeof v !== 'string' || !canonicalIdPattern.test(v))
+      )
+        throw malformed('a condition on a linked record names its values');
+      if (except !== undefined && except !== true)
+        throw malformed('linked filter except is true when present');
+      return Object.freeze({
+        fieldId: entry.fieldId,
+        queryId: entry.queryId,
+        relationId: entry.relationId,
+        values: Object.freeze([...(values as string[])]),
+        ...(except === true ? { except: true as const } : {}),
       });
     }),
   );

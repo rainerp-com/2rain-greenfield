@@ -149,6 +149,7 @@ import { customizationTargets, type CustomizationTargets } from './targets.js';
 import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
+  oneOfSeveralValidationDraft,
 } from './validation-draft.js';
 import { WorkflowDraftSchema, type WorkflowDraft } from './workflow-draft.js';
 
@@ -406,6 +407,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                   ({ recordType, label }) => ({ recordType, label }),
                 ),
               }),
+              ...(offer.direct?.state === 'offered' && {
+                direct: offer.direct.choices.map(({ address, label }) => ({
+                  address,
+                  label,
+                })),
+              }),
               ...(offer.goodsBack?.state === 'offered' && {
                 goodsBack: 'offered',
               }),
@@ -584,6 +591,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             (target) =>
               `- ${target.entityId} — ${target.label} (${target.takesLinesOf ? `a credit that takes back lines of ${target.takesLinesOf}: only in one changeSet with it, never set taxPoint` : target.side === 'credit' ? 'a credit: set taxPoint true' : 'a charge'}; ${target.direction === 'payable' ? 'input tax' : 'output tax'})${target.makers?.length ? `; draft its lines and name no tax code yet (lineCodes maker): ${target.makers.map((m) => `${m.maker} is ${m.label}`).join('; ')}` : ''}`,
           ),
+        ]
+      : []),
+    // SALES-TAX-T4A: taxed invoices the company's tax rules can answer for.
+    ...(targets.taxRules?.length
+      ? [
+          'Taxed invoice types that can work with tax rules (declareDocumentTax with rules and lineCodes kind; no other key):',
+          ...targets.taxRules.map((target) => JSON.stringify(target)),
         ]
       : []),
     ...(targets.documentMatchTargets?.length
@@ -936,6 +950,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             .map((offer) => `- ${offer.entityId} — ${offer.label}`),
         ]
       : []),
+    ...(targets.madeTotals?.length
+      ? [
+          'What a button makes (addDerivedValue total source { kind: "made", entityId }): record, then each type its button makes; "billed" takes no aggregandFieldId, otherwise one of "fields":',
+          ...targets.madeTotals.map(({ entityId, label, makes }) =>
+            JSON.stringify({
+              record: entityId,
+              label,
+              makes: makes.map((m) => ({
+                entityId: m.entityId,
+                label: m.label,
+                billed: m.billed,
+                fields: m.fields,
+                leftOf: m.leftOf,
+              })),
+            }),
+          ),
+        ]
+      : []),
     // LINE-HOST-1: the hours people clock on the lines of a record.
     ...(targets.clockedLines?.length
       ? [
@@ -1209,6 +1241,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             ),
             ...(list.savedView.mine ?? []).map(
               (link) => `  Mine link ${link.field} "${link.label}"`,
+            ),
+            ...(list.savedView.linked ?? []).map(
+              (choice) =>
+                `  Linked ${choice.link} "${choice.linkLabel}" ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
             ),
             ...(list.savedView.chargeSoFar
               ? ['  Charge so far: available']
@@ -1541,6 +1577,7 @@ function recordAdditionChoices(
         offer.returnCredit,
         offer.orderedOn,
         offer.invoice,
+        offer.direct,
         offer.goodsBack,
         offer.finishedGoods,
       ].some((box) => box?.state === 'offered')
@@ -2769,6 +2806,11 @@ function validationMember(
   const choice = selection as Record<string, unknown>;
   const fieldId = String(choice.fieldId ?? '');
   const message = String(choice.message ?? '');
+  if (choice.check === 'atLeastOne')
+    return oneOfSeveralValidationDraft(target, {
+      fieldIds: ((choice.fieldIds ?? []) as unknown[]).map(String),
+      message,
+    });
   return choice.check === 'compareFields'
     ? fieldComparisonValidationDraft(target, {
         fieldId,
@@ -3217,7 +3259,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use only kind, target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, goodsBack, finishedGoods and invoice, as described.',
+        'selection: use only kind, target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, direct, goodsBack, finishedGoods and invoice, as described.',
       );
     const { kind: _kind, target, ...boxes } = request.data;
     void _kind;

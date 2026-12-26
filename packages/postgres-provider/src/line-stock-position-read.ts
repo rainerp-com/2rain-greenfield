@@ -1101,6 +1101,9 @@ async function figuresOf(
         baseUnit: facts?.baseUnit ?? null,
         lineUnit: host.unit ? readable(row, host.unit) : null,
         stocked: facts?.stocked === true,
+        direct:
+          host.orderedOn?.direct !== undefined &&
+          cell(row, host.orderedOn.direct.field) === 'true',
         quantity: exact(cell(row, host.quantity)),
         limit: host.limitPerSlip ? exact(cell(row, host.limitPerSlip)) : null,
         row,
