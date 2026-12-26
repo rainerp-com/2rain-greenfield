@@ -1,4 +1,56 @@
 Verdict: REVISE
+526b0d44925a8d16561faeef99bcf091c31e79b5
+Reread of LOST-SAYS-1, only the difference since bc0f5b7e2. By reading (git show, diff, grep, merge-tree); no test was run. The first read stands below.
+
+## In short
+B1, B2 and the five extras of the note are cured, and the new order of locks is right in every list. What blocks is new in this difference: an undo of a list that ends no booking works for the first time, and its way back for an ordinary step ("Back in service") finds its record by a guess although the press stored the answer. Money and stock of that undo are right by reading.
+
+## What was asked
+- **B1 cured** (press-told.ts `changedSince`): a later move of the record is told in place of the press; an undo names both people; a stage is told only while the reader's own read has it.
+- **B2 cured** (press-steps.ts `carriedOut`): 250.00 / Reopen / 60.00 / undo: the first request still stands, the second says it was taken back. The test proves both.
+- **Extra 1, order of locks, right:** both kinds of list take stock, own key, fence, turns, coverage, diaries, company and series, drafts, rows, numbers. `lockStepKeys` has one caller, `#lockStepList`; `lockFollows` had this order. No new circle found; ADR-0094 point 9 (line row, company, header, new lines) holds.
+- **Extra 2, right:** both clock-change nights with 04:00, and midnight.
+- **Extra 3, right:** 0348 takes the zone of the very booking `booking_unit_lost` looks at; owner, search_path, tenant and environment, grants unchanged; snapshot has it.
+- **Extra 4, right. Extra 5, right:** on PostgreSQL, with a control at the door that decides.
+
+## Blocks
+**B1. The undo leaves machines in service, or takes the wrong one, and says nothing.** packages/postgres-provider/src/press-steps.ts `movedBy` (1062-1097), used at 1248 and 1463.
+- *Scenario.* A job has two links to machines, "Machine" and "Trailer". "Finish job" does "Back in service" on each, takes parts and issues 250.00. The compiler allows it: the same action over another link (linked-step.ts, `act` contains the link). For each of the two steps `others` holds the action of the other one, which is the same action, so `!others.has(operationId)` takes the step's own action out of the search. Nothing is found for either.
+- *Result.* "Take back the job": 250.00 is void, the parts are back, the job is "Unit in repair", and both machines stay "Available" and can be hired out. No word of it: undefined is read as "it moved none", and `refuseWhatStays` leaves moves out. Their diaries and rows are not locked either.
+- *The same guess can also name a wrong record.* (a) A step that stayed undone ("go on") beside a step that went another way (`elsewhere`) finds the other step's record, so one machine stands twice in the plan. (b) A follower of the same type, moved in the same transaction, is taken for the step's record. (c) `xmin` is no lasting mark: after a restore from a dump all rows of a load share one, and "own action first, oldest first, within 500 documents" then gives a machine of another job.
+- *Cure.* The press stored it exactly. Its own change document has per step, under `auditFieldId(step.stepId)`, `targetRecordId`, `outcome` and `bChangeDocumentId` (`withLinkedMoveChanges`). Read that entry of `press.document` (as `undoneStepNotes` does); only `outcome` "moved" counts; take record and action from the document `bChangeDocumentId`. No entry, or no such document: refuse by the step's name, never pass over it.
+- *Tests.* Two links with one action: both back "In repair", 250.00 void. One step left undone beside one that moved: only the moved one goes back. One control (bookings).
+
+**B2. After the undo the job no longer has its machine, so another job can free it.** press-steps.ts 1461-1500, runtime `#takeBack` (loop over `plan.moves`).
+- *Scenario.* Jobs J1 and J2 both took Truck 7 in; that is allowed, and both have it (`record_holds`). J1 "Finish job": the truck stays "In repair" for J2 and J1 lets go of it (`stillHeld`, then `hold('letGo')`, linked-step-runner.ts). "Take back the job" on J1: J1 is "Unit in repair" again, and nothing gives it the truck back. J2 "Finish job": nobody else has it, so Truck 7 becomes "Available" and can be hired out while J1 stands open on it. With one job the same: undone, it does not keep the truck from being freed.
+- *Cure.* The undo gives back what the press let go: for each move step whose press let go of the record, the job has it again (`record_hold_write`, in the same transaction, under the held record's lock). It must be the record of the stored entry, not the one the link names today. If that cannot be done simply: refuse such an undo in words, before anything is written.
+- *Tests.* The scenario above: after J2 the truck is still "In repair", J1's own "Finish job" frees it. One control (bookings).
+
+If the lane would rather not build this now: refuse, by name, the undo of a list with an ordinary move step. That is what bc0f5b7e2 did, only with poor words, and it closes B1 and B2.
+
+## Filed, no round
+1. The two-session test of extra 1 calls `lockStepKeys` itself with a diary of its own. That `#lockStepList` passes its diaries there is held by no test. One press of a real list beside a followed one, or one architecture line; needed at the join, see trap 1.
+2. `refuseWhatStays` skips "Generate charges" (`acts` billTime): a list without a loss that drafts charges and does not issue them leaves the draft after the undo without a word. No double billing: the draft covers the time.
+3. `movedWith` (press-told.ts) finds what a press moved by `xmin` too. It only makes a sentence, but after a restore it can name a machine of another press. Same cure as B1.
+
+## The join into 278, on top of 277
+Conflicts that show themselves: press-steps.ts and module-runtime-interpreter.ts (277), surface-runtime.ts (imports), record-changes-read.ts (S3), snapshot, package.json, matrix, shards, expected-red files. 0348 is taken twice (277 has 0348 to 0352, S3 its own 0347 and 0348): this piece gets the next free number and a new snapshot.
+
+**Wrong without a red test:**
+1. *Diary and company.* 277 has its own `undone.units` and takes the diaries AFTER `lockStepKeys`, so after the company. If its block wins the conflict, the old reversed order is back, and the test and control `ls1-the-unit-before-the-company` stay green (filed 1). Keep this side: diaries inside `lockUnits`, 277's loop gone. Of `keysOfTakeBack` keep this side whole; it holds the lost one too.
+2. *Kinds.* In 277 (0352) `lock_record_allocations(type, id)` also takes the row of each kind of the thing. Called once per thing, two things of one kind go A, kind, B, while a hand-over of B takes its rows by key, perhaps B, then kind: PostgreSQL ends one of them. An undo that moves two machines (B1) makes this ordinary. Take the rows of all things of a list in one statement, ordered by key, in both kinds of list. Run it with two machines of one kind beside a hand-over by kind.
+3. *Lost ones of a kind* (cb91b75d1): `booking_unit_lost` decides in 0352 at two places and in `unit_lost_on`. It is one function of 0347: nothing may restate it. After an undo of a loss the machine must be offered and given by kind again: batch-277-kind-lost holds this side if it asks after the undo; look, and add that line if not.
+4. *A link that changes later (S3).* Once "Machine" of a job may be changed after "Finish job", the undo must move the record that was moved then, never the one the link names now. The cure of B1 does that; B2 must not read the link. Where the two differ, refuse. One test: finish with Truck 7, change the link to Truck 8, undo.
+5. *S3 and the source row.* A button that makes a record now holds its source row FOR SHARE (docgen-capability-executor.ts `serialize`) before its create asks for the company; a list has the company first and the row after. Same source and same button key: they queue. A list without that key on that record can cross: one is ended with "try again", no wrong data. Put the three orders side by side (S3's record asks for it) and run "Report lost" beside a make button on the same order.
+6. *S3's second save in one commit* (`pressWithFollowers`, `whole` inside) runs `lockFollows` while the first save already holds rows. Right as long as a link change has no steps and no booked things; do not route a list through it.
+7. *S3's functions* `contact_version_allowed` and `staff_member_closed_part`: from the texts of 0349 and 0352, not from S3's own base. This piece restates neither.
+
+**Run and keep at the join:** lost-says, lost-says-locks (all pairs), lost-unit-bare, lost-unit-pages, lost-of-several, batch-277-kind-bare, -places, -lost, -races and batch-277-lost-list, link-later-stands and -chain, company-time; all controls `ls1-`, `lu1b-`, `lu2-`, and those of KIND-COUNT-1 and LINK-SET-LATER-S3 whose text moved.
+
+---
+# First read, at bc0f5b7e2
+
+Verdict: REVISE
 bc0f5b7e2d9734439e1d6781f4bb56e0a94a80b5
 Read as `git diff 396cceaa4 bc0f5b7e2`, with its callers at bc0f5b7e2. By reading only: no test was run. The gates still have to pass.
 
