@@ -143,7 +143,8 @@
       "original": "    while ((!over || ended) && !addsToBills(quote)) {\n",
       "replacement": "    while (over && ended && !addsToBills(quote)) {\n",
       "test": {
-        "files": ["test/unit/billing-rhythm.test.ts"]
+        "files": ["test/unit/billing-rhythm.test.ts"],
+        "namePattern": "^the first bill taken back while later ones stand: billed again under any rhythm$"
       },
       "kills": [
         {
