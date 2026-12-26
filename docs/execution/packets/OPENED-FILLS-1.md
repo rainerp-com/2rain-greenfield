@@ -1,7 +1,7 @@
 # OPENED-FILLS-1 — What an action opens knows what it was opened for; a yes/no that starts from another record; a "not before" day gone by; time that goes on open tasks
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/OPENED-FILLS-1` from `610cd3762` (packet/BATCH-274), with PROOF-3 `fed57069a` (accepted) merged, because the note asks that its company switches the cures on. PROOF-3 rows (5), (3), (4) and the yes/no fault. No migration, role, permission, account, tax rule or new change kind. No question for the owner.
 
 ## Reused

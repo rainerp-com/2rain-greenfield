@@ -1,7 +1,7 @@
 # APP-SIZE-1 — one company with everything: about 150 record types of its own in one application
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/APP-SIZE-1` from 610cd3762 (packet/BATCH-274). Migration 0337 (0327 in the lane). No table, role, permission, account or tax rule. Design read: ACCEPT at `d7039e69b`. Code review: **ACCEPT** at `1687ca5ce`, nothing blocking. No question is open.
 
 **In short.** 150 record types of its own fit (it was 55). They were never slow to compile (0.7 s, cold 1.7 s); what hurt was work done again on the whole design. Opening Customize took PROOF-3's company 24 s each time and held up everybody on that server; it takes 5 s once after a go-live; from then on only the page itself is made (1.9 s at 150 types on a busy machine). A company with 90 saved changes could save nothing any more; now it can.

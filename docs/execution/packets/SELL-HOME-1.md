@@ -1,7 +1,7 @@
 # SELL-HOME-1 — only a thing that is free and at home is sold or written off
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/SELL-HOME-1` from `packet/BATCH-274` 610cd3762. Critical by path: migration 0341 (0327 in the lane). Trades: hire of units (sold, written off), a repair shop's loan units, rooms or vehicles taken out of use. No trade word in the code.
 
 ## What it does

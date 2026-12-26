@@ -1,7 +1,7 @@
 # EXCHANGE-ASKS-1 — An exchange that asks what the company wants to know
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/EXCHANGE-ASKS-1` from 610cd3762 (BATCH-274), with RECORD-FOLLOWS-2 eade228d1 merged in. Critical by content: bookings, stock, records. PROOF-3 rows (7), (8), (6). No new permission, role, account, grant or tax rule. Migration 0343 and operation reader 252 (0328 and 241 in the lane). No question to the owner.
 
 ## What exists and is reused

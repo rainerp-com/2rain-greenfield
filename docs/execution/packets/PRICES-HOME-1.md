@@ -1,7 +1,7 @@
 # PRICES-HOME-1 — The price finder and the customer's page have a home outside the built-in orders
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/PRICES-HOME-1` from `packet/BATCH-274` 610cd3762. Money is read, nothing is posted. No migration, permission, grant, role, account, tax rule, change kind or AI exception. For distribution and repair parts alike; no trade word in the code.
 
 ## What existed, what was missing

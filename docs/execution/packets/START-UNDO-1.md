@@ -1,7 +1,7 @@
 # START-UNDO-1 — Undo everything one press made, while nothing has happened with it
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/START-UNDO-1` from 610cd3762 (BATCH-274). Critical by content: stock and bookings, rights, company separation; migration 0340 and surface reader 247 (0327 and 240 in the lane). No permission, role, grant to a person, account, tax rule or dependency. PROOF-2-list row MAKE 11.
 Two trades and more: a workshop (three jobs for the phases of a quote), a hire (the jobs and slips one start makes), a repair shop (a job for each fault).
 

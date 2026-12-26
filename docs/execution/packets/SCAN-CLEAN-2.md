@@ -1,7 +1,7 @@
 # SCAN-CLEAN-2: the rest of code scanning's open findings on main
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 
 Base `packet/BATCH-274` (610cd3762), with SCAN-CLEAN-1 in it. No migration, grant, message or product id changes.
 The alert list answers 403 here; the places come from the CodeQL notes on pull requests #340 to #375 and add up to the brief's 38.

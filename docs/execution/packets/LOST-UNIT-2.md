@@ -1,7 +1,7 @@
 # LOST-UNIT-2 — "Report lost" on today's code, and what the trial found
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/LOST-UNIT-2` from `packet/BATCH-274` 610cd3762, with `packet/LOST-UNIT-1B` 4ff70084d merged. Critical: money, stock, bookings, rights. No new role, permission, ledger role, account or tax rule. No question is open. First read of the review: REVISE at 0b8c985c7 (B1, B2), both repaired; second read, step 3 included: **ACCEPT at d760933ce**; third read, of what that one filed: **ACCEPT at 59b1c0318**.
 
 ## The join

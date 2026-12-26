@@ -1,7 +1,7 @@
 # LOST-UNIT-1B — "Report lost" for a hire that is out, composed in Customize
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 
 ## What was built
 

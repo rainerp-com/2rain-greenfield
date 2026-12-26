@@ -1,7 +1,7 @@
 # ASSET-VOID-GUARD-1 — The bill of an asset that was sold or scrapped is not voided
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51982220225
 Branch `packet/ASSET-VOID-GUARD-1` from `packet/BATCH-274` e581dd90f. Critical: one migration, `0344_asset_void_guard` (0327 in the lane). No question for the owner: no new role, permission, ledger role, account or tax rule.
 
 ## What was wrong
