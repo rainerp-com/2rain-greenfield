@@ -710,6 +710,9 @@ function normalizeParsed(
     // BUDGET-CHARTS-1: emitted only when declared; omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.companyBudget && { companyBudget: authored.companyBudget }),
+    // PRICES-HOME-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.catalogPricing && { catalogPricing: authored.catalogPricing }),
     // BOOKS-MONTH-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.monthlyBooks && {

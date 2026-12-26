@@ -26,6 +26,17 @@ interface CatalogPriceRoles {
   overridePermissionId: string;
 }
 
+/** The company type and its choice to sell at list prices only. */
+interface Company {
+  entityId: string;
+  restrictFallbackFieldId: string;
+}
+const CURRENCIES = [
+  ['cad', 'CAD · Canadian dollar'],
+  ['usd', 'USD · US dollar'],
+  ['eur', 'EUR · Euro'],
+] as const;
+
 export function bindCatalogPricing(
   namespace: string,
   { header, line, overridePermissionId }: CatalogPriceRoles,
@@ -33,7 +44,7 @@ export function bindCatalogPricing(
   const id = (kind: string, local: string) => `${namespace}:${kind}.${local}`;
   const priceInCurrency = {
     headerFieldId: header.currency,
-    cases: (['cad', 'usd', 'eur'] as const).map((code) => ({
+    cases: CURRENCIES.map(([code]) => ({
       value: code.toUpperCase(),
       sourceFieldId: id('field', `item_price_${code}`),
     })),
@@ -115,10 +126,7 @@ export function bindCatalogPricing(
       },
       schemaVersion: 'v6',
     },
-    resolvedValue: (company: {
-      entityId: string;
-      restrictFallbackFieldId: string;
-    }) => ({
+    resolvedValue: (company: Company) => ({
       schemaVersion: 'v6' as const,
       entityId: line.entityId,
       fieldId: line.unitPrice,
@@ -157,5 +165,126 @@ export function bindCatalogPricing(
       tableFieldId: line.priceListId,
       basis: { ranked: 'list', fallback: 'item', override: 'override' },
     }),
+  };
+}
+
+/**
+ * What a document that is priced from the catalog lets a person choose: a
+ * customer (a party with an active role of that kind), an item, a currency.
+ */
+export function catalogPickers(namespace: string) {
+  const id = (kind: string, local: string) => `${namespace}:${kind}.${local}`;
+  return {
+    // Only parties with an active role of this kind. A party holding both
+    // roles is offered to both documents.
+    party: (role: 'customer' | 'supplier') => ({
+      queryId: id('query', 'party_list'),
+      getQueryId: id('query', 'party_get'),
+      labelFieldIds: [id('field', 'party_name')],
+      detailFieldIds: [id('field', 'party_number')],
+      eligibility: {
+        queryId: id('query', 'party_role_list'),
+        relationId: id('relation', 'party_role_party'),
+        filters: [
+          {
+            fieldId: id('field', 'party_role_kind'),
+            value: id('option', role),
+          },
+          {
+            fieldId: id('field', 'party_role_status'),
+            value: id('option', 'active'),
+          },
+        ],
+      },
+    }),
+    item: {
+      queryId: id('query', 'item_list'),
+      getQueryId: id('query', 'item_get'),
+      labelFieldIds: [id('field', 'item_name')],
+      detailFieldIds: [id('field', 'item_sku'), id('field', 'item_base_unit')],
+    },
+    // The stored field stays text; these are the offered codes, and CAD is
+    // the declared default.
+    currency: {
+      kind: 'choice',
+      options: CURRENCIES.map(([code, label]) => ({
+        value: code.toUpperCase(),
+        label,
+      })),
+      defaultValue: 'CAD',
+    },
+  };
+}
+
+/**
+ * PRICES-HOME-1: the same prices, declared by the catalog for an application
+ * in which no document of its own prices lines. The roles of a document are
+ * left out: whoever adds priced lines brings the fields.
+ */
+export function catalogPricing(namespace: string, company: Company) {
+  const id = (kind: string, local: string) => `${namespace}:${kind}.${local}`;
+  // The declaration is taken from the one binding there is, so the two never
+  // differ; these names are left out again below.
+  const bound = bindCatalogPricing(namespace, {
+    header: { party: '', currency: '', date: '', frozenDate: '' },
+    line: {
+      entityId: '',
+      parentRelationId: '',
+      item: '',
+      quantity: '',
+      unitPrice: '',
+      listPrice: '',
+      priceBasis: '',
+      priceSourceRowId: '',
+      priceSourceRevision: '',
+      priceOverrideActor: '',
+      priceListId: '',
+    },
+    overridePermissionId: '',
+  });
+  const rule = bound.resolvedValue(company);
+  const { tables, rows } = rule.tiers;
+  const { getQueryId, labelFieldId } = bound.pickedList.tiers.tables;
+  const { queryId, relationId, fieldId } = tables.assignment;
+  const { rowRange, assignmentRange, maximumReductionPercent, refusals } =
+    rule.selectionPolicy;
+  const pickers = catalogPickers(namespace);
+  return {
+    schemaVersion: rule.schemaVersion,
+    customer: pickers.party('customer'),
+    item: pickers.item,
+    currency: {
+      options: pickers.currency.options.map((option, index) => ({
+        ...option,
+        sourceFieldId: rule.sourceByHeader.cases[index]!.sourceFieldId,
+      })),
+      defaultValue: pickers.currency.defaultValue,
+      sourceFieldId: id('field', 'party_default_currency'),
+    },
+    tables: {
+      queryId: tables.queryId,
+      getQueryId,
+      labelFieldId,
+      currencyFieldId: tables.match[0]!.fieldId,
+      match: tables.match.slice(1),
+      rankFieldId: tables.rankFieldId,
+      assignment: { queryId, relationId, fieldId },
+    },
+    rows: {
+      queryId: rows.queryId,
+      relationId: rows.relationId,
+      referenceFieldId: rows.referenceFieldId,
+      minimumFieldId: rows.minimumFieldId,
+      valueFieldId: rows.valueFieldId,
+    },
+    selectionPolicy: {
+      rowRange,
+      assignmentRange,
+      companyEntityId: company.entityId,
+      restrictFallbackFieldId: company.restrictFallbackFieldId,
+      maximumReductionPercent,
+      refusals,
+    },
+    basis: rule.basis,
   };
 }

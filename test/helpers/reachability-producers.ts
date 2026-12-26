@@ -148,6 +148,7 @@ export const reachabilityProducers = [
     'test/unit/job-gaps-276.test.ts',
     'test/unit/app-size-once.test.ts',
     'test/unit/press-undo.test.ts',
+    'test/unit/own-credit-read.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -253,6 +254,7 @@ export const reachabilityProducers = [
     'test/unit/charge-page.test.ts',
     'test/unit/app-size-replay.test.ts',
     'test/unit/sell-home.test.ts',
+    'test/unit/prices-home.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',

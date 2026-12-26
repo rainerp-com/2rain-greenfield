@@ -152,6 +152,7 @@ import { documentEmailProblem } from '../../canonical-model/src/document-email.j
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
+import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing.js';
 import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
@@ -834,6 +835,23 @@ function compileApplicationInternal(
             historyProblem.entityId,
           ),
           rule: historyProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // PRICES-HOME-1: a catalog that lacks a part of its prices prices nothing.
+  const pricing = catalogPricingProblem(packageRevision);
+  if (pricing)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.catalogPricing',
+            pricing,
+          ),
+          rule: 'The prices of the catalog name a list, link, field or type that is not in the application.',
         },
       ],
       maximumDiagnostics,

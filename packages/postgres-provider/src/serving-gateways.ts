@@ -161,6 +161,7 @@ import {
   commercialReadModelWithStoredCost,
 } from './inventory-valuation-read-model.js';
 import { FULFILLMENT_CAPABILITY_ID } from './fulfillment.js';
+import { withOwnCredit } from './own-credit-read.js';
 import { withAccountLinkState } from './account-link-read-model.js';
 import { COMMERCIAL_CAPABILITY_ID } from '../../domain/src/sales/definition.js';
 import { fulfillmentReadModel } from './fulfillment-read-model.js';
@@ -378,6 +379,15 @@ export function composeServingGateways(
     release: ServingRelease,
     policy: PostgresCurrentPolicyGateway = policyFor(release),
   ): ReleaseServing => {
+    let openItems: OpenAccountsRelease | undefined;
+    const openAccounts = () =>
+      (openItems ??= {
+        definition: parseNormalizedApplicationPackageJson(
+          release.normalizedDefinitionBytes,
+        ),
+        storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+          .payload as unknown as StorageTargetPayloadV1,
+      });
     const queryGateway = new SemanticQueryGateway(
       policy,
       interpreter,
@@ -385,7 +395,16 @@ export function composeServingGateways(
       narrowing,
       latency,
       denialRecorder,
-      readModels,
+      {
+        ...readModels,
+        // PRICES-HOME-1: the company's own types on the customer's page.
+        [COMMERCIAL_CAPABILITY_ID]: withOwnCredit(
+          runtimePool,
+          policy,
+          openAccounts,
+          readModels[COMMERCIAL_CAPABILITY_ID],
+        ),
+      },
     );
     const capabilityExecutors = createRegisteredCapabilityExecutors(
       options.capabilityOperationExecutorFactories ?? [],
@@ -411,7 +430,6 @@ export function composeServingGateways(
         raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
-    let openItems: OpenAccountsRelease | undefined;
     return Object.freeze({
       operationGateway: new SemanticOperationGateway(
         policy,
@@ -424,14 +442,7 @@ export function composeServingGateways(
       ),
       policy,
       queryGateway,
-      openItems: () =>
-        (openItems ??= {
-          definition: parseNormalizedApplicationPackageJson(
-            release.normalizedDefinitionBytes,
-          ),
-          storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
-            .payload as unknown as StorageTargetPayloadV1,
-        }),
+      openItems: openAccounts,
       storageTargetHash: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
         .contentHash,
       storageTarget: release.projection(PROJECTION_FAMILY_IDS.storageTarget)

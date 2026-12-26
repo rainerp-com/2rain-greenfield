@@ -83,6 +83,7 @@ import { changeHistorySchemas } from './change-history.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
 import { monthlyBookSchemas } from './monthly-books.js';
+import { catalogPricingSchemas } from './catalog-pricing.js';
 import { orderedCostSchemas } from './ordered-cost.js';
 import { dueAgainSchemas } from './due-again-schema.js';
 import { recordFollowerSchemas } from './record-follower-schema.js';
@@ -3755,6 +3756,8 @@ const changeHistory = changeHistorySchemas(CanonicalIdSchema);
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
 const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
+// PRICES-HOME-1: how the catalog prices a line, where no document says it.
+const catalogPricing = catalogPricingSchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
 const documentEmails = documentEmailSchemas(CanonicalIdSchema);
 // POSTING-RULES-1: universal posting rules for owner-built documents.
@@ -4290,6 +4293,7 @@ const v6NormalizedShape = {
   ...changeHistory,
   ...companyBudget,
   ...monthlyBooks,
+  ...catalogPricing,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
@@ -4488,6 +4492,7 @@ const v6AuthoredShape = {
   ...changeHistory,
   ...companyBudget,
   ...monthlyBooks,
+  ...catalogPricing,
   ...documentEmails,
   ...postingRules,
   operationRoleNarrowings,
