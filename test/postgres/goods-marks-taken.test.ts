@@ -12,6 +12,9 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { COMPANY } from '../agent/agent-world.js';
+import type { MarksWorld } from '../helpers/result-marks-world.js';
+import { reportOf } from '../helpers/result-report-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -254,6 +257,39 @@ test(
                 await w.byShop(),
                 { ...before, South: (before.South ?? 0) + 700 },
                 'goods stand on the wrong shop',
+              );
+            },
+          );
+          await t.test(
+            'BATCH-275: the income statement by shop shows these goods in their shops',
+            async () => {
+              const person = await w.runtime.entry.run(w.manager, (view) =>
+                Promise.resolve({
+                  scope: [view.tenantId, view.environmentId],
+                  principal: view.principalId,
+                }),
+              );
+              const books = await reportOf({
+                ...person,
+                pool,
+                app: w.runtime,
+              } as unknown as MarksWorld);
+              const now = await w.byShop();
+              const year = String(new Date().getUTCFullYear());
+              const ask = {
+                from: `${String(Number(year) - 1)}-01-01`,
+                asOf: `${year}-12-31`,
+              };
+              const { line } = await books.byShop(COMPANY, ask);
+              const amount = (cents: number) => (-cents / 100).toFixed(2);
+              assert.deepEqual(
+                line('Marked so far'),
+                { North: amount(now.North!), South: amount(now.South!) },
+                'the report shows other amounts than the books',
+              );
+              await books.opens(
+                COMPANY,
+                await books.agrees(COMPANY, 'after the goods', ask),
               );
             },
           );
