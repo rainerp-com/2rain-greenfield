@@ -1,6 +1,6 @@
 # LINES-MOVE-1 — move chosen lines to another open record, or into a new one
 
-Status: BUILDING
+Status: CODE FINAL (slice 1: split off, join, take back; waits for the code read. Slice 2 not begun)
 CI tier: pending full
 Branch `packet/LINES-MOVE-1` from `packet/BATCH-276` 0b441ccf4. Critical: stock held, bookings of cost, rights, company separation. No new role, permission, ledger role, account or tax rule. No question is open; two decisions of the lane stand below for the design read.
 Two trades: a workshop's work orders (tasks with their parts and hours), a wholesaler's order lines moved onto a second delivery.
@@ -58,11 +58,13 @@ Locks (ADR-0094 point 9): stock keys of all held items, the lines by ID, the com
 PostgreSQL: `lines-move` (7: planned cost, join, only alike, clock, the yes, no plain edit, a second delivery), `lines-move-made` (4: the once-store, the undo of a press, 108.00 and 120.00), `lines-move-stock` (7: 6 held before and after, taken stays, 3 of 4 free, place, waiting slip, a take and a receipt at once, kept plans 43.50 = 29.00 + 14.50), `lines-move-credit` (5: 1,051.25 refused, 950.00 stays, customer, currency, bills), `lines-move-agreed` (3), `lines-move-ordered` (3: 125.00 and the pump of 32.00), `lines-move-people` (10: two at once, a clock, way back, another company, rights one by one), `lines-move-clicks` (4, a real browser, also 390 wide). Unit: `line-move` (7).
 
 ## Controls: `test/evidence/LINES-MOVE-1.expected-red.json`, twelve
-Not run yet.
-Older ones pointed at the text as it stands: `credit-limit-line-back-not-asked`, `undo-own-right`, `undo-read-before-locks`. None deleted.
+Money: `move-credit-asked`, `move-billed-line`, `move-ordered-billed`, `move-into-agreed`. Stock: `move-hold-follows`, `move-same-place`, `move-waiting-there`, `move-once-store`, `move-back-untouched`. Rights and company: `move-clock-told`, `move-own-company`, `move-no-customer`. Each was red for its own reason and green again after it.
+Older ones pointed at the text as it stands: `credit-limit-line-back-not-asked`, `undo-own-right`, `undo-read-before-locks`, and 22 of the closed list from 0347 to 0348. None deleted.
 
 ## Gates in the sandbox
-Running.
+Green: types, eslint and prettier of every changed file, build, boundaries, both release checks, `regen-shared --check`, the expected-red list (7,974 entries), unit (8 groups with the walkthroughs and the compile time, 7,315 passing), compiler 241, integration 481, architecture 444. What these runs found was cured and its files run again, not the whole suites.
+Not to be run here, red for that alone: four architecture tests that ask Docker itself, two that need a user who is not root.
+PostgreSQL, one by one on the ordinary path: the eight files above, and as neighbours `start-undo`, `-people`, `-stock`, `docgen-raise`, `many-makers`, `-linked`, `sections-cancelled-again`, `line-stock`, `line-stock-hold`, `parts-by-section`, `-moved`, `cost-plan`, `made-plan`, `kept-records`, `credit-limit-agreed`, `-together`, `record-follows`, `-people`, `-steps`, `change-history`, `role-choices`, `staff-open-kinds`, `staff-finished-goods-closed`: green. The other PostgreSQL files, the browser suite of the web package and the agent suite were not run here.
 
 ## Where it meets its neighbours
 LINES-FOLLOW-1 changes how a hold follows a lowered line: both write `line-stock-hold.ts`; this packet adds three functions and changes none. It also claims migration 0348 and states `staff_member_closed_part` again: one last text with both rows at the join. CLOCKS-1 changes sums of running clocks: a line with one does not move here. Provisional: migration 0348, surface reader 248, shards 675 to 682.
