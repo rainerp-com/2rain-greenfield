@@ -9,23 +9,25 @@
       "original": "    if (COPIED.test(path) || LINK_ONLY_A_NAME.some((one) => one.test(path)))\n      continue;",
       "replacement": "    if (path) continue;",
       "test": {
-        "files": ["test/unit/link-start.test.ts"]
+        "files": [
+          "test/unit/link-start.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/unit/link-start.test.ts",
           "name": "a link that is more than a name is closed, and says why",
-          "expected": "x"
+          "expected": "it decides whose records a role sees"
         },
         {
           "file": "test/unit/link-start.test.ts",
           "name": "each use of a link: only a name, or more than one, and why",
-          "expected": "x"
+          "expected": "own records"
         },
         {
           "file": "test/unit/link-start.test.ts",
           "name": "a use added after the rule is refused, and both ways out are named",
-          "expected": "x"
+          "expected": "must be of type string"
         }
       ]
     },
@@ -36,13 +38,15 @@
       "original": "    if (!below.has(to)) {",
       "replacement": "    if (below.has(to)) {",
       "test": {
-        "files": ["test/unit/link-start.test.ts"]
+        "files": [
+          "test/unit/link-start.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/unit/link-start.test.ts",
           "name": "each use of a link: only a name, or more than one, and why",
-          "expected": "open"
+          "expected": "a button copies it to the billed customer"
         }
       ]
     },
@@ -53,7 +57,9 @@
       "original": "    if (answer.why === 'unseen')\n",
       "replacement": "    if (answer.why === 'long')\n",
       "test": {
-        "files": ["test/postgres/link-start-rights.test.ts"]
+        "files": [
+          "test/postgres/link-start-rights.test.ts"
+        ]
       },
       "kills": [
         {
@@ -70,7 +76,9 @@
       "original": "  const asks = rule.referenceValueFieldId === undefined;",
       "replacement": "  const asks = false as boolean;",
       "test": {
-        "files": ["test/postgres/link-start-rights.test.ts"]
+        "files": [
+          "test/postgres/link-start-rights.test.ts"
+        ]
       },
       "kills": [
         {
@@ -87,7 +95,9 @@
       "original": "    !(saysChosen(said) || (said === null && current !== null)) &&\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/link-start.test.ts"]
+        "files": [
+          "test/postgres/link-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -104,7 +114,9 @@
       "original": "  relinks.add(fieldId);\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/link-start.test.ts"]
+        "files": [
+          "test/postgres/link-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -121,7 +133,9 @@
       "original": "(!isAmount || (!emptied && !(await fillable())))",
       "replacement": "(!emptied && !(await fillable()))",
       "test": {
-        "files": ["test/postgres/link-start.test.ts"]
+        "files": [
+          "test/postgres/link-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -138,7 +152,9 @@
       "original": "  if (prior && rule.once) return input;\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/link-start.test.ts"]
+        "files": [
+          "test/postgres/link-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -155,7 +171,9 @@
       "original": "  if (rule.suggest) {",
       "replacement": "  if (rule.suggest && prior) {",
       "test": {
-        "files": ["test/postgres/link-start.test.ts"]
+        "files": [
+          "test/postgres/link-start.test.ts"
+        ]
       },
       "kills": [
         {
@@ -172,13 +190,15 @@
       "original": "    declared.push(START_PLACES_OPERATION_READER);",
       "replacement": "    void START_PLACES_OPERATION_READER;",
       "test": {
-        "files": ["test/unit/link-start.test.ts"]
+        "files": [
+          "test/unit/link-start.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/unit/link-start.test.ts",
           "name": "the rule asks for its own reader; one that existed keeps its own",
-          "expected": "x"
+          "expected": "The expression evaluated to a falsy value"
         }
       ]
     }
