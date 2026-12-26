@@ -36,7 +36,7 @@ test('12 out and 5 back leaves 7', { timeout: 600_000 }, () =>
         const pump = await w.item('PUMP');
         await w.shelfAt(w.main, [[pump, '12', '40']]);
         const job = await w.jobFor('Sale', null, [[pump, '12']]);
-        const stands = () =>
+        const stands = (recordId = job) =>
           w.runtime.entry.run(w.manager, (view) =>
             withTrustedRequestTransaction(
               login,
@@ -50,7 +50,7 @@ test('12 out and 5 back leaves 7', { timeout: 600_000 }, () =>
                     view,
                     {
                       entityId: entity(JOB),
-                      recordId: job,
+                      recordId,
                       company: COMPANY,
                       values: {},
                     },
@@ -70,6 +70,21 @@ test('12 out and 5 back leaves 7', { timeout: 600_000 }, () =>
         assert.deepEqual(await stands(), ['taken'], '7 pieces are forgotten');
         await w.partBack(slip, '7');
         assert.deepEqual(await stands(), []);
+
+        // Stock that came in for a line is kept for it until it is let go.
+        const hose = await w.item('HOSE');
+        const waits = await w.job('Waits', [[hose, '4']]);
+        const bought = await w.order('For it', [
+          { item: hose, quantity: '4', for: waits.lines[0]! },
+        ]);
+        await w.receive(
+          await w.arrival('Truck', bought.recordId, [
+            { item: hose, quantity: '4', origin: bought.lines[0]!, cost: '12' },
+          ]),
+        );
+        assert.deepEqual(await stands(waits.recordId), ['kept']);
+        assert.equal(await w.letGo(waits.lines[0]!), 1);
+        assert.deepEqual(await stands(waits.recordId), []);
       } finally {
         await login.end();
         await w.runtime.close();

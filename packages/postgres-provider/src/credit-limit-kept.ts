@@ -88,33 +88,60 @@ export async function requireAgreedWithinLimit(
     }
 }
 
-/**
- * LINK-SET-LATER S3: agreed work that is another customer's now. Everything
- * that follows him is written already, so what stands is what is asked: once,
- * with his prices, never line by line on the way there.
- */
-export async function requireLinkedWithinLimit(
+/** What one record counts for against a limit, by its own rule. */
+export interface CountedWork {
+  readonly rule: CompiledCreditLimit;
+  readonly entityId: string;
+  readonly amount: OwnAmount;
+}
+/** LINK-SET-LATER S3: what this record counts for as it is stored now. */
+export async function countedWork(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   catalog: unknown,
-  linked: {
+  record: {
     readonly entityId: string;
     readonly recordId: string;
-    readonly relationId: string;
     readonly company: string | null;
   },
-  asks: Asks,
-): Promise<void> {
-  const { entityId, recordId: id, company } = linked;
+): Promise<readonly CountedWork[]> {
+  const { entityId, recordId: id, company } = record;
+  const found: CountedWork[] = [];
   for (const rule of creditLimitRules(catalog))
     for (const work of rule.works)
-      if (
-        work.entityId === entityId &&
-        work.customerRelationId === linked.relationId &&
-        (await ownAmount(client, storage, rule, entityId, { id, company }, {}))
-          .agreed
-      )
-        await asks(rule, entityId, id, {});
+      if (work.entityId === entityId)
+        found.push({
+          rule,
+          entityId,
+          amount: await ownAmount(
+            client,
+            storage,
+            rule,
+            entityId,
+            { id, company },
+            {},
+          ),
+        });
+  return found;
+}
+/**
+ * LINK-SET-LATER S3: whatever link was changed, and all that followed it, is
+ * written: the limit is asked once, of what stands, where the customer is
+ * another one or the record counts for more than before. Never line by line on
+ * the way there, and never of the old prices.
+ */
+export async function requireCountedWithinLimit(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  catalog: unknown,
+  record: Parameters<typeof countedWork>[3],
+  before: readonly CountedWork[],
+  asks: Asks,
+): Promise<void> {
+  const now = await countedWork(client, storage, catalog, record);
+  for (const [at, { rule, entityId, amount }] of now.entries())
+    if (amount.agreed && raises(before[at]!.amount, amount))
+      await asks(rule, entityId, record.recordId, {});
 }
 
 /** Whether what will stand counts for more than what stands. */

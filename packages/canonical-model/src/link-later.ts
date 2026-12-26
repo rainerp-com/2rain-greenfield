@@ -17,6 +17,7 @@ import {
   linkSetMayBeEmitted,
 } from './link-set-dependents.js';
 import { stockPlaceRelations } from './link-set.js';
+import { linkUses } from './link-start.js';
 
 /** What may stand on a record, in the order a person is told. */
 export const LINK_RESTS = [
@@ -43,6 +44,11 @@ const emit = (reason: string, rests?: readonly LinkRest[]): LaterRule => ({
   reason,
   ...(rests && { rests }),
 });
+
+const NEVER_OF_EXCHANGE: LaterRule = {
+  class: 'never',
+  reason: 'written by the system: it says which exchange the record is of',
+};
 
 /**
  * The uses ruled on for this slice. The older list stays as it is: "Lines take
@@ -92,6 +98,11 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   'resolvedValues[].otherwise.through': emit(
     'read when a value starts; the lines of the record follow with it',
   ),
+  // EXCHANGE-ASKS-1: as on a record a step opens: written with the exchange,
+  // they say which one it was.
+  'operations[].booking.asks.record.ownerRelationId': NEVER_OF_EXCHANGE,
+  'operations[].booking.asks.record.backRelationId': NEVER_OF_EXCHANGE,
+  'operations[].booking.asks.record.outRelationId': NEVER_OF_EXCHANGE,
   'surfaces[].list.madePlan.makes': emit('worked out at each read'),
   'surfaces[].list.madePlan.place': emit('worked out at each read'),
   'surfaces[].list.figures.sums[].rows.match': emit('list figure, read live'),
@@ -119,13 +130,95 @@ const RESTS_OF_OLDER: Readonly<Record<string, readonly LinkRest[]>> =
     'documentGenerations[].target.header[].from': ['made', 'billed'],
     // What a button or a step wrote keeps, on the records it made.
     'documentGenerations[].target.header[].to': ['from'],
+    'operations[].opens.header[].from': ['made', 'billed'],
     'operations[].opens.header[].to': ['from'],
+    'operations[].booking.asks.record.header[].from': ['made', 'billed'],
+    'operations[].booking.asks.record.header[].to': ['from'],
   });
 
 const RULES: Readonly<Record<string, LinkDependentRule>> = Object.freeze({
   ...LINK_DEPENDENT_REGISTRY,
   ...LATER_RULES,
 });
+
+const restsOf = (path: string): readonly LinkRest[] =>
+  LATER_RULES[path]?.rests ??
+  (Object.hasOwn(RESTS_OF_OLDER, path) ? RESTS_OF_OLDER[path]! : []);
+
+/**
+ * Where a design says whom it deals with: whom it bills, prices for, sends to
+ * or orders from. A link to a record of such a type asks for everything,
+ * whatever the design does with that link itself: a quote whose prices are
+ * typed is signed by somebody too.
+ */
+export const DEALS_WITH: ReadonlySet<string> = new Set([
+  ...Object.keys({ ...LATER_RULES, ...RESTS_OF_OLDER }).filter(
+    (path) => restsOf(path) === ALL,
+  ),
+  'openItems[].counterpartyRelationId',
+  'customerLinks[].contactRelationId',
+  'documentEmails[].customerRelationId',
+]);
+
+interface Known {
+  /** The types of record it deals with. */
+  readonly parties: ReadonlySet<string>;
+  /** The kinds each link asks for by its own uses. */
+  readonly own: (relationId: string) => readonly LinkRest[];
+  /** The links each one is copied into, or starts. */
+  readonly into: ReadonlyMap<string, readonly string[]>;
+  readonly targetOf: ReadonlyMap<string, string>;
+}
+const known = new WeakMap<object, Known>();
+function knownOf(definition: object): Known {
+  const before = known.get(definition);
+  if (before) return before;
+  const uses = linkUses(definition);
+  const targetOf = new Map(
+    rows(definition, 'relations').map((one) => [
+      String(one.relationId),
+      target(one.targetEntity),
+    ]),
+  );
+  const parties = new Set(
+    [...targetOf].flatMap(([id, type]) =>
+      uses(id).some((path) => DEALS_WITH.has(path)) ? [type] : [],
+    ),
+  );
+  const into = new Map<string, string[]>();
+  const goes = (from: unknown, to: unknown) => {
+    if (!targetOf.has(String(from)) || !targetOf.has(String(to))) return;
+    const at = into.get(String(from)) ?? [];
+    into.set(String(from), at);
+    at.push(String(to));
+  };
+  const live = (one: Row) => one.lifecycle !== 'retired';
+  for (const made of [
+    ...rows(definition, 'documentGenerations')
+      .filter(live)
+      .map((one) => one.target),
+    ...rows(definition, 'operations')
+      .filter(live)
+      .flatMap((one) => [
+        one.opens,
+        ((one.booking as Row | undefined)?.asks as Row | undefined)?.record,
+      ]),
+  ])
+    for (const { from, to } of rows(made, 'header')) goes(from, to);
+  for (const rule of rows(definition, 'resolvedValues'))
+    if (targetOf.has(String(rule.fieldId)))
+      for (const id of new Set(JSON.stringify(rule).match(/"[^"]+"/gu) ?? []))
+        if (id !== `"${String(rule.fieldId)}"`)
+          goes(id.slice(1, -1), rule.fieldId);
+  const now: Known = {
+    parties,
+    into,
+    targetOf,
+    own: (id) => uses(id).flatMap(restsOf),
+  };
+  known.set(definition, now);
+  return now;
+}
 
 export interface LaterLink {
   readonly classification: LinkSetClassification;
@@ -139,13 +232,15 @@ export function laterLinkOf(
   relationId: string,
 ): LaterLink {
   const classification = classifyLinkDependents(definition, relationId, RULES);
-  const asked = new Set(
-    classification.references.flatMap(
-      ({ path }) =>
-        LATER_RULES[path]?.rests ??
-        (Object.hasOwn(RESTS_OF_OLDER, path) ? RESTS_OF_OLDER[path]! : []),
-    ),
-  );
+  const { parties, own, into, targetOf } = knownOf(definition as object);
+  const asked = new Set<LinkRest>();
+  const reached = new Set([relationId]);
+  // What it is copied into, or starts, goes with it: so does what that asks.
+  for (const id of reached) {
+    for (const one of parties.has(targetOf.get(id) ?? '') ? ALL : own(id))
+      asked.add(one);
+    for (const next of into.get(id) ?? []) reached.add(next);
+  }
   return Object.freeze({
     classification,
     mayChange: linkSetMayBeEmitted(classification),
@@ -154,12 +249,13 @@ export function laterLinkOf(
 }
 
 type Row = Readonly<Record<string, unknown>>;
-const rows = (definition: unknown, key: string): readonly Row[] => {
+function rows(definition: unknown, key: string): readonly Row[] {
   const found = (definition as Row | null)?.[key];
   return Array.isArray(found) ? (found as Row[]) : [];
-};
-const target = (reference: unknown) =>
-  String((reference as { targetId?: unknown } | undefined)?.targetId);
+}
+function target(reference: unknown): string {
+  return String((reference as { targetId?: unknown } | undefined)?.targetId);
+}
 const later = (operation: Row): boolean => {
   const effect = operation.effect as Row | undefined;
   return effect?.kind === 'setRelationEffect' && effect.later === true;

@@ -468,6 +468,7 @@ export const reachabilityProducers = [
     'test/unit/app-size-claim.test.ts',
     'test/unit/opened-fills.test.ts',
     'test/unit/exchange-asks-customize.test.ts',
+    'test/unit/link-later-counted.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',

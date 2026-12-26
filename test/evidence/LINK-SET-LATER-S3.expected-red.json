@@ -138,18 +138,18 @@
     },
     {
       "name": "link-later-limit-forgotten",
-      "claim": "Money: agreed work that becomes another customer’s is asked against his limit, with his prices.",
+      "claim": "Money (C1): whichever link was changed, agreed work that counts for more than before is asked against the limit.",
       "file": "packages/postgres-provider/src/credit-limit-kept.ts",
-      "original": "        work.customerRelationId === linked.relationId &&\n        (await",
-      "replacement": "        work.customerRelationId !== linked.relationId &&\n        (await",
+      "original": "    if (amount.agreed && raises(before[at]!.amount, amount))\n",
+      "replacement": "    if (amount.agreed && !amount.counts && raises(before[at]!.amount, amount))\n",
       "test": {
-        "files": ["test/postgres/link-later-follows.test.ts"]
+        "files": ["test/postgres/link-later-chain.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/link-later-follows.test.ts",
-          "name": "the limit is asked once, with the new prices",
-          "expected": "said"
+          "file": "test/postgres/link-later-chain.test.ts",
+          "name": "C1: another chain is asked against the limit",
+          "expected": "108.00 went past a limit of 105.00"
         }
       ]
     },
@@ -257,6 +257,74 @@
           "file": "test/postgres/link-later-papers.test.ts",
           "name": "a new paper goes to the new one",
           "expected": "an old link opens the paper of before"
+        }
+      ]
+    },
+    {
+      "name": "link-later-forgets-counted-deliveries",
+      "claim": "Stock and money (C2): goods another document counted as delivered are not billed to somebody else.",
+      "file": "db/migrations/0348_link_rests.sql",
+      "original": "     AND (c.source_line_id = ANY (records) OR c.source_parent_id = ANY (records)) AND c.compensates IS NULL\n",
+      "replacement": "     AND c.source_line_id = c.source_parent_id AND c.compensates IS NULL\n",
+      "test": {
+        "files": ["test/postgres/link-later-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-stands.test.ts",
+          "name": "C2: a delivery typed by hand that counts its lines",
+          "expected": "goods that were delivered would be billed to somebody else"
+        }
+      ]
+    },
+    {
+      "name": "link-later-asks-by-its-own-uses",
+      "claim": "Signing and money (C3): a link to somebody the company deals with asks for everything, whatever uses it has itself.",
+      "file": "packages/canonical-model/src/link-later.ts",
+      "original": "    for (const one of parties.has(targetOf.get(id) ?? '') ? ALL : own(id))\n",
+      "replacement": "    for (const one of own(id))\n",
+      "test": {
+        "files": ["test/postgres/link-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later.test.ts",
+          "name": "C3: a paper with typed prices that somebody signed stays his",
+          "expected": "a signature went along to somebody else"
+        }
+      ]
+    },
+    {
+      "name": "link-later-leaves-the-old-prices",
+      "claim": "Money (C4): lines priced by a link that followed the customer are asked again.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    relinked,\n    ...(prepared?.links ?? []),\n  ])) {",
+      "replacement": "    relinked,\n  ])) {",
+      "test": {
+        "files": ["test/postgres/link-later-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-chain.test.ts",
+          "name": "C4: the chain follows, and the parts with it",
+          "expected": "the review does not tell the new amount"
+        }
+      ]
+    },
+    {
+      "name": "old-files-link-goes-on",
+      "claim": "Permissions: a link by which the one before sends files ends with the change.",
+      "file": "db/migrations/0348_link_rests.sql",
+      "original": "    AND NOT platform.contact_link_ended(g)\n    AND jsonb_array_length(",
+      "replacement": "    AND jsonb_array_length(",
+      "test": {
+        "files": ["test/postgres/link-later-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-later-papers.test.ts",
+          "name": "another customer, the same contact: his links and papers stop",
+          "expected": "a link of the customer before goes on working"
         }
       ]
     }

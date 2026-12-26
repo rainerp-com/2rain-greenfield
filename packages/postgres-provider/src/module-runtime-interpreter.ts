@@ -531,7 +531,8 @@ import { hasOwnRecords, ownRecordsFor } from '../../runtime/src/role-reads.js';
 import { countsOthersRecords, creditLimitRules } from './credit-exposure.js';
 import {
   requireAgreedWithinLimit,
-  requireLinkedWithinLimit,
+  countedWork,
+  requireCountedWithinLimit,
 } from './credit-limit-kept.js';
 import {
   CREDIT_AMOUNTS,
@@ -4958,7 +4959,7 @@ export class PostgresModuleRuntimeInterpreter
               request,
               currentEntity,
               parsedInput.recordId,
-              parsedInput.linkSet!.relationId,
+              changeOfLink.counted ?? [],
               recordCompany,
               authorizedValidationReads,
             );
@@ -7694,16 +7695,48 @@ function linesPricedBy(
   });
 }
 
+/** The same for several links of one record: every line table once, with all
+ * the links its values go by. */
+function linesFollowing(
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  relationIds: readonly string[],
+) {
+  const found = new Map<
+    string,
+    Omit<ReturnType<typeof linesPricedBy>[number], 'otherParty'> & {
+      otherParty: boolean;
+      readonly relationIds: Set<string>;
+    }
+  >();
+  for (const relationId of relationIds)
+    for (const { update, parentRelationId, otherParty } of linesPricedBy(
+      request,
+      relationId,
+    )) {
+      const key = `${update.operationId} ${parentRelationId}`;
+      const one = found.get(key) ?? {
+        update,
+        parentRelationId,
+        otherParty: false,
+        relationIds: new Set<string>(),
+      };
+      found.set(key, one);
+      one.otherParty ||= otherParty;
+      one.relationIds.add(relationId);
+    }
+  return [...found.values()];
+}
+
 /** What was changed that the values of a record may follow. */
 interface LinkFollowed {
   /** A link of the record itself. */
   readonly relinked?: string;
   /** The record these lines belong to has another customer. */
   readonly otherParty?: true;
-  /** A link of the record these lines belong to. */
+  /** Links of the record these lines belong to. */
   readonly above?: {
     readonly parentRelationId: string;
-    readonly relationId: string;
+    readonly relationIds: ReadonlySet<string>;
   };
 }
 
@@ -8201,7 +8234,8 @@ async function startFromPlaces(
           relinks.has(relationId) ||
           (above !== undefined &&
             relationId === above.parentRelationId &&
-            through === above.relationId),
+            through !== undefined &&
+            above.relationIds.has(through)),
       );
   const follows =
     prior !== null &&
@@ -8823,11 +8857,14 @@ async function refillAfterLinkSet(
     : [];
   // PRICE-LIST-ANY-1: another customer has other prices. The lines are taken
   // as a change of the record takes them: held without waiting, in one order.
+  // LINK-SET-LATER S3: whichever link prices them or starts a field of theirs,
+  // also one that itself followed the one that was changed; each line once.
   const repriced: BusinessFieldChangeInput[] = [];
-  for (const { update: edit, parentRelationId, otherParty } of linesPricedBy(
-    request,
+  for (const one of linesFollowing(request, [
     relinked,
-  )) {
+    ...(prepared?.links ?? []),
+  ])) {
+    const { update: edit, parentRelationId, otherParty, relationIds } = one;
     // A record that reads this one further on is no line of it.
     if (
       resolvedRelation(storage, parentRelationId).ownership !==
@@ -8847,7 +8884,7 @@ async function refillAfterLinkSet(
     )) {
       const done = await again(line, edit, id, company, {
         ...(otherParty && { otherParty: true as const }),
-        above: { parentRelationId, relationId: relinked },
+        above: { parentRelationId, relationIds },
       });
       if (done)
         repriced.push(
@@ -9008,6 +9045,8 @@ async function refillRecord(
     asEdit,
     patch: prepared.input.patch,
     changes: prepared.changes,
+    /** The links that followed with it. */
+    links: Object.keys(prepared.input.startedLinks ?? {}),
   };
 }
 
@@ -9263,7 +9302,14 @@ async function linkedAt(
   let found: string | null = null;
   for (const id of [...via, relationId]) {
     const relation = resolvedRelation(storage, id);
-    found = recordId === null ? (input.relations[id] ?? null) : null;
+    // LINK-START-1: one that follows in this very write is read as it will be.
+    const started: StartedLink | undefined =
+      recordId === null ? input.startedLinks?.[id] : undefined;
+    if (started && started.target === null) return null;
+    found =
+      recordId === null
+        ? (started?.target ?? input.relations[id] ?? null)
+        : null;
     if (found === null && (recordId !== null || update)) {
       const stored: QueryResult<{ id: string | null }> = await client.query(
         `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS id
@@ -16223,13 +16269,13 @@ async function prepareLinkSet(
             papers: number;
           }>(
             stop
-              ? 'SELECT links, papers FROM platform.contact_change_stops($1,$2,$3,$4)'
+              ? 'SELECT links, papers FROM platform.contact_change_stops($1,$2,$3)'
               : 'SELECT platform.contact_open_link_count($1,$2,$3,$4) AS links, 0 AS papers',
             [
               input.editCompany,
               entity.entityId,
               input.recordId,
-              relation.relationId,
+              ...(stop ? [] : [relation.relationId]),
             ],
           );
           return [rows[0]?.links ?? 0, rows[0]?.papers ?? 0];
@@ -16242,6 +16288,11 @@ async function prepareLinkSet(
       stops: stops!,
       papers: papers!,
     };
+    change.counted = await countedWork(client, storage, operations, {
+      entityId: entity.entityId,
+      recordId: input.recordId,
+      company: input.editCompany ?? null,
+    });
     change.following = true;
   }
   // MOVE-IN-BOOKS-1: the place and the stock never disagree.
@@ -16714,24 +16765,24 @@ const askedLimit =
       );
   };
 
-/** LINK-SET-LATER S3: the limit of the one a record names now, once its
- * prices and totals have followed. */
+/** LINK-SET-LATER S3: the limit, once prices and totals have followed. */
 const requireLimitOfLinked = (
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   request: SemanticOperationExecutionRequest,
   entity: StorageEntity,
   recordId: string,
-  relationId: string,
+  before: Awaited<ReturnType<typeof countedWork>>,
   company: string | null,
   authorizedValidationReads: ReadonlySet<string>,
 ): Promise<void> =>
   withModuleRuntimeRole(client, () =>
-    requireLinkedWithinLimit(
+    requireCountedWithinLimit(
       client,
       storage,
       request.view.projections.operation.payload,
-      { entityId: entity.entityId, recordId, relationId, company },
+      { entityId: entity.entityId, recordId, company },
+      before,
       askedLimit(client, storage, request, authorizedValidationReads, () =>
         Promise.resolve(company),
       ),

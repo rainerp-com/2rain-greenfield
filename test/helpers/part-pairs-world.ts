@@ -73,8 +73,11 @@ function releaseFrom(design: Row) {
 export const pairsRelease = () => releaseOf(LIVE_PARTS);
 
 /** LINK-SET-LATER S3: the same company, and changes made after its parts. */
-export function pairsReleaseWith(more: readonly CustomizationPatch[]) {
-  const tried = tryParts(LIVE_PARTS.map(partOf));
+export function pairsReleaseWith(
+  more: readonly CustomizationPatch[],
+  parts: readonly string[] = [],
+) {
+  const tried = tryParts([...LIVE_PARTS, ...parts].map(partOf));
   assert.equal(tried.stage, 'worked', `${tried.at ?? ''}: ${tried.said ?? ''}`);
   const applied = applyCustomizationPatches(tried.authored!, more);
   assert.ok(applied.status === 'applied', JSON.stringify(applied));

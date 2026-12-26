@@ -13,6 +13,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { canonicalizeAndHash } from '@north-star/canonical-model';
+import type { CountedWork } from './credit-limit-kept.js';
 import type { FoundRest } from './link-rests.js';
 
 /** The row a change leaves in its own document when the papers of a record
@@ -52,8 +53,9 @@ export interface LinkChange extends Asked {
   /** What the write found on the way. */
   found?: Omit<LinkChangeDone, 'changes'>;
   /** While the values follow, no limit is asked: it is asked once, of what
-   * will stand. */
+   * will stand, against what the record counted for before. */
   following?: boolean;
+  counted?: readonly CountedWork[];
   done?: LinkChangeDone;
 }
 

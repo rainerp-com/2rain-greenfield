@@ -15,17 +15,23 @@ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/s
 import { COMPANY } from '../agent/agent-world.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import {
+  BUY_LINES,
+  buyPrice,
+  BUYS,
   cad,
   changeSet,
   entity,
   field,
   LINES,
   ORDERS,
+  partPrice,
+  PARTS,
   PRICE_RULES,
   PRICE_SETUP,
   pricesWorld,
   relation,
   REPAIRS,
+  worksOut,
 } from './line-prices-fixture.js';
 import { linkLaterPages, mayChange } from './link-later-world.js';
 import * as follow from './record-follows-fixture.js';
@@ -36,12 +42,24 @@ import { SCOPE, timeWorld, type Person } from './time-clock-world.js';
 
 type Json = Record<string, unknown>;
 const N = 'northstar.app:';
-export { changeSet, entity, field, LINES, ORDERS, relation, REPAIRS };
+export {
+  BUY_LINES,
+  BUYS,
+  changeSet,
+  entity,
+  field,
+  LINES,
+  ORDERS,
+  PARTS,
+  relation,
+  REPAIRS,
+};
 export const PEOPLE = 'custom_people';
 export const SHOPS = 'custom_shops';
 export const UNITS = 'custom_units';
 export const WORK = 'custom_work_orders';
-export const SHARED = ['party', 'item', PEOPLE, 'legal_entity'];
+export const CHAINS = 'custom_chains';
+export const SHARED = ['party', 'item', PEOPLE, CHAINS, 'legal_entity'];
 const CHARGE = field('custom_party_delivery_charge');
 
 const step = (name: string, patch: unknown): Step => ({
@@ -215,6 +233,79 @@ export const ROUND_STEPS: readonly Step[] = [
     callOff: [follow.act('check', 'call_off')],
   }),
 ];
+/**
+ * The repair shop: a repair has a customer, and "Prices as", the chain he
+ * belongs to, which starts from him and which its parts are priced for. Open
+ * repairs count against the customer's limit.
+ */
+export const CHAIN_STEPS: readonly Step[] = [
+  ...PRICE_SETUP,
+  step('A note on a customer', {
+    kind: 'addField',
+    entity: entity('party'),
+    field: { label: 'Access note', type: 'text' },
+  }),
+  step(
+    'Whose prices',
+    changeSet([
+      type('Chains', 'tenantShared'),
+      link(CHAINS, 'party', 'Prices of'),
+      link('party', CHAINS, 'Chain'),
+      link(REPAIRS, 'party', 'Prices as'),
+    ]),
+  ),
+  step('A repair is planned, then open', {
+    kind: 'declareLifecycle',
+    entity: entity(REPAIRS),
+    initial: 'Planned',
+    states: [{ label: 'Planned' }, { label: 'Open' }, { label: 'Done' }],
+    transitions: [
+      { label: 'Open', from: 'Planned', to: 'Open' },
+      { label: 'Finish', from: 'Open', to: 'Done' },
+    ],
+  }),
+  step('An open repair may still be edited', {
+    kind: 'extendLifecycle',
+    entity: entity(REPAIRS),
+    states: [],
+    transitions: [],
+    editableIn: ['Open'],
+  }),
+  step('A part starts from the price lists', {
+    ...partPrice,
+    whose: relation(`${REPAIRS}_prices_as`),
+  }),
+  step(
+    'What a part comes to',
+    worksOut(PARTS, 'quantity', { savedRecords: 'keep' }),
+  ),
+  step(
+    'Whose prices starts from the customer',
+    starts(
+      REPAIRS,
+      relation(`${REPAIRS}_prices_as`),
+      `${relation(`${REPAIRS}_customer`)} ${relation('custom_party_chain')} ${relation(`${CHAINS}_prices_of`)}`,
+    ),
+  ),
+  step('Open repairs count against the limit', {
+    kind: 'guardMove',
+    entity: entity(REPAIRS),
+    action: 'Open',
+    requires: {
+      kind: 'creditLimit',
+      customer: relation(`${REPAIRS}_customer`),
+      limit: field('party_credit_limit'),
+      amount: {
+        field: field(`${PARTS}_amount`),
+        lines: relation(`${PARTS}_parent`),
+      },
+      agreed: ['Open'],
+    },
+  }),
+  step('What is bought is priced by its supplier', buyPrice),
+  step('The links of a repair', mayChange(REPAIRS, ['customer', 'prices_as'])),
+  step('Whom it is bought from', mayChange(BUYS, ['supplier'])),
+];
 export const MAY_CHANGE: readonly Step[] = [
   step('The links of an order', mayChange(ORDERS, ['customer', 'salesperson'])),
   step('The home shop of a unit', mayChange(UNITS, ['home_shop'])),
@@ -230,7 +321,9 @@ export async function openLinkLaterShop(
   slug: string,
   steps: readonly Step[] = SHOP_STEPS,
 ) {
-  const { authored } = composeSteps([...steps, ...MAY_CHANGE]);
+  const { authored } = composeSteps(
+    steps === CHAIN_STEPS ? steps : [...steps, ...MAY_CHANGE],
+  );
   authored.package = (
     JSON.parse(
       readFileSync('apps/web/release/app.authored.json', 'utf8'),

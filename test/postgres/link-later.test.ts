@@ -231,6 +231,46 @@ test('a link of a saved record goes to another one', async (t) => {
   });
 
   await t.test(
+    'C3: a paper with typed prices that somebody signed stays his',
+    async () => {
+      // Nothing in the design bills, prices or sends by this customer; orders
+      // of the same company do deal with customers.
+      const work = await s.create(WORK, { name: 'Quote' }, { customer: maple });
+      const at = pages.ask(WORK, 'customer', work, oak);
+      assert.equal(reasonOf(await pages.look(at)), 'preview');
+      const client = await s.w.admin.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL session_replication_role = replica');
+        await client.query(
+          `INSERT INTO platform.signature_obligations(tenant_id,environment_id,company_id,definition_id,entity_id,record_id,
+             field_id,version_id,digest,consent_digest,pointer_revision,status,release_id,fence)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,gen_random_uuid(),$8,$8,1,'complete',gen_random_uuid(),1)`,
+          [
+            s.w.tenant,
+            s.w.environment,
+            COMPANY,
+            `${NS}:customer_link.x`,
+            `${NS}:entity.${WORK}`,
+            work,
+            `${NS}:field.x`,
+            'a'.repeat(64),
+          ],
+        );
+        await client.query('COMMIT');
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+      assert.equal(
+        reasonOf(await pages.look(at)),
+        'signed',
+        'a signature went along to somebody else',
+      );
+    },
+  );
+
+  await t.test(
     'a unit without a home shop gets one, of its company',
     async () => {
       const unit = await s.create(UNITS, { name: 'P-1' });

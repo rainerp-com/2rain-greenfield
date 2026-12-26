@@ -11,7 +11,7 @@ import test from 'node:test';
 
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
-import { BILL, JOB, ORDER } from '../helpers/part-pairs-company.js';
+import { BILL, JOB, ORDER, UNIT } from '../helpers/part-pairs-company.js';
 import {
   linkLaterPages,
   mayChange,
@@ -31,10 +31,13 @@ const STANDS: Readonly<Record<string, readonly [string, string]>> = {
 };
 
 test('what stands on an order keeps its customer', async (t) => {
-  const { authored, release } = pairsReleaseWith([
-    mayChange(ORDER, ['customer']) as CustomizationPatch,
-    mayChange(JOB, ['customer', 'worker']) as CustomizationPatch,
-  ]);
+  const { authored, release } = pairsReleaseWith(
+    [
+      mayChange(ORDER, ['customer']) as CustomizationPatch,
+      mayChange(JOB, ['customer', 'worker']) as CustomizationPatch,
+    ],
+    ['count.delivered'],
+  );
   const w = await worldOn(authored, await timeWorld('link-later', release));
   const pages = linkLaterPages({
     run: w.time.run,
@@ -162,6 +165,96 @@ test('what stands on an order keeps its customer', async (t) => {
     });
     assert.equal(reasonOf(await look(on.order)), 'sent');
   });
+
+  await t.test('what is posted, until it is taken back', async () => {
+    const on = await w.start();
+    const entry = (over: Record<string, unknown>) =>
+      leaves('ledger_entries', {
+        company_id: COMPANY,
+        currency_code: 'CAD',
+        accounting_date: '2026-07-02',
+        recorded_at: new Date(),
+        entry_kind: 'posting',
+        source_type_id: entity,
+        record_id: on.order,
+        source_header_revision: 1,
+        source_line_set_version: 1,
+        rule_id: `${NS}:rule.x`,
+        rule_version: 1,
+        inputs_digest: HEX,
+        ...over,
+      });
+    const entry_id = randomUUID();
+    await entry({ entry_id, entry_number: 900_001 });
+    assert.equal(reasonOf(await look(on.order)), 'posted');
+    await entry({
+      entry_id: randomUUID(),
+      entry_number: 900_002,
+      entry_kind: 'reversal',
+      reverses_entry_id: entry_id,
+    });
+    assert.equal(reasonOf(await look(on.order)), 'preview');
+  });
+
+  await t.test('what is held for it, until it is let go', async () => {
+    const on = await w.start();
+    await leaves('record_holds', {
+      company_id: COMPANY,
+      holder_entity: entity,
+      holder_id: on.order,
+      relation_id: `${NS}:relation.x`,
+      held_entity: `${NS}:entity.${UNIT}`,
+      held_id: on.unit,
+      source: 'step',
+      taken_by: `${NS}:operation.x`,
+    });
+    const said = await look(on.order);
+    assert.equal(reasonOf(said), 'held');
+    assert.ok(said.kind === 'refused');
+    assert.equal(said.rests![0]!.record?.recordId, on.unit);
+    await asOwner(
+      `UPDATE platform.record_holds SET let_go_at=now(), let_go_by='x' WHERE holder_id=$1`,
+      [on.order],
+    );
+    assert.equal(reasonOf(await look(on.order)), 'preview');
+  });
+
+  await t.test(
+    'C2: a delivery typed by hand that counts its lines',
+    async () => {
+      const on = await w.start();
+      const { rows } = await w.admin.query<{ id: string }>(
+        `SELECT record_id::text AS id FROM ${w.table(`${ORDER}_lines`)}
+          WHERE ${w.relation(`${ORDER}_lines_parent`)}=$1 ORDER BY record_id`,
+        [on.order],
+      );
+      const DELIVERY = 'custom_deliveries';
+      const { recordId: slip } = await w.world.create(
+        DELIVERY,
+        { name: 'Truck 1' },
+        { order: on.order },
+      );
+      const delivered = async (line: string, quantity: string) =>
+        w.world.create(
+          `${DELIVERY}_lines`,
+          { line_number: '1', delivered: quantity, unit: 'EA' },
+          { parent: slip, ordered: line },
+        );
+      await delivered(rows[0]!.id, '1');
+      assert.equal(reasonOf(await look(on.order)), 'preview', 'only a draft');
+      await w.press(DELIVERY, 'action_confirm', slip);
+      const said = await look(on.order);
+      assert.equal(
+        reasonOf(said),
+        'counted',
+        'goods that were delivered would be billed to somebody else',
+      );
+      assert.ok(said.kind === 'refused');
+      assert.equal(said.rests![0]!.record?.recordId, slip);
+      await w.press(DELIVERY, 'action_take_back', slip);
+      assert.equal(reasonOf(await look(on.order)), 'preview');
+    },
+  );
 
   await t.test('what the customer signed', async () => {
     const on = await w.start();

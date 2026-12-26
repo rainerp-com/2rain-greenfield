@@ -11,6 +11,12 @@
 import type { PoolClient } from 'pg';
 
 import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
+import {
+  exchangeAsksOf,
+  exchangeOpens,
+} from '../../canonical-model/src/exchange-asks.js';
+import { decimalUnits } from '../../canonical-model/src/line-stock.js';
+import type { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import type { LinkRest } from '../../canonical-model/src/link-later.js';
 import {
   isHeldMoney,
@@ -62,8 +68,9 @@ const READS = {
   signed: ['signed'],
   /** `booking_commitments` and `record_holds`. */
   booked: ['booked', 'out', 'used', 'held'],
-  /** Movements that are not back, slips, stock kept for a line. */
-  stock: ['taken', 'waiting', 'kept'],
+  /** Movements that are not back, slips, stock kept for a line, and what
+   * another document counts of its lines (`progress_allocations`). */
+  stock: ['taken', 'waiting', 'kept', 'counted'],
 } as const satisfies Readonly<Record<LinkRest, readonly string[]>>;
 type How = (typeof READS)[LinkRest][number];
 const KIND_OF = new Map<How, LinkRest>(
@@ -96,9 +103,65 @@ const generationsOf = (view: View) => {
     : GenerationsSchema.parse(documentGenerations);
 };
 
-/** Whether anything in this design bills records of this type: a button, a
- * collected bill or a rate plan. What nothing bills was free. */
-const billsRecordsOf = (view: View, types: ReadonlySet<string>): boolean =>
+/** Every record a step of this design opens by itself, the one an exchange is
+ * written down as included. */
+const openingsOf = (view: View): readonly OpenedRecordDefinition[] =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
+    (op) => {
+      if (op.lifecycle !== 'active') return [];
+      const written = exchangeAsksOf(op)?.record;
+      return [
+        ...(op.opens ? [op.opens] : []),
+        ...(written ? [exchangeOpens(written)] : []),
+      ];
+    },
+  );
+
+/** Money documents, by the type their engine moves. */
+interface Paper {
+  readonly stateFieldId: string;
+  readonly draft: string;
+  readonly over: readonly string[];
+  readonly held: boolean;
+}
+function papersOf(view: View): ReadonlyMap<string, Paper> {
+  const papers = new Map<string, Paper>();
+  for (const op of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ))
+    if (op.lifecycle === 'active' && 'openItem' in op && op.openItem) {
+      const binding = op.openItem as unknown as {
+        readonly item?: OpenItemTypeBinding;
+        readonly issue?: { readonly item?: OpenItemTypeBinding };
+      };
+      const item = binding.issue?.item ?? binding.item;
+      if (!item?.states) continue;
+      papers.set(item.entityId, {
+        stateFieldId: item.stateFieldId,
+        draft: item.states.draft,
+        // Held money is settled from its first day; given back, it is void.
+        over: [item.states.void],
+        held: isHeldMoney(item) || papers.get(item.entityId)?.held === true,
+      });
+    }
+  return papers;
+}
+
+/** The type a table belongs to: itself, or the record its lines are on. */
+const headerOf = (storage: StorageTargetPayloadV1, entityId: string) =>
+  storage.relations.find(
+    (one) =>
+      one.sourceEntityId === entityId && one.ownership === 'parentScopedChild',
+  )?.targetEntityId ?? entityId;
+
+/** Whether anything in this design bills records of these types: a button, a
+ * collected bill, a rate plan, or an invoice typed by hand that names them.
+ * What nothing bills was free. */
+const billsRecordsOf = (
+  view: View,
+  storage: StorageTargetPayloadV1,
+  types: ReadonlySet<string>,
+): boolean =>
   generationsOf(view).some(
     ({ sourceEntityId, target }) =>
       (target.kind === 'bill' && types.has(sourceEntityId)) ||
@@ -114,6 +177,13 @@ const billsRecordsOf = (view: View, types: ReadonlySet<string>): boolean =>
           bindings.quoteQueryId,
         )?.sourceEntityId ?? '',
       ),
+  ) ||
+  storage.relations.some(
+    (link) =>
+      types.has(link.targetEntityId) &&
+      link.ownership !== 'parentScopedChild' &&
+      papersOf(view).get(headerOf(storage, link.sourceEntityId))?.held ===
+        false,
   );
 
 const HERE = (alias: string) =>
@@ -181,39 +251,10 @@ async function namedByOthers(
   own: readonly Row[],
   changed: ChangedLink,
 ): Promise<readonly FoundRest[]> {
-  const catalog = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
-  interface Paper {
-    readonly stateFieldId: string;
-    readonly draft: string;
-    readonly over: readonly string[];
-    readonly held: boolean;
-  }
-  const papers = new Map<string, Paper>();
-  for (const op of catalog)
-    if (op.lifecycle === 'active' && 'openItem' in op && op.openItem) {
-      const binding = op.openItem as unknown as {
-        readonly item?: OpenItemTypeBinding;
-        readonly issue?: { readonly item?: OpenItemTypeBinding };
-      };
-      const item = binding.issue?.item ?? binding.item;
-      if (!item?.states) continue;
-      const held =
-        isHeldMoney(item) || papers.get(item.entityId)?.held === true;
-      papers.set(item.entityId, {
-        stateFieldId: item.stateFieldId,
-        draft: item.states.draft,
-        // Held money is settled from its first day; given back, it is void.
-        over: [item.states.void],
-        held,
-      });
-    }
+  const papers = papersOf(view);
   const opened = new Set(
-    catalog.flatMap((op) =>
-      op.lifecycle === 'active' && op.opens
-        ? op.opens.links.map((link) => link.relationId as string)
-        : [],
+    openingsOf(view).flatMap(({ links }) =>
+      links.map(({ relationId }) => relationId as string),
     ),
   );
   const found: FoundRest[] = [];
@@ -327,14 +368,14 @@ async function madeFrom(
         ? [target.backLinkRelationId]
         : [],
     ),
-    ...parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
-      (op) =>
-        op.lifecycle === 'active' &&
-        op.opens?.entityId === record.entityId &&
-        writes(op.opens.header)
-          ? op.opens.links.map(({ relationId }) => relationId as string)
-          : [],
-    ),
+    ...openingsOf(view).flatMap((opens) => {
+      if (opens.entityId !== record.entityId || !writes(opens.header))
+        return [];
+      const above = opens.links.filter(({ to }) => to === 'record');
+      return (above.length ? above : opens.links).map(
+        ({ relationId }) => relationId as string,
+      );
+    }),
   ]);
   const own = storage.entities.find((e) => e.entityId === record.entityId)!;
   for (const relationId of back) {
@@ -426,6 +467,51 @@ async function stockOf(
   return { found, slips };
 }
 
+/** One line of another document that counts a line of this record. */
+interface Counted {
+  readonly link: string;
+  readonly line: string;
+  readonly on: string;
+  readonly amount: string;
+}
+/**
+ * Of what other documents count, what is not back: 12 delivered and 5 back by
+ * a document that gives back leaves 7. Kept line by line and measure by
+ * measure; named by the documents that count, never by those that give back.
+ */
+export function countedFor(
+  catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+  rows: readonly Counted[],
+): readonly FoundRest[] {
+  const links = new Map(
+    catalog.flatMap(({ progress }) =>
+      progress && progress.action !== 'floor'
+        ? progress.links.map(({ link }) => [link.id, link] as const)
+        : [],
+    ),
+  );
+  const net = new Map<string, { left: bigint; on: FoundRest[] }>();
+  for (const { link: id, line, on, amount } of rows) {
+    // A way of counting the design has no more still counted.
+    const link = links.get(id);
+    const key = `${link?.measureId ?? id} ${line}`;
+    const one = net.get(key) ?? { left: 0n, on: [] };
+    net.set(key, one);
+    const units = decimalUnits(
+      amount.includes('.') ? amount.replace(/\.?0+$/u, '') : amount,
+    );
+    if (link?.kind === 'reduce') one.left -= units;
+    else {
+      one.left += units;
+      one.on.push({
+        how: 'counted',
+        ...(link && { entityId: link.targetHeaderType, recordId: on }),
+      });
+    }
+  }
+  return [...net.values()].flatMap(({ left, on }) => (left > 0n ? on : []));
+}
+
 /** What `link_rests` answers with, in the words of here. */
 const TOLD: Readonly<Record<string, How>> = {
   made: 'made',
@@ -484,8 +570,9 @@ export async function linkRestsNow(
     what: string;
     entity: string | null;
     record: string;
+    amount: string | null;
   }>(
-    'SELECT what, entity, record FROM north_star_internal.link_rests($1::uuid,$2::text[],$3::uuid[])',
+    'SELECT what, entity, record, amount FROM north_star_internal.link_rests($1::uuid,$2::text[],$3::uuid[])',
     [
       record.company,
       all.map((one) => one.entityId),
@@ -500,6 +587,7 @@ export async function linkRestsNow(
   const found: FoundRest[] = [...stock.found];
   const bills = new Map<string, 'drafted' | 'billed'>();
   const raised: Row[] = [];
+  const counted: Counted[] = [];
   let waits = 0;
   let agreed = false;
   for (const row of rows) {
@@ -514,6 +602,11 @@ export async function linkRestsNow(
           effect.transition.targetId === row.entity &&
           effect.toStateId === record.values[effect.stateFieldId],
       );
+      continue;
+    }
+    if (row.what === 'counted') {
+      const [link = '', line = ''] = row.entity!.split(' ');
+      counted.push({ link, line, on: row.record, amount: row.amount! });
       continue;
     }
     if (row.what === 'from') {
@@ -536,6 +629,7 @@ export async function linkRestsNow(
         : {}),
     });
   }
+  found.push(...countedFor(catalog, counted));
   if (bills.size) found.push(...(await billsOf(client, storage, view, bills)));
   if (asked.has('billed') || asked.has('made') || asked.has('paid'))
     found.push(...(await namedByOthers(client, storage, view, own, changed)));
@@ -549,7 +643,11 @@ export async function linkRestsNow(
   // used is owed by whoever had it; a bill of it says so, and what nothing in
   // the design bills was free.
   const [booked, billed] = [has('booked', 'out'), has('billed', 'drafted')];
-  const free = !billsRecordsOf(view, new Set(own.map((one) => one.entityId)));
+  const free = !billsRecordsOf(
+    view,
+    storage,
+    new Set(own.map((one) => one.entityId)),
+  );
   const once = new Map<string, FoundRest>();
   for (const one of found) {
     const key = one.recordId ?? one.how;

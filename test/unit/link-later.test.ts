@@ -8,6 +8,7 @@ import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
+  DEALS_WITH,
   laterLinkOf,
   laterLinks,
   LINK_LATER_OPERATION_READER,
@@ -107,8 +108,106 @@ test('the kinds come from what the design says of the link', () => {
     LINK_RESTS,
     'whoever is billed: everything done for him',
   );
-  // The worker of a job is only shown: nothing is asked for it.
-  assert.deepEqual(laterLinkOf(design, relation(`${JOB}_worker`)).asks, []);
+  // The worker of a job is of the same type of record as customers are: he
+  // may be one, so everything is asked for him too.
+  assert.deepEqual(
+    laterLinkOf(design, relation(`${JOB}_worker`)).asks,
+    LINK_RESTS,
+  );
+  // A unit is nobody that anything is done for.
+  assert.deepEqual(laterLinkOf(design, relation(`${JOB}_unit`)).asks, []);
+});
+
+/** A design with one use at `path`, as deep as it says. */
+const usedAt = (path: string, value: string): Json => {
+  const whole: Json = {};
+  let at: Json = whole;
+  const steps = path.split('.');
+  for (const [k, step] of steps.entries()) {
+    const key = step.replace('[]', '');
+    const last = k === steps.length - 1;
+    const next: unknown = last ? value : {};
+    at[key] = step.endsWith('[]') ? [next] : next;
+    at = next as Json;
+  }
+  return whole;
+};
+const linkTo = (id: string, of: string, to: string): Json => ({
+  relationId: relation(id),
+  sourceEntity: { targetId: `${NS}:entity.${of}` },
+  targetEntity: { targetId: `${NS}:entity.${to}` },
+  lifecycle: 'active',
+});
+
+test('C3: whom a design deals with anywhere, it is asked for everywhere', () => {
+  assert.ok(DEALS_WITH.size >= 8);
+  for (const path of DEALS_WITH) {
+    const design = {
+      ...usedAt(path, relation('bill_customer')),
+      relations: [
+        linkTo('bill_customer', 'bill', 'party'),
+        // A quote with typed prices: nothing in the design names its customer.
+        linkTo('quote_customer', 'quote', 'party'),
+        linkTo('quote_room', 'quote', 'room'),
+      ],
+    };
+    assert.deepEqual(
+      laterLinkOf(design, relation('quote_customer')).asks,
+      LINK_RESTS,
+      path,
+    );
+    assert.deepEqual(laterLinkOf(design, relation('quote_room')).asks, []);
+  }
+});
+
+test('C3: what a link is copied into or starts is asked with it', () => {
+  const relations = [
+    linkTo('order_shop', 'order', 'shop'),
+    linkTo('slip_shop', 'slip', 'shop'),
+    linkTo('slip_owner', 'slip', 'order'),
+    linkTo('bill_shop', 'bill', 'office'),
+  ];
+  const copy = {
+    header: [{ from: relation('order_shop'), to: relation('slip_shop') }],
+  };
+  const starts = {
+    kind: 'start',
+    fieldId: relation('bill_shop'),
+    relationId: relation('slip_shop'),
+  };
+  for (const operation of [
+    { opens: copy },
+    {
+      booking: {
+        asks: { record: { ...copy, ownerRelationId: relation('slip_owner') } },
+      },
+    },
+  ]) {
+    const design = {
+      relations,
+      operations: [operation],
+      resolvedValues: [starts],
+      ...usedAt('customerLinks[].contactRelationId', relation('bill_shop')),
+    };
+    // It was sent to the office that starts from what the slip was given.
+    for (const kind of ['made', 'billed', 'sent', 'signed'] as const)
+      assert.ok(
+        laterLinkOf(design, relation('order_shop')).asks.includes(kind),
+        kind,
+      );
+    // On the slip itself it is what the step wrote.
+    assert.ok(laterLinkOf(design, relation('slip_shop')).asks.includes('from'));
+  }
+});
+
+test('C3: the links of an exchange are never put on another one', () => {
+  for (const key of ['ownerRelationId', 'backRelationId', 'outRelationId']) {
+    const design = {
+      ...usedAt(`operations[].booking.asks.record.${key}`, relation('a_b')),
+      relations: [linkTo('a_b', 'a', 'b')],
+    };
+    assert.equal(laterLinkOf(design, relation('a_b')).mayChange, false, key);
+  }
 });
 
 test('a link of posted papers, and one a button writes, never change', () => {

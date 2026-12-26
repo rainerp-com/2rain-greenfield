@@ -248,6 +248,10 @@ const RESTS: Readonly<
     seen
       ? `Goods went out for it: ${what}. Take them back first, or leave this ${own} and make a new one.`
       : `Goods went out for it. They have to come back first, or leave this ${own} and make a new one.`,
+  counted: (what, seen, own) =>
+    seen
+      ? `It is counted on ${what}. Take that one back first, or leave this ${own} and make a new one.`
+      : `Another document counts what was delivered or came in for it, one that you may not open. Somebody who may has to take it back first, or leave this ${own} and make a new one.`,
   waiting: (what, seen) =>
     seen
       ? `Goods are about to go out for it: ${what} waits to be confirmed. Discard it first.`
