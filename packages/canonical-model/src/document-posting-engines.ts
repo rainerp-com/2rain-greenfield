@@ -252,7 +252,9 @@ import {
   declaresLinkedSteps,
   declaresStepList,
   LINKED_STEP_FIELD_OPERATION_READER,
+  declaresBillStep,
   declaresPressStep,
+  LINKED_STEP_BILL_OPERATION_READER,
   LINKED_STEP_PRESS_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
   LINKED_STEP_LIST_OPERATION_READER,
@@ -540,6 +542,10 @@ export function postingOperationReaderFloors(
     declared.push(LINKED_STEP_STOCK_OPERATION_READER);
   if (declaresPressStep(design))
     declared.push(LINKED_STEP_PRESS_OPERATION_READER);
+  // STAGE-BILLS-1: a runtime below rung 256 would bill taken parts or time
+  // without their keys.
+  if (declaresBillStep(design))
+    declared.push(LINKED_STEP_BILL_OPERATION_READER);
   // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
   // asking the rule.
   if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);

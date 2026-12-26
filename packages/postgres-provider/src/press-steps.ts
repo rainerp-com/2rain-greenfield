@@ -33,6 +33,7 @@ import {
   stepRequestKey,
 } from '../../runtime/src/step-actions.js';
 import { centsText } from '../../canonical-model/src/taken-billing-words.js';
+import { invoiceTypesOf } from './docgen-open-drafts.js';
 import { periodInWords } from './billing-members.js';
 import { billingPlansIn } from './billing-quote.js';
 import { creditLinesOn } from './billing-credited.js';
@@ -138,6 +139,8 @@ const labelOf = (
     .find(({ optionId }) => optionId === id)?.label;
   return typeof label === 'string' ? `“${label}”` : 'another stage';
 };
+export const stateLabel = (view: RequestRuntimeView, id: string): string =>
+  labelOf(view, 'states', id);
 const civil = (instant: string, zone: string) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: zone,
@@ -1220,6 +1223,14 @@ export async function takeBackPlan(
         });
     }
   }
+  // STAGE-BILLS-1: what its steps drafted and nothing issued since.
+  const drafted = await draftsOf(
+    read,
+    press,
+    steps,
+    new Set(invoices.map(({ recordId }) => recordId)),
+  );
+  removes.push(...drafted.removes);
   const identities = slips.flatMap((slip) =>
     slip.identities.map((one) => ({
       tenantId: scope.tenantId,
@@ -1280,8 +1291,120 @@ export async function takeBackPlan(
     moves,
     removes,
     ...(loss ? { loss } : {}),
+    ...(drafted.says.length ? { says: drafted.says } : {}),
     company,
   };
+}
+
+/**
+ * STAGE-BILLS-1: the draft lines the steps of a press put on a bill, each with
+ * the ordinary Remove of its type, and the draft itself where nothing else
+ * stands on it. What was issued since is never touched: it is said by number.
+ */
+async function draftsOf(
+  read: PressStepRead,
+  press: Pick<EarlierPress, 'key' | 'principal'>,
+  steps: readonly CompiledLinkedStep[],
+  voided: ReadonlySet<string>,
+): Promise<{
+  readonly removes: readonly TakeBackPlan['removes'][number][];
+  readonly says: readonly string[];
+}> {
+  const { client, storage, view, under } = read;
+  const catalog = catalogOf(view);
+  const types = invoiceTypesOf(view.projections.operation.payload, '');
+  const made = new Map<string, Set<string>>();
+  for (const step of steps) {
+    if (step.operationKind !== 'action' || step.madeBy) continue;
+    const { rows } = await client.query<{
+      line_id: string;
+      item_id: string;
+      issued: boolean;
+      released: boolean;
+    }>(
+      `SELECT line_id::text, item_id::text, issued, released
+         FROM platform.open_item_supplied_by_receipt($1,$2,$3)`,
+      [press.principal, step.operationId, stepRequestKey(press.key, step.stepId)],
+    );
+    for (const row of rows) {
+      if (row.released || voided.has(row.item_id)) continue;
+      const of = made.get(row.item_id) ?? new Set<string>();
+      of.add(row.line_id);
+      made.set(row.item_id, of);
+      if (row.issued) of.add('issued');
+    }
+  }
+  const removes: TakeBackPlan['removes'][number][] = [];
+  const says: string[] = [];
+  const remove = async (entityId: string, recordId: string) => {
+    const archive = catalog.find(
+      ({ lifecycle, effect }) =>
+        lifecycle === 'active' &&
+        effect.kind === 'archiveRecordEffect' &&
+        effect.entity.targetId === entityId,
+    );
+    const expectedRevision = await revisionOf(read, { entityId, recordId }, 'asItIs');
+    if (!archive || !expectedRevision)
+      return stop(
+        'What it drafted cannot be taken off its bill here. Remove it from the draft by hand first.',
+      );
+    removes.push({
+      operationId: archive.operationId,
+      entityId,
+      recordId,
+      expectedRevision,
+    });
+  };
+  for (const [recordId, lines] of [...made].sort(([a], [b]) => (a < b ? -1 : 1)))
+    for (const { item } of types) {
+      if (!item.lines) continue;
+      const entity = (id: string) =>
+        storage.entities.find(({ entityId }) => entityId === id)!;
+      const column = (of: string, id: string) =>
+        identifier(
+          entity(of).columns.find((c) => c.canonicalFieldId === id)
+            ?.physicalName ??
+            entity(of).derivedStateFields.find((d) => d.fieldId === id)
+              ?.physicalName ??
+            storage.relations.find((r) => r.relationId === id)!.relationColumn
+              .physicalName,
+        );
+      const { rows } = await under(() =>
+        client.query<{ id: string; draft: boolean; number: string | null }>(
+          `SELECT l.record_id::text AS id, h.${column(item.entityId, item.stateFieldId)}::text = $2 AS draft,
+                  h.${column(item.entityId, item.numberFieldId)}::text AS number
+             FROM ${fulfillmentTable(entity(item.entityId))} h
+             JOIN ${fulfillmentTable(entity(item.lines!.entityId))} l
+               ON (l.tenant_id, l.environment_id, l.${column(item.lines!.entityId, item.lines!.relationId)})
+                = (h.tenant_id, h.environment_id, h.record_id)
+            WHERE h.tenant_id=$3 AND h.environment_id=$4 AND h.record_id=$1
+              AND h.archived_at IS NULL AND l.archived_at IS NULL
+            ORDER BY l.record_id`,
+          [recordId, item.states.draft, read.scope.tenantId, read.scope.environmentId],
+        ),
+      );
+      if (!rows.length) continue;
+      if (!rows[0]!.draft) {
+        // Void since: nothing of it is owed.
+        const mine = lines.has('issued');
+        if (mine)
+          return stop(
+            `What it billed was issued since, on ${rows[0]!.number ?? 'a bill'}. Void that bill first, or credit it, then take this back.`,
+          );
+        continue;
+      }
+      const mine = rows.filter(({ id }) => lines.has(id));
+      if (!mine.length) continue;
+      for (const { id } of mine) await remove(item.lines.entityId, id);
+      const whole = mine.length === rows.length;
+      if (whole) await remove(item.entityId, recordId);
+      says.push(
+        whole
+          ? 'The draft bill it made is removed. Nothing was issued, and all of it can be billed again.'
+          : `${mine.length === 1 ? 'The line it put' : `The ${String(mine.length)} lines it put`} on a draft bill ${mine.length === 1 ? 'is' : 'are'} taken off. The other lines of that draft stay, and it can be issued once its button is pressed again.`,
+      );
+    }
+  return { removes, says };
 }
 
 /** The steps of today are those of the press: whatever else it did, by a step

@@ -138,7 +138,7 @@ function fieldLabel(view: RequestRuntimeView, fieldId: string): string | null {
   }
   return null;
 }
-function typeLabel(view: RequestRuntimeView, entityId: string): string {
+export function typeLabel(view: RequestRuntimeView, entityId: string): string {
   const queryId = queryOf(entityId);
   const list = surfacesOf(view).find(
     (s) => s.surfaceRole === 'list' && s.dataSourceQueryId === queryId,

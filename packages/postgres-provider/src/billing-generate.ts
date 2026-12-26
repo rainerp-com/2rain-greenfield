@@ -1,3 +1,5 @@
+import { agreedTotalOf } from './bill-rules-read.js';
+import { BILL_RULE_WORDS } from '../../canonical-model/src/bill-rules.js';
 import {
   noteListCharges,
   recordWriterAttempt,
@@ -924,7 +926,7 @@ export interface ChargeReviewReads {
  */
 const CHARGE_STOPS: readonly ((
   o: ChargeReviewReads,
-) => Promise<string | null>)[] = [stageStop];
+) => Promise<string | null>)[] = [stageStop, agreedStop];
 /**
  * BOOKED-STAGES-1 (review B2): the record's stage. Generate reads it in its own
  * transaction with the source fence's predicate, as the classifications above
@@ -964,6 +966,21 @@ async function stageStop(o: ChargeReviewReads): Promise<string | null> {
     row.rows[0]!.stage,
   );
   return stopped ? stopped.sentence : null;
+}
+/**
+ * STAGE-BILLS-1: a record with an agreed total owes that total and what is
+ * extra to it, never its charges as well, whichever button or list asks.
+ */
+async function agreedStop(o: ChargeReviewReads): Promise<string | null> {
+  const total = await o.onClient((client) =>
+    withModuleRuntimeRole(client, () =>
+      agreedTotalOf(
+        { client, storage: o.storage, view: o.view, company: o.company },
+        { entityId: o.entity.entityId, recordId: o.recordId },
+      ),
+    ),
+  );
+  return total && BILL_RULE_WORDS.allCoveredPlain;
 }
 const stoppedCharges = new WeakMap<object, string>();
 /** Why a record as it stands now is not charged at all, in the stop's own

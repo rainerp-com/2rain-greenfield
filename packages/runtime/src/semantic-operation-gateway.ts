@@ -214,6 +214,7 @@ import {
   stepPosts,
   type StepPostingKind,
 } from '../../canonical-model/src/step-catalog.js';
+import { COVERED_SENTENCE } from '../../canonical-model/src/bill-rules.js';
 import {
   actionInput,
   actionKind,
@@ -1394,6 +1395,8 @@ export interface TakeBackPlan {
   }[];
   readonly moves: readonly (TakenBack & { readonly label: string })[];
   readonly removes: readonly TakenBack[];
+  /** STAGE-BILLS-1: what is said of the drafts among them. */
+  readonly says?: readonly string[];
   readonly loss?: {
     readonly operationId: string;
     readonly expectedRevision: number;
@@ -5787,7 +5790,20 @@ export class SemanticOperationGateway {
                     : {}),
                 };
                 drafts.set(step.stepId, nothing);
-                if (rehearse) await rehearse(step, NOTHING_DONE, nothing);
+                const why = COVERED_SENTENCE.test((error as Error).message)
+                  ? [(error as Error).message]
+                  : leftOutOf(error);
+                const said = why.length
+                  ? ({
+                      capabilityResult: { drafted: 0, notes: [...why] },
+                    } as unknown as SemanticOperationResultEnvelope)
+                  : NOTHING_DONE;
+                if (why.length)
+                  done.push({
+                    label: operation.label ?? 'A step',
+                    result: said.capabilityResult,
+                  });
+                if (rehearse) await rehearse(step, said, nothing);
                 // Asked again, it is answered as it was: nothing is compared.
                 else if (!nothing.before && nothing.digest !== told.shown)
                   throw new StepActionRefusal('stale', step);
@@ -6242,6 +6258,7 @@ export class SemanticOperationGateway {
         recordId: line.recordId,
         expectedRevision: line.expectedRevision,
       });
+    notes.push(...(plan.says ?? []));
     return {
       draft: {
         stepId: step.stepId,
@@ -9981,6 +9998,12 @@ const nothingToDo = (stepId: string): StepDraft => ({
   digest: createHash('sha256').update('nothing to do').digest('hex'),
   nothing: true,
 });
+/** STAGE-BILLS-1: why a bill button found nothing, where only its owner's own
+ * rules left something out; it is said, and the action goes on. */
+const leftOutOf = (error: unknown): readonly string[] => {
+  const why = (error as { nothingLeft?: unknown } | null)?.nothingLeft;
+  return Array.isArray(why) ? (why as readonly string[]) : [];
+};
 const nothingLeft = (error: unknown): boolean =>
   error instanceof Error &&
   (error.name === 'LineStockDraftRefusal'
@@ -9988,7 +10011,9 @@ const nothingLeft = (error: unknown): boolean =>
     : // The one sentence alone: with another beside it something is refused.
       /^(?:Every line on [^\n]+ is 0\.00 or blank; nothing was billed|Nothing on this record was billed|Nothing new to bill on [^\n]+)\.$/u.test(
         error.message,
-      ));
+      ) ||
+      COVERED_SENTENCE.test(error.message) ||
+      leftOutOf(error).length > 0);
 /** The invoice of the kind a step would have made that the charges of this
  * list stand on already. */
 function chargedBefore(

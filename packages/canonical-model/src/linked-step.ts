@@ -104,6 +104,13 @@ export const LINKED_STEP_STOCK_OPERATION_READER = 197;
  */
 export const LINKED_STEP_PRESS_OPERATION_READER = 255;
 
+/**
+ * STAGE-BILLS-1: a step bills what was taken from stock, or clocked time. A
+ * runtime below this rung takes no key for either before its rows, so a release
+ * declaring one is refused below it. Operation family; provisional.
+ */
+export const LINKED_STEP_BILL_OPERATION_READER = 256;
+
 /** How many steps one action does at most: STEPS-1 allowed four, STEPS-2 six.
  * LOST-UNIT-1B: ten, for a unit that is ended, moved, taken out at cost, and
  * billed with its rent on one dated and issued invoice. */
@@ -655,6 +662,41 @@ export function declaresPressStep(design: MergedDesign): boolean {
   );
 }
 
+/** STAGE-BILLS-1: the buttons that bill what was taken or clocked. */
+function measuredButtons(design: unknown): ReadonlySet<string> {
+  const { documentGenerations } = (design ?? {}) as {
+    readonly documentGenerations?: readonly {
+      readonly operationId: string;
+      readonly target: {
+        readonly kind: string;
+        readonly lines?: { readonly kind?: string };
+      };
+    }[];
+  };
+  return new Set(
+    (documentGenerations ?? [])
+      .filter(
+        ({ target }) =>
+          target.kind === 'bill' && target.lines?.kind !== 'relation',
+      )
+      .map(({ operationId }) => operationId),
+  );
+}
+/** Such a step is always one that may find nothing: a record without parts or
+ * hours is billed for what it has. */
+export const billsMeasured = (design: unknown, operationId: string): boolean =>
+  measuredButtons(design).has(operationId);
+/** Does any active move bill taken parts or clocked time? */
+export function declaresBillStep(design: MergedDesign): boolean {
+  const buttons = measuredButtons(design);
+  return (
+    buttons.size > 0 &&
+    activeLists(design).some(({ steps }) =>
+      steps.some(({ operationId }) => buttons.has(operationId)),
+    )
+  );
+}
+
 /** ONE-DOOR-1 (b): does any active move need an approval and do a step? */
 export const declaresApprovedLinkedStep = (design: MergedDesign): boolean =>
   activeLists(design).some(
@@ -1149,7 +1191,7 @@ export function linkableAction(
       ).find((one) => one.operationId === operationId);
       if (!generation || generation.sourceEntityId !== targetEntityId)
         return null;
-      const { kind, lines, perLinked } = generation.target;
+      const { kind, perLinked } = generation.target;
       if (kind === 'create' && perLinked)
         return {
           kind: null,
@@ -1164,7 +1206,7 @@ export function linkableAction(
         };
       // BILL-LINES-STAGE-1: a button that names no stages bills nothing on a
       // cancelled record, so "Cancel, then bill" could never work.
-      if (kind === 'bill' && lines?.kind === 'relation')
+      if (kind === 'bill')
         return {
           kind: 'billLines',
           problem: null,
@@ -1184,7 +1226,7 @@ export function linkableAction(
       return {
         kind: null,
         problem:
-          'Billing what was taken or clocked, crediting, and collecting records onto an invoice cannot be a step yet. Use their own button.',
+          'Crediting, and collecting records onto an invoice, cannot be a step yet. Use their own button.',
       };
     }
     default:
@@ -1862,6 +1904,11 @@ function pressStepProblem(
     kind !== 'billTime'
   )
     return 'Only a step that makes a slip, bills lines or drafts charges may find nothing to do.';
+  if (
+    step.whenNothing === undefined &&
+    billsMeasured(revision, step.operationId)
+  )
+    return 'A step that bills what was taken or clocked goes on when there is nothing of it.';
   if (
     kind === 'takeBack' &&
     !revision.stateMachines.some(

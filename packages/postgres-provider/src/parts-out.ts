@@ -163,7 +163,7 @@ export async function partsOutFact({
       await billedLines(scope, [
         { entityId: agreed.entityId, ids: agreed.lineIds },
       ])
-    ).some((line) => line.share);
+    ).some((line) => line.share ?? (agreed.total && line.stands));
   if (covered) byLine.clear();
   if (!byLine.size && !waiting.length) return null;
   const { figure, item } = partsReads(takeOperationId, factCatalogs(view));

@@ -182,6 +182,11 @@ export const DOCGEN_WORDS_SURFACE_READER = 184;
 /** SMALL-GAPS-275: a button that names the stages that are ready to bill; an
  * older reader refuses the unknown key. Provisional: renumbered at merge. */
 export const DOCGEN_READY_SURFACE_READER = 242;
+/**
+ * STAGE-BILLS-1: a bill button with rules of its own. A runtime below this rung
+ * would bill the work beside its agreed total.
+ */
+export const DOCGEN_RULES_SURFACE_READER = 248;
 /** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
  * shares. */
 export const DOCGEN_SHARE_SURFACE_READER = 198;
@@ -1408,9 +1413,162 @@ export function documentGenerationProblems(
 ): readonly { readonly operationId: string; readonly message: string }[] {
   return documentGenerationsOf(def).flatMap((decl) => {
     const message =
-      documentGenerationProblem(def, decl) ?? readyStagesProblem(def, decl);
+      documentGenerationProblem(def, decl) ??
+      readyStagesProblem(def, decl) ??
+      billRulesProblem(def, decl);
     return message ? [{ operationId: decl.operationId, message }] : [];
   });
+}
+
+/** STAGE-BILLS-1: why a button cannot follow these rules, or null. */
+export function billRulesProblem(
+  def: VersionedNormalizedApplicationPackage,
+  decl: DocumentGenerationDeclaration,
+): string | null {
+  const { rules, target } = decl;
+  if (!rules) return null;
+  const v6 = def as Def;
+  if (target.kind !== 'bill' || target.lines.kind === 'time')
+    return `“${decl.label}” does not bill the lines of a record, so no line can say how it is billed.`;
+  const { lines } = target;
+  const source = v6.entities.find((e) => e.entityId === decl.sourceEntityId);
+  const table = lineTable(v6, decl.sourceEntityId, lines.relationId);
+  if (!source || !table) return 'Choose a button that bills the lines of a record.';
+  const { marks, difference, deposit, upTo } = rules;
+  if (
+    upTo !== undefined &&
+    !(lines.kind === 'relation' && lines.share && Number(upTo) <= 100 && Number(upTo) > 0)
+  )
+    return `“${decl.label}” does not bill in shares, or the percent is not above 0 and up to 100.`;
+  if (marks) {
+    const choice = v6.fields.find(
+      (f) =>
+        f.fieldId === marks.fieldId &&
+        f.entity.targetId === table.entityId &&
+        isActive(f),
+    );
+    if (choice?.fieldType.kind !== 'enumFieldType')
+      return `Choose a choice of ${table.label} that says what a line is.`;
+    const options: ReadonlySet<string> = new Set<string>(
+      choice.fieldType.options.map((o) => o.optionId),
+    );
+    const named = [
+      ...(marks.agreed ?? []),
+      ...(marks.extra ?? []),
+      ...(marks.never ?? []),
+      ...(marks.waits ?? []).map(({ optionId }) => optionId),
+    ];
+    if (!named.length) return `Say what at least one “${choice.label}” means.`;
+    if (named.some((one) => !options.has(one)) || new Set(named).size !== named.length)
+      return `Give each “${choice.label}” one meaning.`;
+    // What was taken has a price for each piece, never one for the record.
+    if (marks.agreed && lines.kind === 'taken')
+      return `“${decl.label}” bills what was taken from stock. Put the agreed total on a list that is billed by its amount.`;
+    if (marks.agreed && lines.kind === 'relation' && lines.share)
+      return `“${decl.label}” bills a line in shares, which is an agreed price already.`;
+    for (const { until } of marks.waits ?? []) {
+      if (until.kind === 'back') {
+        if (!bookedRoles(v6, decl.sourceEntityId).length)
+          return `${source.label} books nothing, so nothing of it comes back.`;
+        continue;
+      }
+      const link = v6.relations.find(
+        (r) => (r.relationId as string) === until.relationId && isActive(r),
+      );
+      const other =
+        link &&
+        (link.sourceEntity.targetId === source.entityId ||
+        link.sourceEntity.targetId === table.entityId
+          ? link.targetEntity.targetId
+          : link.targetEntity.targetId === source.entityId
+            ? link.sourceEntity.targetId
+            : undefined);
+      if (!link || link.ownership !== 'reference' || !other)
+        return `Choose a link between ${source.label} or its lines and the record a line waits for.`;
+      const states = statesOf(v6, other);
+      if (until.stateIds.some((id) => !states.has(id)))
+        return `Choose stages of ${v6.entities.find((e) => e.entityId === other)?.label ?? 'that record'}.`;
+    }
+  }
+  /** An amount in cents, in the currency the button bills in. */
+  const amountOf = (entityId: string, fieldId: string): Field | null => {
+    const field = v6.fields.find(
+      (f) =>
+        (f.fieldId as string) === fieldId &&
+        (f.entity.targetId as string) === entityId &&
+        isActive(f),
+    );
+    const currency = field && lineAmountCurrency(v6, field);
+    return field &&
+      currency &&
+      (field.fieldType.kind === 'moneyFieldType' ||
+        field.fieldType.kind === 'exactDecimalFieldType') &&
+      !('scale' in field.fieldType && field.fieldType.scale > 2) &&
+      (currency.kind === 'fixed'
+        ? 'code' in target.currency &&
+          target.currency.code === currency.currencyCode
+        : 'fieldId' in target.currency &&
+          (entityId !== source.entityId && entityId !== table.entityId
+            ? true
+            : target.currency.fieldId === currency.fieldId))
+      ? field
+      : null;
+  };
+  if (difference) {
+    if (lines.kind !== 'relation' || lines.share)
+      return `A difference is charged on for lines that are billed whole, and “${decl.label}” does not.`;
+    const expected = amountOf(table.entityId, difference.expectedFieldId);
+    const actual = amountOf(table.entityId, difference.actualFieldId);
+    if (!expected || !actual || expected.fieldId === actual.fieldId)
+      return `Choose two amounts of ${table.label}, in cents and in the currency that is billed: what it was to cost, and what it did cost.`;
+    if (!lines.words)
+      return `Say first what each line of “${decl.label}” is for: a difference is a line of its own that says why.`;
+    if ([expected.fieldId, actual.fieldId].includes(lines.amountFieldId as never))
+      return `Choose costs of ${table.label}, not the amount “${decl.label}” bills.`;
+  }
+  if (deposit) {
+    if (lines.kind !== 'relation' || !lines.share || lines.share.depositFieldId)
+      return `A deposit follows lines that are billed in shares and have no deposit of their own, and “${decl.label}” does not bill such lines.`;
+    const link =
+      deposit.relationId === undefined
+        ? undefined
+        : v6.relations.find(
+            (r) =>
+              r.relationId === deposit.relationId &&
+              r.ownership === 'reference' &&
+              r.sourceEntity.targetId === source.entityId &&
+              isActive(r),
+          );
+    if (deposit.relationId !== undefined && !link)
+      return `Choose the link from ${source.label} to the record its deposit is agreed on.`;
+    const holder: string = link?.targetEntity.targetId ?? source.entityId;
+    if (!amountOf(holder, deposit.fieldId))
+      return 'Choose the amount the deposit is kept in, in cents and in the currency that is billed.';
+  }
+  return null;
+}
+
+/** The record types that book under this one: itself, and its lines. */
+export function bookedRoles(
+  def: { readonly operations: readonly unknown[]; readonly relations: readonly Relation[] },
+  entityId: string,
+): readonly string[] {
+  const owners = new Set(
+    def.operations.flatMap((op) => {
+      const booking = (op as { booking?: { ownerEntity?: string } }).booking;
+      return booking?.ownerEntity ? [booking.ownerEntity] : [];
+    }),
+  );
+  return [
+    entityId,
+    ...def.relations
+      .filter(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          r.targetEntity.targetId === entityId,
+      )
+      .map((r) => r.sourceEntity.targetId),
+  ].filter((id) => owners.has(id));
 }
 
 /** SMALL-GAPS-275: why a button cannot say what is ready to bill, or null. */
@@ -1517,7 +1675,9 @@ function billProblem(
   const fieldOn = (entityId: string, fieldId: string) =>
     def.fields.find(
       (f) =>
-        f.fieldId === fieldId && f.entity.targetId === entityId && isActive(f),
+        (f.fieldId as string) === fieldId &&
+        (f.entity.targetId as string) === entityId &&
+        isActive(f),
     );
   const linkOn = (entityId: string, relationId: string) =>
     def.relations.find(
@@ -2607,7 +2767,9 @@ function collectProblem(
   const fieldOn = (entityId: string, fieldId: string) =>
     def.fields.find(
       (f) =>
-        f.fieldId === fieldId && f.entity.targetId === entityId && isActive(f),
+        (f.fieldId as string) === fieldId &&
+        (f.entity.targetId as string) === entityId &&
+        isActive(f),
     );
   const computed = readOnlyComputed(def);
   const stored = (entityId: string, fieldId: string) => {

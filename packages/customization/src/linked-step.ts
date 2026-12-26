@@ -11,6 +11,7 @@ import { plainWords } from './refused-words.js';
 
 import {
   issuedFacts,
+  billsMeasured,
   linkableAction,
   LINKED_STEP_LIMIT,
   madeTypes,
@@ -180,6 +181,8 @@ export interface LinkedStepChoice {
   readonly words?: string;
   /** It may find nothing to do, and the owner says whether the action goes on. */
   readonly mayFindNothing?: true;
+  /** STAGE-BILLS-1: ... and then the action always goes on. */
+  readonly goesOn?: true;
   /** LOST-UNIT-2: a line does it on the record it belongs to. */
   readonly above?: true;
   /** What the rules of a list ask of it. */
@@ -639,6 +642,8 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
             : act.kind === 'billTime' && through)
         )
           return [];
+        const measured = billsMeasured(source, String(op.operationId));
+        if (measured && through && !above) return [];
         const fields =
           act.kind === 'setField' ? settableFields(source, target) : undefined;
         if (fields && !fields.length) return [];
@@ -670,6 +675,7 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
             ['makeSlip', 'billLines', 'billTime'].includes(act.kind)
               ? { mayFindNothing: true as const }
               : {}),
+            ...(measured ? { goesOn: true as const } : {}),
             facts: factsOf(String(op.operationId), target, through?.link),
             ...(onlyAfter ? { onlyAfter } : {}),
           },
@@ -1535,7 +1541,9 @@ export function draftLinkedStep(
     ...(choice.setField ? { setField: choice.setField } : {}),
     ...(step.madeBy ? { madeBy: step.madeBy } : {}),
     ...step.press,
-    ...(choice.whenNothing ? { whenNothing: choice.whenNothing } : {}),
+    ...(choice.whenNothing || step.goesOn
+      ? { whenNothing: 'goOn' as const }
+      : {}),
   };
 }
 

@@ -136,11 +136,23 @@ type TimeBill = DocumentGenerationBillTarget & {
   readonly lines: DocumentGenerationTimeLines;
 };
 
-function refused(reason: string): never {
+function refused(
+  reason: string,
+  /** STAGE-BILLS-1: nothing went wrong, and this is why nothing was billed. */
+  nothingLeft: readonly string[] = [],
+): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    ...(nothingLeft.length && { nothingLeft }),
   });
 }
+/** The key of one press at a time on the clocked time of a record. */
+export const timeBillingKey = (
+  scope: readonly string[],
+  entityId: string,
+  recordId: string,
+): string =>
+  `northstar.docgen.time:${JSON.stringify([...scope, entityId, recordId])}`;
 const STALE = 'Something changed while you were billing; try again.';
 const SENTENCES = 4;
 const some = (
@@ -430,12 +442,9 @@ export async function executeBillTime(
         }))
       )
         throw unbound();
-      // 1. One press at a time on this record's time, whichever button.
-      await client.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen.time:' || $1, 0))",
-        [JSON.stringify([...scope, source.entityId, sourceId])],
-      );
-      // MANY-MAKERS-1: and the key of the draft the record's buttons share.
+      // 1. MANY-MAKERS-1: the key of the draft the record's buttons share, then
+      // one press at a time on this record's time, whichever button: the order
+      // in which a list of steps takes them (STAGE-BILLS-1, `stepKeyTexts`).
       await lockRecordDraft(
         client,
         scope,
@@ -443,6 +452,10 @@ export async function executeBillTime(
         source.entityId,
         bill.documentEntityId,
         sourceId,
+      );
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        [timeBillingKey(scope, source.entityId, sourceId)],
       );
       const head = (
         await withModuleRuntimeRole(client, () =>
@@ -468,7 +481,10 @@ export async function executeBillTime(
           ? bill.currency.code
           : blank(head.cells[`fence:${bill.currency.fieldId}`]);
       if (party === null || currency === null)
-        refused(`${recordName} has no customer or currency to bill.`);
+        refused(
+          `${recordName} has no customer or currency to bill.`,
+          party === null ? [`${recordName} names nobody to bill.`] : [],
+        );
       // BILLED-STANDS-1: nor without the work it was started for, or beside
       // an agreed price.
       const first = firstStageOf(source, stateFieldId);
@@ -770,8 +786,15 @@ export async function executeBillTime(
         (entry) => entry.seconds !== null && !covered.has(entry.entryId),
       );
       const running = entries.filter((entry) => entry.seconds === null).length;
+      // STAGE-BILLS-1: what is only not billed yet, or comes to nothing, stops
+      // no action that bills time as one of its steps.
+      const calm = new Set<PressSentence>();
+      const noteCalm = (one: PressSentence) => {
+        calm.add(one);
+        notes.push(one);
+      };
       if (running)
-        notes.push(
+        noteCalm(
           ofTime(
             running === 1
               ? 'One clock is still running; its time is not billed yet.'
@@ -807,7 +830,7 @@ export async function executeBillTime(
         ? ended.length - open.length + (more.length - moreNow.length)
         : 0;
       if (waiting)
-        notes.push(
+        noteCalm(
           ofTime(
             `${String(waiting)} time ${waiting === 1 ? 'entry is' : 'entries are'} not approved: ${
               approvedAt === undefined
@@ -1089,7 +1112,7 @@ export async function executeBillTime(
         });
       }
       if (nothing)
-        notes.push(
+        noteCalm(
           ofTime(
             `${String(nothing)} time ${nothing === 1 ? 'entry comes' : 'entries come'} to 0.00 and ${nothing === 1 ? 'was' : 'were'} not billed.`,
             'Some time of this record comes to nothing and was not billed.',
@@ -1202,6 +1225,12 @@ export async function executeBillTime(
               : [`No new time to bill on ${recordName}.`]),
             ...sayFor(notes, readable).map(({ text }) => text),
           ]),
+          !refusals.length && notes.every((one) => calm.has(one))
+            ? [
+                `No new time to bill on ${recordName}.`,
+                ...sayFor(notes, readable).map(({ text }) => text),
+              ]
+            : [],
         );
 
       // 4. Onto the record's open draft: its time's, or its lines'.

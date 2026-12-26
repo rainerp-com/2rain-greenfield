@@ -4,6 +4,7 @@ import {
   collectPriceTermSchema,
   type CollectPriceTerm,
 } from './line-totals-schema.js';
+import { billRulesSchema, type BillRules } from './bill-rules.js';
 
 /** RATED-SOURCES-1: most lookups one calculated price reads. */
 export const COLLECT_LOOKUP_CAP = 4;
@@ -40,6 +41,10 @@ export interface DocumentGenerationDeclaration {
    * its owner named them. Its list "Ready to bill" shows the records in them
    * that this button has not billed in full. */
   readonly readyStateIds?: readonly string[] | undefined;
+  /** STAGE-BILLS-1: what the owner says of the lines a bill button bills: an
+   * agreed total, extras, what is never billed or waits, a difference that is
+   * charged on, a deposit that follows them. */
+  readonly rules?: BillRules | undefined;
   readonly target:
     | DocumentGenerationCreateTarget
     | DocumentGenerationBillTarget
@@ -543,6 +548,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
     sourceEntityId: canonicalId,
     gateStateIds: z.array(canonicalId).min(1).max(12).optional(),
     readyStateIds: z.array(canonicalId).min(1).max(12).optional(),
+    rules: billRulesSchema(canonicalId).optional(),
     target: z.discriminatedUnion('kind', [
       z.strictObject({
         kind: z.literal('create'),

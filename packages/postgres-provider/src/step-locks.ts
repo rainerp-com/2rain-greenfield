@@ -18,6 +18,7 @@ import type { z } from 'zod';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import { timeBillingKey } from './docgen-time.js';
 import {
   dueAgainOf,
   dueRulesBehind,
@@ -119,7 +120,9 @@ export function stepKeyTexts(
       engines.add(
         `northstar.due:${[...at, company, done.relationId, recordId].join('|')}`,
       );
-    if (target.kind === 'bill' && target.lines.kind === 'relation')
+    if (target.kind === 'bill' && target.lines.kind === 'time')
+      engines.add(timeBillingKey(at, sourceEntityId, recordId));
+    else if (target.kind === 'bill' && target.lines.kind !== 'time')
       engines.add(
         `northstar.docgen.bill:${JSON.stringify([
           ...at,
@@ -566,7 +569,7 @@ export async function billedLineRecords(
     const target = generationsOf(view).find(
       ({ operationId }) => operationId === compiled.operationId,
     )?.target;
-    if (target?.kind !== 'bill' || target.lines.kind !== 'relation') continue;
+    if (target?.kind !== 'bill' || target.lines.kind === 'time') continue;
     const { relationId } = target.lines;
     const relation = storage.relations.find((r) => r.relationId === relationId);
     const entity = storage.entities.find(
