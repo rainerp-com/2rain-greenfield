@@ -1,0 +1,284 @@
+{
+  "version": 1,
+  "packet": "MOVE-IN-BOOKS-1",
+  "entries": [
+    {
+      "name": "mib-transfer-closed",
+      "claim": "Closed until the installer opens it by name: the database refuses the transfer, whoever writes it.",
+      "file": "db/migrations/0346_move_in_books.sql",
+      "original": "  IF NOT north_star_internal.stock_transfers_open(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/transfer-in-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/transfer-in-books.test.ts",
+          "name": "closed until it is opened by name",
+          "expected": "\"kind\":\"preview\""
+        }
+      ]
+    },
+    {
+      "name": "mib-transfer-closed-books",
+      "claim": "No stock moves on a day the books are closed through.",
+      "file": "db/migrations/0346_move_in_books.sql",
+      "original": "  IF day<=books.closed_through THEN RAISE EXCEPTION 'stockTransfer.closed",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'stockTransfer.closed",
+      "test": {
+        "files": ["test/postgres/transfer-in-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/transfer-in-books.test.ts",
+          "name": "a closed day is refused in words, both kinds",
+          "expected": "\"kind\":\"preview\""
+        }
+      ]
+    },
+    {
+      "name": "mib-place-stock-left",
+      "claim": "The place does not change while its stock stands at the old one.",
+      "file": "db/migrations/0346_move_in_books.sql",
+      "original": "  IF u.place IS NOT NULL AND here.pieces>=here.units THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/kept-at-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "transferred first, then put right: [1, 2] of 3, and it goes out from there",
+          "expected": "did not match the regular expression /stock still stands at the old place/u"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "on its page: both places are named before the yes, and a refusal is said in words",
+          "expected": "did not match the regular expression /Its stock still stands at the old place/u"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "units that are out do not count at the yard they are kept at",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "by number: a serial is asked for itself, a lot is counted",
+          "expected": "did not match the regular expression /stock still stands at the old place/u"
+        }
+      ]
+    },
+    {
+      "name": "mib-place-stock-there",
+      "claim": "The place does not change to one where no stock of it stands free.",
+      "file": "db/migrations/0346_move_in_books.sql",
+      "original": "  IF goes IS NOT NULL AND coalesce(there.pieces,0)<coalesce(there.units,0)+1 THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/kept-at-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "held, booked, out, its own out place, no place: refused in words",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "no unit is kept on the piece of another one that is out there",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "mib-place-out-counted",
+      "claim": "A unit that is out does not stand at the yard it is kept at.",
+      "file": "db/migrations/0346_move_in_books.sql",
+      "original": " b WHERE b.is_out;",
+      "replacement": " b WHERE false;",
+      "test": {
+        "files": ["test/postgres/kept-at-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "units that are out do not count at the yard they are kept at",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "mib-place-out-piece",
+      "claim": "The piece of a unit that is out is not free at the place where it is out.",
+      "file": "db/migrations/0346_move_in_books.sql",
+      "original": " h WHERE h.is_out AND h.item_id=$4'",
+      "replacement": " h WHERE false AND h.item_id=$4'",
+      "test": {
+        "files": ["test/postgres/kept-at-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "the piece of a unit that is out is not free at the place where it is out",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "no unit is kept on the piece of another one that is out there",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "by number: a serial is asked for itself, a lot is counted",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "mib-place-number",
+      "claim": "An item followed by number is asked by that number, not by how many there are.",
+      "file": "db/migrations/0346_move_in_books.sql",
+      "original": "  own:=CASE WHEN followed THEN coalesce(own,'') END;",
+      "replacement": "  own:=NULL;",
+      "test": {
+        "files": ["test/postgres/kept-at-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "by number: a serial is asked for itself, a lot is counted",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "mib-place-booked",
+      "claim": "A booked record keeps the place it would leave from.",
+      "file": "db/migrations/0346_move_in_books.sql",
+      "original": "    IF live.booked THEN RETURN 'booked'; END IF; END IF;",
+      "replacement": "    IF false THEN RETURN 'booked'; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/kept-at-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "held, booked, out, its own out place, no place: refused in words",
+          "expected": "did not match the regular expression /This is booked/u"
+        }
+      ]
+    },
+    {
+      "name": "mib-hand-over-moved",
+      "claim": "Between the transfer and the change of place a hand-over would take another unit's piece.",
+      "file": "packages/postgres-provider/src/document-stock-custody.ts",
+      "original": "  if (told[0]!.moved)",
+      "replacement": "  if (told[0]!.moved && !told)",
+      "test": {
+        "files": ["test/postgres/kept-at-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "moved and not put right yet: the hand-over is refused, and nothing leaves the wrong yard",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "the piece of a unit that is out is not free at the place where it is out",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "by number: a serial is asked for itself, a lot is counted",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "mib-return-taken-back",
+      "claim": "A return that is taken back after the place changed would take a piece from the old yard.",
+      "file": "packages/postgres-provider/src/document-stock-custody.ts",
+      "original": "  if (rows[0]?.kept === false)",
+      "replacement": "  if (rows[0]?.kept === false && !rows)",
+      "test": {
+        "files": ["test/postgres/kept-at-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "a return is not taken back once it is kept elsewhere",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "mib-only-the-place",
+      "claim": "No other required link gets an operation that changes it: only for this one the writer asks the stock.",
+      "file": "packages/compiler/src/conformance.ts",
+      "original": "          !stockPlaceRelations(packageRevision).has(relation.relationId)) ||",
+      "replacement": "          !stockPlaceRelations(packageRevision).size) ||",
+      "test": {
+        "files": ["test/unit/unit-stock-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-stock-customize.test.ts",
+          "name": "MOVE-IN-BOOKS-1: one choice for a record that two roles hand over, and no other required link",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "mib-older-program",
+      "claim": "A program that does not ask about the stock refuses the release.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresStockPlaceSet(revision))",
+      "replacement": "  if (declaresStockPlaceSet(revision) && !revision)",
+      "test": {
+        "files": ["test/unit/unit-stock-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-stock-customize.test.ts",
+          "name": "MOVE-IN-BOOKS-1: the place may be changed on a saved record, only where the owner says so",
+          "expected": "an older program would change the place"
+        }
+      ]
+    },
+    {
+      "name": "mib-closed-list",
+      "claim": "What a booking rule chooses by gets no operation that changes it.",
+      "file": "packages/customization/src/booking-slot-stock.ts",
+      "original": "  if (!linkSetMayBeEmitted(resting))",
+      "replacement": "  if (!resting)",
+      "test": {
+        "files": ["test/unit/unit-stock-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-stock-customize.test.ts",
+          "name": "MOVE-IN-BOOKS-1: a place that a booking rule chooses by gets no such operation",
+          "expected": "The input did not match the regular expression /because a booking rule chooses by it/u"
+        }
+      ]
+    },
+    {
+      "name": "mib-place-closed-for-staff",
+      "claim": "A signed-in owner cannot open the change of place before its own review.",
+      "file": "db/migrations/0346_move_in_books.sql",
+      "original": "      ('addBookingSlotTasks','$.**.placeChanges'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addBookingSlotTasks"
+        }
+      ]
+    }
+  ]
+}

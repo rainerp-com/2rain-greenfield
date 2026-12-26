@@ -489,6 +489,12 @@ import {
   withheldSupplyQuery,
   type DeclaredListState,
 } from './list-declaration.js';
+import {
+  placeChangeOf,
+  placePanel,
+  placeRefusal,
+  readPlaceForm,
+} from './place-change.js';
 import { NAME_NOT_SHOWN, withheldListNames } from './withheld-names.js';
 import {
   PICK,
@@ -3609,6 +3615,14 @@ async function renderSurfaceRuntimeWithDataInContext(
                     selection.selected,
                     url,
                   )) +
+                  (await placeChangePanel(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
+                    selection,
+                  )) +
                   (await documentEmailPanel(
                     view,
                     gateways,
@@ -5763,6 +5777,212 @@ async function documentSentPanel(
       ? { href: printUrl.pathname + printUrl.search, label: print.label }
       : null,
   });
+}
+
+/** MOVE-IN-BOOKS-1: what a place is called, and the places there are, as this
+ * person's own reads show them. */
+async function placesOf(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  relationId: string,
+  company: string,
+): Promise<RecordPickerEnumeration | null> {
+  // A stock place is always a location (INVENTORY_STOCK_TRANSFER_ENGINE).
+  const list = pickerListSurfaceFor(
+    view,
+    selection.surfaces,
+    `${relationId.split(':')[0]!}:entity.location`,
+  );
+  const names =
+    list &&
+    (await recordPickerOptions(view, list, gateways.queryGateway, [company]));
+  return names && !names.hasMore ? names : null;
+}
+
+async function placeChangePanel(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: SemanticRecordDto,
+  company: string,
+  detail: CompiledSurfaceDataBinding,
+  selection: SelectedSurface,
+): Promise<string> {
+  const change = placeChangeOf(view, record.entityId);
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  if (
+    !change ||
+    !scope ||
+    record.archived ||
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      [change.operationId],
+      company,
+    )) !== 'eligible'
+  )
+    return '';
+  const now = record.relationLabels?.[change.relationId];
+  const names = await placesOf(
+    view,
+    gateways,
+    selection,
+    change.relationId,
+    company,
+  );
+  return placePanel({
+    label: linkName(selection.surfaces, change.relationId),
+    now: now?.recordId
+      ? {
+          id: now.recordId,
+          name:
+            names?.options.find((one) => one.recordId === now.recordId)
+              ?.label ?? NAME_NOT_SHOWN,
+        }
+      : null,
+    places: names?.options ?? null,
+    path: sentPath(
+      selection.selected.surfaceId,
+      record.recordId,
+      scope,
+      company,
+    ),
+    revision: record.revision,
+  });
+}
+
+/** Reviewed with both places named, then confirmed. */
+async function submitPlaceChange(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  detail: CompiledSurfaceDataBinding,
+  selection: SelectedSurface,
+  url: URL,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const surface = selection.selected;
+  const change = placeChangeOf(view, detail.query.sourceEntityId);
+  const scope = detail.query.legalEntityScope?.operand.parameterId;
+  const companies = legalEntitySelectionForSurface(detail, url);
+  const company = companies.length === 1 ? companies[0] : null;
+  const [recordId, ...others] = url.searchParams.getAll('record');
+  const form = readPlaceForm(submission);
+  if (
+    !change ||
+    !scope ||
+    !company ||
+    !recordId ||
+    others.length ||
+    !form ||
+    surface.surfaceRole !== 'record'
+  )
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const label = `Change ${linkName(selection.surfaces, change.relationId)}`;
+  const path = sentPath(surface.surfaceId, recordId, scope, company);
+  const input = {
+    recordId,
+    expectedRevision: form.expectedRevision,
+    target: form.target,
+  };
+  try {
+    if (form.confirm) {
+      const operation = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find((op) => op.operationId === change.operationId)!;
+      const grant = submission.confirmationGrant ?? '';
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
+      gateways.operationMediation.assertConfirmationGrant(
+        view,
+        operation,
+        input,
+        grant,
+      );
+      const result = await gateways.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: change.operationId,
+          input,
+          confirmationGrant: grant,
+          idempotencyKey: randomUUID(),
+        },
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      );
+      return result.outcome === 'succeeded'
+        ? { statusCode: 303, location: path, html: '' }
+        : operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    }
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: detail.query.queryId,
+      arguments: {
+        recordId,
+        [scope]: company,
+        relationTargets: [change.relationId],
+      },
+    });
+    const record = read.records.find((one) => one.recordId === recordId);
+    const names = await placesOf(
+      view,
+      gateways,
+      selection,
+      change.relationId,
+      company,
+    );
+    const nameOf = (id: string | null | undefined) =>
+      names?.options.find((one) => one.recordId === id)?.label;
+    const goes = nameOf(form.target);
+    if (!record || !goes)
+      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    const now = record.relationLabels?.[change.relationId]?.recordId;
+    // LINK-SET-LATER S2: what customers hold and would stop working.
+    const stops = await gateways.documents?.linkSetDisclosure?.(
+      view,
+      { surfaceId: surface.surfaceId, recordId, companyId: company },
+      change.operationId,
+    );
+    return renderConfirmationTransition(
+      surface,
+      { label: label.toLowerCase(), capabilityId: null },
+      {
+        placeAction: 'confirm',
+        expectedRevision: String(form.expectedRevision),
+        newPlace: form.target,
+      },
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          change.operationId,
+          input,
+        ),
+      ),
+      path,
+      {
+        input,
+        summary: `From ${now ? (nameOf(now) ?? NAME_NOT_SHOWN) : 'no place'} to ${goes}. No stock moves: its stock has to be there already.`,
+        columns: [],
+        rows: [],
+      },
+      false,
+      stops?.sentence ?? undefined,
+    );
+  } catch (error) {
+    const said = placeRefusal(error) ?? plainRefusalSentence(error);
+    if (said)
+      return {
+        statusCode: 422,
+        html: plainRefusalPage(`${label}: not done`, said, path),
+      };
+    const { code } = operationMessageRef(error);
+    if (code === 'OPERATION_PERMISSION_DENIED')
+      return operationDiagnostic(code, 403);
+    if (code === 'OPERATION_RELEASE_MOVED')
+      return operationDiagnostic(code, 409);
+    return operationDiagnostic(
+      code === 'OPERATION_CONFIRMATION_STALE' ? code : 'OPERATION_UNAVAILABLE',
+      422,
+    );
+  }
 }
 
 const sentPath = (
@@ -11092,6 +11312,18 @@ async function submitSurfaceRuntimeIntentInContext(
       gateways,
       binding,
       selection.selected,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, 'placeAction')) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    return submitPlaceChange(
+      view,
+      gateways,
+      binding,
+      selection,
       new URL(requestUrl, 'http://surface-runtime.local'),
       submission,
     );

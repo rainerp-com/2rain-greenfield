@@ -9,8 +9,10 @@ import assert from 'node:assert/strict';
 import {
   draftLineBilling,
   draftSettlement,
+  draftSlotStock,
   lineBillingKey,
   lineBillingTargets,
+  slotStockTargets,
   timeEntriesChange,
 } from '../../packages/customization/src/index.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
@@ -24,6 +26,7 @@ import {
   HIRE,
   PUMP,
   RULE_STEPS,
+  SLOT,
   STOCK_STEPS,
   required,
   rule,
@@ -95,14 +98,6 @@ const derived = (type: string, name: string, expression: Json) => ({
   schemaVersion: V,
   entity: entity(type),
   value: { kind: 'derived', fieldId: field(`${type}_${name}`), expression },
-});
-
-/** An amount is worked out only in a currency that cannot change. */
-const keepsCurrency = (type: string) => ({
-  kind: 'addDerivedValue',
-  schemaVersion: V,
-  entity: entity(type),
-  value: { kind: 'createOnly', fieldId: field(`${type}_currency`) },
 });
 
 /** (a) An estimate a person accepts or refuses; a yes makes the job. */
@@ -740,6 +735,19 @@ const ownCosts = (step: Step) =>
           : step;
 const rest = RULE_STEPS.slice(STOCK_STEPS.length);
 const onHold = rest.find(({ name }) => name === 'A customer can be on hold')!;
+/** MOVE-IN-BOOKS-1: the pump's own place can be put right on a saved one. */
+const keptLater: Step = {
+  name: 'Where a pump is kept may be changed later',
+  draft: (authored) =>
+    draftSlotStock(slotStockTargets(authored), {
+      action: 'linkStock',
+      slotId: SLOT,
+      item: relation(`${PUMP}_stock_item`),
+      location: relation(`${PUMP}_kept_at`),
+      outLocation: relation(`${PUMP}_out_at`),
+      placeChanges: true,
+    })[0],
+};
 export const COMPANY_STEPS: readonly Step[] = [
   ...needed(STOCK_JOB_STEPS).map(ownCosts),
   ordered,
@@ -758,6 +766,7 @@ export const COMPANY_STEPS: readonly Step[] = [
   withTax,
   ...STEPS.slice(4, 5),
   ...needed(LATER_STEPS.filter((step) => !FEE_STEPS.includes(step))),
+  keptLater,
   ...needed(rest.filter((step) => step !== onHold)),
   ...needed(CONTRACT_STEPS)
     .map(sectionBill)

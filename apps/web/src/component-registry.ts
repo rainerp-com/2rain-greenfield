@@ -393,6 +393,7 @@ import {
 } from '../../../packages/canonical-model/src/open-item-void.js';
 import type { VoidDue } from './void-asks.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { placeChangeOf } from './place-change.js';
 import {
   amountText as voidAmountText,
   byWhom,
@@ -8211,8 +8212,22 @@ function renderRelationFreeze(
   context: SurfaceComponentContext,
   relations: readonly CompiledSurfaceRelationInput[],
 ): string {
-  if (relations.length === 0) return '';
-  return `<aside class="relation-freeze" data-relation-freeze role="note"><h3>Locked after creation</h3><ul>${relations.map((relation) => `<li data-relation-id="${escapeHtml(relation.relationId)}"><strong>${escapeHtml(fieldLabel(relation.relationId, surfaceEntityId(context)))}</strong> is chosen when this record is created and cannot be changed later.</li>`).join('')}</ul></aside>`;
+  // MOVE-IN-BOOKS-1: where a booked record is kept is changed on its own page.
+  const change = placeChangeOf(context.view, surfaceEntityId(context));
+  const label = (id: string) =>
+    escapeHtml(fieldLabel(id, surfaceEntityId(context)));
+  const fixed = relations.filter(
+    ({ relationId }) => relationId !== change?.relationId,
+  );
+  const page = relatedSurface(context, 'record');
+  const record = recordFrom(context.data);
+  const later =
+    change && page && record
+      ? `<p data-place-change-link><strong>${label(change.relationId)}</strong> is changed on the record’s own page, with a yes of its own. <a class="secondary-action" href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">Change ${label(change.relationId)}</a></p>`
+      : '';
+  return fixed.length
+    ? `${later}<aside class="relation-freeze" data-relation-freeze role="note"><h3>Locked after creation</h3><ul>${fixed.map((relation) => `<li data-relation-id="${escapeHtml(relation.relationId)}"><strong>${label(relation.relationId)}</strong> is chosen when this record is created and cannot be changed later.</li>`).join('')}</ul></aside>`
+    : later;
 }
 
 function renderReleaseSummary({

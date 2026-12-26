@@ -831,7 +831,7 @@ function bindSurfaceData(
   for (const value of operationCatalog) {
     // PARTS-BY-SECTION-1: a link is changed on a page of its own, which reads
     // what moves; no form or command of a record binds it.
-    if (value.effect.kind === 'setRelationEffect') continue;
+    if (changesOneLink(value)) continue;
     const operation = operationBinding(value);
     const item = 'openItem' in value ? value.openItem : undefined;
     const hold = operation.entityId && holdTypes.get(operation.entityId);
@@ -1895,6 +1895,11 @@ function parseTemporalField<K extends CompiledTemporalKind>(
     }),
   }) as CompiledTemporalField<K>;
 }
+
+/** MOVE-IN-BOOKS-1: the change of one link of a saved record is no button of a
+ * form or a command bar: it has its own panel (place-change.ts). */
+const changesOneLink = (value: RegisteredOperationDefinition): boolean =>
+  value.effect.kind === 'setRelationEffect';
 
 /** An operation's binding, read once per pinned (frozen) definition. */
 function operationBinding(

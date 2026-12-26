@@ -119,6 +119,13 @@ import {
   requireNothingWaiting,
 } from './line-stock-guard.js';
 import {
+  isStockPlace,
+  stockPlaceIdentities,
+  stockPlaceRest,
+  type StockPlaceRest,
+  type StockPlaceWrite,
+} from './stock-place-change.js';
+import {
   LINE_STOCK_HOLD_REFUSED,
   applyLineStockHold,
   holdsArrivalsFor,
@@ -5006,7 +5013,13 @@ export class PostgresModuleRuntimeInterpreter
         // PART-FOR-JOB-1: so does a write of a line that holds what arrived,
         // and an edit of a record that calculates such lines again.
         // TAKEN-LINE-1: and a line added to a record that holds.
+        // MOVE-IN-BOOKS-1: and the new place of a booked record.
         request.definition.effect.kind === 'transitionStateEffect' ||
+          (parsedInput.linkSet &&
+            isStockPlace(
+              request.view.projections.operation.payload,
+              parsedInput.linkSet.relationId,
+            )) ||
           holdsArrivalsFor(
             request.view.projections.operation.payload,
             request.definition.effect.entity.targetId,
@@ -5026,6 +5039,13 @@ export class PostgresModuleRuntimeInterpreter
                 parsedInput.recordId,
                 linkedPlan?.steps ?? [],
                 parsedInput.relations,
+                parsedInput.linkSet && request.recordCompanyId
+                  ? {
+                      ...parsedInput.linkSet,
+                      recordId: parsedInput.recordId,
+                      company: request.recordCompanyId,
+                    }
+                  : undefined,
               );
             }
           : undefined,
@@ -5170,6 +5190,8 @@ export class PostgresModuleRuntimeInterpreter
     >[],
     /** TAKEN-LINE-1: the links of a line as this press saves it. */
     relations?: Readonly<Record<string, unknown>>,
+    /** MOVE-IN-BOOKS-1: the link this write changes. */
+    link?: StockPlaceWrite,
   ): Promise<void> {
     const storage = await this.#loadPinnedStorageTarget(client, request);
     await withModuleRuntimeRole(client, async () => {
@@ -5210,9 +5232,20 @@ export class PostgresModuleRuntimeInterpreter
         request.context,
         // STEPS-2 (b): and those of the lines whose slip the list takes.
         slipsTaken(steps),
-        own?.company
-          ? stepStockIdentities(request.context, own.company, steps)
-          : [],
+        [
+          ...(own?.company
+            ? stepStockIdentities(request.context, own.company, steps)
+            : []),
+          ...(link
+            ? await stockPlaceIdentities(
+                client,
+                storage,
+                request.view.projections.operation.payload,
+                link,
+                request.context,
+              )
+            : []),
+        ],
       );
     });
   }
@@ -14547,7 +14580,53 @@ export const LINK_SET_REFUSALS = Object.freeze({
     code: 'MODULE_LINK_SET_COMPANY_REQUIRED',
     message: 'Open this record from its company before changing its links.',
   },
+  // MOVE-IN-BOOKS-1: what rests on the place a booked record names.
+  placeOut: {
+    code: 'MODULE_LINK_SET_PLACE_OUT',
+    message:
+      'This is out on a booking, so its place cannot change now. Nothing was changed. Take it back first, then change the place.',
+  },
+  placeBooked: {
+    code: 'MODULE_LINK_SET_PLACE_BOOKED',
+    message:
+      'This is booked, and it would be handed over from the place it names. Nothing was changed. Cancel the booking first, or move its stock back and leave the place as it is.',
+  },
+  placeStockHere: {
+    code: 'MODULE_LINK_SET_PLACE_STOCK_HERE',
+    message:
+      'Its stock still stands at the old place. Nothing was changed. Move one to the new place first with a stock transfer, then change the place. If it was moved already, other pieces of the same item lie at the old place and cannot be told apart from it: follow the item by number, or move the piece back.',
+  },
+  placeOwnOut: {
+    code: 'MODULE_LINK_SET_PLACE_OWN_OUT',
+    message:
+      'That is where this is when it is out, so it cannot also be kept there. Nothing was changed. Choose another place.',
+  },
+  placeStockNotThere: {
+    code: 'MODULE_LINK_SET_PLACE_STOCK_NOT_THERE',
+    message:
+      'No stock of it stands free at the new place. Nothing was changed. Move one there first with a stock transfer, then change the place.',
+  },
+  placeNumber: {
+    code: 'MODULE_LINK_SET_PLACE_NUMBER',
+    message:
+      'Its item is followed by number, and this record has none, so its stock cannot be found. Nothing was changed. Fill in its number first.',
+  },
+  placeMoved: {
+    code: 'MODULE_LINK_SET_PLACE_MOVED',
+    message:
+      'Its stock is being moved at this moment. Nothing was changed. Try again in a moment.',
+  },
 } as const);
+
+const STOCK_PLACE_REASONS = {
+  booked: 'placeBooked',
+  moved: 'placeMoved',
+  number: 'placeNumber',
+  out: 'placeOut',
+  ownOut: 'placeOwnOut',
+  stockHere: 'placeStockHere',
+  stockNotThere: 'placeStockNotThere',
+} as const satisfies Record<StockPlaceRest, keyof typeof LINK_SET_REFUSALS>;
 
 /**
  * LINK-SET-LATER S1 (P4, A6): the validation rules a set is checked by --
@@ -14644,7 +14723,14 @@ async function prepareLinkSet(
       'module record revision does not match expectedRevision',
     );
   // A required link is create-only (note §3.4): never cleared, never moved.
-  if (!relation.relationColumn.nullable)
+  // MOVE-IN-BOOKS-1: but for the place a booked record sits at, which may be
+  // put right and never left empty.
+  const operations = request.view.projections.operation.payload;
+  const stockPlace = isStockPlace(operations, relation.relationId);
+  if (
+    !relation.relationColumn.nullable &&
+    (!stockPlace || linkSet.target === null)
+  )
     throw linkSetRefusal('required', relation.relationId);
   await requireLineMoveAgreed(client, request, storage, entity, input);
   // Step 2 (P1, A6) and step 4 (A4, B1): the record type's ACTIVE update
@@ -14747,6 +14833,24 @@ async function prepareLinkSet(
   // as unavailable), a set to the stored value writes nothing.
   if ((priorLink?.toLowerCase() ?? null) === (target?.toLowerCase() ?? null))
     throw linkSetRefusal('unchanged', relation.relationId);
+  // MOVE-IN-BOOKS-1: the place and the stock never disagree.
+  if (stockPlace) {
+    const rests = await stockPlaceRest(
+      client,
+      storage,
+      operations,
+      {
+        relationId: relation.relationId,
+        recordId: input.recordId,
+        // Such a record belongs to one company, which the entry named (N3).
+        company: input.editCompany ?? request.recordCompanyId!,
+        target,
+      },
+      request.context,
+    );
+    if (rests)
+      throw linkSetRefusal(STOCK_PLACE_REASONS[rests], relation.relationId);
+  }
   // Step 4 (P4, A6): every validation rule of the type's active update
   // operations that reads through this link, against the NEW target.
   const projection = request.view.projections.formulaRule;

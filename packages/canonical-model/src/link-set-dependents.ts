@@ -181,6 +181,13 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'a posted settlement (open-item-schema.ts)',
   },
+  // MOVE-IN-BOOKS-1: the place a unit leaves from. The writer asks the bookings
+  // and the stock before it changes (unit_place_rests), whoever sets it.
+  'operations[].documentPosting.roles.location': {
+    class: 'confirm',
+    reason:
+      'a hand-over takes the stock of the unit from it; the writer refuses while a booking or its stock rests on the old place (stock-place-change.ts)',
+  },
   'operations[].documentPosting.lines.relation': {
     class: 'never',
     reason: 'document posting reads its lines through it when it posts',
