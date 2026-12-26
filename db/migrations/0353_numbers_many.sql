@@ -194,7 +194,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     FROM platform.stock_finishes x JOIN jsonb_array_elements(lines) l ON l->>'movement'=x.movement_id::text
     WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,original);
   IF coalesce(cardinality(goods),0)=0 OR cardinality(goods)<>jsonb_array_length(lines) THEN RAISE EXCEPTION 'stockFinish.unavailable'; END IF;
-  IF part IS NOT NULL THEN RAISE EXCEPTION 'stockFinish.undoWhole: %',trim_scale(part); END IF;
+  IF part IS NOT NULL THEN
+    IF (SELECT count(*) FROM platform.stock_finishes x WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,original))>1 THEN
+      RAISE EXCEPTION 'stockFinish.undoWholeLine: %',trim_scale(part); END IF;
+    RAISE EXCEPTION 'stockFinish.undoWhole: %',trim_scale(part); END IF;
   -- Goods of this item that went elsewhere since and are not back, for instance out on hire: which of them are
   -- these is not known, so the undo would take somebody else's from the shelf.
   IF EXISTS (SELECT FROM (SELECT DISTINCT m.item_id,m.location_id,m.effective_at,m.recorded_at FROM platform.inventory_movement_facts m

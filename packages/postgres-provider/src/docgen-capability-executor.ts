@@ -18,6 +18,7 @@ import {
 
 import {
   DOCGEN_CAPABILITY,
+  DOCGEN_BACK_LINE_CAP,
   DOCGEN_LINE_CAP,
   DOCGEN_PER_LINE_CAP,
   docgenLineNumberFieldId,
@@ -171,8 +172,8 @@ export function inputValue(
   return value;
 }
 
-const tooManyLines = (button: string, name: string) =>
-  `${name} has more than ${String(DOCGEN_LINE_CAP)} lines; ${button} copies up to ${String(DOCGEN_LINE_CAP)}.`;
+const tooManyLines = (button: string, name: string, cap = DOCGEN_LINE_CAP) =>
+  `${name} has more than ${String(cap)} lines; ${button} copies up to ${String(cap)}.`;
 
 /** The deterministic target ID of one press (a retry replays its receipt, P5). */
 function pressRecordId(operationId: string, idempotencyKey: string): string {
@@ -872,8 +873,19 @@ function docgenExecutor(
         refused(
           `${generation.label}: this record leaves something empty that the new line is made from. Fill it in first, then press again.`,
         );
-      if (!read.replay && read.lines.length > DOCGEN_LINE_CAP)
-        refused(tooManyLines(generation.label, 'This record'));
+      const cap = catalog.some(
+        (op) =>
+          op.lifecycle === 'active' &&
+          'documentPosting' in op &&
+          op.documentPosting !== undefined &&
+          'effect' in op.documentPosting &&
+          ['return', 'sendBack'].includes(op.documentPosting.effect) &&
+          op.documentPosting.header.entity === target.entityId,
+      )
+        ? DOCGEN_BACK_LINE_CAP
+        : DOCGEN_LINE_CAP;
+      if (!read.replay && read.lines.length > cap)
+        refused(tooManyLines(generation.label, 'This record', cap));
       const pressInstant = ctx.currentInstant();
       /** The create input of one target record (per line: that line's). */
       const inputFor = (

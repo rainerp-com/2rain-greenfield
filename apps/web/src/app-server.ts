@@ -3209,7 +3209,8 @@ async function readFormSubmission(
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     bytes += buffer.byteLength;
-    if (bytes > 64 * 1024) return Object.freeze({});
+    // NUMBERS-MANY-1: 200 saved lines with a number each are about 80 KB.
+    if (bytes > 256 * 1024) return Object.freeze({});
     chunks.push(buffer);
   }
   const values = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));

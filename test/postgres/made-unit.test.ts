@@ -117,7 +117,7 @@ test(
               const before = await w.units();
               await assert.rejects(
                 w.piece(job, cart).then(w.putIn),
-                /INVENTORY_TRACKING_NUMBER_REQUIRED/u,
+                /goes into stock with its own number/u,
               );
               await assert.rejects(w.piece(job, cart, 'SN-1').then(w.putIn));
               assert.deepEqual(await w.units(), before);

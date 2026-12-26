@@ -160,6 +160,7 @@ import {
   finishesPiece,
   openedRecordKey,
   pieceComes,
+  type PieceLine,
   pieceGoes,
   pieceNotAllowed,
   undoesFinish,
@@ -3408,7 +3409,7 @@ export class SemanticOperationGateway {
     const host = this.executor?.openedRecords;
     const step = definition.label ?? 'This step';
     if (host && definition.opens && finishesPiece(definition)) {
-      const { label, made, create } = await host.pieceAhead({
+      const { label, made, create, lines } = await host.pieceAhead({
         view,
         context: trustedContextForRequestRuntimeView(view),
         definition,
@@ -3426,7 +3427,7 @@ export class SemanticOperationGateway {
           'add',
           new SemanticOperationPolicyDeniedError(create, view),
         )!;
-      return [pieceComes(label, made)];
+      return [pieceComes(label, made, lines.length)];
     }
     if (!host || !undoesFinish(readPinnedOperationCatalog(view), definition))
       return [];
@@ -4941,20 +4942,56 @@ export class SemanticOperationGateway {
     // DELIVER-UNIT-1: a linked step's record and booking, as reviewed; the
     // action's own door verifies the token before anything is written.
     const reviewed = ReviewedLinkedSteps.safeParse(input.linkedSteps).data;
-    const asked = openings.flatMap((opening) => {
+    // NUMBERS-MANY-1: a finish of several lines opens a record of each piece.
+    const pieces = new Map<OpeningStep, readonly PieceLine[]>();
+    for (const opening of openings)
+      if (opening.stepId === undefined && finishesPiece(opening.step))
+        pieces.set(
+          opening,
+          (
+            await host.pieceAhead({
+              view,
+              context,
+              definition: opening.step,
+              opens: opening.opens,
+              recordId: String(input.recordId),
+            })
+          ).lines,
+        );
+    interface AskedOpening {
+      readonly opens: OpenedRecordDefinition;
+      readonly key: string;
+      readonly bookingRevision: unknown;
+      readonly of: Omit<
+        Parameters<OpenedRecordHost['plan']>[0],
+        'opens' | 'openedId' | 'createKey' | 'before'
+      >;
+    }
+    const asked = openings.flatMap((opening): readonly AskedOpening[] => {
       const { step: definition, opens, stepId, written } = opening;
       const base = { view, context, definition };
+      const lines = pieces.get(opening);
+      if (lines)
+        return lines.map(({ key, lineId }) => ({
+          opens,
+          // MADE-UNIT-1: one finish, one piece, whoever presses it.
+          key,
+          bookingRevision: undefined,
+          of: {
+            ...base,
+            recordId: String(input.recordId),
+            bookingId: null,
+            ...(lineId === undefined ? {} : { lineId }),
+          },
+        }));
       if (stepId === undefined) {
         const args = isRecord(input.arguments) ? input.arguments : {};
         return [
           {
             opens,
-            // MADE-UNIT-1: one finish, one piece, whoever presses it.
-            key: finishesPiece(definition)
-              ? String(input.recordId)
-              : written
-                ? exchangeRecordKey(request.idempotencyKey)
-                : request.idempotencyKey,
+            key: written
+              ? exchangeRecordKey(request.idempotencyKey)
+              : request.idempotencyKey,
             bookingRevision: args.bookingRevision,
             of: {
               ...base,
@@ -4989,7 +5026,8 @@ export class SemanticOperationGateway {
     // says which record and first move the person's yes covered.
     const named =
       LINKED_STEP_REVIEW_CHANNELS.has(invocation.channel) ||
-      (asked.length === 1 && sameOpening(asked[0]!.opens, invocation.opening));
+      ((asked.length === 1 || pieces.size === openings.length) &&
+        asked.every(({ opens }) => sameOpening(opens, invocation.opening)));
     return this.#asOnePress(view, invocation, pressed.operationId, async () => {
       if (invocation.channel === 'AGENT' && !named)
         throw openedRecordRefusal(
@@ -4998,7 +5036,8 @@ export class SemanticOperationGateway {
       return host.together(context, async () => {
         // DELIVER-UNIT-1: the keys of all of them at once, in one order; each
         // is asked for again below and waits for nobody then.
-        if (asked.length > 1) await host.lockKeys(asked.map(({ of }) => of));
+        if (asked.length > 1 && !pieces.size)
+          await host.lockKeys(asked.map(({ of }) => of));
         const before: OpeningBefore[] = [];
         // A finished piece holds and passes on nothing: its stock comes first.
         for (const { of, bookingRevision } of asked)

@@ -1,4 +1,5 @@
 import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
+import { renderSeries } from './number-series.js';
 import {
   NOT_SHOWN_FOR_ROLE,
   NOT_VISIBLE_TO_YOU,
@@ -266,6 +267,7 @@ import {
   NO_NUMBERS_HERE,
   type StockNumbersAtPlace,
   submittedNumbers,
+  typedNumbers,
   type StockNumberEntry,
   type StockNumberMode,
   type StockNumberOnHand,
@@ -4884,7 +4886,7 @@ async function stockImpactRows(
 const finished = (session: TaskSession) =>
   session.plan !== null && session.next === session.plan.length;
 /** The most rows one multi-row Task confirms at once. */
-const MAXIMUM_TASK_ROWS = 100;
+const MAXIMUM_TASK_ROWS = 200;
 // Tokens retain the exact plan and retry inputs. They are not business authority:
 // each step still goes through current policy, confirmation and the registered gateway.
 const sessions = new Map<string, TaskSession>();
@@ -6899,11 +6901,20 @@ async function submitTaskStage(
             mode: 'none' as const,
             onHand: null,
           };
-          const read = readNumbers(
-            values[numbersInput.inputId] ?? '',
-            mode,
-            canonicalDecimal(canonical[numbersPlan.quantity] ?? '') ?? '0',
+          // NUMBERS-MANY-1: a series that cannot be counted is said first.
+          const typed = typedNumbers(
+            rowField(numbersInput.inputId, rowId),
+            submission,
           );
+          const read =
+            'problem' in typed
+              ? typed
+              : readNumbers(
+                  values[numbersInput.inputId] ?? '',
+                  mode,
+                  canonicalDecimal(canonical[numbersPlan.quantity] ?? '') ??
+                    '0',
+                );
           const problem =
             'problem' in read
               ? read.problem
@@ -9692,7 +9703,7 @@ export function renderNumbers(options: {
     return '<span class="muted" data-stock-numbers="none">Not tracked</span>';
   const example = mode === 'unit' ? 'One serial to a line' : 'L-17 = 12';
   if (onHand === null)
-    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${example}"${attributes}>${h(value)}</textarea>`;
+    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${example}"${attributes}>${h(value)}</textarea>${mode === 'unit' ? renderSeries(key, label) : ''}`;
   if (onHand === 'withheld')
     return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
   const rows = onHand.rows.filter((row) => row.free !== '0');

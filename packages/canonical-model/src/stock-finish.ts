@@ -279,6 +279,8 @@ export function stockFinishSentence(message: string): string | null {
     case 'beforeCost':
       return `A cost of this record is dated ${detail}. Date the finish ${detail} or later.`;
     case 'undoWhole':
+      return `Take all ${detail} of this finish out again, not a part of them.`;
+    case 'undoWholeLine':
       return `Take all ${detail} of a line out again, not a part of them.`;
     case 'undoEarlier':
       return `These goods can be taken out on ${detail} at the earliest. Date it ${detail} or later.`;

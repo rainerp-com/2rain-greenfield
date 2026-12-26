@@ -104,7 +104,7 @@ test(
             const job = await ready('Job 3', pump);
             await assert.rejects(
               w.finished(job, pump, '1').then(w.putIn),
-              /INVENTORY_TRACKING_NUMBER_REQUIRED/u,
+              /goes into stock with its own number/u,
             );
             const id = await w.finished(job, pump, '1', { serial: 'SN-7' });
             const read = await w.review(IDS.finish, id);

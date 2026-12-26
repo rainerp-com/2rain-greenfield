@@ -192,7 +192,10 @@ import {
   standingMerges,
 } from './record-merge-state.js';
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
-import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
+import {
+  DOCGEN_BACK_LINE_CAP,
+  DOCGEN_LINE_CAP,
+} from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import {
   findStartingPrice,
@@ -4823,10 +4826,11 @@ export class PostgresModuleRuntimeInterpreter
                   // X5-DOCGEN slice 1 (N1): Raise's lines, built by the server
                   // from the source's stored lines, through the same path.
                   const into = raised.lines;
-                  if (!into || raised.rows.length > DOCGEN_LINE_CAP)
+                  // The button's own cap, 100 for most, was asked before this.
+                  if (!into || raised.rows.length > DOCGEN_BACK_LINE_CAP)
                     throw failure(
                       'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
-                      `Raise copies up to ${String(DOCGEN_LINE_CAP)} lines into a line table.`,
+                      `Raise copies up to ${String(DOCGEN_BACK_LINE_CAP)} lines into a line table.`,
                       request.definition.operationId,
                     );
                   await insertCreatedLines(

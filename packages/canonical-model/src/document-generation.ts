@@ -89,6 +89,9 @@ export const DOCGEN_CAPABILITY = 'northstar.docgen:capability.generate';
 export const DOCGEN_SURFACE_READER = 101;
 /** The line cap of the create path Raise shares with template creates. */
 export const DOCGEN_LINE_CAP = 100;
+/** NUMBERS-MANY-1: a document that takes goods back names every line they went
+ * with, and one press puts up to 200 of those into stock. */
+export const DOCGEN_BACK_LINE_CAP = 200;
 
 /**
  * Surface manifest reader rung of a release declaring a `bill` generation

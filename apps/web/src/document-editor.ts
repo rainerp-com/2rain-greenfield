@@ -109,6 +109,16 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
+import { renderSeries } from './number-series.js';
+import {
+  namedNumbers,
+  numbersText,
+  readNumbers,
+  typedNumbers,
+  type StockNumberEntry,
+  type StockNumberMode,
+} from './stock-numbers.js';
+import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
@@ -136,6 +146,9 @@ type DraftRow = {
   leftEmpty?: Set<string>;
   /** LINK-START-1: links the form suggested, each with where it is from. */
   suggested?: Map<string, string>;
+  /** NUMBERS-MANY-1: the numbers this one row stands for, one to a line; it
+   * becomes a line for each when the document is saved. */
+  numbers?: string;
 };
 type SaveStep = {
   label: string;
@@ -190,6 +203,50 @@ type Buffer = {
   extras: { keys: string; then: 'save' | 'saveThen' } | null;
 };
 const buffers = new Map<string, Buffer>();
+/** NUMBERS-MANY-1: most lines one document gets from lists of numbers. */
+const MAXIMUM_NUMBERED_LINES = 200;
+const LIST_NUMBERS = 'numbers:';
+const TAKE_NUMBERS_OFF = 'numbersOff:';
+const numbersName = (line: { readonly id: string }) => `numbers:${line.id}`;
+/** Where a line keeps the number, the quantity and the item of goods that come
+ * in: as the document's own action reads them, or as a stock count does. */
+function incomingNumbers(
+  view: RequestRuntimeView,
+  fields: ReadonlySet<string>,
+): { number: string; quantity: string; item: string } | null {
+  const found = [
+    ...parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
+      (operation) => {
+        const block =
+          operation.lifecycle === 'active' && 'documentPosting' in operation
+            ? operation.documentPosting
+            : undefined;
+        if (!block || !('effect' in block) || block.effect !== 'receive')
+          return [];
+        const { trackingNumber, quantity, item } = block.roles;
+        return trackingNumber && quantity && item
+          ? [{ number: trackingNumber, quantity, item }]
+          : [];
+      },
+    ),
+    ...[...fields].flatMap((id) =>
+      id.endsWith(COUNTED_NUMBER)
+        ? [
+            {
+              number: id,
+              quantity: id.replace(COUNTED_NUMBER, 'physical_quantity'),
+              item: id.replace(COUNTED_NUMBER, 'item_id'),
+            },
+          ]
+        : [],
+    ),
+  ];
+  return (
+    found.find((one) => Object.values(one).every((id) => fields.has(id))) ??
+    null
+  );
+}
+const COUNTED_NUMBER = 'tracking_number';
 const expiry = 60 * 60 * 1000;
 /** Pages a field's search may accumulate; each is re-read on every response. */
 const maximumLookupPages = 10;
@@ -690,6 +747,162 @@ async function editorResponse(
           })),
       )
       .catch(none);
+  };
+  // NUMBERS-MANY-1: where this document's lines keep a number for goods that
+  // come in, as the action that brings them in reads it.
+  const numbered = incomingNumbers(
+    view,
+    new Set(
+      [...definition.lineFields, ...(definition.lineRelations ?? [])].map(
+        ({ fieldId }) => fieldId as string,
+      ),
+    ),
+  );
+  /** What a line's link names: chosen here, or kept on the saved line. */
+  const linkedTo = (line: DraftRow, id: string): string | null => {
+    const value =
+      line.values[id] ?? line.record?.relationLabels?.[id]?.recordId;
+    return typeof value === 'string' && value ? value : null;
+  };
+  /** The numbers a row stands for, against its quantity and its item now. */
+  const numbersOf = async (
+    line: DraftRow,
+    text: string,
+  ): Promise<
+    { entries: readonly StockNumberEntry[] } | { problem: string }
+  > => {
+    const item = linkedTo(line, numbered!.item);
+    if (!item) return { problem: 'Choose the item of this line first.' };
+    const mode: StockNumberMode =
+      (await gateways.stockNumbers?.modes(view as never, [item]))?.get(
+        item.toLowerCase(),
+      ) ?? 'none';
+    const quantity = line.values[numbered!.quantity];
+    const read = readNumbers(
+      text,
+      mode,
+      typeof quantity === 'string' && quantity
+        ? (canonicalDecimal(quantity) ?? quantity)
+        : '0',
+    );
+    if ('problem' in read) return read;
+    // A piece's number is on this document once, whichever line it is on.
+    if (mode === 'unit') {
+      const key = canonicalStockTrackingNumber;
+      const elsewhere = new Set(
+        buffer.lines
+          .filter(
+            (other) =>
+              other !== line &&
+              !other.removed &&
+              linkedTo(other, numbered!.item) === item,
+          )
+          .flatMap((other) => {
+            const own = other.values[numbered!.number];
+            return other.numbers !== undefined
+              ? namedNumbers(other.numbers).map(key)
+              : typeof own === 'string' && own
+                ? [key(own)]
+                : [];
+          }),
+      );
+      const twice = read.entries.find(({ number }) =>
+        elsewhere.has(key(number)),
+      );
+      if (twice)
+        return {
+          problem: `Number ${twice.number} is on another line already.`,
+        };
+    }
+    return read;
+  };
+  const countedLines = () =>
+    buffer.lines.reduce(
+      (sum, line) =>
+        line.removed
+          ? sum
+          : sum + (line.numbers ? line.numbers.split('\n').length : 1),
+      0,
+    );
+  /** NUMBERS-MANY-1: "List the numbers" on one line. */
+  const listNumbers = async (
+    line: DraftRow,
+    sent: SurfaceRuntimeSubmission,
+  ) => {
+    const control = `${line.id}:numbers`;
+    const refuse = (message: string) => {
+      buffer.errors.set(control, message);
+      buffer.focus = control;
+      statusCode = 422;
+    };
+    const typed = typedNumbers(numbersName(line), sent);
+    if ('problem' in typed) return refuse(typed.problem);
+    const read = await numbersOf(line, typed.text);
+    if ('problem' in read) return refuse(read.problem);
+    const text = numbersText(read.entries);
+    const before = line.numbers;
+    line.numbers = text;
+    if (countedLines() > MAXIMUM_NUMBERED_LINES) {
+      if (before === undefined) delete line.numbers;
+      else line.numbers = before;
+      return refuse(
+        `One document takes at most ${String(MAXIMUM_NUMBERED_LINES)} lines. Put the others on another one.`,
+      );
+    }
+    line.values[numbered!.number] = null;
+    buffer.notice = `<div role="status" class="draft-note" data-numbers-listed><p>${h(`${String(read.entries.length)} ${read.entries.length === 1 ? 'number' : 'numbers'}: ${read.entries.map(({ number }) => number).join(', ')}. Look at them, then save: each becomes a line of its own.`)}</p></div>`;
+  };
+  /** What is wrong with the numbers of a row, read again against its quantity
+   * and its item as they are now; and what each row becomes. */
+  const listed = new Map<DraftRow, readonly StockNumberEntry[]>();
+  const wrongNumbers = async () => {
+    const found: ReturnType<typeof problems> = [];
+    for (const [index, line] of buffer.lines.entries()) {
+      if (line.removed || line.numbers === undefined) continue;
+      const read = await numbersOf(line, line.numbers);
+      if ('entries' in read) listed.set(line, read.entries);
+      else
+        found.push({
+          label: `Line ${String(index + 1)} numbers`,
+          control: `${line.id}:numbers`,
+          message: read.problem,
+        });
+    }
+    return found;
+  };
+  /** Each row that stands for several numbers becomes a line for each. */
+  const spreadNumbers = () => {
+    const { number: numberField, quantity: quantityField } = numbered!;
+    buffer.lines = buffer.lines.flatMap((line) => {
+      const entries = listed.get(line);
+      if (!entries) return [line];
+      delete line.numbers;
+      const links = lineRelationFields.flatMap(({ fieldId }) => {
+        const to = linkedTo(line, fieldId);
+        return to ? [[fieldId, to] as const] : [];
+      });
+      const others = entries.slice(1).map(({ number, quantity }): DraftRow => ({
+        ...row(),
+        values: {
+          ...Object.fromEntries(
+            definition.lineFields.map(({ fieldId }) => [
+              fieldId,
+              line.values[fieldId] ?? null,
+            ]),
+          ),
+          ...Object.fromEntries(links),
+          [numberField]: number,
+          [quantityField]: quantity,
+        },
+        ...(line.enteredValues && {
+          enteredValues: new Set(line.enteredValues),
+        }),
+        ...(line.leftEmpty && { leftEmpty: new Set(line.leftEmpty) }),
+      }));
+      line.values[numberField] = entries[0]!.number;
+      line.values[quantityField] = entries[0]!.quantity;
+      return [line, ...others];
+    });
   };
   const manualValue = (draft: DraftRow, id: string) => {
     if (draft.enteredValues?.has(id)) return true;
@@ -3281,6 +3494,18 @@ async function editorResponse(
               buffer.lines.push(added);
               const first = definition.lineFields[0];
               if (first) buffer.focus = controlId(added.id, first.fieldId);
+            } else if (submission.draftAction?.startsWith(LIST_NUMBERS)) {
+              const line = findRow(
+                submission.draftAction.slice(LIST_NUMBERS.length),
+              );
+              if (numbered && line && line !== buffer.header)
+                await listNumbers(line, submission);
+              else invalidTarget();
+            } else if (submission.draftAction?.startsWith(TAKE_NUMBERS_OFF)) {
+              const line = findRow(
+                submission.draftAction.slice(TAKE_NUMBERS_OFF.length),
+              );
+              if (line) delete line.numbers;
             } else if (submission.draftAction?.startsWith('remove:')) {
               const line = buffer.lines.find(
                 (value) => value.id === submission.draftAction!.slice(7),
@@ -3296,7 +3521,10 @@ async function editorResponse(
                 throw new Error(
                   'This document offers no save-and-place action',
                 );
-              const found = problems();
+              const found = [
+                ...problems(),
+                ...(numbered ? await wrongNumbers() : []),
+              ];
               const beyond = found.length ? null : await orderedBeyondNeed();
               const extras = beyond?.extras ?? [];
               // The figures of each write and the ones that are shown.
@@ -3342,6 +3570,7 @@ async function editorResponse(
                 buffer.notice = `<div role="alert" class="draft-note" data-suggested-first><p>${h(SUGGESTED_FIRST)}</p></div>`;
                 statusCode = 422;
               } else {
+                if (listed.size) spreadNumbers();
                 if (beyond) gateways.orderedFor?.agree(beyond);
                 const pending = plan(view, surfaces, buffer, dated);
                 const form = surfaces.find(
@@ -3919,6 +4148,41 @@ async function editorResponse(
         ? `<small class="draft-line__fixed" data-saved-basis>Saved basis: ${h(basis)}</small>`
         : '';
     };
+    // NUMBERS-MANY-1: offered where the item is followed, or not chosen yet.
+    const itemsShown = numbered
+      ? [
+          ...new Set(
+            buffer.lines.flatMap((line) => linkedTo(line, numbered.item) ?? []),
+          ),
+        ]
+      : [];
+    const shownModes =
+      numbered && !frozen && gateways.stockNumbers && itemsShown.length
+        ? await gateways.stockNumbers.modes(view as never, itemsShown)
+        : null;
+    const severalNumbers = (line: DraftRow, number: number): string => {
+      if (!numbered || !gateways.stockNumbers || frozen) return '';
+      const control = `${line.id}:numbers`;
+      const problem = buffer.errors.get(control);
+      const said = problem
+        ? `<small class="field-error" id="${h(control)}">${h(problem)}</small>`
+        : '';
+      if (line.numbers !== undefined)
+        return `<div data-numbers-of-line><ul>${line.numbers
+          .split('\n')
+          .map((one) => `<li>${h(one.replace(/ = 1$/u, ''))}</li>`)
+          .join(
+            '',
+          )}</ul>${said}<button form="draft-editor-form" class="link-action" name="draftAction" value="${h(TAKE_NUMBERS_OFF + line.id)}" formnovalidate aria-label="Take the numbers of line ${number} off">Take the numbers off</button></div>`;
+      const item = linkedTo(line, numbered.item);
+      const mode = item ? (shownModes?.get(item.toLowerCase()) ?? 'none') : '';
+      if (mode === 'none') return said;
+      const own = line.values[numbered.number];
+      const name = numbersName(line);
+      const label = `Line ${String(number)} numbers`;
+      const typed = submission?.[name] ?? '';
+      return `<details class="draft-line-more" data-several-numbers${problem ? ' open' : ''}><summary aria-label="${h(`Several numbers for line ${String(number)}`)}">Several numbers</summary><textarea form="draft-editor-form" name="${h(name)}" rows="3" aria-label="${h(label)}" placeholder="${mode === 'batch' ? 'L-17 = 12' : 'One number to a line'}">${h(problem ? typed : typeof own === 'string' ? own : '')}</textarea>${mode === 'batch' ? '' : renderSeries(name, label, ' form="draft-editor-form"')}${said}<button form="draft-editor-form" class="secondary-action" name="draftAction" value="${h(LIST_NUMBERS + line.id)}" formnovalidate aria-label="List the numbers of line ${number}">List the numbers</button></details>`;
+    };
     const lineRows = await Promise.all(
       buffer.lines.map(async (line, index) => {
         const number = index + 1;
@@ -3932,16 +4196,23 @@ async function editorResponse(
             html:
               line.record && lineRelationIds.has(field.fieldId)
                 ? `<span class="draft-line__fixed" aria-label="${h(`Line ${number} ${field.label.toLowerCase()}`)}">${h(line.record.relationLabels?.[field.fieldId]?.label ?? '—')}</span>`
-                : (await control(
-                    definition.lineFormSurfaceId,
-                    line,
-                    field,
-                    index * 100 + position,
-                    frozen,
-                    `Line ${number} ${field.label.toLowerCase()}`,
-                  )) +
-                  savedBasis(line, field.fieldId) +
-                  noneBox(line, field, frozen),
+                : field.fieldId === numbered?.number &&
+                    line.numbers !== undefined &&
+                    !frozen
+                  ? severalNumbers(line, number)
+                  : (await control(
+                      definition.lineFormSurfaceId,
+                      line,
+                      field,
+                      index * 100 + position,
+                      frozen,
+                      `Line ${number} ${field.label.toLowerCase()}`,
+                    )) +
+                    (field.fieldId === numbered?.number
+                      ? severalNumbers(line, number)
+                      : '') +
+                    savedBasis(line, field.fieldId) +
+                    noneBox(line, field, frozen),
           })),
         );
         const cells = rendered
