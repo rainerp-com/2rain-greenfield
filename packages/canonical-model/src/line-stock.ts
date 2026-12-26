@@ -2445,6 +2445,10 @@ export type LineStockFigures = {
   | {
       readonly status: 'ready';
       readonly lines: readonly LineStockFigure[];
+      /** CANCELLED-ASKS-1: the record is cancelled: nothing more is to be taken
+       * for it, what is out is to be put back. `billing`: a button still bills
+       * it there. The lines keep the Take step's own figures. */
+      readonly cancelled?: { readonly billing: boolean };
       /** RETURN-PART-2: the button that bills these lines as ordered. */
       readonly billsAsOrdered?: string;
       /** A slip or return that waits for a person to confirm it. */

@@ -205,7 +205,7 @@ const MISFIT: Record<NonNullable<OrderedForLine['misfit']>, string> = {
 };
 
 /** What is said of what still comes for a line, beside the table. */
-function comingNotes(line: RecordSupplyLine): string[] {
+function comingNotes(line: RecordSupplyLine, cancelled = false): string[] {
   const notes = line.orders.flatMap((order) =>
     order.misfit !== null && comingOn({ ...order, misfit: null }) > 0n
       ? [
@@ -215,6 +215,16 @@ function comingNotes(line: RecordSupplyLine): string[] {
   );
   const coming = line.orders.reduce((sum, order) => sum + comingOn(order), 0n);
   if (coming === 0n) return notes;
+  // CANCELLED-ASKS-1: it is still on its way, and nobody waits for it here.
+  if (cancelled)
+    return [
+      ...notes,
+      `${named(line)}: ${count(line, unitsDecimal(coming))} still to come, and this record is cancelled. ${
+        line.fromStock && !line.direct
+          ? 'What comes is free stock.'
+          : 'Take it off the order if it is not wanted.'
+      }`,
+    ];
   if (line.direct)
     return [
       ...notes,
@@ -309,7 +319,9 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
         : [
             `${named(line)}: ${count(line, line.toOrder)} still to order${supply.shelfRead || !line.fromStock ? '' : ' at most; what is free in stock is not shown to you'}.`,
           ]),
-    ...comingNotes(line).map((note) => orHeld(note, supply.waits)),
+    ...comingNotes(line, supply.cancelled).map((note) =>
+      orHeld(note, supply.waits),
+    ),
   ]);
   notes.unshift(...openNotes(orders));
   return rows.length || notes.length
@@ -416,6 +428,8 @@ export function extraSentences(extras: readonly ExtraOrdered[]): string[] {
         ? []
         : [`${extra.others} already coming on ${on.join(', ')}`]),
     ];
+    if (extra.cancelled)
+      return `${what}: the record is cancelled and needs nothing${covered.length ? `, with ${covered.join(' and ')}` : ''}. All ${extra.quantity} on this ${extra.onThisOrder ? 'line' : 'order'} would be ${extra.fromStock ? 'free stock' : 'more than it needs; this item is not kept in stock'}.`;
     return `${what}: ${extra.needs === '0' ? 'needs no more' : `still needs ${extra.needs}`}${covered.length ? `, with ${covered.join(' and ')}` : ''}. ${extra.extra} of the ${extra.quantity} on this ${extra.onThisOrder ? 'line' : 'order'} would be ${extra.fromStock ? 'free stock' : 'more than it needs; this item is not kept in stock'}.`;
   });
 }

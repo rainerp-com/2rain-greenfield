@@ -1,3 +1,8 @@
+import {
+  cancelledStagesOf,
+  stageFieldOf,
+} from '../../runtime/src/bill-stages.js';
+import { firstStageOf } from './first-stage.js';
 import { PostgresCustomerStatements } from './customer-statements.js';
 import { documentDatabaseError, scanStage } from './document-scan-stage.js';
 import { createHash } from 'node:crypto';
@@ -431,6 +436,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       lines: held,
       failed,
       places,
+      cancelled,
     } = await this.withRecord(
       view,
       target,
@@ -438,6 +444,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       documentDeadline(),
       async (c, record) => ({
         ...(await checkedSignatures(c, record, rootKids)),
+        cancelled: standsCancelled(view, record),
         places: (
           await c.query<{ places: string[] }>(
             'SELECT platform.signature_places_kept_back($1,$2,$3) AS places',
@@ -497,6 +504,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         canVoid: l.can_void,
         consentRevision: Number(l.consent_revision),
         invitationLive: l.invitation_live,
+        ...(cancelled && { cancelled: true as const }),
         outcomes: l.checked.map(({ o, seal }) => ({
           outcomeId: o.outcomeId,
           kind: o.kind,
@@ -1997,5 +2005,21 @@ function isStatementCancelled(error: unknown): boolean {
     error !== null &&
     'code' in error &&
     error.code === '57014'
+  );
+}
+
+/** CANCELLED-ASKS-1: the record stands where its design marks it cancelled. */
+function standsCancelled(
+  view: RequestRuntimeView,
+  { entity, record }: Pick<GoverningRecord, 'entity' | 'record'>,
+): boolean {
+  const field = stageFieldOf(view, entity.entityId);
+  return (
+    field !== undefined &&
+    cancelledStagesOf(
+      view,
+      entity.entityId,
+      firstStageOf(entity, field),
+    ).includes(String(record.values[field]))
   );
 }

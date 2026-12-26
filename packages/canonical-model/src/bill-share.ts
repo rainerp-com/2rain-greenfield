@@ -229,6 +229,8 @@ export function billedSoFar(line: {
   readonly bills: readonly ShareBill[];
   /** Bills it stands on whole, from before it was billed in shares. */
   readonly whole: readonly (string | null)[];
+  /** CANCELLED-ASKS-1: the record is cancelled: the rest is not asked for. */
+  readonly cancelled?: true;
 }): readonly string[] {
   if (line.whole.length)
     return [
@@ -258,7 +260,7 @@ export function billedSoFar(line: {
   const left = line.agreedMinor - minor;
   const taken = sum((b) => b.depositMinor);
   return [
-    `Billed so far ${percentText(percent)} %, ${money(minor)} of ${money(line.agreedMinor)}${drafted ? `, ${money(drafted)} of it on a draft` : ''}. ${left > 0n ? `At most ${percentText(WHOLE - percent)} % more, ${money(left)}, is still to bill.` : left === 0n ? 'Nothing is left to bill.' : `That is ${money(-left)} more than is agreed.`}`,
+    `Billed so far ${percentText(percent)} %, ${money(minor)} of ${money(line.agreedMinor)}${drafted ? `, ${money(drafted)} of it on a draft` : ''}. ${left > 0n && line.cancelled ? `This record is cancelled: the other ${money(left)} is not to be billed.` : left > 0n ? `At most ${percentText(WHOLE - percent)} % more, ${money(left)}, is still to bill.` : left === 0n ? 'Nothing is left to bill.' : `That is ${money(-left)} more than is agreed.`}`,
     ...(credited
       ? [
           `${money(credited)} of it was credited. A credit gives no share back: to charge that again, add a line for it.`,

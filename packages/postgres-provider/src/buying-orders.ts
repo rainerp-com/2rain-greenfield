@@ -61,6 +61,7 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
+import { askingStagesIn } from './first-stage.js';
 import { stagesOf, type FlowStages } from './flow-stages.js';
 import { lastPaidPrice } from './last-paid-price.js';
 import { findStartingPrice, startingPriceOf } from './starting-prices.js';
@@ -115,7 +116,10 @@ function shapeOf(
     target.relations.find((r) => r.relationId === into.flow.parentRelationId);
   if (!into || !parent) return null;
   const { flow } = into;
-  const stages = stagesOf(view, flow);
+  const stages = stagesOf(view, {
+    ...flow,
+    states: askingStagesIn(view, target, parent.targetEntityId, flow.states),
+  });
   const came =
     flow.settledStockOperationId === undefined
       ? null

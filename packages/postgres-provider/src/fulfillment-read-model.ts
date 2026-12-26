@@ -1,3 +1,4 @@
+import { builtInOrderOver } from './built-in-order-over.js';
 import {
   FULFILLMENT_READ_MODEL_BINDINGS,
   SALES_SHORTAGE_STATES,
@@ -399,6 +400,10 @@ export const fulfillmentReadModel: SemanticQueryReadModelExecutor = async ({
         throw error;
       }
     })());
+  // CANCELLED-ASKS-1: nothing more is to ship on a cancelled order.
+  const over =
+    model.binding === FULFILLMENT_READ_MODEL_BINDINGS.line &&
+    (await builtInOrderOver(gateway, view, scopeId, ns, 'sales_order', result));
   const rows: SemanticRecordDto[] = [];
   for (const row of result.records) {
     const values: Record<string, ImmutableJsonValue> = { ...row.values };
@@ -411,7 +416,7 @@ export const fulfillmentReadModel: SemanticQueryReadModelExecutor = async ({
       const { covered, shipped, ordered } = await figuresOf(row);
       emit('coverage', covered);
       emit('shipped', shipped);
-      emit('open_to_ship', ordered - shipped);
+      emit('open_to_ship', over ? 0n : ordered - shipped);
       // Declared only where a page states what the order is short.
       if (model.resultFields.short) {
         const own = (await shortageOf())?.get(row.recordId);

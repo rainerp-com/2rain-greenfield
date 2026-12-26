@@ -24,6 +24,7 @@ import {
   orderedBeyond,
   type OrderedForLine,
 } from '../../canonical-model/src/ordered-for.js';
+import { askingStagesIn } from './first-stage.js';
 import {
   heldForLines,
   type HeldForLine,
@@ -159,7 +160,12 @@ function shapeOf(
         ? { on: 'header', relation: onHeader }
         : null,
     stateField: flow.stateFieldId,
-    openStates: flow.states,
+    openStates: askingStagesIn(
+      view as Parameters<typeof askingStagesIn>[0],
+      storage,
+      entityId,
+      flow.states,
+    ),
     draftStates: surfacesOf(view).flatMap((surface) => {
       const editor = surface.documentEditor as Row | undefined;
       return surface.surfaceRole === 'form' &&

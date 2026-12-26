@@ -32,6 +32,7 @@ import {
 } from '../../canonical-model/src/made-plan.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { askingStagesIn } from './first-stage.js';
 import {
   frozenLineStockBindings,
   lineStockMachines,
@@ -77,7 +78,9 @@ export function makingShape(
   };
   return {
     ...plan,
-    open: new Set(plan.flow.states),
+    open: new Set(
+      askingStagesIn(view, target, parent.targetEntityId, plan.flow.states),
+    ),
     before: new Set(plan.draft === undefined ? [] : [plan.draft]),
     entityId: parent.targetEntityId,
     lineEntityId: parent.sourceEntityId,
@@ -390,7 +393,12 @@ export async function readMadePlan(
             flow,
             entityId: parent.targetEntityId,
             lineEntityId: parent.sourceEntityId,
-            states: flow.states,
+            states: askingStagesIn(
+              view,
+              target,
+              parent.targetEntityId,
+              flow.states,
+            ),
           },
         ]
       : [];

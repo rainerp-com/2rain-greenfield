@@ -24508,9 +24508,11 @@ export function renderSignaturesSection(
     // it; status alone said "Awaiting signature" on a dead invitation.
     if (line.status === 'open')
       items.push(
-        line.invitationLive === false
-          ? 'The invitation has ended. Request the signature again.'
-          : `Awaiting signature — v${line.pointerRevision}${line.consentRevision === undefined ? '' : `, under consent revision ${String(line.consentRevision)}`}.`,
+        line.cancelled
+          ? 'Not signed. This record is cancelled, so no signature is asked for.'
+          : line.invitationLive === false
+            ? 'The invitation has ended. Request the signature again.'
+            : `Awaiting signature — v${line.pointerRevision}${line.consentRevision === undefined ? '' : `, under consent revision ${String(line.consentRevision)}`}.`,
       );
     for (const o of line.outcomes) {
       if (o.kind === 'voided') {

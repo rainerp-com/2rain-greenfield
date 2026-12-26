@@ -42,8 +42,10 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { stageFieldOf } from '../../runtime/src/bill-stages.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { currentPolicyVersionOf } from './current-policy.js';
+import { cancelledStagesIn } from './first-stage.js';
 import { activeReportCompany } from './grouped-report.js';
 import {
   DAY_NUMBER,
@@ -116,6 +118,7 @@ function dueSteps(
   rules: readonly BoundDueRule[],
   asked: DueRequest,
   values: unknown[],
+  over: CancelledAt,
 ): {
   readonly steps: string;
   readonly rows: string;
@@ -127,7 +130,7 @@ function dueSteps(
     return '$' + String(FIXED + values.length);
   };
   const found = rules.map((rule, at) =>
-    ruleRows(storage, readings, rule, at, asked, bind),
+    ruleRows(storage, readings, rule, at, asked, bind, over),
   );
   const steps = found.map(({ steps: own }) => own);
   // Rules that count on one meter share its readings.
@@ -245,6 +248,13 @@ function firstFigures(
        AND ${day} IS NOT NULL AND d.${due.column(start.readingFieldId)} IS NOT NULL`;
 }
 
+/** CANCELLED-ASKS-1: the stage field of a record type and its cancelled stages:
+ * a record that stands there is due for nothing. */
+type CancelledAt = (entityId: string) => {
+  readonly field: string | undefined;
+  readonly states: readonly string[];
+};
+
 /** The records one rule is about, with its interval and first date. */
 function subjectStep(
   storage: StorageTargetPayloadV1,
@@ -252,6 +262,7 @@ function subjectStep(
   as: string,
   asked: DueRequest,
   bind: (value: unknown) => string,
+  over: CancelledAt,
 ): string {
   const due = dueStorage(storage, rule.entityId);
   const { time, use, start } = rule;
@@ -263,6 +274,11 @@ function subjectStep(
     : time.countFieldId === undefined
       ? `${bind(time.count)}::numeric`
       : `d.${due.column(time.countFieldId)}::numeric`;
+  const { field, states } = over(rule.entityId);
+  const stands =
+    field && states.length
+      ? ` AND d.${due.column(field)}::text IS DISTINCT FROM ALL(${bind(states)}::text[])`
+      : '';
   const amount = !use
     ? 'NULL::numeric'
     : use.amountFieldId === undefined
@@ -278,7 +294,7 @@ function subjectStep(
              CASE WHEN NOT ${count} ${COUNTED} THEN ${count} END AS bad_count,
              CASE WHEN ${amount} <= 0 THEN ${amount} END AS bad_use
         FROM ${due.table} d
-       WHERE ${due.live('d')}${askedOnly(due, rule, aboutId, asked)})`;
+       WHERE ${due.live('d')}${stands}${askedOnly(due, rule, aboutId, asked)})`;
 }
 
 /** One rule's own steps and its rows. */
@@ -289,6 +305,7 @@ function ruleRows(
   at: number,
   asked: DueRequest,
   bind: (value: unknown) => string,
+  over: CancelledAt,
 ): { readonly steps: string; readonly rows: string } {
   const as = `r${String(at)}_`;
   const job = dueStorage(storage, rule.followUp.entityId);
@@ -306,7 +323,7 @@ function ruleRows(
   const title = `f.${job.column(rule.followUp.titleFieldId)}::text`;
   const state = `f.${job.column(rule.followUp.stateFieldId)}`;
   const done = bind(rule.done.stateIds);
-  const steps = `${subjectStep(storage, rule, as, asked, bind)},
+  const steps = `${subjectStep(storage, rule, as, asked, bind, over)},
       ${as}finished AS MATERIALIZED (SELECT DISTINCT ON (due_id) * FROM (
         SELECT ${dueId} AS due_id, f.${job.id} AS id, ${title} AS title, ${day} AS day,
                ${own ? `f.${job.column(own.readingFieldId)}::numeric` : 'NULL::numeric'} AS value,
@@ -626,7 +643,10 @@ export function createDueAgainGateway(options: {
           steps,
           rows: union,
           drops,
-        } = dueSteps(storage, binding, rules, asked, values);
+        } = dueSteps(storage, binding, rules, asked, values, (entityId) => ({
+          field: stageFieldOf(view, entityId),
+          states: cancelledStagesIn(view, storage, entityId),
+        }));
         const show = '$' + String(FIXED + values.length + 1);
         const until = '$' + String(FIXED + values.length + 2);
         const fixed = [
