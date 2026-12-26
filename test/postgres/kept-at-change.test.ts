@@ -53,10 +53,21 @@ test(
         async () => {
           const y = await w.yard(1);
           const [pump] = y.units as [string];
-          const { page, choose } = w.pageOf(pump);
+          const { page, editForm, choose } = w.pageOf(pump);
           const shown = await page();
           assert.match(shown, /Change Available at/u);
           assert.match(shown, /moves no stock/u);
+          // The edit form leads there, and no longer says that it is fixed.
+          const edit = await editForm();
+          assert.match(edit, /Change Available at<\/a>/u);
+          assert.doesNotMatch(
+            edit,
+            /Available at<\/strong> is chosen when this record is created/u,
+          );
+          assert.match(
+            edit,
+            /Out at<\/strong> is chosen when this record is created/u,
+          );
           const [refused, said] = await choose(y.second);
           assert.equal(refused, 422);
           assert.match(said, /Its stock still stands at the old place/u);

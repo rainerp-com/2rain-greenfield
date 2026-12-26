@@ -229,7 +229,8 @@ is **not** bought here.
 **AMENDED 2026-12-06 (orchestrator ruling, LINK-SET-LATER-DESIGN; design `docs/design-notes/LINK-SET-LATER.md`).**
 Update effects still carry no relations, and the parser rule above is unchanged for them. A single-purpose
 `setRelationEffect` (inputs `recordId`, `expectedRevision`, `target`; `target` null clears) may change **one optional link after create**.
-Required links stay create-only. The effect must always: (1) re-check the actor's read grant on the target type and the
+Required links stay create-only, but for one: the place a booked record's stock leaves from (the `location` of an active stock
+transfer) may be changed, never emptied, because the writer asks the bookings and the stock first (MOVE-IN-BOOKS-1). The effect must always: (1) re-check the actor's read grant on the target type and the
 target's company in the record's stored company; (2) refuse in the type's change-approval states; (3) run the type's
 validation rules, read at run time from the type's active update operation in the pinned release, not from a copy made at
 emission; (4) carry the update operation's precondition, so a posted or terminal record refuses: the writer evaluates the

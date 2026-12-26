@@ -326,18 +326,22 @@ async function keptAt(world: AgentWorld, admin: pg.Pool) {
       COMPANY,
     );
     const path = url.pathname + url.search;
+    url.searchParams.set('surface', id('surface', 'custom_equipment_form'));
+    const form = url.pathname + url.search;
     const as = { headers: { cookie: 'northstar-demo-actor=manager' } };
     const post = (form: Record<string, string>) =>
       world.runtime.entry.run(as, (view) =>
         submitSurfaceRuntimeIntent(view, path, form, world.runtime as never),
       );
+    const shown = async (at: string) =>
+      (
+        await world.runtime.entry.run(as, (view) =>
+          renderSurfaceRuntimeWithData(view, at, world.runtime as never),
+        )
+      ).html;
     return {
-      page: async () =>
-        (
-          await world.runtime.entry.run(as, (view) =>
-            renderSurfaceRuntimeWithData(view, path, world.runtime as never),
-          )
-        ).html,
+      page: () => shown(path),
+      editForm: () => shown(form),
       /** Reviewed, then confirmed: the last answer, and what was asked. */
       choose: async (newPlace: string) => {
         const said = {
