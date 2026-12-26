@@ -907,7 +907,7 @@ test('fixed assets and depreciation', async (t) => {
       );
 
       await t.test(
-        'the bill of an asset not yet disposed cannot be voided',
+        'the bill of an asset cannot be voided, in service or disposed of',
         async () => {
           const record = randomUUID();
           const issue = await bill(a, record, '2026-04-02', 60_000);
@@ -923,13 +923,43 @@ test('fixed assets and depreciation', async (t) => {
             /fixedAsset.sourceCapitalized/u,
           );
           assert.equal(await entryCount(a), before, 'the void was written');
-          // Once the asset is disposed, the bill may be voided.
+          // Its cost left the books with the disposal; a void would take it out again.
           await dispose(a, asset, {
             date: '2026-04-03',
             proceeds: '0',
             expectedGain: '-60000',
           });
-          await voidBill(a, record, '2026-04-04', issue);
+          const kept = await balance(a, a.equipment);
+          await assert.rejects(
+            voidBill(a, record, '2026-04-04', issue),
+            /fixedAsset.sourceDisposed/u,
+          );
+          assert.equal(await balance(a, a.equipment), kept);
+          // The same for a journal entry and its reversal.
+          const typed = await newPurchase(a, '2026-04-05', 12_000);
+          const machine = randomUUID();
+          await register(
+            a,
+            machine,
+            terms(a, typed, { inService: '2026-04-05', lifeMonths: 6 }),
+          );
+          await dispose(a, machine, {
+            date: '2026-04-05',
+            proceeds: '0',
+            expectedGain: '-12000',
+          });
+          await assert.rejects(
+            writeEntry(
+              a,
+              'reversal',
+              { civil: '2026-04-06' },
+              null,
+              { reversesEntryId: typed },
+              typed,
+            ),
+            /fixedAsset.sourceDisposed/u,
+          );
+          assert.equal(await balance(a, a.equipment), kept);
         },
       );
 

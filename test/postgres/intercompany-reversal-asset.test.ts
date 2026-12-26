@@ -368,7 +368,7 @@ test(
           );
 
           await t.test(
-            'reversing a step whose line is an asset in service is refused with what to do; after disposal it reverses',
+            'reversing a step whose line is an asset in service is refused with what to do; after disposal it is refused too',
             async () => {
               const step = await post(36_000);
               const asset = randomUUID();
@@ -377,7 +377,7 @@ test(
               const refusal = await settled(reverse(step.transactionId));
               assert.match(
                 refusal,
-                /fixedAsset\.sourceCapitalized: .*[Ww]ithdraw or dispose of/u,
+                /fixedAsset\.sourceCapitalized: .*Withdraw that asset first/u,
                 'a step whose cost is an asset in service was reversed',
               );
               // The sentence names neither company nor asset.
@@ -396,8 +396,14 @@ test(
                   }),
                 ]),
               );
-              await reverse(step.transactionId);
-              assert.equal(await reversed(step.transactionId), 1);
+              const again = await settled(reverse(step.transactionId));
+              assert.match(
+                again,
+                /fixedAsset\.sourceDisposed: .*journal entry instead\./u,
+                'the cost of a scrapped asset left the books a second time',
+              );
+              assert.doesNotMatch(again, /[Ww]ithdraw/u);
+              assert.equal(await reversed(step.transactionId), 0);
             },
           );
 
