@@ -1,4 +1,4 @@
-// postgres-suite: postgres-489 (estimate 200 s)
+// postgres-suite: postgres-578 (estimate 200 s)
 /**
  * SECTIONS-ONE-BILL-1 clicked in a real browser: a person makes the work orders
  * of a job with one press and reads first for which sections and how many

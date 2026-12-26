@@ -21,6 +21,10 @@ import {
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
 import {
+  bindRecordFollowers,
+  declaresRecordFollowers,
+} from '../../canonical-model/src/record-follower.js';
+import {
   FIRST_PAGE_SURFACE_READER,
   declaresFirstPages,
   firstPageRoles,
@@ -41,6 +45,10 @@ import {
   linksKeptAfterArchive,
 } from '../../canonical-model/src/kept-records.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import {
+  LINKED_PAPER_SURFACE_READER,
+  printsLinkedRecords,
+} from '../../canonical-model/src/linked-paper.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -1054,6 +1062,10 @@ export function lowerBaseProjectionPayloads(
               )
                 ? STATEMENT_SURFACE_READER
                 : 0,
+              // PAPERS-LINKED-1: an older reader knows neither block.
+              documents.templates?.revisions.some(printsLinkedRecords)
+                ? LINKED_PAPER_SURFACE_READER
+                : 0,
             ) ||
               (documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
@@ -1255,6 +1267,17 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       dueAgain: bindDueAgain(verificationPackageRevision),
+    };
+  }
+  // RECORD-FOLLOWS-1: the resolved followers ride the surface manifest; the
+  // operation catalog's floor asks for a runtime that keeps them.
+  if (declaresRecordFollowers(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      recordFollowers: bindRecordFollowers(verificationPackageRevision),
     };
   }
   // BUDGET-CHARTS-1: the type a company calls its budget rides the surface

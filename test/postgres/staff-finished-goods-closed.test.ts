@@ -1,4 +1,4 @@
-// postgres-suite: postgres-408 (estimate 252 s)
+// postgres-suite: postgres-418 (estimate 303 s)
 /**
  * BATCH-267: "What it makes goes into stock" stands on the form "Add to a
  * record type", whose shapes a staff review admits without the list of kinds.
@@ -145,6 +145,9 @@ test('finished goods are refused in words until the installer opens them by name
           target: { lines: { share: { describe: 'x' } } },
         },
         { kind: 'declareDocumentGeneration', target: { kind: 'unusedTime' } },
+        // SEVERAL-UNITS-1: a price on a line, and a later version of it.
+        { kind: 'bindRatePlan', within: { record: 'r' } },
+        { kind: 'addRatePlanVersion', ratePlan: { drafts: { within: {} } } },
         // CLOCK-FIX-1
         {
           kind: 'declareDocumentGeneration',

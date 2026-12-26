@@ -1,4 +1,4 @@
-// postgres-suite: postgres-90 (estimate 507 s)
+// postgres-suite: postgres-127 (estimate 507 s)
 /**
  * BATCH-254: one action that waits for the customer's signature
  * (SIGNED-MOVE-1) and for an approval (APPROVAL-FORM-2). Both must hold. The

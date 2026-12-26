@@ -138,7 +138,8 @@ export class LinkedStepRefusalError extends Error {
   }
 }
 
-/** RFC 4122 name-based UUID (version 5, SHA-1) under a UUID namespace. */
+/** RFC 4122 name-based UUID (version 5, SHA-1) under a UUID namespace.
+ * This is a stored name, not a secret or a signature: it must not change. */
 export function uuidV5(namespace: string, name: string): string {
   const ns = Buffer.from(namespace.replace(/-/gu, ''), 'hex');
   if (ns.length !== 16) throw new TypeError('namespace is not a UUID');
@@ -737,6 +738,7 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_SLIP_WAITING':
     case 'LINE_STOCK_HOLD_REFUSED':
     case 'LINE_STOCK_DRAFT_REFUSED':
+    case 'LINE_STOCK_PARTS_OUT': // TAKEN-LINE-1: parts are out for B's line; says how many.
     case 'INVENTORY_STOCK_BOOKED': // BOOKED-STOCK-1: stock its move would hold is a booked unit's.
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
     case 'MODULE_RECORD_KEPT': // JOB-RIGHT-1: B stays as it was agreed; says so.

@@ -92,6 +92,7 @@ export function workPlanForm(offer: WorkPlanOffer): string {
       )
       .join('') +
     optional('afterRelationId', 'What it waits for', offer.waits) +
+    optional('withRelationId', 'What it starts together with', offer.waits) +
     optional('earliestFieldId', 'Not before', offer.dates) +
     optional('fixedFieldId', 'Fixed date', offer.dates) +
     optional('dueFieldId', 'Due date', offer.dates) +

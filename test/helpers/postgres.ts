@@ -72,10 +72,15 @@ export interface EphemeralPostgresOptions {
 export const LINEAGE_INSTALL_VOLUME: Readonly<EphemeralPostgresOptions> =
   Object.freeze({ dataSizeMegabytes: 1024 });
 
+/** The registry could not be reached or broke off: nothing was started yet. */
+const REGISTRY_UNREACHED =
+  /docker: (?:Error response from daemon: )?[^\n]*(?:received unexpected HTTP status: 5\d\d|TLS handshake timeout|i\/o timeout|Client\.Timeout exceeded|context deadline exceeded|connection reset by peer|connection refused|unexpected EOF|: EOF|no such host|503 Service Unavailable|502 Bad Gateway|504 Gateway)/iu;
+
 /**
- * If Docker Hub throttles or refuses a public manifest before startup, the public
- * mirror can supply the exact same digest. Keep the container arguments,
- * guardian and all readiness checks. Never retry a database or runtime error.
+ * If Docker Hub throttles, refuses a public manifest or cannot be reached before
+ * startup, the public mirror can supply the exact same digest. Keep the container
+ * arguments, guardian and all readiness checks. Never retry a database or runtime
+ * error.
  */
 export async function startTestPostgres(
   options: readonly string[],
@@ -95,9 +100,12 @@ export async function startTestPostgres(
     if (
       typeof stderr !== 'string' ||
       !stderr.includes(`Unable to find image '${postgresTestImage}' locally`) ||
-      (!/docker: Error response from daemon: [^\n]*toomanyrequests:/iu.test(
-        stderr,
-      ) &&
+      // The image arrived: whatever failed then is the database's own.
+      stderr.includes('Status: Downloaded newer image') ||
+      (!REGISTRY_UNREACHED.test(stderr) &&
+        !/docker: Error response from daemon: [^\n]*toomanyrequests:/iu.test(
+          stderr,
+        ) &&
         !stderr.includes(
           `"https://registry-1.docker.io/v2/library/postgres/manifests/${postgresTestImage.split('@')[1]}": unauthorized:`,
         ))
@@ -557,6 +565,14 @@ async function docker(
       maxBuffer,
     });
   } catch (error) {
-    throw new Error(`docker ${arguments_[0] ?? ''} failed`, { cause: error });
+    // The reporter prints no cause: the last words of docker stand in the message.
+    const said =
+      arguments_[0] === 'run' && error instanceof Error && 'stderr' in error
+        ? String(error.stderr).trim().split('\n').at(-1)
+        : '';
+    throw new Error(
+      `docker ${arguments_[0] ?? ''} failed${said ? `: ${said.slice(0, 300)}` : ''}`,
+      { cause: error },
+    );
   }
 }

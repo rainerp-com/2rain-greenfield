@@ -6589,6 +6589,60 @@ for (const variant of [false, true]) {
   });
 }
 
+for (const withheld of [false, true])
+  test(`BATCH-274: what a placement leaves to do is read before the ${withheld ? 'withheld' : 'saved'} document is left`, async () => {
+    const f = await orderEntryWitness(true);
+    const editor = (await f.open())!;
+    const definition = f.form.documentEditor!;
+    const followUp = readCompiledSurfaceDataBinding(
+      f.view,
+      f.surfaces.find(
+        (surface) => surface.surfaceId === definition.recordSurfaceId,
+      )!,
+    ).operations.find(
+      (operation) => operation.operationId === definition.saveThen!.operationId,
+    )!;
+    const todo = 'An Inspection is needed now, and is not made by this.';
+    const gateways = placementWitnessGateways(
+      f,
+      followUp,
+      async (_operationId, rawInput) => {
+        const { recordId } = asRecord(rawInput);
+        const stored = f.executor.rows.get(String(recordId))!;
+        // The witness only refuses otherwise; here the press succeeds.
+        return {
+          outcome: 'succeeded',
+          capabilityResult: { notes: [todo] },
+          readBack: withheld ? null : stored,
+          unsupportedReason: null,
+          trust: {
+            changeDocumentId: randomUUID(),
+            domainEventId: randomUUID(),
+            invocationId: randomUUID(),
+            outboxId: randomUUID(),
+          },
+        } as never;
+      },
+    );
+    const placed = await submitSurfaceRuntimeIntent(
+      f.view,
+      f.url.pathname + f.url.search,
+      {
+        draftSession: hiddenValue(editor.slots!.keyFacts!, 'draftSession'),
+        draftVersion: hiddenValue(editor.slots!.keyFacts!, 'draftVersion'),
+        draftAction: 'saveThen',
+        ...f.values(editor),
+      },
+      gateways,
+    );
+    assert.equal(placed.statusCode, 200);
+    assert.ok(placed.html.includes(todo), placed.html.slice(-1500));
+    assert.match(
+      placed.html,
+      withheld ? /READBACK_WITHHELD/u : /data-save-said[\s\S]*Open document/u,
+    );
+  });
+
 for (const variant of [false, true]) {
   test(`INTERACT-1 Save draft cancels earlier placement intent after a correctable ${variant ? 'PO' : 'SO'} partial save`, async () => {
     const f = await orderEntryWitness(variant);

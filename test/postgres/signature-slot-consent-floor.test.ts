@@ -1,4 +1,4 @@
-// postgres-suite: postgres-2 (estimate 931 s)
+// postgres-suite: postgres-5 (estimate 1027 s)
 /**
  * SIGN-SLOT-CUSTOMIZE slice S2 on PostgreSQL (design note sections 4.3, 4.4, 6
  * and 8; migration 0138). The stored consent floor is read from the session's

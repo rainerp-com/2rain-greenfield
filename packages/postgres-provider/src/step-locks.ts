@@ -28,6 +28,7 @@ import {
   recordDraftKey,
   shareDraftKey,
 } from './docgen-open-drafts.js';
+import { DueTermsRefusal } from './due-terms.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { linkableBooking } from '../../canonical-model/src/linked-step.js';
 import { stepFamily } from '../../canonical-model/src/step-catalog.js';
@@ -385,6 +386,11 @@ export async function sharedDraftOf(
     environmentId: scope.environmentId,
     company,
     ...place,
+    pressed: { entityId: generation.sourceEntityId, recordId },
+  }).catch((error: unknown) => {
+    // The step itself says in words what is wrong with the days.
+    if (error instanceof DueTermsRefusal) return undefined;
+    throw error;
   });
   return found ? [found] : [];
 }

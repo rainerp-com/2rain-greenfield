@@ -1073,6 +1073,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/docgen-time.ts',
     // NUMBER-OWN-1: when a record was made, for “the oldest first”.
     'packages/postgres-provider/src/give-numbers.ts',
+    // MONEY-ASKS-1: which action issued a hold; see below.
+    'packages/postgres-provider/src/held-worth.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
     'packages/postgres-provider/src/open-accounts.ts',
     // HISTORY-1: the list of changes itself; see below.
@@ -1125,6 +1127,23 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     late,
     /`SELECT asked\.id,\n\s+to_char\(\(\(CASE WHEN moved\.state = \$5 THEN moved\.at\n[\s\S]{0,160}'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
     'Late returns something of a change document but a day',
+  );
+  // MONEY-ASKS-1: it finds the action that issued a hold and takes the
+  // sentence that action wrote, no value of the document; the figures in it
+  // only for one who may read every list they come from.
+  const held = source('held-worth');
+  assert.doesNotMatch(held, /\bchanges\b|\b(?:oldState|newState)\b/u);
+  assert.deepEqual(
+    held.match(/SELECT [^\n]*trust_business_change_documents[^\n]*/gu),
+    [
+      "SELECT i.metadata->$3->>'value' AS said FROM platform.trust_business_change_documents d",
+    ],
+    'what a hold says reads more of a change document than its action',
+  );
+  assert.match(
+    held,
+    /about\.length && about\.every\(\(one\) => told\.has\(one\)\)\n\s+\? rows\[0\]\.said/u,
+    'what a hold says is told before asking for the right',
   );
   // WAITING-STOCK-1: the day and hour a line or its record was made, no more.
   const waiting = source('waiting-stock');

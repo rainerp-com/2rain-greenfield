@@ -1,4 +1,4 @@
-// postgres-suite: postgres-502 (estimate 240 s)
+// postgres-suite: postgres-575 (estimate 240 s)
 /**
  * SALES-TAX-T4A clicked in a real browser: a rule entered on the page "Sales
  * tax", one that puts a planned rule out of use, two people at once; the rules

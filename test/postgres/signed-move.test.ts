@@ -1,4 +1,4 @@
-// postgres-suite: postgres-87 (estimate 514 s)
+// postgres-suite: postgres-34 (estimate 739 s)
 /**
  * SIGNED-MOVE-1: a person's move waits for the contact's signature on the
  * record as it is now. Both record types below are built through Customize;

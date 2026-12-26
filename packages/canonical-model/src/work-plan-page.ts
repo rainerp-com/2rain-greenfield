@@ -1,7 +1,18 @@
-import type { WorkMark, WorkNotPlanned, WorkPhase } from './work-plan.js';
+import type {
+  WorkMark,
+  WorkNotPlanned,
+  WorkPhase,
+  WorkStart,
+} from './work-plan.js';
 
 /** SHOP-PLAN-1: what one reader may see of a plan. Work they may not read has
  * no line here: its hours are in `other`, per resource and day. */
+export interface WorkPlanNames {
+  /** Those the reader may read, by name. */
+  readonly work: readonly WorkPlanName[];
+  /** Some may not be read: that there are any is all that is said. */
+  readonly other: boolean;
+}
 export interface WorkPlanLine {
   readonly recordId: string;
   readonly label: string;
@@ -21,7 +32,31 @@ export interface WorkPlanLine {
     readonly label: string | null;
     /** When it ends, only for work the reader may read. */
     readonly end: string | null;
+    /** Only on agreed work that waits for a quote the reader may read. */
+    readonly quoted?: true;
   } | null;
+  /** PLAN-DATES-1: which day decided the start; only for work with a typed day
+   * beside work before it, and for work that starts together with other work. */
+  readonly begins?: WorkStart;
+  readonly together?: {
+    readonly names: WorkPlanNames;
+    /** Those that have begun already. */
+    readonly begun: WorkPlanNames;
+    /** Whose day, earlier work or booking decided. Of a cause that lies with
+     * work the reader may not read, only that: no kind, day or hour of it. */
+    readonly of: WorkPlanNames;
+    /** Who had no free hours then. */
+    readonly room: WorkPlanNames;
+    /** The common time of day, such as `12:00`. */
+    readonly at: string | null;
+    /** Those it does not start with, one of them being booked; also every
+     * other the reader may not read, without the reason. */
+    readonly apart: WorkPlanNames;
+    /** Those it does not start with because a quote never holds agreed work. */
+    readonly unheld: WorkPlanNames;
+  };
+  /** The records of the circle, or the partners that stop it. */
+  readonly stoppedBy?: WorkPlanNames;
 }
 export interface WorkPlanDay {
   /** Seconds the resource gives this day, all places together. */

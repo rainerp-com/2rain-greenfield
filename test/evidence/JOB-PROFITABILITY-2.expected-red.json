@@ -56,7 +56,7 @@
     {
       "name": "jp2-document-line-keeps-link",
       "claim": "An invoice or bill line that links to a cost-object record carries that record into the posting facts, so its journal line stores it.",
-      "file": "db/migrations/0188_open_item_line_cost_object.sql",
+      "file": "db/migrations/0326_result_marks.sql",
       "original": "CASE WHEN linked ? (l->>'lineId') THEN",
       "replacement": "CASE WHEN false THEN",
       "test": {
@@ -83,9 +83,9 @@
     {
       "name": "jp2-document-leg-keeps-link",
       "claim": "Each split counter leg keeps the record its lines name when it reaches the journal writer.",
-      "file": "db/migrations/0188_open_item_line_cost_object.sql",
-      "original": "|| CASE WHEN part.member IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('costObject',part.member) END",
-      "replacement": "|| '{}'::jsonb",
+      "file": "db/migrations/0326_result_marks.sql",
+      "original": "        || part.mark); END LOOP;",
+      "replacement": "        || '{}'::jsonb); END LOOP;",
       "test": {
         "files": ["test/postgres/open-item-line-cost-object.test.ts"]
       },

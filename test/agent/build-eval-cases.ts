@@ -3882,6 +3882,14 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over the listed journal); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    // SHOP-RESULT-1A: scored offline by a scripted model over a listed offer
+    // (test/unit/declare-result-mark-customize.test.ts).
+    declareResultMark: {
+      since: '2026-12-25',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     // BOM-1: scored offline by a scripted model over a listed offer
     // (test/unit/line-fill-member.test.ts).
     declareLineFill: {
@@ -3982,6 +3990,14 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed parts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    // RECORD-FOLLOWS-1: scored offline by a scripted model through the same
+    // member the Customize form saves (declare-follower-customize.test.ts).
+    declareFollower: {
+      since: '2026-12-25',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed buttons, dates, stages and actions); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     declareStepDeadline: {
       since: '2026-12-24',
       owner: 'orchestrator: live-scored eval wave',
@@ -4009,6 +4025,13 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'orchestrator: live-scored eval wave',
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // MONEY-ASKS-1: the same, in test/unit/declare-held-money-customize.test.ts.
+    declareHeldMoney: {
+      since: '2026-12-25',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed kind of held money); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     // SANDBOXED-LOGIC-1: scored offline by a scripted model through the
     // same member the Customize form saves (test/unit/logic-block.test.ts).
@@ -4084,6 +4107,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'MOVE-IN-1',
       reason:
         'Its base is an invoice with its open-item role and a posting rule, which no case installs yet (as for declareOpenItem); parity of form and drafter is asserted in opening-bills-customize.test.ts.',
+    },
+    declareDueTerms: {
+      since: '2026-12-25',
+      owner: 'CUSTOMER-TERMS-1',
+      reason:
+        'Its base is an invoice with its open-item role, which no case installs yet (as for declareOpenItem); parity of form and drafter is asserted in declare-due-terms-customize.test.ts.',
     },
     declareOpenItemApplication: {
       since: '2026-11-29',

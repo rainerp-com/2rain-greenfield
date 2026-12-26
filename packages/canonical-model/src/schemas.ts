@@ -85,6 +85,7 @@ import { reportChartSchema } from './report-chart.js';
 import { monthlyBookSchemas } from './monthly-books.js';
 import { orderedCostSchemas } from './ordered-cost.js';
 import { dueAgainSchemas } from './due-again-schema.js';
+import { recordFollowerSchemas } from './record-follower-schema.js';
 import {
   MAXIMUM_LINKED_FILTERS,
   MAXIMUM_LINKED_VALUES,
@@ -3714,6 +3715,8 @@ const ledgerDimensions = z
         .regex(/^[a-z][A-Za-z0-9]{0,63}$/u)
         .refine((id) => id !== 'costObject'),
       entityId: CanonicalIdSchema,
+      /** SHOP-RESULT-1A: what the company calls this kind, in its own words. */
+      label: LabelSchema.optional(),
     }),
   )
   .min(1)
@@ -3732,6 +3735,7 @@ const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 const dueAgain = dueAgainSchemas(CanonicalIdSchema);
+const recordFollowers = recordFollowerSchemas(CanonicalIdSchema);
 // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
 const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
 const firstPages = firstPageSchemas(CanonicalIdSchema);
@@ -4270,6 +4274,7 @@ const v6NormalizedShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
   ...stepDeadlines,
@@ -4467,6 +4472,7 @@ const v6AuthoredShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
   ...stepDeadlines,

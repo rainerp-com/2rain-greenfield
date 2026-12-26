@@ -261,22 +261,26 @@ export async function broken(w: W) {
   assert.equal(await w.at(hose, w.main), 12);
   assert.equal(await w.shelf(hose), '13 / 64.13');
 }
-/** S30: a line whose parts are out is lowered and removed without a word. */
+/** S30: a line whose parts are out is lowered and removed only once they are
+ * back; the words name how many are out and the slip. */
 export async function lineGone(w: W) {
   const hose = await w.item('Hose S30 b');
   await w.buy(hose, '10', '4');
   const { id, lines } = await w.job('S30 b', [{ item: hose, needed: '5' }]);
   const slip = await w.take(id);
-  assert.equal(
+  const out =
+    /5 EA taken from stock and not put back, so this line cannot be (lowered to 1|removed)\./u;
+  assert.match(
     await w.said(w.edit(PART_LINE, lines[0]!, { needed: '1' })),
-    'done',
+    out,
   );
-  assert.equal(await w.archive(PART_LINE, lines[0]!), 'succeeded');
-  // The parts are not lost: they stay the job's cost, and come back by slip.
+  assert.match(await w.archive(PART_LINE, lines[0]!), out);
+  // They stay the job's cost until they come back by slip.
   assert.equal((await costs(w, id)).parts, '20.00');
   await w.putBack(slip, ['5']);
   assert.equal(await w.shelf(hose), '10 / 40.00');
   assert.equal((await costs(w, id)).parts, '0.00');
+  assert.equal(await w.archive(PART_LINE, lines[0]!), 'succeeded');
 }
 /** S31, first case */
 export async function average(w: W) {
@@ -358,7 +362,8 @@ export async function stillToCome(w: W) {
   await w.move(JOB, id, 'close');
   assert.equal(await held(w, line), 0);
   assert.equal(await w.shelf(part), '2 / 2.00');
-  // TODAY WRONG: the 2 still to come stay on the order, and it says so.
+  // Nobody chose to take the 2 still to come off the order, so they stay, and
+  // it says so. The question before the yes: `taken-line-clicks`.
   assert.match(
     await w.recordPage(ORDER, order.id),
     /No longer needed there: the record is Closed\. What arrives is free stock\./u,
@@ -422,11 +427,19 @@ export async function voiding(w: W) {
     await w.said(w.edit(`${BILL}_lines`, line!.recordId, { amount: '1' })),
     /“Amount” was issued and cannot change\./u,
   );
-  // Void asks no reason, and always frees the work: "Let it go" is nowhere.
+  // A step of another press gives no answer: the work is billed again. The page
+  // asks (`money-asks-void`); its other answer keeps the work from a bill.
   assert.equal(await w.voided(BILL, bill), 'done');
   assert.deepEqual(await gained(), {});
   const again = (await w.button(id, COSTS)).documentId!;
   assert.deepEqual(await amounts(w, again), ['182.00']);
+  assert.equal(await w.issue(BILL, again), '182.00');
+  assert.equal(
+    await w.voided(BILL, again, { reason: 'A gift', again: 'notBilled' }),
+    'done',
+  );
+  assert.deepEqual(await gained(), {});
+  assert.match(await w.said(w.button(id, COSTS)), /Nothing new to bill/u);
 }
 /** S1 f: the visit is an entry of the other costs, billed whole and once. */
 export async function visit(w: W) {

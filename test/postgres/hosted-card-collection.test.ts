@@ -1,4 +1,4 @@
-// postgres-suite: postgres-8 (estimate 833 s)
+// postgres-suite: postgres-1 (estimate 1068 s)
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';

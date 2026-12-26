@@ -24,11 +24,12 @@ export interface Page {
 
 const plain = (html: string) =>
   html
-    .replace(/<(?:style|script)[\s\S]*?<\/(?:style|script)>/gu, ' ')
+    .replace(/<(?:style|script)\b[\s\S]*?<\/(?:style|script)\b[^>]*>/giu, ' ')
     .replace(/<[^>]+>/gu, ' ')
-    .replaceAll('&amp;', '&')
     .replaceAll('&quot;', '"')
     .replaceAll('&#39;', "'")
+    // Last, so that an escaped entity is decoded once, not twice.
+    .replaceAll('&amp;', '&')
     .replace(/\s+/gu, ' ');
 const attribute = (tag: string, name: string) =>
   new RegExp(` ${name}="([^"]*)"`, 'u').exec(tag)?.[1];

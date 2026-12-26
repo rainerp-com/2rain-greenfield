@@ -76,6 +76,7 @@ import {
   LINE_STOCK_DELIVERED_WITH,
   LINE_STOCK_QUANTITIES,
   LineStockBinding,
+  endsOrderedFor,
 } from '../../canonical-model/src/line-stock.js';
 import {
   postsStockDifference,
@@ -172,7 +173,9 @@ import {
 } from './request-runtime-view.js';
 import type { DocumentEmailBinding } from '../../canonical-model/src/document-email.js';
 import type { DocumentSendOperationBinding } from '../../canonical-model/src/document-send.js';
+import type { BillAgainBinding } from '../../canonical-model/src/open-item-void.js';
 import { documentEmailOperations } from './document-email-operations.js';
+import { billAgainOperations } from './bill-again-operations.js';
 import { documentSendOperations } from './document-send-operations.js';
 import { carryFault } from './operation-fault.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
@@ -217,7 +220,29 @@ import {
   type StepDraftLines,
   type StepFigures,
   StepOutcomeChanged,
+  withDueDate,
 } from './step-actions.js';
+import {
+  boundFollowersOf,
+  type BoundFollower,
+} from '../../canonical-model/src/record-follower.js';
+import {
+  followDigest,
+  RecordFollowsRefusal,
+  RecordFollowsReview,
+  type FollowLine,
+} from './record-follows.js';
+import {
+  entriesReached,
+  pressWithFollowers,
+  tellAfterPosting,
+  type FollowChange,
+  type FollowDoors,
+  type FollowHost,
+  type FollowReach,
+  type FollowRecord,
+  type FollowRequest,
+} from './record-follows-press.js';
 import {
   otherHalves,
   PAIRED_ARGUMENT,
@@ -355,6 +380,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
    * from the type's own Issue when the catalog is read.
    */
   readonly documentSend?: DocumentSendOperationBinding;
+  /** MONEY-ASKS-1: "Bill it again", derived from the type's own Void. */
+  readonly billAgain?: BillAgainBinding;
   /** SEND-MAIL-1: "Send by email". Worked out in the same way. */
   readonly documentEmail?: DocumentEmailBinding;
   readonly effect: {
@@ -760,6 +787,9 @@ export interface LineFillPreview {
   };
 }
 export interface SemanticOperationExecutor {
+  /** RECORD-FOLLOWS-1: the reads and the one commit of a press whose record
+   * is followed by others. */
+  readonly follows?: FollowHost<IssuedRequestRuntimeView> | undefined;
   /** GREEN-TAG-1: runs a step and the record it opens in one commit. */
   readonly openedRecords?: OpenedRecordHost | undefined;
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
@@ -973,6 +1003,10 @@ export interface OperationReview {
   /** CREDIT-PART-1: the summary names credit of the customer on no invoice, so
    * no words after it suggest a refund as if none had been given. */
   readonly otherCreditNamed?: true;
+  /** CUSTOMER-TERMS-1: when it is due and who said it, for the person who
+   * issues it. A list tells the date among its own facts instead: the approver
+   * may not be allowed to read who said it, and the total did not change. */
+  readonly dueWords?: string;
 }
 
 export function requiresIssueReview(
@@ -1521,6 +1555,9 @@ export interface TrustedSemanticOperationInvocation {
   readonly recordCompanyId?: string;
   /** GREEN-TAG-1: the opened record the person's yes named. */
   readonly opening?: ConfirmedOpening;
+  /** RECORD-FOLLOWS-1: a digest of what the person read this press does to
+   * the records that follow. It opens nothing: the press compares it. */
+  readonly follows?: string;
 }
 
 export interface RegisteredOperationPreconditionEvaluation {
@@ -1742,6 +1779,7 @@ export class SemanticOperationMediationAuthority {
     channel: TrustedInvocationChannel,
     recordCompanyId?: string | null,
     opening?: ConfirmedOpening,
+    follows?: string,
   ): TrustedSemanticOperationInvocation {
     assertRequestRuntimeView(view);
     if (!isInvocationChannel(channel)) {
@@ -1753,6 +1791,7 @@ export class SemanticOperationMediationAuthority {
       channel,
       ...(recordCompanyId ? { recordCompanyId } : {}),
       ...(opening ? { opening } : {}),
+      ...(follows ? { follows } : {}),
     });
     this.#issuedInvocations.set(invocation, view);
     return invocation;
@@ -2529,7 +2568,13 @@ export class SemanticOperationGateway {
             ({ stepId }) => !without.includes(stepId),
           )
         : listed;
-    const ends = !!definition && letsGoOfOthers(catalog, definition);
+    const ends =
+      !!definition &&
+      (letsGoOfOthers(catalog, definition) ||
+        // TAKEN-LINE-1: what is still on order for it is said before the yes.
+        [definition.operationId, ...movedBesides(definition)].some((id) =>
+          endsOrderedFor(view.projections.operation.payload, id),
+        ));
     if (
       definition?.lifecycle !== 'active' ||
       (definition.effect.kind !== 'transitionStateEffect' && !ends) ||
@@ -3061,7 +3106,7 @@ export class SemanticOperationGateway {
         ),
       };
     }
-    const review = await executor.prepareIssueReview({
+    const { dueWords, ...read } = await executor.prepareIssueReview({
       ...(access && application
         ? {
             targetIssueSourceRead: access.read,
@@ -3077,7 +3122,10 @@ export class SemanticOperationGateway {
       recordId,
       company,
     });
-    if (!rendered) return { review, grant: '' };
+    if (!rendered) return { review: read, grant: '' };
+    const review = dueWords
+      ? { ...read, summary: `${read.summary} ${dueWords}` }
+      : read;
     return {
       review,
       grant: await this.mediation.renderConfirmationGrant(
@@ -3791,6 +3839,331 @@ export class SemanticOperationGateway {
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
     const definition = this.#pressed(view, requestInput);
+    // RECORD-FOLLOWS-1: what follows the record this changes is done with it.
+    const entries = definition ? this.#followedBy(view, definition) : [];
+    const posted =
+      definition && !entries.length
+        ? this.#followedPosting(view, definition)
+        : [];
+    if (definition && posted.length) {
+      const told = await tellAfterPosting(
+        this.#followDoors(view, requestInput, invocation, definition, posted),
+        view,
+        parseSemanticOperationRequest(requestInput),
+      );
+      return told.lines.length
+        ? withFollowNotes(told.result, told.lines)
+        : told.result;
+    }
+    if (!definition || !entries.length)
+      return this.#invokeAlone(view, requestInput, invocation, definition);
+    try {
+      const { result, lines } = await this.#pressFollowed(
+        view,
+        requestInput,
+        invocation,
+        definition,
+        entries,
+      );
+      return lines.length ? withFollowNotes(result, lines) : result;
+    } catch (error) {
+      // A question to the person is no refused attempt; and what the press
+      // itself refused inside a larger commit is recorded there already.
+      if (
+        error instanceof RecordFollowsReview ||
+        (this.executor?.follows?.inside(view) &&
+          !(error instanceof RecordFollowsRefusal))
+      )
+        throw error;
+      const denied = error instanceof SemanticOperationPolicyDeniedError;
+      await this.#recordNonAccepted(
+        view,
+        invocation,
+        definition.operationId,
+        denied ? 'DENIED' : 'FAILED',
+        stableFailureCode(error),
+        denied ? 'DENY' : 'ALLOW',
+        view.entryPolicyVersion,
+        linkedStepFailureDetails(error),
+      );
+      throw typedOperationFailure(error);
+    }
+  }
+
+  /**
+   * RECORD-FOLLOWS-1: what this press would do to the records that follow,
+   * found by doing it and undoing it. Null: nothing, or it cannot be done; the
+   * press itself then says why.
+   */
+  async previewFollows(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+  ): Promise<{
+    readonly sentences: readonly string[];
+    readonly digest: string;
+  } | null> {
+    assertRequestRuntimeView(view);
+    const definition = this.#pressed(view, requestInput);
+    const entries = definition ? this.#followedBy(view, definition) : [];
+    if (!definition || !entries.length) return null;
+    const { lines } = await this.#pressFollowed(
+      view,
+      requestInput,
+      invocation,
+      definition,
+      entries,
+      true,
+    );
+    return lines.length
+      ? {
+          sentences: lines.map(({ text }) => text),
+          digest: followDigest(lines),
+        }
+      : null;
+  }
+
+  /** The entries a press of this operation may set off, its steps included. */
+  #followedBy(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+  ): readonly BoundFollower[] {
+    const entries = boundFollowersOf(view.projections.surface.payload);
+    if (
+      !entries.length ||
+      definition.lifecycle !== 'active' ||
+      this.executor?.follows?.verifying()
+    )
+      return [];
+    const made = (operationId: string) => {
+      const target = generationTarget(view, operationId);
+      return target ? [target] : [];
+    };
+    return entriesReached(entries, [
+      ...('entity' in definition.effect
+        ? [definition.effect.entity.targetId]
+        : 'lineFill' in definition && definition.lineFill
+          ? [definition.lineFill.targetEntity]
+          : made(definition.operationId)),
+      ...(definition.opens ? [definition.opens.entityId] : []),
+      ...this.#linkedOpenings(view, definition).map(
+        ({ opens }) => opens.entityId,
+      ),
+      ...(declaresLinkedStep(definition)
+        ? definition.effect.linkedSteps.flatMap((step) => [
+            step.targetEntityId,
+            ...made(step.operationId),
+          ])
+        : []),
+    ]);
+  }
+
+  /** The entries whose answer a posting of this very record may change: it is
+   * received, finished, issued or void by an engine's own commit. */
+  #followedPosting(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+  ): readonly BoundFollower[] {
+    const entries = boundFollowersOf(view.projections.surface.payload);
+    const own = postedType(definition);
+    if (
+      !entries.length ||
+      !own ||
+      definition.lifecycle !== 'active' ||
+      !this.executor?.follows ||
+      this.executor.follows.verifying()
+    )
+      return [];
+    // DROP-SHIP-1: goods that leave with the arrival are a second document.
+    const others = otherHalves(
+      view.projections.operation.payload,
+      definition.operationId,
+    );
+    const types = [
+      own,
+      ...readPinnedOperationCatalog(view).flatMap((op) =>
+        others.includes(op.operationId) ? [postedType(op)] : [],
+      ),
+    ];
+    return entries.filter(
+      (entry) =>
+        types.includes(entry.sourceEntityId) ||
+        (entry.aboveEntityId !== undefined &&
+          types.includes(entry.aboveEntityId)),
+    );
+  }
+
+  /** Which records this request changes, and under which keys it makes any. */
+  #followReach(
+    view: IssuedRequestRuntimeView,
+    request: FollowRequest,
+  ): FollowReach {
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === request.operationId,
+    );
+    const input = isRecord(request.input) ? request.input : {};
+    if (!definition) return { records: [], named: [], makes: [], steps: [] };
+    const records: FollowRecord[] = [];
+    if (typeof input.recordId === 'string') {
+      const { recordId } = input;
+      const fills = 'lineFill' in definition ? definition.lineFill : undefined;
+      const entityId =
+        'entity' in definition.effect
+          ? definition.effect.entity.targetId
+          : (fills?.targetEntity ?? postedType(definition));
+      const change: FollowChange | undefined = fills
+        ? { kind: 'lines' }
+        : followChange(definition);
+      if (entityId)
+        records.push({ entityId, recordId, ...(change ? { change } : {}) });
+    }
+    const steps = declaresLinkedStep(definition)
+      ? definition.effect.linkedSteps
+      : [];
+    const reviewed = ReviewedLinkedSteps.safeParse(input.linkedSteps).data;
+    const does = (reviewed ?? []).flatMap((told) => {
+      const compiled = steps.find(({ stepId }) => stepId === told.stepId);
+      return compiled && runsStep(told) ? [{ compiled, reviewed: told }] : [];
+    });
+    const catalog = readPinnedOperationCatalog(view);
+    for (const { compiled, reviewed: told } of does) {
+      const step = catalog.find(
+        (op) => op.operationId === compiled.operationId,
+      );
+      const change = step && followChange(step);
+      records.push({
+        entityId: compiled.targetEntityId,
+        recordId: told.targetRecordId,
+        ...(change ? { change } : {}),
+      });
+    }
+    // The company's own record is no link of the design.
+    const above = new Map(
+      boundFollowersOf(view.projections.surface.payload).flatMap((entry) => [
+        ...(entry.above && entry.aboveEntityId
+          ? [[entry.above.relationId, entry.aboveEntityId] as const]
+          : []),
+        ...(entry.lineOf
+          ? [[entry.lineOf.relationId, entry.lineOf.entityId] as const]
+          : []),
+      ]),
+    );
+    const links = [
+      ...Object.entries(isRecord(input.relations) ? input.relations : {}),
+      ...(definition.effect.kind === 'setRelationEffect'
+        ? [[definition.effect.relationId ?? '', input.target] as const]
+        : []),
+    ];
+    return {
+      records,
+      named: links.flatMap(([relationId, recordId]) => {
+        const entityId = above.get(relationId);
+        return entityId && typeof recordId === 'string'
+          ? [{ entityId, recordId }]
+          : [];
+      }),
+      makes: [
+        ...(generationTarget(view, definition.operationId)
+          ? [request.idempotencyKey]
+          : []),
+        ...steps
+          .filter(({ operationId }) => generationTarget(view, operationId))
+          .map(({ stepId }) => stepRequestKey(request.idempotencyKey, stepId)),
+      ],
+      steps: does,
+    };
+  }
+
+  async #pressFollowed(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition,
+    entries: readonly BoundFollower[],
+    ask = false,
+  ) {
+    this.mediation.assertInvocation(view, invocation);
+    const host = this.executor?.follows;
+    // Never the press alone: without a host nothing is recorded.
+    if (!host)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    const request = parseSemanticOperationRequest(requestInput);
+    const input = isRecord(request.input) ? request.input : {};
+    const { channel, recordCompanyId } = invocation;
+    return pressWithFollowers(
+      this.#followDoors(view, requestInput, invocation, definition, entries),
+      view,
+      request,
+      recordCompanyId ??
+        (typeof input.legalEntityId === 'string' ? input.legalEntityId : null),
+      entries,
+      attemptIdOf([request.idempotencyKey]),
+      {
+        ...(ask ? { ask: true as const } : {}),
+        read: invocation.follows,
+        channel,
+      },
+    );
+  }
+
+  #followDoors(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition,
+    entries: readonly BoundFollower[],
+  ): FollowDoors<IssuedRequestRuntimeView, SemanticOperationResultEnvelope> {
+    const host = this.executor?.follows;
+    if (!host)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    return {
+      host,
+      entries,
+      reach: (own, asked) => this.#followReach(own, asked),
+      opened: (result) => OPENED.get(result) ?? [],
+      press: (own) =>
+        this.#invokeAlone(own, requestInput, invocation, definition),
+      deed: (own, deed, company) => {
+        const operation = readPinnedOperationCatalog(own).find(
+          (op) => op.operationId === deed.operationId,
+        );
+        return this.#invokeOne(
+          own,
+          Object.freeze({
+            ...deed,
+            confirmationGrant:
+              operation?.confirmation === 'humanRequired'
+                ? this.mediation.issueOrdinaryGrant(
+                    own,
+                    deed.operationId,
+                    deed.input,
+                  )
+                : null,
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          }),
+          this.mediation.issueInvocation(own, invocation.channel, company),
+          true,
+        );
+      },
+      may: async (own, operationId, company) =>
+        (await this.previewTaskEligibility(own, [operationId], company)) ===
+        'eligible',
+      mayRead: async (own, operationId, record, company) =>
+        (await this.#mayReadLinkedMoveTarget(own, operationId, company)) &&
+        (await this.#mayTouch(own, [record])),
+      mayReadType: (own, operationId, company) =>
+        this.#mayReadLinkedMoveTarget(own, operationId, company),
+      key: stepRequestKey,
+    };
+  }
+
+  /** One press as it is without followers. */
+  async #invokeAlone(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition | undefined,
+  ): Promise<SemanticOperationResultEnvelope> {
     if (definition?.opens && definition.lifecycle === 'active')
       return this.#invokeOpening(view, requestInput, invocation, definition, [
         { step: definition, opens: definition.opens },
@@ -3936,8 +4309,12 @@ export class SemanticOperationGateway {
               step,
             }),
           );
-        const first = opened.find((one) => one !== null);
-        return first ? withOpened(result, first) : result;
+        const [first, ...others] = opened.filter((one) => one !== null);
+        if (!first) return result;
+        const answer = withOpened(result, first);
+        // The page names the first; what follows is asked of each.
+        if (others.length) OPENED.set(answer, others);
+        return answer;
       });
     } catch (error) {
       if (this.executor)
@@ -4658,12 +5035,15 @@ export class SemanticOperationGateway {
             day: maker.day ?? null,
             ...(step.tells
               ? {
-                  issued: await this.#describeIssued(
-                    own,
-                    operation,
-                    step.tells,
-                    recordId,
-                    company,
+                  issued: withDueDate(
+                    await this.#describeIssued(
+                      own,
+                      operation,
+                      step.tells,
+                      recordId,
+                      company,
+                    ),
+                    review.input,
                   ),
                 }
               : {}),
@@ -4949,6 +5329,7 @@ export class SemanticOperationGateway {
     if (press === null || press === 'done')
       throw new SemanticOperationConfirmationStaleError(operationId);
     const halves: { operationId: string; review: OperationReview }[] = [];
+    const others: FollowRecord[] = [];
     let result: SemanticOperationResultEnvelope | undefined;
     let made: string | undefined;
     const succeeded = (one: SemanticOperationResultEnvelope) => {
@@ -4998,6 +5379,14 @@ export class SemanticOperationGateway {
             await invoke(asker, id, review.input, key, true),
           );
           if (step.do === 'pressed') result = done;
+          // RECORD-FOLLOWS-1: what follows the other half is told as well.
+          const type = postedType(
+            readPinnedOperationCatalog(asker).find(
+              (op) => op.operationId === id,
+            )!,
+          );
+          if (step.do !== 'pressed' && type)
+            others.push({ entityId: type, recordId: from });
         },
       );
     }
@@ -5007,6 +5396,7 @@ export class SemanticOperationGateway {
       )
       .join('.');
     if (!result) throw new SemanticOperationExecutionFailedError();
+    if (others.length) OPENED.set(result, others);
     if (told !== null && now !== told)
       throw new SemanticOperationConfirmationStaleError(operationId);
     return { result, halves, press, told: now };
@@ -6355,6 +6745,7 @@ function parseOperationCatalogPayload(
   }
   for (const operation of [
     ...documentSendOperations(operations),
+    ...billAgainOperations(operations),
     ...(payload.documentEmails === undefined
       ? []
       : documentEmailOperations(payload.documentEmails, operations)),
@@ -6400,6 +6791,11 @@ const billsWork = (view: IssuedRequestRuntimeView): boolean =>
       } | null
     )?.documentGenerations ?? []
   ).some(({ target }) => target?.kind === 'bill');
+/** The moves a press makes on records it links to. */
+const movedBesides = ({ effect }: RegisteredOperationDefinition) =>
+  effect.kind === 'transitionStateEffect'
+    ? (effect.linkedSteps ?? []).map(({ operationId }) => operationId)
+    : [];
 
 /** BOOKING-EDGES-1: a cancelling move or an archive of a record whose linked
  * steps may have taken another one: whatever it has, it lets go. */
@@ -8157,6 +8553,83 @@ export function stableFailureCode(error: unknown): string {
   }
   return 'SEMANTIC_OPERATION_EXECUTION_FAILED';
 }
+
+/** RECORD-FOLLOWS-1: the other records one press opened, beside `opened`. */
+const OPENED = new WeakMap<object, readonly FollowRecord[]>();
+
+/** RECORD-FOLLOWS-1: the type whose record a posting is pressed on and moves,
+ * from its own binding: a stock or ledger document, or an open item. */
+const postedType = (
+  definition: RegisteredOperationDefinition,
+): string | undefined => {
+  if (!isRegisteredCapabilityOperation(definition)) return undefined;
+  const { documentPosting, openItem } = definition;
+  if (documentPosting)
+    return 'state' in documentPosting
+      ? documentPosting.header.entity
+      : undefined;
+  if (!openItem) return undefined;
+  if ('item' in openItem) return openItem.item.entityId;
+  return 'issue' in openItem ? openItem.issue.item.entityId : undefined;
+};
+
+/** What an operation does to its record for those below it (`FollowChange`);
+ * undefined where that may be anything: made, archived, restored. */
+const followChange = (
+  definition: RegisteredOperationDefinition,
+): FollowChange | undefined => {
+  const { effect } = definition;
+  if (effect.kind === 'transitionStateEffect')
+    return { kind: 'stage', from: effect.fromStateId, to: effect.toStateId };
+  return effect.kind === 'updateRecordEffect' ||
+    effect.kind === 'setRelationEffect'
+    ? { kind: 'values' }
+    : undefined;
+};
+
+/** RECORD-FOLLOWS-1: the type a button makes, when it makes one of a type. */
+const generationTarget = (
+  view: IssuedRequestRuntimeView,
+  operationId: string,
+): string | undefined => {
+  const generation = (
+    (
+      view.projections.surface.payload as {
+        readonly documentGenerations?: readonly {
+          readonly operationId: string;
+          readonly target: {
+            readonly kind: string;
+            readonly entityId?: string;
+          };
+        }[];
+      }
+    ).documentGenerations ?? []
+  ).find((one) => one.operationId === operationId);
+  return generation?.target.kind === 'create'
+    ? generation.target.entityId
+    : undefined;
+};
+
+/** RECORD-FOLLOWS-1: what was done to them, after what the press itself said. */
+const withFollowNotes = (
+  result: SemanticOperationResultEnvelope,
+  lines: readonly FollowLine[],
+): SemanticOperationResultEnvelope => {
+  const own = isRecord(result.capabilityResult) ? result.capabilityResult : {};
+  const list = (key: string): readonly ImmutableJsonValue[] =>
+    Array.isArray(own[key]) ? own[key] : [];
+  return Object.freeze({
+    ...result,
+    capabilityResult: {
+      ...own,
+      notes: [...list('notes'), ...lines.map(({ text }) => text)],
+      noteReads: [
+        ...list('noteReads'),
+        ...lines.map(({ text }) => ({ plain: text, about: [] })),
+      ],
+    },
+  });
+};
 
 export function typedOperationFailure(error: unknown): Error {
   return error instanceof Error &&

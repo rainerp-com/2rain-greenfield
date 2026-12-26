@@ -1,4 +1,4 @@
-// postgres-suite: postgres-253 (estimate 148 s)
+// postgres-suite: postgres-348 (estimate 148 s)
 /**
  * HOLDS-HOME-1 on PostgreSQL: a company that uses the built-in orders beside
  * its own reads every figure as before. One history with both kinds of order;
@@ -209,15 +209,25 @@ test(
             ],
             'a free figure changed beside the built-in orders',
           );
-          // The posting kernel counts the same: one more than is free is refused.
+          // A move that holds counts the same: of one more than is free it holds
+          // what is free (TAKEN-LINE-1), and nothing after that.
           for (const [item, left] of [
             [both, 3],
             [kept, 3],
-          ] as const)
-            await assert.rejects(
-              w.job(`One too many ${String(left)}`, [[item, String(left + 1)]]),
-              new RegExp(`Only ${String(left)} of`, 'u'),
+          ] as const) {
+            const over = await w.job('One too many', [
+              [item, String(left + 1)],
+              [item, '1'],
+            ]);
+            assert.deepEqual(
+              [
+                await w.heldFor(over.lines[0]!),
+                await w.heldFor(over.lines[1]!),
+              ],
+              [left, 0],
+              'a move holds another figure than is free',
             );
+          }
           const numbers = await w.runtime.entry.run(w.manager, (view) =>
             stockNumbersRead(reads, w.runtime.queryGateway).onHand(view, {
               company: COMPANY,

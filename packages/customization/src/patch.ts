@@ -43,11 +43,15 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
+import { FollowerPatch } from './change-kinds/declare-follower.js';
+import { ResultMarkPatch } from './change-kinds/declare-result-mark.js';
 import { JournalTaxPatch } from './change-kinds/declare-journal-tax.js';
 import { BudgetPatch } from './change-kinds/declare-budget.js';
 import { OrderedCostPatch } from './change-kinds/declare-ordered-cost.js';
 import { FirstPagePatch } from './change-kinds/declare-first-page.js';
 import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
+import { HeldMoneyPatch } from './change-kinds/declare-held-money.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
@@ -928,7 +932,11 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BudgetPatch,
   OrderedCostPatch,
   FirstPagePatch,
+  HeldMoneyPatch,
   StepDeadlinePatch,
+  DueTermsPatch,
+  FollowerPatch,
+  ResultMarkPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

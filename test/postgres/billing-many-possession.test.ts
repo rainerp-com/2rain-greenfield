@@ -1,4 +1,4 @@
-// postgres-suite: postgres-190 (estimate 99 s)
+// postgres-suite: postgres-269 (estimate 99 s)
 /**
  * BILLING-MANY-1 fix round 2 (B2) on PostgreSQL: an agreement billed twice
  * over, its unit's time by possession (hand-over to return) and a one-off

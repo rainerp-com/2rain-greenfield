@@ -1,4 +1,4 @@
-// postgres-suite: postgres-180 (estimate 92 s)
+// postgres-suite: postgres-330 (estimate 133 s)
 /**
  * MERGE-RECORDS-1, slice 1b on real PostgreSQL, in a company without stock
  * accounting: all stock of a duplicate part moves at its exact cost in one

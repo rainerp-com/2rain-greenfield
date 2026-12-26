@@ -1,4 +1,4 @@
-// postgres-suite: postgres-533 (estimate 480 s)
+// postgres-suite: postgres-147 (estimate 480 s)
 /**
  * HIRE-FAULTS-2, clicked by the owner alone from a blank company, under the
  * rules of owner-clicks-rental.test.ts: a tool that is stock is handed over,

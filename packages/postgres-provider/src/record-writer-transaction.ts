@@ -121,7 +121,9 @@ export function writeTogether<T>(
   context: TrustedRequestContext,
   work: Write<T>,
 ): Promise<T> {
-  if (held.getStore()) throw new Error('Nested record writer transaction');
+  const host = held.getStore();
+  if (host && insideWhole(pool, context)) return work(host.client);
+  if (host) throw new Error('Nested record writer transaction');
   return withIdempotentTransaction(pool, context, (client) =>
     hostWrites(pool, context, client, work),
   );
@@ -569,6 +571,7 @@ export function rehearseConfirmedSteps<T>(
   work: () => Promise<T>,
 ): Promise<T> {
   assertUuid(attemptId, 'attemptId');
+  if (insideWhole(pool, context)) return work();
   return runRecordWriterAttempt(
     'rehearsal',
     pool,
@@ -579,6 +582,14 @@ export function rehearseConfirmedSteps<T>(
   );
 }
 
+/**
+ * RECORD-FOLLOWS-1: a list, or a step that opens a record, may itself be the
+ * press whose followers are done with it: it is then a part of that commit.
+ */
+function insideWhole(pool: Pool, context: TrustedRequestContext): boolean {
+  return recordWriterAttempt(pool, context)?.whole === true;
+}
+
 /** Several confirmed operations of one person, all or none. */
 export function commitConfirmedSteps<T>(
   pool: Pool,
@@ -587,6 +598,7 @@ export function commitConfirmedSteps<T>(
   work: () => Promise<T>,
 ): Promise<T> {
   assertUuid(attemptId, 'attemptId');
+  if (insideWhole(pool, context)) return work();
   return runRecordWriterAttempt(
     'commit',
     pool,

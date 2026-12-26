@@ -81,7 +81,8 @@ const HISTORY: Answers = {
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
     open_item_carry_ins open_item_issued_numbers
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
-    open_item_target_sources stock_clearing_entitlements
+    open_item_target_sources open_item_void_undos open_item_voids
+    stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
   'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
@@ -361,6 +362,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'history: names a record type; the changes stay with the record they were made on',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
+  recordFollowers:
+    'asked: a duplicate whose follower stands is not merged away, through the link and what the button made',
   workflows: 'gap: a workflow that waits for the record is not asked',
   ...Object.fromEntries(
     [

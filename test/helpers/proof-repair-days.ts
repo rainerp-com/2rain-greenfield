@@ -322,7 +322,7 @@ export const hoseBack: Scenario = async (shop, day) => {
   // Undo: the credit away, 247.00 again. It is used on its invoice, so it is
   // released first, and the refusal says so (HIRE-RIGHT-1).
   await o.visit(credit.address);
-  await o.press('Void');
+  await o.pressVoid('Entered by mistake');
   assert.match(
     await o.pressRefused('Confirm Void'),
     /CAD 11\.00 of it is applied to other records, so it cannot be voided\. Release that first: open “Show applied amounts” here and press Release, then void it\. Nothing was changed\./u,
@@ -388,7 +388,7 @@ export const paidInvoice: Scenario = async (shop, day) => {
   await applyTo(o, `${invoice.number} · CAD 247.00`, '247.00');
   assert.equal(await owed(), '0.00');
   await o.visit(invoice.address);
-  await o.press('Void');
+  await o.pressVoid('Entered by mistake');
   assert.match(
     await o.pressRefused('Confirm Void'),
     /A payment or credit of CAD 247\.00 is applied to it, so it cannot be voided\. Release that first: open the payment or credit, “Show applied amounts”, and press Release\. Then void this one\. Nothing was changed\./u,

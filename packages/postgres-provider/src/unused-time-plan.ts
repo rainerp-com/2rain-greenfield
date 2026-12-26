@@ -54,6 +54,7 @@ import {
 } from './billing-generate.js';
 import { billingPlansIn } from './billing-quote.js';
 import { unknownCoveragePlans } from '../../canonical-model/src/billing-charge-set.js';
+import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readsOnHeldConnection } from './request-context.js';
 import {
@@ -362,6 +363,18 @@ export async function planUnusedTime(
   const unused = reviews.flatMap((review) =>
     review.unused ? [{ review, ...review.unused }] : [],
   );
+  // MONEY-ASKS-1: what was too much on invoices that were let go.
+  const waived = reviews.flatMap((review) => review.waivedLess);
+  const freed: UnusedTimePlan['notes'] = waived.length
+    ? [
+        said(
+          about,
+          `What was billed ahead and not used was ${nothingToCredit(waived)}.`,
+        ),
+      ]
+    : [];
+  if (!unused.length && freed.length)
+    return { ...nothing, anythingBack: true, notes: freed };
   if (!unused.length) {
     // An invoice nobody issued yet is made anew, and nothing is given back.
     const sum = (lines: readonly { readonly cents: string }[]) =>
@@ -441,7 +454,7 @@ export async function planUnusedTime(
           ]
         : [],
     );
-    const notes: PressSentence[] = [];
+    const notes: PressSentence[] = [...freed];
     const given = unused.reduce((sum, one) => sum + one.given, 0n);
     const beyond = unused.reduce((sum, one) => sum + one.beyond, 0n);
     const currency = reviews[0]!.plan.currency;

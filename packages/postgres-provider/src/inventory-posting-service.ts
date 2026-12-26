@@ -85,6 +85,7 @@ import {
   planLineStockHoldRelief,
   planLineStockPutBackHold,
   planLineStockSentBack,
+  type FreedStock,
   type LineStockHoldRelief,
   type LineStockHoldReliefWrite,
 } from './line-stock-hold.js';
@@ -2914,6 +2915,9 @@ export class PostgresInventoryPostingService {
             )
           ).reliefs
         : namedReliefs;
+      // What a record whose declined approval waits gets of it: not held, and
+      // given to nobody else, for the approved move holds it.
+      const staysFree: FreedStock[] = [];
       const applyReliefs = async () => {
         const kept: LineStockHoldReliefWrite[] = [];
         for (const relief of holdReliefs) {
@@ -2923,7 +2927,11 @@ export class PostgresInventoryPostingService {
             context,
             relief,
           );
-          const written = await applyLineStockHoldRelief(client, relief);
+          const written = await applyLineStockHoldRelief(
+            client,
+            relief,
+            staysFree,
+          );
           kept.push(...written);
           await verifyLineStockHoldRelief(
             client,
@@ -2946,7 +2954,13 @@ export class PostgresInventoryPostingService {
         for (const { relief, written } of freeing
           ? await holdForWaiting(
               freeing.at,
-              leftForWaiting(freeing.stock, kept),
+              [
+                ...leftForWaiting(freeing.stock, kept),
+                ...staysFree.map((stock) => ({
+                  ...stock,
+                  quantity: -stock.quantity,
+                })),
+              ],
               locked,
               arrivalId,
             )

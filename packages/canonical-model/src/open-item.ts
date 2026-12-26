@@ -6,7 +6,8 @@ import { canonicalize } from './canonicalize.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { predicateFieldIds } from './line-totals.js';
 import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
-import { postingCounterRole } from './open-item-schema.js';
+import { dimensionLinks, postingCounterRole } from './open-item-schema.js';
+import { dueTermsProblem, dueTermsSchema } from './due-terms.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
   BILLING_LINE_WORDS_LIMIT,
@@ -128,6 +129,51 @@ export function declaresDocumentSending(definition: unknown): boolean {
     Array.isArray(definition.openItems) &&
     definition.openItems.some(
       (item) => isRecord(item) && item.sending !== undefined,
+    )
+  );
+}
+
+/**
+ * MONEY-ASKS-1: money that is said to be a part of the price. A runtime below
+ * this rung does not know the key and would refuse the catalog.
+ */
+export const HELD_PRICE_OPERATION_READER = 234;
+
+/** True when any kind of held money is said to be a part of the price. */
+export function declaresHeldPrice(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItems) &&
+    definition.openItems.some(
+      (item) => isRecord(item) && item.heldAs !== undefined,
+    )
+  );
+}
+
+/**
+ * SHOP-RESULT-1A: papers and journals that say which shop, department or place
+ * an income or a cost belongs to. A runtime below this rung would book them
+ * without it, or read only the line's own choice.
+ */
+export const RESULT_MARK_OPERATION_READER = 239;
+export function declaresResultMarks(definition: unknown): boolean {
+  if (!isRecord(definition)) return false;
+  const rows = (key: string) =>
+    Array.isArray(definition[key]) ? definition[key].filter(isRecord) : [];
+  return (
+    rows('ledgerDimensions').some((kind) => kind.label !== undefined) ||
+    rows('openItemPostings').some(
+      (rule) =>
+        isRecord(rule.counterRole) &&
+        rule.counterRole.dimensionLinks !== undefined,
+    ) ||
+    rows('operations').some(
+      ({ documentPosting }) =>
+        isRecord(documentPosting) &&
+        Array.isArray(documentPosting.dimensions) &&
+        documentPosting.dimensions.some(
+          (one) => isRecord(one) && one.otherwise !== undefined,
+        ),
     )
   );
 }
@@ -462,6 +508,7 @@ const itemBinding = z.strictObject({
         stateFieldId: id,
         live: z.array(id).length(3),
         lines: lineBinding,
+        dimensionLinks: dimensionLinks(id).optional(),
       }),
       creditors: z.array(creditorBinding).min(1).max(64),
       uses: z.array(creditUseBinding).max(128),
@@ -505,6 +552,7 @@ const itemBinding = z.strictObject({
   }),
   scale: z.int().min(0).max(18),
   sending: z.enum(['marked', 'notMarked']).optional(),
+  heldAs: z.literal('partOfPrice').optional(),
 });
 export type OpenItemTypeBinding = z.infer<typeof itemBinding>;
 
@@ -519,16 +567,26 @@ const ledger = z
   .max(128);
 export type OpenItemLedger = z.infer<typeof ledger>;
 
+/** CUSTOMER-TERMS-1: what Issue works the due date out from. */
+const dueTermsBinding = z.strictObject({
+  documentDateFieldId: id,
+  dueDateFieldId: id,
+  terms: dueTermsSchema(id),
+});
+export type OpenItemDueTerms = z.infer<typeof dueTermsBinding>;
+
 const issueV1 = z.strictObject({
   bindingVersion: z.literal('openItem.issue/v1'),
   item: itemBinding,
   // TAX-2: the document's tax block, read by operation reader 14.
   tax: DocumentTaxBinding.optional(),
+  dueTerms: dueTermsBinding.optional(),
 });
 const issueV2 = z.strictObject({
   bindingVersion: z.literal('openItem.issue/v2'),
   item: itemBinding,
   tax: DocumentTaxBinding.optional(),
+  dueTerms: dueTermsBinding.optional(),
 });
 const applyEnds = {
   application: applicationBinding,
@@ -1206,6 +1264,61 @@ export function bindOpenItems(
           'The record link is a to-one link from the item’s own lines to a declared cost-object type.',
         );
     }
+    if (role.dimensionLinks) {
+      // SHOP-RESULT-1A: each kind is declared, and each link is a stored
+      // to-one reference from the lines, or the item, to the kind's own list.
+      // A credit of invoice lines copies the invoice's marks, and a credit for
+      // goods sent back books no income or cost of its own, so neither has any.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const owned = (entityId: string | undefined) => {
+        const entity = entityId ? activeEntity(entityId) : undefined;
+        return (
+          !!entity &&
+          'companyOwnership' in entity &&
+          entity.companyOwnership === 'entityOwned'
+        );
+      };
+      const gives = (
+        relationId: string | undefined,
+        from: string | undefined,
+        list: string,
+      ) => {
+        if (relationId === undefined) return true;
+        const link = relations.get(relationId);
+        return (
+          from !== undefined &&
+          owned(from) &&
+          link?.lifecycle === 'active' &&
+          link.cardinality === 'manyToOne' &&
+          link.ownership === 'reference' &&
+          link.sourceEntity.targetId === from &&
+          link.targetEntity.targetId === list
+        );
+      };
+      if (
+        postingFloor < MAPPED_POSTING_OPERATION_READER ||
+        item.credits ||
+        item.returned ||
+        role.dimensionLinks.some((link, index, all) => {
+          const kind = v6.ledgerDimensions?.find(
+            (one) => one.dimensionId === link.dimensionId,
+          );
+          const before = all[index - 1];
+          return (
+            !kind ||
+            !activeEntity(kind.entityId) ||
+            (before !== undefined && before.dimensionId >= link.dimensionId) ||
+            !gives(link.lineRelationId, source, kind.entityId) ||
+            !gives(link.headerRelationId, item.entityId, kind.entityId)
+          );
+        })
+      )
+        return reject(
+          'Each mark is a declared kind, given by a to-one link from the lines or from the item to the list of that kind. A credit that takes back invoice lines or goods has none of its own.',
+        );
+    }
     if (role.stockLines) {
       // BILL-CLAIM amendment 1: the item and receipt are the lines' own
       // reference links, the quantity a stored decimal of the lines.
@@ -1621,6 +1734,7 @@ export function bindOpenItems(
       },
       scale: scale!,
       ...(item.sending === undefined ? {} : { sending: item.sending }),
+      ...(item.heldAs === undefined ? {} : { heldAs: item.heldAs }),
     };
     bound.set(item.entityId, binding);
     // OO-2a: the original gross is written only by the carry-in.
@@ -1784,6 +1898,10 @@ export function bindOpenItems(
           stateFieldId: invoice.stateFieldId,
           live: live(invoice),
           lines: invoice.lines,
+          // SHOP-RESULT-1A: a credited line takes the mark of its invoice line.
+          ...(invoice.posting!.counterRole.dimensionLinks && {
+            dimensionLinks: invoice.posting!.counterRole.dimensionLinks,
+          }),
         },
         creditors: list,
         uses,
@@ -2140,6 +2258,66 @@ export function bindOpenItems(
       entityId,
       new Set([...(protectedFields.get(entityId) ?? []), tax.taxTotalFieldId]),
     );
+  }
+  // CUSTOMER-TERMS-1: the issue of a type with days to pay carries them.
+  const filledIn = new Set([
+    ...computed,
+    ...(
+      (revision as { resolvedValues?: readonly { fieldId: string }[] })
+        .resolvedValues ?? []
+    ).map((rule) => rule.fieldId),
+  ]);
+  for (const item of items) {
+    if (item.dueTerms === undefined) continue;
+    const problem = dueTermsProblem(item.dueTerms, item, {
+      field: (fieldId) => {
+        const field = fields.get(fieldId);
+        return field?.lifecycle === 'active'
+          ? {
+              entityId: field.entity.targetId,
+              kind: field.fieldType.kind,
+              required: field.presence === 'required',
+            }
+          : undefined;
+      },
+      written: (fieldId) => filledIn.has(fieldId) || createOnly.has(fieldId),
+      link: (relationId) => {
+        const relation = relations.get(relationId);
+        return relation?.lifecycle === 'active' &&
+          relation.cardinality === 'manyToOne'
+          ? {
+              from: relation.sourceEntity.targetId,
+              to: relation.targetEntity.targetId,
+            }
+          : undefined;
+      },
+      activeEntity: (entityId) => activeEntity(entityId) !== undefined,
+    });
+    if (problem) return refuse('$.openItems', problem.subject, problem.message);
+    const roles = bound.get(item.entityId)?.posting?.counterRole.allowedRoleIds;
+    if (
+      roles?.every(
+        (role) => RECEIVED_MONEY_ROLES.has(role) || role === HELD_MONEY_ROLE,
+      )
+    )
+      return refuse(
+        '$.openItems',
+        item.entityId,
+        'A deposit or money paid back has no days to pay.',
+      );
+    for (const [operationId, operation] of operationBindings)
+      if (
+        isOpenItemIssue(operation) &&
+        operation.item.entityId === item.entityId
+      )
+        operationBindings.set(operationId, {
+          ...operation,
+          dueTerms: {
+            documentDateFieldId: item.documentDateFieldId!,
+            dueDateFieldId: item.dueDateFieldId!,
+            terms: item.dueTerms,
+          },
+        });
   }
   // ACCT-DOC-CORE: each leg is its capability's own binding, read after TAX-2
   // so the issue leg carries the source's tax block.

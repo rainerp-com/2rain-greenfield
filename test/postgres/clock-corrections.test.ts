@@ -1,4 +1,4 @@
-// postgres-suite: postgres-461 (estimate 340 s)
+// postgres-suite: postgres-337 (estimate 340 s)
 /**
  * CLOCK-FIX-1 on PostgreSQL: a person named for it corrects, adds and removes
  * recorded time; hours, cost and the bill follow; an issued invoice never

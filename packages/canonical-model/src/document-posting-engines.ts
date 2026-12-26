@@ -19,6 +19,11 @@ import {
   companyBudgetOf,
 } from './company-budget.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
+import { DUE_TERMS_OPERATION_READER, declaresDueTerms } from './due-terms.js';
+import {
+  RECORD_FOLLOWER_OPERATION_READER,
+  declaresRecordFollowers,
+} from './record-follower.js';
 import {
   OWN_NUMBERING_OPERATION_READER,
   declaresOwnNumbering,
@@ -99,9 +104,13 @@ import {
   CREDIT_QUANTITY_OPERATION_READER,
   declaresCreditLines,
   declaresDocumentSending,
+  declaresHeldPrice,
+  declaresResultMarks,
   declaresCreditQuantity,
   declaresTargetIssue,
   DOCUMENT_SENDING_OPERATION_READER,
+  HELD_PRICE_OPERATION_READER,
+  RESULT_MARK_OPERATION_READER,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
   openItemPostingReaderFloors,
@@ -585,9 +594,21 @@ export function postingOperationReaderFloors(
   // MARK-SENT-1: a runtime below this rung cannot read the declared choice.
   if (declaresDocumentSending(revision))
     declared.push(DOCUMENT_SENDING_OPERATION_READER);
+  // MONEY-ASKS-1: nor that held money is a part of the price.
+  if (declaresHeldPrice(revision)) declared.push(HELD_PRICE_OPERATION_READER);
+  // CUSTOMER-TERMS-1: a runtime below this rung would issue without the due
+  // date the release declares.
+  if (declaresDueTerms(revision)) declared.push(DUE_TERMS_OPERATION_READER);
+  // SHOP-RESULT-1A: nor which shop an income or a cost belongs to.
+  if (declaresResultMarks(revision))
+    declared.push(RESULT_MARK_OPERATION_READER);
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);
+  // RECORD-FOLLOWS-1: a runtime below this rung would save the first record
+  // and leave its follower as it was, without a word.
+  if (declaresRecordFollowers(revision))
+    declared.push(RECORD_FOLLOWER_OPERATION_READER);
   // HISTORY-1: a runtime below this rung shows no list of changes.
   if (declaresChangeHistory(revision))
     declared.push(CHANGE_HISTORY_OPERATION_READER);

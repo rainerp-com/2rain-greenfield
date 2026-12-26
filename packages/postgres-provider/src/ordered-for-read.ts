@@ -14,8 +14,10 @@
  */
 import type { Pool } from 'pg';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import {
   decimalUnits,
+  endsOrderedFor,
   unitsDecimal,
   type LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
@@ -27,7 +29,9 @@ import {
   stillNeeded,
   stillToOrder,
   type ExtraOrdered,
+  type HeldInPart,
   type OfferedOrderLine,
+  type OrderedAtEnd,
   type OrderLinePurpose,
   type OrderLinesAsked,
   type OrderLineToSave,
@@ -60,8 +64,14 @@ import {
   lineStockHoldLetsGo,
   linesWait,
 } from './line-stock-hold.js';
-import { lineStockMachines, LineStockStorage } from './line-stock-guard.js';
 import { stillToPayOf } from './ordered-for-amount.js';
+import { heldInPart } from './held-in-part.js';
+import {
+  cameOnOrderLineSql,
+  lineStockMachines,
+  LineStockStorage,
+  type SupplyRead,
+} from './line-stock-guard.js';
 import { extraAsked, extraKey, type ExtraAsked } from './ordered-for-asked.js';
 import {
   comingBeside,
@@ -80,6 +90,15 @@ import {
   queryOf,
   readable,
 } from './line-stock-position-read.js';
+import {
+  comingFor,
+  comingReads,
+  coverReads,
+  endedBound,
+  hostReads,
+  orderReads,
+  returnReads,
+} from './ordered-for-end.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { heldFromArrival } from './waiting-stock.js';
 
@@ -108,6 +127,36 @@ function stateLabel(
           [])
           if (option.optionId === optionId) return String(option.label);
   return null;
+}
+
+/** Whether a line carries money that no formula works out again. */
+function typesMoney(
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  lineEntityId: string,
+): boolean {
+  const { operations } = view.projections.operation.payload as {
+    readonly operations?: readonly Row[];
+  };
+  const derived = new Set(
+    (operations ?? []).flatMap((o) => {
+      const effect = o.effect as Row | undefined;
+      const contract = o.inputContract as
+        | { readonly derivedFields?: readonly { readonly fieldId: string }[] }
+        | undefined;
+      return effect?.kind === 'updateRecordEffect' &&
+        (effect.entity as Row | undefined)?.targetId === lineEntityId
+        ? (contract?.derivedFields ?? []).map(({ fieldId }) => fieldId)
+        : [];
+    }),
+  );
+  return (
+    storage.entities.find((e) => e.entityId === lineEntityId)?.columns ?? []
+  ).some(
+    ({ canonicalFieldId, fieldContract }) =>
+      (fieldContract as { readonly fieldKind?: string } | null)?.fieldKind ===
+        'moneyFieldType' && !derived.has(canonicalFieldId),
+  );
 }
 
 /** The machine's state field of a take's record, as its binding needs it. */
@@ -168,45 +217,6 @@ export function orderedForRead(
         return false;
     return true;
   };
-  /** The lists a record's name and lines are read from. */
-  const hostReads = ({ binding }: OrderedForBound) => [
-    getOf(binding.host.entity),
-    getOf(binding.host.lineEntity),
-    queryOf(binding.host.lineEntity),
-    getOf(`${binding.host.entity.split(':')[0]!}:entity.item`),
-  ];
-  const orderReads = (order: OrderShape) => [
-    getOf(order.entityId),
-    queryOf(order.lineEntityId),
-  ];
-  /** The lists behind what is still to take and what came on an order. */
-  const coverReads = (
-    view: RequestRuntimeView,
-    { operationId, binding, order }: OrderedForBound,
-  ) => {
-    const { slip, back } = lineStockMachines(
-      view.projections.operation.payload,
-      operationId,
-      binding,
-    );
-    return [
-      queryOf(slip.entityId),
-      queryOf(`${slip.entityId}_lines`),
-      queryOf(back.entityId),
-      ...(back.lines ? [queryOf(back.lines.entityId)] : []),
-      ...(order.receipt
-        ? [
-            getOf(order.receipt.slipEntityId),
-            queryOf(order.receipt.lineEntityId),
-          ]
-        : []),
-    ];
-  };
-  /** What went back to the supplier is not here any more. */
-  const returnReads = ({ order }: OrderedForBound) =>
-    [order.receipt?.sentBack, order.receipt?.takenBack].flatMap((own) =>
-      own ? [own.queryId, own.lineQueryId] : [],
-    );
   /** Held and free are told only to somebody who may read both lists. */
   const stockReads = ({ binding }: OrderedForBound) =>
     ['reservation', 'posted_stock_balance'].map((local) =>
@@ -477,6 +487,21 @@ export function orderedForRead(
   };
 
   return {
+    /** TAKEN-LINE-1: the lines of a record that hold less than they need. */
+    heldInPart: (
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+    ): Promise<readonly HeldInPart[]> =>
+      heldInPart(
+        pool,
+        () => storageOf(pool, view),
+        (queryIds) => mayRead(view, company, queryIds),
+        view,
+        company,
+        record,
+      ),
+
     /** The record's own page; null when nothing can be ordered for it. */
     async forRecord(
       view: RequestRuntimeView,
@@ -551,6 +576,107 @@ export function orderedForRead(
       } catch {
         return withheld;
       }
+    },
+
+    /**
+     * TAKEN-LINE-1 (d): what is still to come for a record this move ends,
+     * with the order line behind each and why it cannot be changed there;
+     * null when nothing is, or not all of it is this person's to see.
+     */
+    async endsWith(
+      view: RequestRuntimeView,
+      company: string,
+      operationId: string,
+      recordId: string,
+    ): Promise<OrderedAtEnd | null> {
+      if (!endsOrderedFor(view.projections.operation.payload, operationId))
+        return null;
+      const { storage } = await boundsFor(view);
+      const bound = endedBound(view, storage, operationId);
+      if (!bound || !(await mayRead(view, company, comingReads(view, bound))))
+        return null;
+      const { order } = bound;
+      const lines = await moduleRead(pool, view, async (client) => {
+        const coming = await comingFor(
+          client,
+          storage,
+          view,
+          bound,
+          company,
+          recordId,
+          operationId,
+        );
+        if (!coming.length) return [];
+        const at = new LineStockStorage(storage);
+        const line = at.entity(order.lineEntityId);
+        const header = at.entity(order.entityId);
+        const values: unknown[] = [
+          coming.map(({ orderLineId }) => orderLineId),
+          company,
+        ];
+        // What its receipts brought, whatever went back of it afterwards.
+        const { sentBack, takenBack, ...receipt } = order.receipt ?? {};
+        void [sentBack, takenBack];
+        const brought = order.receipt
+          ? `${cameOnOrderLineSql(
+              at,
+              receipt as SupplyRead,
+              `ol.${at.id(line)}`,
+              '$2::uuid',
+              (value) => `$${String(values.push(value))}`,
+            )} > 0`
+          : 'false';
+        const { rows } = await client.query<{
+          id: string;
+          number: string;
+          revision: number;
+          state: string;
+          receipted: boolean;
+        }>(
+          `SELECT ol.${at.id(line)}::text AS id,
+                  ol.${at.column(line, fieldOf(order.lineEntityId, 'line_number'))}::text AS number,
+                  ol.${at.revision(line)}::int AS revision,
+                  o.${at.column(header, order.stateField)}::text AS state,
+                  ${brought} AS receipted
+             FROM ${at.table(line)} ol
+             JOIN ${at.table(header)} o
+               ON o.${at.id(header)} = ol.${at.relation(line, order.parent)}
+              AND o.${at.company(header)} = ol.${at.company(line)}
+            WHERE ol.${at.id(line)} = ANY($1::uuid[])
+              AND ol.${at.company(line)} = $2::uuid`,
+          values,
+        );
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        return coming.map((fact) => {
+          const row = byId.get(fact.orderLineId)!;
+          const way = wayToEdit(view, order.entityId, {
+            [order.stateField]: row.state,
+          });
+          return {
+            ...fact,
+            orderLineNumber: Number(row.number),
+            revision: row.revision,
+            receipted: row.receipted,
+            closedTo:
+              way === null
+                ? null
+                : {
+                    state:
+                      stateLabel(view, order.stateField, row.state) ??
+                      'in another stage',
+                    actions: way,
+                  },
+          };
+        });
+      });
+      return lines.length
+        ? {
+            lineEntityId: order.lineEntityId,
+            quantity: order.quantity,
+            typedMoney: typesMoney(view, storage, order.lineEntityId),
+            lines,
+          }
+        : null;
     },
 
     /** The lines a form for `orderEntityId` starts with for one record. */

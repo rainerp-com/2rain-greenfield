@@ -159,6 +159,7 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
         if (y + headerHeight + 42 > bottom) page();
         text(block.title, 13, true, input.accent);
         cells(block.columns, headerHeight, true);
+        if (block.under || block.total) return grouped(block);
         for (const row of block.rows) {
           font(10, false, input.ink);
           const rowHeight = height(row);
@@ -169,6 +170,49 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
           }
           cells(row, rowHeight, false);
         }
+      }
+      // Rows with their own rows under them, and a sum in the last row. On a new
+      // page each row stands under the headings of its own table.
+      function grouped(block) {
+        const gap = 8;
+        function measure(values, left, size, heavy) {
+          const column = (width - left - gap * (values.length - 1)) / values.length;
+          font(size, heavy, input.ink);
+          return { column, tall: Math.max(...values.map((value) => pdf.heightOfString(value, { width: column }))) };
+        }
+        function put(values, left, size, heavy, color) {
+          const { column, tall } = measure(values, left, size, heavy);
+          font(size, heavy, color);
+          values.forEach((value, index) => {
+            pdf.text(value, 46 + left + index * (column + gap), y, { width: column });
+          });
+          y += tall + 6;
+        }
+        const outer = () => put(block.columns, 0, 10, true, input.accent);
+        const inner = () => put(block.under.columns, 14, 9, true, input.accent);
+        const outerTall = measure(block.columns, 0, 10, true).tall + 6;
+        const innerTall = block.under ? measure(block.under.columns, 14, 9, true).tall + 6 : 0;
+        // \`keep\` is what must stand on the same page below the row.
+        function row(values, left, size, heavy, color, keep, headings) {
+          const { tall } = measure(values, left, size, heavy);
+          const above = headings === outer ? outerTall : innerTall;
+          if (above + tall + 6 + keep > bottom - 46) throw new Error('Table row exceeds a page');
+          if (y + tall + keep > bottom) {
+            page();
+            headings();
+          }
+          put(values, left, size, heavy, color);
+        }
+        block.rows.forEach((values, index) => {
+          const under = block.under ? block.under.rows[index] : [];
+          const first = under.length ? innerTall + measure(under[0], 14, 9, false).tall + 12 : 0;
+          row(values, 0, 10, Boolean(block.under), input.ink, first, outer);
+          if (!under.length) return;
+          inner();
+          for (const line of under) row(line, 14, 9, false, input.ink, 0, inner);
+          y += 4;
+        });
+        if (block.total) row(block.total, 0, 10, true, input.accent, 0, outer);
       }
       for (const block of input.blocks) {
         if (block.kind === 'table') table(block);

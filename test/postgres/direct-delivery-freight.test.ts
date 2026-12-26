@@ -1,4 +1,4 @@
-// postgres-suite: postgres-527 (estimate 240 s)
+// postgres-suite: postgres-572 (estimate 240 s)
 /**
  * DROP-SHIP-1 beside FREIGHT-COST-1: a cost added later belongs to the goods
  * it was paid for. By hand; 5 of each item lie on the shelf at 50.00, and what

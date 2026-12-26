@@ -192,6 +192,7 @@ import {
   type JournalReversals,
 } from './journal-reversals.js';
 import { documentSendReader } from './document-send.js';
+import { openItemVoids } from './open-item-voids.js';
 import {
   raisedFromRead,
   recordInvoicedRead,
@@ -360,6 +361,8 @@ export interface ComposedApplicationRuntime {
   readonly stockDifferences: ReturnType<typeof stockDifferenceRead>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
+  /** MONEY-ASKS-1: what a void said, and what it makes due again. */
+  readonly itemVoids: ReturnType<typeof openItemVoids>;
   /** SEND-MAIL-1: the emails of a document and what became of each. */
   readonly documentEmails: ReturnType<typeof documentEmailReader>;
   /** SEND-MAIL-1: the unpaid documents that are due for a reminder. */
@@ -751,6 +754,7 @@ export async function createComposedApplicationRuntime(
           )) === 'eligible',
       ),
       documentSends: documentSendReader(runtimePool, queryGateway),
+      itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),
       documentReminders: documentReminderReader(runtimePool),
       recordInvoiced: recordInvoicedRead(

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-401 (estimate 256 s)
+// postgres-suite: postgres-392 (estimate 311 s)
 /**
  * COST-MANY-1 on the THREE-IN-ONE-1 company, the repair half: a job shows
  * what it was invoiced less what it cost (gap R4), and the unit it repaired,

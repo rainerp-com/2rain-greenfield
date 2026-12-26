@@ -16,7 +16,7 @@ type Named = { readonly queryId: string; readonly nameFieldId: string };
 /** The name of one record, read by its declared get under the person's own
  * rights; null when they may not read it. Asked first, so somebody who may not
  * never leaves a denied read behind. */
-async function nameOf(
+export async function nameOf(
   view: RequestRuntimeView,
   gateway: SemanticQueryGateway,
   { queryId, nameFieldId }: Named,

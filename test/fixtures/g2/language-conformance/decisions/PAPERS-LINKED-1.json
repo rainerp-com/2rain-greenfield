@@ -1,0 +1,16 @@
+{
+  "packet": "PAPERS-LINKED-1",
+  "rationale": {
+    "unobserved": "A template may print records that link to its record and figures its read works out (layout kinds linkedTable and worked). The first-party release declares no such template; test/unit/linked-paper.test.ts and test/postgres/linked-paper*.test.ts exercise them through the form, the drafter, the compiler's refusals, the installed release, the PDF, a signature and a customer's answer."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].leaveOut.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].lines.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].lines.leaveOut.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].lines.order.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].lines.order.direction",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].order.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].order.direction",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].sum.$presence"
+  ]
+}

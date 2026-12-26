@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
+import { dueAnswerKey } from '../../canonical-model/src/due-terms.js';
 import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import {
   loweredCredits,
@@ -14,6 +15,7 @@ import {
 } from '../../canonical-model/src/taken-billing-words.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { draftAnswer, dueAnswers, type DueRecord } from './due-terms.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -535,6 +537,10 @@ export async function openShareDraft(
     readonly currency: string;
     /** What the pressed record belongs to (`recordsAbove`). */
     readonly above: string;
+    /** The record that is billed: a draft with other days to pay does not
+     * take it (CUSTOMER-TERMS-1), and `onApart` is told of each one. */
+    readonly pressed: DueRecord;
+    readonly onApart?: () => void;
   },
 ): Promise<string | undefined> {
   const { storage, company } = asked;
@@ -565,11 +571,30 @@ export async function openShareDraft(
     drafts.map(({ id }) => id),
   );
   const together = await sharesTogether(client, asked, shares, asked.above);
-  return shares
+  const fits = shares
     .map((row) => row.item_id)
-    .find((id) =>
+    .filter((id) =>
       shares.every((row) => row.item_id !== id || together.has(row.record_id)),
     );
+  const { dueTerms } = asked.issue;
+  if (!dueTerms || !fits.length) return fits[0];
+  const draft = { ...asked, item, due: dueTerms };
+  const mine = [
+    ...(
+      await dueAnswers(client, draft, {
+        counterpartyId: asked.counterpartyId,
+        lines: [{ key: '', records: [asked.pressed] }],
+        linked: [],
+      })
+    ).values(),
+  ][0]!;
+  for (const id of new Set(fits)) {
+    const its = await draftAnswer(client, draft, id);
+    if (its && ('typed' in its || its.key === dueAnswerKey(mine.answer)))
+      return id;
+    asked.onApart?.();
+  }
+  return undefined;
 }
 
 /** Of the records of these shares, those that belong to `above` now. */

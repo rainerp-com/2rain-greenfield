@@ -34,6 +34,7 @@ import {
   documentSendOf,
   mayReadAddressee,
 } from '../../runtime/src/document-send-operations.js';
+import { readableRecordTypes } from '../../runtime/src/press-notes.js';
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -109,6 +110,25 @@ export interface DocumentPress {
     definition: Definition,
     company: string,
   ) => Promise<void>;
+  /** Refuses in words, in the write's own transaction and before anything is
+   * written, what only the stored records can say. `mayOpen` answers for the
+   * lists that `reads` names, asked before the transaction opens. */
+  readonly stands?: {
+    readonly reads: (
+      view: RequestRuntimeView,
+      storage: StorageTargetPayloadV1,
+    ) => readonly string[];
+    readonly refusal: (
+      scope: {
+        readonly client: PoolClient;
+        readonly storage: StorageTargetPayloadV1;
+        readonly view: RequestRuntimeView;
+        readonly company: string;
+      },
+      document: { readonly entityId: string; readonly recordId: string },
+      mayOpen: (queryId: string) => Promise<boolean>,
+    ) => Promise<string | null>;
+  };
   /** Writes behind the document's lock what was confirmed. */
   readonly write: (
     client: PoolClient,
@@ -273,6 +293,16 @@ class DocumentPressExecutor implements RegisteredCapabilityOperationExecutor {
         ...confirmed,
       ],
     );
+    const { stands } = this.press;
+    const { target } = this.#storage;
+    const opens =
+      stands &&
+      (await readableRecordTypes(
+        view,
+        this.context.queryGateway,
+        company,
+        stands.reads(view, target),
+      ));
     const trust = await new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
@@ -309,6 +339,20 @@ class DocumentPressExecutor implements RegisteredCapabilityOperationExecutor {
           request.policyVersion
         )
           return refused('openItem.policyChanged');
+        const sentence =
+          stands &&
+          (await withModuleRuntimeRole(client, () =>
+            stands.refusal(
+              { client, storage: target, view, company },
+              { entityId: prepared.entityId, recordId },
+              (queryId) => Promise.resolve(opens!.has(queryId)),
+            ),
+          ));
+        if (sentence)
+          throw Object.assign(new Error('openItem.notOpen'), {
+            code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+            sentence,
+          });
         const written = await this.press
           .write(client, grant, recordId, request.input)
           .catch((error: unknown) => {

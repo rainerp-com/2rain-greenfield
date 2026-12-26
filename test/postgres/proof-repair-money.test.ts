@@ -1,4 +1,4 @@
-// postgres-suite: postgres-16 (estimate 773 s)
+// postgres-suite: postgres-26 (estimate 773 s)
 /**
  * PROOF-1, SCENARIOS-REPAIR.md: repair jobs, corrections. One workshop built by the changes of
  * Customize, its owner signed in and pressing the pages' own buttons.

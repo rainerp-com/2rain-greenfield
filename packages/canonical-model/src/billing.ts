@@ -107,6 +107,11 @@ export const BILLING_UNUSED_TIME_SURFACE_READER = 200;
  * `drafts` and would refuse the release unnamed. Provisional: renumbered at
  * merge. */
 export const BILLING_PREPARED_SURFACE_READER = 204;
+/** SEVERAL-UNITS-1: a plan that bills a line and is drafted with the line's
+ * record, by that record's one Generate (`bindings.drafts.within`). An older
+ * reader strict-parses `drafts` and would refuse the release unnamed.
+ * Provisional: renumbered at merge. */
+export const BILLING_WITHIN_SURFACE_READER = 227;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -461,6 +466,22 @@ export const BillingPlanSchema = z
             // REPEAT-BILL-1: the daily run may prepare these drafts when they
             // are due. Not part of the plan's identity: it changes no amount.
             prepared: z.literal('whenDue').optional(),
+            // SEVERAL-UNITS-1: the plan bills a line, and is drafted with the
+            // record that line belongs to, by the record's own Generate:
+            // `relationId` is the line's link to that record. `stages`: the
+            // stages of the line in which it is billed; those of the record
+            // are the condition of the Generate. Part of the plan's identity.
+            within: z
+              .strictObject({
+                relationId: id,
+                stages: z
+                  .strictObject({
+                    fieldId: id,
+                    states: z.array(id).min(1).max(50),
+                  })
+                  .optional(),
+              })
+              .optional(),
           })
           .optional(),
         // PRICE-KIND-1: what the prices of this plan may differ by, by stable
@@ -1056,6 +1077,17 @@ export function hasBillingPrepared(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan bills a line and is drafted with its record (the within
+ * reader). It reads the stored JSON shape. */
+export function hasBillingWithin(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.drafts) &&
+    plan.bindings.drafts.within !== undefined
+  );
+}
+
 /** The Generate charges operations of a release whose drafts may be prepared:
  * one price rule that says so is enough, because one press drafts them all. */
 export function preparedGenerates(surface: unknown): readonly string[] {
@@ -1197,6 +1229,7 @@ export function billingReleaseTerms(
         ? BILLING_EARLY_START_SURFACE_READER
         : 0,
       list.some(hasBillingPrepared) ? BILLING_PREPARED_SURFACE_READER : 0,
+      list.some(hasBillingWithin) ? BILLING_WITHIN_SURFACE_READER : 0,
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
       list.some(hasBillingUnusedTimeCredit)
         ? BILLING_UNUSED_TIME_SURFACE_READER
@@ -1300,6 +1333,7 @@ export function billingReleaseMismatch(
         BILLING_REACHED_PERCENTAGE_SURFACE_READER,
         BILLING_UNUSED_TIME_SURFACE_READER,
         BILLING_PREPARED_SURFACE_READER,
+        BILLING_WITHIN_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

@@ -13,6 +13,7 @@ import {
   type DocumentGenerationRelationLines,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
+import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import {
@@ -35,6 +36,7 @@ import {
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
+import { DueTermsRefusal } from './due-terms.js';
 import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -90,6 +92,7 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { recordsAbove } from './record-above.js';
+import { letGoLines } from './let-go.js';
 import { mergedInto } from './record-merge-state.js';
 import {
   recordSuppliedLines,
@@ -186,6 +189,12 @@ function refused(reason: string): never {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
 }
+
+/** CUSTOMER-TERMS-1: days to pay that cannot be told refuse the press. */
+const dueRefused = (error: unknown): never => {
+  if (error instanceof DueTermsRefusal) return refused(error.message);
+  throw error;
+};
 
 /**
  * The refusals of one press as the page can show them (plain-refusals.ts
@@ -1200,6 +1209,13 @@ export async function executeBill(
             )
           ).rows.filter((row) => !ownDrafts.has(row.line_id))
         : [];
+      // MONEY-ASKS-1: billed, so never again, and nothing to give back.
+      const letGo = await letGoLines(
+        client,
+        [...supplied, ...standing].flatMap((row) =>
+          row.issued ? [row.line_id] : [],
+        ),
+      );
       const billedOf = (lineId: string) =>
         billedShares(standing.filter((row) => row.share_line_id === lineId));
       /** The bills that hold those shares, how they are taken back, and what
@@ -1214,7 +1230,13 @@ export async function executeBill(
           const name = there?.name ?? (await billName(row.item_id));
           if (names.includes(name)) continue;
           names.push(name);
-          undo.push(row.issued ? `void ${name}` : `remove it from ${name}`);
+          undo.push(
+            letGo.has(row.line_id)
+              ? `choose “Bill it again” on ${name}`
+              : row.issued
+                ? `void ${name}`
+                : `remove it from ${name}`,
+          );
         }
         return {
           names: names.join(' and '),
@@ -1288,8 +1310,10 @@ export async function executeBill(
         const unitId = row.quantity_line_id ?? lineId;
         const unit = takenById.get(unitId);
         const out = unit?.out ?? '0';
-        const returned =
+        const cameBackOf =
           row.quantity !== null && compareDecimal(stillClaimed(row), out) > 0;
+        const free = letGo.get(row.line_id);
+        const returned = cameBackOf && !free;
         const now = states.get(row.line_id);
         const other = now ? undefined : elsewhere.get(row.line_id);
         if (!row.issued && other && !other.live) {
@@ -1306,7 +1330,7 @@ export async function executeBill(
           if (line && !taken && (row.share_percent !== null) !== !!share) {
             notes.push(
               ofLine(
-                `${nameOf(line)} is already billed ${share ? 'in full' : 'in shares'}. It is not billed here: void its bills first.`,
+                `${nameOf(line)} is already billed ${share ? 'in full' : 'in shares'}. It is not billed here: ${free ? 'choose “Bill it again” on its voided invoice' : 'void its bills'} first.`,
                 'A line of this record is already billed another way.',
               ),
             );
@@ -1316,6 +1340,13 @@ export async function executeBill(
             .filter(Boolean)
             .join(' ');
           const what = `${line ? `${nameOf(line)}: ` : ''}${claim} taken on ${unit?.slipName ?? 'a slip'}`;
+          if (free && cameBackOf)
+            notes.push(
+              ofTaken(
+                `${plainDecimal(subtractDecimal(stillClaimed(row), out))} of ${what} came back. Its bill was voided and ${nothingToCredit([free])}.`,
+                'Goods of this record came back, and nothing is to credit for a voided bill of them.',
+              ),
+            );
           if (returned) {
             const back = plainDecimal(subtractDecimal(stillClaimed(row), out));
             const bill = row.issued ? await billName(row.item_id) : '';
@@ -1387,7 +1418,9 @@ export async function executeBill(
           if (line && String(row.sources[0]?.revision) !== line.revision)
             notes.push(
               ofLine(
-                `${nameOf(line)} is already on an issued invoice. Void that invoice or add a line by hand.`,
+                free
+                  ? `${nameOf(line)} is marked as not to be billed again, by the void of its invoice. Choose “Bill it again” on that invoice, or add a line by hand.`
+                  : `${nameOf(line)} is already on an issued invoice. Void that invoice or add a line by hand.`,
                 'A line of this record changed after its invoice was issued.',
               ),
             );
@@ -2058,6 +2091,7 @@ export async function executeBill(
       // SECTIONS-ONE-BILL-1: shares of records that belong to one and the same
       // record stand on one draft; two jobs of one customer keep two.
       let joined: string | undefined;
+      let apart = false;
       const aboveNow = async () =>
         (
           await withModuleRuntimeRole(client, () =>
@@ -2095,7 +2129,16 @@ export async function executeBill(
           counterpartyId: party!,
           currency: currency!,
           above,
-        });
+          pressed: { entityId: source.entityId, recordId: sourceId },
+          onApart: () => (apart = true),
+        }).catch(dueRefused);
+        if (joined === undefined && apart)
+          notes.push({
+            text: `${recordName} has a draft of its own: what belongs together with it has other days to pay.`,
+            plain:
+              'This record has a draft of its own: what belongs together with it has other days to pay.',
+            about: [],
+          });
       }
       const documentId = ownDraft ?? joined;
       // A removed draft's own line goes with it, in its own type's table.

@@ -1,0 +1,10 @@
+{
+  "packet": "PLAN-DATES-1",
+  "rationale": {
+    "unobserved": "A made-up shop of the packet declares the optional second link of a planned-work source, the shops of SHOP-PLAN-1 leave it out; both are served on PostgreSQL.",
+    "observedOutsideRelationScope": "The first-party sample projections omit the optional calendarResourceRows layout."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].withRelationId.$presence"
+  ]
+}

@@ -592,10 +592,10 @@ export async function workshop(
         },
       });
     },
-    voided: (type: string, id: string) =>
+    voided: (type: string, id: string, answer = {}) =>
       said(
         (async () =>
-          w.press(`${type}_action_void`, await w.onRecord(type, id, {})))(),
+          w.press(`${type}_action_void`, await w.onRecord(type, id, answer)))(),
       ),
     CREDIT,
     BILL,

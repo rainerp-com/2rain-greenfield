@@ -1,4 +1,4 @@
-// postgres-suite: postgres-528 (estimate 230 s)
+// postgres-suite: postgres-565 (estimate 230 s)
 /**
  * SHOP-STOCK-1 on PostgreSQL: the pick list over an owner's orders whose lines take
  * stock. By place, of a day or of ticked records, with what is short; read

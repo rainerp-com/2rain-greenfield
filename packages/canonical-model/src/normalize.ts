@@ -752,6 +752,26 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // RECORD-FOLLOWS-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.recordFollowers && {
+        recordFollowers: authored.recordFollowers
+          .map((follower) => ({
+            ...follower,
+            ...(follower.stateIds && {
+              stateIds: sortedStrings(follower.stateIds),
+            }),
+            ...(follower.above && {
+              above: {
+                ...follower.above,
+                stateIds: sortedStrings(follower.above.stateIds),
+              },
+            }),
+          }))
+          .sort((left, right) =>
+            compareCodeUnits(left.operationId, right.operationId),
+          ),
+      }),
     // SEND-MAIL-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.documentEmails && {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-319 (estimate 180 s)
+// postgres-suite: postgres-430 (estimate 180 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

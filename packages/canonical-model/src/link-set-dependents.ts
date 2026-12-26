@@ -118,6 +118,16 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'a credit note names the deferred invoice whose unrecognized revenue its next recognition run reduces (DEFERRED-REVENUE-1, open-item.ts)',
   },
+  'openItemPostings[].counterRole.dimensionLinks[].lineRelationId': {
+    class: 'never',
+    reason:
+      'an issued line is booked for the shop, department or place it names (SHOP-RESULT-1A, open-item-schema.ts)',
+  },
+  'openItemPostings[].counterRole.dimensionLinks[].headerRelationId': {
+    class: 'never',
+    reason:
+      'the lines of an issued paper are booked for the shop, department or place it names (SHOP-RESULT-1A, open-item-schema.ts)',
+  },
   'openItemPostings[].receiptComparison.orderAccountRelationId': {
     class: 'never',
     reason:
@@ -334,6 +344,13 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'what is ordered for a record is read live',
   },
+  // RECORD-FOLLOWS-1: a press that sets the link is read before and after, as
+  // any other press on the first record is.
+  'recordFollowers[].above.relationId': {
+    class: 'emit',
+    reason:
+      'read inside the press that sets it; what follows is told and done with it (record-follows-press.ts)',
+  },
   'dueRules[].aboutRelationId': {
     class: 'emit',
     reason: 'the record it is about, and its meter, are read live',
@@ -410,6 +427,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason:
       'what work waits for is read live each time a work plan is worked out; nothing is stored',
+  },
+  'surfaces[].calendarResourceRows.body.sources[].withRelationId': {
+    class: 'emit',
+    reason:
+      'what work starts together with is read live each time a work plan is worked out; nothing is stored',
   },
   'surfaces[].composition.actions[].inputs[].eligibility.relationId': {
     class: 'emit',

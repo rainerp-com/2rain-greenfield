@@ -1,4 +1,4 @@
-// postgres-suite: postgres-500 (estimate 200 s)
+// postgres-suite: postgres-469 (estimate 200 s)
 /**
  * BATCH-271, joined tests on PostgreSQL: what one piece calls "belongs to" is
  * what the other one calls so. SECTIONS-ONE-BILL-1 puts the shares of records

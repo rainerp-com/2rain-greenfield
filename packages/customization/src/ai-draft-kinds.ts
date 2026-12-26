@@ -604,7 +604,7 @@ export const DRAFTER_KINDS = {
   addDocumentTemplateRevision: {
     input: DocumentTemplateDraftSchema,
     guidance:
-      'Create or change a printable document template (quote, invoice, work order and so on) on a record type listed under document template targets. To change one, name its listed template ID in templateEdit.template and give only what changes: addFields or removeFields (or fields for the full order) from the listed header fields, heading, text, table (a listed line table and 1 to 6 of its columns; null removes it), currencyField, format, pageNumbers; everything omitted stays as it is. To create one, also give label, documentKind and identityField (the issued number). Text is plain text, never markup. A template that customer links publish is changed in Customize, not drafted.',
+      'Create or change a printable document template (quote, invoice, work order and so on) on a record type listed under document template targets. To change one, name its listed template ID in templateEdit.template and give only what changes: addFields or removeFields (or fields for the full order) from the listed header fields, heading, text, table (a listed line table and 1 to 6 of its columns; null removes it), linked (a listed relation of records that link here, 1 to 6 of their columns, an order, a sum, the stages to leave out when the person names some, and one listed table under each), under (header fields and worked-out figures printed after the tables, such as the total the record shows), currencyField, format, pageNumbers; everything omitted stays as it is. To create one, also give label, documentKind and identityField (the issued number). Text is plain text, never markup. A template that customer links publish is changed in Customize, not drafted.',
   },
   retireDocumentTemplate: {
     input: DocumentTemplateRetireDraftSchema,
@@ -883,9 +883,12 @@ export const DRAFTER_CATALOG_KINDS = Object.freeze(
 export function drafterKindPurpose(spec: DrafterKind): string {
   const guidance = spec.guidance;
   const first = /^(.+?[.!?])(?:\s|$)/su.exec(guidance)?.[1] ?? guidance;
-  return first.length > MAX_PURPOSE_LENGTH
-    ? `${first.slice(0, MAX_PURPOSE_LENGTH - 1)}…`
-    : first;
+  const short =
+    first.length > MAX_PURPOSE_LENGTH
+      ? `${first.slice(0, MAX_PURPOSE_LENGTH - 1)}…`
+      : first;
+  // The catalog line starts with the kind's name already.
+  return short.replace(/^Use \w+ (?=when |for |to )/u, '');
 }
 
 /**

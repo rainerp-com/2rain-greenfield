@@ -1,4 +1,4 @@
-// postgres-suite: postgres-517 (estimate 110 s)
+// postgres-suite: postgres-290 (estimate 110 s)
 /**
  * SALES-TAX-T8: the tax report of a period and its tie to the books, on
  * PostgreSQL. Each case has a company of its own, so no case leans on another.

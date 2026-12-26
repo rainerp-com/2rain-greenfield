@@ -1,4 +1,4 @@
-// postgres-suite: postgres-495 (estimate 300 s)
+// postgres-suite: postgres-435 (estimate 300 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S14, S26, S27, S29, S33, S34, S36, S37 and S41:
  * parts an open job holds, other costs on the same invoice, finishing and
@@ -27,7 +27,7 @@ test('repair jobs, stock and finishing', { timeout: 1_500_000 }, (t) =>
       t.test(name, () => run(w));
     await say('S14 other costs on the same invoice', days.fiveOnOne);
     await say(
-      'TODAY WRONG S26: a part added to an open job is not held, expected 2 held, got 0',
+      'S26 a part added to an open job is held at once',
       days.asksForAPart,
     );
     await say('S27 held, taken, still owed', days.owedAndHeld);
