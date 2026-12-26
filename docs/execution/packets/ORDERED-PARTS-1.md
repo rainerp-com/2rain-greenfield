@@ -48,7 +48,7 @@ Round 1 at dfaa06aab: REVISE, two points, both right, both red first with the re
 
 ## Gates (sandbox, PostgreSQL 16)
 - PostgreSQL, each file on its own, after the review's change: `ordered-parts` 6, `ordered-cost` 5, `ordered-cost-clicks` 1, `batch-271-joined` 2; 0 failed.
-- Unit and other suites: still running.
+- Unit, agent, compiler, integration and architecture, 602 files, once: 8,397 tests. Nearly all of it ran before the review's change; after it the 45 files that name this kind or its registries ran again, green but for the one named here. Six tests stay red, all for want of a real Docker or a user who is not root: `repository-hygiene` 1 (matrix lock), `dependency-boundaries` 3 (matrix pre-lock guard), `test-lock-observability` 2 (red on the base too). The rest that failed first needed this sandbox's PostgreSQL, Node 22.22.2, an idle machine or the moved pin, and passed then.
 - Typecheck, eslint, prettier, boundaries, app release, `regen-shared --check`, compile budget on an idle machine (7 of 7): green.
 - Controls, each red and restored: 8 of this packet, and the 8 older `small-gaps-271-ordered-*` (one re-pointed, `ordered-part-bill` has a new claim). `validate` over all manifests: OK.
 - The pin of customer B's words moved for this one kind of change; the other 94 kinds were compared one by one and are the same.
