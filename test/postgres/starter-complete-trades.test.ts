@@ -1,4 +1,4 @@
-// postgres-suite: postgres-654 (estimate 240 s)
+// postgres-suite: postgres-654 (estimate 300 s)
 /**
  * STARTER-2: the second trade, a repair shop with a counter, on the same steps
  * under its own names, installed already. It does what the first journey does
@@ -152,22 +152,23 @@ test('a repair shop works on every step under its own names', async (t) => {
               ).rowCount,
               'there is no right of its own',
             );
+          const late = await person('manager');
+          await openRecord(late.o, w.orders, 'Sale 3');
+          await late.o.press('Open over the limit');
           await right('now()');
-          await o.press('Confirm Open over the limit').catch(() => undefined);
-          assert.doesNotMatch(
-            await said(page),
-            /Open over the limit complete/u,
+          await late.o.press('Confirm Open over the limit');
+          assert.match(
+            await said(late.page),
+            /Access denied Current policy does not allow this operation\./u,
             'opened over the limit without the right',
           );
-          await page.goto(app.baseUrl);
+          await late.page.goto(app.baseUrl);
           assert.match(
-            await openRecord(o, w.orders, 'Sale 3'),
+            await openRecord(late.o, w.orders, 'Sale 3'),
             /Sale 3 Draft/u,
           );
-          assert.ok(!(await o.buttons()).includes('Open over the limit'));
+          assert.ok(!(await late.o.buttons()).includes('Open over the limit'));
           await right('NULL');
-          await openRecord(o, w.orders, 'Sale 3');
-          await o.press('Open over the limit');
           await o.press('Confirm Open over the limit');
           // It holds as the ordinary way does: the 5 that nobody holds.
           assert.match(
@@ -212,7 +213,16 @@ test('a repair shop works on every step under its own names', async (t) => {
           /Balance 0\.00 CAD/u,
         );
         // Nothing is left on it, so it cannot be paid back again.
-        await payBack(o, page, 'Refund 2', 'Customer A', '10.00', 'nothing');
+        const again = await payBack(
+          o,
+          page,
+          'Refund 2',
+          'Customer A',
+          '10.00',
+          'nothing',
+        );
+        assert.match(again, /That credit cannot pay this in full now\./u);
+        await o.press('Back to record');
         const books = await shownBooks(o);
         assert.deepEqual(books.accounts, [
           ['1000', '0.00', '60.00'],

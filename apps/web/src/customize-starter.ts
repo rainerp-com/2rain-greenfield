@@ -59,7 +59,7 @@ function starterSection(starter: CustomizeStarter): string {
   const open = starter.steps.filter((step) => TAKEN.has(step.state));
   // What is reviewed by itself is ticked only when nothing else is left.
   const together = open.some((step) => !step.alone);
-  return `<section class="panel" data-starter="page" data-starter-id="${escapeHtml(starter.id)}"><h2>Starter app: ${escapeHtml(starter.label)}</h2><p>${escapeHtml(starter.description)} Leave out what you do not need; a step can be taken later. Steps that do not lean on each other go into one change: you read each of them, and approve them together.</p><ol>${starter.steps
+  return `<section class="panel" data-starter="page" data-starter-id="${escapeHtml(starter.id)}"><h2>Starter app: ${escapeHtml(starter.label)}</h2><p>${escapeHtml(starter.description)} Leave out what you do not need; a step can be taken later. Steps that do not lean on each other go into one change: you read each of them, and approve them together; rolled back, they go together too.</p><ol>${starter.steps
     .map(
       (step) =>
         `<li data-starter-step="${escapeHtml(step.id)}" data-starter-state="${step.state}"><strong>${escapeHtml(step.names.name)}</strong>: ${STATES[step.state]}.${step.reason ? ` ${escapeHtml(step.reason)}` : ''}<br>${escapeHtml(step.about)}</li>`,

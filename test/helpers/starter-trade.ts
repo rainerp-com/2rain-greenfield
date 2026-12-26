@@ -537,7 +537,7 @@ export async function shownBooks(o: OwnerClicks) {
 
 /**
  * Money paid back from the credit note of what came back, up to the review and
- * confirmed. With `left` 'nothing' the credit must not be offered any more.
+ * confirmed. With `left` 'nothing' it stops at what is said instead.
  */
 export async function payBack(
   o: OwnerClicks,
@@ -557,16 +557,12 @@ export async function payBack(
   await o.press('Save');
   await o.open(name);
   await o.press('Issue');
-  const offered = await o.text();
-  if (left === 'nothing') {
-    assert.doesNotMatch(offered, /CN-000001/u, 'the credit is offered again');
-    return offered;
-  }
   await page
     .getByLabel('Goods back on Sale 1 · CN-000001', { exact: true })
     .check();
   await o.press('Review');
   const reviewed = await o.text();
+  if (left === 'nothing') return reviewed;
   await o.press('Confirm Issue');
   assert.match(await o.text(), /Issue complete\./u);
   return reviewed;
