@@ -7,10 +7,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { billingPlansIn } from '../../packages/postgres-provider/src/billing-quote.js';
-import {
-  compileRatePlan,
-  settledPlan,
-} from '../../packages/domain/src/billing/terms.js';
+import { settledPlan } from '../../packages/canonical-model/src/settled-plan.js';
+import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { weeklyPlan } from '../helpers/billing-drafts-fixture.js';
 
 const copy = () => structuredClone(weeklyPlan) as Record<string, unknown>;

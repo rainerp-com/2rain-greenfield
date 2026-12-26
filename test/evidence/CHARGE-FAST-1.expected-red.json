@@ -56,7 +56,7 @@
     {
       "name": "cf1-plan-of-its-own-release",
       "claim": "A compiled rule belongs to that very plan, not to its ID (silent harm: charged by the rule of another release).",
-      "file": "packages/domain/src/billing/terms.ts",
+      "file": "packages/canonical-model/src/settled-plan.ts",
       "original": "    settled.set(plan, {});",
       "replacement": "    const byId = ((globalThis as any).plansById ??= {});\n    settled.set(plan, (byId[(plan as any).id] ??= {}));",
       "test": {

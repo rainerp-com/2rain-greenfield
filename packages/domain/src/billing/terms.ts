@@ -17,6 +17,11 @@ import {
   selectTable,
   type ListAssignment,
 } from '../../../canonical-model/src/billing-selection.js';
+import {
+  settledPlan,
+  workedOutOf,
+  type CompiledRatePlan,
+} from '../../../canonical-model/src/settled-plan.js';
 import { decimal, integer } from './fraction.js';
 import { capValue } from './cover.js';
 
@@ -24,43 +29,14 @@ export { selectTable, type ListAssignment };
 
 export const digest = (v: unknown) => canonicalizeAndHash(v).contentHash;
 
-/**
- * CHARGE-FAST-1: plans that can never change again, each with what was worked
- * out of it. A page of charges rates one plan for every record, several times
- * each; its compilation and its fingerprint depend on nothing but the plan.
- * Only a plan frozen through and through is kept, by itself and not by its ID:
- * another release's plan is another object.
- */
-const settled = new WeakMap<
-  object,
-  { compiled?: CompiledRatePlan; pricing?: string }
->();
-export interface CompiledRatePlan {
-  readonly plan: BillingPlan;
-  readonly digest: string;
-}
-function freezeAll(value: unknown): void {
-  if (typeof value !== 'object' || value === null) return;
-  Object.freeze(value);
-  Object.values(value).forEach(freezeAll);
-}
-export function settledPlan<T extends object>(plan: T): T {
-  if (!settled.has(plan)) {
-    freezeAll(plan);
-    settled.set(plan, {});
-  }
-  return plan;
-}
-const settledOf = (plan: unknown) =>
-  typeof plan === 'object' && plan !== null ? settled.get(plan) : undefined;
 const pricingDigest = (plan: BillingPlan): string => {
-  const known = settledOf(plan);
+  const known = workedOutOf(plan);
   if (!known) return digest(billingPricingPlan(plan));
   return (known.pricing ??= digest(billingPricingPlan(plan)));
 };
 
 export function compileRatePlan(input: unknown): CompiledRatePlan {
-  const known = settledOf(input);
+  const known = workedOutOf(input);
   if (!known) return compile(input);
   if (!known.compiled) {
     const { plan, digest } = compile(input);

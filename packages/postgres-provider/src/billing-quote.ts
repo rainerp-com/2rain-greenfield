@@ -70,10 +70,8 @@ import {
   canonicalizeAndHash,
 } from '../../canonical-model/src/canonicalize.js';
 import { billingPricingPlan } from '../../canonical-model/src/billing-normalization.js';
-import {
-  compileRatePlan,
-  settledPlan,
-} from '../../domain/src/billing/terms.js';
+import { settledPlan } from '../../canonical-model/src/settled-plan.js';
+import { compileRatePlan } from '../../domain/src/billing/terms.js';
 import {
   type ImmutableJsonValue,
   trustedContextForRequestRuntimeView,

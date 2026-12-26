@@ -19,7 +19,7 @@ Branch `packet/CHARGE-FAST-1` from 610cd3762 (`packet/BATCH-274`). Critical: mig
 2. **New `platform.booking_owner_page`**: up to 50 records of one query. A record that is refused comes back as its own refusal, in the same words, and stops no other. Granted to `north_star_runtime` like the two it stands beside.
 3. **Migration 0327, prices.** `billing_quote_terms`, `_page` and `_for` (0290) ask the right for the rule's own two queries only: the same two rights, the same refusal. `billing_projection` (0291) gives the price rules without putting the whole page design together again; every reader wanted the rules alone. `booking_usage_terms` (0126) keeps its plan.
 4. **`booking-owner-usage.ts`**: on a page of charges the question waits for the other rows (`pageBatchedRead`, as the prices do). Everywhere else, Generate among them, it is the one question as before.
-5. **`terms.ts`, `billing-quote.ts`**: a plan frozen through and through is compiled once. It is remembered by itself, never by its ID; a plan that may still change is compiled each time.
+5. **`settled-plan.ts`, `terms.ts`, `billing-quote.ts`**: a plan frozen through and through is compiled once. It is remembered by itself, never by its ID; a plan that may still change is compiled each time.
 
 Not changed: every figure, `PAGE_MS`, the test's 3 seconds, which rights a page asks, the words of a refusal.
 
