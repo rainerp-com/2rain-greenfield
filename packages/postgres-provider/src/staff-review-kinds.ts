@@ -211,6 +211,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     extendLifecycle: ['stock', 'cancels', 'waitsFrom'],
     addLinkedStep: ['madeBy'],
     declareLineStock: ['beforeApproval'],
+    // BILL-PRICE-1: a bill at another price than its goods came in at.
+    declareStockCosts: ['billPrice'],
     declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
     // REPEAT-BILL-1: drafts made with nobody pressing.
     declarePreparedBills: ['prepare'],
@@ -421,6 +423,9 @@ export function readyFormMember(member: SingleCustomizationPatch): boolean {
       return (at.requires as { kind?: unknown } | undefined)?.kind === 'signed';
     case 'addDocumentField':
       return at.type === 'signature';
+    // BILL-PRICE-1: a bill at another price waits for its own review.
+    case 'declareStockCosts':
+      return !Object.hasOwn(at, 'billPrice');
     // What is exchanged and what is stock, never dates or corrections.
     case 'addBookingSlotTasks': {
       const choices = at.choices as Readonly<Record<string, unknown>>;

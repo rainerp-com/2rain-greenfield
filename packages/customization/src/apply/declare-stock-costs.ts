@@ -2,6 +2,7 @@ import {
   STOCK_COST_BINDING_VERSION,
   STOCK_COST_CAPABILITIES,
   STOCK_COST_ACTS,
+  comparedBillTypes,
   stockCostBillTypes,
   type StockCostAct,
 } from '../../../canonical-model/src/stock-cost.js';
@@ -30,6 +31,9 @@ export const STOCK_COSTS_SENTENCES = {
   notOffered:
     'Adding costs to stock needs a supplier bill you built that posts to an expense account.',
   declared: '{Type} already adds its costs to stock.',
+  notCompared:
+    'A bill at another price can follow the goods only on a supplier bill whose lines are compared with what arrived. {Type} is not one.',
+  priceDeclared: 'A {Type} at another price already follows the goods.',
   taken: '{Type} already has a member this change did not create ({id}).',
   pageFull:
     'The {Type} page already shows {count} actions; adding costs to stock needs 2 more.',
@@ -109,6 +113,22 @@ export function hasStockCosts(authored: Readonly<Json>, entityId: string) {
   );
 }
 
+/** The active Add operation of a bill type. */
+const addOf = (authored: Readonly<Json>, entityId: string) =>
+  list(authored, 'operations').find((op) => {
+    const binding = op.stockCost as Json | undefined;
+    return (
+      active(op) && binding?.act === 'add' && binding.entityId === entityId
+    );
+  });
+/** BILL-PRICE-1: whether another price of this bill already follows the goods. */
+export const hasBillPriceChoice = (
+  authored: Readonly<Json>,
+  entityId: string,
+) =>
+  (addOf(authored, entityId)?.stockCost as Json | undefined)?.billPrice !==
+  undefined;
+
 /** The supplier bills an owner built that post to an expense account. */
 export function stockCostsHosts(authored: Readonly<Json>) {
   const bills = stockCostBillTypes(authored);
@@ -158,8 +178,17 @@ export function applyStockCosts(
       (out, [key, value]) => out.replaceAll(`{${key}}`, value),
       text,
     );
-  if (hasStockCosts(authored, patch.entity))
-    return fail(words(STOCK_COSTS_SENTENCES.declared));
+  if (patch.billPrice && !comparedBillTypes(authored).includes(patch.entity))
+    return fail(words(STOCK_COSTS_SENTENCES.notCompared));
+  if (hasStockCosts(authored, patch.entity)) {
+    if (!patch.billPrice) return fail(words(STOCK_COSTS_SENTENCES.declared));
+    if (hasBillPriceChoice(authored, patch.entity))
+      return fail(words(STOCK_COSTS_SENTENCES.priceDeclared));
+    // The rights and buttons stand; only the one choice is added.
+    const add = addOf(authored, patch.entity)!;
+    add.stockCost = { ...(add.stockCost as Json), billPrice: 'followsGoods' };
+    return null;
+  }
   const actions = recordComposition(authored, page, patch.entity)
     .actions as Json[];
   if (actions.length + STOCK_COST_ACTS.length > RECORD_ACTION_DISPLAY_LIMIT)
@@ -222,6 +251,8 @@ export function applyStockCosts(
         bindingVersion: STOCK_COST_BINDING_VERSION,
         act,
         entityId: patch.entity,
+        ...(patch.billPrice &&
+          act === 'add' && { billPrice: 'followsGoods' as const }),
       },
     });
     actions.push({
