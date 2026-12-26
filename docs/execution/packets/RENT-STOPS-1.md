@@ -7,24 +7,48 @@ Branch `packet/RENT-STOPS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money,
 ## Looked first: what exists and is reused
 - **Stopped is there already:** "Stop the charge" (PAUSE-RENT-1) writes a stretch of time of the reason `operatorRequested` on the booking's use, now or on a day to come; it ends at Return. Every price reads such stretches, so **no price code is added**. The unit stays booked and out.
 - **Missing:** nothing says that it was fetched; a stop that has begun has no other time and no undo, only "Charge again"; the job follows a date of the record or the booking's end, never the stop; the unit's page says who has it, not where it is.
-- Reused: the use and its revisions, `correctActuals` and its right "Correct ... hand-overs and returns", the days a role may be corrected, `recordFollowers`, the one sum of what is billed and owed.
+- **Reused:** the use and its revisions, `correctActuals` and its right "Correct ... hand-overs and returns", the days a role may be corrected, `recordFollowers`, the one sum of what is billed and owed.
 
 ## Design
 1. **Collected is a third reason (`collected`) of the same stretch.** It opens when the thing is on the truck and ends at Return. So without a stop the charge ends when it was collected; without either, at Return; with both, at the earlier. No table, state or stock movement: the booking stays in use, so nobody else can have the unit.
 2. **Order:** out ≤ stopped ≤ collected ≤ back, asked once in `booking_fulfil`, whichever is entered first. A stop planned for later than the collection is taken off by it, as Return does today. After the collection the charge does not start again and the unit is not exchanged: record its return, or take the collection back.
 3. **Correct or take back** a stop or a collection: another time or "it never happened", with a reason, by `correctActuals` on a binding that says `records: moments`; it touches nothing else and moves no stock. Out and back keep their own correction (HIRE-CORRECT-1). Nothing issued changes: the next bill has the rest, or the credit is named.
-4. **The job follows the stop.** A follow rule may name a role of the first record: `date.stopOf: <slot>`. Its day is the day of the stop, else that of the collection, else the record's own date the rule names (`date.from`, now optional), else none. It is read from the booking, never copied onto the record, so every way of stopping counts: at once, a day typed for later, the agreed end of the booking, a correction, the undo. Moved, called off and left alone as RECORD-FOLLOWS-1 does it. The doors of a booking that move no stock do it in the press; one that moves stock tells what is left, as every posting press.
+4. **The job follows the stop.** A follow rule may name a role of the first record: `date.stopOf: <slot>`. Its day is the day of the stop, else the record's own date the rule names (`date.from`, now optional), else none. It is read from the booking, never copied onto the record, so every way of stopping counts: at once, a day typed for later, the agreed end of the booking, a correction, the undo. Moved, called off and left alone as RECORD-FOLLOWS-1 does it. The doors of a booking that move no stock do it in the press; one that moves stock tells what is left, as every posting press.
 5. **Where it is:** the unit's page and its list, the record and the calendar read one function: with the customer, on its way back, yard. The company may give the three its own names.
 6. **A driver's job** may record the collection as a step of its own action, as it does Return today.
 7. **Customize:** one choice on a tracked unit role, "It is collected before it is back" (`addBookingSlotTasks`, `moments`), with the three names. Without it a design keeps its bytes. In the assistant from the same catalog; closed in the real sign-in (`staff_member_closed_part`, both walls).
 
+## Answers to the design read (note 20a9231f2; all built)
+- **B1** Down time that a stop or a collection ended goes on when that is taken back, and ends at its new time when it is moved: 150.00. **B2** A planned stop that a collection took off is planned again when the collection is taken back or moved past it: 330.00. Both also after the return and after a return that is taken back.
+- **B3** Collected or back: no rule makes or takes up a job. **B4** The job has the day of the stop, written in the same press by its own Edit, also when the button is pressed by hand.
+- **A plain date stays plain:** the page says "Pumps is charged until its charge is stopped, or it is collected or back. 'Ends at' does not end the charge.", and Customize says it beside the date.
+- (a) A stop or a collection heard of after the return is a correction with a reason: 240.00 instead of 300.00. (b) "Collected" asks the right of Return, a correction the right "Correct ... hand-overs and returns". (c) A stop after which the charge went on is history. (e) Two rules on one stop that make the same type are refused in Customize. (f) Lines with a stop and no typed date are asked too. (g) Units that are stock: neither moment moves a piece. (h) Once it is collected the page says "credit it", because no later bill comes. (i) Stretches that overlap count once, in the price and in the words. (j) The late list, the calendar, both lists and the unit's page say the place. (k) A loss dated before the collection is refused with both ways out.
+- **(d) in part:** a second stop after the job was started or done makes no second job, and the page says to add one by hand in the job's own list. The button itself still refuses a second one: the once-store (0274, 0308) lets one go only where the first was called off or archived, and opening it would let any button raise twice. A job added by hand does not follow the stop.
+- **Found by its test:** where hours are billed by readings, a stop with a collection behind it asked for a reading at the collection too. It asks for the one of the stop only, and says "its charge stopped", not "it was down".
+
 ## Doors and functions that change
-- Migration 0348: the check of the reasons on `booking_use_revisions`; `booking_fulfil`, `booking_linked_state`, `booking_live_answer`, `staff_member_closed_part`, `staff_part_waits` from their last texts (0347, 0343); new, read only: `booking_moment`, `booking_unit_place`. Operation reader 256.
-- `booking-binding-schema`, `billing-pauses` (refused beside a rule on agreed dates, in advance, or to the agreed end, as the stop is), `service-evidence` and `pause-words` ("collected"), `record-follower` with its host and Customize form, `booking-dates`/gateway (which presses are looked at), `booking-pauses`, `booking-correction-review`, `who-has-read`, `calendar`.
-- Locks: the order of ADR-0094 point 9 as "Change dates" takes it (keys, diary, company, series, rows).
+- **Migration 0348** (provisional; the join renumbers): the check of the reasons on `booking_use_revisions`; `booking_fulfil`, `booking_apply`, `booking_linked_state`, `staff_member_closed_part`, `staff_part_waits` from 0347 and `booking_owner_pauses` from 0336, each whole with marked additions; new `booking_moments`, `booking_correct_moment`, `booking_late_moment`, `booking_stop_day`, `booking_pressed`, `booking_places`. No table, permission, role, table grant, ledger role or account. Operation reader 256.
+- One reading each: `booking-binding-schema` (`records: moments`, `places`), `billing-pauses` (refused beside a rule on agreed dates, in advance, to the agreed end or a least time, in both orders), `pause-words`, `record-follower` with its host and form, `booking-places` for every page and list, `booking-moment-review` for the page before the yes, the step `collect` for a job's own action.
+- Locks: the order of ADR-0094 point 9 as "Change dates" takes it; the driver's action takes the first record and its unit before its own row.
+- **Closed in the real sign-in** by both walls, as every new part.
 
 ## Meets
-LOST-SAYS-1: a loss ends a collection as it ends a stop; it restates `booking_fulfil` or its lock lists too: keep both, marked. KIND-COUNT-1 counts what is free: a collected unit is not. STAGE-BILLS-1: none expected.
+- **LOST-SAYS-1** restates `booking_apply` and `booking_fulfil`: keep both, marked. A loss ends a collection as it ends a stop. **KIND-COUNT-1** counts what is free: a collected unit is not. **STAGE-BILLS-1:** none.
+- `test/fixtures/company-rule-pins.json`: three hashes of offers and words taken again, because Customize offers one choice more; the hashes of the designs themselves did not move.
 
-## For the design reader
-A day typed into a plain date of the record stays that record's date: it moves the job where no stop is there, and does not end the rent. The stop is typed on "Stop the charge", so there is one truth and one right.
+## Controls
+`test/evidence/RENT-STOPS-1.expected-red.json`, 8: down time ends for good, planned stop lost, stop after the collection, charged again on the truck, the correction reaches the hand-over, the correction without its right, the place told without the right, a loss before the collection. 58 older controls point at the text as it stands now.
+
+## Gates
+GATES
+
+## Filed
+- An advance fee of a written plan runs on during a stop, as today.
+- `STEPS-1` control `step-edges-approval-only-rehearsed` names 0268, whose function later migrations replaced: it was so before this piece.
+- In 2026 Alberta stays on summer time, so the change of the clock is proven on 8 March 2026 (23 hours are one day, 23.5 are two).
+
+## Test it yourself
+1. Customize, the booking of your machine: "Stop the charge before the return", then "It is collected before it is back". Keep or change the three names.
+2. Hand a machine over at 30.00 a day. On day 8 press "Stop the charge", on day 9 "Collected". The machine's page says "On its way back"; nobody else can book it. On day 10 press Return: "Yard", and the bill is 240.00.
+3. Press "Correct when its charge stopped", give a reason and day 7: the next bill has the difference, or the page says what to credit.
+4. For a job: a type "Collection" with a day and a button on the hire; then "A record that follows", "It is needed on the day the charge stops for". Each stop now plans one, moves it and calls it off.

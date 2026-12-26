@@ -151,7 +151,7 @@ export function unreadPauseEdges(
   },
   {
     pauses: entered,
-    bands,
+    bands = [],
     meterReadings = [],
   }: Pick<BillingQuoteEvidence, 'pauses' | 'bands' | 'meterReadings'>,
   pending: readonly { readonly start: string; readonly end: string }[],

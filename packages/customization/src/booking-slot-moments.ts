@@ -365,7 +365,7 @@ export function applySlotMoments(
     ids.collectOperationId,
     {
       label: `${name} is collected`,
-      description: `The ${label} is on its way back. Nothing is charged from then on. It stays out for this ${record} until its return is recorded.`,
+      description: `The ${label} is on its way back. No time is charged from then on. It stays out for this ${record} until its return is recorded.`,
     },
     [not(null), not('collected'), not('returned')],
     { label: 'Note', required: false },

@@ -101,6 +101,16 @@
           "file": "test/unit/rent-stops-customize.test.ts",
           "name": "it adds two operations under rights that exist, and touches nothing else",
           "expected": "strictly"
+        },
+        {
+          "file": "test/unit/rent-stops-customize.test.ts",
+          "name": "units that are stock have it too; taken off and chosen again, the same comes back",
+          "expected": "cross-projection identities"
+        },
+        {
+          "file": "test/unit/rent-stops-customize.test.ts",
+          "name": "a rule that does not charge by the use is refused beside it, whichever came first",
+          "expected": "cross-projection identities"
         }
       ]
     },
