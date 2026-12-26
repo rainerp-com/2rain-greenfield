@@ -12393,9 +12393,18 @@ async function submitSurfaceRuntimeIntentInContext(
           backHere(requestUrl),
         ),
       };
+    // The books ask for a right of their own, and their one word for a missing
+    // right does not tell whether the thing is there (BATCH-276).
+    const withoutRight =
+      error instanceof Error &&
+      /^(?:ledger\.unavailable|[A-Za-z]+\.(?:denied|permissionDenied))$/u.test(
+        error.message,
+      );
     return (
       (await changedMeanwhile(undefined)) ??
-      renderApplicationDiagnostic(422, ref)
+      (withoutRight
+        ? operationDiagnostic('OPERATION_PERMISSION_DENIED', 403)
+        : renderApplicationDiagnostic(422, ref))
     );
   };
   // LOT-EXPIRY-1: the lots this document brings in, where the company gives
