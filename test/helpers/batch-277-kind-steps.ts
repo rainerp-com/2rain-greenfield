@@ -67,7 +67,8 @@ export const LOST_AND_MOVED: readonly Step[] = [
   { name: 'Kinds', draft: () => recordType('Kinds', [named]) },
   askByKind('stop', false),
 ];
-/** The same where nothing is stock: a hand-over and a loss move no goods. */
+/** The same where nothing is stock: a hand-over and a loss move no goods, and
+ * no line of what is lost stands on the order. */
 export const LOST_WITHOUT_STOCK: readonly Step[] = LOST_AND_MOVED.filter(
-  (step) => !/in stock$|leave stock|from stock|changed later/u.test(step.name),
+  (step) => !/in stock$|[Ll]osses|from stock|: Issue$|changed later/u.test(step.name),
 );
