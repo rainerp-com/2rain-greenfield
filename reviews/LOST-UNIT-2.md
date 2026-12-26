@@ -1,4 +1,34 @@
 Verdict: ACCEPT
+59b1c031896c4bee4d435e2bc4a04df1b5493765
+Third, short read, of `git diff d760933ce 59b1c0318`. The two earlier reads stand below. Read only: nothing was run, and the open gates still have to pass.
+
+## Blocking
+None.
+
+## Checked
+- **Keys before rows.** `keysOfTakeBack` (`press-steps.ts`) finds the stock and the customers of the undone press. The list takes them before its rows on both ways in, plain and with followers. They are read before any key, but `takeBackPlan` reads all of it again afterwards. A key that is new since is only tried, never waited for; if somebody has it, the whole undo is refused in words.
+- **One press.** The steps of the undo and their order are as before: void, stock back, booking, unit, added line, all in one commit. Any refusal takes everything back.
+- **The rewrite** moves four pieces into functions with the same text. Only a list with an `undoes` step reads or locks more; delivery, exchange, company rules and other lists get empty lists there.
+- **Sets.** `inSet` in 0327 is `group_id IS NOT NULL`, exactly what the engine refuses on. It is said in the review before the yes, and again by the undo as its reason. A unit that is not in a set does not get it.
+- **`proof-world.ts`** gains an option for a price of one record. Without it every call does what it did.
+- **The control** `lu2-coverage-before-the-rows` no longer needs a race. Another connection holds the coverage; without the line the report holds its rows while it waits, and the test fails on exactly that ("could not obtain lock on row").
+- The undo is tested the same way, for the stock key and for the customer key. The exchanged unit, the line's own price and the set now have cases.
+
+## Must happen in the gates
+- `db/schema.snapshot.json` does not have the new text of `booking_loss_facts` (no `inSet` in it). Generate it again, or the snapshot check is red.
+
+## Filed (no round)
+The undo's lock order is still not whole. Both points below end in a refusal or a second try, never in wrong money, stock or bookings.
+1. **The loss line comes after its order.** The list locks the pressed line and the ORDER; `takeBackPlan` then locks the added loss line (`removes`). That is a header and then an existing line, which ADR-0094 point 9 forbids. A report of another unit locks all loss lines of the order first and the order after them (`billedLineRecords`). With the same item and place the stock key now keeps the two apart, which is what the new test shows. With two different products on one order it does not: Ann takes back the pump while Ben reports the excavator, and PostgreSQL ends one of them.
+2. **The booked unit's diary comes after the unit's row.** The undo locks the unit's row in `takeBackPlan` and reaches its diary only in the booking step. Whoever cancels or changes a later booking of that unit takes the diary first and the row after it. A return of ANOTHER unit of the order does not cross with the undo, nor does Generate.
+- One cure for both: let `keysOfTakeBack` also name the unit and the added line. Take the unit's diary where a report takes it, and give the line, invoice, slip and unit to the list's one `lockStepRecords`. Repeat the two-people test with two different products.
+- **Correction to the second read:** I wrote that the page sends the undo once more. For an undo that is ended inside `takeBackPlan` it does not: the person reads "Nothing was undone. Somebody else is working on the same records; try again."
+
+---
+
+# Second read, d760933ce (kept as it was)
+
+Verdict: ACCEPT
 d760933ce04d06680835847e7984ddea7098b809
 Second read, of `git diff 0b8c985c7 d760933ce`: the two repairs and step 3. The first read (REVISE, 0b8c985c7) stands whole below. The branch has since moved to 299996b9b8, two lines of a test's clock only.
 
