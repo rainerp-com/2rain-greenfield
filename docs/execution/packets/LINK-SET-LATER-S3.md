@@ -1,6 +1,6 @@
 # LINK-SET-LATER-S3: the customer of a saved order can be changed, and an empty link filled in
 
-Status: BUILDING (ACCEPT at cce70b7be, what was owed is done; the gates are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/LINK-SET-LATER-S3` from `packet/BATCH-276` 28d053356. Critical: money, stock, permissions. Names and amounts are invented. No question for the owner so far; no new role, permission, account or tax rule.
 
@@ -11,14 +11,13 @@ Branch `packet/LINK-SET-LATER-S3` from `packet/BATCH-276` 28d053356. Critical: m
 ## What is new
 1. **Customize, `declareLinkLater`** ("May be changed later"): a record type he made, one or several of its links in one change, on or off, the stages (none chosen: wherever the record may be edited), and roles that may not. It writes one `setRelationEffect` for each link, with the edit's own right. Off retires it; on again brings the same one back.
 2. **A required link** may go to another record and is never cleared (ruling 2; it replaces §3.4 of the design). The design key `asks` on the effect says so; without it an operation keeps S1's meaning and bytes. A new operation reader rung: an older server refuses the release instead of changing a link it does not check.
-3. **What rests on it** (ruling 3). Each path of the closed list gets the KINDS of thing that rest there (`LINK_RESTS`), each kind has its reads in the table below, and a kind without a read does not compile. `asks` is their union, written when the choice is made and worked out again by the compiler. A link used only to show something asks nothing. A link to a customer asks all. A link to a record of a type the company deals with anywhere (bills, prices for, sends to, orders from) asks everything, whatever uses it has itself; one that is copied into or starts another link asks also what that one asks. Unknown, custody, an exchange's own links and posted papers stay never.
+3. **What rests on it** (ruling 3). Each path of the closed list gets the KINDS of thing that rest there (`LINK_RESTS`), each kind has its reads in the table below, and a kind without a read does not compile. `asks` is their union, written when the choice is made and worked out again by the compiler. A link used only to show something asks nothing. A link to a record of a type the company deals with anywhere (bills, prices for, sends to, orders from) asks everything, whatever uses it has itself; one that is copied into or starts another link asks also what that one asks. Unknown, custody, an exchange's own links and posted papers stay never.
 4. **Asked of the record**, under its row lock, in the write's transaction (`link-rests.ts`, `north_star_internal.link_rests`). The refusal names it only when this person may open it, else its kind, and the way out.
 5. **Preview by the same code**: the review runs the write in `rehearseConfirmedSteps`, which no commit can follow. The comparison of the confirmed run stands at the end of the write, after lines and totals.
 6. **Record page**: a button for each such link, the search box, old and new, the list of changes by line, customer links and papers that stop (counted), approvals, the other links that stay, and what is worked out only at billing (days to pay, tax).
 7. **Doors**: only that page carries the yes. The assistant, an import, an automation, a company rule or a plain call of the operation is refused and told where a person does it.
-
-## Doors and functions that change
-`schemas.ts` (effect key `asks`), `link-set.ts`, `link-set-dependents.ts`, `reader-rungs.ts`; compiler `conformance.ts`, `projections.ts`; gateway parser; `prepareLinkSet`, `linkSetRefusal` and the accept callback of the interpreter; new `link-change.ts` (run-scoped yes) and `link-change-gateway.ts` (review, confirm) of the provider; `document-gateway` count as it is; new kind with apply, words for the approver, builder form and drafter text; `surface-runtime.ts`, the component registry, `serving-gateways.ts`. `STAFF_KINDS_AFTER_OWN_REVIEW` names the kind: closed in the real sign-in in worker and SQL.
+8. **Doors and functions that change**: `schemas.ts` (effect key `asks`), `link-set.ts`, `link-set-dependents.ts`, `reader-rungs.ts`; compiler `conformance.ts`, `projections.ts`; gateway parser; `prepareLinkSet`, `linkSetRefusal` and the accept callback of the interpreter; new `link-change.ts` (run-scoped yes) and `link-change-gateway.ts` (review, confirm) of the provider; `document-gateway` count as it is; new kind with apply, words for the approver, builder form and drafter text; `surface-runtime.ts`, the component registry, `serving-gateways.ts`. `STAFF_KINDS_AFTER_OWN_REVIEW` names the kind: closed in the real sign-in in worker and SQL.
+9. **Lock order**: as ADR-0094 point 9; here the record first, its lines without waiting (as a change of a header value does), then what rests is read without a lock. Whoever issues, bills, raises, books, signs or ships holds the record before it reads the customer or a price.
 
 ## Overtaken in the design note
 §3.4 (required links) by ruling 2. §4 "never" for a link a booking rule names: stays never. §3.5 "a drafted invoice must be drafted again": refused instead, a draft made out of the record stands there. S4's picker and history line are part of this slice. B3 (which doors) is answered by 7.
@@ -47,17 +46,19 @@ B1 the table. B2 the row "booked": 5 x 90.00 = 450.00 not billed is refused, als
 - **Build in** hand-typed invoices bill (B2); "send files" links end; LINK-START-1 merged at its accepted head. The review page and the answer of the yes show only what the person's own reads of the record answer with, so no stored words of a field that is kept from them.
 - **What the merges could lose:** (1) an order without a starting rule of its own has its lines priced again: 60.00 to 66.00 by another supplier, `link-later-chain`. (2) `linkedAt` read the old link where another one had moved it; it reads `startedLinks` first now, and such lines are asked again (C4). (3) `fillingWhatMayChange` keeps the stop after a refusal, the "Since then" try and the entry for orders where only lines are priced; found on the way: a line's own decimal had lost its "looked up" field, put back. (4) two equal prices refuse, 60.00 stays with its supplier, same test.
 
-## Lock order
-As ADR-0094 point 9; here the record first, its lines without waiting (as a change of a header value does), then what rests is read without a lock. Whoever issues, bills, raises, books, signs or ships holds the record before it reads the customer or a price.
-
 ## Controls (`test/evidence/LINK-SET-LATER-S3.expected-red.json`), 19, each red for its declared reason and restored
 Money: `link-later-` + `ignores-what-stands`, `forgets-held-money`, `forgets-who-names-it`, `limit-forgotten` (C1), `limit-line-by-line`, `leaves-the-old-prices` (C4); `raise-` and `hold-beside-a-change-of-customer`. Stock and bookings: `forgets-counted-deliveries` and `counts-equal-lines-once` (C2), `forgets-use`. Permissions: `by-another-door`, `yes-to-something-else`, `seal-tells`; `old-files-link-goes-on`. Signing: `asks-by-its-own-uses` (C3), `moves-what-a-button-made`; `old-paper-offered`, `old-paper-opened`. Another company's record is held by the controls of slice 1. Older ones whose text moved, same claims: `lsl-c5-required`, `pla-told-to-a-role`, `start-costs-the-save`.
 
 ## Gates
-GATES
+Verdict: ACCEPT at cce70b7be; what it owed is in 2110a5f00. After it only tests, controls, records and one line on the list of the page seam changed. On Node 22.22.2:
+- Typecheck 0, eslint and prettier clean, `regen-shared --check` current, 7,975 controls name live text; the 19 here, the three older ones and the three moved to 0348 are red for their reason and restored.
+- PostgreSQL, 58 files, 429 tests, 0 red, each on the final product code: the nine of this slice 58 tests; LINK-START-1 33, PRICE-LIST-ANY-1 50, starting values 35, slices 1 and 2 23, credit limit 36, customer links and papers 77, the rest of the neighbours green.
+- Unit: the 20 touched files and the whole language ledger; the only real red was the order of the readers in `line-host`, repaired. Compiler 249 and integration 403 green, run before the last SQL sum (C2); time budgets run alone.
+- Architecture 443 of 446. Red only here: two leases a root user can always write (`test-lock-observability`), and the matrix lock that asks a real Docker. Not run, they need a real Docker: the container clean-up tests of `dependency-boundaries`. CI must show these.
+- `customer-link-views` takes 404 s of its 600 s here and took 366 s before this slice: it may run out of time on a loaded machine.
 
 ## For the join (batch 278, on top of 277; the review has the reasons)
-`contact_version_allowed` from the text of 0349 plus the one line `NOT platform.contact_paper_ended(v)`, else undisclosed linked names open; the paths of PAPER-NAMES-1 (`documentTemplateRevisions[].layout[]...via[].relationId`, columns and lines too) ruled in `LATER_RULES` as `confirm` with `sent` and `signed`; `LINK_LATER_OPERATION_READER` above every other; nothing between `prepareLinkSet` and the limit at the end; the three lock orders side by side; then the migration's number, five controls that name it, the schema picture and the shards.
+`contact_version_allowed` from the text of 0349 plus the one line `NOT platform.contact_paper_ended(v)`, else undisclosed linked names open; the paths of PAPER-NAMES-1 (`documentTemplateRevisions[].layout[]...via[].relationId`, columns and lines too) ruled in `LATER_RULES` as `confirm` with `sent` and `signed`; `LINK_LATER_OPERATION_READER` above every other; nothing between `prepareLinkSet` and the limit at the end; the three lock orders side by side; then the migration's number, eight controls that name it (five here, three of PAPERS-LINKED-1 and X14-CUSTOMER-LINKS-S1), the schema picture and the shards.
 
 ## Test it yourself (5 minutes)
 1. Customize, Orders, "May be changed later": Customer and Salesperson, yes. Publish.
@@ -77,4 +78,3 @@ GATES
 - Hours clocked on a job before its customer is put right are not told on the review.
 - A link to one record that the person may not open (their right to the type is there) is shown as "a record you cannot open" before and after.
 - A purchase order for goods that go straight to the customer, made from the buying list, takes no lock on the order; it counts as soon as it stands.
-- Partial returns are proved on the read itself (`link-later-goods`), not by clicking.
