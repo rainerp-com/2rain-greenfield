@@ -24,8 +24,8 @@
       "name": "file-off-ticks-make-no-owner",
       "file": "db/migrations/0353_file_off.sql",
       "claim": "To see, open and add files is not every right on them: the ticks of a role never make its holder an owner of the files.",
-      "original": "    AND platform.document_granted(scope,'northstar.documents:permission.void-signature','northstar.documents:resource.attachments')\n$$;",
-      "replacement": "$$;",
+      "original": "    AND platform.document_granted(scope,'northstar.documents:permission.void-signature','northstar.documents:resource.attachments')",
+      "replacement": "    AND true",
       "test": {
         "files": ["test/postgres/file-off.test.ts"],
         "namePattern": "^a file is taken off with a reason and put back, and nothing is erased$"
@@ -161,6 +161,11 @@
           "file": "test/postgres/file-off.test.ts",
           "name": "what rests on a file holds it, by name",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/file-off.test.ts",
+          "name": "on the pages, by clicking",
+          "expected": "Timeout 20000ms exceeded"
         }
       ]
     },
@@ -168,8 +173,8 @@
       "name": "file-off-approval-sees-it",
       "file": "db/migrations/0353_file_off.sql",
       "claim": "An approval that waits is no longer for the files it was asked for, once one is taken off.",
-      "original": "     AND NOT platform.document_link_off(v.tenant_id, v.environment_id, v.link_id)\n$$;",
-      "replacement": "$$;",
+      "original": "'shared')\n     AND NOT platform.document_link_off(v.tenant_id, v.environment_id, v.link_id)",
+      "replacement": "'shared')",
       "test": {
         "files": ["test/postgres/file-off.test.ts"],
         "namePattern": "^a file is taken off with a reason and put back, and nothing is erased$"
