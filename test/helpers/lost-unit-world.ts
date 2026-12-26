@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 
 import pg from 'pg';
 
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -386,6 +387,8 @@ export async function lostOver(
     /** Another booking of the unit, made before this one went out. */
     next?: { readonly rental: string; readonly from: number; until: number },
     wall = '09:00',
+    /** Fields of the order that are filled before it is agreed. */
+    fields: Readonly<Record<string, string>> = {},
   ) => {
     const [starts, ends] = [at(-daysAgo, wall), at(until, wall)];
     const rental = await w.agreedRental(
@@ -395,11 +398,20 @@ export async function lostOver(
           const made = await make.rental(name, from, to, {
             customer: make.customer,
           });
-          if (currency !== 'CAD')
+          const patch = {
+            ...fields,
+            ...(currency === 'CAD' ? {} : { currency }),
+          };
+          if (Object.keys(patch).length)
             await world.invoke(`${RENTAL}_update`, {
               recordId: made.recordId,
               expectedRevision: made.revision,
-              patch: { [`${NS}:field.${RENTAL}_currency`]: currency },
+              patch: Object.fromEntries(
+                Object.entries(patch).map(([name, value]) => [
+                  `${NS}:field.${RENTAL}_${name}`,
+                  value,
+                ]),
+              ),
             });
           return world.read(RENTAL, made.recordId);
         },
@@ -468,7 +480,7 @@ export async function lostOver(
         ...(line.figures?.rows.map((row) => row.join(' | ')) ?? []),
         line.outcome === 'run'
           ? ''
-          : `${line.outcome}: ${String((line.refusal as Error | undefined)?.message)}`,
+          : `${line.outcome}: ${plainRefusalSentence(line.refusal) ?? String((line.refusal as Error | undefined)?.message)}`,
       ]),
       String((reviewed.review as { stopped?: Error }).stopped?.message ?? ''),
     ]
@@ -530,10 +542,12 @@ export async function lostOver(
     unitId: string,
     start: string,
     end: string,
+    /** Or the one that nobody hands over. */
+    role: 'spare' | 'helper' = 'spare',
   ) => {
     const pressed = async (verb: string, args: Record<string, unknown>) =>
       (
-        await world.invoke(`${RENTAL}_spare_${verb}`, {
+        await world.invoke(`${RENTAL}_${role}_${verb}`, {
           recordId: rental,
           expectedRevision: await revision(RENTAL, rental),
           arguments: args as Record<string, ImmutableJsonValue>,
@@ -550,7 +564,7 @@ export async function lostOver(
     });
     /** It goes out, or comes back, at a wall time that is past. */
     return async (verb: 'start' | 'return', civil: string) => {
-      const b = await booking(rental, 'spare');
+      const b = await booking(rental, role);
       await pressed(verb, {
         bookingId: b.id,
         bookingRevision: b.revision,

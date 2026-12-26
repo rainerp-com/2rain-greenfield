@@ -809,6 +809,51 @@ export const LOST_DATES_CASES: readonly LostCase[] = [
   })),
 ];
 
+/** LOST-UNIT-2: one that nobody hands over is over with its hours, whatever the
+ * engine calls it then: eight days at 100.00, not the five until the loss. */
+export const LOST_HELPER_CASES: readonly LostCase[] = [
+  {
+    name: 'a booking nobody hands over counts until its end, also once it is called completed',
+    async run(w) {
+      const [starts, over] = [at(-12, '00:00'), at(-4, '00:00')];
+      const rental = await w.agreedRental(
+        w.make,
+        'Hire with a helper',
+        starts,
+        at(-2, '00:00'),
+      );
+      const [first, helper] = [await w.unit('Loader H'), await w.unit('Hand')];
+      await w.daysBack(13, async () => {
+        await w.book(rental, first, starts, at(-2, '00:00'));
+        await w.spare(rental, helper, starts, over, 'helper');
+      });
+      await w.moveUnit(rental, 'start', await w.instant(starts));
+      const total = async () => {
+        const reviewed = await w.review(REPORT, rental, w.lostOn(w.day(-8)));
+        assert.ok(reviewed.grant, w.said(reviewed));
+        assert.match(
+          w.said(reviewed),
+          new RegExp(`is charged until then|came back on ${w.day(-4)}`, 'u'),
+        );
+        return /Total CAD ([0-9]+[.][0-9]{2})/u.exec(w.said(reviewed))![1];
+      };
+      // 800.00, the delivery and the unit; the same before and after.
+      assert.equal((await w.booking(rental, 'helper')).state, 'confirmed');
+      assert.equal(await total(), '12125.00');
+      await w.admin.query(
+        `SELECT north_star_internal.booking_finalize_due(f,north_star_internal.booking_now())
+           FROM platform.booking_commitments f WHERE f.booking_id=$1`,
+        [(await w.booking(rental, 'helper')).id],
+      );
+      assert.equal((await w.booking(rental, 'helper')).state, 'completed');
+      assert.equal(await total(), '12125.00');
+      const known = ids(await w.bills());
+      await w.report(rental, w.day(-8));
+      assert.equal(rentOf(await w.bills(known)), 800);
+    },
+  },
+];
+
 /** On `LOST_AHEAD_STEPS`: 900.00 for thirty days, billed in advance. */
 export const LOST_AHEAD_CASES: readonly LostCase[] = [
   {

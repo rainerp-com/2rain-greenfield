@@ -358,6 +358,26 @@ export const LOST_DATES_STEPS: readonly Step[] = [
         },
       ),
   },
+  // LOST-UNIT-2: one that nobody hands over, as an operator or a place is.
+  {
+    name: 'A rental order may plan a helper',
+    draft: (authored) =>
+      draftBookingSlot(
+        bookableResourceTargets(authored as never),
+        bookingOwnerTargets(authored as never),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: order,
+            resourceEntityId: unit,
+            role: 'helper',
+            roleLabel: 'Helper',
+            fulfilment: 'scheduled',
+          },
+        },
+      ),
+  },
 ];
 /** As the bare one, with a rent of 900.00 for thirty days, billed in advance by
  * the hand-over; one that comes back keeps the time that was paid. */
@@ -434,8 +454,8 @@ export const LOST_TOLD_STEPS: readonly Step[] = LOST_STEPS.flatMap((step) => {
   ];
 });
 /** LOST-UNIT-2: as the first one, with sales tax on the invoice. The company's
- * own rules name the code of rent and of what is replaced; a delivery has a
- * code of its own. The order says the place. Every code is invented. */
+ * own rules name the code of rent, of a delivery and of what is replaced. The
+ * order says the place. Every code is invented. */
 export const LOST_TAXED_STEPS: readonly Step[] = [
   ...LOST_STEPS.slice(0, LOST_BASE.length + lossSetup.length),
   {
@@ -472,7 +492,7 @@ export const LOST_TAXED_STEPS: readonly Step[] = [
           },
           lineCodes: [
             { maker: of(/Time rates/u), kind: 'Rent' },
-            { maker: of(/Delivery/u), code: 'ONLY-A' },
+            { maker: of(/Delivery/u), kind: 'Delivery' },
             { maker: of(/Bill losses/u), kind: 'Replacement' },
           ],
         },

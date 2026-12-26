@@ -191,12 +191,16 @@ function madeRefusal(
     case 'openItem.supplyOverTaken':
       return `${nothing} Some of what the draft ${type} charges for has come back to stock. Press “${maker}” on this ${record}, which brings the draft up to date, ${again}.`;
     case 'openItem.lineTaxCodeMissing':
-      // SALES-TAX-T3A: the refusal itself names the line.
-      if (plain) break;
+      // SALES-TAX-T3A: the refusal itself names the line. LOST-UNIT-2: that line
+      // went back with the rest, so its code is chosen where it is made.
+      if (plain)
+        return `${nothing} ${plain} The draft ${type} went back with the rest, so nothing can be typed on it: ask whoever may change the application to choose the tax code of what makes that line, in Customize under “Sales tax”; ${again}.`;
       return `${nothing} A line of the ${type} has no tax code. Give the line it comes from its tax code; ${again}.`;
     case 'openItem.lineTaxAnswer':
-      // SALES-TAX-T4A: the refusal itself says which line, and why.
-      if (plain) break;
+      // SALES-TAX-T4A: the refusal itself says which line, and why. LOST-UNIT-2:
+      // its other way out, typing on the draft, is none here.
+      if (plain)
+        return `${nothing} ${plain} The draft ${type} went back with the rest, so nothing can be typed on it: have the place or the rule put right where they are kept; ${again}.`;
       return `${nothing} The tax rules have no answer for a line of the ${type}. Open the draft ${type}: it says which line and what is missing; ${again}.`;
     default:
   }

@@ -527,6 +527,7 @@ function decimal(value: bigint, scale: number): string {
 
 /** A drafted line as a refusal names it. */
 interface NamedLine {
+  readonly amount?: string | null;
   readonly record_id: string;
   readonly name: string | null;
   readonly number: string | null;
@@ -2073,9 +2074,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     if (answers.size !== lines.length || lines.some((line) => !line.answer))
       return refused('openItem.linesChanged');
     const words = taxAnswerRefusal(
-      lines.map(({ name, number, answer }) => ({
+      lines.map(({ name, number, amount, answer }) => ({
         name,
         number,
+        ...(amount === undefined ? {} : { amount }),
         answer: answer!,
       })),
     );
