@@ -131,8 +131,9 @@ export async function exchangeReasonNotes(
 }
 
 /** The signature places of a record that nobody signed, or whose signature was
- * voided, in one sentence. Null: none is empty, its type has none, or this
- * person may not see its signatures. */
+ * voided, in one sentence, and that there is a paper this person may not open,
+ * where there is one. Null: none is empty, its type has none, or this person may
+ * not see its signatures. */
 export async function unsignedSentence(
   view: RequestRuntimeView,
   documents: Pick<DocumentGateway, 'signatures'> | null | undefined,
@@ -182,6 +183,7 @@ export async function unsignedSentence(
   if (!found) return null;
   const empty = places.filter(
     (place) =>
+      !found.keptBack?.includes(String(place.fieldId)) &&
       !found.lines.some(
         (line) =>
           line.fieldId === place.fieldId &&
@@ -195,7 +197,13 @@ export async function unsignedSentence(
           ),
       ),
   );
-  if (!empty.length) return null;
+  // A signature that is kept from this person is not a missing one.
+  const kept = places.some(({ fieldId }) =>
+    found.keptBack?.includes(String(fieldId)),
+  )
+    ? 'There is a paper here that you may not open, so this page does not say whether it is signed.'
+    : null;
+  if (!empty.length) return kept && `${kept} You can still confirm.`;
   const names = empty.map(({ label }) => `“${String(label)}”`);
-  return `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!} are` : `${names[0]!} is`} not signed. You can still confirm.`;
+  return `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!} are` : `${names[0]!} is`} not signed.${kept ? ` ${kept}` : ''} You can still confirm.`;
 }

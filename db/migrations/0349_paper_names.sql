@@ -262,6 +262,24 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       WHERE NOT platform.document_names_right(made.app,one->>'queryId',co::text)))
 $$;
 
+-- The signature places of a record that hold a paper, or an earlier signature,
+-- that `signature_record_lines` (0301) does not tell this person of. The place
+-- alone: a page then never says that nobody signed.
+CREATE FUNCTION platform.signature_places_kept_back(co uuid, entity text, record_key uuid)
+RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(array_agg(DISTINCT o.field_id), '{}') FROM platform.document_identity() i
+    JOIN platform.signature_obligations o USING (tenant_id, environment_id)
+    WHERE (o.company_id, o.entity_id, o.record_id) = (co, entity, record_key)
+      AND platform.document_granted(co::text, 'northstar.documents:permission.view', 'northstar.documents:resource.attachments')
+      AND platform.document_fields(co::text, entity, 'view') IS NOT NULL
+      AND EXISTS (SELECT FROM platform.document_versions v
+        WHERE (v.tenant_id, v.environment_id) = (o.tenant_id, o.environment_id)
+          AND (v.version_id = o.version_id OR v.version_id IN (SELECT x.version_id FROM platform.signature_outcomes x WHERE x.obligation_id = o.obligation_id))
+          AND NOT north_star_internal.document_sources_held(v.tenant_id, v.environment_id, v.generated_source, v.release_id, co))
+$$;
+REVOKE ALL ON FUNCTION platform.signature_places_kept_back(uuid,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.signature_places_kept_back(uuid,text,uuid) TO north_star_runtime;
+
 -- 0324's check of a whole paper, with those places.
 CREATE OR REPLACE FUNCTION platform.document_module_generated_allowed(source jsonb, issued_release uuid, scope text,
   entity text, record_key uuid, verify_revision boolean)

@@ -427,12 +427,24 @@ export class PostgresDocumentGateway implements DocumentGateway {
       )
     )
       return { roots: [...rootKids], lines: [] };
-    const { lines: held, failed } = await this.withRecord(
+    const {
+      lines: held,
+      failed,
+      places,
+    } = await this.withRecord(
       view,
       target,
       [DOCUMENT_PERMISSIONS.view],
       documentDeadline(),
-      (c, record) => checkedSignatures(c, record, rootKids),
+      async (c, record) => ({
+        ...(await checkedSignatures(c, record, rootKids)),
+        places: (
+          await c.query<{ places: string[] }>(
+            'SELECT platform.signature_places_kept_back($1,$2,$3) AS places',
+            [record.scope, record.entity.entityId, record.recordId],
+          )
+        ).rows[0]!.places,
+      }),
     );
     // PAPER-NAMES-1: the database asked for the types a paper was made from.
     // What of them this person sees is asked here, as for the paper itself:
@@ -454,12 +466,25 @@ export class PostgresDocumentGateway implements DocumentGateway {
         ...line,
         checked: line.checked.filter(({ o }) => opens.get(o.versionId)),
       }));
+    const keptBack = [
+      ...new Set([
+        ...places,
+        ...held
+          .filter((line) =>
+            [line.version_id, ...line.checked.map(({ o }) => o.versionId)].some(
+              (version) => version !== null && opens.get(version) === false,
+            ),
+          )
+          .map((line) => line.field_id),
+      ]),
+    ].sort();
     await this.flagSeals(view, failed);
     const labels = new Map<string, string>(
       (documentDefinition(view)?.fields ?? []).map((f) => [f.fieldId, f.label]),
     );
     return {
       roots: [...rootKids],
+      ...(keptBack.length && { keptBack }),
       lines: lines.map((l) => ({
         fieldId: l.field_id,
         label: labels.get(l.field_id) ?? null,
