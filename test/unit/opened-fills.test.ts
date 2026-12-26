@@ -172,7 +172,7 @@ test('time goes on the open tasks of a job: offered, said, and taken off to the 
   const ruled = design(ON_TASKS);
   assert.deepEqual(clockStageChangeSentences(plain, ruled), [
     'While one of the Tasks of a Job is To do or Doing, a clock starts on one of them and not on the Job: the page of the Job asks which.',
-    'Time clocked on Tasks is not time of the Job itself: the pay rates of the Job do not cost it, and what bills the time of the Job does not bill it. A clock that already runs on a Job goes on until its person stops it, and “Correct time” asks nothing.',
+    'Time clocked on Tasks is not time of the Job itself: the pay rates of the Job do not cost it, and what bills the time of the Job does not bill it. A clock that already runs on a Job goes on until its person stops it, and “Correct time” asks nothing. A work plan of Job counts time on Tasks as begun, for whoever may see it, and does not take its hours off.',
   ]);
   const off = design(ON_TASKS, clockStages(JOB_ID, TASK_ID, []));
   assert.equal(JSON.stringify(off), JSON.stringify(plain));
@@ -218,4 +218,80 @@ test('a choice under which nobody could clock in, or a step would be refused, is
     no(clockStages(JOB_ID, TASK_ID, [stageOf(JOB, 'open')])),
     /Choose each stage once, from the stages of Tasks/u,
   );
+});
+
+test('a type that also links to its own line keeps the older choice: a clock on the line only while its record is open', () => {
+  const current = patch({
+    kind: 'addLink',
+    entity: JOB_ID,
+    target: TASK_ID,
+    label: 'Current task',
+    required: false,
+  });
+  const older = clockStages(TASK_ID, JOB_ID, [stageOf(JOB, 'open')]);
+  const plain = design(current);
+  assert.equal(
+    clockStagesOffers(plain).filter(
+      (one) => one.entityId === TASK_ID && one.of === JOB_ID,
+    ).length,
+    1,
+    'one choice is listed with two meanings',
+  );
+  const ruled = design(current, older);
+  assert.deepEqual(clockStageChangeSentences(plain, ruled), [
+    'People can clock in on Tasks only while its Job is Open.',
+    'Clock out is always possible. A clock that is running when the record moves on keeps running until its person stops it.',
+  ]);
+  const off = design(current, older, clockStages(TASK_ID, JOB_ID, []));
+  assert.equal(JSON.stringify(off), JSON.stringify(plain));
+});
+
+test('time that would go round in a circle is refused in words, in either order', () => {
+  const types = ['Visit', 'Trip'].flatMap((label) => [
+    patch({
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    }),
+    patch({
+      kind: 'declareLifecycle',
+      entity: `${N}entity.custom_${label.toLowerCase()}`,
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Over', role: 'success' }],
+      transitions: [{ label: 'End', from: 'Open', to: 'Over' }],
+    }),
+  ]);
+  const [visit, trip] = ['visit', 'trip'].map(
+    (local) => `${N}entity.custom_${local}`,
+  ) as [string, string];
+  const link = (from: string, to: string, label: string) =>
+    patch({
+      kind: 'addLink',
+      entity: from,
+      target: to,
+      label,
+      required: false,
+    });
+  const chain = withClocks(
+    app,
+    [...types, link(visit, trip, 'Trip'), link(trip, visit, 'First visit')],
+    [visit, trip],
+  );
+  const [onTrips, onVisits] = [
+    clockStages(visit, trip, [`${N}state.custom_trip_open`]),
+    clockStages(trip, visit, [`${N}state.custom_visit_open`]),
+  ];
+  assert.equal(
+    applyCustomizationPatches(app, [...chain, onTrips]).status,
+    'applied',
+  );
+  for (const both of [
+    [onTrips, onVisits],
+    [onVisits, onTrips],
+  ])
+    assert.match(
+      JSON.stringify(applyCustomizationPatches(app, [...chain, ...both])),
+      /goes round in a circle: while they are open nobody could clock in on any of them/u,
+    );
 });

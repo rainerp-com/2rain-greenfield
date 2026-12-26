@@ -239,6 +239,9 @@ export function clockWorkOwners(
 ): readonly ClockWorkOwner[] {
   const days = dayClockEntities(definition);
   if (days.has(entityId)) return [];
+  // The record it is a line of decides by its stage (`clockStageOwners`), also
+  // where that record links back to one of its lines.
+  const parent = lineParent(definition as never, entityId)?.entityId;
   return clockInRules(definition).flatMap((work) => {
     const links = rows(definition, 'relations').filter(
       (r) =>
@@ -250,6 +253,7 @@ export function clockWorkOwners(
     if (
       links.length !== 1 ||
       work.entityId === entityId ||
+      work.entityId === parent ||
       days.has(work.entityId)
     )
       return [];
@@ -328,6 +332,8 @@ export const CLOCK_STAGE_SENTENCES = {
     `No clock can start on ${line} at ${stage}, so nobody could clock in while one is there. Leave ${stage} out, or let a clock start there first.`,
   openWorkShape: (label: string) =>
     `Time on ${label} goes on open work that belongs to it: records with time entries of their own and one link to ${label}, at stages they have. That no longer holds. Take the choice off first.`,
+  openWorkCircle: (label: string) =>
+    `Time on ${label} goes round in a circle: while they are open nobody could clock in on any of them. Take the choice off one of them first.`,
   openWorkStep: (label: string, action: string) =>
     `“${action}” also clocks the person in on ${label}, which is refused while work that belongs to it is open. Take that step off, or leave the choice out.`,
   shape:
@@ -358,6 +364,19 @@ function openWorkProblem(definition: unknown, operation: Json): string | null {
     (stage) => stage.over && rule!.stateIds.includes(stage.id),
   );
   if (shut) return CLOCK_STAGE_SENTENCES.workStage(line.label, shut.label);
+  // Followed from one to the next: back here, each would send to another.
+  const next = new Map(
+    clockInRules(definition).map((one) => [
+      one.entityId,
+      one.openWork?.entityId,
+    ]),
+  );
+  const seen = new Set([entityId]);
+  for (let at: string | undefined = rule!.entityId; at; at = next.get(at)) {
+    if (at === entityId) return CLOCK_STAGE_SENTENCES.openWorkCircle(label);
+    if (seen.has(at)) break;
+    seen.add(at);
+  }
   const design = mergedSteps(definition);
   const pressing = rows(design, 'stateMachines')
     .filter(active)
