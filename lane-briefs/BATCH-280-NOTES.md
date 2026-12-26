@@ -6,3 +6,7 @@
 
 ## For all
 `staff_member_closed_part` and `staff_part_waits` are stated again by several pieces of 278, 279 and 280: ONE last text holds the rows of all.
+
+## READ-LINK-90-1 (design accepted with eight rulings, code to be read)
+1. Migration 0353 belongs to 278: the next free number.
+2. `contact_version_allowed` must hold three things at once: 0349's `linkedNames`, 278's `NOT contact_paper_ended(v)`, and this piece's R2. The last whole text wins without a conflict: test the three together.
