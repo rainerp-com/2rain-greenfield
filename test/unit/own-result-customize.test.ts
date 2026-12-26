@@ -1,0 +1,184 @@
+/**
+ * ONE-SHOP-ROLE-1 without a database: the owner says which link names a shop's
+ * person and ticks a box on a role; both read in words. A trade without either
+ * keeps every byte, and meets no box. Shop here, a department beside it.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  myResultHref,
+  minorAmount,
+  readMyResultAsk,
+} from '../../apps/web/src/my-result.js';
+import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import {
+  normalizeApplicationPackage,
+  roleChoiceGrants,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  OWN_RESULT_OPERATION_READER,
+  personLinkProblem,
+} from '../../packages/canonical-model/src/ledger-dimension.js';
+import { ledgerDimensionCatalogOf } from '../../packages/compiler/src/document-posting-admission.js';
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+  offeredRoleChoices,
+} from '../../packages/customization/src/index.js';
+import { resultMarkLists } from '../../packages/customization/src/apply/declare-result-mark.js';
+import { resultMarkSentences } from '../../packages/customization/src/result-mark-words.js';
+import { roleChoiceOpens } from '../../packages/customization/src/role-choice-words.js';
+import {
+  PARTY,
+  SHOP_MANAGER,
+  withManagers,
+} from '../helpers/own-result-design.js';
+import {
+  BILL_SHOP,
+  DEPARTMENT,
+  markedDesign,
+  NS,
+  SHOP,
+} from '../helpers/result-marks-design.js';
+
+type Json = Record<string, unknown>;
+const before = markedDesign('bill').authored as Json;
+const managed = withManagers(before) as Json;
+const kindOf = (design: Json, entity = SHOP) =>
+  (design.ledgerDimensions as Json[]).find((one) => one.entityId === entity)!;
+const change = (design: Json, member: Json) =>
+  applyCustomizationPatches(design, [
+    CustomizationPatchSchema.parse({ kind: 'declareResultMark', ...member }),
+  ]);
+const said = (design: Json, member: Json) => {
+  const result = change(design, member);
+  assert.ok(result.status === 'refused', 'the change was taken');
+  return result.message;
+};
+
+test('the link of the list to a person is offered by name and kept with the kind', () => {
+  assert.equal(kindOf(managed).personLink, SHOP_MANAGER);
+  const offer = (design: Json) =>
+    resultMarkLists(design).find((one) => one.entityId === SHOP);
+  assert.deepEqual(offer(managed)?.people ?? [{ id: SHOP_MANAGER }], [
+    { id: SHOP_MANAGER, ...(offer(managed) && { label: 'Manager' }) },
+  ]);
+  // A list without such a link offers what it offered.
+  assert.equal(offer(before)?.people, undefined);
+});
+
+test('what cannot say whose shop it is is refused in words', () => {
+  assert.match(said(managed, { entity: SHOP, sources: [] }), /at least one/u);
+  assert.match(
+    said(managed, { entity: SHOP, sources: [], person: SHOP_MANAGER }),
+    /already says whose Shop/u,
+  );
+  // A link of a paper to the shop is no link of the shop to a person.
+  assert.match(
+    said(managed, { entity: SHOP, sources: [], person: BILL_SHOP }),
+    /Choose a link of Shop to a person/u,
+  );
+  assert.match(
+    said(managed, { entity: DEPARTMENT, sources: [], person: SHOP_MANAGER }),
+    /Choose a link of Department to a person/u,
+  );
+  const forged = structuredClone(managed);
+  kindOf(forged).personLink = BILL_SHOP;
+  assert.equal(
+    personLinkProblem(normalizeApplicationPackage(forged) as never),
+    BILL_SHOP,
+    'the compiler would take a link to anything',
+  );
+});
+
+test('the approver reads who decides, and only when it changes', () => {
+  const sentences = resultMarkSentences(before, managed);
+  assert.equal(sentences.length, 1);
+  assert.match(sentences[0]!, /^Access change: a Shop belongs to the person/u);
+  assert.match(sentences[0]!, /“Manager”/u);
+  assert.match(sentences[0]!, /whoever may change Shop decides/u);
+  assert.deepEqual(resultMarkSentences(managed, managed), []);
+});
+
+test('the release names who could name themselves, and asks for its reader', () => {
+  const normal = normalizeApplicationPackage(managed);
+  const kind = ledgerDimensionCatalogOf(normal as never)!.kinds.find(
+    ({ entityId }) => entityId === SHOP,
+  ) as unknown as { person: { relationId: string; writers: string[] } };
+  assert.equal(kind.person.relationId, SHOP_MANAGER);
+  for (const action of ['create', 'update'])
+    assert.ok(
+      kind.person.writers.includes(`${NS}permission.custom_shop_${action}`),
+      action,
+    );
+  assert.ok(!kind.person.writers.includes(`${NS}permission.custom_shop_read`));
+  const floors = (design: Json) =>
+    postingOperationReaderFloors(normalizeApplicationPackage(design));
+  assert.ok(floors(managed).includes(OWN_RESULT_OPERATION_READER));
+  assert.ok(
+    !floors(before).includes(OWN_RESULT_OPERATION_READER),
+    'a company without it needs a newer server',
+  );
+});
+
+test('the box is on the form only where a list names its people, and brings one right', () => {
+  assert.ok(!offeredRoleChoices(before).includes('ownResult'));
+  assert.ok(offeredRoleChoices(managed).includes('ownResult'));
+  assert.deepEqual(
+    roleChoiceGrants(managed, {
+      applicationPermissions: [],
+      choices: ['ownResult'],
+    }),
+    [
+      [
+        'northstar.ledger:permission.own_result_read',
+        'northstar.ledger:capability.own_result',
+      ],
+    ],
+  );
+  assert.deepEqual(
+    roleChoiceGrants(managed, {
+      applicationPermissions: 'all',
+      choices: ['ownResult'],
+    }),
+    [],
+  );
+  const words = roleChoiceOpens(managed, 'ownResult', []);
+  assert.match(words, /the one “Shop” that names the person/u);
+  assert.match(words, /Never another one, what is not marked, the total/u);
+  assert.match(roleChoiceOpens(before, 'ownResult', []), /gives it nothing/u);
+  assert.ok(String(PARTY).endsWith('party'));
+});
+
+test('the address says which period and account, never which shop', () => {
+  const at = (query: string) => readMyResultAsk(new URL(`http://a/?${query}`));
+  const company = '11111111-1111-4111-8111-111111111111';
+  assert.deepEqual(at('myResult'), {});
+  assert.deepEqual(at(`myResult=&company=${company}&kind=shop&from=`), {
+    company,
+    kind: 'shop',
+  });
+  for (const wrong of [
+    'myResult&shop=South',
+    'myResult&mark=others',
+    'myResult&from=2025-02-30',
+    'myResult&from=2025-03-01&through=2025-02-01',
+    'myResult&kind=shop&kind=depot',
+    `myResult&account=${company}`,
+    'myResult&after=1',
+  ])
+    assert.equal(at(wrong), null, wrong);
+  assert.equal(
+    myResultHref({ kind: 'shop', after: undefined }),
+    '/?myResult=&kind=shop',
+  );
+  assert.deepEqual(
+    [
+      minorAmount('320000', 2),
+      minorAmount('-5', 2),
+      minorAmount('7', 0),
+      minorAmount('0', 2),
+    ],
+    ['3200.00', '-0.05', '7', '0.00'],
+  );
+});

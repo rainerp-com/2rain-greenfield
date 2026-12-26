@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "packet": "ONE-SHOP-ROLE-1",
+  "entries": [
+    {
+      "name": "own-result-one-only",
+      "claim": "The page and the entries hold the lines of the shop that names the person and of no other. Without it a manager reads what other shops earn, as if it were theirs.",
+      "file": "db/migrations/0353_own_result.sql",
+      "original": " AND m->>'dimensionId'=wanted AND m->>'recordId'=own::text",
+      "replacement": " AND m->>'dimensionId'=wanted",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "North: 5,000.00 income, 3,200.00 cost, 1,800.00, and no other column",
+          "expected": "another result"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "an amount opens its own entries; one shared with another shop says so and no more",
+          "expected": "TBD"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "the database itself answers with this shop and refuses every report of the whole",
+          "expected": "TBD"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "moved to South he reads South from then on, also by an old address; two or none show nothing",
+          "expected": "he still reads the shop he left"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "another company: its shop is not his, and a right in one is none in the other",
+          "expected": "TBD"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "what items cost stays hidden from who may not read it, with every sum that would tell it",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "own-result-needs-the-right",
+      "claim": "The database asks for the right itself, in the company the read is about: a tick taken off, or held in another company, opens nothing.",
+      "file": "db/migrations/0353_own_result.sql",
+      "original": "'northstar.ledger:capability.own_result') IS NOT TRUE",
+      "replacement": "'northstar.ledger:capability.own_result') IS NULL",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "another company: its shop is not his, and a right in one is none in the other",
+          "expected": "a right in one company opens another"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "the tick taken off: the next press finds nothing, on an open page too",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "own-result-of-this-company",
+      "claim": "Only a shop of the company the read is about can be the person's own there.",
+      "file": "db/migrations/0353_own_result.sql",
+      "original": "ELSE format('AND %I=$4',list#>>'{legalEntity,column}') END) INTO ids USING",
+      "replacement": "ELSE '' END) INTO ids USING",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "another company: its shop is not his, and a right in one is none in the other",
+          "expected": "a shop of another company counts here"
+        }
+      ]
+    },
+    {
+      "name": "own-result-not-by-naming-oneself",
+      "claim": "Who may change the list, and so could name themselves on every shop, is shown none as their own.",
+      "file": "db/migrations/0353_own_result.sql",
+      "original": "    RETURN answer||'{\"state\":\"decides\"}'; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "who may change the list, and so name themselves, is shown none as their own",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "own-result-two-are-none",
+      "claim": "Where two shops name one person, neither is shown and they are not added.",
+      "file": "db/migrations/0353_own_result.sql",
+      "original": "  IF cardinality(ids)>1 THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "moved to South he reads South from then on, also by an old address; two or none show nothing",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "own-result-cost-withheld",
+      "claim": "What items cost is withheld from the page of a person who may not read it, and the total and the result with it.",
+      "file": "db/migrations/0353_own_result.sql",
+      "original": "bool_or(l.goods) AND NOT costs AS kept",
+      "replacement": "false AS kept",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "what items cost stays hidden from who may not read it, with every sum that would tell it",
+          "expected": "the total tells the cost"
+        }
+      ]
+    },
+    {
+      "name": "own-result-cost-withheld-in-entries",
+      "claim": "Nor do the entries behind such an amount tell it, also by an address typed by hand.",
+      "file": "db/migrations/0353_own_result.sql",
+      "original": "CASE WHEN h.goods AND NOT coalesce(",
+      "replacement": "CASE WHEN false AND NOT coalesce(",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "what items cost stays hidden from who may not read it, with every sum that would tell it",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "own-result-goods-by-their-door",
+      "claim": "Goods are known by the door that booked them, whatever account the company put them on.",
+      "file": "db/migrations/0353_own_result.sql",
+      "original": "(l.stock OR a.kind_role_id IN",
+      "replacement": "(a.kind_role_id IN",
+      "test": {
+        "files": ["test/postgres/own-result-goods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result-goods.test.ts",
+          "name": "without the right to read costs: no figure",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "own-result-link-is-checked",
+      "claim": "The compiler takes only a link of the list itself to the type a sign-in is linked to; any other could make somebody's shop of anything.",
+      "file": "packages/canonical-model/src/ledger-dimension.ts",
+      "original": "      !personLinks(revision, String(entityId)).includes(String(personLink))",
+      "replacement": "      false",
+      "test": {
+        "files": ["test/unit/own-result-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/own-result-customize.test.ts",
+          "name": "what cannot say whose shop it is is refused in words",
+          "expected": "the compiler would take a link to anything"
+        }
+      ]
+    }
+  ]
+}

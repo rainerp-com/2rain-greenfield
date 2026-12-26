@@ -66,23 +66,31 @@ DECLARE cal record; BEGIN
 CREATE FUNCTION north_star_internal.ledger_own_result_lines(company uuid, wanted text, own uuid, since_day date, through_day date)
 RETURNS TABLE (entry_id uuid, line_number integer, day date, entry_kind text, account_id uuid, code text, label text, class text, currency_code text,
   side text, amount bigint, goods boolean, source_type_id text, record_id uuid, source_header_revision bigint)
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  WITH sets AS MATERIALIZED (
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET plan_cache_mode = force_custom_plan AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  -- Written as 0327 is, and planned for this company and these days: the entries of the
+  -- period first, then their lines, so that no wrong guess reads line by line.
+  RETURN QUERY WITH sets AS MATERIALIZED (
     SELECT s.set_id FROM platform.ledger_dimension_sets s CROSS JOIN LATERAL jsonb_array_elements(s.members) m
-      WHERE (s.tenant_id,s.environment_id,s.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),$1)
-        AND m->>'dimensionId'=$2 AND (m->>'recordId')::uuid=$3
+      WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,company) AND m->>'dimensionId'=wanted AND m->>'recordId'=own::text
+  ), accounts AS MATERIALIZED (
+    SELECT a.account_id,a.account_code AS code,a.label,a.kind_role_id,r.role_class AS class FROM platform.ledger_accounts a
+      JOIN platform.ledger_core_roles r ON r.role_id=a.kind_role_id AND r.role_class IN ('income','expense')
+      WHERE (a.tenant_id,a.environment_id,a.company_id)=(t,e,company)
+  ), entries AS MATERIALIZED (
+    SELECT y.entry_id,y.currency_code,y.accounting_date AS day,y.entry_kind,y.source_type_id,y.record_id,y.source_header_revision,
+      coalesce(y.reason_code LIKE 'stock.%',false) OR coalesce(y.source_type_id LIKE 'northstar.stock:%',false) AS stock
+      FROM platform.ledger_entries y WHERE (y.tenant_id,y.environment_id,y.company_id)=(t,e,company) AND y.accounting_date BETWEEN since_day AND through_day
+  ), lines AS MATERIALIZED (
+    SELECT n.*,l.line_number,l.account_id,l.side,l.amount FROM entries n
+      JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.entry_id,l.company_id,l.currency_code)=(t,e,n.entry_id,company,n.currency_code)
+      WHERE CASE WHEN l.dimension_set_id IN (SELECT s.set_id FROM sets s) THEN true ELSE false END
   )
-  SELECT y.entry_id,l.line_number,y.accounting_date,y.entry_kind,a.account_id,a.account_code,a.label,r.role_class,l.currency_code,l.side,l.amount,
-      r.role_class='expense' AND (coalesce(y.reason_code LIKE 'stock.%',false) OR coalesce(y.source_type_id LIKE 'northstar.stock:%',false)
-        OR a.kind_role_id IN ('northstar.ledger:role.cost_of_sales','northstar.ledger:role.purchase_price_variance','northstar.ledger:role.stock_differences')),
-      y.source_type_id,y.record_id,y.source_header_revision
-    FROM platform.ledger_entries y
-    JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.currency_code)=(y.tenant_id,y.environment_id,y.company_id,y.entry_id,y.currency_code)
-    JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(l.tenant_id,l.environment_id,l.company_id,l.account_id)
-    JOIN platform.ledger_core_roles r ON r.role_id=a.kind_role_id AND r.role_class IN ('income','expense')
-    WHERE (y.tenant_id,y.environment_id,y.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),$1)
-      AND y.accounting_date BETWEEN $4 AND $5
-      AND CASE WHEN l.dimension_set_id IN (SELECT s.set_id FROM sets s) THEN true ELSE false END $$;
+  SELECT l.entry_id,l.line_number,l.day,l.entry_kind,a.account_id,a.code,a.label,a.class,l.currency_code,l.side,l.amount,
+      a.class='expense' AND (l.stock OR a.kind_role_id IN ('northstar.ledger:role.cost_of_sales','northstar.ledger:role.purchase_price_variance','northstar.ledger:role.stock_differences')),
+      l.source_type_id,l.record_id,l.source_header_revision
+    FROM lines l JOIN accounts a ON a.account_id=l.account_id; END $$;
 
 -- Everything a person may open as their own: each company where they hold the right and
 -- each kind there. Empty without the right, and then nothing else was read.

@@ -1,41 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { renderMyResult } from '../../apps/web/src/surface-runtime.js';
-import {
-  applyCustomizationPatches,
-  CustomizationPatchSchema,
-} from '../../packages/customization/src/index.js';
 import type { MarksWorld } from './result-marks-world.js';
-import { NS, SHOP } from './result-marks-design.js';
+import { PARTY, SHOP_MANAGER } from './own-result-design.js';
+import { NS } from './result-marks-design.js';
 
 /**
  * ONE-SHOP-ROLE-1: a list of shops whose link “Manager” names a person, and a
  * person who has nothing but the tick. A shop is only an example.
  */
-export const PARTY = `${NS}entity.party`;
-export const SHOP_MANAGER = `${NS}relation.custom_shop_manager`;
-
-/** The two changes the owner makes in Customize, over any design with shops. */
-export function withManagers(authored: Record<string, unknown>) {
-  const applied = applyCustomizationPatches(authored, [
-    CustomizationPatchSchema.parse({
-      kind: 'addLink',
-      entity: SHOP,
-      label: 'Manager',
-      target: PARTY,
-    }),
-    CustomizationPatchSchema.parse({
-      kind: 'declareResultMark',
-      entity: SHOP,
-      sources: [],
-      person: SHOP_MANAGER,
-    }),
-  ]);
-  assert.ok(applied.status === 'applied', JSON.stringify(applied));
-  return applied.authored;
-}
-
-type Base = Pick<MarksWorld, 'app' | 'pool' | 'scope' | 'trusted' | 'world'>;
+export * from './own-result-design.js';
+type Base = Pick<MarksWorld, 'app' | 'pool' | 'scope' | 'world'>;
 
 /** `actor` holds the tick in `company` and nothing else at all. */
 export async function ownResults(w: Base, actor = 'buyer') {
@@ -132,16 +107,18 @@ export async function ownResults(w: Base, actor = 'buyer') {
         [role],
       );
   };
-  const [at] = await w.trusted<{ tbl: string; col: string }>([
-    [
-      `SELECT s->>'physicalTableName' AS tbl,r#>>'{relationColumn,physicalName}' AS col FROM platform.active_release_pointers p
+  // The projection is read as the tenant itself, set for one statement.
+  const [at] = (
+    await w.pool.query<{ tbl: string; col: string }>(
+      `WITH tenant AS MATERIALIZED (SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true))
+       SELECT s->>'physicalTableName' AS tbl,r#>>'{relationColumn,physicalName}' AS col FROM tenant CROSS JOIN platform.active_release_pointers p
          CROSS JOIN LATERAL north_star_internal.ledger_release_projection(p.release_id,'northstar.compiler:projection-family.storage-target') plan
          CROSS JOIN LATERAL jsonb_array_elements(plan->'relations') r
          JOIN LATERAL jsonb_array_elements(plan->'entities') s ON s->>'entityId'=r->>'sourceEntityId'
-        WHERE (p.tenant_id,p.environment_id)=($1,$2) AND r->>'relationId'=$3`,
-      [...w.scope, SHOP_MANAGER],
-    ],
-  ]);
+        WHERE (p.tenant_id::text,p.environment_id::text)=($1,$2) AND r->>'relationId'=$3`,
+      [tenant, environment, SHOP_MANAGER],
+    )
+  ).rows;
   /** The shop names this person, or nobody. */
   const named = (shop: string, who: string | null = person) =>
     w.pool.query(

@@ -1,6 +1,8 @@
-// postgres-suite: postgres-900 (estimate 110 s)
+// postgres-suite: postgres-729 (estimate 110 s)
 import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import {
   BILL_SHOP,
   JOURNAL_LINE_SHOP,
@@ -172,6 +174,34 @@ test(
             assert.match(said, /Total costs \| 3,200\.00 \|/u);
             assert.match(said, /Result \| 1,800\.00 \|/u, 'another result');
             assert.match(html, /href="\/\?myResult="?[^>]*>My result</u);
+            // The same over the wire, with the menu that leads to it.
+            const server = createSurfaceRuntimeServer(
+              w.app.entry,
+              w.app as never,
+              [
+                { key: 'buyer', label: 'Ben' },
+                { key: 'manager', label: 'Ana' },
+              ],
+            );
+            await new Promise<void>((ready) =>
+              server.listen(0, '127.0.0.1', ready),
+            );
+            try {
+              const { port } = server.address() as AddressInfo;
+              const get = (actor: string) =>
+                fetch(`http://127.0.0.1:${String(port)}/?myResult`, {
+                  headers: { cookie: `northstar-demo-actor=${actor}` },
+                });
+              const ben = await get('buyer');
+              assert.equal(ben.status, 200);
+              const sent = await ben.text();
+              assert.match(words(sent), /My result: North/u);
+              nothingElse(sent);
+              assert.equal((await get('manager')).status, 404);
+            } finally {
+              server.closeAllConnections();
+              await new Promise((closed) => server.close(closed));
+            }
             nothingElse(html);
           },
         );
