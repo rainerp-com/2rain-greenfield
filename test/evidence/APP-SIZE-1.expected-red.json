@@ -37,6 +37,42 @@
           "expected": "a kept release was not proved"
         }
       ]
+    },
+    {
+      "name": "renewal-by-its-own-token",
+      "file": "db/migrations/0327_review_claim_renewal.sql",
+      "claim": "Only the worker that holds a claim renews it: were the token not asked, one that lost its claim would go on, and two would prepare the same review.",
+      "original": "(r.tenant_id,r.environment_id,r.request_id,r.claim_token)=(t,e,requested,token)",
+      "replacement": "(r.tenant_id,r.environment_id,r.request_id)=(t,e,requested)",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "signed-in authors request reviews"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "a worker that lost its claim renewed another one’s"
+        }
+      ]
+    },
+    {
+      "name": "renewal-is-the-workers-alone",
+      "file": "db/migrations/0327_review_claim_renewal.sql",
+      "claim": "The login that serves the pages cannot renew a claim: with that right it could keep a request from being prepared.",
+      "original": "platform.staff_renew_review_claim(uuid,uuid,uuid,uuid) TO north_star_activation_verifier;",
+      "replacement": "platform.staff_renew_review_claim(uuid,uuid,uuid,uuid) TO north_star_activation_verifier, north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/staff-review-requests.test.ts"],
+        "namePattern": "signed-in authors request reviews"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-review-requests.test.ts",
+          "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
+          "expected": "a pilot login holds a review authority it must not"
+        }
+      ]
     }
   ]
 }

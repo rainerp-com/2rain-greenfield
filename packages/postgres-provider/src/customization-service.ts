@@ -1,3 +1,4 @@
+import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
@@ -4769,7 +4770,7 @@ export class PostgresCustomizationService {
           error: workerLogDetail(error),
         });
       }
-    const claimed = await call<{
+    interface Claimed {
       request_id: string;
       patch_id: MintedUuid;
       principal_id: string;
@@ -4778,15 +4779,50 @@ export class PostgresCustomizationService {
       expected_fence: string;
       claim_token: string;
       admitted: boolean;
-    }>('SELECT * FROM platform.staff_claim_review_requests($1,$2,$3)', [
-      STAFF_REVIEW_REQUESTS_PER_PASS,
-    ]);
+    }
+    const seen = new Set<string>();
+    /**
+     * APP-SIZE-1: claimed one at a time. Two claimed together were prepared
+     * one after the other, and the second one's five minutes ran meanwhile.
+     * One this pass has had already and gave back is set aside until the next
+     * one is found, and handed back without spending an attempt.
+     */
+    const claimNext = async (): Promise<Claimed | undefined> => {
+      const aside: Claimed[] = [];
+      for (;;) {
+        const [next] = await call<Claimed>(
+          'SELECT * FROM platform.staff_claim_review_requests($1,$2,$3)',
+          [1],
+        );
+        if (next && seen.has(next.request_id)) {
+          aside.push(next);
+          continue;
+        }
+        for (const one of aside)
+          await call(
+            "SELECT platform.staff_mark_review_request($1,$2,$3,$4,'WAIT')",
+            [one.request_id, one.claim_token],
+          );
+        return next;
+      }
+    };
     const outcomes: StaffReviewRequestOutcome[] = [];
-    for (const request of claimed) {
+    while (seen.size < STAFF_REVIEW_REQUESTS_PER_PASS) {
+      const request = await claimNext();
+      if (!request) break;
+      seen.add(request.request_id);
+      const claim = holdReviewClaim(async () => {
+        const [row] = await call<{ renewed: boolean }>(
+          'SELECT platform.staff_renew_review_claim($1,$2,$3,$4) AS renewed',
+          [request.request_id, request.claim_token],
+        );
+        return row?.renewed === true;
+      });
       const mark = async (
         outcome: StaffReviewRefusalCode | 'RETRY' | 'WAIT',
         detail: string | null = null,
       ) => {
+        await claim.release();
         const [row] = await call<{ marked: string | null }>(
           'SELECT platform.staff_mark_review_request($1,$2,$3,$4,$5,$6) AS marked',
           [request.request_id, request.claim_token, outcome, detail],
@@ -4794,7 +4830,7 @@ export class PostgresCustomizationService {
         return row?.marked ?? null;
       };
       try {
-        const result = await this.#prepareRequest(request, call);
+        const result = await this.#prepareRequest(request, call, claim);
         // A refusal decided before the inserting function is recorded here;
         // one the function decided is already recorded (this is then a no-op).
         if (
@@ -4845,6 +4881,8 @@ export class PostgresCustomizationService {
             request: request.request_id,
             error: workerLogDetail(error),
           });
+      } finally {
+        await claim.release();
       }
     }
     return outcomes;
@@ -4935,6 +4973,7 @@ export class PostgresCustomizationService {
       sql: string,
       values: readonly unknown[],
     ) => Promise<R[]>,
+    claim: HeldReviewClaim,
   ): Promise<StaffReviewRefusalCode | 'PREPARED' | 'EXPIRED' | 'UNCLAIMED'> {
     const full = this.#full();
     const pool = this.connection.runtimePool;
@@ -5166,6 +5205,8 @@ export class PostgresCustomizationService {
         | Awaited<ReturnType<PostgresModuleStorageMaterializer['prepare']>>
         | undefined;
       if (!withoutStorage) {
+        // APP-SIZE-1: withdrawn or taken over meanwhile: nothing is staged.
+        if (!(await claim.held())) return 'UNCLAIMED';
         const generationId = randomUUID();
         // Recorded before staging, so a cut here is retired next pass.
         const [recorded] = await call<{ recorded: boolean }>(
@@ -5199,6 +5240,7 @@ export class PostgresCustomizationService {
         }
         await this.options.afterReviewStorageStaged?.();
       }
+      if (!(await claim.held())) return 'UNCLAIMED';
       // Review R6, closed by STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review
       // B2): until a worker has recorded that it admitted this candidate, the
       // worker admits it itself in this pass, whatever admission or evidence
@@ -5280,6 +5322,8 @@ export class PostgresCustomizationService {
               collect,
             ),
       );
+      // No renewal runs beside the transaction that locks the request.
+      await claim.release();
       const [inserted] = await call<{ outcome: string }>(
         'SELECT platform.staff_insert_review_preparation($1,$2,$3,$4,$5,$6) AS outcome',
         [

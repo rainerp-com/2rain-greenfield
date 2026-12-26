@@ -52,6 +52,7 @@ const suiteDefinitions = [
       'test/unit/ai-coverage-reachability.test.ts',
       'test/unit/ai-import-corpus.test.ts',
       'test/unit/app-being-updated.test.ts',
+      'test/unit/app-size-claim.test.ts',
       'test/unit/app-size-once.test.ts',
       'test/unit/app-size-replay.test.ts',
       'test/unit/apply-split-digests.test.ts',
