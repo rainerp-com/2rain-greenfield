@@ -422,6 +422,11 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
   const { target } = member as {
     readonly target?: { readonly kind?: unknown; readonly words?: unknown };
   };
+  // SMALL-GAPS-275: nor does the page of what is ready to bill.
+  if (member.kind === 'declareDocumentGeneration' && target?.kind === 'ready')
+    return (target as { readonly states?: readonly unknown[] }).states?.length
+      ? 'Says what is ready to bill with'
+      : 'Takes off the page “Ready to bill” of';
   if (member.kind !== 'declareDocumentGeneration' || target?.kind !== 'words')
     return null;
   return target.words === null

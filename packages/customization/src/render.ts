@@ -197,6 +197,7 @@ import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
+import { readySentence } from './ready-to-bill-draft.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
   CORRECTED_TIME_SENTENCE,
@@ -232,9 +233,11 @@ import type {
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { pricedBySentences } from './priced-by-words.js';
+import { rhythmSentences } from './rhythm-words.js';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   calendarMonthWords,
+  closingDayWords,
   combinationWords,
   monthCountWords,
   PERCENTAGES_REMADE_WORDS,
@@ -771,7 +774,7 @@ export function renderReleaseDiff(input: {
         const offers = Object.entries(c.rates)
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
-        const added = combinationWords(c);
+        const added = combinationWords(c, plan.pricingWindow);
         terms =
           (hasBillingPriceReached(plan)
             ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
@@ -779,7 +782,7 @@ export function renderReleaseDiff(input: {
           [...calendarMonthWords(plan, c), ...monthCountWords(plan, c)]
             .map((sentence) => `${sentence} `)
             .join('') +
-          `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. ${added.tail}` +
+          `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow === 'calendarMonth' ? 'calendar month' : plan.pricingWindow}`} window. ${added.tail}` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
             (plan.pricingWindow === 'month' ||
@@ -788,7 +791,7 @@ export function renderReleaseDiff(input: {
             : '') +
           (c.cap ? ` Cap at “${c.cap}”.` : '') +
           (c.minimumMoney
-            ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}.`
+            ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}${plan.pricingWindow === 'calendarMonth' && c.minimumScope === 'perPricingWindow' ? ', for each calendar month, also one that is only touched' : ''}.`
             : '') +
           (c.minimumDuration
             ? ` Minimum duration ${c.minimumDuration.count} ${c.minimumDuration.period} ${c.minimumScope}.`
@@ -1450,7 +1453,14 @@ export function renderReleaseDiff(input: {
       lines.push(
         ...changedWordsSentences(to, before, generation),
         ...changedDraftName(from, to, before, generation),
+        ...changedReadySentences(to, before, generation),
       );
+      // RECORD-FOLLOWS-2: a live button that writes a choice from now on.
+      const now = buttonMarkWords(to, generation);
+      if (now && now !== buttonMarkWords(from, before))
+        lines.push(
+          `“${generation.label}”: ${now} Records it made before keep what they have. Where a record follows by this button, only what the button made follows from now on, not one typed by hand.`,
+        );
       continue;
     }
     lines.push(documentGenerationSentence(to, generation));
@@ -3226,6 +3236,15 @@ function billingBindingSentence(
       ),
     );
   }
+  if (b.rhythm)
+    parts.push(
+      ...rhythmSentences(
+        b.rhythm,
+        label(to.entities, 'entityId', billed),
+        possession !== undefined,
+        plan.schedule,
+      ),
+    );
   // The labels the actions carry, so the approver reads the real buttons.
   const action = (id: string, usual: string) =>
     String(
@@ -3444,6 +3463,8 @@ function billingScheduleText(schedule: BillingSchedule): string {
     case 'fixedDays':
       return `every ${schedule.days} local day(s)`;
     case 'calendarMonth':
+      if (schedule.closingDay !== undefined)
+        return closingDayWords(schedule.closingDay);
       return `at ${String(Math.floor(schedule.boundaryMinutes / 60)).padStart(2, '0')}:${String(schedule.boundaryMinutes % 60).padStart(2, '0')} on the first local day of the month`;
   }
 }
@@ -4916,6 +4937,31 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
   return out;
 }
 
+/** SMALL-GAPS-275: what the page "Ready to bill" of a live button shows now. */
+function changedReadySentences(
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const now = after.readyStateIds ?? [];
+  if (JSON.stringify(before.readyStateIds ?? []) === JSON.stringify(now))
+    return [];
+  const labels = new Map(
+    (to.stateMachines ?? [])
+      .flatMap((machine) => (machine.states as Json[] | undefined) ?? [])
+      .map((state) => [state.stateId, String(state.label)] as const),
+  );
+  return [
+    readySentence(
+      String(
+        to.entities.find((e) => e.entityId === after.sourceEntityId)?.label,
+      ),
+      after.label,
+      now.map((id) => `“${labels.get(id) ?? id}”`),
+    ),
+  ];
+}
+
 /** INVOICE-WORDS-1: what a new draft of this button is called. */
 function draftNameWords(
   def: DiffDefinition,
@@ -4981,6 +5027,20 @@ function changedWordsSentences(
         : `${where}: the lines it drafts no longer say what is billed, only the amounts. A line already on a draft invoice loses its words the next time the button is used; the press quotes those a person typed. An issued invoice never changes.`,
     ];
   });
+}
+
+/** RECORD-FOLLOWS-2: the choice a button writes into what it makes. */
+function buttonMarkWords(
+  def: DiffDefinition,
+  { target }: DocumentGenerationDeclaration,
+): string {
+  const mark = target.kind === 'create' ? target.mark : undefined;
+  if (!mark) return '';
+  const field = def.fields.find((f) => f.fieldId === mark.fieldId);
+  const option = (
+    ((field?.fieldType as Json | undefined)?.options ?? []) as Json[]
+  ).find((o) => o.optionId === mark.optionId);
+  return `Each one it makes gets “${String(option?.label ?? mark.optionId)}” in “${String(field?.label ?? mark.fieldId)}”.`;
 }
 
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
@@ -5400,6 +5460,9 @@ function documentGenerationSentence(
     (target.repeat === 'once'
       ? `Pressing it again names the ${entity(target.entityId)} it made; once that is archived, or cancelled for good, it makes another.`
       : `Each press creates another ${entity(target.entityId)}.`) +
+    (target.mark
+      ? ` ${buttonMarkWords(to, generation)} Another button may make the same type from the same record with another choice; each makes its own, once.`
+      : '') +
     // Fix round 1 (n7): the button has its own permission; holding the new
     // record's create permission alone does not give it.
     ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'

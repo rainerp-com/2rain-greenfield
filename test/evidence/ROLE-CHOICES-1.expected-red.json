@@ -81,7 +81,7 @@
     },
     {
       "name": "role-choices-wait-in-sql",
-      "file": "db/migrations/0325_several_units.sql",
+      "file": "db/migrations/0332_linked_facts_closed.sql",
       "claim": "The database refuses a role with ticks until its own yes is recorded: were it not asked, the boxes would be open in the real sign-in before their review.",
       "original": "('roleChoices',jsonb_path_exists(change,'$.role.choices'))",
       "replacement": "('roleChoices',false)",
@@ -373,10 +373,10 @@
     },
     {
       "name": "role-choices-reading-is-not-pressing",
-      "file": "db/migrations/0301_role_choices.sql",
+      "file": "db/migrations/0331_stock_speed.sql",
       "claim": "Who may press is not who may read a cost: were both one rule, the review and the slip would show the technician every amount.",
-      "original": "REVOKE ALL ON FUNCTION north_star_internal.inventory_press_route(text,uuid,uuid) FROM PUBLIC;\n",
-      "replacement": "REVOKE ALL ON FUNCTION north_star_internal.inventory_press_route(text,uuid,uuid) FROM PUBLIC;\nCREATE OR REPLACE FUNCTION north_star_internal.inventory_valued_route(op text,c uuid,r uuid) RETURNS jsonb\nLANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $pressed$ SELECT north_star_internal.inventory_press_route(op,c,r) $pressed$;\n",
+      "original": "  IF route IS NULL OR EXISTS (SELECT FROM jsonb_array_elements(route->'reads') need WHERE NOT EXISTS (\n    SELECT FROM",
+      "replacement": "  IF north_star_internal.inventory_press_route(op,c,r) IS NOT NULL THEN RETURN route; END IF;\n  IF route IS NULL OR EXISTS (SELECT FROM jsonb_array_elements(route->'reads') need WHERE NOT EXISTS (\n    SELECT FROM",
       "test": {
         "files": ["test/postgres/role-choices-stock.test.ts"],
         "namePattern": "who takes stock without seeing its cost"

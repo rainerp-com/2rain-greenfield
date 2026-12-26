@@ -79,7 +79,7 @@ const HISTORY: Answers = {
     document_tax_assessments fixed_asset_depreciations fixed_asset_numbers
     fixed_asset_run_lines inventory_document_grants ledger_entries
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
-    open_item_carry_ins open_item_issued_numbers
+    open_item_carry_ins open_item_freed_lines open_item_issued_numbers
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources open_item_void_undos open_item_voids
     stock_clearing_entitlements
@@ -87,6 +87,9 @@ const HISTORY: Answers = {
     supplier_credit_claims`),
   'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
     words('cost_plans'),
+  'where a line stood from which day, and the cents of a later cost its parts took; the link of the line itself is asked, and both keep the names they had':
+    words(`
+    line_cost_places stock_cost_taken`),
   'what happened to a booking, a link, a clock or a record; nobody acts on it again':
     words(`
     booking_class_membership_changes booking_history booking_use_revisions
@@ -459,6 +462,7 @@ const TAKES: Record<keyof LineStockBinding['host'], string> = {
     'asked: the "For" link of an order\'s line, until the order is closed',
   costPlan:
     'kept as planned then: it names the part of that day, as its issues do',
+  costFor: 'asked: the link of the line to what its parts are for, like any',
 };
 test('every part of a take from stock has an answer', () => {
   assert.equal(new Set(Object.values(TAKES)).size, Object.keys(TAKES).length);

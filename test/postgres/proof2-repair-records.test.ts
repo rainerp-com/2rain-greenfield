@@ -28,7 +28,10 @@ for (const [name, run] of [
     'S22, S24: not by the rules of the time clock itself, but by changes of their own',
     clockRules,
   ],
-  ['S5: two links are not compared', twoLinks],
+  [
+    'S5: a condition compares no two links; a rule on an action does, in links-agree',
+    twoLinks,
+  ],
   ['S19: a link for 21 days', aDayAtMost],
   ['S37, S38: Complete does not bill, Void does not wait', noStep],
 ] as const)

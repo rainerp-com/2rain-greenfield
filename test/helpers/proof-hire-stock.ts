@@ -23,7 +23,17 @@ export async function stocked(
   {
     code = '',
     since,
-  }: { readonly code?: string; readonly since?: string } = {},
+    bought,
+  }: {
+    readonly code?: string;
+    readonly since?: string;
+    /** Where the company keeps its stock in the books: the place its goods
+     * arrive at, and how three of an item are bought. */
+    readonly bought?: {
+      readonly depot: ReturnType<typeof randomUUID>;
+      readonly buy: (item: string) => Promise<unknown>;
+    };
+  } = {},
 ) {
   const item = await w.create('item', {
     sku: `PUMP${code}`,
@@ -32,9 +42,10 @@ export async function stocked(
   });
   const place = (code: string, name: string) =>
     w.create('location', { code, name, type: `${N}option.warehouse` });
-  const depot = await place(`DEPOT${code}`, `Depot${code}`);
+  const depot = bought?.depot ?? (await place(`DEPOT${code}`, `Depot${code}`));
   const out = await place(`OUT${code}`, `With customers${code}`);
-  await openingStock(w.world, item, depot, '3', since);
+  if (bought) await bought.buy(item);
+  else await openingStock(w.world, item, depot, '3', since);
   const pump = (name: string) =>
     w.create(
       PUMP,

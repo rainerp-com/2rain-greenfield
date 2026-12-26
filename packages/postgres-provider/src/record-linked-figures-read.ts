@@ -7,7 +7,8 @@
  * signed-in person's own queries, the same ones the linked record's own page
  * uses, so a cost is never seen here by somebody who could not see it there.
  * A linked record counts once, also when two of its links name this record,
- * and only with its OWN cost: what links to it in turn is not added.
+ * and only with its OWN cost: what links to it in turn is not added, and what
+ * its lines took for the record on this page is counted there and not here.
  */
 import type { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-object.js';
 import { decimalUnits } from '../../canonical-model/src/line-stock.js';
@@ -577,12 +578,29 @@ export function recordLinkedFiguresRead(
           return unavailable();
         const posted = row.costObjectProfitAndLoss;
         const invoiced = await invoicedOf(view, company, row);
+        // PARTS-BY-SECTION-1: what its lines took for the very record this
+        // table stands on is that record's own cost already.
+        const { partsFor } = row;
+        const here = (currency: string) =>
+          partsFor?.status === 'available'
+            ? partsFor.taken
+                .filter(
+                  (one) =>
+                    one.record === record.recordId && one.currency === currency,
+                )
+                .reduce((total, one) => total + decimalUnits(one.amount), 0n)
+            : 0n;
         return {
           cost:
-            posted?.status === 'available' && posted.totals
+            posted?.status === 'available' &&
+            posted.totals &&
+            partsFor?.status !== 'withheld'
               ? posted.totals.map(({ currency, cost }) => ({
                   currency,
-                  amount: cost,
+                  amount: money(
+                    decimalUnits(cost) - here(currency),
+                    cost.split('.')[1]?.length ?? 0,
+                  ),
                 }))
               : null,
           partsNotIncluded:

@@ -132,7 +132,7 @@
       "name": "credit-ahead-older-reader",
       "file": "packages/canonical-model/src/billing.ts",
       "claim": "An older release loader refuses a rule that gives time back.",
-      "original": "list.some(hasBillingUnusedTimeCredit)",
+      "original": "list.some(mayGiveTimeBack)",
       "replacement": "false",
       "test": {
         "files": ["test/unit/credit-ahead.test.ts"],
@@ -150,8 +150,8 @@
       "name": "credit-ahead-no-button",
       "file": "packages/compiler/src/billing.ts",
       "claim": "A rule never promises money back that no button can draft.",
-      "original": "      hasBillingUnusedTimeCredit(p) &&\n",
-      "replacement": "      hasBillingUnusedTimeCredit(p) &&\n      !p &&\n",
+      "original": "      mayGiveTimeBack(p) &&\n",
+      "replacement": "      mayGiveTimeBack(p) &&\n      !p &&\n",
       "test": {
         "files": ["test/unit/credit-ahead-customize.test.ts"],
         "namePattern": "^the rule never goes live without its button, nor the button without the rule$"

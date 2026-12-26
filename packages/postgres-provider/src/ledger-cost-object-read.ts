@@ -46,10 +46,12 @@ export async function readCostObjectProfitAndLoss(
     labour: SemanticRecordDto['labourCost'] | null;
     finished: SemanticRecordDto['finishedGoods'] | null;
     planned: SemanticRecordDto['costPlan'] | null;
+    parts: SemanticRecordDto['partsFor'] | null;
   }>(
     // MAKE-STOCK-1: beside it, what the record makes and what still stands on it.
     // MADE-PLAN-1: and what it was planned to cost when it was opened.
-    'SELECT north_star_internal.labour_cost_for_record($1,$2,$3,$4) AS labour,north_star_internal.stock_finish_standing($1,$2,$3,$4) AS finished,north_star_internal.cost_plan_read($1,$2,$3,$4) AS planned',
+    // PARTS-BY-SECTION-1: and its parts by what each line names.
+    'SELECT north_star_internal.labour_cost_for_record($1,$2,$3,$4) AS labour,north_star_internal.stock_finish_standing($1,$2,$3,$4) AS finished,north_star_internal.cost_plan_read($1,$2,$3,$4) AS planned,north_star_internal.line_cost_read($1,$2,$3,$4) AS parts',
     [releaseId, record.entityId, record.recordId, company],
   );
   return {
@@ -57,5 +59,6 @@ export async function readCostObjectProfitAndLoss(
     ...(labour?.labour && { labourCost: labour.labour }),
     ...(labour?.finished && { finishedGoods: labour.finished }),
     ...(labour?.planned && { costPlan: labour.planned }),
+    ...(labour?.parts && { partsFor: labour.parts }),
   };
 }

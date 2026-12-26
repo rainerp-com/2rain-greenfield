@@ -19,7 +19,8 @@ import {
   type BillingRateTable,
   billingEvidenceQuery,
   hasBillingPriceReached,
-  hasBillingUnusedTimeCredit,
+  hasBillingStartedDays,
+  mayGiveTimeBack,
   MOST_PERIODS,
   reachedPercentages,
 } from '../../canonical-model/src/billing.js';
@@ -96,7 +97,9 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { byLineName } from '../../canonical-model/src/billing-together.js';
+import { declaredPlan } from '../../canonical-model/src/billing-normalization.js';
 import { readsOnce } from './charge-page.js';
+import { mayReadRhythm, rhythmSaidWords } from './billing-rhythm.js';
 import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
@@ -179,8 +182,10 @@ import {
   overBilledWords,
   percentageChargeWords,
   quantityChangedWords,
+  shareChargeWords,
   timeChargeWords,
   unusedTimeWords,
+  type RatedShare,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
 import { ratePlanDigest } from './billing-terms.js';
@@ -443,11 +448,16 @@ export function withVoidingSaid(sentence: string): string {
 
 /** Issued time of a rule made again under its own name: in the other form, or
  * counting from the other kind of start. */
-const formUnknown = (planId: string, how: string) =>
+const formUnknown = (
+  planId: string,
+  how: string,
+  /** PRICE-DAYS-1: false where the earlier rule can no longer be saved. */
+  putBack = true,
+) =>
   new BillingReviewRefusal(
     'billing.coverageUnknown',
     'Issued time under another form of the rule',
-    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which ${how}, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again at the prices of the rule as it is now. Or put the earlier billing rules back, or bill the rest by hand.`,
+    `Nothing was drafted. The time of this record was billed under an earlier form of this rule (“${planId}”), which ${how}, so generating it now would price the same time again. ${voidingWords('that charge', 'none')}, then generate the charges again at the prices of the rule as it is now. Or ${putBack ? 'put the earlier billing rules back, or ' : ''}bill the rest by hand.`,
   );
 
 /** Its time has not begun: nothing can be due, and nothing is wrong. */
@@ -868,6 +878,9 @@ export function quoteBindings(
 export interface ChargeReviewReads {
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
+  /** RHYTHM-CUSTOMER-1: a person looks at this one record, so it is said whose
+   * rhythm it is billed by. */
+  readonly saysRhythm?: true;
   readonly view: ChargeView;
   readonly storage: StorageTargetPayloadV1;
   readonly issued: OpenItemIssueBinding;
@@ -974,7 +987,7 @@ export async function refuseStoppedCharge(
 export async function reviewChargeBinding(
   o: ChargeReviewReads,
   {
-    plan,
+    plan: declared,
     b,
     drafts,
     definition,
@@ -995,6 +1008,9 @@ export async function reviewChargeBinding(
     tenantScope,
   } = o;
   const item = issued.item;
+  // RHYTHM-CUSTOMER-1: the first review says how often this record is billed;
+  // from there on it is the plan as the record is billed under it.
+  let plan: ChargePlan = declared;
   await refuseStoppedCharge(o);
   // HIRE-CORRECT-1: asked only where the owner lets its use be put right.
   const told = await correctedUse(o, plan);
@@ -1096,6 +1112,7 @@ export async function reviewChargeBinding(
       otherStart.some((line) => line.issued)
         ? 'counted it from another start'
         : 'priced it another way',
+      !hasBillingStartedDays(plan),
     );
   // FEE-28-1: with a draft's time its percentages are drafted again too: one
   // left standing would hold the earlier rule's price list.
@@ -1177,6 +1194,16 @@ export async function reviewChargeBinding(
   );
   const current = fenceOf(first);
   if (first.kind !== 'review') throw unbound();
+  plan = first.plan;
+  // Whose rhythm it is, for a person who looks at one record; who may not read
+  // that field of theirs is told only how often.
+  const rhythmSaid =
+    first.rhythm && o.saysRhythm
+      ? rhythmSaidWords(
+          first.rhythm,
+          await mayReadRhythm(view, queryGateway, company, first.rhythm.by),
+        )
+      : undefined;
   // BILLING-SUPPLY-SEAM: what each component's line carries now, from
   // the plan by stable ID or from the billed record's STORED field at
   // the reviewed revision (never the request or the quote result).
@@ -1195,7 +1222,8 @@ export async function reviewChargeBinding(
   // hand lowers only what is given back: nobody said what it was for.
   // HIRE-CORRECT-1: under every rule, but for a line of a hand-over that was
   // taken back: all of it was too much, whoever credited it.
-  const givesBack = hasBillingUnusedTimeCredit(plan);
+  // RHYTHM-CUSTOMER-1: also of a record that was billed ahead and is not now.
+  const givesBack = mayGiveTimeBack(plan);
   const credits: LineCredits =
     givesBack || told?.again !== undefined
       ? await o.onClient((client) =>
@@ -1579,6 +1607,7 @@ export async function reviewChargeBinding(
       { reviewed, set, coverage, current, stored: stored.lines },
       plan,
     );
+    const liveLines = liveCoverage(coverage, current).live;
     const reasonsWith = (words: ReadonlyMap<string, string>) =>
       due
         ? chargeReasons(
@@ -1589,14 +1618,14 @@ export async function reviewChargeBinding(
             notCharged,
             together
               ? []
-              : liveCoverage(coverage, current).live.filter(
-                  (line) => !storedIds.has(line.lineId),
-                ),
+              : liveLines.filter((line) => !storedIds.has(line.lineId)),
+            liveLines,
             { now: quantity, days: billedQuantities(coverage), again },
           )
         : new Map<string, string>();
     return {
       plan,
+      rhythm: rhythmSaid,
       coverage,
       storedLines: all.lines,
       states,
@@ -1627,7 +1656,7 @@ export async function reviewChargeBinding(
         (tooMuch && !corrected
           ? (paused ? overBilledByPauseWords : overBilledWords)(
               tooMuch,
-              reachedPercentages(plan).length > 0,
+              reachedPercentages(declaredPlan(plan)).length > 0,
             )
           : back?.credits.length
             ? unusedTimeWords({
@@ -1819,6 +1848,10 @@ function chargeReasons(
       readonly componentId: string;
       readonly occurrence: string;
     })[];
+    readonly timeShares?: readonly (RatedShare & {
+      readonly componentId: string;
+      readonly occurrence: string;
+    })[];
   },
   /** PRICE-KIND-1: which prices each charge used, said after its rates. */
   sources: ReadonlyMap<string, string>,
@@ -1826,6 +1859,8 @@ function chargeReasons(
   /** PAUSE-RENT-1: by line, the time of it that is not charged, in words. */
   paused: ReadonlyMap<string, string>,
   planned: readonly BillingCoverageLine[],
+  /** Every line that stands, `planned` ones too: whose days are billed. */
+  live: readonly BillingCoverageLine[],
   invoiced: {
     readonly now: string | undefined;
     readonly days: readonly BilledQuantity[];
@@ -1836,6 +1871,7 @@ function chargeReasons(
   const said =
     early && earlyChargeWords(early, plan.bindings!.agreedInterval!.zone);
   const several = (planPriceUnits(plan)?.length ?? 0) >= 2;
+  const shares = quote.timeShares ?? [];
   const other = new Set(
     invoiced.days.flatMap((day) =>
       day.quantity !== null && !sameQuantity(day.quantity, invoiced.now)
@@ -1845,6 +1881,7 @@ function chargeReasons(
   );
   if (
     !several &&
+    !shares.length &&
     !said &&
     !sources.size &&
     !paused.size &&
@@ -1855,7 +1892,7 @@ function chargeReasons(
   const time = new Set(
     plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
   );
-  const percentages = new Set(reachedPercentages(plan));
+  const percentages = new Set(reachedPercentages(declaredPlan(plan)));
   for (const line of quote.lines) {
     const source = sources.get(reasonKey(line)) ?? '';
     // Which quantity invoiced days are charged for is said before all else,
@@ -1899,22 +1936,44 @@ function chargeReasons(
           .reduce((total, p) => total + BigInt(p.cents), 0n),
       ),
     };
-    const words = percentages.has(line.componentId)
-      ? // As for time: only a line that charges something says why.
-        line.differenceCents === '0'
-        ? null
-        : percentageChargeWords(line, quote.lines, billed)
-      : timeChargeWords(
-          plan,
-          windows.filter(
-            (w) =>
-              w.componentId === line.componentId &&
-              w.occurrence === line.occurrence,
-          ),
-          billed,
+    const room = BILLING_LINE_WORDS_LIMIT - (source ? source.length + 1 : 0);
+    const counted = shares.filter(
+      (share) =>
+        share.componentId === line.componentId &&
+        share.occurrence === line.occurrence,
+    );
+    const words = counted.length
+      ? shareChargeWords(
+          counted,
+          {
+            ...billed,
+            live: live
+              .filter(
+                (one) =>
+                  one.componentId === line.componentId &&
+                  one.occurrence === line.occurrence,
+              )
+              .flatMap(coverSpans),
+          },
           lead,
-          BILLING_LINE_WORDS_LIMIT - (source ? source.length + 1 : 0),
-        );
+          room,
+        )
+      : percentages.has(line.componentId)
+        ? // As for time: only a line that charges something says why.
+          line.differenceCents === '0'
+          ? null
+          : percentageChargeWords(line, quote.lines, billed)
+        : timeChargeWords(
+            plan,
+            windows.filter(
+              (w) =>
+                w.componentId === line.componentId &&
+                w.occurrence === line.occurrence,
+            ),
+            billed,
+            lead,
+            room,
+          );
     const all = [words, source].filter(Boolean).join(' ');
     if (all)
       reasons.set(
@@ -2199,6 +2258,8 @@ function lineFence(
   // EARLY-OUT-1: and the start its periods were counted from, always when a
   // corrected hand-over can move that, else when no line says it yet.
   const { anchor } = reviewed.evidence;
+  const time =
+    plan.components.find((c) => c.id === componentId)?.kind === 'time';
   const started: BillingSourceFence = {
     ...read,
     ...(chargesFromHandOver(plan)
@@ -2209,14 +2270,16 @@ function lineFence(
           anchor,
         )),
     ...(credited.has(componentId) && { credited: credited.get(componentId)! }),
+    // PRICE-DAYS-1: which way its days were counted.
+    ...(time && hasBillingStartedDays(plan) && { startedDays: true as const }),
   };
-  const pricedAt =
-    plan.components.find((c) => c.id === componentId)?.kind === 'time'
-      ? due?.quote.pricedAt
-      : undefined;
-  const percentages = reachedPercentages(plan);
+  const pricedAt = time ? due?.quote.pricedAt : undefined;
+  // RHYTHM-CUSTOMER-1: the form of the rule itself, whatever rhythm this record
+  // is billed by: `otherFormLines` compares it with the rule as it is declared.
+  const rule = declaredPlan(plan);
+  const percentages = reachedPercentages(rule);
   const current: BillingSourceFence =
-    pricedAt && hasBillingPriceReached(plan)
+    pricedAt && hasBillingPriceReached(rule)
       ? {
           ...started,
           reached: true,
@@ -2848,6 +2911,7 @@ function generateExecutor(
             expectedRevision: m.revision,
             tenantScope,
             days: true,
+            saysRhythm: true,
             precondition: r.definition.precondition,
             onClient: (run) => run(client),
           });
@@ -4026,6 +4090,8 @@ class ChargesPreviewed extends Error {
             readonly withdraw: readonly string[];
           };
       readonly reasons: ReadonlyMap<string, string>;
+      /** RHYTHM-CUSTOMER-1: how often it is billed, when not as the rule says. */
+      readonly rhythm?: string | undefined;
       readonly next: Parameters<typeof nextDueWords>[1] | undefined;
       readonly overBilled: string | undefined;
       readonly byHand: string | undefined;
@@ -4139,8 +4205,10 @@ class ChargesPreviewed extends Error {
               chargedAgain,
               creditedBeside,
               line,
+              rhythm,
             }) => {
               const words = [
+                rhythm,
                 overBilled,
                 byHand,
                 chargedAgain,

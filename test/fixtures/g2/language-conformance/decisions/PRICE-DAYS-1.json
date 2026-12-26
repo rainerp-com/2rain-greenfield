@@ -1,0 +1,10 @@
+{
+  "packet": "PRICE-DAYS-1",
+  "rationale": {
+    "unobserved": "PRICE-DAYS-1: a share of a price by started days (`partialBy`) and a price per month by the calendar (`pricingWindow: 'calendarMonth'`) are written only by a price rule on an owner-built record type; no coverage sample declares one. test/unit/price-days.test.ts parses, refuses and rates both, test/postgres/price-days.test.ts and test/postgres/proof-hire-plans.test.ts bill by them through the record's own Generate charges."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.billingPlans[].components[].partialBy",
+    "authoredLanguage:$.billingPlans[].components[].partialBy.$presence"
+  ]
+}

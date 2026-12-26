@@ -1,0 +1,187 @@
+{
+  "version": 1,
+  "packet": "CREDIT-FREES-1",
+  "entries": [
+    {
+      "name": "part-credit-frees-the-whole",
+      "claim": "60.00 credited of 270.00 frees nothing: the line stays billed.",
+      "file": "db/migrations/0333_credit_frees.sql",
+      "original": "k.amount>=b.%2$I",
+      "replacement": "k.amount>0",
+      "test": {
+        "files": ["test/postgres/credit-frees.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "60.00 of 270.00 frees nothing, and the review says so",
+          "expected": "creditAgainOpen"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "a credit of one line frees only that line",
+          "expected": "a line credited in part was freed"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "the page asks before the yes, and tells it afterwards",
+          "expected": "Only a credit of all of a line can say"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "two parts make the whole: 270.00 is due once, and the question says so",
+          "expected": "creditAgainOpen"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "a part when it was read, the whole when it is issued: read again",
+          "expected": "creditAgainOpen"
+        }
+      ]
+    },
+    {
+      "name": "credit-voided-and-work-still-free",
+      "claim": "A credit that is voided takes back what it freed, so the invoice that stands again is not billed beside a new one.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      await this.#creditTakesBack(client, request, prepared, grant, told);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/credit-frees.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "60.00 of 270.00 frees nothing, and the review says so",
+          "expected": "is billed on issued bill B-"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "the credit is voided: billed as it was; refused once it was billed again",
+          "expected": "billed twice after the void"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "a removed draft does not hold the void of the credit",
+          "expected": "billed twice after the void"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "two credits voided one after the other never bill it twice",
+          "expected": "the same work was billed twice"
+        },
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "billed again on a bill that was voided and is not to be billed: the way out is said",
+          "expected": "which was voided and answered with"
+        }
+      ]
+    },
+    {
+      "name": "two-credits-voided-bill-twice",
+      "claim": "A void of a credit asks for any live bill of the same work, whenever it was made, also one another void took back.",
+      "file": "db/migrations/0333_credit_frees.sql",
+      "original": "        AND w.line_id<>ALL(f.beside) ORDER BY 1 LOOP",
+      "replacement": "        AND w.line_id<>ALL(f.beside) AND n.supplied_at>f.freed_at ORDER BY 1 LOOP",
+      "test": {
+        "files": ["test/postgres/credit-frees-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-frees-work.test.ts",
+          "name": "hours: two credits voided one after the other, with one entry more on the second bill",
+          "expected": "two hours stand on two bills"
+        }
+      ]
+    },
+    {
+      "name": "newer-rule-bills-the-days-twice",
+      "claim": "Days credited and billed again under a newer version of the price rule, or by a rule moved to the order's lines, are the same days: the void of the credit is refused.",
+      "file": "db/migrations/0333_credit_frees.sql",
+      "original": "      HAVING NOT north_star_internal.billing_part_drafted(i.release_id,c.plan_id,c.component_id))",
+      "replacement": "      HAVING false)",
+      "test": {
+        "files": ["test/postgres/credit-frees-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-frees-rules.test.ts",
+          "name": "a newer version names its part otherwise: 510.00 never stands for three days",
+          "expected": "three days stand on two invoices"
+        },
+        {
+          "file": "test/postgres/credit-frees-rules.test.ts",
+          "name": "the rule moved from the order to its lines: the same days, both ways round",
+          "expected": "days of the order and of its line stand on two invoices"
+        }
+      ]
+    },
+    {
+      "name": "earlier-share-freed-under-a-later-one",
+      "claim": "Shares of an agreed price are freed last first, by a credit as by a void.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        if (later) return refusedInWords('openItem.creditDueChanged', later);\n",
+      "replacement": "        void later;\n",
+      "test": {
+        "files": ["test/postgres/credit-frees-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-frees-work.test.ts",
+          "name": "shares: the last one is free again; an earlier one waits",
+          "expected": "an earlier share was freed under a later one"
+        }
+      ]
+    },
+    {
+      "name": "deposit-proposed-twice-in-silence",
+      "claim": "A share billed again proposes its part of the deposit a second time, and the person reads that it was used before.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "      if (again.length) {\n",
+      "replacement": "      if (again.length > 1000) {\n",
+      "test": {
+        "files": ["test/postgres/credit-frees-shares.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-frees-shares.test.ts",
+          "name": "a share with a deposit, credited whole and billed again",
+          "expected": "the deposit was proposed twice without a word"
+        }
+      ]
+    },
+    {
+      "name": "spent-confirmation-frees",
+      "claim": "Only the Issue confirmed in the same transaction frees work.",
+      "file": "db/migrations/0333_credit_frees.sql",
+      "original": "  IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id()\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
+      "replacement": "  IF NOT FOUND\n     OR g.capability_id <> 'northstar.openitem:capability.open_item_issue'",
+      "test": {
+        "files": ["test/postgres/credit-frees.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "only the credit confirmed now frees, and only its own company reads it",
+          "expected": "a spent confirmation freed work"
+        }
+      ]
+    },
+    {
+      "name": "freed-lines-of-another-company",
+      "claim": "What a credit freed is read only for its own company.",
+      "file": "db/migrations/0333_credit_frees.sql",
+      "original": "      AND f.company_id=ANY(companies) AND (f.credit_id",
+      "replacement": "      AND cardinality(companies)>0 AND (f.credit_id",
+      "test": {
+        "files": ["test/postgres/credit-frees.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-frees.test.ts",
+          "name": "only the credit confirmed now frees, and only its own company reads it",
+          "expected": "another company read what a credit freed"
+        }
+      ]
+    }
+  ]
+}

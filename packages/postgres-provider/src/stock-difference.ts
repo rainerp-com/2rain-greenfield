@@ -1,3 +1,4 @@
+import { goodsMarkColumns } from './result-marks.js';
 import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
@@ -44,6 +45,8 @@ export interface DifferenceDocument {
   readonly company: string;
   readonly effect: DifferenceEffect;
   readonly entityId: string;
+  /** The document itself, where a page shows it before the yes. */
+  readonly recordId?: string;
   /** The instant the movements are effective at; null: when it is posted. */
   readonly effectiveAt: string | null;
   readonly countedAt?: string;
@@ -498,6 +501,25 @@ export async function previewDifference(
         ]
           .filter(Boolean)
           .join(' ');
+  // SHOP-RESULT-2: whose cost it will be; opening stock is no cost.
+  const marked = opens
+    ? undefined
+    : await goodsMarkColumns(
+        context.pool,
+        request.context,
+        request.view,
+        document.company,
+        different.map((l) => ({
+          movement: l.id,
+          lineEntity: '',
+          line: l.id,
+          entity: document.entityId,
+          ...(document.recordId !== undefined && {
+            record: document.recordId,
+          }),
+          location: l.locationId,
+        })),
+      );
   const input: StockDifferenceInput = {
     ...(Object.keys(foundCosts).length && { foundCosts }),
     ...(preview.digest && { digest: preview.digest }),
@@ -510,8 +532,9 @@ export async function previewDifference(
       'Product',
       'Difference',
       ...(preview.withheld ? [] : ['Inventory changes by']),
+      ...(marked?.columns ?? []),
     ],
-    rows: different.map((l) => {
+    rows: different.map((l, at) => {
       const amount = amounts[l.id];
       return [
         l.number,
@@ -524,6 +547,7 @@ export async function previewDifference(
                 ? money(BigInt(amount.minor), amount.scale, amount.currency)
                 : '—',
             ]),
+        ...(marked?.cells[at] ?? []),
       ];
     }),
     ...(Object.keys(input).length && {

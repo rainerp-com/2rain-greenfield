@@ -1,3 +1,4 @@
+import { lineCostSetters } from '../../canonical-model/src/line-stock.js';
 import {
   bindMonthlyBooks,
   declaresMonthlyBooks,
@@ -68,6 +69,7 @@ import {
   DOCGEN_CREDIT_SURFACE_READER,
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
+  DOCGEN_READY_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_PER_LINKED_SURFACE_READER,
@@ -331,6 +333,7 @@ import {
   type FieldNumbering,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
+import { ownNumberingOf } from '../../canonical-model/src/field-numbering.js';
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
   CUSTOMER_DECISION_SURFACE_READER,
@@ -1458,6 +1461,10 @@ export function lowerBaseProjectionPayloads(
         )
           ? DOCGEN_PRICED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        // SMALL-GAPS-275: a button that names what is ready to bill.
+        generations.some((g) => g.readyStateIds !== undefined)
+          ? DOCGEN_READY_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)
           ? DOCGEN_WORDS_SURFACE_READER
@@ -1986,6 +1993,13 @@ function operationCatalogPayload(
   // LINKED-STEP S1: a move's step travels in its compiled effect, and the
   // move's contract admits the one generated `linkedSteps` input key.
   const linkedSteps = compiledLinkedSteps(mergedSteps(packageRevision)).moves;
+  const numberedMoves = new Map(
+    packageRevision.fields.flatMap((field) =>
+      (ownNumberingOf(field)?.onMoves ?? []).map(
+        (move) => [String(move), field.entity.targetId] as const,
+      ),
+    ),
+  );
   const capabilityDeclarations =
     compiledCapabilityDeclarations(packageRevision);
   const progress = bindProgress(original);
@@ -2003,7 +2017,13 @@ function operationCatalogPayload(
       const entityId =
         'entity' in operation.effect
           ? operation.effect.entity.targetId
-          : args?.entityId;
+          : (args?.entityId ??
+            // SMALL-GAPS-275: a move that gives a number writes its record type.
+            numberedMoves.get(
+              operation.effect.kind === 'transitionStateEffect'
+                ? operation.effect.transition.targetId
+                : '',
+            ));
       return {
         confirmation: operation.confirmation,
         ...('custody' in operation && operation.custody
@@ -3400,15 +3420,19 @@ export const AGENT_WITHHELD_NOT_YET_EXECUTABLE = 'notYetExecutable';
  * OO-2a: operations the release declares but no executor runs yet stay out of
  * agent discovery, so the assistant is never offered a dead action. The
  * declared carry-in is withheld until OO-2b registers its executor.
+ * PARTS-BY-SECTION-1: so does the action that puts a saved line on another
+ * record its parts are for: only the page of the line's record runs it.
  */
 function notYetExecutable(
   revision: VersionedNormalizedApplicationPackage,
 ): ReadonlySet<string> {
-  return new Set(
-    [...openItemsOf(revision).operations].flatMap(([operationId, binding]) =>
-      isOpenItemCarryIn(binding) ? [operationId] : [],
+  return new Set([
+    ...[...openItemsOf(revision).operations].flatMap(
+      ([operationId, binding]) =>
+        isOpenItemCarryIn(binding) ? [operationId] : [],
     ),
-  );
+    ...lineCostSetters(revision).keys(),
+  ]);
 }
 
 function hasSavedListLayouts(original: VersionedNormalizedApplicationPackage) {
@@ -3909,6 +3933,8 @@ function verificationPlanPayload(
       entry.lifecycle === 'active' &&
       !materializedStateFieldIds.has(entry.fieldId) &&
       !coreWrittenFieldIds.has(entry.fieldId) &&
+      // SMALL-GAPS-275: nor does a create write a number an action gives.
+      !ownNumberingOf(entry)?.onMoves &&
       !coreWrittenEntityIds.has(entry.entity.targetId),
   )) {
     if (field.fieldType.kind === 'enumFieldType') {
@@ -4112,9 +4138,17 @@ function operationInputContract(
   const assignedFields = allFields.flatMap((field) => {
     const declared = numberingOf(field);
     if (!declared || declared.assignOn) return [];
+    // SMALL-GAPS-275: a create gives the numbers no action gives, and a move
+    // the ones that name it.
     // NUMBER-OWN-1: a count for the approver, nothing the server works by.
-    const { notCounted: _notCounted, ...numbering } = declared;
+    const { notCounted: _notCounted, onMoves, ...numbering } = declared;
     void _notCounted;
+    if (
+      operation.effect.kind === 'transitionStateEffect'
+        ? !onMoves?.includes(operation.effect.transition.targetId)
+        : onMoves !== undefined
+    )
+      return [];
     return [
       {
         classification:
@@ -4255,7 +4289,9 @@ function operationInputContract(
         ? MODULE_INPUT_CONTRACT_V2_VERSION
         : MODULE_INPUT_CONTRACT_VERSION,
     ...(systemInput ? { systemInput } : {}),
-    ...(effectKind === 'createRecordEffect' && assignedFields.length > 0
+    ...((effectKind === 'createRecordEffect' ||
+      effectKind === 'transitionStateEffect') &&
+    assignedFields.length > 0
       ? { assignedFields }
       : {}),
     ...(writesFields && looked.length ? { resolvedValues: looked } : {}),

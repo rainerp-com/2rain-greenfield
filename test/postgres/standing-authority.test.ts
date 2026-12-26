@@ -1183,6 +1183,9 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'ledger_intercompany_reversals.principal_id',
   'ledger_intercompany_transactions.principal_id',
   'ledger_recognition_runs.principal_id',
+  // Who wrote the line that names what its parts are for, a run too: the yes
+  // to a move stands in the page's own confirmation.
+  'line_cost_places.principal_id',
   'record_import_artifacts.principal_id',
   'record_import_attempts.principal_id',
   'record_import_jobs.principal_id',

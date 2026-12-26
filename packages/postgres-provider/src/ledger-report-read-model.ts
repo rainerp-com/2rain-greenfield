@@ -38,6 +38,20 @@ import {
   statementTables,
   type StatementPage,
 } from './ledger-statement-read.js';
+import {
+  columnRecords,
+  resultColumns,
+  resultEntries,
+  resultEntryTables,
+  resultPage,
+  resultTables,
+} from './ledger-result-read.js';
+import {
+  mayReadWholeList,
+  readRecordLabels,
+  typeReadQuery,
+} from './record-labels.js';
+import { namedResultKinds } from './result-marks.js';
 import { boundCompanyBudget } from '../../canonical-model/src/company-budget.js';
 import type { BudgetAnswer } from './ledger-budget.js';
 import {
@@ -58,6 +72,9 @@ const inquiryArgs = z.strictObject({
   basis: z.enum(['ordinary', 'fiscal', 'earnings']).optional(),
   // JOB-PROFITABILITY-2: the income statement's record filter.
   record: z.uuid().optional(),
+  // SHOP-RESULT-1B: the kind to keep apart, and one column of it.
+  by: z.string().max(64).optional(),
+  mark: z.union([z.uuid(), z.enum(['others', 'hidden', 'none'])]).optional(),
   cursor: z.string().max(32768).optional(),
   pageSize: z.int().min(1).max(50).optional(),
 });
@@ -170,7 +187,10 @@ function periodBoundaryLabel(
 async function sourceReference(
   req: Read,
   company: string,
-  row: z.infer<typeof line>,
+  row: Pick<
+    z.infer<typeof line>,
+    'source_type_id' | 'record_id' | 'source_header_revision' | 'has_source'
+  >,
 ): Promise<string> {
   if (
     !row.source_type_id ||
@@ -273,13 +293,21 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
     const parsedAsk = inquiryArgs.safeParse(args.inquiry ?? {});
     if (!parsedAsk.success) return hidden;
     const ask = parsedAsk.data;
+    const kinds = statement === 'income' ? namedResultKinds(view) : [];
+    const by = kinds.find(({ id }) => id === ask.by);
+    if (
+      (ask.by !== undefined && (!by || ask.record)) ||
+      (ask.mark !== undefined) !== (by !== undefined && !!ask.account) ||
+      (ask.mark && !(ask.asOf && ask.from && ask.currency))
+    )
+      return hidden;
     if (
       (ask.from && ask.asOf && ask.from > ask.asOf) ||
       (statement
-        ? ask.account ||
+        ? (ask.account && !ask.mark) ||
           ask.showZero ||
           ask.basis ||
-          ask.cursor ||
+          (ask.cursor && !ask.mark) ||
           (ask.record && statement !== 'income')
         : ask.record ||
           (detail ? ask.showZero : ask.account || ask.from || ask.basis)) ||
@@ -360,7 +388,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       form('from', 'Compare with the day before', 'date', ask.from ?? '');
     form('currency', 'Currency', 'text', ask.currency ?? '');
     if (detail) form('account', 'Account ID', 'text', ask.account ?? '');
-    else if (statement === 'income')
+    else if (statement === 'income' && !by)
       form(
         'record',
         'Only postings naming record ID',
@@ -378,6 +406,221 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
     // identity of the snapshot before disclosing any composed result.
     const heldSnapshot = () =>
       withTrustedRequestRead(pool, ctx, async (_client, held) => held);
+    /** SHOP-RESULT-1B: why the statement has no columns, beside its notes. */
+    const asides: string[] = [];
+    /** The same period, whole or by each kind the company named. */
+    const offerViews = (from: string, asOf: string) => {
+      const period = {
+        from,
+        asOf,
+        ...(ask.currency && { currency: ask.currency }),
+      };
+      const links = [
+        ...(by ? [{ label: 'Without columns', parameters: period }] : []),
+        ...kinds
+          .filter(({ id }) => id !== by?.id || ask.mark)
+          .map(({ id, label }) => ({
+            label: `By ${label}`,
+            parameters: { by: id, ...period },
+          })),
+      ];
+      if (links.length) output.links = links;
+    };
+    /**
+     * SHOP-RESULT-1B: the statement with a column for each record of the kind,
+     * or the lines behind one of its amounts. `noList`: this person may not
+     * read the list, so they get the statement without columns.
+     */
+    const byKind = async (kind: NonNullable<typeof by>) => {
+      if (
+        !(await mayReadWholeList(
+          req.gateway,
+          view,
+          typeReadQuery(view, kind.entityId),
+          company,
+        ))
+      )
+        return 'noList' as const;
+      const read = (sql: string, values: readonly unknown[]) =>
+        withTrustedRequestRead(pool, ctx, async (client) => {
+          await setTransactionDeadline(client, remaining);
+          return (
+            await client.query<{ answer: unknown }>(sql, [
+              ...access,
+              kind.id,
+              ask.asOf ?? null,
+              ask.from ?? null,
+              ask.currency ?? null,
+              ...values,
+            ])
+          ).rows[0]?.answer;
+        });
+      const namesOf = (ids: readonly string[]) =>
+        readRecordLabels(req.gateway, view, kind.entityId, ids, company, true);
+      const pageOf = async () => {
+        const answer = await read(
+          'SELECT platform.ledger_result_page($1,$2,$3,$4,$5,$6,$7,$8) AS answer',
+          [],
+        );
+        const said = z
+          .object({ kind: z.enum(['narrow', 'listHidden']) })
+          .safeParse(answer);
+        if (said.success) return said.data.kind;
+        const parsed = resultPage.safeParse(answer);
+        if (!parsed.success || parsed.data.meta.company !== company)
+          return null;
+        const names = await namesOf(parsed.data.marks);
+        remaining();
+        return {
+          page: parsed.data,
+          columns: resultColumns(parsed.data, names, kind.label),
+        };
+      };
+      output.keep = { by: kind.id };
+      if (!ask.mark) {
+        const found = await pageOf();
+        if (found === 'listHidden') return 'noList' as const;
+        if (found === 'narrow') return narrow();
+        const target = recordInquiries(view, owner).find(
+          (q) =>
+            q.readModel?.binding === model.binding &&
+            q.readModel.resultFields.generalLedger,
+        );
+        const laid =
+          found &&
+          resultTables(
+            found.page,
+            found.columns,
+            kind,
+            definition.queryId,
+            target?.queryId,
+          );
+        if (!laid) return hidden;
+        const { meta, rows, undivided } = found.page;
+        output.inputs[0]!.value = meta.through;
+        output.inputs[1]!.value = meta.from;
+        output.notes.push(...laid.notes);
+        output.tables.push(...laid.tables);
+        offerViews(meta.from, meta.through);
+        facts = {
+          ...meta,
+          by: kind.label,
+          undivided,
+          // Only the columns: which records stand in one of the three that
+          // gather is not told.
+          rows: rows.map(({ parts, ...row }) => ({
+            ...row,
+            columns: found.columns.map((column) => ({
+              label: column.label,
+              amount: column.parts
+                .reduce((sum, part) => sum + BigInt(parts[part] ?? '0'), 0n)
+                .toString(),
+            })),
+          })),
+        } as unknown as ImmutableJsonValue;
+      } else {
+        const [from, through] = [ask.from!, ask.asOf!];
+        const single = z.uuid().safeParse(ask.mark).success;
+        let columns;
+        if (single)
+          columns = resultColumns(
+            { marks: [ask.mark], rest: 0 },
+            await namesOf([ask.mark]),
+            kind.label,
+          );
+        else if (ask.mark === 'none')
+          columns = resultColumns(
+            { marks: [], rest: 0 },
+            new Map(),
+            kind.label,
+          );
+        else {
+          const found = await pageOf();
+          if (!found || typeof found === 'string') return hidden;
+          ({ columns } = found);
+        }
+        const records = columnRecords(columns, ask.mark);
+        if (!records) return hidden;
+        offerViews(from, through);
+        const stale = () => {
+          output.notes.push('The report changed. Run it again.');
+          return emit();
+        };
+        const after = z.tuple([amount, z.int()]).safeParse(seek);
+        if (ask.cursor && !after.success) return stale();
+        const pageSize = ask.pageSize ?? REPORT_READER_POLICY.page;
+        const parsed = resultEntries.safeParse(
+          await read(
+            'SELECT platform.ledger_result_entries($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) AS answer',
+            [
+              ask.account,
+              records.including ?? null,
+              records.excluding ?? null,
+              after.success ? after.data[0] : null,
+              after.success ? after.data[1] : null,
+              pageSize,
+            ],
+          ),
+        );
+        if (!parsed.success) return hidden;
+        const now = Date.parse(parsed.data.readInstant);
+        const binding = reportHash([
+          view.principalId,
+          view.tenantId,
+          view.environmentId,
+          ...access,
+          definition.queryId,
+          model.binding,
+          input,
+          parsed.data.total,
+          records.including ?? null,
+          records.excluding ?? null,
+        ]);
+        if (token && (token.binding !== binding || now >= token.expires))
+          return stale();
+        const displayed = [];
+        for (const row of parsed.data.rows.slice(0, pageSize)) {
+          remaining();
+          displayed.push({
+            ...row,
+            source: await sourceReference(req, company, row),
+          });
+        }
+        const laid = resultEntryTables(
+          parsed.data,
+          displayed,
+          columns.find(({ key }) => key === ask.mark)!.label,
+          { from, through },
+          ask.currency!,
+        );
+        output.notes.push(...laid.notes);
+        output.tables.push(...laid.tables);
+        const last = displayed.at(-1);
+        if (last && parsed.data.rows.length > pageSize)
+          output.next = sealReportCursor({
+            binding,
+            last: JSON.stringify([last.entry_number, last.line_number]),
+            expires: now + 900000,
+          });
+        facts = {
+          total: parsed.data.total,
+          rows: displayed.map((row) =>
+            row.source === 'Withheld'
+              ? {
+                  ...row,
+                  source_type_id: null,
+                  record_id: null,
+                  source_header_revision: null,
+                }
+              : row,
+          ),
+        } as unknown as ImmutableJsonValue;
+      }
+      return Buffer.byteLength(JSON.stringify({ output, facts })) >
+        REPORT_READER_POLICY.bytes
+        ? narrow()
+        : emit();
+    };
     let statementRead:
       | {
           readonly page: StatementPage;
@@ -450,7 +693,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         return emit();
       }
       const laid = statementTables(posted, detailQueryId, beside);
-      output.notes = laid.notes;
+      output.notes = [...laid.notes, ...asides];
       output.tables = laid.tables;
       facts = {
         ...posted,
@@ -494,6 +737,15 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         throw error;
       }
       if (args.describe === true) return emit();
+      if (by) {
+        const divided = await byKind(by);
+        if (divided !== 'noList') return divided;
+        if (ask.mark) return hidden;
+        delete output.keep;
+        asides.push(
+          `Not shown by ${by.label}: you may not see the whole list, so only the whole company is shown.`,
+        );
+      }
       if (statement) {
         const answer = await withTrustedRequestRead(
           pool,
@@ -529,8 +781,10 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
             q.readModel.resultFields.generalLedger,
         );
         const laid = statementTables(parsed.data, target?.queryId);
-        output.notes.push(...laid.notes);
+        output.notes.push(...laid.notes, ...asides);
         output.tables.push(...laid.tables);
+        if (kinds.length && !asides.length)
+          offerViews(parsed.data.meta.from, parsed.data.meta.through);
         facts = parsed.data as unknown as ImmutableJsonValue;
         statementRead = { page: parsed.data, detailQueryId: target?.queryId };
         if (

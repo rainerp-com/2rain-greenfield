@@ -1,4 +1,8 @@
 import {
+  draftReadyStages,
+  type ReadyButton,
+} from '../../../packages/customization/src/ready-to-bill-draft.js';
+import {
   draftTaxRules,
   taxRulesSentences,
 } from '../../../packages/customization/src/tax-rules-draft.js';
@@ -370,6 +374,7 @@ interface CustomizationTargets {
   readonly lineBilling?: ServiceTargets['lineBilling'];
   readonly shareBilling?: ServiceTargets['shareBilling'];
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
+  readonly readyButtons?: ServiceTargets['readyButtons'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly salesTax?: ServiceTargets['salesTax'];
   readonly taxRules?: ServiceTargets['taxRules'];
@@ -631,6 +636,10 @@ import {
   PRICED_BY_ORDER,
   pricedByOf,
 } from '../../../packages/customization/src/priced-by-words.js';
+import {
+  RHYTHM_AHEAD_CHOICE,
+  RHYTHM_CHOICE,
+} from '../../../packages/customization/src/rhythm-words.js';
 import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
 import {
   logicBlockFromForm,
@@ -1540,6 +1549,21 @@ export async function renderCustomizeScreen(
               `<section class="panel" aria-label="Words preview"><p>${escapeHtml(sentence)}</p><p>Invoices that are already issued do not change.</p></section>`,
             );
           }
+          // SMALL-GAPS-275: which stages of its record are ready to bill.
+          if (submission.readyButton !== undefined)
+            return drafted(
+              await service.draft(
+                draftReadyStages((await loadTargets()).readyButtons ?? [], {
+                  button: String(submission.readyButton),
+                  states: Object.keys(submission)
+                    .filter((name) => name.startsWith('stage:'))
+                    .map((name) => name.slice('stage:'.length)),
+                }),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+            );
           // HOURS-TO-BILL-1: clocked time, by the drafter's own builder.
           if (submission.timeMapping !== undefined) {
             const targets = (await loadTargets()).timeBilling ?? [];
@@ -2958,6 +2982,7 @@ function overviewGroups(
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(billingOffers(targets)),
         wordedButtonForm(targets.wordedButtons ?? []),
+        readyButtonForms(targets.readyButtons ?? []),
         timeBillingForms(targets.timeBilling ?? []) +
           lineTimeNotBilled(targets),
         collectForms(targets.collect ?? []),
@@ -7031,12 +7056,21 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
       : []),
     // FACTS-1: the records that link here, and a count of the lines.
     ...recordFactForms(target).map(
-      ({ legend, about, requires, given: [name, value], ask, boxes, alone }) =>
+      ({
+        legend,
+        about,
+        requires,
+        given: [name, value],
+        ask,
+        choices = [],
+        boxes,
+        alone,
+      }) =>
         form(
           legend,
           about,
           requires,
-          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
+          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${choices.map((one) => `<p>${escapeHtml(one.ask)}</p>${one.selects.map((select) => `<label>${escapeHtml(select.label)} <select name="${escapeHtml(select.name)}"><option value="">Not looked at</option>${select.options.map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`).join('')}</select></label>`).join(' ')}`).join('')}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
           alone,
         ),
     ),
@@ -7172,6 +7206,16 @@ export function billStageAnswers(
 function lineBillingForm(targets: readonly LineBillingTarget[]): string {
   if (!targets.length) return '';
   return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the amounts of its lines for that customer in the record’s currency, earned on the day you press it. A choice that says “what was taken” bills the quantity its confirmed slips took, times the price, earned on the day it was taken. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label>${targets.some((t) => t.words) ? lineWordsMode('billWords', true) : ''}<label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label>${lineBillingStages(targets)}<button type="submit">Preview change</button></fieldset></form>`;
+}
+
+/** SMALL-GAPS-275: one form for each button that bills the lines of a record. */
+function readyButtonForms(buttons: readonly ReadyButton[]): string {
+  return buttons
+    .map(
+      (one) =>
+        `<form method="post"><fieldset class="panel"><legend>Ready to bill: ${escapeHtml(one.description)}</legend><p>Tick the stages that mean the work is done. The list then has a page “Ready to bill” with the records in them that “${escapeHtml(one.label)}” has not billed in full, and what is still to bill. Tick none to take the page away.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="readyButton" value="${escapeHtml(one.button)}">${one.stages.map((stage) => `<label><input type="checkbox" name="stage:${escapeHtml(stage.id)}"${one.now.includes(stage.id) ? ' checked' : ''}> ${escapeHtml(stage.label)}</label>`).join(' ')}<button type="submit">Preview change</button></fieldset></form>`,
+    )
+    .join('');
 }
 
 /** INVOICE-WORDS-1: a live button's words, chosen on a page of their own. */
@@ -8070,7 +8114,7 @@ function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
   return targets.billedTypes
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label>${t.pricedBy ? `<label>Its prices are <select name="pricedBy"><option value="">The same for everything</option>${options(t.pricedBy.map((o) => [o.id, `Can differ for ${o.label}`]))}</select></label><label><input type="checkbox" name="fillGaps" value="1">When a price is left out, use the price for everyone</label><p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>` : ''}<label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option>${targets.invoices.some((i) => i.credit) ? '<option value="advanceUnusedBack">In advance; after an early end, time that was not used is given back</option>' : ''}<option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
+        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label>${t.pricedBy ? `<label>Its prices are <select name="pricedBy"><option value="">The same for everything</option>${options(t.pricedBy.map((o) => [o.id, `Can differ for ${o.label}`]))}</select></label><label><input type="checkbox" name="fillGaps" value="1">When a price is left out, use the price for everyone</label><p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>` : ''}<label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option>${targets.invoices.some((i) => i.credit) ? '<option value="advanceUnusedBack">In advance; after an early end, time that was not used is given back</option>' : ''}<option value="arrears">In arrears</option></select></label><label>How often it is billed <select name="rhythm"><option value="">As the plan says, for everybody</option><option value="follows">${escapeHtml(RHYTHM_CHOICE)}</option>${targets.invoices.some((i) => i.credit) ? `<option value="ahead">${escapeHtml(`${RHYTHM_CHOICE}. ${RHYTHM_AHEAD_CHOICE}`)}</option>` : ''}</select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
           targets.invoices.some((i) => i.taxed)
             ? `<label>Tax code for every charge (taxed invoices: ${escapeHtml(
                 targets.invoices
@@ -8154,7 +8198,9 @@ function ratePlanSubmission(
           slotId: value('source'),
           // Time ahead asks what an early return is billed to; giving back
           // what was not used bills to the return.
-          ...(unusedBack && { earlyReturn: { bill: 'actualEnd' } }),
+          ...((unusedBack || value('rhythm') === 'ahead') && {
+            earlyReturn: { bill: 'actualEnd' },
+          }),
         }
       : { kind: 'agreedInterval' },
     ...(pricedBy && {
@@ -8162,6 +8208,9 @@ function ratePlanSubmission(
         ...pricedBy,
         ...(value('fillGaps') && { gaps: 'fromList' }),
       },
+    }),
+    ...(value('rhythm') && {
+      rhythm: value('rhythm') === 'ahead' ? { ahead: true } : {},
     }),
     ...(timing && {
       timing: Object.fromEntries(
@@ -8237,7 +8286,7 @@ function documentGenerationForms(
           t.forEach
             ? `<p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)} for every ${escapeHtml(t.forEach.entityLabel)} that names it through ${escapeHtml(t.forEach.linkLabel)} and has none yet. The names are shown first. All are made or none, at most 50 in one press; pressing again makes only the missing ones. One the person may not see is counted, never named. Where a ${escapeHtml(t.forEach.entityLabel)} has a button of its own that creates a ${escapeHtml(t.entityLabel)} with lines, the same lines go with each. One without lines, in a stage where that button is not available, or whose button the person may not press gets none and is named with the reason.</p><input type="hidden" name="forEachLink" value="${escapeHtml(t.forEach.link)}">`
             : `<p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)}${t.builtIn ? '' : ' that links back'}, with the values below copied. It never sets an amount you did not copy.</p>`
-        }${t.beside === undefined ? '' : `<p>“${escapeHtml(t.beside)}” is there already. This second button copies lines of its own, each button once per ${escapeHtml(t.sourceLabel)}.</p>`}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(t.forEach ? forEachName(t) : t.beside === undefined ? `Create ${t.entityLabel.toLowerCase()}` : secondButtonName(t, t.lineTables[0]))}"></label>${
+        }${t.beside === undefined ? '' : `<p>“${escapeHtml(t.beside)}” is there already. ${t.whole ? `This second button writes a choice of its own${t.lineTables.length ? ', or copies lines of its own' : ''}` : 'This second button copies lines of its own'}, each button once per ${escapeHtml(t.sourceLabel)}.</p>`}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(t.forEach ? forEachName(t) : t.beside === undefined ? `Create ${t.entityLabel.toLowerCase()}` : secondButtonName(t, t.lineTables[0]))}"></label>${
           // DOCUMENT-FROM-SOURCE-1: a built-in document needs no link back;
           // BUILTIN-LINKS-1: an owner link on it to the source may be one.
           t.builtIn && t.backLinks.length
@@ -8249,9 +8298,9 @@ function documentGenerationForms(
                   t.forEach?.entityLabel ?? t.sourceLabel,
                   (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
                 )}</select></label>`
-        }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
+        }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${generationMarkFields(t)}${
           t.lineTables.length
-            ? `<label>Copy lines <select name="lines">${t.beside === undefined ? '<option value="">No lines</option>' : ''}${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
+            ? `<label>Copy lines <select name="lines">${t.beside === undefined || t.whole ? '<option value="">No lines</option>' : ''}${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
                 .map(
                   (l) =>
                     `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}${
@@ -8273,6 +8322,23 @@ function documentGenerationForms(
         }${t.forEach ? '' : `<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option>${t.builtIn ? '' : '<option value="eachPress">Every press creates another</option>'}</select></label>`}${t.builtIn ? `<p class="hint">Once means once: lines added to the ${escapeHtml(t.sourceLabel)} after the press are not copied.</p>` : ''}<button>Review button</button></fieldset></form>`,
     )
     .join('');
+}
+
+/** RECORD-FOLLOWS-2: what the button writes into a choice of the new record,
+ * and what the first one writes where it writes nothing yet. */
+function generationMarkFields(t: DocumentGenerationTarget): string {
+  if (!t.marks?.length || t.builtIn || t.forEach) return '';
+  const choices = options(
+    t.marks.flatMap((m) =>
+      m.options.map(
+        (o) => [pair(m.field, o.id), `${m.label}: ${o.label}`] as const,
+      ),
+    ),
+  );
+  const needed = t.marks.some((m) => m.required);
+  const select = (name: string, label: string, none: string) =>
+    `<label>${escapeHtml(label)} <select name="${name}"><option value="">${none}</option>${choices}</select></label>`;
+  return `<fieldset><legend>Told apart from others in the same list</legend>${select('mark', `Every ${t.entityLabel} it makes gets`, needed || (t.whole && !t.lineTables.length) ? 'Choose...' : 'Nothing')}${t.whole?.writes === null ? select('markFirst', `and every one “${t.beside!}” makes from now on gets`, 'Choose...') : ''}</fieldset>`;
 }
 
 /** Every number any difference field takes, once, in field order. */
@@ -8312,6 +8378,8 @@ function documentGenerationSubmission(
       .filter(Boolean);
   const states = ticked('state ');
   const repeat = value('repeat');
+  const [markField, markOption] = unpair(value('mark'));
+  const [, markFirst] = unpair(value('markFirst'));
   return {
     kind: 'declareDocumentGeneration',
     label: value('label'),
@@ -8338,6 +8406,13 @@ function documentGenerationSubmission(
       },
     }),
     ...(repeat && { repeat }),
+    ...(markField && {
+      writesChoice: {
+        field: markField,
+        option: markOption,
+        ...(markFirst && { first: markFirst }),
+      },
+    }),
     ...(link && {
       forEachLinked: { link, states: ticked('linked state ') },
     }),

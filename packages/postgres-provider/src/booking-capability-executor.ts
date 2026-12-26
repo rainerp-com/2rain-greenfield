@@ -96,7 +96,10 @@ import {
   stagePutBy,
   writeExchange,
 } from './record-holds.js';
-import { joinRecordWrites } from './record-writer-transaction.js';
+import {
+  joinRecordWrites,
+  recordWriterAttempt,
+} from './record-writer-transaction.js';
 import {
   readMoveTarget,
   uuidV5,
@@ -507,6 +510,11 @@ async function refuseCancelledOwner(
   }
 }
 
+/** The request key of the record's own edit in a change of its dates: its
+ * receipt says that the press was carried out. */
+export const ownerDatesKey = (idempotencyKey: string): string =>
+  uuidV5(idempotencyKey, 'changeInterval\u0000ownerDates');
+
 type AppliedBooking = BookingDecision & {
   refused?: string;
   changeDocumentId: string;
@@ -810,6 +818,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       command = { ...command, effectiveAt: atMillisecond(effectiveAt) };
     const actor = await this.service.actorIssuer.issue(request.context);
     let verifiedGrantId: string | undefined;
+    // RECORD-FOLLOWS-2: as one part of a followed press the approval is bound to
+    // that commit; its rehearsal needs none (0268), and leaves none behind.
+    const attempt = recordWriterAttempt(this.service.pool, request.context);
     if (
       request.definition.confirmation === 'humanRequired' ||
       request.channel === 'WORKFLOW'
@@ -827,22 +838,25 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           : null);
       if (!this.service.approvalPool || !verifiedGrantId || !human)
         return refused('booking.approvalRequired');
-      await this.service.approvalPool.query(
-        'SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-        [
-          verifiedGrantId,
-          request.context.tenantId,
-          request.context.environmentId,
-          request.context.principalId,
-          human,
-          request.view.release.releaseId,
-          request.view.pointer.fence,
-          request.definition.operationId,
-          request.idempotencyKey,
-          command,
-          request.channel,
-        ],
-      );
+      if (attempt?.mode === 'rehearsal') verifiedGrantId = undefined;
+      else
+        await this.service.approvalPool.query(
+          `SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11${attempt ? ',$12,$13' : ''})`,
+          [
+            verifiedGrantId,
+            request.context.tenantId,
+            request.context.environmentId,
+            request.context.principalId,
+            human,
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            request.definition.operationId,
+            request.idempotencyKey,
+            command,
+            request.channel,
+            ...(attempt ? [attempt.mode, attempt.attemptId] : []),
+          ],
+        );
     }
     const bookingActor = {
       ...actor.actor,
@@ -1828,7 +1842,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             (request.input as { readonly expectedRevision: number })
               .expectedRevision,
             company,
-            uuidV5(request.idempotencyKey, 'changeInterval\u0000ownerDates'),
+            ownerDatesKey(request.idempotencyKey),
           ),
         );
       } catch (error) {

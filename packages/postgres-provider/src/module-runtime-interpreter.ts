@@ -20,10 +20,15 @@ import {
   startingValueFields,
   startingValues,
   type CompiledStartingValue,
+  type StartingCurrency,
 } from '../../canonical-model/src/starting-value-schema.js';
 import {
+  inAnotherCurrency,
+  namesOf,
   notTypedOver,
   sameStartingValue,
+  saysSince,
+  sinceThen,
   startingValueOf,
   StartingValueRefusal,
   TYPED_ONLY,
@@ -33,7 +38,10 @@ import {
 } from '../../canonical-model/src/starting-value.js';
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 import { passOn } from './waiting-stock.js';
+import { datedOwner } from '../../runtime/src/booking-dates.js';
+import { ownerDatesKey } from './booking-capability-executor.js';
 import {
+  bookedStep,
   followersLetGo,
   followersOf,
   followSources,
@@ -88,6 +96,7 @@ import {
   requireCollectedUnchanged,
   requireNotInvoiced,
   standsOnInvoice,
+  standsOnIssued,
 } from './docgen-invoiced-guard.js';
 import {
   refuseBilledMove,
@@ -451,13 +460,20 @@ import {
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
+import { linksBrought, linksDiffering } from './linked-record-facts.js';
 import {
   LINE_STOCK_PARTS_OUT,
   linePartsOut,
   linePartsOutRefusal,
 } from './line-stock-out.js';
+import {
+  activeLineCostMove,
+  costForKept,
+  LINE_COST_OTHER_RECORD,
+  newLineCostFor,
+} from './line-cost-for.js';
 import { ownClockOuts } from './record-finish.js';
-import { factCatalogs, type FactSubject } from './record-facts.js';
+import { asRuntime, factCatalogs, type FactSubject } from './record-facts.js';
 import {
   creditLimitAnswer,
   figuresSeen,
@@ -2242,7 +2258,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               line,
               request.create,
-              seed,
+              await withCostFor(client, view, line, request.create, seed, true),
               this.#documentNumbers,
             );
             const derived = await deriveStoredDecimals(
@@ -2258,6 +2274,7 @@ export class PostgresModuleRuntimeInterpreter
                 scope.storage,
                 line,
                 request.create,
+                view,
                 numbered,
               ),
             );
@@ -2294,8 +2311,17 @@ export class PostgresModuleRuntimeInterpreter
               prepared.input,
               request.parentGuards,
               view.projections.operation.payload,
+              this.#documentNumbers,
             );
             generated.push(id);
+            await keepCostFor(
+              client,
+              scope.storage,
+              view,
+              line,
+              id,
+              request.create.operationId,
+            );
             // TAKEN-LINE-1: a copied line is held as an added one is.
             await settleHeldLine(
               client,
@@ -2486,15 +2512,21 @@ export class PostgresModuleRuntimeInterpreter
       });
       const before = await client.query(
         `SELECT 1 FROM platform.semantic_operation_receipts
-          WHERE (tenant_id, environment_id, principal_id, idempotency_key) = ($1, $2, $3, $4)`,
+          WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3)
+            AND idempotency_key = ANY($4::uuid[])`,
         [
           context.tenantId,
           context.environmentId,
           context.principalId,
-          press.idempotencyKey,
+          // A change of dates leaves the receipt of the record's own edit.
+          [press.idempotencyKey, ownerDatesKey(press.idempotencyKey)],
         ],
       );
       if (before.rowCount) return 'done';
+      const booked =
+        own && definition && datedOwner(view, definition)
+          ? bookedStep(view, definition, own)
+          : undefined;
       if (
         !(await holdBusinessWriteFence(client, {
           pointerId: view.pointer.pointerId,
@@ -2519,7 +2551,7 @@ export class PostgresModuleRuntimeInterpreter
           : null);
       await lockFollows(
         scope,
-        { ...press, company },
+        { ...press, company, ...(booked ? { booked } : {}) },
         (id) => lockActiveCompany(client, storage, id),
         // SEVERAL-UNITS-1: what the removal of a line takes by itself comes
         // before its row here too, as in Generate and a booking; the draft it
@@ -3602,7 +3634,15 @@ export class PostgresModuleRuntimeInterpreter
                   client,
                   currentEntity,
                   request.definition,
-                  parsedInput,
+                  verifier
+                    ? parsedInput
+                    : await withCostFor(
+                        client,
+                        request.view,
+                        currentEntity,
+                        request.definition,
+                        parsedInput,
+                      ),
                   this.#documentNumbers,
                 );
                 const numbered = touchesDateTime
@@ -3695,6 +3735,7 @@ export class PostgresModuleRuntimeInterpreter
                     currentStorage,
                     currentEntity,
                     request.definition,
+                    request.view,
                     await freezeSelectionHeader(
                       client,
                       currentStorage,
@@ -3752,6 +3793,7 @@ export class PostgresModuleRuntimeInterpreter
                     expanded,
                     request.readBackDefinition.selections,
                     this.#capabilityFactories,
+                    this.#documentNumbers,
                   );
                   await validateSelectionSources(
                     client,
@@ -3935,7 +3977,7 @@ export class PostgresModuleRuntimeInterpreter
                 ): Promise<void> => {
                   const { line, create } = target;
                   for (const row of rows) {
-                    const seed = parseMutationInput(
+                    const given = parseMutationInput(
                       create,
                       {
                         recordId: row.recordId,
@@ -3948,6 +3990,16 @@ export class PostgresModuleRuntimeInterpreter
                       },
                       surfacePayload,
                     );
+                    const seed = verifier
+                      ? given
+                      : await withCostFor(
+                          client,
+                          request.view,
+                          line,
+                          create,
+                          given,
+                          true,
+                        );
                     // ADR-0094 gap d: the template path derives, locks and
                     // counts like any line create.
                     await lockTotalledParents(
@@ -3968,6 +4020,7 @@ export class PostgresModuleRuntimeInterpreter
                         currentStorage,
                         line,
                         create,
+                        request.view,
                         seed,
                         request.context.principalId,
                         surfacePayload,
@@ -3999,7 +4052,17 @@ export class PostgresModuleRuntimeInterpreter
                       expandDateTimeInputs(line, derivedSeed.input),
                       request.parentGuards,
                       request.view.projections.operation.payload,
+                      this.#documentNumbers,
                     );
+                    if (!verifier)
+                      await keepCostFor(
+                        client,
+                        currentStorage,
+                        request.view,
+                        line,
+                        seed.recordId,
+                        request.definition.operationId,
+                      );
                     await validateSelectionSources(
                       client,
                       currentStorage,
@@ -4940,6 +5003,7 @@ export class PostgresModuleRuntimeInterpreter
         request.context,
         company,
         steps,
+        request.definition.operationId,
         () => under(() => lockActiveCompany(client, storage, company)),
         await under(() =>
           creditedCustomers(
@@ -5237,6 +5301,16 @@ export class PostgresModuleRuntimeInterpreter
       storage,
       request.definition.effect.entity.targetId,
     );
+    // SMALL-GAPS-275: B's own number, as when B's action is pressed by hand.
+    parsed = await withModuleRuntimeRole(client, () =>
+      assignDocumentNumbers(
+        client,
+        entity,
+        request.definition,
+        parsed,
+        this.#documentNumbers,
+      ),
+    );
     // POSTING-RULES-3 (review M-2): the compile refuses a linked step that
     // would skip a posting rule; this is its run-time backstop, so a caller
     // added tomorrow cannot move a ruled record past the kernel unseen.
@@ -5325,6 +5399,7 @@ export class PostgresModuleRuntimeInterpreter
           ),
           request.readBackDefinition.selections,
           this.#capabilityFactories,
+          this.#documentNumbers,
         );
         await validateSelectionSources(
           client,
@@ -6853,6 +6928,8 @@ function formerEvidenceOf(
 
 interface StartingFill {
   readonly allowed: boolean;
+  /** A decided change is written: no amount is added to what was approved. */
+  readonly staged?: true;
   /** Set when a value was filled into a saved record. */
   made: boolean;
 }
@@ -6880,7 +6957,7 @@ async function fillingWhatMayChange<T>(
   // Review B3: a decided change is written as it was read and approved, and
   // nothing is added to it.
   if (stagedChangeApplication.getStore())
-    return accept({ allowed: false, made: false });
+    return accept({ allowed: false, staged: true, made: false });
   const fill: StartingFill = { allowed: true, made: false };
   await client.query('SAVEPOINT starting_values');
   let done: T;
@@ -6934,6 +7011,9 @@ const MAXIMUM_MARK_UP_ROWS = 1_000;
  *   holds what was looked up follows the new link, also to empty.
  * - Anything else a person wrote stays, and so does a value whose link did
  *   not change, whatever the linked record says today.
+ * - MARKUP-1: so does a price made from a cost on this very record when that
+ *   cost changes: a customer may have been told it. What it would be now is
+ *   said in the evidence, and a person who empties the price takes it.
  *
  * The linked record is read in this record's own company; the evidence is the
  * server's alone, whatever the caller sent.
@@ -6945,6 +7025,7 @@ async function resolveStartingValues(
   definition:
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
+  view: SemanticOperationExecutionRequest['view'],
   input: MutationInput,
   {
     relinked = null,
@@ -6980,10 +7061,37 @@ async function resolveStartingValues(
       !old ||
       (fill?.allowed !== false &&
         !(await standsOnInvoice(client, entity.entityId, input.recordId))));
+  /** The record as this write leaves it, a cost worked out from it included. */
+  const image = async (reads: readonly string[]) => {
+    const worked = definition.inputContract?.derivedFields?.some((field) =>
+      reads.includes(field.fieldId),
+    );
+    const written = worked
+      ? (
+          await deriveStoredDecimals(
+            client,
+            storage,
+            entity,
+            definition,
+            view,
+            { ...input, patch },
+            prior,
+          )
+        ).input.patch
+      : patch;
+    return { ...old, ...written };
+  };
   for (const rule of rules) {
     const { fieldId, basisFieldId, referenceValueFieldId } = rule;
     delete patch[basisFieldId];
     delete patch[referenceValueFieldId];
+    const own =
+      rule.relationId === undefined
+        ? await image([
+            rule.sourceFieldId,
+            ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
+          ])
+        : null;
     const wanted = Object.hasOwn(patch, fieldId)
       ? patch[fieldId]
       : (old?.[fieldId] ?? null);
@@ -7002,7 +7110,46 @@ async function resolveStartingValues(
       // Nothing is looked up again: only what the evidence says can change.
       // It is also put right where it was left behind: the value was edited
       // while the rule was off, or by an older release.
-      const basis = basisOfTyped(rule, old, current);
+      let basis = basisOfTyped(rule, old, current);
+      if (own && (fill?.allowed !== false || fill.staged)) {
+        const before = old[basisFieldId];
+        const changed = [rule.sourceFieldId, rule.atLeastFieldId].some(
+          (id) =>
+            id !== undefined &&
+            !sameStartingValue(own[id] ?? null, old[id] ?? null),
+        );
+        // What was said since is of that cost and that price: with either
+        // changed it is worked out anew.
+        if (
+          !changed &&
+          saysSince(before) &&
+          sameStartingValue(current, old[fieldId] ?? null)
+        )
+          basis = before;
+        else if (changed || saysSince(before)) {
+          const said = await sinceSaid(
+            client,
+            storage,
+            entity,
+            rule,
+            input,
+            own,
+            basis,
+            current,
+            fill?.staged === true,
+          );
+          if (
+            !sameStartingValue(
+              said[basisFieldId] ?? null,
+              old[basisFieldId] ?? null,
+            )
+          ) {
+            if (fill) fill.made = true;
+            Object.assign(patch, said);
+          }
+          continue;
+        }
+      }
       if (sameStartingValue(current, old[fieldId] ?? null)) {
         if (
           kept === null ||
@@ -7018,7 +7165,15 @@ async function resolveStartingValues(
     const follows =
       current === null ||
       (old && kept !== null && sameStartingValue(current, kept));
-    if (follows && !(await fillable())) {
+    // MARKUP-1 (B1): emptied by the person in this very write: it is worked out
+    // again wherever they may write it, on a drafted bill too, or the write is
+    // refused. Left blank it would come off that bill.
+    const emptied =
+      current === null &&
+      old?.[fieldId] != null &&
+      Object.hasOwn(input.patch, fieldId) &&
+      !fill?.staged;
+    if (follows && !emptied && !(await fillable())) {
       // Emptied by the person all the same: nothing is left to explain.
       if (current === null && old?.[fieldId] != null) {
         patch[basisFieldId] = null;
@@ -7039,6 +7194,7 @@ async function resolveStartingValues(
         input,
         update,
         otherwiseMoved,
+        own,
       );
     } catch (error) {
       if (!(error instanceof StartingValueRefusal)) throw error;
@@ -7074,6 +7230,7 @@ async function resolveStartingValues(
           ? found.basis
           : typedOver(
               found.value === null ? { value: null, basis: null } : found,
+              namesOf(rule),
             );
     // What an edit leaves as it was is no change of the record.
     if (old) {
@@ -7086,10 +7243,110 @@ async function resolveStartingValues(
       if (
         fill &&
         follows &&
+        !emptied &&
         !sameStartingValue(patch[fieldId] ?? null, input.patch[fieldId] ?? null)
       )
         fill.made = true;
     }
+  }
+  return { ...input, patch };
+}
+
+/**
+ * MARKUP-1: the evidence of a price whose cost on the same record changed: the
+ * price stays, and what it would be now is said with it, or that it is what
+ * the cost makes again. Where the owner's table gives no answer, its sentence
+ * is said, which names no amount; it stops no save here.
+ */
+async function sinceSaid(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  input: MutationInput,
+  own: Readonly<Record<string, ImmutableJsonValue>>,
+  basis: string | null,
+  current: ImmutableJsonValue,
+  staged: boolean,
+): Promise<Readonly<Record<string, ImmutableJsonValue>>> {
+  const now = await readStartingValue(
+    client,
+    storage,
+    entity,
+    rule,
+    input,
+    true,
+    false,
+    own,
+  ).catch((error: unknown): StartingValue => {
+    if (error instanceof StartingValueRefusal)
+      return { value: null, basis: error.message };
+    throw error;
+  });
+  if (now.value !== null && sameStartingValue(now.value, current))
+    return {
+      [rule.basisFieldId]: now.basis,
+      [rule.referenceValueFieldId]: now.value,
+    };
+  return {
+    [rule.basisFieldId]: sinceThen(
+      basis,
+      now,
+      current as StartingValue['value'],
+      staged
+        ? 'agreed'
+        : (await standsOnIssued(client, entity.entityId, input.recordId))
+          ? 'issued'
+          : null,
+      namesOf(rule),
+    ),
+  };
+}
+
+/**
+ * MARKUP-1 (R5): a cost the line works out from its record, or from its own
+ * lines, changed with no save of the line. The same is said of its price.
+ */
+async function withSinceSaid(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  update: RegisteredRecordOperationDefinition,
+  input: MutationInput,
+  prior: RawRecord,
+): Promise<MutationInput> {
+  const patch = { ...input.patch };
+  const own = { ...prior.values, ...input.patch };
+  for (const rule of startingValues(update.inputContract?.resolvedValues)) {
+    const { fieldId, basisFieldId, sourceFieldId, atLeastFieldId } = rule;
+    const kept = prior.values[basisFieldId] ?? null;
+    if (
+      rule.relationId !== undefined ||
+      ![sourceFieldId, atLeastFieldId].some(
+        (id) =>
+          id !== undefined &&
+          !sameStartingValue(own[id] ?? null, prior.values[id] ?? null),
+      )
+    )
+      continue;
+    const current = prior.values[fieldId] ?? null;
+    // Neither looked up nor typed yet: the next save of it says everything.
+    if (current === null && kept === null) continue;
+    const said = await sinceSaid(
+      client,
+      storage,
+      entity,
+      rule,
+      input,
+      own,
+      current === null
+        ? notTypedOver(kept)
+        : basisOfTyped(rule, prior.values, current),
+      current,
+      false,
+    );
+    if (!sameStartingValue(said[basisFieldId] ?? null, kept))
+      Object.assign(patch, said);
   }
   return { ...input, patch };
 }
@@ -7208,6 +7465,7 @@ async function refillAfterLinkSet(
     storage,
     entity,
     update,
+    request.view,
     {
       recordId,
       expectedRevision: prior.revision,
@@ -7250,6 +7508,7 @@ async function refillAfterLinkSet(
     entity,
     asEdit,
     prepared.input,
+    verifying,
   );
   await updateRecord(
     client,
@@ -7293,16 +7552,22 @@ async function readStartingValue(
   update: boolean,
   /** Only the other link was changed, and the value came through it. */
   otherwiseOnly: boolean,
+  /** The record itself, where the source stands on it. */
+  own: Readonly<Record<string, ImmutableJsonValue>> | null,
 ): Promise<StartingValue> {
-  const reads = new Map<string, Set<string>>([
-    [
-      rule.relationId,
-      new Set([
-        rule.sourceFieldId,
-        ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
-      ]),
-    ],
-  ]);
+  const reads = new Map<string, Set<string>>(
+    rule.relationId === undefined
+      ? []
+      : [
+          [
+            rule.relationId,
+            new Set([
+              rule.sourceFieldId,
+              ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
+            ]),
+          ],
+        ],
+  );
   const { otherwise, bands } = rule;
   if (otherwise?.kind === 'linked') {
     const fields = reads.get(otherwise.relationId) ?? new Set<string>();
@@ -7316,15 +7581,32 @@ async function readStartingValue(
     update,
     reads,
   );
-  const at = (relationId: string, fieldId: string) =>
-    (values[pathOperandKey(relationId, fieldId)] ?? null) as
+  const at = (relationId: string | undefined, fieldId: string) =>
+    ((relationId === undefined
+      ? own?.[fieldId]
+      : values[pathOperandKey(relationId, fieldId)]) ?? null) as
       string | number | boolean | null;
   const source = otherwiseOnly ? null : at(rule.relationId, rule.sourceFieldId);
+  const { currencies } = rule;
+  // The lowest value alone is an amount in that currency too.
+  const atLeast =
+    rule.atLeastFieldId && !otherwiseOnly
+      ? at(rule.relationId, rule.atLeastFieldId)
+      : null;
+  if (currencies && (source !== null || atLeast !== null)) {
+    const of = (one: StartingCurrency) =>
+      currencyAt(client, storage, entity, one, input, update);
+    const mine = await of(currencies.own);
+    for (const [one, name] of [
+      [currencies.source, rule.names.source],
+      [currencies.bands, rule.names.bands ?? ''],
+    ] as const)
+      if (one && (mine === null || (await of(one)) !== mine))
+        return inAnotherCurrency(name);
+  }
   return startingValueOf(rule, {
     source,
-    ...(rule.atLeastFieldId && !otherwiseOnly
-      ? { atLeast: at(rule.relationId, rule.atLeastFieldId) }
-      : {}),
+    ...(rule.atLeastFieldId && !otherwiseOnly ? { atLeast } : {}),
     ...(otherwise
       ? {
           otherwise:
@@ -7337,6 +7619,50 @@ async function readStartingValue(
       ? { bands: await readMarkUpRows(client, storage, entity, rule, input) }
       : {}),
   });
+}
+
+/**
+ * MARKUP-1: the currency a record names for its money, through the links from
+ * this one. It is read without a lock: only whether two are the same is asked.
+ * Null: not known, which is never the same as another.
+ */
+async function currencyAt(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  where: StartingCurrency,
+  input: MutationInput,
+  update: boolean,
+): Promise<string | null> {
+  if ('code' in where) return where.code;
+  let of = entity;
+  /** Null: the record that is being written. */
+  let recordId: string | null = null;
+  const stored = async (column: string): Promise<string | null> => {
+    if (recordId === null && !update) return null;
+    const { rows } = await client.query<{ value: string | null }>(
+      `SELECT ${column}::text AS value
+         FROM ${resolvedTable(of)}
+        WHERE tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()
+          AND ${quoted(of.recordIdentity.column)} = $1::uuid`,
+      [recordId ?? input.recordId],
+    );
+    return rows[0]?.value ?? null;
+  };
+  for (const relationId of where.via) {
+    const relation = resolvedRelation(storage, relationId);
+    const next: string | null =
+      (recordId === null ? input.relations[relationId] : null) ??
+      (await stored(quoted(relation.relationColumn.physicalName)));
+    if (next === null) return null;
+    recordId = next;
+    of = requiredEntity(storage, relation.targetEntityId);
+  }
+  const typed = recordId === null ? input.patch[where.fieldId] : undefined;
+  return typeof typed === 'string'
+    ? typed
+    : stored(resolvedColumn(of, where.fieldId));
 }
 
 /** Every live row of the owner's mark-up table, in the writer's company. */
@@ -7398,6 +7724,7 @@ async function resolveStoredValues(
   definition:
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
+  view: SemanticOperationExecutionRequest['view'],
   input: MutationInput,
   actor: string,
   pinnedSurface: unknown,
@@ -7412,6 +7739,7 @@ async function resolveStoredValues(
     storage,
     entity,
     definition,
+    view,
     input,
     { fill },
   );
@@ -8344,7 +8672,17 @@ async function refreshStoredTotals(
     },
     storage,
     header,
-    { ...derived.input, totalsOnly: true },
+    {
+      ...(await withSinceSaid(
+        client,
+        storage,
+        header,
+        update,
+        derived.input,
+        prior,
+      )),
+      totalsOnly: true,
+    },
     verifying,
     new Set(),
     writeInvariants,
@@ -9596,7 +9934,14 @@ async function rederiveLine(
     { ...request, definition: lineUpdate, input: { recordId, patch: {} } },
     storage,
     line,
-    derived.input,
+    await withSinceSaid(
+      client,
+      storage,
+      line,
+      lineUpdate,
+      derived.input,
+      prior,
+    ),
     verifying,
     new Set(),
     writeInvariants,
@@ -9607,6 +9952,7 @@ async function rederiveLine(
     line,
     request,
     input,
+    verifying,
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
@@ -12341,6 +12687,7 @@ async function partsOutKept(
   entity: StorageEntity,
   request: SemanticOperationExecutionRequest,
   input: MutationInput,
+  verifying: boolean,
 ): Promise<() => Promise<void>> {
   const { definition, view } = request;
   const company = async () =>
@@ -12358,7 +12705,20 @@ async function partsOutKept(
       company,
     },
   );
+  // PARTS-BY-SECTION-1: what the line's parts are for, wherever it is written.
+  // Verification arranges records that belong to nothing and archives them.
+  const costFor =
+    verifying || definition.effect.kind === 'archiveRecordEffect'
+      ? null
+      : await costForKept(client, view, storage, {
+          entityId: entity.entityId,
+          recordId: input.recordId,
+          creates: definition.effect.kind === 'createRecordEffect',
+        });
   return async () => {
+    const other = await costFor?.();
+    if (other)
+      throw failure(LINE_COST_OTHER_RECORD, other, definition.operationId);
     if (!before.length) return;
     const refused = await linePartsOutRefusal(
       client,
@@ -12370,6 +12730,50 @@ async function partsOutKept(
     if (refused)
       throw failure(LINE_STOCK_PARTS_OUT, refused, definition.operationId);
   };
+}
+
+/** PARTS-BY-SECTION-1: a line written beside its record's own press (copied,
+ * filled in, raised with it) says what its parts are for as a typed one does. */
+async function keepCostFor(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: SemanticOperationExecutionRequest['view'],
+  line: StorageEntity,
+  recordId: string,
+  operationId: string,
+): Promise<void> {
+  const other = await (
+    await costForKept(client, view, storage, {
+      entityId: line.entityId,
+      recordId,
+      creates: true,
+    })
+  )();
+  if (other) throw failure(LINE_COST_OTHER_RECORD, other, operationId);
+}
+
+/** The links of a new line, with what its parts are for. */
+async function withCostFor(
+  client: PoolClient,
+  view: SemanticOperationExecutionRequest['view'],
+  entity: StorageEntity,
+  definition: SemanticOperationExecutionRequest['definition'],
+  input: MutationInput,
+  copied = false,
+): Promise<MutationInput> {
+  if (definition.effect.kind !== 'createRecordEffect') return input;
+  const relations = await newLineCostFor(client, view, {
+    entityId: entity.entityId,
+    relations: input.relations,
+    company: writerCompany(entity, input),
+    writes: (definition.inputContract?.relationInputs ?? []).map(
+      (relation) => relation.relationId,
+    ),
+    copied,
+  });
+  return relations === input.relations
+    ? input
+    : Object.freeze({ ...input, relations: Object.freeze({ ...relations }) });
 }
 
 /** PART-FOR-JOB-1: a line that was changed or removed lets go what arrived for
@@ -12443,6 +12847,7 @@ async function executeMutationOnClient(
   input: MutationInput,
   readBackSelections: readonly { readonly fieldId: string }[],
   factories: readonly PostgresCapabilityOperationExecutorFactory[],
+  mode: DocumentNumberMode,
 ): Promise<SemanticRecordDto> {
   const definition = request.definition;
   // PART-FOR-JOB-1: an order's line that is for a line of a record. Nobody
@@ -12497,12 +12902,26 @@ async function executeMutationOnClient(
           ),
           { entityId: entity.entityId, recordId: input.recordId },
         );
+  // SMALL-GAPS-275: two links that differ already do not lock the record.
+  const differing = !linksJudged(mode)
+    ? null
+    : definition.effect.kind === 'createRecordEffect'
+      ? []
+      : await linksDiffering(
+          client,
+          storage,
+          parsePinnedOperationCatalog(
+            request.view.projections.operation.payload,
+          ),
+          { entityId: entity.entityId, recordId: input.recordId },
+        );
   const keepPartsOut = await partsOutKept(
     client,
     storage,
     entity,
     request,
     input,
+    mode === 'verificationSentinel',
   );
   switch (definition.effect.kind) {
     case 'createRecordEffect':
@@ -12513,6 +12932,7 @@ async function executeMutationOnClient(
         input,
         request.parentGuards,
         request.view.projections.operation.payload,
+        mode,
       );
       break;
     case 'updateRecordEffect':
@@ -12661,6 +13081,7 @@ async function executeMutationOnClient(
       input.recordId,
       definition.operationId,
       outside,
+      differing,
     );
   await settleHeldLine(client, storage, entity, request, input);
   const mixed = await directOrderMixed(client, storage, delivering);
@@ -12749,11 +13170,22 @@ async function assignDocumentNumbers(
 ): Promise<MutationInput> {
   if (definition.effect.kind === 'updateRecordEffect')
     return numberEarlierRecord(client, entity, definition, input);
+  // SMALL-GAPS-275: a move gives the numbers that name it, each time it is made.
+  const moves = definition.effect.kind === 'transitionStateEffect';
   const assigned =
-    definition.effect.kind === 'createRecordEffect'
+    moves || definition.effect.kind === 'createRecordEffect'
       ? (definition.inputContract?.assignedFields ?? [])
       : [];
   if (assigned.length === 0) return input;
+  const company = moves
+    ? entity.legalEntity
+      ? await readRecordCompany(client, entity, input.recordId, {
+          pinnedCompany: input.editCompany,
+          // The series before the row, as every list of steps takes them.
+          unlocked: true,
+        })
+      : null
+    : input.systemInput?.value;
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   for (const field of assigned) {
     if (Object.hasOwn(patch, field.fieldId))
@@ -12791,7 +13223,7 @@ async function assignDocumentNumbers(
       entity,
       column,
       field,
-      numberedCompany(entity, field, input.systemInput?.value),
+      numberedCompany(entity, field, company),
     );
   }
   return Object.freeze({ ...input, patch: Object.freeze(patch) });
@@ -12947,9 +13379,83 @@ export const typedNumberPattern = (prefix: string): string =>
     })
     .join('')}-([0-9]+)${BLANK}$`;
 
+/** A number as a series of any letters writes it. */
+const SERIES_NUMBER = '^[A-Z][A-Z0-9]*-[0-9]+$';
+
+/**
+ * SMALL-GAPS-275: the highest number with these letters, by company, that an
+ * action wrote over with a number of other letters. No record shows it any
+ * more, and somebody's paper does: the letters changed, the record was agreed
+ * again, and the letters went back. Each such record carries the other number
+ * now, so only those are looked up, in what their moves wrote; what a person
+ * typed and corrected was never given.
+ */
+async function writtenOver(
+  client: PoolClient,
+  entity: StorageEntity,
+  column: StorageEntity['columns'][number],
+  prefix: string,
+  company: string | null,
+): Promise<ReadonlyMap<string | null, bigint>> {
+  const stage = entity.columns.find(({ canonicalFieldId }) =>
+    canonicalFieldId.includes(':derived_state_field.'),
+  );
+  if (!stage) return new Map();
+  const owner = entity.legalEntity && quoted(entity.legalEntity.column);
+  const { rows: others } = await client.query<{
+    id: string;
+    company: string | null;
+    tenant: string;
+    environment: string;
+  }>(
+    `SELECT ${quoted(entity.recordIdentity.column)}::text AS id,
+            ${owner ? `${owner}::text` : 'NULL::text'} AS company,
+            tenant_id::text AS tenant, environment_id::text AS environment
+       FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(column.physicalName)} ~ $1
+        AND NOT starts_with(${quoted(column.physicalName)}, $2)
+        ${company === null ? '' : `AND ${owner!} = $3::uuid`}`,
+    [SERIES_NUMBER, `${prefix}-`, ...(company === null ? [] : [company])],
+  );
+  const [any] = others;
+  if (!any) return new Map();
+  const { rows } = await asRuntime(client, () =>
+    client.query<{ company: string | null; highest: string }>(
+      `SELECT r.company, max(n.digits::numeric)::text AS highest
+         FROM unnest($1::text[], $2::text[]) r(id, company)
+         JOIN platform.trust_business_change_documents d
+           ON d.tenant_id = $7::uuid
+          AND d.environment_id = $8::uuid
+          AND d.record_type = $3 AND d.record_id = r.id
+        CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+        CROSS JOIN LATERAL (VALUES (c#>>'{oldState,value}'), (c#>>'{newState,value}')) v(text)
+        CROSS JOIN LATERAL (SELECT (regexp_match(v.text, $4))[1] AS digits) n
+        WHERE d.invocation_outcome = 'SUCCEEDED' AND c->>'fieldId' = $5
+          AND n.digits IS NOT NULL
+          AND EXISTS (SELECT FROM jsonb_array_elements(d.changes) m
+                       WHERE m->>'fieldId' = $6)
+        GROUP BY r.company`,
+      [
+        others.map(({ id }) => id),
+        others.map((one) => one.company),
+        entity.entityId,
+        typedNumberPattern(prefix),
+        auditFieldId(column.canonicalFieldId),
+        auditFieldId(stage.canonicalFieldId),
+        any.tenant,
+        any.environment,
+      ],
+    ),
+  );
+  return new Map(rows.map((row) => [row.company, BigInt(row.highest)]));
+}
+
 /**
  * What the next number of a series is at this moment: one above the highest
  * that is there, archived records too, and never below the start.
+ * SMALL-GAPS-275: an owner's series counts what was written over as well.
  * NUMBER-OWN-1: a series of a company reads that company's records only. It is
  * given to a record only under the series' lock (`nextNumber`).
  */
@@ -12994,15 +13500,20 @@ export async function nextNumberNow(
     [pattern, ...(company === null ? [] : [company])],
   );
   const observed = highest.rows[0]?.highest ?? null;
-  return observed === null || BigInt(observed) < BigInt(field.start)
-    ? BigInt(field.start)
-    : BigInt(observed) + 1n;
+  const before = field.scope
+    ? await writtenOver(client, entity, column, field.prefix, company)
+    : new Map<string | null, bigint>();
+  return [observed === null ? null : BigInt(observed), ...before.values()]
+    .flatMap((given) => (given === null ? [] : [given + 1n]))
+    .reduce((a, b) => (b > a ? b : a), BigInt(field.start));
 }
 
 /** What stands in a field before its type is numbered by itself. */
 export interface NumbersThere {
   /** The highest number of each company (one entry for a shared type). */
   readonly highest: readonly bigint[];
+  /** The same of the numbers an action gave and wrote over since. */
+  readonly writtenOver: readonly bigint[];
   /** Whether there is more than one company, or numbers of a former one. */
   readonly severalCompanies: boolean;
   /** Live records whose value is no number with the prefix. */
@@ -13021,7 +13532,12 @@ export async function numbersThere(
   fieldId: string,
   prefix: string,
 ): Promise<NumbersThere> {
-  const none = { highest: [], severalCompanies: false, notCounted: 0 };
+  const none = {
+    highest: [],
+    writtenOver: [],
+    severalCompanies: false,
+    notCounted: 0,
+  };
   const entity = storage.entities.find((one) => one.entityId === entityId);
   const column = entity?.columns.find((c) => c.canonicalFieldId === fieldId);
   if (!entity || !column) return none;
@@ -13062,14 +13578,17 @@ export async function numbersThere(
               WHERE ${mine} AND archived_at IS NULL LIMIT 2`,
           )
         : { rows: [] };
+    const before = await writtenOver(client, entity, column, prefix, null);
     const known = new Set([
       ...live.map(({ company }) => company),
+      ...before.keys(),
       ...rows.flatMap((row) => (row.highest === null ? [] : [row.company])),
     ]);
     return {
       highest: rows.flatMap(({ highest }) =>
         highest === null ? [] : [BigInt(highest)],
       ),
+      writtenOver: [...before.values()],
       severalCompanies: known.size > 1,
       notCounted: rows.reduce((sum, { others }) => sum + Number(others), 0),
     };
@@ -13246,6 +13765,7 @@ async function insertRecord(
   input: MutationInput,
   parentGuards: readonly SemanticOperationParentGuard[],
   catalog: unknown,
+  mode: DocumentNumberMode,
 ): Promise<void> {
   const columns = ['tenant_id', 'environment_id', entity.recordIdentity.column];
   const values: unknown[] = [];
@@ -13356,7 +13876,16 @@ async function insertRecord(
      VALUES (${parameters.join(', ')})`,
     values,
   );
-  await requireStays(client, storage, catalog, entity.entityId, input.recordId);
+  await requireStays(
+    client,
+    storage,
+    catalog,
+    entity.entityId,
+    input.recordId,
+    undefined,
+    undefined,
+    linksJudged(mode) ? [] : null,
+  );
   if (entity.legalEntity) {
     // The company the row was written with, as stored by this insert.
     const slot = parameters[columns.indexOf(entity.legalEntity.column)];
@@ -13373,6 +13902,12 @@ async function insertRecord(
   }
 }
 
+/** SMALL-GAPS-275: release verification fills every link of its made-up records
+ * with a record of its own, so two of them never agree. As with a company's
+ * calculations, its rule is for real records and is not asked of these. */
+const linksJudged = (mode: DocumentNumberMode) =>
+  mode !== 'verificationSentinel';
+
 /** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,
  * whichever writer comes; the refusal rolls the write back. */
 async function requireStays(
@@ -13383,15 +13918,28 @@ async function requireStays(
   recordId: string,
   operationId?: string,
   before?: Awaited<ReturnType<typeof outsideBefore>>,
+  differing: Awaited<ReturnType<typeof linksDiffering>> | null = [],
 ): Promise<void> {
-  const sentence = await notWhileFinished(
-    client,
-    storage,
-    parsePinnedOperationCatalog(catalog),
-    { entityId, recordId, operationId },
-    recordNames(client, storage, new Map(), new Set()),
-    before,
-  );
+  const operations = parsePinnedOperationCatalog(catalog);
+  const names = recordNames(client, storage, new Map(), new Set());
+  const sentence =
+    (await notWhileFinished(
+      client,
+      storage,
+      operations,
+      { entityId, recordId, operationId },
+      names,
+      before,
+    )) ??
+    // SMALL-GAPS-275: whichever writer comes, two links lead to one record.
+    (differing &&
+      (await linksBrought(
+        client,
+        storage,
+        operations,
+        { entityId, recordId },
+        differing,
+      )));
   if (sentence)
     throw failure('MODULE_TRANSITION_GUARD_REFUSED', sentence, operationId);
 }
@@ -13690,6 +14238,18 @@ export const LINK_SET_REFUSALS = Object.freeze({
     code: 'MODULE_LINK_SET_UNCHANGED',
     message: 'This link already points there, so nothing was changed.',
   },
+  // PARTS-BY-SECTION-1 (A9): a link of a saved line, from any door but the
+  // page of its record.
+  line: {
+    code: 'MODULE_LINK_SET_LINE',
+    message:
+      'A saved line goes to another record only from the page of its record, where a person reads what moves and says yes. Nothing was changed.',
+  },
+  changed: {
+    code: 'MODULE_LINK_SET_CHANGED',
+    message:
+      'Something changed since you looked. Nothing was moved. Check it again.',
+  },
   // Review N3: on a company-owned type the entry must name the record's
   // company; a set is never addressed as "whichever row has the id".
   company: {
@@ -13795,6 +14355,7 @@ async function prepareLinkSet(
   // A required link is create-only (note §3.4): never cleared, never moved.
   if (!relation.relationColumn.nullable)
     throw linkSetRefusal('required', relation.relationId);
+  await requireLineMoveAgreed(client, request, storage, entity, input);
   // Step 2 (P1, A6) and step 4 (A4, B1): the record type's ACTIVE update
   // operations in the pinned release, read now, not a copy made when the set
   // operation was emitted. None means no edit, so no link change either.
@@ -13929,6 +14490,71 @@ async function prepareLinkSet(
     projectedRevision: prior.revision + 1,
     recordId: input.recordId,
   };
+}
+
+/**
+ * PARTS-BY-SECTION-1, A9's header guard: a line that is held is followed by
+ * its record (ADR-0094 point 9: line, then header), and only then is what the
+ * person agreed to read again, the revision of that record with it. A line
+ * goes where an edit of it is allowed: not while a slip waits, nor once it is
+ * billed. The record's own states are asked with the write itself.
+ */
+async function requireLineMoveAgreed(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+): Promise<void> {
+  const parent = storage.relations.find(
+    (relation) =>
+      relation.sourceEntityId === entity.entityId &&
+      relation.ownership === 'parentScopedChild',
+  );
+  if (!parent) return;
+  const { linkSet, recordId, editCompany } = input;
+  const { operationId } = request.definition;
+  const move = activeLineCostMove({
+    entityId: entity.entityId,
+    recordId,
+    operationId,
+    target: linkSet!.target,
+  });
+  if (!move || !editCompany) throw linkSetRefusal('line', linkSet!.relationId);
+  const header = requiredEntity(storage, parent.targetEntityId);
+  const held = await client.query(
+    `SELECT FROM north_star_module.${quoted(header.physicalTableName)} h
+      WHERE h.${quoted(header.legalEntity!.column)} = $2::uuid
+        AND h.${quoted(header.recordIdentity.column)} =
+          (SELECT l.${quoted(parent.relationColumn.physicalName)}
+             FROM north_star_module.${quoted(entity.physicalTableName)} l
+            WHERE l.${quoted(entity.recordIdentity.column)} = $1
+              AND l.${quoted(entity.legalEntity!.column)} = $2::uuid)
+      FOR SHARE`,
+    [recordId, editCompany],
+  );
+  if (held.rowCount !== 1 || !(await move.agreed(client)))
+    throw linkSetRefusal('changed', linkSet!.relationId);
+  const asEdit = {
+    operationId,
+    effectKind: 'updateRecordEffect',
+    entityId: entity.entityId,
+    recordId,
+    relations: {},
+    company: () => Promise.resolve(editCompany),
+  };
+  const refuse = (code: string, message: string) =>
+    failure(code, message, operationId);
+  const catalog = request.view.projections.operation.payload;
+  await requireNothingWaiting(client, storage, catalog, asEdit, refuse);
+  await requireNotInvoiced(
+    client,
+    storage,
+    request.view.projections.surface.payload,
+    catalog,
+    asEdit,
+    refuse,
+  );
 }
 
 /**

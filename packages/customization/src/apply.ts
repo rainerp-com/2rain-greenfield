@@ -1,4 +1,7 @@
-import { roleReadsProblem } from '../../canonical-model/src/role-reads.js';
+import {
+  pricesTellingCosts,
+  roleReadsProblem,
+} from '../../canonical-model/src/role-reads.js';
 import { firstPageProblem } from '../../canonical-model/src/first-page.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
@@ -226,12 +229,15 @@ export function applyCustomizationPatches(
   let waitedBefore: ReturnType<typeof mutualWaits> | undefined;
   /** JOB-RIGHT-1: actions that already went past a posting before it. */
   let unpostedBefore: ReturnType<typeof unpostedEntrances> | undefined;
+  /** MARKUP-1: prices that already told a role their cost before it. */
+  let toldBefore: ReturnType<typeof pricesTellingCosts> | undefined;
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
     if (!recorded && index === patches.length - 1) {
       waitedBefore = mutualWaits(authored);
       unpostedBefore = unpostedEntrances(authored);
+      toldBefore = pricesTellingCosts(authored);
     }
     // BOOKING-EDGES-1: which steps asked who has the record before a change
     // that is being saved; a recorded change is applied as it was accepted.
@@ -425,7 +431,15 @@ export function applyCustomizationPatches(
       });
     // READ-SCOPE-1: a paper, a rule or a value that would show what a role is
     // kept from, whichever came last.
-    const shown = recorded ? null : roleReadsProblem(authored);
+    const shown = recorded ? null : roleReadsProblem(authored, toldBefore);
+    if (shown && !toldBefore)
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+      );
     if (shown)
       return Object.freeze({
         status: 'refused' as const,

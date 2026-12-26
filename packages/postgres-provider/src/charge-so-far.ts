@@ -10,7 +10,7 @@ import type { Pool } from 'pg';
 import {
   billingEvidenceQuery,
   hasBillingPriceReached,
-  hasBillingUnusedTimeCredit,
+  mayGiveTimeBack,
   MOST_PERIODS,
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
@@ -724,6 +724,9 @@ export function chargesSoFar(
         },
         days: charges.some((charge) => goneForDays(charge, drafted)),
         precondition,
+        ...(records.length === 1 &&
+          !input.due &&
+          !input.finished && { saysRhythm: true as const }),
         ...(anyStage && { anyStage: true }),
         // One record by itself is always worked out, and so are its lines.
         ...(records.length > 1 && !input.together && { admit: row.admit }),
@@ -792,7 +795,11 @@ export function chargesSoFar(
             live: liveCoverage(r.coverage, r.current).live,
             drafting: r.drafting,
             reasons: r.reasons,
-            ...(r.next && { waits: nextDueWords(r.plan, r.next) }),
+            ...((r.rhythm || r.next) && {
+              waits: [r.rhythm, r.next && nextDueWords(r.plan, r.next)]
+                .filter(Boolean)
+                .join(' '),
+            }),
             ...(r.byHand !== undefined && { byHand: r.byHand }),
             creditDrafts: r.creditDrafts,
             ...overBilledOn(
@@ -1231,7 +1238,7 @@ export function chargesSoFar(
           ? [
               {
                 planId: plan.id,
-                givesBack: hasBillingUnusedTimeCredit(plan),
+                givesBack: mayGiveTimeBack(plan),
                 bindings,
                 quote,
                 scope: quote.legalEntityScope,

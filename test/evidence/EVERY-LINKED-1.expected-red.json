@@ -95,7 +95,7 @@
     {
       "name": "el-figures-not-frozen",
       "claim": "The figures of a bill are those of the press that made it: percent, agreed amount, amount and deposit part of a supplied line never change.",
-      "file": "db/migrations/0280_supplied_shares.sql",
+      "file": "db/migrations/0333_credit_frees.sql",
       "original": "     AND (NEW.share_line_id, NEW.share_from, NEW.share_percent, NEW.share_agreed_minor, NEW.share_minor, NEW.share_deposit_agreed_minor, NEW.share_deposit_minor)\n       IS NOT DISTINCT FROM (OLD.share_line_id, OLD.share_from, OLD.share_percent, OLD.share_agreed_minor, OLD.share_minor, OLD.share_deposit_agreed_minor, OLD.share_deposit_minor)\n",
       "replacement": "",
       "test": {
@@ -230,7 +230,7 @@
       "name": "el-open-task-made",
       "claim": "A closed job keeps no open task: one that is made on it later is refused.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  await requireStays(client, storage, catalog, entity.entityId, input.recordId);\n",
+      "original": "  await requireStays(\n    client,\n    storage,\n    catalog,\n    entity.entityId,\n    input.recordId,\n    undefined,\n    undefined,\n    linksJudged(mode) ? [] : null,\n  );\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/record-stays.test.ts"]

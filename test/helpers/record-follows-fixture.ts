@@ -22,25 +22,25 @@ export type Json = Record<string, unknown>;
 export const NS = 'northstar.app';
 export const id = (kind: string, local: string) =>
   `${NS}:${kind}.custom_${local}`;
-const entity = (local: string) => id('entity', local);
+export const entity = (local: string) => id('entity', local);
 /** The lines of an order, as Customize names them. */
 export const LINE = 'order_lines';
 
-const type = (label: string, fields: readonly Json[]): Json => ({
+export const type = (label: string, fields: readonly Json[]): Json => ({
   kind: 'addRecordType',
   label,
   companyOwnership: 'entityOwned',
   fields: [{ label: 'Name', type: 'text', required: true }, ...fields],
 });
-const date = (label: string): Json => ({ label, type: 'date' });
-const link = (from: string, label: string, target: string): Json => ({
+export const date = (label: string): Json => ({ label, type: 'date' });
+export const link = (from: string, label: string, target: string): Json => ({
   kind: 'addLink',
   entity: entity(from),
   label,
   target: entity(target),
   required: false,
 });
-const life = (
+export const life = (
   of: string,
   states: readonly Json[],
   transitions: readonly Json[],
@@ -52,7 +52,7 @@ const life = (
   transitions,
 });
 /** Planned, started, done; called off, and back. */
-const planned = (of: string): Json =>
+export const planned = (of: string): Json =>
   life(
     of,
     [
@@ -68,13 +68,15 @@ const planned = (of: string): Json =>
       { label: 'Plan again', from: 'Not needed', to: 'Planned' },
     ],
   );
-const button = (
+export const button = (
   label: string,
   source: string,
   target: string,
   day?: readonly [from: string, to: string],
   extra: Json = {},
   back = source,
+  /** The first date has a time. */
+  timed = false,
 ): Json => ({
   kind: 'declareDocumentGeneration',
   schemaVersion: 'v6',
@@ -89,8 +91,13 @@ const button = (
         from: id('field', `${source}_name`),
         to: id('field', `${target}_name`),
       },
-      ...(day ? [{ from: id('field', day[0]), to: id('field', day[1]) }] : []),
+      ...(day && !timed
+        ? [{ from: id('field', day[0]), to: id('field', day[1]) }]
+        : []),
     ],
+    ...(day && timed
+      ? { moments: [{ from: id('field', day[0]), to: id('field', day[1]) }] }
+      : {}),
     repeat: 'once',
     ...extra,
   },

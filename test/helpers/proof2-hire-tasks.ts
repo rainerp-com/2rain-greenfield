@@ -161,6 +161,8 @@ export function moneyTasks(w: ProofWorld) {
     amount: string,
     day: string,
     apply = true,
+    /** CREDIT-FREES-1: what a person answers; none leaves it billed. */
+    again?: 'bill',
   ) => {
     await onDay(day);
     const [line] = await w.linesOf(INVOICE, invoice);
@@ -174,7 +176,13 @@ export function moneyTasks(w: ProofWorld) {
       { line_number: '1', amount: String(Number(amount)) },
       { parent: id, invoice_line: line!.recordId },
     );
-    const said = await issueWith(CREDIT, id, amount, own);
+    const said = await issueWith(
+      CREDIT,
+      id,
+      amount,
+      own,
+      again && { again, dueLines: [line!.recordId] },
+    );
     assert.equal(said, 'succeeded');
     if (apply)
       assert.equal(

@@ -1,0 +1,13 @@
+{
+  "packet": "SMALL-GAPS-275",
+  "rationale": {
+    "unobserved": "SMALL-GAPS-275 adds four optional shapes no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. readyStateIds on a button that bills lines (the stages the owner calls done) is set by the Customize form and proved by test/postgres/ready-lines.test.ts. numbering.onMoves (the actions that give a number) is set by declareNumbering and proved by test/postgres/move-number.test.ts. The move conditions linkedActive (with its optional line) and linksAgree (with its optional saves) are set by guardMove and proved by test/postgres/links-agree.test.ts. What each refuses, says and drafts: test/unit/small-gaps-275.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].readyStateIds.$presence",
+    "authoredLanguage:$.fields[].numbering.onMoves.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].line.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].saves",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].saves.$presence"
+  ]
+}

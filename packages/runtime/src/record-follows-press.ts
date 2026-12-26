@@ -10,6 +10,7 @@ import type {
   CompiledLinkedStep,
   ReviewedStep,
 } from '../../canonical-model/src/linked-step.js';
+import { dateWrite } from '../../canonical-model/src/copied-moment.js';
 import {
   withArticle,
   type BoundFollower,
@@ -374,7 +375,9 @@ async function pressed<V, R extends FollowResult>(
         );
     };
     try {
-      const patch = entry.date && { [entry.date.to]: source.day };
+      const patch = entry.date && {
+        [entry.date.to]: dateWrite(source.day) as ImmutableJsonValue,
+      };
       if (deed === 'make')
         await part('make', entry.operationId, source.recordId, source.revision);
       else if (deed === 'move')
@@ -435,7 +438,10 @@ async function heldByFollowers<V, R extends FollowResult>(
   run: Run,
 ): Promise<void> {
   if (!source.gone || !entry.lineOf) return;
-  const standing = (await doors.host.followers(view, entry, source)).filter(
+  // RECORD-FOLLOWS-2: whatever names the line holds it, not only what this
+  // rule's own button made: the removal lets go of that link as a whole.
+  const whole: BoundFollower = { ...entry, apart: undefined };
+  const standing = (await doors.host.followers(view, whole, source)).filter(
     ({ calledOff }) => !calledOff,
   );
   if (!standing.length) return;

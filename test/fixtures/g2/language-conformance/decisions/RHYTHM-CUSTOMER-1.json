@@ -1,0 +1,17 @@
+{
+  "packet": "RHYTHM-CUSTOMER-1",
+  "rationale": {
+    "unobserved": "RHYTHM-CUSTOMER-1: how often a price rule is billed when the record or its customer may say it (`bindings.rhythm`), and a month that ends with a day of its own (`schedule.closingDay`), are written only by a price rule of an owner-built record type; no coverage sample binds one. `rhythm.company` is put on by the review of one record and refused in a design (`rhythmProblem`). test/unit/billing-rhythm.test.ts and billing-rhythm-forms.test.ts declare them, and test/postgres/billing-rhythm.test.ts, billing-rhythm-ahead.test.ts and billing-rhythm-units.test.ts bill by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.billingPlans[].bindings.rhythm.$presence",
+    "authoredLanguage:$.billingPlans[].bindings.rhythm.company.$presence",
+    "authoredLanguage:$.billingPlans[].bindings.rhythm.company.schedule.closingDay.$presence",
+    "authoredLanguage:$.billingPlans[].bindings.rhythm.company.schedule.kind",
+    "authoredLanguage:$.billingPlans[].bindings.rhythm.company.schedule.orWhen",
+    "authoredLanguage:$.billingPlans[].bindings.rhythm.company.schedule.orWhen.$presence",
+    "authoredLanguage:$.billingPlans[].bindings.rhythm.customer.aheadFieldId.$presence",
+    "authoredLanguage:$.billingPlans[].bindings.rhythm.records[].aheadFieldId.$presence",
+    "authoredLanguage:$.billingPlans[].schedule.closingDay.$presence"
+  ]
+}

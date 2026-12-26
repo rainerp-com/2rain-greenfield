@@ -16,6 +16,7 @@ export * from './rate-price-words.js';
 export * from './early-start-words.js';
 export * from './price-source-words.js';
 export * from './priced-by-words.js';
+export * from './rhythm-words.js';
 export {
   customerCreditRefundPreview,
   refundReferenceTargets,

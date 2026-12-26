@@ -26,8 +26,10 @@ import {
   BILLING_QUOTE_CAPABILITY,
   BILLING_TERMS_CAPABILITY,
   BillingPlanSchema,
+  rhythmProblem,
   type AuthoredBillingPlan,
 } from '../../../canonical-model/src/billing.js';
+import { RHYTHM_FIELDS } from '../../../canonical-model/src/billing-rhythm.js';
 import { billingPlanRoles } from '../../../canonical-model/src/billing-role-sources.js';
 import {
   PRICED_LINES_NOT_SUPPLIED,
@@ -68,6 +70,7 @@ import { chargedTwiceProblem } from '../../../canonical-model/src/billing-family
 import { pricedByResolves } from '../../../canonical-model/src/billing-priced-by.js';
 import { linkTarget, recordComposition } from './editor.js';
 import { addField } from './field.js';
+import { relationLabels } from '../relation-labels.js';
 import {
   type Json,
   type Outcome,
@@ -262,6 +265,83 @@ function pricedByOf(
     ...(group !== undefined && { group: { relationId: group, ...groupName } }),
     ...(gaps && { gaps }),
   };
+}
+
+/** RHYTHM-CUSTOMER-1: who is asked how often it is billed, with the fields it is
+ * said in, made on each of them where they are not there yet. */
+function rhythmOf(
+  work: Json,
+  patch: BindRatePlan,
+  previous: readonly SingleCustomizationPatch[],
+): Json | Outcome {
+  const fieldOf = (
+    entityId: string,
+    label: string,
+    type: 'number' | 'yesNo',
+    kind: string,
+  ): string | Outcome => {
+    const find = () =>
+      rows(work, 'fields').find(
+        (f) =>
+          targetOf(f.entity) === entityId &&
+          f.lifecycle !== 'retired' &&
+          String(f.label).toLowerCase() === label.toLowerCase(),
+      );
+    const there = find();
+    if (there)
+      return (there.fieldType as Json).kind === kind
+        ? String(there.fieldId)
+        : invalid(
+            `“${label}” on ${String(rows(work, 'entities').find((e) => e.entityId === entityId)?.label ?? entityId)} holds something else. Rename that field first.`,
+          );
+    return (
+      addField(
+        work,
+        { kind: 'addField', entity: entityId, field: { label, type } },
+        previous,
+      ) ?? String(find()?.fieldId)
+    );
+  };
+  const says = (entityId: string, name: string): Json | Outcome => {
+    const found: Record<string, string> = {};
+    for (const [key, part, type, kind] of [
+      ['daysFieldId', 'days', 'number', 'integerFieldType'],
+      ['dayFieldId', 'day', 'number', 'integerFieldType'],
+      ['doneFieldId', 'done', 'yesNo', 'booleanFieldType'],
+      ...(patch.rhythm?.ahead
+        ? ([['aheadFieldId', 'ahead', 'yesNo', 'booleanFieldType']] as const)
+        : []),
+    ] as const) {
+      const id = fieldOf(entityId, RHYTHM_FIELDS[part], type, kind);
+      if (typeof id !== 'string') return id;
+      found[key] = id;
+    }
+    return { name, entityId, ...found };
+  };
+  const labelOf = (entityId: string) =>
+    String(
+      rows(work, 'entities').find((e) => e.entityId === entityId)?.label ??
+        entityId,
+    );
+  const customer = targetOf(
+    rows(work, 'relations').find((r) => r.relationId === patch.roles.customer)
+      ?.targetEntity,
+  );
+  if (customer === undefined)
+    return invalid(
+      'How often it is billed can follow the customer only where the customer is a linked record, not a typed name.',
+    );
+  const records: Json[] = [];
+  for (const entityId of [
+    patch.billedType,
+    ...(patch.within ? [patch.within.record] : []),
+  ]) {
+    const one = says(entityId, labelOf(entityId));
+    if ('status' in one) return one;
+    records.push(one);
+  }
+  const payer = says(customer, relationLabels(work)(patch.roles.customer));
+  return 'status' in payer ? payer : { records, customer: payer };
 }
 
 export function bindRatePlan(
@@ -712,6 +792,11 @@ export function bindRatePlan(
     if (!pricedBy) return invalid(pricedByProblem(billedLabel));
     bound.bindings = { ...(bound.bindings as Json), pricedBy };
   }
+  if (patch.rhythm) {
+    const rhythm = rhythmOf(work, patch, previous);
+    if ('status' in rhythm) return rhythm as Outcome;
+    bound.bindings = { ...(bound.bindings as Json), rhythm };
+  }
   const requirements = rows(work, 'capabilityRequirements');
   const require = (capabilityId: string, effects: string[]) => {
     if (!requirements.some((c) => c.capabilityId === capabilityId))
@@ -900,6 +985,9 @@ export function bindRatePlan(
     return invalid(
       `Rate plan ${patch.plan.id}: ${parsed.error.issues[0]?.message ?? 'the plan does not parse'}`,
     );
+  // RHYTHM-CUSTOMER-1: no answer typed later may be one the plan cannot follow.
+  const unfollowed = rhythmProblem(parsed.data);
+  if (unfollowed) return invalid(`Rate plan ${patch.plan.id}: ${unfollowed}.`);
   // The checks that need the written release: the roles as the compiler
   // reads them, the drafted lines' classifications (R9-R11) and the
   // invoice's remaining required fields (R12).

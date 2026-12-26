@@ -218,6 +218,9 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       /** Required on a tenant target; X5-DOCGEN-3b: optional on a built-in one. */
       backLink: id.optional(),
       header: map,
+      /** RECORD-FOLLOWS-2: copies of a date with a time: into a date its day,
+       * into another date with a time the time as well. */
+      moments: map.min(1).optional(),
       lines: z
         .strictObject({
           from: id,
@@ -259,6 +262,12 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       /** SUPPLIER-CREDIT-1: a date and time of the new record that is the
        * moment the button is pressed. */
       stamp: id.optional(),
+      /** RECORD-FOLLOWS-2: the button writes `option` into the choice `field`
+       * of the new record. `first`: what the button that is there already and
+       * makes the same type writes from now on, where it writes nothing yet. */
+      mark: z
+        .strictObject({ field: id, option: id, first: id.optional() })
+        .optional(),
     }),
     z.strictObject({
       kind: z.literal('bill'),
@@ -307,6 +316,13 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       button: id,
       billed: id,
       words: LineWordsSchema.nullable(),
+    }),
+    // SMALL-GAPS-275: the stages in which a record of a live billing button is
+    // ready to bill; none takes its list "Ready to bill" away.
+    z.strictObject({
+      kind: z.literal('ready'),
+      button: id,
+      states: z.array(id).max(12),
     }),
   ]),
   /** Recorded once before the change is saved; never authored. */
@@ -398,8 +414,17 @@ export function deriveGenerationIds(
       permissionId: `${namespace}:permission.custom_${stem}_generate`,
     });
   const first = ids(generationStem(patch));
-  return taken(first.operationId) && generationLineTable(patch.target)
-    ? ids(generationStem(patch, true))
+  if (!taken(first.operationId)) return first;
+  if (generationLineTable(patch.target))
+    return ids(generationStem(patch, true));
+  // RECORD-FOLLOWS-2: named after the choice it writes.
+  const mark = patch.target.kind === 'create' && patch.target.mark;
+  return mark
+    ? ids(
+        fitted(
+          `${generationStem(patch)}_as_${mark.option.split(/[.:]/u).at(-1)!}`,
+        ),
+      )
     : first;
 }
 
@@ -409,7 +434,9 @@ export function recordGenerationIds(
   taken?: (operationId: string) => boolean,
 ): DeclareDocumentGeneration {
   // Words on a live button name that button and make nothing of their own.
-  return patch.ids || patch.target.kind === 'words'
+  return patch.ids ||
+    patch.target.kind === 'words' ||
+    patch.target.kind === 'ready'
     ? patch
     : { ...patch, ids: deriveGenerationIds(patch, taken) };
 }

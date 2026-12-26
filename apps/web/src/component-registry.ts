@@ -135,6 +135,9 @@ import {
   linkedFiguresWords,
   marginColumns,
   marginWords,
+  partsForWords,
+  takenForWords,
+  type PartsForWords,
   type MarginParts,
   type RaisedFromRecords,
 } from './record-invoiced.js';
@@ -206,6 +209,13 @@ import {
   type RecordMergeAsk,
   type RecordMergeStanding,
 } from './record-merge.js';
+import {
+  LINE_MOVE_REFUSALS,
+  lineMoveEffects,
+  lineMoveHref,
+  type LineMoveAnswer,
+  type LineMoveAsk,
+} from './line-cost-move.js';
 import {
   calledByNumber,
   labelOrName,
@@ -372,6 +382,7 @@ import {
 
 import { compactCardFacts } from './compact-card.js';
 import {
+  type CreditFreed,
   BILL_AGAIN_LABEL,
   isLetGo,
   VOID_AGAIN_LABEL,
@@ -510,6 +521,7 @@ import {
 } from '../../../packages/customization/src/booked-record-draft.js';
 import {
   CALENDAR_MONTH_WORDS,
+  CALENDAR_PRICE_WORDS,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PERCENTAGES_WORDS,
@@ -3148,7 +3160,7 @@ function priceRuleForm(
     `<label>The price is<select name="designUnit">${designOptions(
       PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
       values.designUnit ?? 'day',
-    )}</select></label><p>${escapeHtml(REPEATING_PRICE_WORDS)}</p>` +
+    )}</select></label><p>${escapeHtml(REPEATING_PRICE_WORDS)}</p><p>${escapeHtml([PRICING_WINDOW_WORDS.calendarMonth, CALENDAR_PRICE_WORDS.example, CALENDAR_PRICE_WORDS.remade].join(' '))}</p>` +
     `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
       (unit) =>
         `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
@@ -3199,7 +3211,7 @@ function priceRuleForm(
         ),
       ],
       values.designSchedule,
-    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p><p>${escapeHtml([CALENDAR_MONTH_WORDS.cut, CALENDAR_MONTH_WORDS.whole, CALENDAR_MONTH_WORDS.together].join(' '))}</p>` +
+    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p><p>${escapeHtml(`${CALENDAR_MONTH_WORDS.cut} ${CALENDAR_MONTH_WORDS.together} Beside shorter prices: ${CALENDAR_MONTH_WORDS.whole}`)}</p>` +
     `<fieldset><legend>Percentages of the time charged (optional)</legend><p>This form takes them only for prices that are billed at least every 28 days and as soon as the 28-day price is reached. ${escapeHtml(PERCENTAGES_WORDS)}</p>${PERCENTAGE_CONTROLS.map(
       (control, at) =>
         `<label>Percentage ${String(at + 1)} name<input name="${control}" maxlength="40" value="${escapeHtml(values[control] ?? '')}"></label>`,
@@ -4279,7 +4291,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     receipt?.creditRole === CREDIT_INVOICE_LINES
       ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Each credit names one issued <strong>${escapeHtml(invoiceTarget.label)}</strong>, and each of its lines names the invoice line it takes back.</p>` +
         '<p>Issuing a credit reverses the accounts the invoice was booked on. A line never takes back more than was billed, less what earlier credits of these lines took, and all credits used on an invoice, of any kind, never take more than it billed. An invoice with a credit cannot be voided until the credit is.</p>' +
-        '<p>A credited line stays billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided. The exception is a line billed for what was taken from stock: give the <strong>Quantity</strong> that comes back, and that much no longer counts as billed. Goods that came back are billed again only when they are sent again. Without a quantity a credit takes back an amount and frees nothing.</p>' +
+        '<p>A line credited in part stays billed. A line credited in full is asked for when the credit is issued: bill it again, or not. A line billed for what was taken from stock can also come back in part: give the <strong>Quantity</strong> that comes back, and that much no longer counts as billed. Goods that came back are billed again only when they are sent again. Without a quantity a part of it takes back an amount and frees nothing.</p>' +
         `<p>Use the credit on the invoice with <strong>${applicationName}</strong>. What the invoice no longer owes stays the customer’s credit, to refund or use later.</p>` +
         '<p>A credit moves no stock and no money and calculates no tax.</p>'
       : invoiceTarget &&
@@ -7363,6 +7375,7 @@ function renderCostObjectProfitAndLoss(
     posted: report,
     labour: record.labourCost,
     invoiced: billed,
+    partsFor: record.partsFor,
   };
   const one = hasOneMargin(parts);
   const body =
@@ -7401,12 +7414,38 @@ function renderCostObjectProfitAndLoss(
         '</div>'
       : '') +
     renderCostPlan(record?.costPlan, clocked) +
+    renderPartsFor(record.partsFor) +
     invoiced +
     renderLabourCost(record) +
     (one ? renderOneMargin(parts) : '') +
     linked +
     '</section>'
   );
+}
+
+/** PARTS-BY-SECTION-1: the parts by what their lines name. */
+function renderPartsFor(partsFor: SemanticRecordDto['partsFor']): string {
+  const table = (words: PartsForWords | null, caption: string) =>
+    !words
+      ? ''
+      : (words.rows.length
+          ? htmlTable(
+              caption,
+              [...words.heads],
+              words.rows.map((row) => [...row]),
+            )
+          : '') +
+        words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('');
+  const both = partsFor?.status === 'available' && partsFor.own;
+  const body =
+    table(partsForWords(partsFor), 'Parts by what their lines name') +
+    (both
+      ? table(
+          takenForWords(partsFor),
+          'Parts taken on this record or below it, by what their lines name',
+        )
+      : '');
+  return body ? `<div data-parts-for>${body}</div>` : '';
 }
 
 /** MADE-PLAN-1: planned when it was opened, the cost so far, the difference. */
@@ -9797,6 +9836,11 @@ export interface ListTotals {
     string,
     Readonly<Record<string, string | { readonly missing: string }>>
   >;
+  /** SMALL-GAPS-275: the figures that could be read, for a colour rule. */
+  readonly figures?: ReadonlyMap<
+    string,
+    Readonly<Record<string, SemanticRecordDto['values'][string]>>
+  >;
 }
 
 /**
@@ -9850,6 +9894,7 @@ export function withListTotals(
       );
       return {
         ...record,
+        values: { ...record.values, ...totals?.figures?.get(record.recordId) },
         displayValues: { ...(record.displayValues ?? {}), ...texts },
       };
     }),
@@ -11481,6 +11526,61 @@ export function recordMergeBody(
   );
 }
 
+/** PARTS-BY-SECTION-1: choose the other record, read what moves, say yes, done. */
+export function lineMoveBody(
+  ask: LineMoveAsk,
+  answer: LineMoveAnswer,
+  link: (entityId: string, recordId: string) => string | null,
+  requestKey: string,
+): { readonly title: string; readonly html: string } {
+  const title = 'Move a line';
+  const page = (html: string) => ({
+    title,
+    html: `<header><h1>${title}</h1></header>${html}`,
+  });
+  const again = `<p><a href="${escapeHtml(lineMoveHref({ ...ask, to: null }))}">Choose another one</a></p>`;
+  if (answer.kind === 'refused')
+    return page(
+      `<p role="alert" data-line-move-refused="${escapeHtml(answer.reason)}">${escapeHtml(answer.sentence ?? LINE_MOVE_REFUSALS[answer.reason] ?? LINE_MOVE_REFUSALS.unavailable!)}</p>${
+        answer.reason === 'changed'
+          ? `<p><a href="${escapeHtml(lineMoveHref(ask))}">Check it again</a></p>`
+          : ask.to
+            ? again
+            : ''
+      }`,
+    );
+  const named = (entityId: string, side: MergeSide) => {
+    const href = link(entityId, side.recordId);
+    return href
+      ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
+      : escapeHtml(side.label);
+  };
+  const record = named(answer.record.entityId, answer.record);
+  const line = answer.line ? `Line ${escapeHtml(answer.line)}` : 'The line';
+  const from = answer.from ? named(answer.partEntity, answer.from) : 'none yet';
+  if (answer.kind === 'moved')
+    return page(
+      `<p role="status" data-line-moved>${line} of ${record} counts for ${named(answer.partEntity, answer.to)} now.</p>`,
+    );
+  if (answer.kind === 'choose')
+    return page(
+      `<p>${line} of ${record} counts for: ${from}. Which one are its parts for?</p>${
+        answer.choices.length
+          ? `<ul data-line-move-choices>${answer.choices.map((one) => `<li><a href="${escapeHtml(lineMoveHref({ ...ask, to: one.recordId }))}">${escapeHtml(one.label)}</a></li>`).join('')}</ul>`
+          : `<p>There is no other one that belongs to the same record and that you can open.</p>`
+      }`,
+    );
+  return page(
+    `<dl class="record-fields"><div><dt>Line</dt><dd>${line} of ${record}</dd></div><div><dt>From</dt><dd>${from}</dd></div><div><dt>To</dt><dd>${named(answer.partEntity, answer.to)}</dd></div></dl><h2>What happens</h2><ul data-line-move-effects>${lineMoveEffects(
+      answer,
+    )
+      .map((effect) => `<li>${escapeHtml(effect)}</li>`)
+      .join(
+        '',
+      )}</ul><form method="post" action="${escapeHtml(lineMoveHref(ask))}"><input type="hidden" name="lineMoveToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="lineMoveDigest" value="${escapeHtml(answer.confirmation.digest)}"><input type="hidden" name="lineMoveKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Move the line</button></form>${again}`,
+  );
+}
+
 /** Probable duplicates: names or codes equal but for how they are written. */
 function mergeAlikeHtml(
   ask: RecordMergeAsk,
@@ -11851,7 +11951,11 @@ function recordInquiryContent(
       .filter(([k]) => k.startsWith(inquiryPrefix))
       .map(([k, v]) => [k.slice(inquiryPrefix.length), v]),
   );
-  const form = inquiryUrl(url, queryId, {});
+  const form = inquiryUrl(url, queryId, report.keep ?? {});
+  const views = (report.links ?? []).map(({ label, parameters }) => {
+    const href = inquiryUrl(url, queryId, parameters);
+    return `<a href="${escapeHtml(href.pathname + href.search)}">${escapeHtml(label)}</a>`;
+  });
   // Changing the window starts an ordinary inquiry. A link keeps its explicit basis until edited.
   const inputs = report.inputs
     .map(
@@ -11868,12 +11972,13 @@ function recordInquiryContent(
               '<tr>' +
               r.cells
                 .map((c, i) => {
-                  const link =
-                    r.drill &&
-                    i === r.drill.column &&
-                    allowed.has(r.drill.queryId)
-                      ? inquiryUrl(url, r.drill.queryId, r.drill.parameters)
-                      : null;
+                  const drill = [
+                    ...(r.drill ? [r.drill] : []),
+                    ...(r.drills ?? []),
+                  ].find((d) => d.column === i && allowed.has(d.queryId));
+                  const link = drill
+                    ? inquiryUrl(url, drill.queryId, drill.parameters)
+                    : null;
                   return (
                     (t.pairs
                       ? `<td data-column-label="${escapeHtml(t.columns[i] ?? '')}">`
@@ -11893,7 +11998,7 @@ function recordInquiryContent(
   const next = report.next
     ? inquiryUrl(url, queryId, { ...current, cursor: report.next })
     : null;
-  return `<section><h3>${escapeHtml(report.title)}</h3><form method="get">${[...form.searchParams].map(([k, v]) => hidden(k, v)).join('')}${inputs} <button>Run report</button></form>${report.notes.map((n) => '<p>' + escapeHtml(n) + '</p>').join('')}${tables}${next ? `<a href="${escapeHtml(next.pathname + next.search)}">Next page</a>` : ''}</section>`;
+  return `<section><h3>${escapeHtml(report.title)}</h3><form method="get">${[...form.searchParams].map(([k, v]) => hidden(k, v)).join('')}${inputs} <button>Run report</button></form>${views.length ? '<p>' + views.join(' · ') + '</p>' : ''}${report.notes.map((n) => '<p>' + escapeHtml(n) + '</p>').join('')}${tables}${next ? `<a href="${escapeHtml(next.pathname + next.search)}">Next page</a>` : ''}</section>`;
 }
 
 function renderRecordInquirySection(section?: RecordInquirySection): string {
@@ -12378,18 +12483,28 @@ export function voidQuestionHtml(input: {
   readonly reason: string;
   readonly again: VoidAgain | null;
   readonly problem: string | null;
+  /** CREDIT-FREES-1: at a credit, whose own lines say what it is for. */
+  readonly credit?: { readonly earlier: string };
 }): string {
   const choice = (again: VoidAgain, words: string) =>
     `<p><label><input type="radio" name="${VOID_AGAIN_FIELD}" value="${again}"${input.again === again ? ' checked' : ''} required> ${VOID_AGAIN_LABEL[again]}</label><br><small>${words}</small></p>`;
   return (
     (input.problem ? `<p role="alert">${escapeHtml(input.problem)}</p>` : '') +
     voidDueHtml(input.due) +
-    `<div class="form-fields"><label><span>Why is it voided?</span><input name="${VOID_REASON_FIELD}" maxlength="${String(VOID_REASON_MAXIMUM)}" autocomplete="off" value="${escapeHtml(input.reason)}" required></label></div>` +
+    (input.credit
+      ? `<p>With this credit all of these lines is taken back.${input.credit.earlier ? ` ${escapeHtml(input.credit.earlier)}` : ''}</p>`
+      : `<div class="form-fields"><label><span>Why is it voided?</span><input name="${VOID_REASON_FIELD}" maxlength="${String(VOID_REASON_MAXIMUM)}" autocomplete="off" value="${escapeHtml(input.reason)}" required></label></div>`) +
     (input.due.status === 'none'
       ? ''
-      : `<fieldset><legend>What happens to the work on it?</legend>${choice('bill', 'Its lines are due again: the next press of the billing button bills them.')}${choice('notBilled', 'Its lines stay marked as not to be billed, with your name and this reason. That can be taken back on this document’s page.')}</fieldset>`)
+      : `<fieldset><legend>What happens to the work on it?</legend>${choice('bill', 'Its lines are due again: the next press of the billing button bills them.')}${choice('notBilled', input.credit ? 'Its lines stay billed, and no button bills them a second time. To change that later, void this credit and issue it again.' : 'Its lines stay marked as not to be billed, with your name and this reason. That can be taken back on this document’s page.')}</fieldset>`)
   );
 }
+
+/** CREDIT-FREES-1: on the page of a credit whose lines are billed again. */
+export const creditFreedPanel = (freed: CreditFreed | null): string =>
+  freed
+    ? `<section class="panel" aria-label="Billed again" data-credit-freed><h2>Billed again</h2><p>${escapeHtml(`What this credit takes back whole, ${freed.lineIds.length === 1 ? 'one line' : `${String(freed.lineIds.length)} lines`}, became due to be billed again on ${freed.on}, said by ${byWhom(freed.by)}.`)}${freed.takenBack ? ' That was taken back when a credit of it was voided: it counts as billed.' : ''}</p></section>`
+    : '';
 
 /** On the page of the voided document itself. */
 export function voidSaidPanel(input: {

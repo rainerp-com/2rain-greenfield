@@ -63,6 +63,7 @@ import { createHeldRolesGateway } from './held-roles-read.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { createLineCostMoveGateway } from './line-cost-move.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { createRecordNumberingGateway } from './give-numbers.js';
 import { workLogReadModel } from './work-log.js';
@@ -847,6 +848,13 @@ export function composeServingGateways(
       (await servingFor(releaseId)).storageTargetHash,
     charges: chargesSoFar(runtimePool, queryGateway),
   });
+  // PARTS-BY-SECTION-1: a saved line goes to another record its parts are for.
+  const lineCostMoves = createLineCostMoveGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+  });
   // NUMBER-OWN-1: numbers for records from before their type was numbered.
   const recordNumbers = createRecordNumberingGateway({
     pool: runtimePool,
@@ -866,6 +874,7 @@ export function composeServingGateways(
     heldRoles,
     recordChanges,
     recordMerges,
+    lineCostMoves,
     recordNumbers,
     operationGateway,
     queryGateway,

@@ -72,7 +72,7 @@
     },
     {
       "name": "pr1-correction-lost-between-bills",
-      "claim": "Down time entered after a bill comes off a later one. Without the search the later periods are never billed less.",
+      "claim": "A week that was down as a whole costs nothing more. Without the search it reads as if nothing after it were due, and the week after it is not billed.",
       "file": "packages/domain/src/billing/arrears.ts",
       "original": "  while (cycle && isPaused(use) && !addsToBills(quote)) {",
       "replacement": "  while (cycle && !isPaused(use) && !addsToBills(quote)) {",
@@ -82,8 +82,8 @@
       "kills": [
         {
           "file": "test/postgres/pause-rent-credit.test.ts",
-          "name": "down for more than the next week: the week after takes the rest off",
-          "expected": "'18000'"
+          "name": "down for the whole next week: one press bills the week after it",
+          "expected": "-   '21000'"
         }
       ]
     },

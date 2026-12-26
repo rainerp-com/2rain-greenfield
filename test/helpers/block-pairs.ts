@@ -455,7 +455,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'An action waits for the stage of the record it links to, or of every record that links here. Limit: at most 500 of these at once, and a rule by which two of them would wait for each other for good is refused.',
+      'An action waits for the stage of the record it links to, or of every record that links here; it can ask that the linked record is not archived, and that two links lead to one record, also at every save. Limit: at most 500 of these at once, and a rule by which two of them would wait for each other for good is refused.',
       'packages/canonical-model/src/record-fact.ts',
       'export const MAX_LINKED_HERE = 500;',
     ],
@@ -1512,7 +1512,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'view',
       'together',
-      'A list of what is ready to bill.',
+      'A list of what is ready to bill: by a price rule, or what a button has not billed of the records in the stages the owner calls done.',
       T + 'ready-to-bill.test.ts',
       'ready to bill lists what is due and bills the picked records once each',
     ],
@@ -1866,7 +1866,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'view',
       'together',
-      'A stored formula is a column and stands in reports. Limit: a total of lines or linked records shows on the record page and in the list, at most 25 rows a page: no filter, sorting, card or document has it.',
+      'A stored formula is a column and stands in reports. Limit: a total of lines or linked records shows on the record page and in the list, at most 25 rows a page: no filter, sorting, card or document has it; a colour rule of the list may read one.',
       'apps/web/src/surface-composition.ts',
       "read && read.queryType === 'get' ? (read.rollups ?? []) : []",
     ],
@@ -2197,6 +2197,8 @@ export const CHOICES = {
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    linkedActive: ['link+rule', 'line+rule'],
+    linksAgree: ['link+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What the owner can say about one action of a lifecycle. */
@@ -2218,6 +2220,8 @@ export const CHOICES = {
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    linkedActive: ['link+rule', 'line+rule'],
+    linksAgree: ['link+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What a linked step does to the linked record or its booking. */
@@ -2260,6 +2264,8 @@ export const CHOICES = {
     unusedTime: ['raise+price', 'raise+owed'],
     // The words on a drafted line: its own text, or the name behind its link.
     words: ['line+raise', 'link+raise', 'raise+owed'],
+    // The page of what a button has not billed yet.
+    ready: ['stage+raise', 'raise+view'],
   },
   /** What a total reads. */
   'total reads': {

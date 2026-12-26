@@ -315,7 +315,7 @@ export async function finishSteps<W extends PartForRecordWorld>(
   const offStock = (bill: string) =>
     scoped(async (db, release) => {
       const { rows } = await db.query<{ id: string }>(
-        'SELECT addition_id AS id FROM platform.stock_cost_additions WHERE source_record_id=$1 AND undoes IS NULL',
+        'SELECT addition_id AS id FROM platform.stock_cost_additions WHERE source_record_id=$1 AND undoes IS NULL AND north_star_internal.stock_cost_standing(company_id,addition_id)',
         [bill],
       );
       const of = [COMPANY, entity(OUTSIDE), bill, rows[0]!.id];

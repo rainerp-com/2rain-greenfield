@@ -738,21 +738,37 @@ function reviewCharges(
     evidence.periodStart = cycle.start;
     quote = rate(cycle.end);
   }
+  const periodsOf = early?.periodsOf ?? scheduled(plan, evidence);
+  // BATCH-275: the same where bills for later time stand and the periods are
+  // others now (another rhythm): an ended period costs less than those bills.
+  // Nothing is too much while all the time until now costs at least what is
+  // billed: the later periods bill the rest. Once the service has ended, only
+  // its last period can say how much is too much; while it runs, the first says.
+  if (cycle && !early && takesBack(quote) && !addsToBills(quote)) {
+    const over = overBilledOf(plan, structuredClone(evidence), use, said);
+    const ended =
+      evidence.serviceEnd !== null &&
+      instant(evidence.serviceEnd) <= instant(evidence.asOf);
+    while ((!over || ended) && !addsToBills(quote)) {
+      const later = laterPeriod(cycle.end);
+      if (!later) {
+        if (!over) return { status: 'notDue' as const, ...next };
+        break;
+      }
+      cycle = later;
+      evidence.periodStart = cycle.start;
+      quote = rate(cycle.end);
+    }
+  }
   // PAUSE-RENT-1: the same for down time entered after a bill: later periods
   // take off what the earlier ones cost less. One whose time costs nothing more
   // is passed too, or it would read as if nothing after it were due. A period
   // that still has another charge to make is billed first.
-  const periodsOf = early?.periodsOf ?? scheduled(plan, evidence);
   while (cycle && isPaused(use) && !addsToBills(quote)) {
     // CREDIT-AHEAD-1: such a rule says itself what it gives back, and when;
     // time that costs nothing more is passed there too.
     if (hasBillingUnusedTimeCredit(plan) && takesBack(quote)) break;
-    const from = instant(cycle.end);
-    const end = evidence.serviceEnd && instant(evidence.serviceEnd);
-    const later = periodsOf(
-      Math.min(instant(evidence.asOf), end || Infinity),
-      end || null,
-    ).find((o) => o.closed && o.start >= from);
+    const later = laterPeriod(cycle.end);
     if (!later) {
       // Nor may it hide the period now running, once its price is reached.
       const ahead = early?.ahead();
@@ -762,7 +778,7 @@ function reviewCharges(
       }
       break;
     }
-    cycle = { start: iso(later.start), end: iso(later.end) };
+    cycle = later;
     evidence.periodStart = cycle.start;
     quote = rate(cycle.end);
   }
@@ -777,6 +793,15 @@ function reviewCharges(
     ? { status: 'due' as const, cycle, advance, quote, quoteDigest }
     : { status: 'due' as const, cycle, quote, quoteDigest, ...next };
 
+  /** The first period that has ended and begins at this moment or later. */
+  function laterPeriod(from: string) {
+    const end = evidence.serviceEnd && instant(evidence.serviceEnd);
+    const later = periodsOf(
+      Math.min(instant(evidence.asOf), end || Infinity),
+      end || null,
+    ).find((o) => o.closed && o.start >= instant(from));
+    return later && { start: iso(later.start), end: iso(later.end) };
+  }
   function rate(end: string, of = evidence) {
     try {
       return quoteBillingCycle(plan, of, end);

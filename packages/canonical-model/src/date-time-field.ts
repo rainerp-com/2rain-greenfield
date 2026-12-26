@@ -521,6 +521,12 @@ const ADMITTED = new Set([
   'workflows.trigger.fieldId',
   // SUPPLIER-CREDIT-1: a Raise enters the moment it is pressed, a whole value.
   'documentGenerations.target.stampFieldIds',
+  // RECORD-FOLLOWS-2: a button copies the wall time it was typed as, or its
+  // day, and a record follows it so; their binders check both ends by type.
+  'documentGenerations.target.header.from',
+  'documentGenerations.target.header.to',
+  'recordFollowers.date.from',
+  'recordFollowers.date.to',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [

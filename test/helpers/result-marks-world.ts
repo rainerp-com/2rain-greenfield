@@ -4,16 +4,15 @@ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/s
 import { withJobMonths } from './job-months-world.js';
 import { applicationFromFixture } from './open-item-fixture.js';
 import {
-  SHOP,
-  POST_JOURNAL,
   BILL_SHOP,
-  type Papers,
   markedDesign,
+  NS,
+  type Papers,
+  POST_JOURNAL,
+  SHOP,
 } from './result-marks-design.js';
 
 export * from './result-marks-design.js';
-
-const NS = 'northstar.app:';
 
 type World = Parameters<Parameters<typeof withJobMonths>[2]>[0];
 export type MarksWorld = World & Awaited<ReturnType<typeof marks>>;
@@ -23,6 +22,7 @@ export async function withResultMarks(
   papers: Papers,
   body: (world: MarksWorld) => Promise<void>,
   plain = false,
+  options?: Parameters<typeof withJobMonths>[5],
 ) {
   await withJobMonths(
     tenantSlug,
@@ -30,6 +30,7 @@ export async function withResultMarks(
     async (world) => body({ ...world, ...(await marks(world)) }),
     undefined,
     applicationFromFixture(markedDesign(papers, plain) as never),
+    options,
   );
 }
 
