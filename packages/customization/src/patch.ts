@@ -1161,11 +1161,15 @@ const validationPatch: z.ZodObject<
   {
     kind: z.ZodLiteral<'addValidation'>;
     rule: z.ZodType<FormulaValidationRule>;
+    whenThen: z.ZodOptional<z.ZodLiteral<true>>;
   },
   z.core.$strict
 > = z.strictObject({
   kind: z.literal('addValidation'),
   rule: FormulaValidationRuleDefinitionSchema,
+  /** FACTS-OF-DATES-1: said where the rule asks about a choice, a link or the
+   * record behind one, so whoever admits a change sees it without reading it. */
+  whenThen: z.literal(true).optional(),
 });
 const calculatedDisplayPatch: z.ZodObject<
   {

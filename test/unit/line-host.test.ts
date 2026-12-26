@@ -73,6 +73,7 @@ import {
   timeClockEngineFacts,
   TIME_TOTAL_OPEN_NOTE,
 } from '../../packages/canonical-model/src/index.js';
+import { LINK_CONDITION_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { CALENDAR_COUNT_OPERATION_READER } from '../../packages/canonical-model/src/derived-calculation.js';
 import {
   bindLineTotals,
@@ -366,6 +367,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // FACTS-OF-DATES-1, one number for the reads and the operations.
     CALENDAR_COUNT_OPERATION_READER,
     BOOKED_TIME_QUERY_READER,
+    LINK_CONDITION_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

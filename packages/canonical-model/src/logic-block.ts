@@ -129,6 +129,9 @@ const CalculationUseSchema = z.strictObject({
         port: portKey,
         fieldId: recordId,
         decimals: decimals.optional(),
+        /** FACTS-OF-DATES-1: `fieldId` names a link of the record, and the
+         * input is yes while it is filled in; never what it leads to. */
+        link: z.literal('filled').optional(),
       }),
     )
     .max(LOGIC_BLOCK_LIMITS.ports),
@@ -472,6 +475,10 @@ export function logicBlockUseProblem(
     const port = block.inputs.find(({ key }) => key === input.port);
     if (input.decimals !== undefined && port?.type !== 'integer')
       return `${input.port} is not a whole number, so it has no places`;
+    if (input.link && port?.type !== 'boolean')
+      return `${input.port} says whether a link is filled in, so it is a yes-or-no input`;
+    if (input.link && !use.proposes)
+      return `${input.port} asks whether a link is filled in; only a rule of an action can, and a save has “When …, then …” for it`;
   }
   for (const guard of use.guards)
     if (block.outputs.find(({ key }) => key === guard.port)?.type !== 'boolean')

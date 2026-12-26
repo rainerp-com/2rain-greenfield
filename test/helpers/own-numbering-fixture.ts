@@ -226,12 +226,16 @@ type Surface = Record<string, unknown> & {
   surfaceId: string;
   slots: { content: unknown }[];
 };
-/** The page that brings Agreements in from a file (no kind of change writes
- * one yet), beside their list. */
-export const importsAgreements = (authored: unknown) => {
+/** The page that brings records of a type in from a file (no kind of change
+ * writes one yet), beside their list. */
+export const importPage = (
+  authored: unknown,
+  type: string,
+  fields: readonly string[],
+) => {
   const surfaces = (authored as { surfaces: Surface[] }).surfaces;
   const list = surfaces.find(
-    (s) => s.surfaceId === `${N}surface.${AGREEMENTS}_list`,
+    (s) => s.surfaceId === `${N}surface.${type}_list`,
   )!;
   const { list: _columns, surfaceRole: _role, ...page } = list;
   void [_columns, _role];
@@ -239,27 +243,30 @@ export const importsAgreements = (authored: unknown) => {
     ...page,
     archetype: 'task',
     workspace: { membership: 'contextual' },
-    label: 'Import agreements',
-    surfaceId: `${N}surface.${AGREEMENTS}_import`,
+    label: `Import ${type.replace('custom_', '')}`,
+    surfaceId: `${N}surface.${type}_import`,
     slots: ['decision', 'scanInput', 'primaryAction'].map((slot, at) => ({
       kind: 'surfaceSlot',
       schemaVersion: 'v6',
       orderKey: at + 1,
       slot,
-      slotId: `${N}slot.${AGREEMENTS}_import_${String(at)}`,
+      slotId: `${N}slot.${type}_import_${String(at)}`,
       content: list.slots[0]!.content,
     })),
     recordImport: {
       component: RECORD_IMPORT_COMPONENT,
       mode: 'create',
-      entityId: entity(AGREEMENTS),
-      operationId: `${N}operation.${AGREEMENTS}_create`,
-      fields: ['agreement_number', 'place'].map((name) => ({
-        fieldId: field(`${AGREEMENTS}_${name}`),
+      entityId: entity(type),
+      operationId: `${N}operation.${type}_create`,
+      fields: fields.map((name) => ({
+        fieldId: field(`${type}_${name}`),
       })),
     },
   });
 };
+
+export const importsAgreements = (authored: unknown) =>
+  importPage(authored, AGREEMENTS, ['agreement_number', 'place']);
 
 /** What the form of "Give numbers" on a page sends, as a browser would. */
 export const numbersForm = (html: string): Record<string, string> =>

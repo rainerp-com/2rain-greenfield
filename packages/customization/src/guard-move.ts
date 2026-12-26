@@ -80,6 +80,18 @@ import {
   staysSentence,
   type RecordFactOffers,
 } from './record-fact-draft.js';
+import {
+  asksMore,
+  factAnchor,
+  factOffers,
+  linkedReader,
+  WhenThen,
+  whenThenPredicate,
+  whenThenRefusal,
+  whenThenSentence,
+  whenThenWords,
+  type FactOffers,
+} from './when-then.js';
 import { noLongerWaitsWords, signedTermsWords } from './signed-terms.js';
 import {
   type Json,
@@ -168,6 +180,8 @@ export const GuardMovePatch = z.strictObject({
     NumberGivenRequirement,
     HasLineRequirement,
     filesRequirement,
+    /** FACTS-OF-DATES-1: "when “For” is “Customer”, “Customer” is filled in". */
+    WhenThen.extend({ kind: z.literal('whenThen') }),
     /** CREDIT-LIMIT-2: the customer stays within the credit limit. */
     CreditLimitRequirement,
     signedRequirement,
@@ -349,6 +363,8 @@ export interface GuardMoveTarget extends RecordFactOffers {
     readonly stages: readonly string[];
   };
   readonly linkedLifecycles: readonly GuardMoveLink[];
+  /** FACTS-OF-DATES-1: what "When …, then …" can ask of the record. */
+  readonly facts?: FactOffers;
   /** SIGNED-MOVE-1: the type's active signature slots; absent without one. */
   readonly signatures?: readonly GuardMoveSignature[];
   /** JOB-GAPS-276: its files fields, such as photos. */
@@ -395,21 +411,11 @@ function linkedLifecycles(source: Source, entityId: string): GuardMoveLink[] {
       )
     )
       return [];
-    // G16 / resolveValidationPath: a company-owned target is read through
-    // its company-scoped get, from a company-owned source only.
-    const scoped = companyOwned(targetEntityId) && companyOwned(entityId);
-    if (companyOwned(targetEntityId) && !companyOwned(entityId)) return [];
-    const reader = (source.queries ?? []).some(
-      (query) =>
-        query.lifecycle !== 'retired' &&
-        query.tier === 'q0' &&
-        query.queryType === 'get' &&
-        ref(query.sourceEntity) === targetEntityId &&
-        (scoped
-          ? Boolean(query.legalEntityScope)
-          : query.legalEntityScope === undefined),
-    );
-    if (!reader) return [];
+    if (
+      (companyOwned(targetEntityId) && !companyOwned(entityId)) ||
+      !linkedReader(source, relation)
+    )
+      return [];
     const relationId = String(relation.relationId);
     const targetLabel = entityLabel(source, targetEntityId);
     return [
@@ -507,6 +513,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const facts = moves.length
       ? recordFactOffers(source, entityId, (type) => canStay(source, type))
       : {};
+    const asked = moves.length ? factOffers(source, entityId) : null;
     return moves.length &&
       (links.length ||
         booked ||
@@ -515,6 +522,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
         clocks ||
         Object.keys(facts).length ||
         credit ||
+        (asked && asksMore(asked)) ||
         files.length ||
         signatures.length)
       ? [
@@ -554,6 +562,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
               : {}),
             linkedLifecycles: links,
             ...facts,
+            ...(asked && asksMore(asked) ? { facts: asked } : {}),
             ...(files.length ? { files } : {}),
             ...(signatures.length ? { signatures } : {}),
           },
@@ -675,6 +684,35 @@ export function applyGuardMove(
       patch.message ??
         `“${field.label}” is empty. Add a file there first, then press “${action}”.`,
     );
+    return null;
+  }
+  if (requires.kind === 'whenThen') {
+    const action = String(transition.label);
+    if (patch.otherwise === 'warn')
+      return invalid(
+        `“${action}” on ${typeLabel} either waits for this or it does not. A warning cannot ask for it.`,
+      );
+    const rule: WhenThen = {
+      ...(requires.when ? { when: requires.when } : {}),
+      then: requires.then,
+    };
+    const offers = factOffers(source, patch.entity);
+    const wrong = whenThenRefusal(offers, rule, 'action');
+    if (wrong) return invalid(wrong);
+    const words = whenThenWords(offers, rule);
+    const message =
+      patch.message ??
+      `“${action}” waits: ${rule.when ? `${words[0]!.toLowerCase()}${words.slice(1)}` : words}`;
+    if (message.length > 240)
+      return invalid(
+        'Write your own shorter sentence: the names are too long for this one.',
+      );
+    addGuardRule(authored, patch, action, {
+      boundOperationIds: boundIds,
+      message,
+      fieldAnchors: [factAnchor(rule.then)],
+      predicate: whenThenPredicate(offers, rule),
+    });
     return null;
   }
   const otherwise = patch.otherwise ?? 'refuse';
@@ -966,7 +1004,9 @@ function ownCondition(
   entityId: string,
   requires: Exclude<
     GuardMovePatch['requires'],
-    { kind: 'linkedIn' | 'signed' | 'filesGiven' | 'creditLimit' }
+    {
+      kind: 'linkedIn' | 'signed' | 'filesGiven' | 'creditLimit' | 'whenThen';
+    }
   >,
   otherwise: 'refuse' | 'warn',
   move: Parameters<typeof recordFactCondition>[5],
@@ -1535,8 +1575,18 @@ export function guardMoveRuleSentence(
 ): string | null {
   const shape = linkedInGuardShape(rule);
   const signed = signedGuardField(rule);
-  if (!shape && !signed) return null;
   const actions = guardedActions(definition, rule);
+  if (!shape && !signed) {
+    // FACTS-OF-DATES-1: a rule of "When …, then …" before an action.
+    const words = String(rule.ruleId).includes(
+      `:${GUARD_MOVE_RULE_LOCAL_PREFIX}`,
+    )
+      ? whenThenSentence(definition, rule.targetId, rule.predicate)
+      : null;
+    return words
+      ? `${stagesInWords(actions).replace(/ or ([^,]*)$/u, ' and $1')} on ${entityLabel(definition, rule.targetId)} is refused unless this holds: ${words}`
+      : null;
+  }
   if (!shape) {
     const slot = signaturesOf(definition, rule.targetId).find(
       ({ field }) => field === signed,

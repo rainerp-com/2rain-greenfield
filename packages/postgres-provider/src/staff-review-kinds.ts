@@ -232,7 +232,11 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=ready',
       // START-UNDO-1: one yes that calls off all that a press made.
       'kind=takeBack',
+      // FACTS-OF-DATES-1: when a button is there.
+      'kind=condition',
     ],
+    // FACTS-OF-DATES-1: a rule about a link and the record behind it.
+    addValidation: ['whenThen'],
     // SMALL-GAPS-275: a number that an action gives.
     declareNumbering: ['onMoves'],
     // REPEAT-BILL-1: drafts made with nobody pressing.
@@ -262,6 +266,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=hasLine',
       'kind=numberGiven',
       'kind=filesGiven',
+      'kind=whenThen',
       'nobodyHas',
       'stockLeaves',
     ],
@@ -285,7 +290,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
-    addDerivedValue: ['kind=made'],
+    // FACTS-OF-DATES-1: and the months, weeks and days between two dates.
+    addDerivedValue: ['kind=made', 'kind=booking', 'kind=calendarCount'],
     // BATCH-276: a credit that lowers the account each of its lines was billed
     // to: a supplier's bill, or an invoice whose lines choose their account.
     declareOpenItem: ['eachAccount'],
@@ -405,6 +411,8 @@ const onNoForm = (change: unknown): boolean => {
             'kind=ready',
             // START-UNDO-1: one yes that calls off all that a press made.
             'kind=takeBack',
+            // FACTS-OF-DATES-1: when a button is there.
+            'kind=condition',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [

@@ -83,8 +83,29 @@ export function rulesOnMove(
     );
 }
 
-const labelOf = (rule: PressedRule, fieldId: string) =>
-  rule.fields.get(fieldId)?.label ?? 'a field';
+/** FACTS-OF-DATES-1: a link is named by what the rule calls its question. */
+const labelOf = (rule: PressedRule, fieldId: string) => {
+  const input = rule.use.inputs.find(
+    (one) => one.link && one.fieldId === fieldId,
+  );
+  return (
+    (input
+      ? rule.block.inputs.find(({ key }) => key === input.port)?.label
+      : rule.fields.get(fieldId)?.label) ?? 'a field'
+  );
+};
+
+/** The links these rules ask about; their answers stand among the record's
+ * values under the link's ID, yes or no, and never say what they lead to. */
+export const askedLinks = (
+  rules: readonly PressedRule[],
+): readonly string[] => [
+  ...new Set(
+    rules.flatMap(({ use }) =>
+      use.inputs.flatMap(({ fieldId, link }) => (link ? [fieldId] : [])),
+    ),
+  ),
+];
 
 /** A digest of each value the rules read, by rule and input. */
 export function ruleInputDigests(
@@ -157,7 +178,16 @@ interface RuleRead extends AskedRule {
 function readOf(rule: PressedRule, values: Values): RuleRead {
   const readable: Record<string, unknown> = {};
   const read: { label: string; value: string }[] = [];
-  for (const { port, fieldId, decimals } of rule.use.inputs) {
+  for (const { port, fieldId, decimals, link } of rule.use.inputs) {
+    if (link) {
+      const filled = values[fieldId] === true;
+      readable[port] = filled;
+      read.push({
+        label: labelOf(rule, fieldId),
+        value: filled ? 'yes' : 'no',
+      });
+      continue;
+    }
     const field = rule.fields.get(fieldId);
     const declared = rule.block.inputs.find(({ key }) => key === port);
     const value =

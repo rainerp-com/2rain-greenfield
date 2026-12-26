@@ -147,6 +147,15 @@ export function observeValidationRefusals(
     if (!watchedValueChanged) continue;
 
     const evaluated = inspectValidation(rule.predicate, (operand) => {
+      // FACTS-OF-DATES-1: the record's own link, never what it leads to.
+      if (operand.kind === 'link') {
+        const key = mutation.relationKeys?.[operand.relationId];
+        return key === undefined
+          ? unreadable
+          : key === null
+            ? { status: 'absent' }
+            : { status: 'present', scalar: { kind: 'boolean', value: true } };
+      }
       if (operand.kind === 'path') {
         const [relationId] = operand.relationIds;
         const path = binding.paths?.find(

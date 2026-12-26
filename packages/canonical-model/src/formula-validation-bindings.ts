@@ -117,6 +117,11 @@ export interface BoundFormulaValidation {
   readonly explanation: 'configuredMessageAndFieldAnchors';
   readonly watchedFields: Readonly<Record<string, FormulaValidationFieldType>>;
   readonly watchedRelationIds?: readonly string[];
+  /** FACTS-OF-DATES-1: links of the record asked only whether they are filled
+   * in; read from the record itself, so no read of the linked type is asked. */
+  readonly linkRelationIds?: readonly string[];
+  /** FACTS-OF-DATES-1: links whose record's stage a save check reads. */
+  readonly linkedStageRelationIds?: readonly string[];
   readonly paths?: readonly BoundValidationPath[];
   /** G13: the totals of the record the rule reads (never watched). */
   readonly aggregates?: readonly BoundValidationAggregate[];
@@ -453,6 +458,69 @@ export function comparesDateTimes(
     }
   };
   return revision.formulaRules.some((rule) => visit(rule.predicate));
+}
+
+/** The stage field Customize gives a lifecycle: no form and no create writes
+ * it, only an action. */
+export const isDerivedStateField = (fieldId: string): boolean =>
+  fieldId.includes(':derived_state_field.');
+
+/** FACTS-OF-DATES-1: a lower runtime cannot read a link's own answer, a choice
+ * or a stage in a save check, so a release that asks one takes this rung.
+ * Provisional: renumbered at merge. */
+export const LINK_CONDITION_OPERATION_READER = 257;
+export function declaresLinkConditions(revision: unknown): boolean {
+  const { formulaRules, documentGenerations, logicBlocks } = (revision ??
+    {}) as Readonly<Record<string, unknown>>;
+  const list = (value: unknown) =>
+    Array.isArray(value) ? (value as Readonly<Record<string, unknown>>[]) : [];
+  const ids = new Set(
+    list((revision as { fields?: unknown } | null)?.fields)
+      .filter(
+        ({ fieldType }) =>
+          (fieldType as { kind?: unknown } | undefined)?.kind ===
+          'enumFieldType',
+      )
+      .map(({ fieldId }) => fieldId),
+  );
+  const asks = (term: ValidationPredicate, guard: boolean): boolean => {
+    switch (term.kind) {
+      case 'required':
+        return (
+          term.operand.kind === 'link' ||
+          (term.operand.kind === 'field' && ids.has(term.operand.fieldId))
+        );
+      case 'comparison':
+        return (
+          (!guard && term.left.kind === 'path') ||
+          (term.left.kind === 'field' &&
+            ids.has(term.left.fieldId) &&
+            !isDerivedStateField(term.left.fieldId))
+        );
+      case 'not':
+        return asks(term.term, guard);
+      case 'all':
+      case 'any':
+        return term.terms.some((one) => asks(one, guard));
+    }
+  };
+  return (
+    list(formulaRules).some((rule) =>
+      asks(
+        rule.predicate as ValidationPredicate,
+        isTransitionGuard(
+          rule as unknown as FormulaValidationRule,
+          revision as Pick<Revision, 'operations'>,
+        ),
+      ),
+    ) ||
+    list(documentGenerations).some((one) => one.gateWhen !== undefined) ||
+    list(logicBlocks).some((block) =>
+      list(block.uses).some((use) =>
+        list(use.inputs).some((input) => input.link !== undefined),
+      ),
+    )
+  );
 }
 
 function sameType(
@@ -905,6 +973,9 @@ export function bindLiteralValidation(
     paths,
     aggregates,
     evidence,
+    links,
+    linkedStages,
+    asksLinked,
   } = bound;
   // G13: a rule over totals alone would run on create only (a total is never
   // in a patch), so it also checks a field of the record it can watch.
@@ -921,6 +992,10 @@ export function bindLiteralValidation(
     for (const path of paths.values()) anchors.add(path.relationId);
     for (const fieldId of evidence.keys()) anchors.add(fieldId);
   }
+  // FACTS-OF-DATES-1: a rule about a link speaks beside that link.
+  for (const relationId of links) anchors.add(relationId);
+  if (asksLinked)
+    for (const path of paths.values()) anchors.add(path.relationId);
   if (
     new Set(rule.fieldAnchors).size !== rule.fieldAnchors.length ||
     rule.fieldAnchors.some((fieldId) => !anchors.has(fieldId))
@@ -992,12 +1067,21 @@ export function bindLiteralValidation(
                 left < right ? -1 : left > right ? 1 : 0,
               )
               .map(([, path]) => path),
+          }
+        : {}),
+      ...(paths.size || links.size
+        ? {
             watchedRelationIds: [
-              ...new Set(
-                [...paths.values()].map(({ relationId }) => relationId),
-              ),
+              ...new Set([
+                ...[...paths.values()].map(({ relationId }) => relationId),
+                ...links,
+              ]),
             ].sort(),
           }
+        : {}),
+      ...(links.size ? { linkRelationIds: [...links].sort() } : {}),
+      ...(!guard && linkedStages.size
+        ? { linkedStageRelationIds: [...linkedStages].sort() }
         : {}),
     },
   };
@@ -1060,6 +1144,52 @@ function bindPredicate(
   const paths = new Map<string, BoundValidationPath>();
   const aggregates = new Map<string, BoundValidationAggregate>();
   let aggregateRefusal: string | null = null;
+  const links = new Set<string>();
+  const linkedStages = new Set<string>();
+  let asksLinked = false;
+  /** FACTS-OF-DATES-1: a single stored link of this record type. */
+  const linkRefusal = (relationId: string): string | null => {
+    const relation = revision.relations.find(
+      (entry) =>
+        entry.relationId === relationId &&
+        entry.lifecycle === 'active' &&
+        entry.cardinality === 'manyToOne' &&
+        entry.sourceEntity.targetId === targetId,
+    );
+    if (!relation) return 'Choose a link of this record type.';
+    if (!validation)
+      return 'Whether a link is filled in is asked when a record is saved, before an action, by a button and by a company rule, not here.';
+    if (relation.required)
+      return 'This link must always be filled in, so asking whether it is changes nothing. Leave it out of the rule.';
+    links.add(relationId);
+    return null;
+  };
+  /** FACTS-OF-DATES-1: a choice of the record against one of its options.
+   * Undefined when it is no such comparison. */
+  const choiceRefusal = (
+    predicate: Extract<ValidationPredicate, { kind: 'comparison' }>,
+  ): string | null | undefined => {
+    const { left, right } = predicate;
+    if (!validation || left.kind !== 'field' || left.select !== 'value')
+      return undefined;
+    const field = fields.get(left.fieldId);
+    if (field?.fieldType.kind !== 'enumFieldType') return undefined;
+    // A stage is an enum of its own, asked as one (`guardSide`).
+    if (stateIds(left.fieldId, targetId)) return undefined;
+    if (predicate.operator !== 'equal' && predicate.operator !== 'notEqual')
+      return 'A choice is one of its options, or it is not.';
+    if (
+      right.kind !== 'literal' ||
+      right.scalar.kind !== 'text' ||
+      !field.fieldType.options.some(
+        ({ optionId }) =>
+          right.scalar.kind === 'text' && optionId === right.scalar.value,
+      )
+    )
+      return 'Compare a choice with one of its own options.';
+    dependencies.set(left.fieldId, { kind: 'text' });
+    return null;
+  };
   const fieldType = (
     operand: ValidationOperand,
   ): FormulaValidationFieldType | null => {
@@ -1178,6 +1308,7 @@ function bindPredicate(
   const guardSide = (operand: ValidationOperand): GuardSide | null => {
     if (operand.kind === 'literal')
       return { type: operand.scalar, literal: operand.scalar };
+    if (operand.kind === 'link') return null;
     if (operand.kind === 'field') {
       if (operand.fieldId === BUSINESS_DATE_FIELD_ID)
         return operand.select === 'value'
@@ -1278,6 +1409,18 @@ function bindPredicate(
           );
           return null;
         }
+        if (predicate.operand.kind === 'link')
+          return linkRefusal(predicate.operand.relationId);
+        if (
+          validation &&
+          predicate.operand.kind === 'field' &&
+          predicate.operand.select === 'value' &&
+          fields.get(predicate.operand.fieldId)?.fieldType.kind ===
+            'enumFieldType'
+        ) {
+          dependencies.set(predicate.operand.fieldId, { kind: 'text' });
+          return null;
+        }
         return predicate.operand.kind === 'field' &&
           predicate.operand.select === 'value' &&
           fieldType(predicate.operand)
@@ -1303,7 +1446,36 @@ function bindPredicate(
           dependencies.set(zero.fieldId, zero.type);
           return null;
         }
+        const choice = choiceRefusal(predicate);
+        if (choice !== undefined) return choice;
         if (guard) return guardComparison(predicate);
+        // FACTS-OF-DATES-1: the stage or a yes/no of a linked record, asked
+        // of it alone, as a move already asks it.
+        if (predicate.left.kind === 'path' && validation) {
+          const refusal = guardComparison(predicate);
+          if (refusal) return refusal;
+          const asked = resolveValidationPath(
+            predicate.left,
+            targetId,
+            revision,
+          )!;
+          const stage = stateIds(
+            asked.field.fieldId,
+            asked.relation.targetEntity.targetId,
+          );
+          if (
+            predicate.right.kind !== 'literal' ||
+            (!stage && asked.field.fieldType.kind !== 'booleanFieldType')
+          )
+            return 'On saving, a linked record is asked for its stage or for a yes/no of it.';
+          if (stage) {
+            if (!isDerivedStateField(asked.field.fieldId))
+              return 'The stage of this linked record is moved by the system, so a save cannot ask for it. Put the rule before an action instead.';
+            linkedStages.add(asked.relation.relationId);
+          }
+          asksLinked = true;
+          return null;
+        }
         const left = fieldType(predicate.left);
         if (!left || left.kind === 'address')
           return 'Compare a supported field on this record with a typed value.';
@@ -1354,6 +1526,8 @@ function bindPredicate(
           registerPath(resolved, right);
           return null;
         }
+        if (operand.kind === 'link')
+          return 'A link is filled in or empty; it has no value to compare.';
         if (!sameType(left, operand.scalar))
           return 'The field and its bound must have the same type, currency and unit.';
         if (
@@ -1378,5 +1552,8 @@ function bindPredicate(
     paths,
     aggregates,
     evidence,
+    links,
+    linkedStages,
+    asksLinked,
   };
 }

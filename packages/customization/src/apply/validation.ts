@@ -2,6 +2,7 @@
  * Customize patch application, validation (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import { declaresLinkConditions } from '../../../canonical-model/src/formula-validation-bindings.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
@@ -11,6 +12,8 @@ import {
   namespaceOf,
   refusal,
 } from './shared.js';
+
+const only = { documentGenerations: [], logicBlocks: [] };
 
 export function addValidation(
   authored: Json,
@@ -33,6 +36,14 @@ export function addValidation(
       'A validation rule already uses that ID.',
     );
   }
+  if (
+    patch.whenThen !== true &&
+    declaresLinkConditions({ ...authored, ...only, formulaRules: [patch.rule] })
+  )
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'A rule about a choice, a link or the record behind one is written with “When …, then …”.',
+    );
   authored.formulaRules = [...rules, patch.rule];
   return null;
 }

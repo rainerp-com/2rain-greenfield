@@ -1,3 +1,4 @@
+import { RecordFact } from './when-then.js';
 import { createHash } from 'node:crypto';
 
 import {
@@ -332,6 +333,13 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       button: id,
       states: z.array(id).max(12),
     }),
+    // FACTS-OF-DATES-1: what must hold of the record for a live button to be
+    // there; none takes the condition off.
+    z.strictObject({
+      kind: z.literal('condition'),
+      button: id,
+      facts: z.array(RecordFact).max(3),
+    }),
   ]),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedGenerationIdsSchema.optional(),
@@ -449,7 +457,8 @@ export function recordGenerationIds(
   // Words on a live button name that button and make nothing of their own.
   return patch.ids ||
     patch.target.kind === 'words' ||
-    patch.target.kind === 'ready'
+    patch.target.kind === 'ready' ||
+    patch.target.kind === 'condition'
     ? patch
     : { ...patch, ids: deriveGenerationIds(patch, taken) };
 }

@@ -151,7 +151,9 @@ import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
   oneOfSeveralValidationDraft,
+  whenThenValidationDraft,
 } from './validation-draft.js';
+import { offeredFacts, WhenThen } from './when-then.js';
 import { WorkflowDraftSchema, type WorkflowDraft } from './workflow-draft.js';
 
 /**
@@ -524,8 +526,9 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               headerFields,
               linkFields,
               totals,
+              facts,
             }) =>
-              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel, date }) => `${relationId} → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel, date }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel, date }) => `${relationId} → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel, date }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}${offeredFacts(facts)}`,
           ),
         ]
       : []),
@@ -548,9 +551,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               creditLimit,
               signatures,
               files,
+              facts: whenThen,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -789,6 +793,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Live billing buttons that can have a page “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes the page off):',
           ...targets.readyButtons.map((t) => JSON.stringify(t)),
+        ]
+      : []),
+    // FACTS-OF-DATES-1: what must hold of the record for a button.
+    ...(targets.conditionButtons?.length
+      ? [
+          'Live buttons that can be there only while something holds of their record (declareDocumentGeneration with kind, the listed label and buttonWhen: {button, facts}; facts are up to three, all must hold: {kind: "choice", field, options}, {kind: "link", link, is: "filled" | "empty"}, {kind: "field", field, is} or {kind: "yes", field}, listed IDs only; none takes the condition off):',
+          ...targets.conditionButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
     // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
@@ -2342,6 +2353,35 @@ function guardMoveMember(
     typeof req.message === 'string' && req.message.trim()
       ? { message: req.message.trim() }
       : {};
+  if (req.then !== undefined) {
+    if (
+      !target?.facts ||
+      !move ||
+      [
+        'link',
+        'states',
+        'whenEmpty',
+        'notBooked',
+        'signature',
+        'filesGiven',
+      ].some((key) => req[key] !== undefined) ||
+      req.otherwise === 'warn'
+    )
+      throw new Error(
+        'Choose a listed record type, one of its listed actions and listed facts for when and then, with nothing else to wait for and no warning.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: {
+        kind: 'whenThen',
+        ...(req.when === undefined ? {} : { when: req.when }),
+        then: req.then,
+      },
+      ...message,
+    };
+  }
   if (req.filesGiven !== undefined) {
     const files = target?.files?.find((one) => one.fieldId === req.filesGiven);
     if (
@@ -2877,6 +2917,17 @@ function validationMember(
   const choice = selection as Record<string, unknown>;
   const fieldId = String(choice.fieldId ?? '');
   const message = String(choice.message ?? '');
+  if (choice.check === 'whenThen') {
+    const rule = WhenThen.safeParse({
+      ...(choice.when === undefined ? {} : { when: choice.when }),
+      then: choice.then,
+    });
+    if (!rule.success)
+      throw new Error('Choose listed facts for when and then.');
+    return whenThenValidationDraft(target, { rule: rule.data, message });
+  }
+  if (!message)
+    throw new Error('Write the message a person reads when it is refused.');
   if (choice.check === 'atLeastOne')
     return oneOfSeveralValidationDraft(target, {
       fieldIds: ((choice.fieldIds ?? []) as unknown[]).map(String),

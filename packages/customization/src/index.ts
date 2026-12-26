@@ -240,6 +240,7 @@ export * from './time-clock.js';
 export * from './work-log.js';
 export * from './contract-draft.js';
 export * from './guard-move.js';
+export * from './when-then.js';
 export * from './record-fact-draft.js';
 export * from './credit-limit-draft.js';
 export * from './document-generation.js';

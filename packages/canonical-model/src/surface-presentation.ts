@@ -315,7 +315,7 @@ export function bindToneCondition(
     throw new PresentationProblem(subject, message);
   };
   const typeOf = (operand: ValidationOperand): PresentationOperandType => {
-    if (operand.kind === 'path')
+    if (operand.kind === 'path' || operand.kind === 'link')
       return fail(
         ruleId,
         'A tone rule cannot read a linked record in this release',

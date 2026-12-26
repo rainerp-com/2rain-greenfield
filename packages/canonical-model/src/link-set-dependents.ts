@@ -366,6 +366,25 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'checked against the new target at run time (S1 linkSetBindings)',
   },
+  // FACTS-OF-DATES-1: whether the link is filled in, and the rule's words
+  // beside it; asked again of the new target by the same evaluation.
+  'formulaRules[].predicate.operand.relationId': {
+    class: 'emit',
+    reason: 'checked against the new link at run time (linkSetBindings)',
+  },
+  'formulaRules[].fieldAnchors[]': {
+    class: 'emit',
+    reason: 'where the rule speaks; nothing is stored',
+  },
+  'documentGenerations[].gateWhen.facts[].link': {
+    class: 'emit',
+    reason: 'read when the button is shown and again when it is pressed',
+  },
+  'logicBlocks[].uses[].inputs[].fieldId': {
+    class: 'emit',
+    reason:
+      'a company rule reads it at the press; a calculation on saving names no link',
+  },
   // Values copied at create; not recomputed (disclosed, note §3.5).
   'lineFills[].sourceLink': {
     class: 'emit',
@@ -613,6 +632,10 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
 
 /** The declaration itself; never a dependent. */
 const DECLARATION_PATH = 'relations[].relationId';
+/** FACTS-OF-DATES-1: a condition reads its links the same at every depth, so
+ * `all`, `any` and `not` name no path of their own. */
+const NESTED_CONDITION =
+  /^(formulaRules\[\]\.predicate)(?:\.terms\[\]|\.term)+/u;
 
 export interface LinkReference {
   readonly path: string;
@@ -649,7 +672,8 @@ export function collectLinkReferencePaths(
   const found = new Set<string>();
   const walk = (value: unknown, path: string): void => {
     if (typeof value === 'string') {
-      if (value === relationId && path !== DECLARATION_PATH) found.add(path);
+      if (value === relationId && path !== DECLARATION_PATH)
+        found.add(path.replace(NESTED_CONDITION, '$1'));
       return;
     }
     if (Array.isArray(value)) {

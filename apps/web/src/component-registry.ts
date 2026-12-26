@@ -4,6 +4,7 @@ import {
 } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import { startsAsNote } from './starting-value-words.js';
+import { ruleNote } from './rule-notes.js';
 import {
   COST_PLAN_HEADS,
   costPlanWords,
@@ -8198,6 +8199,8 @@ function renderRelationPicker(
     context.feedback && 'validation' in context.feedback
       ? context.feedback.validation.proposedRelations?.[picker.relationId]
       : picker.startsAs;
+  const note = ruleNote(context.view, picker.relationId);
+  const noteId = `${escapeHtml(picker.relationId)}-hint`;
   const first = picker.required
     ? `<option value="">Choose ${escapeHtml(label)}</option>`
     : '<option value="">None</option>';
@@ -8207,7 +8210,7 @@ function renderRelationPicker(
         `<option value="${escapeHtml(option.recordId)}"${proposed === option.recordId ? ' selected' : ''}>${escapeHtml(option.label)}</option>`,
     )
     .join('');
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}" autocomplete="off"${picker.required ? ' required' : ''}>${first}${options}</select></label></div>`;
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}" autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
 }
 
 function renderRelationFreeze(
@@ -9092,9 +9095,14 @@ function renderFormFields(
       // `help`, which the canonical model does not carry yet (owed).
       const domId = `form-field-${String(index)}`;
       const hint =
-        fieldHint(declared) ??
-        (fieldId === numberField ? unitNumberNote(label) : undefined) ??
-        startsAsNote(context.view, fieldId);
+        [
+          fieldHint(declared) ??
+            (fieldId === numberField ? unitNumberNote(label) : undefined) ??
+            startsAsNote(context.view, fieldId),
+          ruleNote(context.view, fieldId),
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined;
       const hintId = `${domId}-hint`;
       const errorId = `${domId}-error`;
       const refused = invalid.has(fieldId);

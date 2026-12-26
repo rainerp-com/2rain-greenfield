@@ -101,6 +101,8 @@ import {
   QUANTITY_PRICE_OPERATION_READER,
 } from './quantity-entry-schema.js';
 import {
+  declaresLinkConditions,
+  LINK_CONDITION_OPERATION_READER,
   SIGNED_MOVE_OPERATION_READER,
   declaresSignedMove,
 } from './formula-validation-bindings.js';
@@ -566,6 +568,9 @@ export function postingOperationReaderFloors(
   // greatest, round, if/else or day-count term.
   if (declaresCalculation(revision))
     declared.push(CALCULATION_OPERATION_READER);
+  // FACTS-OF-DATES-1: a lower runtime would refuse every save as unreadable.
+  if (declaresLinkConditions(revision))
+    declared.push(LINK_CONDITION_OPERATION_READER);
   // FACTS-OF-DATES-1: a lower runtime cannot count months, weeks and days.
   if (declaresCalendarCount(revision))
     declared.push(CALENDAR_COUNT_OPERATION_READER);

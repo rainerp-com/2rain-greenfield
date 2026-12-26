@@ -1,3 +1,4 @@
+import { recordConditionRefusal } from './record-condition.js';
 import { taxReasonFieldIds } from './document-tax-schema.js';
 import type {
   ReportCurrencyBinding,
@@ -1091,6 +1092,10 @@ export function documentGenerationProblem(
       if (lineOutside)
         return `${labelOf(lineOutside.to)} cannot be filled by a button on ${target.label}.`;
     }
+  }
+  if (decl.gateWhen) {
+    const refused = recordConditionRefusal(v6, source.entityId, decl.gateWhen);
+    if (refused) return refused;
   }
   if (decl.gateStateIds) {
     const machine = v6.stateMachines.find(

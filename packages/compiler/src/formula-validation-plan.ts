@@ -13,6 +13,7 @@ import {
 } from './formula-validation-examples.js';
 import {
   proveJointValidationWitnesses,
+  runsOnEdit,
   satisfiesValidations,
   type JointValidationWitnesses,
   type ValidationRelatedValues,
@@ -24,6 +25,7 @@ import {
 } from './conformance.js';
 import type { ValidationPredicate } from '../../canonical-model/src/formula-validation.js';
 import { hashCanonical } from './hash.js';
+import { plainStageMoves } from './plain-stage-moves.js';
 import { guardableMachineIds } from './workflows.js';
 
 export const FORMULA_RULE_PAYLOAD_VERSION =
@@ -186,7 +188,7 @@ export function compileLiteralFormulaRules(
 
   // CUSTOMIZE-6: a field's declared allowed values bound its witnesses, so
   // verification never writes a value the write contract refuses.
-  const allowedTexts = new Map(
+  const allowedTexts = new Map<string, readonly string[]>(
     (
       (
         revision as {
@@ -202,6 +204,24 @@ export function compileLiteralFormulaRules(
         : [],
     ),
   );
+  // FACTS-OF-DATES-1: a choice is written as one of its options; a record that
+  // is linked to is made in its lifecycle's first stage and moved from there.
+  const waysOf = plainStageMoves(revision);
+  const stageWays = new Map<string, ReadonlyMap<string, readonly string[]>>();
+  for (const { watchedFields, paths } of bindings)
+    for (const fieldId of [
+      ...Object.keys(watchedFields),
+      ...(paths ?? []).map((path) => path.fieldId),
+    ]) {
+      const type = fields.get(fieldId)?.fieldType;
+      if (type?.kind !== 'enumFieldType' || allowedTexts.has(fieldId)) continue;
+      const ways = waysOf(fieldId);
+      if (ways) stageWays.set(fieldId, ways);
+      allowedTexts.set(
+        fieldId,
+        ways ? [...ways.keys()] : type.options.map(({ optionId }) => optionId),
+      );
+    }
   const witnesses: ProvedWitnesses[] = [];
   for (const entityBindings of byEntity.values()) {
     const rows = synthesizeLiteralRows(
@@ -225,11 +245,78 @@ export function compileLiteralFormulaRules(
       VERIFICATION_BUSINESS_DATE,
       allowedTexts,
     );
-    const fixtures = entityBindings.some(({ paths }) => paths?.length)
+    const fixtures = entityBindings.some(
+      ({ linkRelationIds, paths }) => paths?.length || linkRelationIds?.length,
+    )
       ? related
       : [undefined];
     let lastRefusal:
       Extract<FormulaValidationPlan, { status: 'refused' }> | undefined;
+    const asked = [
+      ...new Set(
+        entityBindings.flatMap(({ linkRelationIds }) => linkRelationIds ?? []),
+      ),
+    ].sort();
+    /** The example with how its linked records reach their stage. */
+    const moved = <T extends ValidationWitness>(example: T): T => {
+      const relatedMoves = Object.fromEntries(
+        Object.entries(example.relatedValues ?? {}).flatMap(([id, row]) => {
+          const ways = Object.entries(row ?? {}).flatMap(([fieldId, scalar]) =>
+            scalar?.kind === 'text'
+              ? [stageWays.get(fieldId)?.get(scalar.value) ?? []]
+              : [],
+          );
+          const way = ways.find((one) => one.length);
+          return way ? [[id, way]] : [];
+        }),
+      );
+      return Object.keys(relatedMoves).length
+        ? { ...example, relatedMoves }
+        : example;
+    };
+    /** FACTS-OF-DATES-1: beside the passing example, one with each asked link
+     * filled in, so whatever fills it can be tried. False: there is none. */
+    const keep = (
+      proved: readonly ProvedWitnesses[],
+      tried: readonly ValidationWitness['values'][],
+    ): boolean => {
+      const whole = proved.map((proof) => {
+        const { invocation, relatedValues } = proof.satisfying;
+        const linked =
+          invocation.kind !== 'create'
+            ? []
+            : asked.flatMap((id) => {
+                if (relatedValues?.[id]) return [];
+                for (const row of related)
+                  if (row?.[id])
+                    for (const values of tried) {
+                      const example = { values, relatedValues: row };
+                      if (
+                        satisfiesValidations(
+                          invocation,
+                          entityBindings,
+                          example,
+                        )
+                      )
+                        return [moved({ ...example, invocation })];
+                    }
+                return [null];
+              });
+        return linked.includes(null)
+          ? null
+          : {
+              ...proof,
+              satisfying: moved(proof.satisfying),
+              violating: proof.violating.map(moved),
+              ...(linked.length
+                ? { linked: linked as ValidationWitness[] }
+                : {}),
+            };
+      });
+      if (whole.includes(null)) return false;
+      witnesses.push(...(whole as ProvedWitnesses[]));
+      return true;
+    };
     const prove = (tried: readonly ValidationWitness['values'][]) => {
       for (const fixture of fixtures) {
         const result = proveInvocations(
@@ -240,8 +327,8 @@ export function compileLiteralFormulaRules(
           fixture,
         );
         if (result.status === 'proved') {
-          witnesses.push(...result.witnesses);
-          return true;
+          if (keep(result.witnesses, tried)) return true;
+          continue;
         }
         lastRefusal = result;
       }
@@ -259,9 +346,7 @@ export function compileLiteralFormulaRules(
         ...linked,
         emptyLinks(linked[0]!),
       ]);
-      if (result.status !== 'proved') return false;
-      witnesses.push(...result.witnesses);
-      return true;
+      return result.status === 'proved' && keep(result.witnesses, tried);
     };
     const always = entityBindings.find(({ rule }) =>
       alwaysHolds(rule.predicate, fields),
@@ -292,6 +377,15 @@ export function compileLiteralFormulaRules(
           ),
         ),
       );
+    if (!proved && asked.length)
+      return {
+        status: 'refused',
+        subjectId:
+          entityBindings.find(({ linkRelationIds }) => linkRelationIds)?.rule
+            .ruleId ?? ids[0]!,
+        message:
+          'This rule cannot be tried out before it goes live: no example of it can be made. Either nobody could ever fill in the link with it, or the stage it asks for is reached only by actions that wait for something themselves. Put the rule before an action instead.',
+      };
     if (!proved)
       return (
         lastRefusal ?? {
@@ -401,6 +495,15 @@ function proveInvocations(
         'The compiler could not synthesize a valid fixture for this record type.',
     };
   for (const operationId of updates) {
+    // No edit runs a rule about links alone, so none is tried.
+    if (
+      !bindings.some(
+        (binding) =>
+          binding.rule.boundOperationIds.includes(operationId) &&
+          runsOnEdit(binding),
+      )
+    )
+      continue;
     const proof = proveJointValidationWitnesses(
       { operationId, kind: 'update', businessDate: VERIFICATION_BUSINESS_DATE },
       bindings,

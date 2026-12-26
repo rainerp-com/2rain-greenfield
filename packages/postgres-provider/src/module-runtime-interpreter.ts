@@ -704,6 +704,7 @@ import {
 import {
   askRules,
   readRules,
+  askedLinks,
   requireSameRuleInputs,
   rulesOnMove,
 } from './company-rule-press.js';
@@ -3119,7 +3120,19 @@ export class PostgresModuleRuntimeInterpreter
             'unavailable',
             effect.linkedSteps![0]!.stepId,
           );
-        return readRules(rules, record);
+        return readRules(rules, {
+          ...record,
+          values: {
+            ...record.values,
+            ...(await linkAnswers(
+              client,
+              storage,
+              entity,
+              request.recordId,
+              askedLinks(rules),
+            )),
+          },
+        });
       },
     );
     return askRules(read, { tenant: request.context.tenantId });
@@ -4828,15 +4841,21 @@ export class PostgresModuleRuntimeInterpreter
                   [],
                 ),
               );
-              requireSameRuleInputs(
-                rulesOnMove(
-                  currentStorage.logicBlockDefinition,
-                  currentEntity.entityId,
-                  pressed.effect.transition.targetId,
-                ),
-                linkedPlan.read,
-                stored?.values ?? {},
+              const rules = rulesOnMove(
+                currentStorage.logicBlockDefinition,
+                currentEntity.entityId,
+                pressed.effect.transition.targetId,
               );
+              requireSameRuleInputs(rules, linkedPlan.read, {
+                ...stored?.values,
+                ...(await linkAnswers(
+                  client,
+                  currentStorage,
+                  currentEntity,
+                  parsedInput.recordId,
+                  askedLinks(rules),
+                )),
+              });
               await checkRaisedBefore(
                 client,
                 currentStorage,
@@ -12701,10 +12720,16 @@ async function loadFormulaPaths(
     priorPaths.push(path);
     pathsByRelation.set(path.relationId, priorPaths);
   }
-  if (!pathsByRelation.size) return {};
+  // FACTS-OF-DATES-1: links asked only whether they are filled in: read from
+  // the record itself, so the right to read what they lead to is not asked.
+  const asked = new Set(
+    bindings.flatMap(({ linkRelationIds }) => linkRelationIds ?? []),
+  );
+  if (!pathsByRelation.size && !asked.size) return {};
   const relations = storage.relations.filter(
     ({ relationId, sourceEntityId }) =>
-      sourceEntityId === source.entityId && pathsByRelation.has(relationId),
+      sourceEntityId === source.entityId &&
+      (pathsByRelation.has(relationId) || asked.has(relationId)),
   );
   const previousRelationKeys: Record<string, string | null> = {};
   const relationKeys: Record<string, string | null> = {};
@@ -12731,6 +12756,7 @@ async function loadFormulaPaths(
         ? input.linkSet.target
         : stored;
     relationKeys[relationId] = recordId;
+    if (!pathsByRelation.has(relationId)) continue;
     const target = requiredEntity(storage, relation.targetEntityId);
     // G16: RLS fences only the tenant and environment, so a company-owned
     // target is read here in the source record's own company, and only over
@@ -22933,6 +22959,40 @@ function scalarDatabaseValue(scalar: Readonly<CanonicalScalar>): unknown {
   }
 }
 
+/** FACTS-OF-DATES-1: whether each of these links of a record is filled in. */
+async function linkAnswers(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  recordId: string,
+  relationIds: readonly string[],
+): Promise<Record<string, boolean>> {
+  if (!relationIds.length) return {};
+  const plans = relationTargetPlans(storage, entity, relationIds);
+  const values: unknown[] = [];
+  const predicates = archivePredicate(entity, false);
+  predicates.push(
+    `${quoted(entity.recordIdentity.column)} = ${parameter(values, recordId)}`,
+  );
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<Record<string, unknown>>(
+      selectSql(
+        entity,
+        predicates,
+        'LIMIT 1',
+        plans.map(({ column }) => column),
+      ),
+      values,
+    ),
+  );
+  return Object.fromEntries(
+    plans.map(({ relationId, column }) => [
+      relationId,
+      (rows[0]?.[column] ?? null) !== null,
+    ]),
+  );
+}
+
 async function loadRawRecord(
   client: PoolClient,
   entity: StorageEntity,
@@ -23542,7 +23602,7 @@ function aggregateFilterSql(
     return entry;
   };
   const operand = (term: ValidationOperand): string => {
-    if (term.kind === 'path')
+    if (term.kind === 'path' || term.kind === 'link')
       throw failure(
         'MODULE_QUERY_CONTRACT_INVALID',
         'a total filter reads the lines it counts',

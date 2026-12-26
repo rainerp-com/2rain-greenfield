@@ -1,4 +1,9 @@
 import { draftReadyStages, type ReadyButton } from './ready-to-bill-draft.js';
+import {
+  ButtonWhen,
+  draftButtonCondition,
+  type ConditionButton,
+} from './button-condition-draft.js';
 import { noteUnreadOffer } from './unread-offers.js';
 import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
 import {
@@ -1705,6 +1710,11 @@ const ReadyDraft = z.strictObject({
   label: z.string().min(1).max(60),
   readyToBill: ReadyToBill,
 });
+const ButtonConditionDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().min(1).max(60),
+  buttonWhen: ButtonWhen,
+});
 const ButtonWordsDraft = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
   label: z.string().min(1).max(60),
@@ -1730,6 +1740,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   buttonWords: ButtonWords.optional(),
   // SMALL-GAPS-275: which stages of a live button's record are ready to bill.
   readyToBill: ReadyToBill.optional(),
+  // FACTS-OF-DATES-1: what must hold of the record for a live button.
+  buttonWhen: ButtonWhen.optional(),
   // BILL-TAKEN-1: which listed amount is the line's total.
   billTotal: id.optional(),
   // PAIRS-FIX-1: which listed account its lines are posted to.
@@ -1784,6 +1796,7 @@ export function draftDocumentGenerationFromInput(
     readonly timeBilling?: readonly TimeBillingTarget[];
     readonly wordedButtons?: readonly WordedButton[];
     readonly readyButtons?: readonly ReadyButton[];
+    readonly conditionButtons?: readonly ConditionButton[];
     readonly pressUndos?: readonly PressUndoTarget[];
   },
   input: unknown,
@@ -1832,6 +1845,22 @@ export function draftDocumentGenerationFromInput(
     return draftReadyStages(
       targets.readyButtons ?? [],
       parsed.data.readyToBill,
+    );
+  }
+  // FACTS-OF-DATES-1: and what must hold for a button to be there.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { buttonWhen?: unknown }).buttonWhen !== undefined
+  ) {
+    const parsed = ButtonConditionDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'When a button is there has only kind, label (the button’s own) and buttonWhen (a listed button and up to three of its listed facts).',
+      );
+    return draftButtonCondition(
+      targets.conditionButtons ?? [],
+      parsed.data.buttonWhen,
     );
   }
   // HOURS-TO-BILL-1: a clocked-time choice names only kind, label and time.

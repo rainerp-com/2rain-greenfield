@@ -48,6 +48,9 @@ export type ValidationOperand = Node &
         readonly relationIds: readonly string[];
         readonly fieldId: string;
       }
+    /** FACTS-OF-DATES-1: a link of the record itself. Only "is filled in" is
+     * asked of it (`required`), never what it leads to. */
+    | { readonly kind: 'link'; readonly relationId: string }
   );
 
 export type ValidationPredicate = Node &

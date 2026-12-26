@@ -89,7 +89,11 @@ import {
 } from '@north-star/runtime';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type { FormulaRulePayload } from '../../compiler/src/formula-validation-plan.js';
-import { lowerFormulaVerificationFixtures } from '../../compiler/src/formula-validation-witness.js';
+import {
+  lowerFormulaVerificationFixtures,
+  owesViolation,
+  runsOnEdit,
+} from '../../compiler/src/formula-validation-witness.js';
 import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
 import {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -1835,14 +1839,19 @@ function assertFormulaScenarioCoverage(
     );
   // X3: a transition guard's moves carry no write witness (guard witnesses
   // are owed by the finish lane); every other bound operation still needs one.
+  const kindOf = (operationId: string) =>
+    operations.find((entry) => entry.operationId === operationId)?.effect
+      .kind as string | undefined;
+  // FACTS-OF-DATES-1: an edit changes no link, so it never runs a rule about
+  // links alone and owes no example of one.
   const expected = new Set(
-    bindings
-      .flatMap(({ rule }) => rule.boundOperationIds)
-      .filter(
+    bindings.flatMap((binding) =>
+      binding.rule.boundOperationIds.filter(
         (operationId) =>
-          (operations.find((entry) => entry.operationId === operationId)?.effect
-            .kind as string | undefined) !== 'transitionStateEffect',
+          kindOf(operationId) !== 'transitionStateEffect' &&
+          (kindOf(operationId) !== 'updateRecordEffect' || runsOnEdit(binding)),
       ),
+    ),
   );
   if (expected.size !== scenarios.length || expected.size !== proofs.length)
     throw invalid('the bound operations');
@@ -1878,17 +1887,27 @@ function assertFormulaScenarioCoverage(
           ? 'create'
           : 'update') ||
       invocation.businessDate !== payload?.verificationBusinessDate ||
-      proof.violating.length !== rules.length ||
+      proof.violating.some(
+        (example) => !rules.some(({ rule }) => rule.ruleId === example.ruleId),
+      ) ||
+      new Set(proof.violating.map(({ ruleId }) => ruleId)).size !==
+        proof.violating.length ||
       !rules.every(
-        ({ rule }) =>
-          rule.targetId === scenario.entityId &&
-          proof.violating.some(
-            (example) =>
-              example.ruleId === rule.ruleId &&
-              example.message === rule.message &&
-              example.refusalCode === 'MODULE_VALIDATION_REFUSED' &&
-              canonicalize(example.invocation) === canonicalize(invocation),
-          ),
+        (binding) =>
+          binding.rule.targetId === scenario.entityId &&
+          // A rule about a linked record's stage may have no example that can
+          // be made (`owesViolation`); one that is there is run all the same.
+          ((!owesViolation(binding, invocation.kind) &&
+            !proof.violating.some(
+              ({ ruleId }) => ruleId === binding.rule.ruleId,
+            )) ||
+            proof.violating.some(
+              (example) =>
+                example.ruleId === binding.rule.ruleId &&
+                example.message === binding.rule.message &&
+                example.refusalCode === 'MODULE_VALIDATION_REFUSED' &&
+                canonicalize(example.invocation) === canonicalize(invocation),
+            )),
       )
     )
       throw invalid(operationId);
@@ -1916,6 +1935,8 @@ function recordKey(record: {
 
 class SemanticVerificationExecutor {
   readonly #formulaFixtures = new Map<string, FormulaFixtures>();
+  /** FACTS-OF-DATES-1: links a rule asks for themselves. */
+  readonly #ruledLinks = new Set<string>();
   readonly #probeableUniqueFields = new Set<string>();
   readonly #arrangedLegalEntityIds = new Set<string>();
   readonly #createdRecords: VerificationRecord[] = [];
@@ -2008,6 +2029,19 @@ class SemanticVerificationExecutor {
       compiled,
       PROJECTION_FAMILY_IDS.storageTarget,
     );
+    const ruled = compiled.bundle.releaseManifest.projections.some(
+      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.formulaRule,
+    )
+      ? parseFormulaValidationBindings(
+          compiledProjectionPayload(
+            compiled,
+            PROJECTION_FAMILY_IDS.formulaRule,
+          ),
+        )
+      : [];
+    for (const { linkRelationIds } of ruled)
+      for (const relationId of linkRelationIds ?? [])
+        this.#ruledLinks.add(relationId);
     this.#relations = storage.relations;
     this.#storageEntities = storage.entities;
     this.#storage = storage;
@@ -2724,7 +2758,14 @@ class SemanticVerificationExecutor {
       'updateRecordEffect',
       {
         expectedRevision: 1,
-        patch: { [scenario.subjectId]: field.enumOptionIds[0] },
+        // FACTS-OF-DATES-1: where a rule reads this choice, the option its own
+        // passing example has.
+        patch: {
+          [scenario.subjectId]:
+            this.#formulaFixtures.get(
+              this.#createOperation(scenario.entityId).operationId,
+            )?.satisfying.values[scenario.subjectId] ?? field.enumOptionIds[0],
+        },
         recordId: record.recordId,
       },
     );
@@ -2747,7 +2788,11 @@ class SemanticVerificationExecutor {
       for (const [relationId, values] of Object.entries(
         fixture.relatedValues,
       )) {
-        if (!values) continue;
+        if (!values) {
+          // Left empty on purpose: the default example must not fill it.
+          if (this.#ruledLinks.has(relationId)) references[relationId] = '';
+          continue;
+        }
         const relation = this.#relations.find(
           (candidate) =>
             candidate.relationId === relationId &&
@@ -2758,10 +2803,11 @@ class SemanticVerificationExecutor {
             'VERIFICATION_FORMULA_RULE_MISMATCH',
             'The example refers to an unavailable relation.',
           );
-        const record = await this.#create(
+        const record = await this.#linkedRecord(
+          relationId,
           relation.targetEntityId,
           arrangementPathToken(fixtureToken, relationId),
-          values,
+          fixture,
         );
         references[relationId] = record.recordId;
       }
@@ -2922,13 +2968,15 @@ class SemanticVerificationExecutor {
       : undefined;
     const relationOverrides: Record<string, string> = {};
     if (optionalFieldRelation) {
-      const target = await this.#create(
-        optionalFieldRelation.targetEntityId,
-        arrangementPathToken(token, optionalFieldRelation.relationId),
-        this.#formulaFixtures.get(
+      const { relationId, targetEntityId } = optionalFieldRelation;
+      const target = await this.#linkedRecord(
+        relationId,
+        targetEntityId,
+        arrangementPathToken(token, relationId),
+        this.#passingExample(
           this.#createOperation(scenario.entityId).operationId,
-        )?.satisfying.relatedValues[optionalFieldRelation.relationId] ?? {},
-        {},
+          { [relationId]: 'filled' },
+        ),
         [scenario.entityId],
       );
       relationOverrides[optionalFieldRelation.relationId] = target.recordId;
@@ -3416,12 +3464,13 @@ class SemanticVerificationExecutor {
       );
     }
     const childCreate = this.#createOperation(relation.sourceEntityId);
-    const parentFields = this.#formulaFixtures.get(childCreate.operationId)
-      ?.satisfying.relatedValues[relation.relationId];
-    const parent = await this.#create(
+    const parent = await this.#linkedRecord(
+      relation.relationId,
       relation.targetEntityId,
       `${token}-p`,
-      parentFields ?? {},
+      this.#passingExample(childCreate.operationId, {
+        [relation.relationId]: 'filled',
+      }),
     );
     const child = await this.#create(
       relation.sourceEntityId,
@@ -3894,6 +3943,47 @@ class SemanticVerificationExecutor {
     return observed;
   }
 
+  /** FACTS-OF-DATES-1: the passing example that has every link filled in that
+   * this record is given; the plain one where no rule asks about them. */
+  #passingExample(
+    operationId: string,
+    given: Readonly<Record<string, string>> = {},
+  ): FormulaFixtures['satisfying'] | undefined {
+    const fixtures = this.#formulaFixtures.get(operationId);
+    if (!fixtures) return undefined;
+    const filled = Object.entries(given).flatMap(([relationId, recordId]) =>
+      recordId && this.#ruledLinks.has(relationId) ? [relationId] : [],
+    );
+    return (
+      [fixtures.satisfying, ...fixtures.linked].find(({ relatedValues }) =>
+        filled.every((relationId) => relatedValues[relationId]),
+      ) ?? fixtures.satisfying
+    );
+  }
+
+  /** The record an example links to, brought into the stage it names. */
+  async #linkedRecord(
+    relationId: string,
+    entityId: string,
+    token: string,
+    example: FormulaFixtures['satisfying'] | undefined,
+    arrangementPath: readonly string[] = [],
+  ): Promise<VerificationRecord> {
+    const record = await this.#create(
+      entityId,
+      token,
+      example?.relatedValues[relationId] ?? {},
+      {},
+      arrangementPath,
+    );
+    for (const operationId of example?.relatedMoves[relationId] ?? [])
+      await this.#invokeOperation(this.#requiredOperation(operationId), {
+        expectedRevision: await this.#currentRevision(record),
+        recordId: record.recordId,
+      });
+    return record;
+  }
+
   async #createInput(
     entityId: string,
     token: string,
@@ -3916,9 +4006,10 @@ class SemanticVerificationExecutor {
       );
     }
     const nextArrangementPath = [...arrangementPath, entityId];
-    const defaultFixture = this.#formulaFixtures.get(
+    const defaultFixture = this.#passingExample(
       operation.operationId,
-    )?.satisfying;
+      relationOverrides,
+    );
     const omitted = new Set(omit);
     const ends = durationEnds(operation.inputContract.derivedFields);
     const inputOverrides: Record<string, unknown> = {
@@ -3929,7 +4020,33 @@ class SemanticVerificationExecutor {
       ),
       ...overrides,
     };
-    const references = { ...relationOverrides };
+    const references = Object.fromEntries(
+      Object.entries(relationOverrides).filter(([, recordId]) => recordId),
+    );
+    // FACTS-OF-DATES-1: where the passing example of a rule about a link has it
+    // filled in, so has every record made here, unless it is said to be empty.
+    for (const [relationId, values] of Object.entries(
+      defaultFixture?.relatedValues ?? {},
+    )) {
+      if (
+        !values ||
+        !this.#ruledLinks.has(relationId) ||
+        Object.hasOwn(relationOverrides, relationId)
+      )
+        continue;
+      const { targetEntityId } = this.#relations.find(
+        (relation) => relation.relationId === relationId,
+      )!;
+      references[relationId] = (
+        await this.#linkedRecord(
+          relationId,
+          targetEntityId,
+          arrangementPathToken(token, relationId),
+          defaultFixture,
+          nextArrangementPath,
+        )
+      ).recordId;
+    }
     for (const [id, witness] of this.#fixtures) {
       if (id === skipFixture) continue;
       for (const d of witness.defaults.filter((f) => f.entityId === entityId)) {
@@ -4108,11 +4225,11 @@ class SemanticVerificationExecutor {
         delete values[field.canonicalFieldId];
         continue;
       }
-      const target = await this.#create(
+      const target = await this.#linkedRecord(
+        relation.relationId,
         relation.targetEntityId,
         arrangementPathToken(token, relation.relationId),
-        defaultFixture?.relatedValues[relation.relationId] ?? {},
-        {},
+        defaultFixture,
         nextArrangementPath,
       );
       values[field.canonicalFieldId] = target.recordId;
@@ -4129,11 +4246,11 @@ class SemanticVerificationExecutor {
         );
       }
       if (!relationInput.required) continue;
-      const target = await this.#create(
+      const target = await this.#linkedRecord(
+        relationInput.relationId,
         relation.targetEntityId,
         arrangementPathToken(token, relationInput.relationId),
-        defaultFixture?.relatedValues[relationInput.relationId] ?? {},
-        {},
+        defaultFixture,
         nextArrangementPath,
       );
       relations[relationInput.relationId] = target.recordId;

@@ -58,6 +58,11 @@ export function formulaValidationRuleSchema({
         .min(1)
         .max(STRUCTURAL_LIMITS_V0.maximumExpressionDepth),
     }),
+    z.strictObject({
+      kind: z.literal('link'),
+      schemaVersion,
+      relationId: canonicalId,
+    }),
   ]);
   const required = z.strictObject({
     kind: z.literal('required'),

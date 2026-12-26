@@ -552,6 +552,7 @@ const suiteDefinitions = [
       'test/unit/waiting-stock.test.ts',
       'test/unit/web-surface-generic-styling-ratchet.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
+      'test/unit/when-then-design.test.ts',
       'test/unit/whole-shops-amounts.test.ts',
       'test/unit/withheld-list-names.test.ts',
       'test/unit/work-log-customize.test.ts',

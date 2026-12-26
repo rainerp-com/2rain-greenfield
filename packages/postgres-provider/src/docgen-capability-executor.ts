@@ -1,4 +1,8 @@
 import {
+  recordConditionHolds,
+  type RecordCondition,
+} from '../../canonical-model/src/record-condition.js';
+import {
   dueAgainOf,
   dueRulesBehind,
 } from '../../canonical-model/src/due-again.js';
@@ -218,6 +222,50 @@ function docgenExecutor(
     return generation;
   };
 
+  /** FACTS-OF-DATES-1: what the owner asked of the record, read as it is now.
+   * A change after this read raises its revision, which the writer compares. */
+  const requireGate = async (
+    at: Parameters<typeof withRecordWrite>[1],
+    {
+      gateWhen,
+      sourceEntityId,
+    }: { gateWhen: RecordCondition; sourceEntityId: string },
+    company: string,
+    recordId: string,
+  ) => {
+    const source = entityOf(sourceEntityId);
+    const ids = [
+      ...new Set(
+        gateWhen.facts.map((fact) =>
+          fact.kind === 'link' ? fact.link : fact.field,
+        ),
+      ),
+    ];
+    const values = await withRecordWrite(ctx.pool, at, (client) =>
+      withModuleRuntimeRole(
+        client,
+        async () =>
+          (
+            await client.query<{ values: (string | null)[] }>(
+              `SELECT ARRAY[${ids.map((id) => `${isRelation(id) ? relationColumn(id) : column(source, id)}::text`).join(',')}]::text[] AS values
+                 FROM ${fulfillmentTable(source)}
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+                  AND ${identifier(source.legalEntity!.column)}=$4 AND archived_at IS NULL`,
+              [at.tenantId, at.environmentId, recordId, company],
+            )
+          ).rows[0]?.values,
+      ),
+    );
+    if (!values) refused(STALE);
+    if (
+      recordConditionHolds(
+        gateWhen,
+        (id) => values[ids.indexOf(id)] ?? null,
+      ) !== true
+    )
+      refused(gateWhen.message);
+  };
+
   /** RETURN-CREDIT-1: one `credit` generation with all it names resolved. */
   const creditOf = (
     view: Parameters<typeof unusedTimeBindings>[0],
@@ -352,6 +400,13 @@ function docgenExecutor(
         r.definition.operationId,
         r.readBackDefinition.sourceEntityId,
       );
+      if (generation.gateWhen)
+        await requireGate(
+          r.context,
+          generation as typeof generation & { gateWhen: RecordCondition },
+          company,
+          sourceId,
+        );
       // X5-DOCGEN slice 2: a bill generation drafts invoice lines.
       if (generation.target.kind === 'bill') {
         const { lines } = generation.target;

@@ -70,7 +70,7 @@ export function logicBlockSummary(
       `Used whenever a ${named(use.entityId, labels)} record is written (created, edited, moved with values, or given lines):`,
       ...use.inputs.map(
         (input) =>
-          `  reads ${input.port} from ${named(input.fieldId, labels)}${input.decimals ? ` (${String(input.decimals)} decimal places)` : ''};`,
+          `  reads ${input.port} from ${input.link ? 'whether this link is filled in, ' : ''}${named(input.fieldId, labels)}${input.decimals ? ` (${String(input.decimals)} decimal places)` : ''};`,
       ),
       ...use.sets.map(
         (set) =>
