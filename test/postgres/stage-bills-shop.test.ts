@@ -203,9 +203,12 @@ test('a job that is completed prepares its bill', { timeout: 900_000 }, (t) =>
       await b.complete(id);
       const [bill] = await b.bills();
       await w.issue(BILL, bill!.id);
-      assert.notEqual(
+      // Open again, the line may be changed, but not what it was billed as.
+      await b.reopen(id);
+      await w.edit(COST, line, { came_in_at: '100' });
+      assert.match(
         await w.said(w.edit(COST, line, { kind: kind('ordinary') })),
-        'done',
+        /bill|invoice/iu,
       );
     });
   }),

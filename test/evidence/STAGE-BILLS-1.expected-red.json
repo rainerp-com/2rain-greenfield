@@ -101,7 +101,7 @@
         {
           "file": "test/postgres/stage-bills-shop.test.ts",
           "name": "a mark is held once its line is billed",
-          "expected": "strictly unequal"
+          "expected": "did not match"
         }
       ]
     },
@@ -278,7 +278,7 @@
         {
           "file": "test/postgres/stage-bills-limits.test.ts",
           "name": "drafted anew by a button since: said, and stays",
-          "expected": "record has active dependent records"
+          "expected": "MODULE_ARCHIVE_RESTRICTED"
         }
       ]
     },
@@ -295,7 +295,7 @@
         {
           "file": "test/postgres/stage-bills-limits.test.ts",
           "name": "150.00 agreed is within a limit of 300.00",
-          "expected": "Expected values to be strictly equal"
+          "expected": "CAD 814\\.00: together"
         }
       ]
     },
