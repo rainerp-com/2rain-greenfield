@@ -139,6 +139,7 @@ import {
 import {
   changedNumberings,
   startProblem,
+  countKey,
   withNotCounted,
 } from '../../customization/src/own-numbering.js';
 import {
@@ -7255,9 +7256,11 @@ export class PostgresCustomizationService {
         numbering,
         there.highest,
         there.severalCompanies,
+        there.writtenOver,
       );
       if (problem) return { problem, notCounted };
-      if (there.notCounted > 0) notCounted.set(entityId, there.notCounted);
+      if (there.notCounted > 0)
+        notCounted.set(countKey(entityId, numbering.onMoves), there.notCounted);
     }
     return { problem: null, notCounted };
   }

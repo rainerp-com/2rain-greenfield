@@ -178,6 +178,9 @@ export const DOCGEN_TIME_SURFACE_READER = 150;
  * refuses it, so no line is drafted without the words its owner chose.
  */
 export const DOCGEN_WORDS_SURFACE_READER = 184;
+/** SMALL-GAPS-275: a button that names the stages that are ready to bill; an
+ * older reader refuses the unknown key. Provisional: renumbered at merge. */
+export const DOCGEN_READY_SURFACE_READER = 242;
 /** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
  * shares. */
 export const DOCGEN_SHARE_SURFACE_READER = 198;
@@ -1393,9 +1396,28 @@ export function documentGenerationProblems(
   def: VersionedNormalizedApplicationPackage,
 ): readonly { readonly operationId: string; readonly message: string }[] {
   return documentGenerationsOf(def).flatMap((decl) => {
-    const message = documentGenerationProblem(def, decl);
+    const message =
+      documentGenerationProblem(def, decl) ?? readyStagesProblem(def, decl);
     return message ? [{ operationId: decl.operationId, message }] : [];
   });
+}
+
+/** SMALL-GAPS-275: why a button cannot say what is ready to bill, or null. */
+export function readyStagesProblem(
+  def: VersionedNormalizedApplicationPackage,
+  decl: DocumentGenerationDeclaration,
+): string | null {
+  const { gateStateIds, readyStateIds, target } = decl;
+  if (!readyStateIds) return null;
+  if (target.kind !== 'bill' || target.lines.kind === 'time')
+    return `“${decl.label}” does not bill the lines of a record, so nothing can say what is still to bill.`;
+  const states = statesOf(def as Def, decl.sourceEntityId);
+  return new Set(readyStateIds).size !== readyStateIds.length ||
+    readyStateIds.some(
+      (id) => !states.has(id) || (gateStateIds && !gateStateIds.includes(id)),
+    )
+    ? `Choose stages in which “${decl.label}” can be pressed: a record is ready to bill only where it can be billed.`
+    : null;
 }
 
 /** The source's lifecycle states (a gate or hold state must be one). */

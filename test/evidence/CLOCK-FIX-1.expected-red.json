@@ -689,9 +689,9 @@
     {
       "name": "clock-fix-credit-waits-in-sql",
       "claim": "A set that brings a credit for corrected time is refused by the database, whatever was opened.",
-      "file": "db/migrations/0329_billing_rhythm.sql",
-      "original": " || @.kind == \"correctedTime\")",
-      "replacement": ")",
+      "file": "db/migrations/0332_linked_facts_closed.sql",
+      "original": " || @.kind == \"correctedTime\"",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
         "namePattern": "^finished goods are refused in words until the installer opens them by name, with a ruling$"
@@ -708,8 +708,8 @@
       "name": "clock-fix-credit-waits-in-worker",
       "claim": "A set that brings a credit for corrected time is refused by the worker, whatever was opened.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "            'kind=correctedTime',\n",
-      "replacement": "",
+      "original": "            'kind=correctedTime',\n            'kind=ready',\n",
+      "replacement": "            'kind=ready',\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"],
         "namePattern": "^prices that differ wait for a name of their own in a price rule set, and what no form writes for none$"

@@ -1,4 +1,5 @@
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
+import { billButtonsOf } from '../../../packages/runtime/src/bill-stages.js';
 import {
   OLD_TAX_CODES,
   TAX_TITLE,
@@ -489,6 +490,8 @@ import {
   pressRefusal,
   isDue,
   readReadyPage,
+  readyName,
+  type ReadyPart,
   READY_TO_BILL,
   leftOver,
   REST,
@@ -3123,7 +3126,13 @@ async function renderSurfaceRuntimeWithDataInContext(
         legalEntitySelection.length === 1 &&
         selection.selected.surfaceRole === 'list' &&
         // A line is billed with its record, on that record's list.
-        billsAlone(view, gateways.chargesSoFar, binding.query.sourceEntityId)
+        (billsAlone(
+          view,
+          gateways.chargesSoFar,
+          binding.query.sourceEntityId,
+        ) ||
+          readyButtonsOf(view, gateways, binding.query.sourceEntityId).length >
+            0)
       )
         data = {
           ...data,
@@ -6882,6 +6891,7 @@ export async function readListTotals({
   readonly text: (record: SemanticRecordDto, field: string) => string;
 }): Promise<ListTotals> {
   const rows = new Map<string, Record<string, string | { missing: string }>>();
+  const figures = new Map<string, SemanticRecordDto['values']>();
   for (const listed of records) {
     let record: SemanticRecordDto | undefined;
     let why = 'This total cannot be shown now.';
@@ -6909,6 +6919,17 @@ export async function readListTotals({
       listed.recordId,
       Object.fromEntries(fields.map((field) => [field, cell(field)])),
     );
+    // A figure that is kept from this person or not whole judges nothing.
+    figures.set(
+      listed.recordId,
+      Object.fromEntries(
+        fields.flatMap((field) =>
+          typeof cell(field) === 'string'
+            ? [[field, record!.values[field]!] as const]
+            : [],
+        ),
+      ),
+    );
   }
   const hidden = fields.filter(
     (field) =>
@@ -6918,7 +6939,7 @@ export async function readListTotals({
         return typeof cell === 'object' && cell.missing === NAME_NOT_SHOWN;
       }),
   );
-  return { hidden: new Set(hidden), rows };
+  return { hidden: new Set(hidden), rows, figures };
 }
 
 const readyPath = (
@@ -6938,6 +6959,74 @@ const readyTable = (heads: readonly string[], rows: readonly string[]) =>
 /** A cell with its column's name, which a phone shows beside the value. */
 const readyCell = (label: string, html: string) =>
   `<td data-label="${label}">${html}</td>`;
+
+/** SMALL-GAPS-275: said in place of a part whose amounts are not this person's. */
+export const NO_PRICES =
+  'This list shows prices and invoices, and you may not see both. Ask an owner of the business.';
+/** What is done and still to bill, by each button that bills it. */
+export function renderReadyLines(
+  label: string,
+  parts: readonly ReadyPart[],
+  title: string | undefined,
+  links: {
+    readonly record: (recordId: string) => string;
+    /** One part from a place on, or from its first record. */
+    readonly at: (part: number, after: string | null) => string;
+    readonly list: string;
+    readonly day: (zone: string, instant: string) => string;
+  },
+): string {
+  const heads = [
+    'Record',
+    'Customer',
+    'Still to bill, before tax',
+    'Done since',
+  ];
+  const part = ({ label: button, read }: ReadyPart, index: number) => {
+    if (read.status === 'withheld')
+      return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${NO_PRICES}</p></section>`;
+    const rows = read.rows.map(({ record, customer, since, amount }) => {
+      return `<tr>${[
+        readyCell(
+          heads[0]!,
+          `<a href="${escapeHtml(links.record(record.recordId))}">${escapeHtml(readyName(record, title))}</a>`,
+        ),
+        readyCell(heads[1]!, escapeHtml(customer ?? 'See the record')),
+        readyCell(
+          heads[2]!,
+          escapeHtml(amount.replace(/\d+\.\d+/gu, (one) => moneyText(one))),
+        ),
+        readyCell(
+          heads[3]!,
+          escapeHtml(since ? links.day(read.zone, since) : 'See the record'),
+        ),
+      ].join('')}</tr>`;
+    });
+    const looked = rows.length
+      ? 'Done, and not billed or billed only in part: the one that was done first on top. A draft invoice counts as billed while it stands.'
+      : `${
+          read.next || read.unread
+            ? 'Nothing this page looked at is known to be left to bill.'
+            : read.later
+              ? 'Nothing further on is left to bill.'
+              : 'Nothing that is done is left to bill.'
+        }${read.later ? ' There may be some on earlier pages.' : ''}`;
+    const more = [
+      ...(read.later
+        ? [
+            `<a class="secondary-action" href="${escapeHtml(links.at(index, null))}">Look from the first one again</a>`,
+          ]
+        : []),
+      ...(read.next
+        ? [
+            `<a class="secondary-action" href="${escapeHtml(links.at(index, read.next))}">Look at the next ones</a>`,
+          ]
+        : []),
+    ].join(' ');
+    return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${looked}${read.unread ? ` ${String(read.unread)} more ${read.unread === 1 ? 'is' : 'are'} done, but what is left to bill cannot be told to you here.` : ''}</p>${rows.length ? readyTable(heads, rows) : ''}${more ? `<p>${more}</p>` : ''}</section>`;
+  };
+  return `<header class="surface-heading"><div><h1>Ready to bill: ${escapeHtml(label)}</h1></div></header>${parts.map(part).join('')}<p><a href="${escapeHtml(links.list)}">Back to ${escapeHtml(label)}</a></p>`;
+}
 
 export function renderReadyPage(
   label: string,
@@ -7212,6 +7301,92 @@ async function linksToSend(
   };
 }
 
+/** SMALL-GAPS-275: the buttons whose owner said what is ready to bill. */
+const readyButtonsOf = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  entityId: string,
+) =>
+  gateways.unbilledLines?.ready
+    ? billButtonsOf(view, entityId).filter((b) => b.readyStateIds?.length)
+    : [];
+
+/** What is done and not billed in full, for a type a button bills. */
+async function readyLines(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  { selected, surfaces, navigation }: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+): Promise<SurfaceRuntimeResponse> {
+  const entityId = binding.query.sourceEntityId;
+  const buttons = readyButtonsOf(view, gateways, entityId);
+  const companies = legalEntitySelectionForSurface(binding, url);
+  if (
+    !buttons.length ||
+    companies.length !== 1 ||
+    selected.surfaceRole !== 'list'
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = { view, legalEntitySelection: [companies[0]!] };
+  // Each button's part stands at its own place in its own records.
+  const places = buttons.map((_, part) =>
+    url.searchParams.get(`after${String(part)}`),
+  );
+  const parts: ReadyPart[] = [];
+  for (const [part, button] of buttons.entries())
+    parts.push({
+      operationId: button.operationId,
+      label: button.label,
+      read: await gateways.unbilledLines!.ready!(
+        view,
+        companies[0]!,
+        button,
+        places[part] ?? null,
+      ),
+    });
+  const detail = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+  const list = surfaceHref(selected, undefined, false, context);
+  return {
+    statusCode: parts.every(({ read }) => read.status === 'withheld')
+      ? 403
+      : 200,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      renderReadyLines(
+        selected.label,
+        parts,
+        selected.list?.columns.find((column) => column.role === 'title')?.field,
+        {
+          record: (recordId) =>
+            detail ? surfaceHref(detail, recordId, false, context) : list,
+          at: (part, after) =>
+            `${readyPath(view, selected, companies, 1)}${places
+              .map((place, n) => {
+                const from = n === part ? after : place;
+                return from
+                  ? `&after${String(n)}=${encodeURIComponent(from)}`
+                  : '';
+              })
+              .join('')}`,
+          list,
+          day: (zone, instant) => reading(zone, true)(instant),
+        },
+      ),
+      workspaceContext,
+    ),
+  };
+}
+
 async function readyToBill(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -7224,7 +7399,14 @@ async function readyToBill(
   const { selected, surfaces, navigation } = selection;
   const route = await readyRoute(view, gateways, selection, binding, url);
   if (!route)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    return readyLines(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+    );
   const shell = (body: string, statusCode = 200) => ({
     statusCode,
     html: shellDocument(

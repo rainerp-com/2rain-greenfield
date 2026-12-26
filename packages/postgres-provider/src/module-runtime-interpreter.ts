@@ -460,13 +460,14 @@ import {
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
+import { linksBrought, linksDiffering } from './linked-record-facts.js';
 import {
   LINE_STOCK_PARTS_OUT,
   linePartsOut,
   linePartsOutRefusal,
 } from './line-stock-out.js';
 import { ownClockOuts } from './record-finish.js';
-import { factCatalogs, type FactSubject } from './record-facts.js';
+import { asRuntime, factCatalogs, type FactSubject } from './record-facts.js';
 import {
   creditLimitAnswer,
   figuresSeen,
@@ -2304,6 +2305,7 @@ export class PostgresModuleRuntimeInterpreter
               prepared.input,
               request.parentGuards,
               view.projections.operation.payload,
+              this.#documentNumbers,
             );
             generated.push(id);
             // TAKEN-LINE-1: a copied line is held as an added one is.
@@ -3769,6 +3771,7 @@ export class PostgresModuleRuntimeInterpreter
                     expanded,
                     request.readBackDefinition.selections,
                     this.#capabilityFactories,
+                    this.#documentNumbers,
                   );
                   await validateSelectionSources(
                     client,
@@ -4017,6 +4020,7 @@ export class PostgresModuleRuntimeInterpreter
                       expandDateTimeInputs(line, derivedSeed.input),
                       request.parentGuards,
                       request.view.projections.operation.payload,
+                      this.#documentNumbers,
                     );
                     await validateSelectionSources(
                       client,
@@ -4958,6 +4962,7 @@ export class PostgresModuleRuntimeInterpreter
         request.context,
         company,
         steps,
+        request.definition.operationId,
         () => under(() => lockActiveCompany(client, storage, company)),
         await under(() =>
           creditedCustomers(
@@ -5255,6 +5260,16 @@ export class PostgresModuleRuntimeInterpreter
       storage,
       request.definition.effect.entity.targetId,
     );
+    // SMALL-GAPS-275: B's own number, as when B's action is pressed by hand.
+    parsed = await withModuleRuntimeRole(client, () =>
+      assignDocumentNumbers(
+        client,
+        entity,
+        request.definition,
+        parsed,
+        this.#documentNumbers,
+      ),
+    );
     // POSTING-RULES-3 (review M-2): the compile refuses a linked step that
     // would skip a posting rule; this is its run-time backstop, so a caller
     // added tomorrow cannot move a ruled record past the kernel unseen.
@@ -5343,6 +5358,7 @@ export class PostgresModuleRuntimeInterpreter
           ),
           request.readBackDefinition.selections,
           this.#capabilityFactories,
+          this.#documentNumbers,
         );
         await validateSelectionSources(
           client,
@@ -12730,6 +12746,7 @@ async function executeMutationOnClient(
   input: MutationInput,
   readBackSelections: readonly { readonly fieldId: string }[],
   factories: readonly PostgresCapabilityOperationExecutorFactory[],
+  mode: DocumentNumberMode,
 ): Promise<SemanticRecordDto> {
   const definition = request.definition;
   // PART-FOR-JOB-1: an order's line that is for a line of a record. Nobody
@@ -12784,6 +12801,19 @@ async function executeMutationOnClient(
           ),
           { entityId: entity.entityId, recordId: input.recordId },
         );
+  // SMALL-GAPS-275: two links that differ already do not lock the record.
+  const differing = !linksJudged(mode)
+    ? null
+    : definition.effect.kind === 'createRecordEffect'
+      ? []
+      : await linksDiffering(
+          client,
+          storage,
+          parsePinnedOperationCatalog(
+            request.view.projections.operation.payload,
+          ),
+          { entityId: entity.entityId, recordId: input.recordId },
+        );
   const keepPartsOut = await partsOutKept(
     client,
     storage,
@@ -12800,6 +12830,7 @@ async function executeMutationOnClient(
         input,
         request.parentGuards,
         request.view.projections.operation.payload,
+        mode,
       );
       break;
     case 'updateRecordEffect':
@@ -12948,6 +12979,7 @@ async function executeMutationOnClient(
       input.recordId,
       definition.operationId,
       outside,
+      differing,
     );
   await settleHeldLine(client, storage, entity, request, input);
   const mixed = await directOrderMixed(client, storage, delivering);
@@ -13036,11 +13068,22 @@ async function assignDocumentNumbers(
 ): Promise<MutationInput> {
   if (definition.effect.kind === 'updateRecordEffect')
     return numberEarlierRecord(client, entity, definition, input);
+  // SMALL-GAPS-275: a move gives the numbers that name it, each time it is made.
+  const moves = definition.effect.kind === 'transitionStateEffect';
   const assigned =
-    definition.effect.kind === 'createRecordEffect'
+    moves || definition.effect.kind === 'createRecordEffect'
       ? (definition.inputContract?.assignedFields ?? [])
       : [];
   if (assigned.length === 0) return input;
+  const company = moves
+    ? entity.legalEntity
+      ? await readRecordCompany(client, entity, input.recordId, {
+          pinnedCompany: input.editCompany,
+          // The series before the row, as every list of steps takes them.
+          unlocked: true,
+        })
+      : null
+    : input.systemInput?.value;
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   for (const field of assigned) {
     if (Object.hasOwn(patch, field.fieldId))
@@ -13078,7 +13121,7 @@ async function assignDocumentNumbers(
       entity,
       column,
       field,
-      numberedCompany(entity, field, input.systemInput?.value),
+      numberedCompany(entity, field, company),
     );
   }
   return Object.freeze({ ...input, patch: Object.freeze(patch) });
@@ -13234,9 +13277,83 @@ export const typedNumberPattern = (prefix: string): string =>
     })
     .join('')}-([0-9]+)${BLANK}$`;
 
+/** A number as a series of any letters writes it. */
+const SERIES_NUMBER = '^[A-Z][A-Z0-9]*-[0-9]+$';
+
+/**
+ * SMALL-GAPS-275: the highest number with these letters, by company, that an
+ * action wrote over with a number of other letters. No record shows it any
+ * more, and somebody's paper does: the letters changed, the record was agreed
+ * again, and the letters went back. Each such record carries the other number
+ * now, so only those are looked up, in what their moves wrote; what a person
+ * typed and corrected was never given.
+ */
+async function writtenOver(
+  client: PoolClient,
+  entity: StorageEntity,
+  column: StorageEntity['columns'][number],
+  prefix: string,
+  company: string | null,
+): Promise<ReadonlyMap<string | null, bigint>> {
+  const stage = entity.columns.find(({ canonicalFieldId }) =>
+    canonicalFieldId.includes(':derived_state_field.'),
+  );
+  if (!stage) return new Map();
+  const owner = entity.legalEntity && quoted(entity.legalEntity.column);
+  const { rows: others } = await client.query<{
+    id: string;
+    company: string | null;
+    tenant: string;
+    environment: string;
+  }>(
+    `SELECT ${quoted(entity.recordIdentity.column)}::text AS id,
+            ${owner ? `${owner}::text` : 'NULL::text'} AS company,
+            tenant_id::text AS tenant, environment_id::text AS environment
+       FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(column.physicalName)} ~ $1
+        AND NOT starts_with(${quoted(column.physicalName)}, $2)
+        ${company === null ? '' : `AND ${owner!} = $3::uuid`}`,
+    [SERIES_NUMBER, `${prefix}-`, ...(company === null ? [] : [company])],
+  );
+  const [any] = others;
+  if (!any) return new Map();
+  const { rows } = await asRuntime(client, () =>
+    client.query<{ company: string | null; highest: string }>(
+      `SELECT r.company, max(n.digits::numeric)::text AS highest
+         FROM unnest($1::text[], $2::text[]) r(id, company)
+         JOIN platform.trust_business_change_documents d
+           ON d.tenant_id = $7::uuid
+          AND d.environment_id = $8::uuid
+          AND d.record_type = $3 AND d.record_id = r.id
+        CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+        CROSS JOIN LATERAL (VALUES (c#>>'{oldState,value}'), (c#>>'{newState,value}')) v(text)
+        CROSS JOIN LATERAL (SELECT (regexp_match(v.text, $4))[1] AS digits) n
+        WHERE d.invocation_outcome = 'SUCCEEDED' AND c->>'fieldId' = $5
+          AND n.digits IS NOT NULL
+          AND EXISTS (SELECT FROM jsonb_array_elements(d.changes) m
+                       WHERE m->>'fieldId' = $6)
+        GROUP BY r.company`,
+      [
+        others.map(({ id }) => id),
+        others.map((one) => one.company),
+        entity.entityId,
+        typedNumberPattern(prefix),
+        auditFieldId(column.canonicalFieldId),
+        auditFieldId(stage.canonicalFieldId),
+        any.tenant,
+        any.environment,
+      ],
+    ),
+  );
+  return new Map(rows.map((row) => [row.company, BigInt(row.highest)]));
+}
+
 /**
  * What the next number of a series is at this moment: one above the highest
  * that is there, archived records too, and never below the start.
+ * SMALL-GAPS-275: an owner's series counts what was written over as well.
  * NUMBER-OWN-1: a series of a company reads that company's records only. It is
  * given to a record only under the series' lock (`nextNumber`).
  */
@@ -13281,15 +13398,20 @@ export async function nextNumberNow(
     [pattern, ...(company === null ? [] : [company])],
   );
   const observed = highest.rows[0]?.highest ?? null;
-  return observed === null || BigInt(observed) < BigInt(field.start)
-    ? BigInt(field.start)
-    : BigInt(observed) + 1n;
+  const before = field.scope
+    ? await writtenOver(client, entity, column, field.prefix, company)
+    : new Map<string | null, bigint>();
+  return [observed === null ? null : BigInt(observed), ...before.values()]
+    .flatMap((given) => (given === null ? [] : [given + 1n]))
+    .reduce((a, b) => (b > a ? b : a), BigInt(field.start));
 }
 
 /** What stands in a field before its type is numbered by itself. */
 export interface NumbersThere {
   /** The highest number of each company (one entry for a shared type). */
   readonly highest: readonly bigint[];
+  /** The same of the numbers an action gave and wrote over since. */
+  readonly writtenOver: readonly bigint[];
   /** Whether there is more than one company, or numbers of a former one. */
   readonly severalCompanies: boolean;
   /** Live records whose value is no number with the prefix. */
@@ -13308,7 +13430,12 @@ export async function numbersThere(
   fieldId: string,
   prefix: string,
 ): Promise<NumbersThere> {
-  const none = { highest: [], severalCompanies: false, notCounted: 0 };
+  const none = {
+    highest: [],
+    writtenOver: [],
+    severalCompanies: false,
+    notCounted: 0,
+  };
   const entity = storage.entities.find((one) => one.entityId === entityId);
   const column = entity?.columns.find((c) => c.canonicalFieldId === fieldId);
   if (!entity || !column) return none;
@@ -13349,14 +13476,17 @@ export async function numbersThere(
               WHERE ${mine} AND archived_at IS NULL LIMIT 2`,
           )
         : { rows: [] };
+    const before = await writtenOver(client, entity, column, prefix, null);
     const known = new Set([
       ...live.map(({ company }) => company),
+      ...before.keys(),
       ...rows.flatMap((row) => (row.highest === null ? [] : [row.company])),
     ]);
     return {
       highest: rows.flatMap(({ highest }) =>
         highest === null ? [] : [BigInt(highest)],
       ),
+      writtenOver: [...before.values()],
       severalCompanies: known.size > 1,
       notCounted: rows.reduce((sum, { others }) => sum + Number(others), 0),
     };
@@ -13533,6 +13663,7 @@ async function insertRecord(
   input: MutationInput,
   parentGuards: readonly SemanticOperationParentGuard[],
   catalog: unknown,
+  mode: DocumentNumberMode,
 ): Promise<void> {
   const columns = ['tenant_id', 'environment_id', entity.recordIdentity.column];
   const values: unknown[] = [];
@@ -13643,7 +13774,16 @@ async function insertRecord(
      VALUES (${parameters.join(', ')})`,
     values,
   );
-  await requireStays(client, storage, catalog, entity.entityId, input.recordId);
+  await requireStays(
+    client,
+    storage,
+    catalog,
+    entity.entityId,
+    input.recordId,
+    undefined,
+    undefined,
+    linksJudged(mode) ? [] : null,
+  );
   if (entity.legalEntity) {
     // The company the row was written with, as stored by this insert.
     const slot = parameters[columns.indexOf(entity.legalEntity.column)];
@@ -13660,6 +13800,12 @@ async function insertRecord(
   }
 }
 
+/** SMALL-GAPS-275: release verification fills every link of its made-up records
+ * with a record of its own, so two of them never agree. As with a company's
+ * calculations, its rule is for real records and is not asked of these. */
+const linksJudged = (mode: DocumentNumberMode) =>
+  mode !== 'verificationSentinel';
+
 /** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,
  * whichever writer comes; the refusal rolls the write back. */
 async function requireStays(
@@ -13670,15 +13816,28 @@ async function requireStays(
   recordId: string,
   operationId?: string,
   before?: Awaited<ReturnType<typeof outsideBefore>>,
+  differing: Awaited<ReturnType<typeof linksDiffering>> | null = [],
 ): Promise<void> {
-  const sentence = await notWhileFinished(
-    client,
-    storage,
-    parsePinnedOperationCatalog(catalog),
-    { entityId, recordId, operationId },
-    recordNames(client, storage, new Map(), new Set()),
-    before,
-  );
+  const operations = parsePinnedOperationCatalog(catalog);
+  const names = recordNames(client, storage, new Map(), new Set());
+  const sentence =
+    (await notWhileFinished(
+      client,
+      storage,
+      operations,
+      { entityId, recordId, operationId },
+      names,
+      before,
+    )) ??
+    // SMALL-GAPS-275: whichever writer comes, two links lead to one record.
+    (differing &&
+      (await linksBrought(
+        client,
+        storage,
+        operations,
+        { entityId, recordId },
+        differing,
+      )));
   if (sentence)
     throw failure('MODULE_TRANSITION_GUARD_REFUSED', sentence, operationId);
 }

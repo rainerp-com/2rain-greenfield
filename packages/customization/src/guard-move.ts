@@ -59,7 +59,9 @@ import {
 import { settleEditLimits } from './apply/document.js';
 import {
   CountedRequirement,
+  LinkedActiveRequirement,
   LinkedHereRequirement,
+  LinksAgreeRequirement,
   TextGivenRequirement,
   recordFactCondition,
   recordFactOffers,
@@ -134,6 +136,9 @@ export const GuardMovePatch = z.strictObject({
     CountedRequirement,
     /** FORM-GAPS-1: a text this one action asks for, such as a reason. */
     TextGivenRequirement,
+    /** SMALL-GAPS-275: the linked record is still there; two links agree. */
+    LinkedActiveRequirement,
+    LinksAgreeRequirement,
     /** CREDIT-LIMIT-2: the customer stays within the credit limit. */
     CreditLimitRequirement,
     signedRequirement,
@@ -864,6 +869,8 @@ function ownCondition(
     case 'linkedHereIn':
     case 'countedInFull':
     case 'textGiven':
+    case 'linkedActive':
+    case 'linksAgree':
       return recordFactCondition(
         source,
         entityId,
@@ -937,13 +944,15 @@ export function signedGuardField(rule: {
 
 /** Which link or count a condition asks about, where it names one. */
 const askedOf = (one: MoveConditionDefinition) =>
-  'relationId' in one
-    ? one.relationId
-    : one.kind === 'countedInFull'
-      ? one.measureId
-      : one.kind === 'textGiven'
-        ? one.fieldId
-        : '';
+  one.kind === 'linksAgree'
+    ? [one.relationId, one.theirRelationId, one.ownRelationId].join('|')
+    : 'relationId' in one
+      ? one.relationId
+      : one.kind === 'countedInFull'
+        ? one.measureId
+        : one.kind === 'textGiven'
+          ? one.fieldId
+          : '';
 
 /**
  * BOOKING-EDGES-1: writes the condition on every move into the same stage, as
@@ -1014,7 +1023,9 @@ export function moveConditionSentence(
   if (
     condition.kind === 'linkedHereIn' ||
     condition.kind === 'countedInFull' ||
-    condition.kind === 'textGiven'
+    condition.kind === 'textGiven' ||
+    condition.kind === 'linkedActive' ||
+    condition.kind === 'linksAgree'
   )
     return recordFactSentence(source, entityId, type, moves, condition);
   if (condition.kind === 'notBooked')

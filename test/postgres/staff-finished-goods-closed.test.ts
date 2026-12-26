@@ -145,6 +145,8 @@ test('finished goods are refused in words until the installer opens them by name
           target: { lines: { share: { describe: 'x' } } },
         },
         { kind: 'declareDocumentGeneration', target: { kind: 'unusedTime' } },
+        // SMALL-GAPS-275: the list of what is ready to bill.
+        { kind: 'declareDocumentGeneration', target: { kind: 'ready' } },
         // SEVERAL-UNITS-1: a price on a line, and a later version of it.
         { kind: 'bindRatePlan', within: { record: 'r' } },
         { kind: 'addRatePlanVersion', ratePlan: { drafts: { within: {} } } },

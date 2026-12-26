@@ -39,6 +39,8 @@ export {
  *   lines measures;
  * - `creditLimit` (CREDIT-LIMIT-2): what the customer owes, what is agreed and
  *   not billed, and this record stay within the customer's credit limit;
+ * - `linkedActive`, `linksAgree` (SMALL-GAPS-275): the linked record is still
+ *   there, and two links lead to the same record (`linked-record-facts.ts`);
  * - `textGiven` (FORM-GAPS-1): a text of the record itself is filled in, such
  *   as a reason. It belongs to the one action that asks for it.
  *
@@ -129,6 +131,33 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     otherwise: z.literal('refuse'),
   }),
   z.strictObject({
+    kind: z.literal('linkedActive'),
+    /** A single stored link of the move's record type. */
+    relationId: id,
+    /** And one of its lines has all of these answers. */
+    line: z
+      .strictObject({
+        relationId: id,
+        answers: z
+          .array(z.strictObject({ fieldId: id, value: id }))
+          .min(1)
+          .max(4),
+      })
+      .optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('linksAgree'),
+    /** The link to the record in between, the link that one has, and this
+     * record's own link to the same record type. */
+    relationId: id,
+    theirRelationId: id,
+    ownRelationId: id,
+    /** And at every save that sets or changes one of its two links. */
+    saves: z.literal(true).optional(),
+    otherwise,
+  }),
+  z.strictObject({
     kind: z.literal('creditLimit'),
     /** The record's link to its customer, and the customer's limit. */
     relationId: id,
@@ -160,6 +189,16 @@ const creditCurrency = z.union([
   z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) }),
   z.strictObject({ fieldId: id }),
 ]);
+/** SMALL-GAPS-275: one link, what it is called, and what names its record: who
+ * may read it through `readQueryId` may be told. */
+const linkedName = z.strictObject({
+  relationId: id,
+  entityId: id,
+  words: z.string().min(1).max(200),
+  nameFieldId: id.optional(),
+  readQueryId: id,
+});
+export type LinkedName = z.infer<typeof linkedName>;
 /** The compiled condition a move's catalog effect carries. */
 export const CompiledMoveCondition = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -248,6 +287,38 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     fieldId: id,
     fieldLabel: z.string().min(1).max(120),
     otherwise: z.literal('refuse'),
+  }),
+  z.strictObject({
+    kind: z.literal('linkedActive'),
+    link: linkedName,
+    line: z
+      .strictObject({
+        relationId: id,
+        entityId: id,
+        label: z.string().min(1).max(120),
+        answers: z
+          .array(
+            z.strictObject({
+              fieldId: id,
+              value: id,
+              /** "Role status is Active". */
+              words: z.string().min(1).max(300),
+            }),
+          )
+          .min(1)
+          .max(4),
+      })
+      .optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('linksAgree'),
+    entityId: id,
+    through: linkedName,
+    theirs: linkedName,
+    own: linkedName,
+    saves: z.literal(true).optional(),
+    otherwise,
   }),
   z.strictObject({
     kind: z.literal('creditLimit'),
@@ -393,13 +464,17 @@ export function moveConditionProblem(
           conditions.map((c) =>
             c.kind === 'linkedIn' || c.kind === 'linkedHereIn'
               ? `${c.kind === 'linkedIn' ? '' : 'here:'}${c.relationId}:${c.otherwise}`
-              : c.kind === 'linesIn'
-                ? `${c.relationId}:${c.fieldId}`
-                : c.kind === 'countedInFull'
-                  ? c.measureId
-                  : c.kind === 'textGiven'
-                    ? c.fieldId
-                    : c.kind,
+              : c.kind === 'linkedActive'
+                ? `active:${c.relationId}`
+                : c.kind === 'linksAgree'
+                  ? `agree:${c.relationId}:${c.theirRelationId}:${c.ownRelationId}`
+                  : c.kind === 'linesIn'
+                    ? `${c.relationId}:${c.fieldId}`
+                    : c.kind === 'countedInFull'
+                      ? c.measureId
+                      : c.kind === 'textGiven'
+                        ? c.fieldId
+                        : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -769,6 +844,30 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   /** FORM-GAPS-1: the text this action asks for is not written yet. */
   textGiven: (subject: string, field: string) =>
     `“${field}” on ${subject} is empty. Write it there first.`,
+  /** SMALL-GAPS-275: the linked record was archived or merged away. */
+  linkedGone: (words: string, name: string | null) =>
+    `${name ? `${words} ${name}` : `The ${words} of this record`} is no longer active: it was archived or merged into another one.`,
+  /** SMALL-GAPS-275: it has no line with the answers the owner named. */
+  linkedWithout: (
+    words: string,
+    name: string | null,
+    line: string,
+    answers: readonly string[],
+  ) =>
+    `${name ? `${words} ${name}` : `The ${words} of this record`} has no ${line} where ${answers.join(' and ')}.`,
+  /** SMALL-GAPS-275: two links lead to two records, named where this person
+   * may read them; `theirs` is `none` where the one in between names nobody. */
+  linksDiffer: (
+    through: { readonly words: string; readonly name: string | null },
+    theirs: { readonly words: string; readonly name: string | null | 'none' },
+    own: { readonly words: string; readonly name: string | null },
+  ) =>
+    through.name && theirs.name && own.name
+      ? `${through.words} ${through.name} names ${theirs.name === 'none' ? 'nobody' : theirs.name} as ${theirs.words}, and this record names ${own.name} as ${own.words}.`
+      : `The ${theirs.words} of the linked ${through.words} is not the ${own.words} of this record.`,
+  /** The same at a save: nothing was written. */
+  notSaved: (fact: string) =>
+    `${fact} Nothing was saved. Choose the two that belong together.`,
   /** FACTS-1: somebody holds what the fact is about at this very moment. */
   busy: (subject: string) =>
     `Something that belongs to ${subject} is being changed by somebody else at this moment. Nothing was changed. Try again.`,

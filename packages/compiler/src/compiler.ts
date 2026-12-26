@@ -238,6 +238,7 @@ import { guardableMachineIds } from './workflows.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
 import { givenTextProblem } from '../../canonical-model/src/given-text.js';
+import { moveNumberingProblem } from '../../canonical-model/src/field-numbering.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
 import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
 import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
@@ -1263,6 +1264,26 @@ function compileApplicationInternal(
             conditionProblem.subject,
           ),
           rule: conditionProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // SMALL-GAPS-275: every way an action is made gives its number.
+  const numberProblem = moveNumberingProblem(
+    packageRevision,
+    guardableMachineIds(packageRevision),
+  );
+  if (numberProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.fields.numbering',
+            numberProblem.subject,
+          ),
+          rule: numberProblem.rule,
         },
       ],
       maximumDiagnostics,

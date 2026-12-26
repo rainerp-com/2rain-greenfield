@@ -1,4 +1,8 @@
 import {
+  draftReadyStages,
+  type ReadyButton,
+} from '../../../packages/customization/src/ready-to-bill-draft.js';
+import {
   draftTaxRules,
   taxRulesSentences,
 } from '../../../packages/customization/src/tax-rules-draft.js';
@@ -370,6 +374,7 @@ interface CustomizationTargets {
   readonly lineBilling?: ServiceTargets['lineBilling'];
   readonly shareBilling?: ServiceTargets['shareBilling'];
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
+  readonly readyButtons?: ServiceTargets['readyButtons'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly salesTax?: ServiceTargets['salesTax'];
   readonly taxRules?: ServiceTargets['taxRules'];
@@ -1544,6 +1549,21 @@ export async function renderCustomizeScreen(
               `<section class="panel" aria-label="Words preview"><p>${escapeHtml(sentence)}</p><p>Invoices that are already issued do not change.</p></section>`,
             );
           }
+          // SMALL-GAPS-275: which stages of its record are ready to bill.
+          if (submission.readyButton !== undefined)
+            return drafted(
+              await service.draft(
+                draftReadyStages((await loadTargets()).readyButtons ?? [], {
+                  button: String(submission.readyButton),
+                  states: Object.keys(submission)
+                    .filter((name) => name.startsWith('stage:'))
+                    .map((name) => name.slice('stage:'.length)),
+                }),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+            );
           // HOURS-TO-BILL-1: clocked time, by the drafter's own builder.
           if (submission.timeMapping !== undefined) {
             const targets = (await loadTargets()).timeBilling ?? [];
@@ -2962,6 +2982,7 @@ function overviewGroups(
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(billingOffers(targets)),
         wordedButtonForm(targets.wordedButtons ?? []),
+        readyButtonForms(targets.readyButtons ?? []),
         timeBillingForms(targets.timeBilling ?? []) +
           lineTimeNotBilled(targets),
         collectForms(targets.collect ?? []),
@@ -7035,12 +7056,21 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
       : []),
     // FACTS-1: the records that link here, and a count of the lines.
     ...recordFactForms(target).map(
-      ({ legend, about, requires, given: [name, value], ask, boxes, alone }) =>
+      ({
+        legend,
+        about,
+        requires,
+        given: [name, value],
+        ask,
+        choices = [],
+        boxes,
+        alone,
+      }) =>
         form(
           legend,
           about,
           requires,
-          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
+          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${choices.map((one) => `<p>${escapeHtml(one.ask)}</p>${one.selects.map((select) => `<label>${escapeHtml(select.label)} <select name="${escapeHtml(select.name)}"><option value="">Not looked at</option>${select.options.map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`).join('')}</select></label>`).join(' ')}`).join('')}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
           alone,
         ),
     ),
@@ -7176,6 +7206,16 @@ export function billStageAnswers(
 function lineBillingForm(targets: readonly LineBillingTarget[]): string {
   if (!targets.length) return '';
   return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the amounts of its lines for that customer in the record’s currency, earned on the day you press it. A choice that says “what was taken” bills the quantity its confirmed slips took, times the price, earned on the day it was taken. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label>${targets.some((t) => t.words) ? lineWordsMode('billWords', true) : ''}<label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label>${lineBillingStages(targets)}<button type="submit">Preview change</button></fieldset></form>`;
+}
+
+/** SMALL-GAPS-275: one form for each button that bills the lines of a record. */
+function readyButtonForms(buttons: readonly ReadyButton[]): string {
+  return buttons
+    .map(
+      (one) =>
+        `<form method="post"><fieldset class="panel"><legend>Ready to bill: ${escapeHtml(one.description)}</legend><p>Tick the stages that mean the work is done. The list then has a page “Ready to bill” with the records in them that “${escapeHtml(one.label)}” has not billed in full, and what is still to bill. Tick none to take the page away.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="readyButton" value="${escapeHtml(one.button)}">${one.stages.map((stage) => `<label><input type="checkbox" name="stage:${escapeHtml(stage.id)}"${one.now.includes(stage.id) ? ' checked' : ''}> ${escapeHtml(stage.label)}</label>`).join(' ')}<button type="submit">Preview change</button></fieldset></form>`,
+    )
+    .join('');
 }
 
 /** INVOICE-WORDS-1: a live button's words, chosen on a page of their own. */

@@ -277,6 +277,7 @@ export function keptWhileLinks(
   });
 }
 
+const LOOKS_AT_ARCHIVED = new Set<unknown>(['linkedActive', 'linksAgree']);
 /** Every ID a part of the design names, but in what only shows or reads it. */
 function namedIn(revision: unknown): ReadonlySet<string> {
   const shown = new Set([
@@ -293,6 +294,8 @@ function namedIn(revision: unknown): ReadonlySet<string> {
   const walk = (value: unknown): void => {
     if (typeof value === 'string') found.add(value);
     else if (Array.isArray(value)) value.forEach(walk);
+    // SMALL-GAPS-275: these two look at an archived record themselves.
+    else if (LOOKS_AT_ARCHIVED.has((value as Json | null)?.kind)) return;
     else if (value && typeof value === 'object')
       for (const [key, part] of Object.entries(value))
         // The generic "set this link", and these rules themselves.

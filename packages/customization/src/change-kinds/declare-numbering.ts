@@ -26,6 +26,9 @@ export const NumberingPatch = z.strictObject({
     .string()
     .regex(/^\d{1,9}$/u)
     .optional(),
+  /** SMALL-GAPS-275: listed actions that give the number; none, the first
+   * save does. */
+  onMoves: z.array(draftId).max(8).optional(),
   /** Records that are there already and have no number. */
   earlier: z.enum(['keep', 'inOrder']).optional(),
   /** The number becomes what a record is called by. */
@@ -45,7 +48,7 @@ export const numberingKind = defineChangeKind({
     code: 'CUSTOMIZE_NUMBERING_INVALID',
     repairable: true,
     rules: [
-      'declareNumbering names a listed record type you built: not lines, not a type that gets its number when it is issued, not a slip the platform makes. Give prefix (capital letters or digits, first a letter, not V alone) and start (1 or higher, written with its zeros). The number stands in one listed text field that nothing else fills, or in a new field with a label the type does not use yet, never both. One type has one numbering: naming it again changes prefix and start only. name "yes" on a new field needs earlier "inOrder". remove "yes" is refused when the type is not numbered. It is refused when it changes nothing.',
+      'declareNumbering names a listed record type you built: not lines, not a type that gets its number when it is issued, not a slip the platform makes. Give prefix (capital letters or digits, first a letter, not V alone) and start (1 or higher, written with its zeros). The number stands in one listed text field that nothing else fills, or in a new field with a label the type does not use yet, never both. One type has one number at its first save and one given by actions (onMoves, listed actions), with other letters; naming one again changes prefix, start and the actions only. onMoves goes without name and with earlier left out or "keep". name "yes" on a new field needs earlier "inOrder". remove "yes" is refused when the type is not numbered. It is refused when it changes nothing.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -54,7 +57,7 @@ export const numberingKind = defineChangeKind({
   drafter: {
     input: NumberingDraft,
     guidance:
-      'Use declareNumbering when records of a type the owner built should number themselves ("jobs get J-0101, J-0102", "number the agreements"). prefix is the letters before the dash, start the first number as it is shown: "0101" gives J-0101. A record gets its number once, at its first save; nobody types or changes it. Each company counts on its own. numberField: a listed text field people typed the number in until now; its typed numbers stay. Otherwise leave numberField out and give label for a new field, for example "Job number". earlier says what records from before may get: "inOrder" adds a press “Give numbers” to their list, which gives those without a number one each, the oldest first, after the highest there is; "keep" leaves them without. The first number must be above every number with those letters that is there already. Ask the owner if they did not say and records may exist. name "yes" calls the records by the number on pages, in lists and in links. remove "yes" alone takes numbering off and keeps every number. It cannot number lines, invoices or payments, put a year or a place in the number, or give a number at a later stage. Publishing adds no permissions.',
+      'Use declareNumbering when records of a type the owner built should number themselves ("jobs get J-0101, J-0102", "number the agreements"). prefix is the letters before the dash, start the first number as it is shown: "0101" gives J-0101. A record gets its number once, at its first save; nobody types or changes it. Each company counts on its own. numberField: a listed text field people typed the number in until now; its typed numbers stay. Otherwise leave numberField out and give label for a new field, for example "Job number". earlier says what records from before may get: "inOrder" adds a press “Give numbers” to their list, which gives those without a number one each, the oldest first, after the highest there is; "keep" leaves them without. The first number must be above every number with those letters that is there already. Ask the owner if they did not say and records may exist. name "yes" calls the records by the number on pages, in lists and in links. remove "yes" alone takes numbering off and keeps every number. It cannot number lines, invoices or payments, put a year or a place in the number. onMoves with the IDs of listed actions of that type gives a second number ("the contract gets C-0001 when it is agreed"): each time one of them is made the record gets the next number, going back keeps it. With two numbers, remove needs numberField. Publishing adds no permissions.',
     examples: [
       {
         kind: 'declareNumbering',
@@ -94,6 +97,13 @@ export const numberingKind = defineChangeKind({
         label: 'or a new field with this name, for example Job number',
         control: 'text',
         maxLength: 80,
+      },
+      {
+        name: 'onMoves',
+        label:
+          'Give it when one of these actions is made, each time (none ticked: once, when the record is first saved). A record can have one number of each kind.',
+        control: 'checkboxes',
+        options: (offer) => (offer as NumberingOffer).moves ?? [],
       },
       {
         name: 'earlier',

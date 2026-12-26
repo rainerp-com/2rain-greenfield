@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
-import { OWN_NUMBERING_OPERATION_READER } from '../../packages/canonical-model/src/field-numbering.js';
+import {
+  MOVE_NUMBERING_OPERATION_READER,
+  OWN_NUMBERING_OPERATION_READER,
+} from '../../packages/canonical-model/src/field-numbering.js';
 import {
   CLOCK_STAGE_OPERATION_READER,
   CORRECTED_TIME_SURFACE_READER,
@@ -59,7 +62,9 @@ import {
   bindLineTotals,
   parseCompiledRollups,
 } from '../../packages/canonical-model/src/line-totals.js';
+import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
+  DOCGEN_READY_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
 } from '../../packages/canonical-model/src/document-generation.js';
@@ -316,6 +321,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLING_STARTED_DAYS_SURFACE_READER,
     // MARKUP-1, in the family of operations.
     MARKED_UP_OPERATION_READER,
+    // SMALL-GAPS-275: one in the family of pages, two of operations.
+    DOCGEN_READY_SURFACE_READER,
+    LINKED_RECORD_OPERATION_READER,
+    MOVE_NUMBERING_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

@@ -19,6 +19,7 @@ import {
   moneyText,
   readDeclaredListState,
 } from './list-declaration.js';
+import type { ReadyLines } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import type { PressNotes } from './press-notes.js';
 import { withheldListNames } from './withheld-names.js';
 
@@ -153,7 +154,7 @@ export async function readReadyPage(
         .filter(({ recordId }) => read.overBilled?.includes(recordId))
         .map((record) => ({
           recordId: record.recordId,
-          name: nameOf(record, title?.field),
+          name: readyName(record, title?.field),
         })),
     };
   return {
@@ -168,7 +169,7 @@ export async function readReadyPage(
             {
               recordId: record.recordId,
               revision: record.revision,
-              name: nameOf(record, title?.field),
+              name: readyName(record, title?.field),
               customer: customerOf(record, charge),
               charge,
             },
@@ -177,7 +178,10 @@ export async function readReadyPage(
     }),
   };
 }
-const nameOf = (record: SemanticRecordDto, field: string | undefined) => {
+export const readyName = (
+  record: SemanticRecordDto,
+  field: string | undefined,
+) => {
   const value = field === undefined ? undefined : record.values[field];
   return typeof value === 'string' && value ? value : 'Record without a name';
 };
@@ -228,4 +232,12 @@ export interface PressOutcome {
   readonly reason: string;
   /** What the press said, as this person may read it (`pressNotes`). */
   readonly notes?: PressNotes;
+}
+
+/** SMALL-GAPS-275: one button's part of the page: what is done and what of it
+ * is still to bill. It only shows; each record is billed on its own page. */
+export interface ReadyPart {
+  readonly operationId: string;
+  readonly label: string;
+  readonly read: ReadyLines;
 }

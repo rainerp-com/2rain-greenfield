@@ -7,6 +7,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { moveId } from '../helpers/move-number-fixture.js';
 import { hireSteps, hireType, INVOICE } from '../helpers/proof-hire-designs.js';
 import { entity } from '../helpers/proof-names.js';
 import {
@@ -65,24 +66,35 @@ test('S34, S36: one page enters tax codes and registrations', () => {
   );
 });
 
-test('S41: a hire has one number of its own, given when it is made; a second one is refused', () => {
+test('S41: a hire has its quote number when it is made, and its contract number when it is agreed', () => {
   const shipped = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Record<string, unknown>;
-  const number = (label: string, prefix: string): Step => ({
+  const number = (label: string, prefix: string, action?: string): Step => ({
     name: label,
-    draft: () => ({
+    draft: (authored) => ({
       kind: 'declareNumbering',
       entity: entity('custom_hires'),
       label,
       prefix,
       start: '1',
-      earlier: 'inOrder',
+      ...(action
+        ? { onMoves: [moveId(authored, 'custom_hires', action)] }
+        : { earlier: 'inOrder' }),
     }),
   });
   const quote = number('Quote number', 'Q');
   assert.deepEqual(tryStepsOn(shipped, [...HIRES, quote]).failed, []);
-  // The contract's own number, at another stage, is what is still missing.
+  // SMALL-GAPS-275: the contract's own number comes with the action.
+  assert.deepEqual(
+    tryStepsOn(shipped, [
+      ...HIRES,
+      quote,
+      number('Contract number', 'C', 'Agree'),
+    ]).failed,
+    [],
+  );
+  // Two numbers at the first save are still refused.
   const { failed } = tryStepsOn(shipped, [
     ...HIRES,
     quote,

@@ -21,6 +21,7 @@ import type {
 import type { DocumentGenerationDeclaration } from '../../../packages/canonical-model/src/document-generation-schema.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { ReadyLines } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 
 export interface UnbilledLinesGateway {
@@ -54,6 +55,13 @@ export interface UnbilledLinesGateway {
     company: string,
     record: { readonly entityId: string; readonly recordId: string },
   ): Promise<readonly string[]>;
+  /** SMALL-GAPS-275: what is done and not billed in full, oldest first. */
+  ready?(
+    view: RequestRuntimeView,
+    company: string,
+    button: DocumentGenerationDeclaration,
+    after: string | null,
+  ): Promise<ReadyLines>;
   drafts(
     view: RequestRuntimeView,
     company: string,

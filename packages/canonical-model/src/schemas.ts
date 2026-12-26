@@ -3412,6 +3412,11 @@ export const FieldNumberingSchema = z.strictObject({
    */
   scope: z.enum(['tenant', 'legalEntity']).optional(),
   /**
+   * SMALL-GAPS-275: the actions that give the number, each time one of them is
+   * made; a create gives none. Any other action leaves the number as it is.
+   */
+  onMoves: z.array(CanonicalIdSchema).min(1).max(8).optional(),
+  /**
    * NUMBER-OWN-1: records without a number may get one by a press on their
    * list, in the order they were made. Absent, they stay without. Only a
    * create-time number that names its scope declares it.
