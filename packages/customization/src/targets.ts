@@ -110,6 +110,7 @@ import {
   type RatePlanBindingTargets,
 } from './billing-binding-draft.js';
 import { wordedButtons, type WordedButton } from './line-words-draft.js';
+import { pressUndoTargets, type PressUndoTarget } from './press-undo-draft.js';
 import {
   lineBillingTargets,
   shareBillingTargets,
@@ -337,6 +338,8 @@ export interface CustomizationTargets {
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
+  /** START-UNDO-1: presses whose records one button can take back. */
+  readonly pressUndos?: readonly PressUndoTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
@@ -2330,6 +2333,7 @@ function formOffers(definition: unknown): {
   salesTax?: readonly SalesTaxTarget[];
   madeTotals?: readonly MadeTotalOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
+  pressUndos?: readonly PressUndoTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
   bookingSlotPeriods?: readonly SlotPeriodTarget[];
@@ -2430,6 +2434,7 @@ function formOffers(definition: unknown): {
     () => documentGenerationTargets(definition),
     [],
   );
+  const pressUndos = safe('press undo', () => pressUndoTargets(definition), []);
   const bookingSlotTasks = safe(
     'booking role Tasks',
     () => bookingSlotTasksTargets(definition),
@@ -2480,6 +2485,7 @@ function formOffers(definition: unknown): {
     ...(salesTax.length ? { salesTax } : {}),
     ...(taxRules.length ? { taxRules } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
+    ...(pressUndos.length ? { pressUndos } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),

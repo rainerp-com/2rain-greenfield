@@ -1013,6 +1013,12 @@ export function linkableAction(
                 .map((stage) => stage.id),
           ),
         };
+      if (kind === 'takeBack')
+        return {
+          kind: null,
+          problem:
+            'Undoing a press cannot be a step: a person reads first what it takes back. Use its own button.',
+        };
       return {
         kind: null,
         problem:

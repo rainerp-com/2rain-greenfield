@@ -211,7 +211,13 @@ export const STAFF_PARTS_CLOSED: Readonly<
     extendLifecycle: ['stock', 'cancels', 'waitsFrom'],
     addLinkedStep: ['madeBy'],
     declareLineStock: ['beforeApproval'],
-    declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
+    // START-UNDO-1: one yes that calls off all that a press made.
+    declareDocumentGeneration: [
+      'perLinked',
+      'share',
+      'kind=unusedTime',
+      'kind=takeBack',
+    ],
     // REPEAT-BILL-1: drafts made with nobody pressing.
     declarePreparedBills: ['prepare'],
     // PRICE-KIND-1: prices that differ by what is billed.
@@ -333,6 +339,9 @@ const onNoForm = (change: unknown): boolean => {
           ['perLinked', 'share', 'kind=unusedTime', 'kind=correctedTime'].some(
             (part) => carries(one, part),
           )) ||
+        // START-UNDO-1: one yes that calls off all that a press made.
+        (one.kind === 'declareDocumentGeneration' &&
+          carries(one, 'kind=takeBack')) ||
         (one.kind === 'addBookingSlotTasks' &&
           ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
             carries(one, part),

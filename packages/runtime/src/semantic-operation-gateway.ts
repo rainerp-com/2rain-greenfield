@@ -222,6 +222,7 @@ import {
   StepOutcomeChanged,
   withDueDate,
 } from './step-actions.js';
+import { TAKE_BACK_READ } from '../../canonical-model/src/press-undo.js';
 import {
   boundFollowersOf,
   type BoundFollower,
@@ -243,6 +244,7 @@ import {
   type FollowRecord,
   type FollowRequest,
 } from './record-follows-press.js';
+import { operationFaultOf } from './operation-fault.js';
 import {
   otherHalves,
   PAIRED_ARGUMENT,
@@ -1445,9 +1447,43 @@ export interface TaskStepPreviewRequest {
   /** COUNT-BOOKS-1: what was typed for `asks`, by its id. */
   readonly answers?: Readonly<Record<string, string>>;
 }
+/**
+ * START-UNDO-1: what taking a press back would do now: a refusal in words, or
+ * the actions to press, in their order. `digest` is what the person read; the
+ * same plan, read again under the locks, has to give it.
+ */
+export interface TakeBackPlan {
+  readonly refusal: string | null;
+  /** The pressed record's own, as it is stored. */
+  readonly company: string;
+  readonly revision: number;
+  readonly records: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly revision: number;
+    readonly operationId: string;
+  }[];
+  /** The pressed record's own way back, for an action that moved it. */
+  readonly back: { readonly operationId: string } | null;
+  readonly digest: string;
+}
+/** The executor's part: it reads, and writes the receipt of what was done. */
+export interface TakeBackHost {
+  plan(
+    request: Pick<
+      TaskStepPreviewRequest,
+      'view' | 'context' | 'definition' | 'recordId'
+    >,
+  ): Promise<TakeBackPlan | null>;
+  /** Runs the undo's own operation, whose receipt names `plan` as done. */
+  record<T>(plan: TakeBackPlan, run: () => Promise<T>): Promise<T>;
+}
 export type TaskStepPreview =
   | ({
       readonly kind: 'preview';
+      /** START-UNDO-1: the actions its yes presses as well, each with a right
+       * of its own: without one of them the person reads so instead. */
+      readonly needs?: readonly string[];
       /** COUNT-BOOKS-1: keys the confirmed input carries beside the record,
        * so the yes is bound to what this says. */
       readonly carries?: Readonly<Record<string, ImmutableJsonValue>>;
@@ -1515,6 +1551,7 @@ export interface RegisteredCapabilityOperationExecutor {
   previewTaskStep?(
     request: TaskStepPreviewRequest,
   ): Promise<TaskStepPreview | null>;
+  readonly takeBack?: TakeBackHost;
   /** COUNT-BOOKS-1: see the gateway's own `showsFiguresFirst`. */
   showsFiguresFirst?(
     request: Omit<TaskStepPreviewRequest, 'recordId' | 'expectedRevision'> & {
@@ -3208,13 +3245,32 @@ export class SemanticOperationGateway {
       'eligible'
     )
       throw new SemanticOperationPolicyDeniedError(operationId, view);
-    return executor.previewTaskStep({
+    const preview = await executor.previewTaskStep({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,
       readBackDefinition,
       ...at,
     });
+    if (preview?.kind !== 'preview' || !preview.needs) return preview;
+    const { needs, ...shown } = preview;
+    const refusal = await this.#withoutRight(view, needs, at.company);
+    return refusal ? { kind: 'refused', message: refusal } : shown;
+  }
+
+  /** START-UNDO-1: which of these actions the person may not press here. */
+  async #withoutRight(
+    view: IssuedRequestRuntimeView,
+    operationIds: readonly string[],
+    company: string,
+  ): Promise<string | null> {
+    const catalog = readPinnedOperationCatalog(view);
+    for (const id of operationIds)
+      if (
+        (await this.previewTaskEligibility(view, [id], company)) !== 'eligible'
+      )
+        return `You may not press “${catalog.find((op) => op.operationId === id)?.label ?? 'one of the actions this needs'}”, and undoing this needs it. Nothing was undone. Ask somebody who may.`;
+    return null;
   }
 
   /**
@@ -4186,6 +4242,13 @@ export class SemanticOperationGateway {
       if (paired)
         return this.#invokePaired(view, definition, paired, invocation);
     }
+    // START-UNDO-1: all that a press made, called off in one commit.
+    if (
+      definition?.lifecycle === 'active' &&
+      isRegisteredCapabilityOperation(definition) &&
+      takeBackPress(view, definition.operationId)
+    )
+      return this.#invokeTakeBack(view, requestInput, invocation, definition);
     // STEPS-1 (c): a list with an engine action is one commit around the
     // ordinary door of each. No release has one that also opens a record.
     return definition &&
@@ -4193,6 +4256,191 @@ export class SemanticOperationGateway {
       actionSteps(definition.effect.linkedSteps).length
       ? this.#invokeActionList(view, definition, requestInput, invocation)
       : this.#invokeOne(view, requestInput, invocation);
+  }
+
+  /**
+   * START-UNDO-1: takes back all that one press made: each record by its own
+   * action, through its ordinary door and with the person's own right, then
+   * the pressed record by its own, then the receipt with the reason. The plan
+   * is read again under the locks of all of them and has to be the one the
+   * person read; anything else undoes the whole. A refused attempt is written
+   * after that, so it is kept.
+   */
+  async #invokeTakeBack(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredCapabilityOperationDefinition,
+  ): Promise<SemanticOperationResultEnvelope> {
+    this.mediation.assertInvocation(view, invocation);
+    const host = this.executor?.follows;
+    const own = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    )?.takeBack;
+    const { operationId } = definition;
+    // Release verification runs the operation by itself, which then refuses:
+    // it has nothing to take back.
+    if (!host || !own || host.verifying())
+      return this.#invokeOne(view, requestInput, invocation);
+    const request = parseSemanticOperationRequest(requestInput);
+    const input = isRecord(request.input) ? request.input : {};
+    const { recordId } = input;
+    const entityId = actedOn(view, definition);
+    try {
+      if (host.inside(view))
+        throw takeBackRefusal(
+          'Undoing a press is done by itself, on the page of the record.',
+        );
+      if (typeof recordId !== 'string' || !entityId)
+        throw new MalformedSemanticOperationRequestError(
+          'an undo names its record',
+        );
+      await this.#requireOwn(view, operationId, recordId);
+      const asked = {
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        recordId,
+      };
+      const once = () =>
+        host.together(
+          view,
+          attemptIdOf([request.idempotencyKey]),
+          false,
+          async () => {
+            const before = await own.plan(asked);
+            // The ordinary door says it as of any record that is not there.
+            if (!before) return this.#invokeOne(view, requestInput, invocation);
+            const { company } = before;
+            const opened = await host.open(view, {
+              operationId,
+              idempotencyKey: request.idempotencyKey,
+              company,
+              records: [
+                { entityId, recordId },
+                ...before.records.map((one) => ({
+                  entityId: one.entityId,
+                  recordId: one.recordId,
+                })),
+              ],
+              named: [],
+              steps: takenBackSteps(before),
+              entries: [],
+            });
+            const receipt = () =>
+              this.#invokeOne(view, requestInput, invocation, true);
+            // Sent again: the first try's receipt answers.
+            if (opened === 'done') return receipt();
+            if (typeof input[TAKE_BACK_READ] !== 'string')
+              throw takeBackRefusal(
+                `Nothing was undone. Read first what “${definition.label ?? 'this'}” takes back: a person does that on the page of the record itself.`,
+              );
+            const plan = await own.plan(asked);
+            if (plan?.refusal) throw takeBackRefusal(plan.refusal);
+            if (
+              !plan ||
+              plan.revision !== input.expectedRevision ||
+              plan.digest !== input[TAKE_BACK_READ]
+            )
+              throw takeBackRefusal(
+                'Something changed since you read this. Look at it again; nothing was undone.',
+              );
+            const refusal = await this.#withoutRight(
+              view,
+              [
+                ...new Set([
+                  ...plan.records.map((one) => one.operationId),
+                  ...(plan.back ? [plan.back.operationId] : []),
+                ]),
+              ],
+              company,
+            );
+            if (refusal) throw takeBackRefusal(refusal);
+            const press = async (
+              deed: string,
+              at: { readonly recordId: string; readonly revision: number },
+              name: string,
+            ) => {
+              const key = stepRequestKey(request.idempotencyKey, name);
+              const given = {
+                recordId: at.recordId,
+                expectedRevision: at.revision,
+              };
+              const action = readPinnedOperationCatalog(view).find(
+                (op) => op.operationId === deed,
+              );
+              const result = await host.asPart(view, key, (child) =>
+                this.invoke(
+                  child,
+                  Object.freeze({
+                    operationId: deed,
+                    idempotencyKey: key,
+                    input: given,
+                    confirmationGrant:
+                      action?.confirmation === 'humanRequired'
+                        ? this.mediation.issueOrdinaryGrant(child, deed, given)
+                        : null,
+                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  }),
+                  this.mediation.issueInvocation(
+                    child,
+                    invocation.channel,
+                    company,
+                  ),
+                ),
+              );
+              if (result.outcome !== 'succeeded')
+                throw takeBackRefusal(
+                  `“${action?.label ?? 'An action'}” could not be done, so nothing was undone.`,
+                );
+            };
+            for (const one of plan.records)
+              await press(
+                one.operationId,
+                one,
+                `${operationId}:${one.recordId}`,
+              );
+            if (plan.back) {
+              // What it adds up of the records may have changed with them.
+              const now = await own.plan(asked);
+              await press(
+                plan.back.operationId,
+                { recordId, revision: now?.revision ?? plan.revision },
+                `${operationId}:back`,
+              );
+            }
+            return own.record(plan, receipt);
+          },
+        );
+      // Another person's lock won, and all of it was undone: once more.
+      try {
+        return await once();
+      } catch (error) {
+        if (!lostLock(error)) throw error;
+      }
+      try {
+        return await once();
+      } catch (error) {
+        throw lostLock(error)
+          ? takeBackRefusal(
+              'Somebody else is changing one of these records at this moment. Nothing was undone. Try again.',
+            )
+          : error;
+      }
+    } catch (error) {
+      const denied = error instanceof SemanticOperationPolicyDeniedError;
+      await this.#recordNonAccepted(
+        view,
+        invocation,
+        operationId,
+        denied ? 'DENIED' : 'FAILED',
+        stableFailureCode(error),
+        denied ? 'DENY' : 'ALLOW',
+        view.entryPolicyVersion,
+        linkedStepFailureDetails(error),
+      );
+      throw typedOperationFailure(error);
+    }
   }
 
   /** DELIVER-UNIT-1: the steps of this action that open a record each. */
@@ -6524,7 +6772,8 @@ function assertClosedOperationArguments(
     definition.effect.kind === 'registeredCapabilityEffect' &&
     definition.effect.capability.targetId === DOCGEN_CAPABILITY
   )
-    admitted.add(BILL_SHARES);
+    for (const key of [BILL_SHARES, 'arguments', TAKE_BACK_READ])
+      admitted.add(key);
   // RETURN-PART-2: the Put back draft of a design whose return has lines of
   // its own, found by the permission it shares with that design's Take.
   if (
@@ -8555,6 +8804,54 @@ export function stableFailureCode(error: unknown): string {
 }
 
 /** RECORD-FOLLOWS-1: the other records one press opened, beside `opened`. */
+/** START-UNDO-1: the button or action whose last press this one undoes. */
+const takeBackPress = (
+  view: IssuedRequestRuntimeView,
+  operationId: string,
+): string | undefined => {
+  const { documentGenerations } = view.projections.surface.payload as {
+    readonly documentGenerations?: readonly {
+      readonly operationId: string;
+      readonly target: {
+        readonly kind: string;
+        readonly pressOperationId?: string;
+      };
+    }[];
+  };
+  const target = documentGenerations?.find(
+    (one) => one.operationId === operationId,
+  )?.target;
+  return target?.kind === 'takeBack' ? target.pressOperationId : undefined;
+};
+const takeBackRefusal = (sentence: string) =>
+  Object.assign(new Error(sentence), {
+    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+  });
+const lostLock = (error: unknown): boolean =>
+  operationFaultOf(error) === 'passing' &&
+  !(error as { readonly sqlState?: unknown }).sqlState;
+/** Its call-offs as a list of steps names its moves, for the locks. */
+const takenBackSteps = (plan: TakeBackPlan): FollowReach['steps'] =>
+  plan.records.map(({ entityId, recordId, revision, operationId }, at) => {
+    const stepId = `northstar.docgen:step.take_back_${String(at)}`;
+    return {
+      compiled: {
+        operationId,
+        stepId,
+        targetEntityId: entityId,
+        time: 'confirmation' as const,
+        whenLinkEmpty: 'stop' as const,
+        operationKind: 'move' as const,
+      },
+      reviewed: {
+        stepId,
+        targetRecordId: recordId,
+        targetRevision: revision,
+        expect: 'move' as const,
+      },
+    };
+  });
+
 const OPENED = new WeakMap<object, readonly FollowRecord[]>();
 
 /** RECORD-FOLLOWS-1: the type whose record a posting is pressed on and moves,

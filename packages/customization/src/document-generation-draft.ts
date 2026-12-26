@@ -52,6 +52,11 @@ import {
   type LineWordsOffer,
   type WordedButton,
 } from './line-words-draft.js';
+import {
+  draftPressUndo,
+  PressUndoDraft,
+  type PressUndoTarget,
+} from './press-undo-draft.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
 import {
@@ -1548,6 +1553,14 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   collect: CollectDraft.optional(),
   // HOURS-TO-BILL-1: the Customize screen's clocked-time form.
   time: TimeBillingDraft.optional(),
+  // START-UNDO-1: a listed press whose records the button takes back.
+  undo: PressUndoDraft.optional(),
+});
+
+const UndoButtonDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().trim().min(1).max(60),
+  undo: PressUndoDraft,
 });
 
 const TimeButtonDraft = z.strictObject({
@@ -1583,9 +1596,26 @@ export function draftDocumentGenerationFromInput(
     readonly collect?: readonly CollectTarget[];
     readonly timeBilling?: readonly TimeBillingTarget[];
     readonly wordedButtons?: readonly WordedButton[];
+    readonly pressUndos?: readonly PressUndoTarget[];
   },
   input: unknown,
 ): DeclareDocumentGeneration {
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { undo?: unknown }).undo !== undefined
+  ) {
+    const parsed = UndoButtonDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'A button that undoes a press has only kind, label and undo (a listed press and, for an action, a listed way back).',
+      );
+    return draftPressUndo(
+      targets.pressUndos ?? [],
+      parsed.data.label,
+      parsed.data.undo,
+    );
+  }
   // INVOICE-WORDS-1: a words choice names only kind, label and buttonWords.
   if (
     input &&

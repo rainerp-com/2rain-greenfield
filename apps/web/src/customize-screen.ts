@@ -131,6 +131,8 @@ import {
   secondButtonName,
   type DocumentGenerationTarget,
 } from '../../../packages/customization/src/document-generation-draft.js';
+import { draftPressUndo } from '../../../packages/customization/src/press-undo-draft.js';
+import { pressUndoForms } from './customize-press-undo-form.js';
 import {
   bookingSlotTasksSentence,
   draftBookingSlotTasksChoice,
@@ -375,6 +377,7 @@ interface CustomizationTargets {
   readonly taxRules?: ServiceTargets['taxRules'];
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
+  readonly pressUndos?: ServiceTargets['pressUndos'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
@@ -1648,6 +1651,27 @@ export async function renderCustomizeScreen(
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${total ? `<p>${escapeHtml(total)}</p>` : ''}${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}${account ? `<p>${escapeHtml(account)}</p>` : ''}${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
+            );
+          }
+          // START-UNDO-1: a button that takes back what a press made.
+          if (submission.undoPress !== undefined) {
+            const presses = (await loadTargets()).pressUndos ?? [];
+            const member = draftPressUndo(
+              presses,
+              String(submission.label ?? '').trim(),
+              {
+                press: String(submission.undoPress),
+                ...(submission.undoBack && {
+                  back: String(submission.undoBack),
+                }),
+              },
+            );
+            const says =
+              presses.find((one) => one.press === submission.undoPress)?.says ??
+              '';
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Undo button preview"><p>${escapeHtml(says)}</p></section>`,
             );
           }
           const targets = (await loadTargets()).documentGenerations ?? [];
@@ -2956,6 +2980,7 @@ function overviewGroups(
         mapPlacementForms(targets.layouts ?? []),
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
+        pressUndoForms(targets.pressUndos ?? []),
         lineBillingForm(billingOffers(targets)),
         wordedButtonForm(targets.wordedButtons ?? []),
         timeBillingForms(targets.timeBilling ?? []) +

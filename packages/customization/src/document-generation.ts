@@ -291,6 +291,14 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       document: id,
       describe: id.optional(),
     }),
+    // START-UNDO-1: pressed on the record an earlier press was made on:
+    // takes back all that press made. `press` is the button or the action;
+    // `back`, for an action, the one that leads back.
+    z.strictObject({
+      kind: z.literal('takeBack'),
+      press: id,
+      back: id.optional(),
+    }),
     // BILLABLE-SOURCES-1: pressed on a draft invoice (`source`), collects
     // the open billable records of up to 8 types for its customer, currency
     // and period, one line per record, each billed once.
@@ -363,6 +371,11 @@ export function generationStem(
           patch.target.kind === 'unusedTime'
         ? patch.target.document
         : undefined;
+  // START-UNDO-1: named after the press it undoes, one for each.
+  if (patch.target.kind === 'takeBack')
+    return fitted(
+      `${local(patch.source)}_undo_${local(patch.target.press.replace(':operation.', ':entity.'))}`,
+    );
   const whole =
     to === undefined
       ? `${local(patch.source)}_collect`

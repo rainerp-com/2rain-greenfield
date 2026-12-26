@@ -82,6 +82,7 @@ import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
 import { DUE_TERMS_OPERATION_READER } from './due-terms.js';
 import { RECORD_FOLLOWER_OPERATION_READER } from './record-follower.js';
+import { TAKE_BACK_SURFACE_READER } from './press-undo.js';
 import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
 import { LINKED_VIEW_SURFACE_READER } from './linked-view-filter.js';
 import { ORDERED_COST_SURFACE_READER } from './ordered-cost.js';
@@ -417,6 +418,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   BILLING_SHARED_GENERATE_SURFACE_READER,
   BILLING_TIMING_READER,
   CORRECTED_TIME_SURFACE_READER,
+  TAKE_BACK_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
   BILLING_WITHIN_SURFACE_READER,
   BOARD_READER,

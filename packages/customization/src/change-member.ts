@@ -422,8 +422,10 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
   const { target } = member as {
     readonly target?: { readonly kind?: unknown; readonly words?: unknown };
   };
-  if (member.kind !== 'declareDocumentGeneration' || target?.kind !== 'words')
-    return null;
+  if (member.kind !== 'declareDocumentGeneration') return null;
+  if (target?.kind === 'takeBack')
+    return 'Adds a button that undoes a press on';
+  if (target?.kind !== 'words') return null;
   return target.words === null
     ? 'Takes the words off the invoice lines of'
     : 'Changes the words on the invoice lines of';

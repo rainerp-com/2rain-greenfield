@@ -433,6 +433,8 @@ const BLOCKS: Record<
   'button credit': 'drafts a credit note, which is asked while it is open',
   'button correctedTime':
     'only drafts a credit note through its own create, as unusedTime does',
+  'button takeBack':
+    'only calls records off by their own actions; a merged one was changed, so it is refused',
   'button unusedTime':
     'asked: the charge so far says what is billed ahead and not used, and its draft like any credit note',
   'bills relation': 'each line until an issued invoice holds it',

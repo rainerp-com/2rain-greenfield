@@ -37,6 +37,7 @@ import {
 } from './resource-rows-revision.js';
 import { openedRecordLines } from './opened-record.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
+import { takeBackSentence } from '../../canonical-model/src/press-undo.js';
 import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
@@ -5028,6 +5029,9 @@ function documentGenerationSentence(
       `Each line stores how many came back in ${named(target.quantityFieldId)}. With several invoices for one line it takes the newest first. An open draft is named, never doubled. ` +
       'Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the invoice and its lines. A person confirms each press, also when the assistant proposes it.'
     );
+  // START-UNDO-1: what it takes back, by which actions and whose right.
+  if (target.kind === 'takeBack')
+    return takeBackSentence(to, { ...generation, target });
   // CREDIT-AHEAD-1: the same, for time billed ahead.
   if (givesTimeBack(target))
     return (

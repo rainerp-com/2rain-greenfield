@@ -19,6 +19,7 @@ import {
   documentGenerationProblem,
   lineStockBindings,
   normalizeApplicationPackage,
+  TAKE_BACK_REASON,
   type DocumentGenerationDeclaration,
   type DocumentGenerationLineWords,
   type VersionedNormalizedApplicationPackage,
@@ -181,6 +182,18 @@ function buildGeneration(
   if (beside) return beside;
   const twice = probe ? billedOntoAnotherType(authored, patch) : null;
   if (twice) return invalid(twice);
+  // START-UNDO-1: whoever may press it may undo it, and nobody else: the undo
+  // takes the right of the press, and brings none of its own.
+  const undone =
+    target.kind === 'takeBack'
+      ? operations.find(
+          (o) => o.operationId === target.press && o.lifecycle !== 'retired',
+        )
+      : undefined;
+  if (target.kind === 'takeBack' && !undone)
+    return invalid(
+      `Choose a button of ${sourceLabel} that makes records, or an action of it that does.`,
+    );
   const taken = (
     [
       ['Permission', 'permissions', 'permissionId', ids.permissionId],
@@ -192,20 +205,23 @@ function buildGeneration(
   if (taken)
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
-      `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that creates a ${String(created.label)}.`,
+      target.kind === 'takeBack'
+        ? `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that undoes “${String(undone?.label)}”.`
+        : `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that creates a ${String(created.label)}.`,
     );
 
   const work = structuredClone(authored);
   const find = (table: Json[], key: string, value: string) =>
     table.find((row) => row[key] === value)!;
-  rows(work, 'permissions').push({
-    ...find(
-      rows(work, 'permissions'),
-      'permissionId',
-      String(createGrant.permissionId),
-    ),
-    permissionId: ids.permissionId,
-  });
+  if (!undone)
+    rows(work, 'permissions').push({
+      ...find(
+        rows(work, 'permissions'),
+        'permissionId',
+        String(createGrant.permissionId),
+      ),
+      permissionId: ids.permissionId,
+    });
   const operation: Json = {
     ...find(
       rows(work, 'operations'),
@@ -223,7 +239,9 @@ function buildGeneration(
       target.kind !== 'create' || builtInTarget || target.perLinked
         ? 'humanRequired'
         : (createOp.confirmation ?? 'none'),
-    permission: ref('permissionReference', ids.permissionId),
+    permission: undone
+      ? structuredClone(undone.permission)
+      : ref('permissionReference', ids.permissionId),
     readBack: ref('queryReference', String(get.queryId)),
     effect: {
       kind: 'registeredCapabilityEffect',
@@ -358,6 +376,19 @@ function buildGeneration(
         ...(target.describe && { describeFieldId: target.describe }),
       },
     };
+  } else if (target.kind === 'takeBack') {
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'takeBack',
+        pressOperationId: target.press,
+        ...(target.back && { backOperationId: target.back }),
+      },
+    };
   } else {
     const bill = billDeclaration(work, patch, target);
     if (typeof bill === 'string') return invalid(bill);
@@ -404,6 +435,11 @@ function buildGeneration(
   const actions = recordComposition(work, detail, patch.source)
     .actions as Json[];
   const taskId = ids.operationId.replace(':operation.', ':action.');
+  // START-UNDO-1: a person says why.
+  const reasonInput =
+    target.kind === 'takeBack'
+      ? `${ids.operationId.replace(':operation.', ':input.')}_reason`
+      : undefined;
   if (actions.some((a) => a.actionId === taskId))
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
@@ -433,10 +469,22 @@ function buildGeneration(
               ? corrected
                 ? `Draft a ${String(created.label)} for clocked time of this ${sourceLabel} that was corrected after it was invoiced. A person reads it and issues it.`
                 : `Draft a ${String(created.label)} for time of this ${sourceLabel} that was billed ahead and not used. A person reads it and issues it.`
-              : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
+              : target.kind === 'takeBack'
+                ? `Call off everything the last “${String(undone?.label)}” of this ${sourceLabel} made, while nothing has happened with it.`
+                : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
-    inputs: [],
+    inputs: reasonInput
+      ? [
+          {
+            inputId: reasonInput,
+            label: 'Reason',
+            orderKey: 1,
+            required: true,
+            type: 'text',
+          },
+        ]
+      : [],
     steps: [
       {
         stepId: ids.operationId.replace(':operation.', ':step.'),
@@ -450,6 +498,14 @@ function buildGeneration(
             path: ['expectedRevision'],
             value: { source: 'record', field: 'revision' },
           },
+          ...(reasonInput
+            ? [
+                {
+                  path: ['arguments', TAKE_BACK_REASON],
+                  value: { source: 'input', inputId: reasonInput },
+                },
+              ]
+            : []),
         ],
       },
     ],

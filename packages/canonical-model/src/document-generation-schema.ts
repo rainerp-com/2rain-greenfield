@@ -41,7 +41,8 @@ export interface DocumentGenerationDeclaration {
     | DocumentGenerationBillTarget
     | DocumentGenerationCollectTarget
     | DocumentGenerationCreditTarget
-    | DocumentGenerationUnusedTimeTarget;
+    | DocumentGenerationUnusedTimeTarget
+    | DocumentGenerationTakeBackTarget;
 }
 
 /**
@@ -87,6 +88,26 @@ interface TimeGivenBack {
 export type DocumentGenerationUnusedTimeTarget =
   | (TimeGivenBack & { readonly kind: 'unusedTime' })
   | (TimeGivenBack & { readonly kind: 'correctedTime' });
+
+/**
+ * START-UNDO-1: pressed on the record an earlier press was made on. It calls
+ * off, all or none, every record that press made, while nothing has happened
+ * with any of them, and takes the pressed record back to where it stood.
+ */
+export interface DocumentGenerationTakeBackTarget {
+  readonly kind: 'takeBack';
+  /** The button, or the action of this record, whose last press it undoes. */
+  readonly pressOperationId: string;
+  /** For an action: the record's own action that leads back. */
+  readonly backOperationId?: string | undefined;
+  /** Written by the compiler (`boundTakeBacks`); an authored one is refused:
+   * each type the press makes, and its own actions that call one off. */
+  readonly made?: readonly TakenBackType[] | undefined;
+}
+export interface TakenBackType {
+  readonly entityId: string;
+  readonly callOffOperationIds: readonly string[];
+}
 
 /**
  * BILLABLE-SOURCES-1: one record type whose records are billable, each record
@@ -661,6 +682,22 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         kind: z.enum(['unusedTime', 'correctedTime']),
         documentEntityId: canonicalId,
         describeFieldId: canonicalId.optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('takeBack'),
+        pressOperationId: canonicalId,
+        backOperationId: canonicalId.optional(),
+        // Written by the compiler; an authored one is refused.
+        made: z
+          .array(
+            z.strictObject({
+              entityId: canonicalId,
+              callOffOperationIds: z.array(canonicalId).min(1).max(48),
+            }),
+          )
+          .min(1)
+          .max(24)
+          .optional(),
       }),
       z.strictObject({
         kind: z.literal('collect'),
