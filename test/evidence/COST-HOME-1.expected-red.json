@@ -55,6 +55,11 @@
           "file": "test/postgres/cost-home-rights.test.ts",
           "name": "without the read of custom_deliveries_lines: on no page",
           "expected": "is answered"
+        },
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "with the tick they take, to the cent, and are shown no cost",
+          "expected": "the tick opens the value page"
         }
       ]
     },
@@ -91,6 +96,11 @@
           "file": "test/postgres/cost-home-rights.test.ts",
           "name": "a type taken out later: its cost counts, and is told to nobody",
           "expected": "the cost of a type nobody can be asked for is told"
+        },
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "the type is back: the cost is told again",
+          "expected": "what is left after the type is back"
         }
       ]
     },
@@ -109,6 +119,11 @@
           "file": "test/postgres/cost-home-rights.test.ts",
           "name": "a type taken out later: its cost counts, and is told to nobody",
           "expected": "freight or a count tells a cost a missing type is part of"
+        },
+        {
+          "file": "test/postgres/cost-home-rights.test.ts",
+          "name": "the type is back: the cost is told again",
+          "expected": "what is left after the type is back"
         }
       ]
     },

@@ -295,7 +295,11 @@ test(
             await w.publish(deliveriesChange(authored));
             const told = await valueOf(w.runtime, MANAGER, item);
             assert.ok(typeof told === 'object', String(told));
-            assert.equal(told.inventory_value, 'CAD 71.00');
+            assert.equal(
+              told.inventory_value,
+              'CAD 71.00',
+              'what is left after the type is back',
+            );
             assert.equal(told.on_hand, '7');
           });
         } finally {
