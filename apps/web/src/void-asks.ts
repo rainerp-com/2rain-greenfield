@@ -12,6 +12,8 @@ import type {
   VoidDue,
 } from '../../../packages/postgres-provider/src/open-item-voids.js';
 
+export type { VoidDue } from '../../../packages/postgres-provider/src/open-item-voids.js';
+
 export type ItemVoidsGateway = OpenItemVoids;
 
 /** The posted fields of the question. */
