@@ -326,6 +326,7 @@ test('the sums of a kind', { timeout: 900_000 }, (t) =>
         assert.notEqual(await none.asks.hold('1'), 'succeeded');
         // It is counted as before, by name too.
         assert.equal(await y.free(), 1);
+        assert.match(await line.asks.count('3'), /booking\.kindEnded/u);
         assert.equal(await line.asks.count('1'), 'succeeded');
         // The stages and giving back hold until the last one is over.
         await assert.rejects(line.unit.move('close'), /Pump by kind/u);

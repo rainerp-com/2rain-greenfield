@@ -101,8 +101,8 @@
       "name": "kc1-days-pay-for-each-other",
       "claim": "A shortage that ends never pays for one that begins on other days.",
       "file": "db/migrations/0345_kind_count.sql",
-      "original": "  SELECT EXISTS (SELECT FROM sums GROUP BY mask,at",
-      "replacement": "  SELECT false AND EXISTS (SELECT FROM sums GROUP BY mask,at",
+      "original": "  SELECT EXISTS (SELECT FROM own CROSS JOIN moment",
+      "replacement": "  SELECT false AND EXISTS (SELECT FROM own CROSS JOIN moment",
       "test": {
         "files": ["test/postgres/kind-count-corners.test.ts"]
       },
@@ -111,6 +111,40 @@
           "file": "test/postgres/kind-count-corners.test.ts",
           "name": "two months do not pay for each other",
           "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "kc1-unproved-is-not-free",
+      "claim": "Where the count cannot be proved the worst day decides: as many are missing at least.",
+      "file": "db/migrations/0345_kind_count.sql",
+      "original": "SELECT greatest(0,max(x.short)) INTO least_missing",
+      "replacement": "SELECT 0*max(x.short) INTO least_missing",
+      "test": {
+        "files": ["test/postgres/kind-count-corners.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-corners.test.ts",
+          "name": "a full fleet: never less than its worst day says",
+          "expected": " of "
+        }
+      ]
+    },
+    {
+      "name": "kc1-promised-number-asked-too",
+      "claim": "A thing whose own number an order has reserved is not free for others.",
+      "file": "db/migrations/0345_kind_count.sql",
+      "original": "WHERE by_number AND (promised OR NOT here)) z",
+      "replacement": "WHERE by_number AND NOT here) z",
+      "test": {
+        "files": ["test/postgres/kind-count-apart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "a number that is promised to an order",
+          "expected": "without saying which ones"
         }
       ]
     },

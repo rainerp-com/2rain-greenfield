@@ -131,9 +131,9 @@ REVOKE ALL ON FUNCTION north_star_internal.booking_member_arrivals(uuid,uuid,jso
 -- ---- Which things of a kind cannot be handed over at all ----
 
 -- Things kept at a place where fewer pieces lie, less what orders have reserved, than things:
--- the ones booked by name have their piece first, then those that may be booked; one whose own
--- number an order has reserved comes last. One whose number does not lie where it is kept has
--- none: it is handed over from there. One that is out, or still to come, is not asked.
+-- the ones booked by name have their piece first, then those that may be booked. One whose own
+-- number an order has reserved is out, and one whose number does not lie where it is kept: it is
+-- handed over from there. One that is out, or still to come, is not asked.
 -- `back` and `numbers`: pieces and numbers at one place taken as still there and free, to tell
 -- what one slip or reservation changes.
 CREATE FUNCTION north_star_internal.booking_kind_unstocked(t uuid,e uuid,keys uuid[],stopped uuid[],coming uuid[],at_item uuid,at_place uuid,back numeric,numbers text[])
@@ -176,9 +176,9 @@ DECLARE r uuid; plan jsonb; k jsonb; link jsonb; fact record; found_keys uuid[];
         lying AS MATERIALIZED (SELECT h0.*,h0.numbered AND h0.own<>''{}'' AS by_number,h0.own && h0.still OR (h0.numbered AND h0.own<>''{}'' AND (SELECT coalesce(sum(m.%4$I),0) FROM north_star_module.%5$I m
               WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%6$I,m.%7$I)=($1,$2,h0.c,h0.i,h0.p) AND m.archived_at IS NULL AND %10$s)>0) AS here,
             NOT h0.own && h0.still AND h0.numbered AND h0.own<>''{}'' AND %12$s AS promised FROM thing h0),
-        placed AS (SELECT x.*,row_number() OVER (PARTITION BY c,i,p ORDER BY named DESC,promised,stopped,record_id) AS nth FROM lying x WHERE here OR NOT by_number)
+        placed AS (SELECT x.*,row_number() OVER (PARTITION BY c,i,p ORDER BY named DESC,stopped,record_id) AS nth FROM lying x WHERE here AND NOT promised OR NOT by_number)
       SELECT array_agg(key) FROM (SELECT key FROM placed WHERE nth>pieces UNION ALL
-        SELECT key FROM lying WHERE by_number AND NOT here) z WHERE key=ANY($3)',
+        SELECT key FROM lying WHERE by_number AND (promised OR NOT here)) z WHERE key=ANY($3)',
         link->>'item',link->>'place',link->>'tab',fact.cols->>'quantityDelta',fact.tab,fact.cols->>'itemId',fact.cols->>'locationId',kept,
         CASE WHEN numbered THEN format('m.%I IS NOT NULL',fact.cols->>'trackingNumber') ELSE 'false' END,
         CASE WHEN numbered THEN format('m.%I=ANY(h0.own)',fact.cols->>'trackingNumber') ELSE 'false' END,
@@ -294,14 +294,17 @@ DECLARE t uuid; e uuid; r uuid; rules jsonb; storage jsonb; answer jsonb; BEGIN
 
 -- Asks of one corner laid onto groups of things that are alike. `served`: places that got a thing
 -- for all of their hours. `bound`: at one moment as many cannot be served, whoever gets which
--- thing. `sure`: `served` is the most there is; else only `bound` is proved.
-CREATE FUNCTION north_star_internal.booking_kind_fill(d_lo timestamptz[],d_hi timestamptz[],d_n integer[],fits text[],size integer[],nexts timestamptz[],
+-- thing; at least `floor`, which is proved already. `sure`: `served` is the most there is; else
+-- only `bound` is proved. Without a `floor` only the quick way is tried.
+CREATE FUNCTION north_star_internal.booking_kind_fill(d_lo timestamptz[],d_hi timestamptz[],d_n integer[],fits text[],size integer[],nexts timestamptz[],floor integer,
   OUT served integer,OUT bound integer,OUT sure boolean)
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE nd constant integer:=cardinality(d_n); ng constant integer:=cardinality(size); n integer; d integer; g integer; k integer; i integer; j integer; want integer; took integer; pick integer;
   free integer[]:=size; score integer[]; b_g integer[]:='{}'; b_hi timestamptz[]:='{}'; b_n integer[]:='{}';
   cf text[]; cs integer[]; m integer; mask integer; sum_n integer; can integer;
-  slot_d integer[]:='{}'; slot_g integer[]:='{}'; last_of integer[]; x integer[]; before integer[]; left_n integer[]; rest integer[]; v integer; steps integer:=0; most integer; target integer; BEGIN
+  slot_d integer[]:='{}'; slot_g integer[]:='{}'; last_of integer[]; x integer[]; before integer[]; left_n integer[]; rest integer[]; v integer; steps integer:=0; most integer; target integer;
+  p_d integer[]:='{}'; p_g integer[]:='{}'; p_n integer[]:='{}'; t_g integer[]; t_end timestamptz[]; q_d integer[]:='{}'; q_t integer[]:='{}'; q_w real[];
+  waits integer[]; step record; looks integer:=0; BEGIN
   SELECT sum(y) INTO n FROM unnest(d_n) y;
   served:=0; bound:=0; sure:=true;
   IF n IS NULL THEN served:=0; RETURN; END IF;
@@ -323,10 +326,13 @@ DECLARE nd constant integer:=cardinality(d_n); ng constant integer:=cardinality(
         IF pick=0 OR score[k+g]<score[k+pick] OR (score[k+g]=score[k+pick] AND nexts[k+g]<nexts[k+pick]) THEN pick:=g; END IF; END LOOP;
       EXIT WHEN pick=0;
       took:=least(want,free[pick]); free[pick]:=free[pick]-took; b_g:=b_g||pick; b_hi:=b_hi||d_hi[d]; b_n:=b_n||took;
-      want:=want-took; served:=served+took; END LOOP; END LOOP;
+      p_d:=p_d||d; p_g:=p_g||pick; p_n:=p_n||took; want:=want-took; served:=served+took; END LOOP; END LOOP;
   IF served=n THEN RETURN; END IF;
+  IF floor IS NULL THEN sure:=false; RETURN; END IF;
+  bound:=floor; IF n-served<=bound THEN bound:=n-served; RETURN; END IF;
   -- At the moment an ask begins: the places that only these groups can serve, less their things.
-  FOR d IN 1..nd LOOP
+  -- Where there are very many the worst day has to do.
+  FOR d IN 1..CASE WHEN nd*ng<=4000 THEN nd ELSE 0 END LOOP
     SELECT array_agg(f ORDER BY f),array_agg(s ORDER BY f) INTO cf,cs FROM (SELECT fits[y] AS f,sum(d_n[y])::integer AS s FROM generate_series(1,nd) y
       WHERE d_lo[y]<=d_lo[d] AND d_hi[y]>d_lo[d] GROUP BY 1) z;
     m:=cardinality(cf);
@@ -337,6 +343,27 @@ DECLARE nd constant integer:=cardinality(d_n); ng constant integer:=cardinality(
           IF (CASE WHEN m<=5 THEN (mask>>(i-1))&1=1 ELSE mask IN (i,m+1) END) AND substr(cf[i],g,1)='y' THEN can:=can+size[g]; EXIT; END IF; END LOOP; END LOOP;
       FOR i IN 1..m LOOP IF (CASE WHEN m<=5 THEN (mask>>(i-1))&1=1 ELSE mask IN (i,m+1) END) THEN sum_n:=sum_n+cs[i]; END IF; END LOOP;
       bound:=greatest(bound,sum_n-can); END LOOP; END LOOP;
+  IF n-served<=bound THEN bound:=n-served; RETURN; END IF;
+  -- Whoever is without a thing takes the one whose bookings are the shortest to move, and those
+  -- wait for another; who was moved before is moved less easily. A bounded number of moves.
+  t_g:=ARRAY(SELECT y FROM generate_series(1,ng) y CROSS JOIN generate_series(1,least(size[y],n)) z ORDER BY y,z);
+  t_end:=array_fill('-infinity'::timestamptz,ARRAY[cardinality(t_g)]);
+  FOR i IN 1..cardinality(p_n) LOOP d:=p_d[i]; took:=p_n[i];
+    FOR j IN array_position(t_g,p_g[i])..cardinality(t_g) LOOP
+      EXIT WHEN took=0; CONTINUE WHEN t_end[j]>d_lo[d];
+      t_end[j]:=d_hi[d]; q_d:=q_d||d; q_t:=q_t||j; took:=took-1; END LOOP; END LOOP;
+  SELECT q_d||coalesce(array_agg(y ORDER BY d_hi[y]-d_lo[y] DESC,y),'{}'),q_t||coalesce(array_agg(0),'{}') INTO q_d,q_t FROM generate_series(1,nd) y
+    CROSS JOIN LATERAL generate_series(1,d_n[y]-coalesce((SELECT sum(z.c) FROM unnest(p_d,p_n) z(a,c) WHERE z.a=y),0)) k WHERE position('y' IN fits[y])>0;
+  q_w:=ARRAY(SELECT least(extract(epoch FROM d_hi[y]-d_lo[y])/86400,365)::real FROM unnest(q_d) WITH ORDINALITY z(y,nr) ORDER BY nr);
+  waits:=ARRAY(SELECT nr::integer FROM unnest(q_t) WITH ORDINALITY z(y,nr) WHERE y=0 ORDER BY nr);
+  WHILE cardinality(waits)>0 AND n-served>bound AND looks<least(400,30000/(cardinality(t_g)+cardinality(q_t))) LOOP
+    looks:=looks+1; i:=waits[1]; d:=q_d[i];
+    SELECT th.t,coalesce(array_agg(z.nr::integer ORDER BY z.nr) FILTER (WHERE z.nr IS NOT NULL),'{}') AS moved INTO step FROM unnest(t_g) WITH ORDINALITY th(g,t)
+      LEFT JOIN unnest(q_d,q_t,q_w) WITH ORDINALITY z(a,t,w,nr) ON z.t=th.t AND d_lo[z.a]<d_hi[d] AND d_hi[z.a]>d_lo[d]
+      WHERE substr(fits[d],th.g,1)='y' GROUP BY th.t,th.g ORDER BY coalesce(sum(z.w),0),score[(d-1)*ng+th.g],nexts[(d-1)*ng+th.g],th.t LIMIT 1;
+    waits:=waits[2:]||step.moved; q_t[i]:=step.t; q_w[i]:=q_w[i]+2;
+    FOREACH j IN ARRAY step.moved LOOP q_t[j]:=0; END LOOP;
+    served:=greatest(served,cardinality(q_t)-cardinality(waits)); END LOOP;
   IF n-served<=bound THEN bound:=n-served; RETURN; END IF;
   -- How many of each ask go to each group, most first, a bounded number of steps.
   FOR d IN 1..nd LOOP FOR g IN 1..ng LOOP IF substr(fits[d],g,1)='y' THEN slot_d:=slot_d||d; slot_g:=slot_g||g; END IF; END LOOP; END LOOP;
@@ -358,6 +385,41 @@ DECLARE nd constant integer:=cardinality(d_n); ng constant integer:=cardinality(
   -- Every way was tried, or as many are served as can be.
   sure:=true; bound:=n-served; END $$;
 
+-- The parts of a corner that have things of their own: what suits each of its requests, and
+-- these together (every combination where there are few).
+CREATE FUNCTION north_star_internal.booking_kind_own(suits jsonb,claims text[]) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH own AS MATERIALIZED (SELECT v,row_number() OVER (ORDER BY v)::integer AS nr FROM (
+      SELECT DISTINCT ARRAY(SELECT jsonb_array_elements_text(suits->'sets'->((suits->'of'->>c)::integer))::integer) AS v FROM unnest(claims) c) x)
+  SELECT jsonb_agg(ARRAY(SELECT DISTINCT unnest(own.v) FROM own WHERE CASE WHEN x.m<=4 THEN (mask>>(own.nr-1))&1=1 ELSE mask IN (own.nr,x.m+1) END ORDER BY 1) ORDER BY mask)
+    FROM (SELECT count(*)::integer AS m FROM own) x CROSS JOIN LATERAL generate_series(1,CASE WHEN x.m<=4 THEN (1<<x.m)-1 ELSE x.m+1 END) mask
+$$;
+
+-- The sum of each day: at each moment, for each part, the places that only its things can serve,
+-- less those of its things that are free then.
+CREATE FUNCTION north_star_internal.booking_kind_days(state jsonb,asks jsonb,universe uuid[],suits jsonb,own jsonb,moments timestamptz[])
+RETURNS TABLE(part bigint,at timestamptz,short integer) LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH part AS MATERIALIZED (SELECT nr,ARRAY(SELECT jsonb_array_elements_text(v)::integer) AS v FROM jsonb_array_elements(own) WITH ORDINALITY x(v,nr)),
+  ask AS MATERIALIZED (SELECT tstzrange((v->>'lo')::timestamptz,(v->>'hi')::timestamptz,'[)') AS w,(v->>'n')::integer AS n,
+      ARRAY(SELECT jsonb_array_elements_text(suits->'sets'->((suits->'of'->>coalesce(v->>'c','new'))::integer))::integer) AS s FROM jsonb_array_elements(asks) v),
+  -- One that nothing suits is missing by itself, and never in a part with things.
+  asked AS MATERIALIZED (SELECT part.nr,ask.w,ask.n FROM part JOIN ask ON ask.s <@ part.v AND (ask.s<>'{}' OR part.v='{}')),
+  good AS MATERIALIZED (SELECT x.key,x.nr::integer AS nr FROM unnest(universe) WITH ORDINALITY x(key,nr) WHERE state->'units' ? x.key::text AND NOT state->'out' ? x.key::text),
+  things AS MATERIALIZED (SELECT part.nr,count(*) AS n FROM part JOIN good ON good.nr=ANY(part.v) GROUP BY 1),
+  gap AS MATERIALIZED (SELECT good.nr,range_agg(tstzrange((v->>'lo')::timestamptz,(v->>'hi')::timestamptz,'[)')) AS w
+    FROM jsonb_array_elements(state->'gaps') v JOIN good ON good.key=(v->>'u')::uuid GROUP BY 1),
+  taken AS MATERIALIZED (SELECT part.nr,gap.w FROM part JOIN gap ON gap.nr=ANY(part.v))
+  SELECT part.nr,m.at,(coalesce((SELECT sum(x.n) FROM asked x WHERE x.nr=part.nr AND x.w @> m.at),0)-coalesce((SELECT x.n FROM things x WHERE x.nr=part.nr),0)
+      +(SELECT count(*) FROM taken x WHERE x.nr=part.nr AND x.w @> m.at))::integer FROM part CROSS JOIN unnest(moments) m(at)
+$$;
+
+-- The moments at which such a sum can change.
+CREATE FUNCTION north_star_internal.booking_kind_moments(state jsonb,asks jsonb,win tstzrange) RETURNS timestamptz[]
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT ARRAY(SELECT DISTINCT at FROM (SELECT lower(win) AS at UNION ALL SELECT unnest(ARRAY[(v->>'lo')::timestamptz,(v->>'hi')::timestamptz])
+    FROM (SELECT jsonb_array_elements(asks) UNION ALL SELECT jsonb_array_elements(state->'gaps')) x(v)) y WHERE win @> at ORDER BY 1)
+$$;
+
 -- The corners of a kind: asks that share hours and things, directly or through others. A
 -- shortage stays in its corner: another shop, or another month, is never touched by it.
 CREATE FUNCTION north_star_internal.booking_kind_corners(state jsonb,asks jsonb,universe uuid[],suits jsonb)
@@ -365,7 +427,7 @@ RETURNS TABLE(win tstzrange,claims text[],reach integer[],missing integer,sure b
 #variable_conflict use_column
 DECLARE a_c text[]; a_lo timestamptz[]; a_hi timestamptz[]; a_n integer[]; a_s integer[]; meet text[]; m integer; root integer[]; set_at integer[]; set_hi timestamptz[];
   d integer; s integer; p integer; q integer; one integer; here integer[]; g_u integer[]; g_lo timestamptz[]; g_hi timestamptz[]; good integer[];
-  size integer[]; sample integer[]; fits text[]; nexts timestamptz[]; f record; total integer; BEGIN
+  size integer[]; sample integer[]; fits text[]; nexts timestamptz[]; f record; total integer; lo timestamptz[]; hi timestamptz[]; many integer[]; least_missing integer; BEGIN
   SELECT array_agg(coalesce(v->>'c','new') ORDER BY lo,hi,nr),array_agg(lo ORDER BY lo,hi,nr),array_agg(hi ORDER BY lo,hi,nr),array_agg((v->>'n')::integer ORDER BY lo,hi,nr),
       array_agg((suits#>>ARRAY['of',coalesce(v->>'c','new')])::integer+1 ORDER BY lo,hi,nr) INTO a_c,a_lo,a_hi,a_n,a_s
     FROM (SELECT v,nr,(v->>'lo')::timestamptz AS lo,coalesce((v->>'hi')::timestamptz,'infinity') AS hi FROM jsonb_array_elements(asks) WITH ORDINALITY x(v,nr) WHERE (v->>'n')::integer>0) y;
@@ -390,17 +452,23 @@ DECLARE a_c text[]; a_lo timestamptz[]; a_hi timestamptz[]; a_n integer[]; a_s i
     reach:=ARRAY(SELECT DISTINCT j.v::integer FROM (SELECT DISTINCT a_s[y] AS s FROM unnest(here) y) z CROSS JOIN LATERAL jsonb_array_elements_text(suits->'sets'->(z.s-1)) j(v) ORDER BY 1);
     -- Things that suit the same asks and have the same gaps are alike.
     WITH mine AS MATERIALIZED (SELECT DISTINCT a_s[y] AS s FROM unnest(here) y), sets AS MATERIALIZED (SELECT s,ARRAY(SELECT jsonb_array_elements_text(suits->'sets'->(s-1))::integer) AS v FROM mine),
-      gap AS MATERIALIZED (SELECT u,tstzrange(l,h,'[)') AS w FROM unnest(g_u,g_lo,g_hi) z(u,l,h) WHERE tstzrange(l,h,'[)') && win),
+      gap AS MATERIALIZED (SELECT u,range_agg(tstzrange(l,h,'[)')) AS w FROM unnest(g_u,g_lo,g_hi) z(u,l,h) WHERE tstzrange(l,h,'[)') && win GROUP BY u),
       thing AS MATERIALIZED (SELECT y AS u,(SELECT string_agg(CASE WHEN y=ANY(sets.v) THEN 'y' ELSE 'n' END,'' ORDER BY sets.s) FROM sets) AS suit,
-          coalesce((SELECT string_agg(gap.w::text,' ' ORDER BY gap.w) FROM gap WHERE gap.u=y),'') AS gaps FROM unnest(reach) y WHERE y=ANY(good)),
-      grp AS MATERIALIZED (SELECT row_number() OVER (ORDER BY suit,gaps) AS nr,min(u) AS u,count(*)::integer AS n FROM thing GROUP BY suit,gaps),
-      ask AS MATERIALIZED (SELECT y AS d,tstzrange(a_lo[y],a_hi[y],'[)') AS w,sets.v FROM unnest(here) y JOIN sets ON sets.s=a_s[y]),
-      cell AS MATERIALIZED (SELECT ask.d,grp.nr,grp.u=ANY(ask.v) AND NOT EXISTS (SELECT FROM gap WHERE gap.u=grp.u AND gap.w && ask.w) AS ok,
-          coalesce((SELECT min(lower(gap.w)) FROM gap WHERE gap.u=grp.u AND lower(gap.w)>=upper(ask.w)),'infinity') AS after FROM ask CROSS JOIN grp)
+          coalesce(gap.w,'{}') AS w FROM unnest(reach) y LEFT JOIN gap ON gap.u=y WHERE y=ANY(good)),
+      grp AS MATERIALIZED (SELECT row_number() OVER (ORDER BY suit,w) AS nr,min(u) AS u,w,count(*)::integer AS n,ARRAY(SELECT lower(z) FROM unnest(w) z ORDER BY 1) AS starts FROM thing GROUP BY suit,w),
+      ask AS MATERIALIZED (SELECT y AS d,tstzrange(a_lo[y],a_hi[y],'[)') AS w,a_hi[y] AS hi,sets.v FROM unnest(here) y JOIN sets ON sets.s=a_s[y]),
+      cell AS MATERIALIZED (SELECT ask.d,grp.nr,grp.u=ANY(ask.v) AND NOT grp.w && ask.w AS ok,
+          coalesce((SELECT z FROM unnest(grp.starts) z WHERE z>=ask.hi LIMIT 1),'infinity') AS after FROM ask CROSS JOIN grp)
     SELECT coalesce((SELECT array_agg(n ORDER BY nr) FROM grp),'{}'),(SELECT array_agg(line ORDER BY d) FROM (SELECT d,string_agg(CASE WHEN ok THEN 'y' ELSE 'n' END,'' ORDER BY nr) AS line FROM cell GROUP BY d) z),
       (SELECT array_agg(after ORDER BY d,nr) FROM cell) INTO size,fits,nexts;
-    SELECT * INTO f FROM north_star_internal.booking_kind_fill(ARRAY(SELECT a_lo[y] FROM unnest(here) WITH ORDINALITY z(y,nr) ORDER BY nr),
-      ARRAY(SELECT a_hi[y] FROM unnest(here) WITH ORDINALITY z(y,nr) ORDER BY nr),ARRAY(SELECT a_n[y] FROM unnest(here) WITH ORDINALITY z(y,nr) ORDER BY nr),fits,size,nexts);
+    lo:=ARRAY(SELECT a_lo[y] FROM unnest(here) WITH ORDINALITY z(y,nr) ORDER BY nr); hi:=ARRAY(SELECT a_hi[y] FROM unnest(here) WITH ORDINALITY z(y,nr) ORDER BY nr);
+    many:=ARRAY(SELECT a_n[y] FROM unnest(here) WITH ORDINALITY z(y,nr) ORDER BY nr);
+    SELECT * INTO f FROM north_star_internal.booking_kind_fill(lo,hi,many,fits,size,nexts,NULL);
+    IF NOT f.sure THEN
+      -- As many are missing at least as on the worst day, whoever gets which thing.
+      SELECT greatest(0,max(x.short)) INTO least_missing FROM north_star_internal.booking_kind_days(state,asks,universe,suits,
+        north_star_internal.booking_kind_own(suits,claims),north_star_internal.booking_kind_moments(state,asks,win)) x;
+      SELECT * INTO f FROM north_star_internal.booking_kind_fill(lo,hi,many,fits,size,nexts,least_missing); END IF;
     missing:=CASE WHEN f.sure THEN total-f.served ELSE f.bound END; sure:=f.sure;
     RETURN NEXT; END LOOP; END $$;
 
@@ -409,25 +477,10 @@ DECLARE a_c text[]; a_lo timestamptz[]; a_hi timestamptz[]; a_n integer[]; a_s i
 -- one that begins in July.
 CREATE FUNCTION north_star_internal.booking_kind_days_shorter(before jsonb,after jsonb,near_b jsonb,near_a jsonb,suits_b jsonb,suits_a jsonb,universe uuid[],win tstzrange,claims text[])
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  WITH own AS MATERIALIZED (SELECT v,row_number() OVER (ORDER BY v)::integer AS nr,count(*) OVER ()::integer AS m FROM (
-      SELECT DISTINCT ARRAY(SELECT jsonb_array_elements_text(suits_a->'sets'->((suits_a->'of'->>c)::integer))::integer) AS v FROM unnest(claims) c) x),
-  part AS MATERIALIZED (SELECT mask,ARRAY(SELECT DISTINCT unnest(own.v) FROM own WHERE CASE WHEN x.m<=4 THEN (mask>>(own.nr-1))&1=1 ELSE mask IN (own.nr,x.m+1) END) AS v
-    FROM (SELECT max(m) AS m FROM own) x CROSS JOIN LATERAL generate_series(1,CASE WHEN x.m<=4 THEN (1<<x.m)-1 ELSE x.m+1 END) mask),
-  side AS (SELECT 'a' AS side,after AS state,near_a AS near,suits_a AS suits UNION ALL SELECT 'b',before,near_b,suits_b),
-  ask AS MATERIALIZED (SELECT side,tstzrange((v->>'lo')::timestamptz,(v->>'hi')::timestamptz,'[)') AS w,(v->>'n')::integer AS n,
-      ARRAY(SELECT jsonb_array_elements_text(suits->'sets'->((suits->'of'->>coalesce(v->>'c','new'))::integer))::integer) AS s FROM side CROSS JOIN LATERAL jsonb_array_elements(near) v),
-  asked AS MATERIALIZED (SELECT part.mask,ask.side,ask.w,ask.n FROM part JOIN ask ON ask.s <@ part.v WHERE ask.w && win),
-  good AS MATERIALIZED (SELECT side,x.key,x.nr::integer AS nr FROM side CROSS JOIN unnest(universe) WITH ORDINALITY x(key,nr) WHERE state->'units' ? x.key::text AND NOT state->'out' ? x.key::text),
-  things AS MATERIALIZED (SELECT part.mask,good.side,count(*) AS n FROM part JOIN good ON good.nr=ANY(part.v) GROUP BY 1,2),
-  gap AS MATERIALIZED (SELECT good.side,good.nr,range_agg(tstzrange((v->>'lo')::timestamptz,(v->>'hi')::timestamptz,'[)')) AS w
-    FROM side CROSS JOIN LATERAL jsonb_array_elements(state->'gaps') v JOIN good ON good.side=side.side AND good.key=(v->>'u')::uuid GROUP BY 1,2),
-  taken AS MATERIALIZED (SELECT part.mask,gap.side,gap.w FROM part JOIN gap ON gap.nr=ANY(part.v) WHERE gap.w && win),
-  moment AS (SELECT DISTINCT at FROM (SELECT lower(win) AS at UNION ALL SELECT unnest(ARRAY[lower(w),upper(w)]) FROM ask
-      UNION ALL SELECT unnest(ARRAY[lower(z),upper(z)]) FROM taken CROSS JOIN LATERAL unnest(taken.w) z) y WHERE win @> at),
-  sums AS (SELECT part.mask,moment.at,side.side,coalesce((SELECT sum(n) FROM asked x WHERE (x.mask,x.side)=(part.mask,side.side) AND x.w @> moment.at),0)
-      -coalesce((SELECT n FROM things x WHERE (x.mask,x.side)=(part.mask,side.side)),0)
-      +(SELECT count(*) FROM taken x WHERE (x.mask,x.side)=(part.mask,side.side) AND x.w @> moment.at) AS short FROM part CROSS JOIN moment CROSS JOIN side)
-  SELECT EXISTS (SELECT FROM sums GROUP BY mask,at HAVING max(short) FILTER (WHERE side='a')>greatest(0,max(short) FILTER (WHERE side='b')))
+  WITH own AS MATERIALIZED (SELECT north_star_internal.booking_kind_own(suits_a,claims) AS v),
+  moment AS MATERIALIZED (SELECT north_star_internal.booking_kind_moments(before,near_b,win)||north_star_internal.booking_kind_moments(after,near_a,win) AS v)
+  SELECT EXISTS (SELECT FROM own CROSS JOIN moment CROSS JOIN LATERAL north_star_internal.booking_kind_days(after,near_a,universe,suits_a,own.v,moment.v) a
+    JOIN north_star_internal.booking_kind_days(before,near_b,universe,suits_b,(SELECT v FROM own),(SELECT v FROM moment)) b USING (part,at) WHERE a.short>greatest(0,b.short))
 $$;
 
 -- Whether a change leaves a kind shorter than it was, asked corner by corner around the hours it
@@ -551,19 +604,20 @@ CREATE FUNCTION north_star_internal.booking_kind_answer(d platform.booking_resou
   wanted numeric,blocked_units uuid[],blocked boolean,company uuid,allowed uuid[]) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE hours tstzrange:=tstzrange(from_time,until_time,'[)')*tstzrange(as_of,NULL,'[)'); state jsonb; near jsonb; universe uuid[]; s record;
-  low integer:=0; high integer; mid integer; limited boolean:=false; short boolean:=false; BEGIN
+  ask jsonb; suits jsonb; low integer:=0; high integer; mid integer; limited boolean:=false; short boolean:=false; BEGIN
   IF until_time>as_of AND NOT blocked THEN
     state:=north_star_internal.booking_kind_state(d.resource_key,as_of,blocked_units,hours);
     near:=north_star_internal.booking_kind_near(state->'asks',hours); universe:=ARRAY(SELECT jsonb_array_elements_text(state->'units')::uuid);
     IF near<>'[]' THEN SELECT coalesce(bool_or(x.missing>0 AND x.win && hours),false) INTO short
       FROM north_star_internal.booking_kind_corners(state,near,universe,north_star_internal.booking_kind_suits(d.resource_key,near,universe)) x; END IF;
-    SELECT count(*) INTO high FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key
-      WHERE m.class_key=d.resource_key AND NOT (m.unit_key=ANY(blocked_units)) AND (allowed IS NULL OR m.unit_key=ANY(allowed))
-        AND (u.company_id IS NULL OR u.company_id=booking_kind_answer.company);
+    -- Never more than are free at any moment of these hours; mostly that many.
+    ask:=jsonb_build_object('c',NULL,'o',company,'lo',lower(hours),'hi',upper(hours),'n',1,'fit',to_jsonb(allowed));
+    suits:=north_star_internal.booking_kind_suits(d.resource_key,near||ask,universe);
+    SELECT coalesce(min(greatest(0,-x.short)),0) INTO high FROM north_star_internal.booking_kind_days(state,near,universe,suits,
+      jsonb_build_array(suits->'sets'->((suits->'of'->>'new')::integer)),north_star_internal.booking_kind_moments(state,near,hours)) x;
     mid:=high;
     WHILE low<high LOOP
-      SELECT * INTO s FROM north_star_internal.booking_kind_shorter(d.resource_key,state,jsonb_set(state,'{asks}',(state->'asks')||jsonb_build_object('c',NULL,'o',company,
-        'lo',lower(hours),'hi',upper(hours),'n',mid,'fit',to_jsonb(allowed))),hours);
+      SELECT * INTO s FROM north_star_internal.booking_kind_shorter(d.resource_key,state,jsonb_set(state,'{asks}',(state->'asks')||(ask||jsonb_build_object('n',mid))),hours);
       limited:=limited OR NOT s.sure;
       IF s.worse THEN high:=mid-1; ELSE low:=mid; END IF;
       mid:=(low+high+1)/2; END LOOP; END IF;
@@ -571,8 +625,9 @@ DECLARE hours tstzrange:=tstzrange(from_time,until_time,'[)')*tstzrange(as_of,NU
     'shortfall',short,'conflict',short,'limit',limited,'rotating',false,
     'freeUnits',jsonb_build_array(jsonb_build_object('start',from_time,'end',until_time,'free',low::text))); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_kind_state(uuid,timestamptz,uuid[],tstzrange),north_star_internal.booking_kind_near(jsonb,tstzrange),
-  north_star_internal.booking_kind_suits(uuid,jsonb,uuid[]),north_star_internal.booking_kind_fill(timestamptz[],timestamptz[],integer[],text[],integer[],timestamptz[]),
-  north_star_internal.booking_kind_corners(jsonb,jsonb,uuid[],jsonb),north_star_internal.booking_kind_days_shorter(jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,uuid[],tstzrange,text[]),
+  north_star_internal.booking_kind_suits(uuid,jsonb,uuid[]),north_star_internal.booking_kind_fill(timestamptz[],timestamptz[],integer[],text[],integer[],timestamptz[],integer),
+  north_star_internal.booking_kind_corners(jsonb,jsonb,uuid[],jsonb),north_star_internal.booking_kind_own(jsonb,text[]),
+  north_star_internal.booking_kind_days(jsonb,jsonb,uuid[],jsonb,jsonb,timestamptz[]),north_star_internal.booking_kind_moments(jsonb,jsonb,tstzrange),north_star_internal.booking_kind_days_shorter(jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,uuid[],tstzrange,text[]),
   north_star_internal.booking_kind_shorter(uuid,jsonb,jsonb,tstzrange),north_star_internal.booking_kind_missing(uuid,timestamptz,uuid[],tstzrange),
   north_star_internal.booking_kind_answer(platform.booking_resources,timestamptz,timestamptz,timestamptz,numeric,uuid[],boolean,uuid,uuid[]) FROM PUBLIC;
 
@@ -1077,6 +1132,10 @@ DECLARE
       IF (input->>'quantity') IS NULL OR NOT pg_input_is_valid(input->>'quantity','numeric') THEN RAISE EXCEPTION 'booking.invalidQuantity'; END IF;
       IF (input->>'quantity')::numeric NOT BETWEEN 1 AND 100000 OR trunc((input->>'quantity')::numeric)<>(input->>'quantity')::numeric
         OR (input->>'quantity')::numeric=prior_fact.quantity THEN RAISE EXCEPTION 'booking.invalidQuantity'; END IF;
+      -- Where the company asks by kind no more, what was asked for never grows.
+      IF (input->>'quantity')::numeric>prior_fact.quantity AND EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations') x
+        WHERE x->>'lifecycle'='active' AND x#>>'{booking,operation}'='chooseUnit' AND x#>>'{booking,slotId}'=class_binding->>'slotId' AND x->'booking' ? 'ended')
+        THEN RAISE EXCEPTION 'booking.kindEnded'; END IF;
       PERFORM north_star_internal.booking_require_unblocked(t,e,r,class_diary.entity_id,class_diary.record_id,class_diary.company_id);
       blocked_units:=north_star_internal.booking_blocked_members(t,e,r,ARRAY[class_diary.resource_key]);
       prior_answers:=north_star_internal.booking_class_before(ARRAY[class_diary.resource_key],decision,prior_fact.occupied_interval,blocked_units);
@@ -1254,7 +1313,13 @@ DECLARE k jsonb:=north_star_internal.booked_stock_plan(t,e,r)->'reservation'; re
       JOIN north_star_module.%5$I b ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.%6$I)=(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
       WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,$3) AND (h.%7$I::text,h.%8$I::text)=($4::text,$5::text) AND h.archived_at IS NULL
         AND (h.%2$I=$6 AND age(h.xmin)<=0 OR h.%2$I=ANY($7) AND age(b.xmin)<=0)',k->>'left',k->>'state',k->>'quantity',k->>'tab',k->>'kept',k->>'of',k->>'item',k->>'place')
-      INTO reserved USING t,e,c,item,place,k->>'released',ARRAY(SELECT jsonb_array_elements_text(k->'live')); END IF;
+      INTO reserved USING t,e,c,item,place,k->>'released',ARRAY(SELECT jsonb_array_elements_text(k->'live'));
+    IF k->>'number' IS NOT NULL AND numbers<>'{}' THEN
+      EXECUTE format('SELECT ARRAY(SELECT x FROM unnest($8) x WHERE x NOT IN (SELECT north_star_internal.stock_number_key(h.%1$I::text) FROM north_star_module.%2$I h
+        JOIN north_star_module.%3$I b ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.%4$I)=(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+        WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,$3) AND (h.%5$I::text,h.%6$I::text)=($4::text,$5::text) AND h.archived_at IS NULL AND h.%1$I IS NOT NULL
+          AND (h.%7$I=$6 AND age(h.xmin)<=0 OR h.%7$I=ANY($7) AND age(b.xmin)<=0)))',k->>'number',k->>'tab',k->>'kept',k->>'of',k->>'item',k->>'place',k->>'state')
+        INTO numbers USING t,e,c,item,place,k->>'released',ARRAY(SELECT jsonb_array_elements_text(k->'live')),numbers; END IF; END IF;
   pieces:=greatest(0,pieces-reserved); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_kinds_kept(uuid,uuid,uuid,uuid,uuid,uuid),
   north_star_internal.booking_kind_stock_keep(uuid,uuid,uuid,uuid,uuid,uuid,numeric,text[]),

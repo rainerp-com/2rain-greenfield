@@ -9,7 +9,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { reserve, salesOrder, ship } from '../agent/arrange.js';
+import {
+  openingStock,
+  reserve,
+  salesOrder,
+  ship,
+  shipReserved,
+} from '../agent/arrange.js';
 import { outcome } from '../helpers/billing-drafts-world.js';
 import { KIND_STEPS, SHOPS } from '../helpers/kind-count-steps.js';
 import {
@@ -183,6 +189,110 @@ test('stopped', { timeout: 900_000 }, (t) =>
             assert.equal(await y.short(y.kind), null);
           },
         );
+
+      await t.test('seven of six on one day', async () => {
+        const y = await oneShop('-D', { stocked: '8' });
+        const pumps = [...y.pumps];
+        for (const k of [4, 5, 6, 7, 8]) {
+          const pump = await y.pump(`P-${String(k)}`);
+          await w.edit(PUMP, pump, { shop: 'North' });
+          assert.equal(await y.belongs('add', y.kind, pump), 'succeeded');
+          pumps.push(pump);
+        }
+        for (const [k, pump] of pumps.entries()) {
+          const from = k > 5 ? june(11) : june(13 + k);
+          const named = await y.lineOf(
+            'Named',
+            from,
+            k > 5 ? june(14) : july(9),
+          );
+          await named.unit.hold(pump);
+          await named.unit.confirm();
+        }
+        for (const day of [9, 12, 13, 14, 15, 16, 17]) {
+          const { asks } = await y.lineOf('Elm', june(8), june(day));
+          assert.equal(await asks.hold('1', june(8), june(day)), 'succeeded');
+          assert.equal(await asks.confirm(), 'succeeded');
+        }
+        const more = await y.lineOf('One more', june(8), june(12));
+        assert.equal(await y.free(june(8), june(12)), 0);
+        assert.match(
+          await askPage(w, more.unit.line, y.kind, '1', june(8), june(12)),
+          /none is free then/u,
+        );
+        assert.match(await more.asks.hold('1', june(8), june(12)), TAKEN);
+      });
+
+      await t.test('a number that is promised to an order', async () => {
+        const buyer = await customerOf(w, 'Buyer');
+        const promise = async (
+          y: Awaited<ReturnType<typeof oneShop>>,
+          number?: string,
+        ) => {
+          const order = await salesOrder(w.world, buyer, [
+            { item: y.item, quantity: '1', price: '25.00' },
+          ]);
+          const held = await outcome(
+            reserve(w.world, order, y.item, '1', y.depot, number).then(
+              (id) => ({ outcome: 'succeeded', id }),
+            ),
+          );
+          return { held, order };
+        };
+        // A fourth piece, S-9, is no machine: P-2 is not promised all the same.
+        const four = await oneShop('-4', { numbered: true });
+        await openingStock(
+          w.world,
+          four.item,
+          four.depot,
+          '1',
+          undefined,
+          'S-9',
+        );
+        const birk = await four.lineOf('Birk');
+        assert.equal(await birk.asks.hold('3'), 'succeeded');
+        assert.match((await promise(four, 'P-2')).held, NOT_WITHOUT);
+        assert.equal((await promise(four, 'S-9')).held, 'succeeded');
+        assert.equal(await birk.asks.count('2'), 'succeeded');
+        assert.equal((await promise(four, 'P-2')).held, 'succeeded');
+        assert.equal(await four.free(), 0);
+
+        // What was promised goes out, although others are short meanwhile.
+        for (const numbered of [true, false]) {
+          const y = await oneShop(numbered ? '-Q' : '-U', { numbered });
+          const line = await y.lineOf('Birk');
+          assert.equal(await line.asks.hold('2'), 'succeeded');
+          const number = numbered ? 'P-2' : undefined;
+          const order = await salesOrder(w.world, buyer, [
+            { item: y.item, quantity: '1', price: '25.00' },
+          ]);
+          const held = await reserve(
+            w.world,
+            order,
+            y.item,
+            '1',
+            y.depot,
+            number,
+          );
+          await w.move(PUMP, y.pumps[2]!, 'report_lost');
+          // Without numbers nobody knows which piece was the lost machine's: two
+          // are left for the two good ones.
+          const missing = numbered ? 1 : undefined;
+          const short = async () => (await y.short(y.kind))?.lines[0]?.missing;
+          assert.equal(await short(), missing);
+          await shipReserved(
+            w.world,
+            order,
+            held,
+            y.item,
+            '1',
+            y.depot,
+            number,
+          );
+          assert.equal(await y.pieces(), '2/0');
+          assert.equal(await short(), missing);
+        }
+      });
 
       await t.test(
         'one from its reservation and one that is free, on one slip',

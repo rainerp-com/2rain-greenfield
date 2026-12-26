@@ -231,6 +231,87 @@ test('what is missing of a kind', { timeout: 300_000 }, async (t) => {
         );
     });
 
+    await t.test('seven of six on one day, whoever gets which', async () => {
+      const every = range(1, 8);
+      const ask = (by: string, end: number) => ({
+        by,
+        from: 7,
+        end,
+        many: 1,
+        suits: every,
+      });
+      const booked = [
+        ...[7, 8].map((thing) => ({ thing, from: 10, end: 13 })),
+        ...range(1, 6).map((thing) => ({ thing, from: 11 + thing, end: 40 })),
+      ];
+      const stands = [
+        ask('Elm', 8),
+        ...[11, 12, 13, 14, 15, 16].map((end) => ask(`To ${String(end)}`, end)),
+      ];
+      const missing = async (asks: readonly Ask[]) =>
+        (await corners(pool, { things: 8, gaps: booked, asks })).map(
+          (one) => one.missing,
+        );
+      assert.deepEqual(await missing(stands), [0]);
+      assert.deepEqual(await missing([...stands, ask('One more', 11)]), [1]);
+    });
+
+    await t.test(
+      'a full fleet: never less than its worst day says',
+      async () => {
+        let seed = 77;
+        const roll = (below: number) => {
+          seed = (seed * 48_271) % 2_147_483_647;
+          return seed % below;
+        };
+        const length = () => [1, 1, 2, 2, 3, 3, 4, 5, 7, 7, 10, 14][roll(12)]!;
+        const things = 50;
+        const gaps: Gap[] = [];
+        for (const thing of range(1, things))
+          for (let from = roll(6); from < 30; from += 1 + roll(6)) {
+            const end = from + length();
+            if (roll(100) < 60) gaps.push({ thing, from, end });
+            from = end;
+          }
+        const asks: Ask[] = [];
+        const worst = () =>
+          Math.max(
+            ...range(0, 45).map(
+              (at) =>
+                asks
+                  .filter((a) => a.from <= at && a.end > at)
+                  .reduce((sum, a) => sum + a.many, 0) -
+                things +
+                gaps.filter((g) => g.from <= at && g.end > at).length,
+            ),
+            0,
+          );
+        let unsure = 0;
+        for (let k = 0; k < 170; k += 1) {
+          const from = roll(28);
+          asks.push({
+            by: `A${String(k)}`,
+            from,
+            end: from + length(),
+            many: 1 + (roll(3) ? 0 : 1 + roll(4)),
+            suits: range(1, things),
+          });
+          // The last ones only: the fleet is full then, and every answer counts.
+          if (k < 100) {
+            if (worst()) asks.pop();
+            continue;
+          }
+          const found = await corners(pool, { things, gaps, asks });
+          const missing = found.reduce((sum, one) => sum + one.missing, 0);
+          const least = worst();
+          assert.ok(missing >= least, `${String(missing)} of ${String(least)}`);
+          if (!found.every((one) => one.sure)) unsure += 1;
+          if (missing) asks.pop();
+        }
+        assert.ok(unsure > 0, 'no answer was left unproved');
+      },
+    );
+
     await t.test('two months do not pay for each other', async () => {
       const [three, all] = [3, [1, 2, 3]];
       const birk = { by: 'Birk', from: 9, end: 11, many: 2, suits: all };
