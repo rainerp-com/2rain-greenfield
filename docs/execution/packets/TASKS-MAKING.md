@@ -1,6 +1,6 @@
 # TASKS-MAKING — ten of the forty everyday tasks, a fabrication shop from a quote to its own frame
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/TASKS-MAKING` from `packet/BATCH-277` 3d865036a. Tests and records only: no product file, migration, reader, role, permission, account or tax rule. Every amount below is the text's own and was reached to the cent; what is wrong or missing is about words, people and one press.
 
@@ -44,7 +44,10 @@ Closed parts are kinds that wait for their own review and parts inside a kind (`
 - The code of a review that a page fills in for “Add cost to stock” is read from the same plan function.
 
 ## Gates
-@@GATES@@
+- PostgreSQL 16 (en_US.UTF-8), Node 22.24.0: `tasks-making` 18 of 18 (17 parts and the outer test), 506 s alone. Two earlier green runs, 577 s and 555 s; the drafts are now made in a second process while the application starts, no check was dropped. One database of 2,048 MB; its peak was not measured.
+- Typecheck, eslint, prettier, `regen-shared --check`, `pack-postgres-shards --check` (shard 729, provisional): green.
+- `repository-hygiene`, `test-reachability`, `ci-tiers`, `pack-postgres-shards`: 68 of 69. Red: `matrix lock and legacy-process waits fail busy at their bounded deadline`, which needs a real Docker, for the orchestrator to run.
+- No control: nothing of the product changed.
 
 ## Not verified
 Hosted CI; the pages by clicking (a press here is the operation its page sends, payments go through the page's own form); a file or a paper; the depreciation of the next month really posted.
