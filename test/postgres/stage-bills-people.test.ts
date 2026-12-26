@@ -14,7 +14,7 @@ import { withRepairWorld } from '../helpers/proof2-repair-world.js';
 import { billing, COSTS } from '../helpers/stage-bills-shop.js';
 import { SHOP } from '../helpers/stage-bills-steps.js';
 
-const ROUNDS = 5;
+const ROUNDS = 10;
 test('two people bill one job', { timeout: 1_200_000 }, (t) =>
   withRepairWorld('stage-bills-people', SHOP, async (world) => {
     const w = await workshop(world);
@@ -58,7 +58,7 @@ test('two people bill one job', { timeout: 1_200_000 }, (t) =>
         const runs = [await stage(id), await other(id)];
         if (round % 2) runs.reverse();
         const first = outcome(runs[0]!());
-        await new Promise((resolve) => setTimeout(resolve, round * 12));
+        await new Promise((resolve) => setTimeout(resolve, round * 8));
         const results = await Promise.all([first, outcome(runs[1]!())]);
         assert.ok(results.includes('done'), results.join('\n---\n'));
         // Whoever was refused presses again, and nothing is billed twice.
