@@ -1,5 +1,28 @@
-Verdict: REVISE
-e18a51c96a667811c7a83083fd0c58f0244d596e
+Verdict: ACCEPT
+30190d8201b4c3c38db4a0e60b9b101375709c62
+
+Second read, only `git diff e18a51c96a 30190d8201` and the record; by reading, no test was run. No blocking point. The first read stands below.
+
+## B1 is cured
+- **Both lookups.** `Tables.entity` (`packages/postgres-provider/src/opened-records.ts:70`) no longer asks for a company column, so the booked type is read at 921 and at 791 (lines copied through it), and `Tables.row` (106) gives no company for a shared type. Lines that belong to a shared type are read as well (809). The choice is still offered; nothing is refused instead.
+- **Every case.** Before the hand-over it returns "nothing" as meant; after it the record is written; the undo passes the same line. The older Return that opens a record (GREEN-TAG-1) goes through the same line and is mended too.
+- **Right company.** The company of the new record and its lines comes only from the record of the step (964, 1028, 1042), which the compiler requires to belong to one; without it the whole step is refused.
+- **Nothing of another company.** A shared type cannot link to a type that belongs to a company (`packages/compiler/src/conformance.ts`, `resolveLegalEntityRelationSemantics`), so a copy from a shared unit cannot carry one. Lines that belong to a company are still filtered by it. The reads of "who has it" use the same lookup, but a type that can be held must belong to a company (`linked-step-admission.ts:220`), so nothing new opens there.
+- **The test proves it.** `test/postgres/exchange-asks-shared.test.ts`: shared units and kinds, another kind refused, exchange before and after the hand-over with the name copied, the undo with both trips, the Return. Without the cure the first exchange already throws at the old line 919, so it is red.
+
+## What else changed
+No other product code, and no migration. Test helpers (one reader moved out, unchanged), the new suite in `package.json`, the matrix and the CI shards, the language decision file, two of the assistant's pins, the record.
+
+## Filed (no round)
+- The new test has one company; it does not assert the company of the written record. The code leaves no other source for it.
+- The record still has `@@GATES@@` where the gates go: fill in before CODE FINAL.
+
+## At the join, beside the list below
+Run `exchange-asks-shared` too. Its suite number 598 is provisional like the others.
+
+---
+
+# First read (verdict then: REVISE, at e18a51c96a667811c7a83083fd0c58f0244d596e)
 
 Code review by reading only; no test was run. Read against 610cd3762 with RECORD-FOLLOWS-2 eade228d1 merged. The branch has since moved to aab41272e, which changes only the record and `test/fixtures/company-rule-pins.json`.
 
