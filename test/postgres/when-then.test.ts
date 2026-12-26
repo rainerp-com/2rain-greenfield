@@ -1,4 +1,4 @@
-// postgres-suite: postgres-618 (estimate 120 s)
+// postgres-suite: postgres-648 (estimate 120 s)
 /**
  * FACTS-OF-DATES-1 on PostgreSQL: a rule about a link. A quote for a customer
  * needs a customer, one for ourselves must have none; a workshop's visit for a
