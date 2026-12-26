@@ -241,6 +241,15 @@ test('a link of posted papers, and one a button writes, never change', () => {
   );
 });
 
+test('BATCH-278: a link that a step of an action goes by stays closed', () => {
+  // An undo of that action finds the record the step moved then (LOST-SAYS-1).
+  const stepped = tryParts(['step.unit'].map(partOf));
+  assert.equal(stepped.stage, 'worked', stepped.said);
+  const link = relation(`${JOB}_unit`);
+  assert.equal(laterLinkOf(stepped.authored!, link).mayChange, false);
+  assert.equal(laterLinkOf(base, link).mayChange, true);
+});
+
 test('a use nobody has ruled on closes the link', () => {
   const design = structuredClone(base) as Json;
   design.futureThings = [{ goesBy: relation(`${ORDER}_customer`) }];

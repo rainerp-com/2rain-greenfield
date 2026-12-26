@@ -3671,13 +3671,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     /** MONEY-ASKS-1: the figures of a hold above what its record bills. */
     let above: string | null | undefined;
     await withModuleRuntimeRole(client, async () => {
-      await this.#holdHeldFor(client, request, target, prepared);
+      // BATCH-278: the customer's turn first, as a list of steps takes it before
+      // its rows; who changes the customer of that record never waits for it.
       const counterparty = await this.#counterparty(
         client,
         request,
         target,
         prepared,
       );
+      await this.#holdHeldFor(client, request, target, prepared);
       const ends = [
         { id: prepared.recordId, item: target },
         { id: end.recordId, item: source },

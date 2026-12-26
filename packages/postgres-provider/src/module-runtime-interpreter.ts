@@ -1084,7 +1084,14 @@ export interface RaisedCreateLines {
    * while waiting for another, and the key lives exactly as long as the
    * create's transaction.
    */
-  readonly serialize?: ((client: PoolClient) => Promise<void>) | undefined;
+  readonly serialize?:
+    | ((
+        client: PoolClient,
+        /** BATCH-278: the company it is made in, before the row it is made
+         * from, as a list of steps takes the two. */
+        lockCompany: (company: string) => Promise<unknown>,
+      ) => Promise<void>)
+    | undefined;
 }
 
 export class PostgresModuleRuntimeInterpreter
@@ -5297,7 +5304,15 @@ export class PostgresModuleRuntimeInterpreter
             ),
           };
         },
-        raised?.serialize ??
+        (raised?.serialize &&
+          (async (client) =>
+            raised.serialize!(client, async (company) =>
+              lockActiveCompany(
+                client,
+                await this.#loadPinnedStorageTarget(client, request),
+                company,
+              ),
+            ))) ??
           (request.definition.effect.kind === 'archiveRecordEffect'
             ? async (client) => {
                 const surface = request.view.projections.surface.payload;
