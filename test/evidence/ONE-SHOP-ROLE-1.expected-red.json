@@ -20,7 +20,7 @@
         {
           "file": "test/postgres/own-result.test.ts",
           "name": "an amount opens its own entries; one shared with another shop says so and no more",
-          "expected": "the entries are not those of North"
+          "expected": "1,000.00 is missing"
         },
         {
           "file": "test/postgres/own-result.test.ts",
