@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 
 import {
   draftLineBilling,
+  draftPriceRule,
   draftSlotLosses,
   lineBillingKey,
   lineBillingTargets,
@@ -22,6 +23,7 @@ import {
   UNIT,
   UNIT_STEPS,
   price,
+  priceOf,
 } from './several-units-steps.js';
 import {
   entity,
@@ -255,7 +257,15 @@ export const planVisit: readonly Step[] = [
 ];
 export const LOST_OF_SEVERAL: readonly Step[] = [
   ...UNIT_STEPS,
-  price,
+  // Its prices may differ by the pump, so a line can have one of its own.
+  {
+    ...price,
+    draft: (authored) =>
+      draftPriceRule(
+        authored,
+        priceOf({ pricedBy: { item: { slotId: SLOT } } }),
+      ),
+  },
   ...lossesOfSeveral,
   ...reportOneLost,
   ...planVisit,

@@ -797,7 +797,7 @@ CREATE FUNCTION north_star_internal.booking_loss_facts(t uuid,e uuid,role_bindin
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
   SELECT jsonb_build_object('bookingId',f.booking_id,'bookingRevision',f.revision,'lost',north_star_internal.booking_lost(f),
       'unit',jsonb_build_object('entityId',d.entity_id,'recordId',d.record_id),'since',u.effective_start,'until',u.effective_end,
-      'evidenceId',u.evidence_id,'evidenceRevision',u.revision,'zone',f.calendar->>'zone',
+      'evidenceId',u.evidence_id,'evidenceRevision',u.revision,'zone',f.calendar->>'zone','inSet',f.group_id IS NOT NULL,
       'stands',north_star_internal.booking_stock_stands(t,e,f.booking_id,f.resource_key),'othersUntil',north_star_internal.booking_others_until(f),
       'later',(SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('start',lower(n.agreed_interval),'end',upper(n.agreed_interval),
           'by',CASE WHEN EXISTS (SELECT FROM platform.current_policy_memberships m

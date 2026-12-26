@@ -49,7 +49,7 @@ import { uuidV5 } from './linked-step-runner.js';
 import { slipStands } from './step-postings.js';
 import { documentStockCompanionId } from './inventory-posting-service.js';
 import { lockStepRecords, type Scope } from './step-locks.js';
-import { acquireStockIdentityLocks } from './stock-serializer.js';
+import { holdsStockIdentities } from './stock-serializer.js';
 
 type Under = <T>(run: () => Promise<T>) => Promise<T>;
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -79,6 +79,8 @@ export interface LossFacts {
     readonly evidenceId: string | null;
     readonly evidenceRevision: number | null;
     readonly zone: string;
+    /** It was booked as one of a set, which no single booking takes back. */
+    readonly inSet: boolean;
     readonly stands: {
       readonly itemId: string;
       readonly locationId: string;
@@ -305,6 +307,11 @@ async function endLost(
     moment: at,
     notes: [
       `${namedRecord(loss.unit)} is out since ${out}. The booking ends on ${day}, and time is charged until ${day === today && civil(at, loss.zone) === day ? `${hour(at, loss.zone)} of that day, now` : 'the end of that day, 24:00'}.`,
+      ...(loss.inSet
+        ? [
+            'It was booked as one of a set. Once it is reported lost, that cannot be taken back in one press.',
+          ]
+        : []),
       ...(loss.othersUntil === 'infinity'
         ? [
             'Something else of this record is out or still to come: a price that counts by the dates of the record goes on with it. If it is less from now on, change the price or the dates.',
@@ -828,22 +835,20 @@ export function pressStep(
   }
 }
 
-/**
- * Everything the last press of `undone` did on this record and that still
- * stands, each with the button that undoes it; or a refusal that names what
- * relies on it since. Under the list's locks, taken here in the order the door
- * of LEDGER-ENTRIES-2 names (`planJournalMirrors`).
- */
-export async function takeBackPlan(
-  read: PressStepRead,
+interface EarlierPress {
+  readonly key: string;
+  readonly principal: string;
+  readonly release: string;
+  readonly at: Date;
+}
+
+/** The action `undone`, its steps of today and its last press on this record. */
+async function lastPress(
+  { client, scope, view }: PressStepRead,
   undone: string,
   record: { readonly entityId: string; readonly recordId: string },
-  company: string,
-  mayRead: MayRead,
-): Promise<TakeBackPlan> {
-  const { client, storage, view, scope, under } = read;
-  const catalog = catalogOf(view);
-  const action = catalog.find(
+) {
+  const action = catalogOf(view).find(
     ({ effect }) =>
       effect.kind === 'transitionStateEffect' &&
       effect.transition.targetId === undone,
@@ -853,12 +858,7 @@ export async function takeBackPlan(
       ? action.effect.linkedSteps
       : undefined) ?? [];
   const press = (
-    await client.query<{
-      key: string;
-      principal: string;
-      release: string;
-      at: Date;
-    }>(
+    await client.query<EarlierPress>(
       `SELECT r.idempotency_key::text AS key, r.principal_id::text AS principal, r.release_id::text AS release, d.recorded_at AS at
          FROM platform.trust_business_change_documents d
          JOIN platform.semantic_operation_receipts r
@@ -875,31 +875,157 @@ export async function takeBackPlan(
       ],
     )
   ).rows[0];
+  return { action, steps, press };
+}
+
+/** The record a step's own receipt names; null when it names none, and
+ * undefined when the step did nothing. */
+async function madeBy(
+  { client, scope }: PressStepRead,
+  press: Pick<EarlierPress, 'key' | 'principal'>,
+  step: CompiledLinkedStep,
+): Promise<string | null | undefined> {
+  const { rows } = await client.query<{ made: string | null }>(
+    `SELECT CASE WHEN mutation_result ? 'documentId' THEN mutation_result->>'documentId'
+              ELSE coalesce(mutation_result->>'slipId',mutation_result->>'recordId') END AS made
+       FROM platform.semantic_operation_receipts
+      WHERE (tenant_id,environment_id,principal_id,action_id,idempotency_key)=($1,$2,$3,$4,$5)`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      press.principal,
+      step.operationId,
+      stepRequestKey(press.key, step.stepId),
+    ],
+  );
+  return rows[0]?.made;
+}
+
+/** The invoice type a step issues, where it issues one. */
+const issuedItem = (operation: RegisteredOperationDefinition | undefined) =>
+  operation && 'openItem' in operation && operation.openItem
+    ? (
+        operation.openItem as {
+          readonly item?: {
+            readonly entityId: string;
+            readonly numberFieldId: string;
+            readonly stateFieldId: string;
+            readonly counterpartyRelationId: string;
+            readonly states: { readonly void: string };
+          };
+        }
+      ).item
+    : undefined;
+
+/** The stock transaction of a slip and what it moved, with each number. */
+async function movedBySlip(
+  { client, storage, scope, under }: PressStepRead,
+  operationId: string,
+  recordId: string,
+  company: string,
+) {
+  const block = storage.documentStock?.operations.find(
+    (one) => one.operationId === operationId,
+  )?.block;
+  const {
+    table,
+    column,
+    entityId: movement,
+    number: numbered,
+  } = movementsOf(storage);
+  const transactionId =
+    block &&
+    documentStockCompanionId(
+      { block, header: { entityId: block.header.entity } },
+      movement.replace(/inventory_movement$/u, 'inventory_transaction'),
+      recordId,
+    );
+  const taken = await under(() =>
+    client.query<{ item: string; place: string; number: string | null }>(
+      `SELECT ${column('itemId')}::text AS item,${column('locationId')}::text AS place,${numbered} AS number FROM ${table} m
+        WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
+          AND ${column('sourceType')}='documentStock' AND ${column('sourceId')}::text=$4`,
+      [scope.tenantId, scope.environmentId, company, transactionId],
+    ),
+  );
+  return { transactionId, rows: taken.rows };
+}
+
+/**
+ * LOST-UNIT-2: what a list that takes back an earlier press needs before its
+ * rows, as that press took it: the stock keys and the customers' turns. Read
+ * before any lock; `takeBackPlan` reads it again and waits for none of them.
+ */
+export async function keysOfTakeBack(
+  read: PressStepRead,
+  steps: readonly CompiledLinkedStep[],
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string,
+): Promise<{
+  readonly stock: readonly { itemId: string; locationId: string }[];
+  readonly customers: readonly string[];
+}> {
+  const stock: { itemId: string; locationId: string }[] = [];
+  const customers = new Set<string>();
+  for (const { undoes } of steps) {
+    if (!undoes) continue;
+    const { press, steps: done } = await lastPress(read, undoes, record);
+    if (!press) continue;
+    for (const step of done.filter(postsItsRecord)) {
+      const maker = done.find(({ stepId }) => stepId === step.madeBy);
+      const recordId =
+        (maker && (await madeBy(read, press, maker))) ??
+        (await madeBy(read, press, step));
+      if (!recordId) continue;
+      const item = issuedItem(
+        catalogOf(read.view).find(
+          ({ operationId }) => operationId === step.operationId,
+        ),
+      );
+      if (item) {
+        const customer = (
+          await cellsOf(read, { entityId: item.entityId, recordId }, [
+            item.counterpartyRelationId,
+          ])
+        )[item.counterpartyRelationId];
+        if (customer) customers.add(customer);
+        continue;
+      }
+      const { rows } = await movedBySlip(
+        read,
+        step.operationId,
+        recordId,
+        company,
+      );
+      for (const { item: itemId, place } of rows)
+        stock.push({ itemId, locationId: place });
+    }
+  }
+  return { stock, customers: [...customers].sort() };
+}
+
+/**
+ * Everything the last press of `undone` did on this record and that still
+ * stands, each with the button that undoes it; or a refusal that names what
+ * relies on it since. Under the list's locks, taken here in the order the door
+ * of LEDGER-ENTRIES-2 names (`planJournalMirrors`).
+ */
+export async function takeBackPlan(
+  read: PressStepRead,
+  undone: string,
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string,
+  mayRead: MayRead,
+): Promise<TakeBackPlan> {
+  const { client, storage, view, scope, under } = read;
+  const catalog = catalogOf(view);
+  const { action, steps, press } = await lastPress(read, undone, record);
   if (!action || !press)
     return stop(
       'There is nothing to take back: that action was not pressed here.',
     );
   await refuseOtherSteps(read, press, action.operationId, steps);
-  /** The record a step's own receipt names; null when it names none, and
-   * undefined when the step did nothing. */
-  const made = async (
-    step: CompiledLinkedStep,
-  ): Promise<string | null | undefined> => {
-    const { rows } = await client.query<{ made: string | null }>(
-      `SELECT CASE WHEN mutation_result ? 'documentId' THEN mutation_result->>'documentId'
-                ELSE coalesce(mutation_result->>'slipId',mutation_result->>'recordId') END AS made
-         FROM platform.semantic_operation_receipts
-        WHERE (tenant_id,environment_id,principal_id,action_id,idempotency_key)=($1,$2,$3,$4,$5)`,
-      [
-        scope.tenantId,
-        scope.environmentId,
-        press.principal,
-        step.operationId,
-        stepRequestKey(press.key, step.stepId),
-      ],
-    );
-    return rows[0]?.made;
-  };
+  const made = (step: CompiledLinkedStep) => madeBy(read, press, step);
   const invoices: TakeBackPlan['invoices'][number][] = [];
   const slips: (TakeBackPlan['slips'][number] & {
     readonly transactionId: string;
@@ -917,23 +1043,9 @@ export async function takeBackPlan(
       return stop(
         'What was posted by that action cannot be found, so nothing is taken back here. Undo each part by hand.',
       );
-    const operation = catalog.find(
-      ({ operationId }) => operationId === step.operationId,
+    const item = issuedItem(
+      catalog.find(({ operationId }) => operationId === step.operationId),
     );
-    const item =
-      operation && 'openItem' in operation && operation.openItem
-        ? (
-            operation.openItem as {
-              readonly item?: {
-                readonly entityId: string;
-                readonly numberFieldId: string;
-                readonly stateFieldId: string;
-                readonly counterpartyRelationId: string;
-                readonly states: { readonly void: string };
-              };
-            }
-          ).item
-        : undefined;
     if (item) {
       const voids = catalog.find(
         (op) =>
@@ -982,29 +1094,11 @@ export async function takeBackPlan(
       ))
     )
       continue;
-    const block = storage.documentStock?.operations.find(
-      ({ operationId }) => operationId === step.operationId,
-    )?.block;
-    const {
-      table,
-      column,
-      entityId: movement,
-      number: numbered,
-    } = movementsOf(storage);
-    const transactionId =
-      block &&
-      documentStockCompanionId(
-        { block, header: { entityId: block.header.entity } },
-        movement.replace(/inventory_movement$/u, 'inventory_transaction'),
-        recordId,
-      );
-    const taken = await under(() =>
-      client.query<{ item: string; place: string; number: string | null }>(
-        `SELECT ${column('itemId')}::text AS item,${column('locationId')}::text AS place,${numbered} AS number FROM ${table} m
-          WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
-            AND ${column('sourceType')}='documentStock' AND ${column('sourceId')}::text=$4`,
-        [scope.tenantId, scope.environmentId, company, transactionId],
-      ),
+    const { transactionId, rows: taken } = await movedBySlip(
+      read,
+      step.operationId,
+      recordId,
+      company,
     );
     const drafts = catalog.find(
       (op) =>
@@ -1020,11 +1114,11 @@ export async function takeBackPlan(
       !take.lineStock ||
       !drafts ||
       !transactionId ||
-      !taken.rows.length
+      !taken.length
     )
       return stop('What was taken out of stock cannot be put back here.');
     const numbers: string[] = [];
-    for (const { item: of, number } of taken.rows) {
+    for (const { item: of, number } of taken) {
       const words = number && numberWords(await followedBy(read, of), number);
       if (words) numbers.push(words);
     }
@@ -1035,7 +1129,7 @@ export async function takeBackPlan(
       draftOperationId: drafts.operationId,
       confirmOperationId: take.lineStock.return.returnOperation,
       transactionId,
-      identities: taken.rows.map(({ item: itemId, place }) => ({
+      identities: taken.map(({ item: itemId, place }) => ({
         itemId,
         locationId: place,
       })),
@@ -1055,6 +1149,10 @@ export async function takeBackPlan(
         (await lossFacts(client, view, undo.operationId, record.recordId));
       if (!undo || !facts?.loss?.lost)
         return stop('Its booking does not stand as it was left any more.');
+      if (facts.loss.inSet)
+        return stop(
+          'It was booked as one of a set, so the report cannot be taken back in one press. Nothing was undone.',
+        );
       loss = {
         operationId: undo.operationId,
         expectedRevision: facts.ownerRevision,
@@ -1130,11 +1228,19 @@ export async function takeBackPlan(
       ...one,
     })),
   );
-  if (identities.length) await acquireStockIdentityLocks(client, identities);
+  // The list took them before its rows (`keysOfTakeBack`). One that is new
+  // since is not waited for with those rows in hand: it is tried again.
+  let held =
+    !identities.length || (await holdsStockIdentities(client, identities));
   for (const customer of [...new Set(customers)].sort())
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-      counterpartyLockText(scope, company, customer),
-    ]);
+    held &&= (
+      await client.query<{ held: boolean }>(
+        'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS held',
+        [counterpartyLockText(scope, company, customer)],
+      )
+    ).rows[0]!.held;
+  if (!held)
+    throw Object.assign(new Error('ledger.planBusy'), { code: '55P03' });
   await under(() =>
     lockStepRecords(
       client,

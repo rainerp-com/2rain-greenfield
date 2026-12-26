@@ -172,13 +172,13 @@
       "replacement": "",
       "test": {
         "files": ["test/postgres/lost-of-several.test.ts"],
-        "namePattern": "^(?:two people report two units of one order at the same moment, beside a Generate: nobody is ended, each is billed once)$"
+        "namePattern": "^(?:a report waits for the charges of the order before it holds a row of it)$"
       },
       "kills": [
         {
           "file": "test/postgres/lost-of-several.test.ts",
-          "name": "two people report two units of one order at the same moment, beside a Generate: nobody is ended, each is billed once",
-          "expected": "Expected values"
+          "name": "a report waits for the charges of the order before it holds a row of it",
+          "expected": "could not obtain lock on row"
         }
       ]
     },

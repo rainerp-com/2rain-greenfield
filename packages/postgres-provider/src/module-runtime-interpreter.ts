@@ -702,6 +702,7 @@ import {
   planTakeBack,
   pressedBefore,
   pressStep,
+  keysOfTakeBack,
   takeBackPlan,
   type PressStepRead,
 } from './press-steps.js';
@@ -2686,7 +2687,26 @@ export class PostgresModuleRuntimeInterpreter
       const also: StepLockRecord[] = [];
       await lockFollows(
         scope,
-        { ...press, company },
+        {
+          ...press,
+          company,
+          customers: own
+            ? (
+                await this.#keysOfTakeBack(
+                  client,
+                  {
+                    view,
+                    context,
+                    definition:
+                      definition as SemanticOperationExecutionRequest['definition'],
+                  },
+                  press.steps,
+                  own.recordId,
+                  company,
+                )
+              ).customers
+            : [],
+        },
         (id) => lockActiveCompany(client, storage, id),
         // SEVERAL-UNITS-1: what the removal of a line takes by itself comes
         // before its row here too, as in Generate and a booking; the draft it
@@ -5075,6 +5095,22 @@ export class PostgresModuleRuntimeInterpreter
           ]
         : [],
     );
+    // LOST-UNIT-2: and what a list that takes back a press puts back.
+    const undone = await this.#keysOfTakeBack(
+      client,
+      request,
+      steps,
+      recordId,
+      booked.company,
+    );
+    lost.push(
+      ...undone.stock.map((one) => ({
+        tenantId: request.context.tenantId,
+        environmentId: request.context.environmentId,
+        legalEntityId: booked.company!,
+        ...one,
+      })),
+    );
     await withModuleRuntimeRole(client, async () => {
       // DELIVER-UNIT-1: and the stock of each unit the list hands over or takes
       // back, which its posting locks before anything else by hand.
@@ -5121,6 +5157,33 @@ export class PostgresModuleRuntimeInterpreter
         ],
       );
     });
+  }
+
+  /** LOST-UNIT-2: `keysOfTakeBack`, for a list that takes back a press. */
+  async #keysOfTakeBack(
+    client: PoolClient,
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'definition'
+    >,
+    steps: readonly { readonly compiled: CompiledLinkedStep }[],
+    recordId: string,
+    company: string | null | undefined,
+  ): ReturnType<typeof keysOfTakeBack> {
+    const undoing = steps.filter(({ compiled }) => compiled.undoes);
+    if (!undoing.length || !company) return { stock: [], customers: [] };
+    return keysOfTakeBack(
+      {
+        client,
+        storage: await this.#loadPinnedStorageTarget(client, request),
+        view: request.view,
+        scope: request.context,
+        under: (run) => withModuleRuntimeRole(client, run),
+      },
+      undoing.map(({ compiled }) => compiled),
+      { entityId: request.definition.effect.entity.targetId, recordId },
+      company,
+    );
   }
 
   /** LOST-UNIT-1B: the booked ones the list's steps act on (`bookedByList`). */
@@ -5217,15 +5280,20 @@ export class PostgresModuleRuntimeInterpreter
         company,
         steps,
         () => under(() => lockActiveCompany(client, storage, company)),
-        await under(() =>
-          creditedCustomers(
-            client,
-            storage,
-            request.view,
-            request.context,
-            all,
-          ),
-        ),
+        [
+          ...(await under(() =>
+            creditedCustomers(
+              client,
+              storage,
+              request.view,
+              request.context,
+              all,
+            ),
+          )),
+          ...(
+            await this.#keysOfTakeBack(client, request, all, recordId, company)
+          ).customers,
+        ],
         await under(() =>
           sharedDrafts(
             client,

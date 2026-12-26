@@ -485,6 +485,8 @@ export async function lockFollows(
     readonly entries: readonly BoundFollower[];
     /** The steps the action does itself: their keys are taken among these. */
     readonly steps: readonly ListedStep[];
+    /** LOST-UNIT-2: whose turn a list that takes back a press needs. */
+    readonly customers: readonly string[];
   },
   lockCompany: (company: string) => Promise<unknown>,
   /** What the press itself takes before the company; what it returns is taken
@@ -549,9 +551,10 @@ export async function lockFollows(
         );
     };
     const turns = await under(async () => [
-      ...(
-        await creditedCustomers(client, storage, view, view, press.steps)
-      ).map((id) => counterpartyLockText(view, company, id)),
+      ...[
+        ...(await creditedCustomers(client, storage, view, view, press.steps)),
+        ...press.customers,
+      ].map((id) => counterpartyLockText(view, company, id)),
       ...(await sharedDrafts(client, storage, view, view, company, listed)),
     ]);
     await take([...engines, ...turns].sort());

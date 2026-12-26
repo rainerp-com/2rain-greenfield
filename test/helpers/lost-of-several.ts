@@ -122,6 +122,8 @@ export async function lostOfSeveral(
     ends: readonly string[],
     /** The day for which a visit is planned, where there is one. */
     stops?: string,
+    /** By place in the order: a price a day agreed for that line alone. */
+    own: Readonly<Record<number, string>> = {},
   ) => {
     await w.clock(start);
     const one = await s.order(alder, `Order ${String((named += 1))}`);
@@ -138,6 +140,14 @@ export async function lostOfSeveral(
     if (stops !== undefined)
       for (const unit of lines)
         await w.edit(UNIT, unit.line, { stops_on: stops });
+    for (const [k, day] of Object.entries(own))
+      await w.publish(
+        UNIT,
+        lines[Number(k)]!.line,
+        RULE,
+        { day, week: '2520', fourWeek: '9000' },
+        { own: true },
+      );
     await one.move('agree');
     const units = [];
     for (const [k, unit] of lines.entries()) {
@@ -223,6 +233,8 @@ export async function lostOfSeveral(
     );
   return {
     ...s,
+    outAt: s.out,
+    customer: alder,
     review,
     follows,
     visits,
@@ -364,6 +376,84 @@ export async function lostOfSeveralCases(
   );
 
   await t.test(
+    'a unit exchanged on its line and then lost: the one that is out now is lost, and the undo brings that one back',
+    async () => {
+      const s = await fresh('-X');
+      const o = await s.out(start, [wall(5), wall(5)]);
+      const [a] = o.units;
+      const other = await w.create(
+        PUMP,
+        { name: 'L-X9', replacement_price: '8800' },
+        { stock_item: s.item, kept_at: s.depot, out_at: s.outAt },
+      );
+      await now();
+      await a!.exchange(other);
+      assert.equal(await s.pieces(), '18/2');
+      const days = Math.ceil((Date.now() - at(start)) / 86_400_000);
+      const told = await s.report(a!.line, day(0));
+      const [bill] = await s.since();
+      // The line's days run on over the exchange; the price is the second pump's.
+      assert.deepEqual(bill!.lines, [days * 90, 8800], told);
+      assert.match(bill!.text, /L-X9/u);
+      assert.equal(await w.state(PUMP, other), 'lost');
+      assert.equal(await w.state(PUMP, a!.pump), 'available');
+      assert.equal(await s.pieces(), '18/1');
+      await s.undo(a!.line);
+      assert.equal(await w.state(INVOICE, bill!.id), 'void');
+      assert.equal(await w.state(PUMP, other), 'available');
+      assert.equal(await w.state(UNIT, a!.line), 'agreed');
+      assert.equal(await s.pieces(), '18/2');
+    },
+  );
+
+  await t.test(
+    'a line with a price of its own is billed at it to the day of the loss, the others at the list',
+    async () => {
+      const s = await fresh('-P');
+      const o = await s.out(start, [wall(5), wall(5)], undefined, { 0: '120' });
+      const [a, b] = o.units;
+      await now();
+      await b!.back(instant(-3));
+      const told = await s.report(a!.line, day(-3));
+      const [bill] = await s.since();
+      // Three days at 120.00, two at 90.00.
+      assert.deepEqual(await s.cents(a!.line), ['36000'], told);
+      assert.deepEqual(bill!.lines, [180, 360, 9400], told);
+      await s.undo(a!.line);
+      assert.deepEqual(await s.cents(a!.line), []);
+    },
+  );
+
+  await t.test(
+    'a unit booked in a set: the report says before the yes that it cannot be taken back, and the undo says why',
+    async () => {
+      const s = await fresh('-S');
+      const o = await s.out(start, [wall(5), wall(5)]);
+      const [a, b] = o.units;
+      await now();
+      // FIXTURE: as a set books it; this design has none.
+      await w.pool.query(
+        `DO $$ BEGIN SET LOCAL session_replication_role=replica;
+           UPDATE platform.booking_commitments f SET group_id=gen_random_uuid(),group_kind='kit'
+             FROM platform.booking_owner_cursors c
+            WHERE c.owner_key=f.owner_key AND c.record_id='${a!.line}'; END $$`,
+      );
+      const other = await s.review(REPORT, b!.line, s.lostOn(day(-3)));
+      assert.doesNotMatch(s.said(other), /one of a set/u);
+      assert.match(
+        await s.report(a!.line, day(-3)),
+        /booked as one of a set\. Once it is reported lost, that cannot be taken back/u,
+      );
+      const undone = await s.review(UNDO, a!.line);
+      assert.match(
+        s.said(undone),
+        /booked as one of a set, so the report cannot be taken back/u,
+      );
+      assert.equal(await w.state(UNIT, a!.line), 'lost');
+    },
+  );
+
+  await t.test(
     'what was planned for the lost unit is named before the yes and called off with it; the others keep theirs, and the undo takes it up again',
     async () => {
       const s = await fresh('-F');
@@ -457,7 +547,7 @@ export async function lostOfSeveralCases(
 }
 
 /** How many PostgreSQL ended because two waited for each other. */
-const deadlocks = async (w: ProofWorld) =>
+export const deadlocks = async (w: ProofWorld) =>
   Number(
     (
       await w.pool.query<{ n: string }>(
