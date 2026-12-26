@@ -227,7 +227,6 @@ export async function shipAndInvoice(
 
 /** Fully costed stock, four shipped/invoiced units, then a later cost-changing receipt. */
 export async function seedInventoryShipmentValuation(f: Fixture) {
-  const ns = 'northstar.app';
   const item = await f.create(
     'item',
     {
