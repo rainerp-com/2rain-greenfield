@@ -63,7 +63,12 @@ import {
   derivedStateFieldId,
   resourcePlanOf,
   workDayAfter,
+  planPlaces,
+  plansByTime,
   workPlansOf,
+  type PlannedWorkSource,
+  type PlanPlace,
+  type PlanSays,
   type WorkPhase,
   type WorkPlanPage,
 } from '@north-star/canonical-model';
@@ -74,6 +79,7 @@ import {
   type BookedSpan,
   type DiaryPage,
   type TimeOffRow,
+  type WorkResourceRow,
   type WorkRow,
 } from './work-plan-read.js';
 import { standingAuthorityOf } from '@north-star/runtime';
@@ -17638,6 +17644,21 @@ async function begunBelow(
   return begun;
 }
 
+/** SHOP-PLAN-2: how many one plan chooses from, of each kind, at most. */
+const CHOSEN_FROM = 500;
+const saysKey = ({ fieldId, optionId }: PlanSays) =>
+  optionId === undefined ? fieldId : fieldId + ' ' + optionId;
+/** Whether a record says it: its yes/no is yes, or its choice is this one. */
+function saysSql(
+  entity: StorageEntity,
+  { fieldId, optionId }: PlanSays,
+  values: unknown[],
+): string {
+  const column = entity.columns.find((c) => c.canonicalFieldId === fieldId);
+  if (!column) throw new Error('Work plan field unavailable: ' + fieldId);
+  return `(${quoted(column.physicalName)}::text = ${parameter(values, optionId ?? 'true')}::text) IS TRUE`;
+}
+
 /**
  * SHOP-PLAN-1: the open work of every type planned on this resource type,
  * placed day by day, all under one snapshot. One statement for each record
@@ -17667,14 +17688,37 @@ async function readWorkPlan(
   const catalog = req.view.projections.operation.payload as {
     operations?: readonly unknown[];
   };
-  const capacity = resourcePlanOf(catalog.operations, source.resourceEntityId);
-  if (!capacity?.calendar) throw new Error('Work plan hours unavailable.');
-  const plans = workPlansOf(manifest.surfaces).filter(
-    (p) => p.source.resourceEntityId === source.resourceEntityId,
+  // SHOP-PLAN-2: every plan that shares a kind of machine or person with this
+  // one, or with one that does, so that nobody is planned twice.
+  const everyPlan = workPlansOf(manifest.surfaces);
+  const kinds = new Set(planPlaces(source).map((p) => p.resourceEntityId));
+  /** Those this page shows, and its reader was asked for. */
+  const shown = new Set(kinds);
+  const shares = (plan: PlannedWorkSource) =>
+    planPlaces(plan).some((p) => kinds.has(p.resourceEntityId));
+  for (let known = 0; known !== kinds.size;) {
+    known = kinds.size;
+    for (const p of everyPlan)
+      if (shares(p.source))
+        for (const place of planPlaces(p.source))
+          kinds.add(place.resourceEntityId);
+  }
+  const plans = everyPlan.filter((p) => shares(p.source));
+  const byTime = plans.some((p) => plansByTime(p.source));
+  const capacities = new Map(
+    [...kinds].map((kind) => {
+      const capacity = resourcePlanOf(catalog.operations, kind);
+      if (!capacity?.calendar) throw new Error('Work plan hours unavailable.');
+      return [kind, { ...capacity, calendar: capacity.calendar }] as const;
+    }),
   );
+  /** Its own places first, so that a kind is read as this page names it. */
+  const everyPlace = [
+    ...planPlaces(source),
+    ...plans.flatMap((p) => planPlaces(p.source)),
+  ];
   const now = Date.now();
   const quotedLeftOut = ask.withoutQuoted === true;
-  const resource = requiredEntity(storage, source.resourceEntityId);
   const columnOf = (entity: StorageEntity, fieldId: string) => {
     const column = entity.columns.find((c) => c.canonicalFieldId === fieldId);
     if (!column) throw new Error('Work plan field unavailable: ' + fieldId);
@@ -17695,9 +17739,17 @@ async function readWorkPlan(
       snapshot,
       storage,
       req.legalEntityReadScope,
-      [own, resource],
+      [own, ...[...kinds].map((kind) => requiredEntity(storage, kind))],
     );
-    const work: (Omit<WorkRow, 'clocked' | 'diary' | 'inCompany'> & {
+    const work: (Omit<
+      WorkRow,
+      'clocked' | 'diary' | 'inCompany' | 'of' | 'also' | 'clockedBy'
+    > & {
+      readonly places: readonly {
+        readonly resourceId: string | null;
+        readonly needed: string | null;
+      }[];
+      readonly plan: PlannedWorkSource;
       readonly entityId: string;
       readonly storedId: string;
       readonly company: string | null;
@@ -17751,6 +17803,9 @@ async function readWorkPlan(
         label: string | null;
         company: string | null;
         visible: boolean | null;
+        places: readonly (string | null)[] | null;
+        whole: boolean | null;
+        written: readonly (string | null)[] | null;
       }>(
         `SELECT ${pk}::text AS id, ${state}::text AS state,
                 ${linkOf(entity, plan.relationId)} AS resource,
@@ -17764,7 +17819,27 @@ async function readWorkPlan(
                 ${text(entity, plan.sinceFieldId)} AS since,
                 ${text(entity, body.title.fieldId)} AS label,
                 ${company ? quoted(company.column) + '::text' : 'NULL::text'} AS company,
-                (${visible.join(' AND ')}) AS visible
+                (${visible.join(' AND ')}) AS visible,
+                ${
+                  plan.also
+                    ? `ARRAY[${plan.also
+                        .flatMap((p) => [
+                          linkOf(entity, p.relationId),
+                          text(entity, p.hoursFieldId),
+                        ])
+                        .join(', ')}]`
+                    : 'NULL::text[]'
+                } AS places,
+                ${
+                  typeof plan.whole === 'object'
+                    ? saysSql(entity, plan.whole, values)
+                    : 'false'
+                } AS whole,
+                ${
+                  mine && (plan.startFieldId ?? plan.endFieldId)
+                    ? `ARRAY[${text(entity, plan.startFieldId)}, ${text(entity, plan.endFieldId)}]`
+                    : 'NULL::text[]'
+                } AS written
            FROM north_star_module.${quoted(entity.physicalTableName)}
           WHERE ${archivePredicate(entity, false).join(' AND ')}
             AND ${state}::text = ANY(${parameter(values, [...phases.keys()])}::text[])
@@ -17789,6 +17864,18 @@ async function readWorkPlan(
           since: r.since,
           label: r.label ?? r.id,
           visible: r.visible === true,
+          plan,
+          places: (plan.also ?? []).map((_, n) => ({
+            resourceId: r.places?.[2 * n] ?? null,
+            needed: r.places?.[2 * n + 1] ?? null,
+          })),
+          whole: plan.whole === 'all' || r.whole === true,
+          ...(r.written && {
+            written: {
+              ...(plan.startFieldId && { start: r.written[0] ?? null }),
+              ...(plan.endFieldId && { end: r.written[1] ?? null }),
+            },
+          }),
         });
       if (work.length > WORK_PLAN_MAXIMUM) return null;
       if (mine) {
@@ -17847,58 +17934,108 @@ async function readWorkPlan(
           else quotes.add(key(r.id));
     }
     // Only resources the reader may read: work on any other is not planned.
-    const params: unknown[] = [];
-    const seen = archivePredicate(resource, false);
-    appendLegalEntityReadScopePredicate(resource, scope, params, seen);
-    const rpk = quoted(resource.recordIdentity.column);
-    const used = [
-      ...new Set(work.flatMap((w) => (w.resourceId ? [w.resourceId] : []))),
-    ];
-    const isUsed = `${rpk} = ANY(${parameter(params, used)}::uuid[])`;
-    const listed = Math.max(LISTED_RESOURCES, used.length);
-    const resources = (
-      await client.query<{
+    const resources: (WorkResourceRow & {
+      readonly kind: string;
+      readonly can: readonly string[];
+    })[] = [];
+    const timeOff: TimeOffRow[] = [];
+    let unlisted = 0;
+    for (const [kind, capacity] of capacities) {
+      const resource = requiredEntity(storage, kind);
+      const named = everyPlace.filter((p) => p.resourceEntityId === kind);
+      const [place] = named;
+      const params: unknown[] = [];
+      const seen = archivePredicate(resource, false);
+      appendLegalEntityReadScopePredicate(resource, scope, params, seen);
+      const rpk = quoted(resource.recordIdentity.column);
+      const used = [
+        ...new Set(
+          work.flatMap((w) =>
+            planPlaces(w.plan).flatMap((p, n) => {
+              const id = n ? w.places[n - 1]!.resourceId : w.resourceId;
+              return p.resourceEntityId === kind && id ? [id] : [];
+            }),
+          ),
+        ),
+      ];
+      const isUsed = `${rpk} = ANY(${parameter(params, used)}::uuid[])`;
+      // SHOP-PLAN-2: who says that it can do what a place asks for.
+      const asked = new Map(
+        named.flatMap((p) =>
+          p.anyOf ? [[saysKey(p.anyOf), p.anyOf] as const] : [],
+        ),
+      );
+      const can = [...asked].map(
+        ([key, says]) =>
+          `CASE WHEN ${saysSql(resource, says, params)} THEN ${parameter(params, key)}::text END`,
+      );
+      const canAny = can.length
+        ? `coalesce(${can.join(', ')}) IS NOT NULL`
+        : 'false';
+      const listed = Math.max(
+        shown.has(kind) ? LISTED_RESOURCES : 0,
+        used.length,
+      );
+      const { rows } = await client.query<{
         id: string;
         label: string | null;
         at_once: string | null;
         hours: string | null;
         used: boolean;
+        can: readonly (string | null)[];
         n: string;
       }>(
         `SELECT ${rpk}::text AS id,
-                ${text(resource, source.resourceTitle.fieldId)} AS label,
+                ${text(resource, place!.resourceTitle.fieldId)} AS label,
                 ${text(resource, capacity.capacityFieldId)} AS at_once,
-                ${text(resource, source.resourceHoursFieldId)} AS hours,
-                ${isUsed} AS used, count(*) OVER ()::text AS n
+                ${text(resource, named.find((p) => p.resourceHoursFieldId)?.resourceHoursFieldId)} AS hours,
+                (${isUsed} OR ${canAny}) AS used,
+                ARRAY[${can.join(', ')}]::text[] AS can,
+                count(*) OVER ()::text AS n
            FROM north_star_module.${quoted(resource.physicalTableName)}
           WHERE ${seen.join(' AND ')}
-          ORDER BY used DESC, label, id LIMIT ${parameter(params, listed)}`,
+          ORDER BY used DESC, label, id LIMIT ${parameter(params, listed + (can.length ? CHOSEN_FROM + 1 : 0))}`,
         params,
-      )
-    ).rows;
-    let timeOff: TimeOffRow[] = [];
-    if (capacity.timeOff && resources.length) {
-      const spec = capacity.timeOff;
-      const entity = requiredEntity(storage, spec.entityId);
-      const link = quoted(
-        relationTargetPlans(storage, entity, [spec.relationId])[0]!.column,
       );
-      const [a, b] = [spec.fromFieldId, spec.toFieldId].map((f) =>
-        columnOf(entity, f),
-      );
-      const rows = (
-        await client.query<{ id: string; from: string; to: string | null }>(
+      const those = rows.filter((r, n) => r.used || n < listed);
+      // More to choose from than are read: a part is never taken for all.
+      if (those.length > listed + CHOSEN_FROM) return 'tooManyChoices';
+      if (shown.has(kind)) unlisted += Number(rows[0]?.n ?? 0) - those.length;
+      for (const r of those)
+        resources.push({
+          recordId: r.id,
+          label: r.label ?? r.id,
+          atOnce: r.at_once,
+          hours: r.hours,
+          kind,
+          can: r.can.filter((key) => key !== null),
+        });
+      if (capacity.timeOff && those.length) {
+        const spec = capacity.timeOff;
+        const entity = requiredEntity(storage, spec.entityId);
+        const link = quoted(
+          relationTargetPlans(storage, entity, [spec.relationId])[0]!.column,
+        );
+        const [a, b] = [spec.fromFieldId, spec.toFieldId].map((f) =>
+          columnOf(entity, f),
+        );
+        const { rows: away } = await client.query<{
+          id: string;
+          from: string;
+          to: string | null;
+        }>(
           `SELECT ${link}::text AS id, ${a!}::text AS from, ${b!}::text AS to
              FROM north_star_module.${quoted(entity.physicalTableName)}
             WHERE ${archivePredicate(entity, false).join(' AND ')}
               AND ${link} = ANY($1::uuid[]) AND ${a!} IS NOT NULL
               AND greatest(${a!}::date, ${b!}::date) >= $2::date
             LIMIT ${String(TIME_OFF_ROWS + 1)}`,
-          [resources.map((r) => r.id), planToday(cal.zone, now)],
-        )
-      ).rows;
-      if (rows.length > TIME_OFF_ROWS) return null;
-      timeOff = rows.map((r) => ({ resourceId: r.id, from: r.from, to: r.to }));
+          [those.map((r) => r.id), planToday(cal.zone, now)],
+        );
+        if (away.length > TIME_OFF_ROWS) return null;
+        for (const r of away)
+          timeOff.push({ resourceId: r.id, from: r.from, to: r.to });
+      }
     }
     return {
       work: work.map((w) =>
@@ -17910,13 +18047,8 @@ async function readWorkPlan(
         count: Math.min(outside, COUNTED_OUTSIDE),
         more: outside > COUNTED_OUTSIDE,
       },
-      unlisted: Number(resources[0]?.n ?? 0) - resources.length,
-      resources: resources.map((r) => ({
-        recordId: r.id,
-        label: r.label ?? r.id,
-        atOnce: r.at_once,
-        hours: r.hours,
-      })),
+      unlisted,
+      resources,
     };
   });
 
@@ -17952,6 +18084,7 @@ async function readWorkPlan(
   const without = (reason: NonNullable<WorkPlanPage['noPlan']>) =>
     answer(withoutPlan(cal.zone, now, quotedLeftOut, reason));
   if (!read) return without('tooMuchWork');
+  if (read === 'tooManyChoices') return without(read);
 
   // The hours done, one call per type, each record in its own company. A
   // record whose time the reader may not see is not answered for.
@@ -18030,7 +18163,6 @@ async function readWorkPlan(
   }
   // Each plan's own diary names the bookings its own records made; the first
   // is this page's, and its joined stretches say when anything else is booked.
-  const roles = bookingRolesOf(catalog.operations, source.resourceEntityId);
   const ownerOf = (queryId: string) => {
     const named = (id: unknown) =>
       queries.queries?.find((q) => q.queryId === id);
@@ -18039,38 +18171,77 @@ async function readWorkPlan(
     return named(model?.queries?.owner?.targetId)?.sourceEntityId;
   };
   const diaries = [
-    source.windowQueryId,
-    ...plans.map((p) => p.source.windowQueryId),
-  ]
-    .filter((id, at, all) => all.indexOf(id) === at)
-    .map((windowQueryId) => ({
+    ...new Map(everyPlace.map((p) => [p.windowQueryId, p.resourceEntityId])),
+  ].map(([windowQueryId, kind]) => {
+    const ownerEntity = ownerOf(windowQueryId);
+    return {
       windowQueryId,
-      ownerEntity: ownerOf(windowQueryId),
-    }));
+      ownerEntity,
+      kind,
+      slotIds: bookingRolesOf(catalog.operations, kind)
+        .filter((r) => r.ownerEntity === ownerEntity)
+        .map((r) => r.slotId)
+        .slice(0, 20),
+    };
+  });
+  const diaryNamed = (windowQueryId: string) =>
+    diaries.findIndex((d) => d.windowQueryId === windowQueryId);
+  /** The first of each kind holds every booking of it. */
+  const firstOfKind = (kind: string) =>
+    diaries.findIndex((d) => d.kind === kind);
   const works = new Set(read.work.map((w) => w.recordId));
-  const diaryOf = (entityId: string) => {
-    const windowQueryId = plans.find((p) => p.body.entityId === entityId)!
-      .source.windowQueryId;
-    return diaries.findIndex((d) => d.windowQueryId === windowQueryId);
-  };
+  /** Of whom the plan chooses: those who say that they can, by name. */
+  const chosenFrom = (place: PlanPlace) =>
+    place.anyOf
+      ? read.resources
+          .filter(
+            (r) =>
+              r.kind === place.resourceEntityId &&
+              r.can.includes(saysKey(place.anyOf!)),
+          )
+          .map((r) => r.recordId)
+      : null;
+  const choices = new Map(
+    plans.flatMap((p) =>
+      planPlaces(p.source).map((place) => [place, chosenFrom(place)] as const),
+    ),
+  );
   const result = await planAroundDiary(
     {
       zone: cal.zone,
       now,
       from: ask.date,
       shown: ask.days ?? 14,
-      calendar: capacity.calendar,
-      work: read.work.map((w) => ({
+      calendar: capacities.get(source.resourceEntityId)!.calendar,
+      timed: byTime,
+      work: read.work.map(({ plan, places, ...w }) => ({
         ...w,
+        of: choices.get(plan) ?? null,
+        also: (plan.also ?? []).map((place, n) => ({
+          ...places[n]!,
+          of: choices.get(place) ?? null,
+          diary: diaryNamed(place.windowQueryId),
+        })),
+        ...(plan.clockedBy && { clockedBy: plan.clockedBy }),
         clocked:
           clocked.get(w.entityId + ' ' + w.storedId) ??
           (timed.has(w.entityId) ? null : 0),
         running: running.has(w.entityId + ' ' + w.storedId),
-        diary: diaryOf(w.entityId),
+        diary: diaryNamed(plan.windowQueryId),
         inCompany: w.company === ask.company,
       })),
       finished: read.finished,
-      resources: read.resources,
+      resources: read.resources.map(
+        ({ kind, recordId, label, atOnce, hours }) => ({
+          recordId,
+          label,
+          atOnce,
+          hours,
+          calendar: capacities.get(kind)!.calendar,
+          diary: firstOfKind(kind),
+          ...(!shown.has(kind) && { elsewhere: true as const }),
+        }),
+      ),
       timeOff: read.timeOff,
       clocked: timed.has(timeline.body.entityId),
       quotedLeftOut,
@@ -18078,11 +18249,7 @@ async function readWorkPlan(
       outside: read.outside,
     },
     async ({ diary, resourceIds, date, days, cursor }): Promise<DiaryPage> => {
-      const { windowQueryId, ownerEntity } = diaries[diary]!;
-      const slotIds = roles
-        .filter((r) => r.ownerEntity === ownerEntity)
-        .map((r) => r.slotId)
-        .slice(0, 20);
+      const { windowQueryId, ownerEntity, kind, slotIds } = diaries[diary]!;
       if (!slotIds.length || !req.readDiary) return 'hidden';
       // A refusal is an SQL error: without the savepoint it would end the
       // snapshot this page and the next part of the diary are read in.
@@ -18138,7 +18305,7 @@ async function readWorkPlan(
                 whole: s.kind === 'busy',
                 work,
                 diary,
-                owner: diary === 0 ? own : null,
+                owner: diary === firstOfKind(kind) ? own : null,
               },
             ];
           },

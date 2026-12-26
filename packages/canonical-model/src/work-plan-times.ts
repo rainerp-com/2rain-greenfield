@@ -211,6 +211,8 @@ export interface WorkPlaces {
     readonly resourceId: string;
     readonly chosen: boolean;
     readonly days: PlannedWork['days'];
+    /** The part of `days` that lies in the work's own bookings. */
+    readonly booked: PlannedWork['days'];
   }[];
   /** It began later than one of them could have. */
   readonly waited: boolean;
@@ -224,9 +226,17 @@ export interface WorkPlaces {
 }
 
 /** The same with days counted from today. */
+interface PlacedDay {
+  readonly at: number;
+  readonly seconds: number;
+}
 type PlacedPlaces = Omit<WorkPlaces, 'also'> & {
-  readonly also: readonly (Omit<WorkPlaces['also'][number], 'days'> & {
-    readonly days: readonly { readonly at: number; readonly seconds: number }[];
+  readonly also: readonly (Omit<
+    WorkPlaces['also'][number],
+    'days' | 'booked'
+  > & {
+    readonly days: readonly PlacedDay[];
+    readonly booked: readonly PlacedDay[];
   })[];
 };
 
@@ -533,6 +543,12 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
       id: w.resourceId ?? found.chosen[0]!.id,
       place: { length: 0 },
     };
+    const own = bookedOf(w);
+    /** The part of a place's time that is the work's own booking of it. */
+    const mine = (id: string, seconds: number) => {
+      const time = firstOf(found.run, seconds);
+      return daysOf(outside(time, outside(time, own.get(id) ?? [])));
+    };
     const wasNamed = (at: number) =>
       at === 0 ? w.resourceId !== null : w.also![at - 1]!.resourceId !== null;
     const ends = joined(found.run).at(-1)!.until;
@@ -543,7 +559,7 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
         days: daysOf(firstOf(found.run, main.place.length)),
         first: dayAt(found.start),
         last: dayAt(ends - 1),
-        booked: daysOf(more.booked ?? []),
+        booked: mine(main.id, main.place.length),
         promised: more.booked?.length ? dayAt(found.start) : null,
         remaining: remaining(w),
         places: {
@@ -556,6 +572,7 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
               resourceId: c.id,
               chosen: !wasNamed(c.place.at),
               days: daysOf(firstOf(found.run, c.place.length)),
+              booked: mine(c.id, c.place.length),
             })),
           waited: more.waited ?? false,
           heldBy: more.heldBy ?? [],

@@ -1,11 +1,13 @@
 import {
   planWork,
   workDayAfter,
+  WorkPlanTooLarge,
   WORK_PLAN_HORIZON_DAYS,
   type PlannedWork,
   type WorkGap,
   type WorkItem,
   type WorkNotPlanned,
+  type WorkClockedBy,
   type WorkPhase,
   type WorkPlanLine,
   type WorkPlanNames,
@@ -46,13 +48,37 @@ export interface WorkRow {
   /** It belongs to the company the diary is read for. No reader is told whose
    * the bookings of another company are. */
   readonly inCompany: boolean;
+  /** SHOP-PLAN-2: of whom the plan chooses where nobody is chosen. */
+  readonly of?: readonly string[] | null;
+  /** What it needs beside its first machine or person. */
+  readonly also?: readonly {
+    readonly resourceId: string | null;
+    readonly of: readonly string[] | null;
+    readonly needed: string | null;
+    /** The diary that names its bookings of these. */
+    readonly diary: number;
+  }[];
+  readonly clockedBy?: WorkClockedBy;
+  readonly whole?: boolean;
+  /** Its dates that a person may have the plan write. */
+  readonly written?: {
+    readonly start?: string | null;
+    readonly end?: string | null;
+  };
 }
 export interface WorkResourceRow {
   readonly recordId: string;
   readonly label: string;
   readonly atOnce: string | null;
   readonly hours: string | null;
+  /** SHOP-PLAN-2: its own type's working hours; absent: the page's. */
+  readonly calendar?: WorkingCalendar;
+  /** The diary that holds every booking of its type; absent: the first. */
+  readonly diary?: number;
+  /** Of a type this page does not show: only its hours count. */
+  readonly elsewhere?: true;
 }
+type WorkingCalendar = NonNullable<BookingResourcePlanValue['calendar']>;
 export interface TimeOffRow {
   readonly resourceId: string;
   readonly from: string;
@@ -220,7 +246,9 @@ export interface WorkFacts {
   readonly now: number;
   readonly from: string | undefined;
   readonly shown: number;
-  readonly calendar: NonNullable<BookingResourcePlanValue['calendar']>;
+  readonly calendar: WorkingCalendar;
+  /** SHOP-PLAN-2: a plan here names several places, or work that is not cut. */
+  readonly timed?: boolean;
   readonly work: readonly WorkRow[];
   /** Awaited records that are done. */
   readonly finished: ReadonlySet<string>;
@@ -236,6 +264,17 @@ export interface Diary {
   readonly spans: ReadonlyMap<string, readonly BookedSpan[]>;
   readonly down: ReadonlySet<string>;
 }
+/** Every machine and person this work is done by, or may be. */
+const doneBy = (w: WorkRow): readonly (readonly [string, number])[] => [
+  ...[...(w.resourceId ? [w.resourceId] : (w.of ?? []))].map(
+    (id) => [id, w.diary] as const,
+  ),
+  ...(w.also ?? []).flatMap((p) =>
+    (p.resourceId ? [p.resourceId] : (p.of ?? [])).map(
+      (id) => [id, p.diary] as const,
+    ),
+  ),
+];
 const neededSeconds = (w: WorkRow) => {
   const seconds = hoursToSeconds(w.needed);
   return seconds === null || seconds <= 0 ? null : seconds;
@@ -269,7 +308,7 @@ export function placeWork(
   }
   const booked = new Map<
     string,
-    { at: number; seconds: number; from: number }[]
+    { at: number; seconds: number; from: number; resourceId?: string }[]
   >();
   /** Work with a booking still to come, in or outside working hours. */
   const ahead = new Set<string>();
@@ -281,6 +320,13 @@ export function placeWork(
     twice: { work: [], other: false },
     free: [],
     booked: [],
+  };
+  const calendars = new Map([[facts.calendar, hours]]);
+  const hoursOf = (calendar: WorkingCalendar = facts.calendar) => {
+    const known =
+      calendars.get(calendar) ?? workingHours(calendar, facts.zone, facts.now);
+    calendars.set(calendar, known);
+    return known;
   };
   const resources = facts.resources.map((r) => {
     const own = hoursToSeconds(r.hours);
@@ -298,7 +344,7 @@ export function placeWork(
       id: r.recordId,
       atOnce,
       down,
-      days: hours.map((day, at) => {
+      days: hoursOf(r.calendar).map((day, at) => {
         if (
           down ||
           away.some(([a, b]) => horizon[at]! >= a && horizon[at]! <= b)
@@ -307,7 +353,12 @@ export function placeWork(
         const room = dayRoom(day, own, atOnce, spans);
         for (const { work, seconds, from } of room.booked) {
           const list = booked.get(work) ?? [];
-          list.push({ at, seconds, from });
+          list.push({
+            at,
+            seconds,
+            from,
+            ...(facts.timed && { resourceId: r.recordId }),
+          });
           booked.set(work, list);
         }
         return room;
@@ -336,13 +387,33 @@ export function placeWork(
     since: w.since,
     name: w.label,
     booked: booked.get(w.recordId) ?? [],
+    ...(facts.timed && {
+      of: w.of ?? null,
+      also: (w.also ?? []).map((p) => ({
+        resourceId: p.resourceId,
+        of: p.of,
+        needed: hoursToSeconds(p.needed),
+      })),
+      ...(w.clockedBy && { clockedBy: w.clockedBy }),
+      whole: w.whole === true,
+    }),
   }));
+  const axis = new CivilCalendar(facts.zone);
   const twice = new Set(
     resources.flatMap((r) => r.days.flatMap((d) => d.twice.work)),
   );
   return {
     resources,
-    plan: planWork({ today, work: items, resources }),
+    plan: planWork({
+      today,
+      work: items,
+      resources,
+      ...(facts.timed && {
+        midnights: [...horizon, workDayAfter(horizon.at(-1)!, 1)].map(
+          (day) => axis.resolveBoundary(Date.parse(day + 'T00:00:00Z')) / 1000,
+        ),
+      }),
+    }),
     twice,
     outside: new Set([...ahead].filter((id) => !booked.has(id))),
   };
@@ -365,8 +436,13 @@ export function workPlanPage(
   const { plan, resources } = placed;
   const rows = new Map(facts.work.map((w) => [w.recordId, w]));
   const planned = new Map(plan.planned.map((p) => [p.id, p]));
+  /** Every machine and person of every piece of work, with its days. */
+  const parts = plan.planned.flatMap((p) => [
+    p,
+    ...(p.places?.also ?? []).map((one) => ({ ...one, id: p.id })),
+  ]);
   const given = new Map<string, { recordId: string; seconds: number }[]>();
-  for (const p of plan.planned)
+  for (const p of parts)
     for (const d of p.days) {
       if (!rows.get(p.id)!.visible) continue;
       const key = p.resourceId + ' ' + d.day;
@@ -375,14 +451,14 @@ export function workPlanPage(
       given.set(key, list);
     }
   const hidden = new Map<string, number>();
-  for (const p of plan.planned)
+  for (const p of parts)
     for (const d of p.days)
       if (!rows.get(p.id)!.visible) {
         const key = p.resourceId + ' ' + d.day;
         hidden.set(key, (hidden.get(key) ?? 0) + d.seconds);
       }
   const ownBooked = new Map<string, number>();
-  for (const p of plan.planned)
+  for (const p of parts)
     for (const d of p.booked) {
       const key = p.resourceId + ' ' + d.day;
       ownBooked.set(key, (ownBooked.get(key) ?? 0) + d.seconds);
@@ -467,10 +543,15 @@ export function workPlanPage(
       recordId: id,
       label: w.label,
       phase: w.phase,
-      resourceId: w.resourceId,
+      resourceId: p?.resourceId ?? w.resourceId,
       start: p?.start ?? null,
       end: p?.end ?? null,
-      remaining: hours === null ? null : Math.max(0, hours - (w.clocked ?? 0)),
+      remaining:
+        facts.timed && p
+          ? p.remaining
+          : hours === null
+            ? null
+            : Math.max(0, hours - (w.clocked ?? 0)),
       due: w.due,
       spare: p?.spare ?? null,
       marks: [
@@ -493,43 +574,83 @@ export function workPlanPage(
         : null,
       ...(p && beginning(p)),
       ...(stoppedBy && { stoppedBy: namesOf(stoppedBy) }),
+      ...(p?.places && {
+        places: {
+          startsAt: clock(p.places.starts),
+          endsAt: clock(p.places.ends),
+          chosen: p.places.chosen,
+          also: p.places.also.map((one) => ({
+            resourceId: one.resourceId,
+            chosen: one.chosen,
+            seconds: one.days.reduce((sum, d) => sum + d.seconds, 0),
+          })),
+          waited: p.places.waited,
+          heldBy: p.places.heldBy,
+          missing: p.places.missing,
+          short: p.places.short,
+        },
+      }),
+      ...(w.written && {
+        written: {
+          ...w.written,
+          fits: (
+            [
+              [w.written.start, p?.start],
+              [w.written.end, p?.end],
+            ] as const
+          ).every(([is, planned]) => is == null || is === planned),
+        },
+      }),
     } satisfies WorkPlanLine;
   };
   return {
     today,
     days,
-    rows: facts.resources.map((r, n) => ({
-      recordId: r.recordId,
-      label: r.label,
-      down: resources[n]!.down,
-      days: days.map((day) => {
-        const room = resources[n]!.days[horizon.indexOf(day)]!;
-        const total = room.most * resources[n]!.atOnce;
-        const key = r.recordId + ' ' + day;
-        // Everything booked, but for the work that is shown by name because
-        // the booking is its own.
-        const promised = Math.max(0, room.taken - (ownBooked.get(key) ?? 0));
-        const who = room.twice.work.map((id) => {
-          const w = rows.get(id);
-          const label = w ? (w.visible ? w.label : undefined) : names.get(id);
-          return label === undefined ? null : { recordId: id, label };
-        });
-        const named = who.filter((w) => w !== null);
-        return {
-          total,
-          other: promised + (hidden.get(key) ?? 0),
-          work: given.get(key) ?? [],
-          ...(who.length || room.twice.other
-            ? {
-                twice: {
-                  work: named,
-                  other: room.twice.other || named.length < who.length,
-                },
-              }
-            : {}),
-        };
-      }),
-    })),
+    rows: facts.resources.flatMap((r, n) =>
+      r.elsewhere
+        ? []
+        : [
+            {
+              recordId: r.recordId,
+              label: r.label,
+              down: resources[n]!.down,
+              days: days.map((day) => {
+                const room = resources[n]!.days[horizon.indexOf(day)]!;
+                const total = room.most * resources[n]!.atOnce;
+                const key = r.recordId + ' ' + day;
+                // Everything booked, but for the work that is shown by name because
+                // the booking is its own.
+                const promised = Math.max(
+                  0,
+                  room.taken - (ownBooked.get(key) ?? 0),
+                );
+                const who = room.twice.work.map((id) => {
+                  const w = rows.get(id);
+                  const label = w
+                    ? w.visible
+                      ? w.label
+                      : undefined
+                    : names.get(id);
+                  return label === undefined ? null : { recordId: id, label };
+                });
+                const named = who.filter((w) => w !== null);
+                return {
+                  total,
+                  other: promised + (hidden.get(key) ?? 0),
+                  work: given.get(key) ?? [],
+                  ...(who.length || room.twice.other
+                    ? {
+                        twice: {
+                          work: named,
+                          other: room.twice.other || named.length < who.length,
+                        },
+                      }
+                    : {}),
+                };
+              }),
+            },
+          ],
+    ),
     lines: [
       ...plan.planned.map((p) => [p.id, null, undefined] as const),
       ...plan.notPlanned.map((n) => [n.id, n.reason, n.of] as const),
@@ -620,8 +741,15 @@ export async function planAroundDiary(
       Date.parse(workDayAfter(frame.today, n) + 'T00:00:00Z'),
     );
   /** Where each piece of work is done: a booking elsewhere is not its work. */
-  const placeOf = new Map(facts.work.map((w) => [w.recordId, w.resourceId]));
-  const busy = new Set(facts.work.map((w) => w.resourceId));
+  const placesOf = new Map(
+    facts.work.map((w) => [w.recordId, new Set(doneBy(w).map(([id]) => id))]),
+  );
+  const busy = new Set(facts.work.flatMap((w) => doneBy(w).map(([id]) => id)));
+  /** The diary that holds every booking of a resource. */
+  const firstDiary = new Map(
+    facts.resources.map((r) => [r.recordId, r.diary ?? 0]),
+  );
+  const primary = new Set(firstDiary.values());
   const ids = facts.resources.map((r) => r.recordId);
   const firstShown = Math.max(0, frame.horizon.indexOf(frame.days[0] ?? ''));
 
@@ -648,22 +776,26 @@ export async function planAroundDiary(
           to: Math.min(to, day + DIARY_DAYS - 1),
         });
   };
-  ask(
-    0,
-    ids.filter((id) => busy.has(id)),
-    0,
-    WORK_PLAN_HORIZON_DAYS,
-  );
-  ask(
-    0,
-    ids.filter((id) => !busy.has(id)),
-    firstShown,
-    firstShown + frame.days.length,
-  );
-  for (const diary of new Set(facts.work.map((w) => w.diary)))
-    if (diary > 0) {
+  for (const diary of primary) {
+    const own = ids.filter((id) => firstDiary.get(id) === diary);
+    ask(
+      diary,
+      own.filter((id) => busy.has(id)),
+      0,
+      WORK_PLAN_HORIZON_DAYS,
+    );
+    ask(
+      diary,
+      own.filter((id) => !busy.has(id)),
+      firstShown,
+      firstShown + frame.days.length,
+    );
+  }
+  const naming = facts.work.flatMap(doneBy);
+  for (const diary of new Set(naming.map(([, one]) => one)))
+    if (!primary.has(diary)) {
       const theirs = new Set(
-        facts.work.flatMap((w) => (w.diary === diary ? [w.resourceId] : [])),
+        naming.flatMap(([id, one]) => (one === diary ? [id] : [])),
       );
       ask(
         diary,
@@ -718,7 +850,7 @@ export async function planAroundDiary(
     if (answer === 'changed') return 'bookingsChanged';
     if (answer === 'tooMany') return 'tooManyBookings';
     if (answer === 'hidden') {
-      if (part.diary === 0) return 'bookingsHidden';
+      if (primary.has(part.diary)) return 'bookingsHidden';
       hidden.add(part.diary);
       nameless.add(part.diary);
       continue;
@@ -745,11 +877,13 @@ export async function planAroundDiary(
       const until = Math.min(high, span.until ?? high);
       if (until <= from) continue;
       const work =
-        span.work !== null && placeOf.get(span.work) === resourceId
+        span.work !== null && placesOf.get(span.work)?.has(resourceId)
           ? span.work
           : null;
       const list = spans.get(resourceId) ?? [];
-      list.push({ ...span, from, until, work });
+      // The one that holds every booking of this resource is its first.
+      const diary = part.diary === firstDiary.get(resourceId) ? 0 : part.diary;
+      list.push({ ...span, from, until, work, diary });
       spans.set(resourceId, list);
     }
     for (const id of answer.blocked) down.add(id);
@@ -758,9 +892,15 @@ export async function planAroundDiary(
   for (const [id, list] of spans)
     spans.set(
       id,
-      list.filter((s) => !hidden.has(s.diary)),
+      list.filter((s) => s.diary === 0 || !hidden.has(s.diary)),
     );
-  const placed = placeWork(facts, frame, { spans, down });
+  let placed: ReturnType<typeof placeWork>;
+  try {
+    placed = placeWork(facts, frame, { spans, down });
+  } catch (error) {
+    if (error instanceof WorkPlanTooLarge) return 'tooManyChoices';
+    throw error;
+  }
   const strangers = [
     ...new Set([
       ...placed.twice,
@@ -771,18 +911,19 @@ export async function planAroundDiary(
         n.reason === 'togetherOutside' ? (n.of ?? []) : [],
       ),
     ]),
-  ].filter((id) => !placeOf.has(id));
+  ].filter((id) => !placesOf.has(id));
   return workPlanPage(
     facts,
     frame,
     placed,
     // Booked time without a name may be this very work's own: then it stands
     // there twice, once booked and once planned.
-    facts.work.some(
-      (w) =>
-        (!w.inCompany || nameless.has(w.diary)) &&
-        w.resourceId !== null &&
-        spans.get(w.resourceId)?.some((s) => s.whole),
+    facts.work.some((w) =>
+      doneBy(w).some(
+        ([id, diary]) =>
+          (!w.inCompany || nameless.has(diary)) &&
+          spans.get(id)?.some((s) => s.whole),
+      ),
     ),
     strangers.length ? await namesOf(strangers) : new Map(),
   );

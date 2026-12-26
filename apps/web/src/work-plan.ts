@@ -56,6 +56,8 @@ const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
     'There are too many bookings, or too many machines and people with work, to read for one plan.',
   bookingsChanged:
     'Somebody was booking while the plan was being worked out. Open the page again.',
+  tooManyChoices:
+    'There are too many machines and people to choose from for this much work. Choose more of them by hand, or leave out quoted work.',
   bookingsHidden:
     'You may not see when this is booked, so booked time would look free.',
 };

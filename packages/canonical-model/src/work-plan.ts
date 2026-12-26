@@ -677,6 +677,10 @@ export function planWork(input: {
    * of its own. */
   function timedHost(midnights: readonly number[]): TimedHost {
     const dayOf = (at: number) => workDayAfter(today, at);
+    const whole = (d: { readonly at: number; readonly seconds: number }) => ({
+      day: dayOf(d.at),
+      seconds: d.seconds,
+    });
     const floorOf = (w: WorkItem) => {
       const b = beginning(w);
       const end =
@@ -748,7 +752,7 @@ export function planWork(input: {
         finish(
           w,
           result.days,
-          result.booked.map((d) => ({ day: dayOf(d.at), seconds: d.seconds })),
+          result.booked.map(whole),
           result.promised,
           result.remaining,
           told,
@@ -759,10 +763,8 @@ export function planWork(input: {
                   ...places,
                   also: places.also.map((one) => ({
                     ...one,
-                    days: one.days.map((d) => ({
-                      day: dayOf(d.at),
-                      seconds: d.seconds,
-                    })),
+                    days: one.days.map(whole),
+                    booked: one.booked.map(whole),
                   })),
                 }
               : undefined,

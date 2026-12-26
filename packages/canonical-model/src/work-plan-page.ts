@@ -57,6 +57,28 @@ export interface WorkPlanLine {
   };
   /** The records of the circle, or the partners that stop it. */
   readonly stoppedBy?: WorkPlanNames;
+  /** SHOP-PLAN-2: its time of day and all who do it; `resourceId` is a row. */
+  readonly places?: {
+    readonly startsAt: string;
+    readonly endsAt: string;
+    readonly chosen: boolean;
+    readonly also: readonly {
+      readonly resourceId: string;
+      readonly chosen: boolean;
+      readonly seconds: number;
+    }[];
+    readonly waited: boolean;
+    readonly heldBy: readonly string[];
+    readonly missing: readonly string[];
+    readonly short: number;
+  };
+  /** The dates "Use these dates" writes, as they stand now; absent where the
+   * plan writes none. `fits`: those filled in are what the plan says. */
+  readonly written?: {
+    readonly start?: string | null;
+    readonly end?: string | null;
+    readonly fits: boolean;
+  };
 }
 export interface WorkPlanDay {
   /** Seconds the resource gives this day, all places together. */
@@ -100,6 +122,7 @@ export interface WorkPlanPage {
     | 'tooMuchWork'
     | 'tooManyBookings'
     | 'bookingsHidden'
+    | 'tooManyChoices'
     | 'bookingsChanged'
     | null;
   /** How many resources without work are not listed. */

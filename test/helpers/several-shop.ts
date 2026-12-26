@@ -1,0 +1,236 @@
+/**
+ * SHOP-PLAN-2: two shops whose work needs several machines and people at once,
+ * made only of Customize members on top of `work-plan-shop.ts`. A fabrication
+ * shop (a Job on a Station, with two who can weld and a helper) and a repair
+ * shop (a Repair by a Technician in one of its bays).
+ */
+import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  customizationTargets,
+  draftBookableResource,
+  draftBookingSlot,
+  draftResourceBlock,
+  draftWorkPlan,
+  workPlanOffers,
+  type CustomizationPatch,
+  type WorkPlanRevision,
+} from '../../packages/customization/src/index.js';
+import {
+  applied,
+  id,
+  local,
+  planInput,
+  REPAIR,
+  shopChain,
+  WORKSHOP,
+  type Row,
+  type Shop,
+} from './work-plan-shop.js';
+
+export interface SeveralShop {
+  readonly shop: Shop;
+  /** The second kind of machine or person, and what it says of itself. */
+  readonly second: string;
+  readonly says: Row;
+  readonly from: string;
+  readonly to: string;
+  /** Links from the work to it. */
+  readonly links: readonly string[];
+  readonly fields: readonly Row[];
+  /** The choices of the plan, beside those of `planInput`. */
+  readonly choices: Row;
+}
+const field = (type: string, name: string) => id('field', `${type}_${name}`);
+export const FABRICATION: SeveralShop = {
+  shop: WORKSHOP,
+  second: 'Person',
+  says: { label: 'Can weld', type: 'yesNo' },
+  from: '08:00',
+  to: '14:00',
+  links: ['Welder one', 'Welder two', 'Helper'],
+  fields: [
+    { label: 'Welder hours', type: 'decimal', scale: 2 },
+    { label: 'Helper hours', type: 'decimal', scale: 2 },
+    { label: 'In one go', type: 'yesNo' },
+    { label: 'Planned start', type: 'date' },
+    { label: 'Planned end', type: 'date' },
+  ],
+  choices: {
+    also: [
+      ...['one', 'two'].map((n) => ({
+        relationId: id('relation', `job_welder_${n}`),
+        hoursFieldId: field('job', 'welder_hours'),
+        anyOf: field('person', 'can_weld'),
+      })),
+      {
+        relationId: id('relation', 'job_helper'),
+        hoursFieldId: field('job', 'helper_hours'),
+      },
+    ],
+    whole: field('job', 'in_one_go'),
+    startFieldId: field('job', 'planned_start'),
+    endFieldId: field('job', 'planned_end'),
+  },
+};
+export const BAYS: SeveralShop = {
+  shop: REPAIR,
+  second: 'Bay',
+  says: { label: 'Kind', type: 'choice', options: ['Lift', 'Floor'] },
+  from: '08:00',
+  to: '16:00',
+  links: ['Bay'],
+  fields: [
+    { label: 'Bay hours', type: 'decimal', scale: 2 },
+    { label: 'Planned start', type: 'date' },
+  ],
+  choices: {
+    also: [
+      {
+        relationId: id('relation', 'repair_bay'),
+        hoursFieldId: field('repair', 'bay_hours'),
+        anyOf: id('option', 'bay_kind_lift'),
+      },
+    ],
+    whole: 'all',
+    startFieldId: field('repair', 'planned_start'),
+  },
+};
+
+/** All but the plan itself. */
+export function severalChain(
+  base: Row,
+  trade: SeveralShop,
+  options: { readonly clock?: boolean } = {},
+): CustomizationPatch[] {
+  const work = id('entity', local(trade.shop.work));
+  const second = local(trade.second);
+  const chain = [
+    ...shopChain(base, trade.shop, options),
+    ...[
+      {
+        kind: 'addRecordType',
+        label: trade.second,
+        companyOwnership: 'tenantShared',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Places', type: 'number' },
+          {
+            label: 'Status',
+            type: 'choice',
+            required: true,
+            options: ['Ready', 'Away'],
+          },
+          trade.says,
+        ],
+      },
+      {
+        kind: 'addRecordType',
+        label: trade.second + ' day off',
+        companyOwnership: 'tenantShared',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'From', type: 'date' },
+          { label: 'To', type: 'date' },
+        ],
+      },
+      {
+        kind: 'addLink',
+        label: trade.second,
+        entity: id('entity', second + '_day_off'),
+        target: id('entity', second),
+      },
+      ...trade.links.map((label) => ({
+        kind: 'addLink',
+        label,
+        entity: work,
+        target: id('entity', second),
+      })),
+      ...trade.fields.map((one) => ({
+        kind: 'addField',
+        entity: work,
+        field: one,
+      })),
+    ],
+  ] as unknown as CustomizationPatch[];
+  chain.push(
+    draftBookableResource(
+      bookableResourceTargets(applied(base, chain) as never),
+      {
+        kind: 'declareBookableResource',
+        bookableResource: { action: 'declare', entityId: id('entity', second) },
+      },
+    ),
+  );
+  const ready = applied(base, chain);
+  chain.push(
+    draftBookingSlot(
+      bookableResourceTargets(ready as never),
+      bookingOwnerTargets(ready as never),
+      {
+        kind: 'declareBookingSlot',
+        bookingSlot: {
+          action: 'declare',
+          ownerEntityId: work,
+          resourceEntityId: id('entity', second),
+          role: second,
+          roleLabel: trade.second,
+        },
+      },
+      [],
+    ),
+  );
+  const offers = customizationTargets(
+    applied(base, chain) as never,
+  ).bookingRules!;
+  const block = offers.blocks.find(
+    (b) => b.resourceEntity === id('entity', second),
+  )!;
+  const off = block.timeOffSources.find(
+    (t) => t.entityId === id('entity', second + '_day_off'),
+  )!;
+  const status = block.fields.find((f) => f.label === 'Status')!;
+  chain.push(
+    draftResourceBlock(offers, {
+      kind: 'declareResourceBlock',
+      resourceBlock: {
+        action: 'declare',
+        resourceEntity: id('entity', second),
+        fieldId: status.fieldId,
+        values: [status.values.find((v) => v.label === 'Away')!.valueId],
+        plan: {
+          calendar: { days: [1, 2, 3, 4, 5], from: trade.from, to: trade.to },
+          timeOff: {
+            entityId: off.entityId,
+            relationId: off.relationId,
+            fromFieldId: off.dates.find((d) => d.label === 'From')!.fieldId,
+            toFieldId: off.dates.find((d) => d.label === 'To')!.fieldId,
+          },
+        },
+      },
+    }),
+  );
+  return chain;
+}
+export function severalPlan(
+  base: Row,
+  chain: readonly CustomizationPatch[],
+  trade: SeveralShop,
+  more: Row = {},
+): WorkPlanRevision {
+  return draftWorkPlan(workPlanOffers(applied(base, chain)), {
+    ...planInput(trade.shop),
+    ...trade.choices,
+    ...more,
+  } as never);
+}
+export function severalShop(
+  base: Row,
+  trade: SeveralShop,
+  options: { readonly clock?: boolean } = {},
+): { chain: CustomizationPatch[]; revision: WorkPlanRevision; authored: Row } {
+  const chain = severalChain(base, trade, options);
+  const revision = severalPlan(base, chain, trade);
+  const all = [...chain, revision as unknown as CustomizationPatch];
+  return { chain: all, revision, authored: applied(base, all) };
+}
