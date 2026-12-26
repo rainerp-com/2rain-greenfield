@@ -67,10 +67,16 @@ const days = (length: number, terms = PARTS): Use => {
     terms,
   };
 };
-const words = (quote: BillingQuote, before = '0') =>
+/** `live`: the days of the lines that stand, as local dates. */
+const words = (
+  quote: BillingQuote,
+  before = '0',
+  live: readonly (readonly [string, string])[] = [],
+) =>
   shareChargeWords(quote.timeShares ?? [], {
     before,
     now: quote.lines[0]!.differenceCents,
+    live: live.map(([from, to]) => [at(`${from}T00:00`), at(`${to}T00:00`)]),
   });
 
 test('S10: a share of a week goes by started days, never by the time used', () => {
@@ -157,12 +163,64 @@ test('S11: 930.00 a month by the calendar: June 620.00, July 930.00', () => {
     'June 11 to 30: 20 of 30 days of 930.00 = 620.00; July 1 to 31: 31 of 31 days of 930.00 = 930.00.',
   );
   assert.equal(
-    words(whole, '62000'),
+    words(whole, '62000', [['2027-06-11', '2027-07-01']]),
     'July 1 to 31: 31 of 31 days of 930.00 = 930.00.',
   );
   assert.equal(
-    words(whole, '10000'),
+    words(whole, '10000', [['2027-06-11', '2027-06-14']]),
     'June 11 to 30: 20 of 30 days of 930.00 = 620.00; July 1 to 31: 31 of 31 days of 930.00 = 930.00. 100.00 is billed already.',
+  );
+});
+
+test('a month voided and billed again names its own days', () => {
+  for (const out of ['2027-01-01T00:00', '2027-01-01T17:00']) {
+    const quote = atOnce(hire(out, '2027-04-01T00:00'));
+    const january = ['2027-01-01', '2027-02-01'] as const,
+      february = ['2027-02-01', '2027-03-01'] as const,
+      march = ['2027-03-01', '2027-04-01'] as const;
+    // Two months of the same price: the sum alone does not say which.
+    assert.equal(
+      words(quote, '186000', [january, march]),
+      'February 1 to 28: 28 of 28 days of 930.00 = 930.00.',
+    );
+    assert.equal(
+      words(quote, '186000', [january, february]),
+      'March 1 to 31: 31 of 31 days of 930.00 = 930.00.',
+    );
+    // The first and the last are open: two stretches are not one, so all of it.
+    assert.equal(
+      words(quote, '93000', [february]),
+      'January 1 to 31: 31 of 31 days of 930.00 = 930.00; February 1 to 28: 28 of 28 days of 930.00 = 930.00; March 1 to 31: 31 of 31 days of 930.00 = 930.00. 930.00 is billed already.',
+    );
+    // The sum of one month, for other days than a month's.
+    assert.match(
+      words(quote, '93000', [['2027-01-15', '2027-02-15']])!,
+      /^January 1 .* 930\.00 is billed already\.$/u,
+    );
+  }
+});
+
+test('a long price charged whole is told as a whole one, never as a share', () => {
+  const cheapest = { partial: { week: 'prorate' }, partialBy: 'startedDays' };
+  for (const time of [
+    cheapest,
+    { ...cheapest, combination: { rule: 'ladder', capAtNextTier: true } },
+  ]) {
+    const quote = atOnce(days(27, { time }));
+    assert.equal(quote.lines[0]!.entitlementCents, '98000');
+    assert.equal(
+      words(quote),
+      'June 1 to 27: 27 days: 4-week rate 980.00 = 980.00.',
+    );
+  }
+  // A month beside a week is no month of the calendar: 25 days, charged whole.
+  const month = atOnce({
+    ...days(25, { time: cheapest }),
+    prices: { week: 350, month: 930 },
+  });
+  assert.equal(
+    words(month),
+    'June 1 to 25: 25 days: monthly rate 930.00 = 930.00.',
   );
 });
 
@@ -497,8 +555,20 @@ test('what is not said is refused in words, and only a new plan is asked', () =>
     asked(WEEKS, { time: { partial: { week: 'prorate' } } })!,
     /counts started days/u,
   );
-  assert.match(
-    asked({ day: 90 }, { time: { partial: { day: 'prorate' } } })!,
-    /charged whole/u,
-  );
+  const partOfADay = { time: { partial: { day: 'prorate' } } };
+  assert.match(asked({ day: 90 }, partOfADay)!, /charged whole/u);
+  // A share of an hour alone is no share of a longer price: as before.
+  for (const time of [
+    { partial: { hour: 'prorate' } },
+    { partialTime: 'prorateShortestTail' },
+    { combination: { rule: 'prorate' } },
+  ]) {
+    assert.equal(asked({ hour: 40 }, { time }), null);
+    assert.equal(
+      total({ ...days(2.5 / 24, { time }), prices: { hour: 40 } }),
+      10000,
+    );
+  }
+  // Beside an hour, a part of a day is still charged whole.
+  assert.match(asked({ hour: 40, day: 90 }, partOfADay)!, /charged whole/u);
 });

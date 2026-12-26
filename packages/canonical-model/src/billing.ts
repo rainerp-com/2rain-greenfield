@@ -847,8 +847,9 @@ export function newPlanShareProblem(plan: {
     const shared = sharedPeriods(c);
     if (shared.some(longerThanADay) && !c.partialBy)
       return 'A share of a price counts started days, never the time to the minute. State partialBy startedDays beside it, with pricingWindow serviceTerm.';
-    if (!c.partialBy && shared.length)
-      return 'An hour or a day that has started is charged whole. Leave out what charges a share of it: partial, partialTime or the prorate combination.';
+    // A share of an hour is no share of a longer price: it stays as it was.
+    if (!c.partialBy && shared.includes('day'))
+      return 'A day that has started is charged whole. Leave out what charges a share of it: partial, partialTime or the prorate combination.';
   }
   return null;
 }

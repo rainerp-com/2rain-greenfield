@@ -204,6 +204,27 @@ test(
             assert.deepEqual(await cents(again), [95000]);
           },
         );
+        await t.test(
+          'February voided and billed again: the line says February',
+          async () => {
+            const on = await hire(MONTHLY, '2026-01-01T00:00', 100);
+            await on.out(90 * DAY);
+            assert.deepEqual(await billed(on, 90 * DAY), [93000, 93000, 93000]);
+            await on.voidInvoice((await on.lines())[1]!.invoice);
+            assert.deepEqual(await cents(on), [93000, 93000]);
+            await on.generate();
+            assert.deepEqual(await cents(on), [93000, 93000, 93000]);
+            const month = (name: string, days: number) =>
+              `${name} 1 to ${String(days)}: ${String(days)} of ${String(days)} days of 930.00 = 930.00.`;
+            const february = month('February', 28);
+            assert.deepEqual(await on.reasons(), [
+              month('January', 31),
+              february,
+              february,
+              month('March', 31),
+            ]);
+          },
+        );
         t.diagnostic(await databaseSize(pool));
       },
       { onTestClock: true, credits: true },

@@ -2,7 +2,7 @@
 
 Status: GATES
 Branch `packet/PRICE-DAYS-1` from `2d55460ef` (batch 274). Money: Critical by content. The owner decided both on 25 December 2026. No migration, right, account or setting. One surface reader rung, provisional 240.
-Design read at `d4669c20a`: REVISE, one point (a machine's use beside a monthly price); cured as it proposed (a), its filed points 1 to 4 with it. The code review checks it.
+Design read at `d4669c20a`: REVISE, one point (a machine's use beside a monthly price); cured as it proposed (a), its filed points 1 to 4 with it. Code review ACCEPT at `57ba35287`; its filed points 1, 2, 3, 9, 10 (the page's opening) and 11 are cured after it.
 
 ## Claims
 1. Week 350.00, 28 days 980.00: 3 days 350.00 (the least amount), 9 days and 8 days 12 hours 450.00, 30 days 1,080.00. A day is a started 24 hours from the first charged moment by the local clock; one of 23 or 25 hours is one day.
@@ -10,7 +10,7 @@ Design read at `d4669c20a`: REVISE, one point (a machine's use beside a monthly 
 3. Once at the end, by month and every 28 days come to the same, also after a late hand-over, an exchange and a corrected return. The line is rounded once, half up.
 4. Each day of July carries 930.00 / 31, and the days add up to the bill.
 5. A rule approved before replays by bytes and to the cent. A rule made again the new way never gives an issued bill a difference: it is refused in words.
-6. The record, the review and the invoice line say "June 11 to 30: 20 of 30 days of 930.00 = 620.00".
+6. The record, the review and the invoice line say "June 11 to 30: 20 of 30 days of 930.00 = 620.00". A voided February billed again says February, and a long price charged whole is told as a whole one ("27 days: 4-week rate 980.00").
 7. A machine's use counts in the month whose rent holds that day: 200 hours included, 108 used until 1 July: 0.00.
 
 ## Design
@@ -19,13 +19,14 @@ Design read at `d4669c20a`: REVISE, one point (a machine's use beside a monthly 
 - **Meters.** Use and an allowance per window or per billed period have the same edges as the rent's days, over midnight. The last day of June is settled when it has ended, so its extra hours come with the next bill. **Least amount** for each window: for each calendar month, also one only touched; the approver reads that.
 - **Several prices:** unchanged. "Month" there runs from the day it begins to the same date of the next month, inside the cheapest combination, counted from the hand-over. The calendar month is only for a month price on its own.
 - **Old rules:** neither value present is the old way, with the same bytes and digest. `newShareProblem` asks only the plan a change now being saved brings in; a recorded change compiles as before. `fence.startedDays` marks a drafted line.
-- **Refused in words:** the share in weeks or months of their own; a share of an hour or a day; the calendar month beside a shorter price or with a least time; a share with "as soon as the 28-day price is reached", as today.
+- **Refused in words:** the share in weeks or months of their own; a share of a day, and of an hour beside a share by started days; the calendar month beside a shorter price or with a least time; a share with "as soon as the 28-day price is reached", as today.
 - `billing-generate.ts`: only the mark on a line (`lineFence`), the words of a line (`chargeReasons`) and one sentence of a refusal (`formUnknown`).
 
 ## Decisions
 - A day is 24 hours from the hand-over in the calendar month too, not each date touched: out 11 June 09:00, back 1 August 09:00 is 51 days, 1,550.00.
 - A new version of the week rule needs one stretch (`serviceTerm`): in weeks or months of their own a late hand-over would count a day at each edge twice.
 - A stop over the end of a month is counted in each of the two months, so it can come to one started day more than the same stop inside one.
+- A share of an HOUR alone stays possible, 2.5 hours at 40.00 = 100.00 (orchestrator, 26 December): the owner spoke of a share of a longer price.
 - Units with a meter reading each cannot share one record under the calendar month: refused, as several units with readings are today.
 
 ## For the owner
@@ -45,6 +46,8 @@ GATES
 3. Or `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu` and `node --import tsx --test test/unit/price-days.test.ts test/postgres/price-days.test.ts`.
 
 ## Filed
+- Meter readings beside a calendar month, with an allowance per window or billed period, need a reading at the turn of the month at the clock time of the hand-over; until it is there the hours are shown as pending, not lost.
+- Units added on the first of a month at another hour than the days begin are refused under a share of a week by started days, as under a price per day; under the calendar month they are taken.
 - A draft of a month rule saved before this change and approved after it is not asked for the new values, or must be drafted again. No customer has one.
 - "Billing as soon as the price is reached" still says a share moves "with every minute"; it now moves with every day. The refusal stands.
 - A set of prices by week share is fixed on the day the time begins; new prices from the next month on do not go with it.

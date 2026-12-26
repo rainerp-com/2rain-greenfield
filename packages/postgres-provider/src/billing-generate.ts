@@ -1588,6 +1588,7 @@ export async function reviewChargeBinding(
       { reviewed, set, coverage, current, stored: stored.lines },
       plan,
     );
+    const liveLines = liveCoverage(coverage, current).live;
     const reasonsWith = (words: ReadonlyMap<string, string>) =>
       due
         ? chargeReasons(
@@ -1598,9 +1599,8 @@ export async function reviewChargeBinding(
             notCharged,
             together
               ? []
-              : liveCoverage(coverage, current).live.filter(
-                  (line) => !storedIds.has(line.lineId),
-                ),
+              : liveLines.filter((line) => !storedIds.has(line.lineId)),
+            liveLines,
             { now: quantity, days: billedQuantities(coverage), again },
           )
         : new Map<string, string>();
@@ -1839,6 +1839,8 @@ function chargeReasons(
   /** PAUSE-RENT-1: by line, the time of it that is not charged, in words. */
   paused: ReadonlyMap<string, string>,
   planned: readonly BillingCoverageLine[],
+  /** Every line that stands, `planned` ones too: whose days are billed. */
+  live: readonly BillingCoverageLine[],
   invoiced: {
     readonly now: string | undefined;
     readonly days: readonly BilledQuantity[];
@@ -1921,7 +1923,21 @@ function chargeReasons(
         share.occurrence === line.occurrence,
     );
     const words = counted.length
-      ? shareChargeWords(counted, billed, lead, room)
+      ? shareChargeWords(
+          counted,
+          {
+            ...billed,
+            live: live
+              .filter(
+                (one) =>
+                  one.componentId === line.componentId &&
+                  one.occurrence === line.occurrence,
+              )
+              .flatMap(coverSpans),
+          },
+          lead,
+          room,
+        )
       : percentages.has(line.componentId)
         ? // As for time: only a line that charges something says why.
           line.differenceCents === '0'

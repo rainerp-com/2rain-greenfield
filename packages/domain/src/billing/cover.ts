@@ -50,6 +50,8 @@ export interface CoverBlock {
   price: Fraction;
   /** How long it is: its days, or one hour. */
   size: Fraction;
+  /** Whether a part of it would be charged by its share, not whole. */
+  shared: boolean;
 }
 export interface Budget {
   remaining: number;
@@ -198,9 +200,9 @@ function chargedPart(
   size: Fraction,
 ) {
   if (!prorates(component, period, shortest))
-    return { part: one, covered: used };
+    return { part: one, covered: used, shared: false };
   const part = component.partialBy ? used.times(size).ceil().over(size) : used;
-  return { part, covered: part };
+  return { part, covered: part, shared: true };
 }
 
 /** The size of a block of `period` that begins at a cursor, in its measure. */
@@ -296,7 +298,7 @@ function fill(
     const next = advance(segments, pos, offer.period, size);
     const whole = next.fraction.compare(one) === 0;
     if (!whole && !tail) break;
-    const { part, covered } = chargedPart(
+    const { part, covered, shared } = chargedPart(
       component,
       offer.period,
       shortest,
@@ -309,6 +311,7 @@ function fill(
       covered,
       price: charged,
       size,
+      shared,
     });
     price = price.plus(charged);
     pos = next.pos;
@@ -353,6 +356,7 @@ function ladderCover(
             covered: next.fraction,
             price: offer.rate,
             size,
+            shared: false,
           },
         ],
       };
@@ -425,7 +429,7 @@ export function bestCover(
     for (const offer of offers) {
       const size = offer.size(pos);
       const next = advance(segments, pos, offer.period, size);
-      const { part, covered } = chargedPart(
+      const { part, covered, shared } = chargedPart(
         component,
         offer.period,
         offer === offers.at(-1),
@@ -440,7 +444,7 @@ export function bestCover(
         price: price.plus(tail.price),
         count: tail.count + 1,
         counts,
-        block: { period: offer.period, covered, price, size },
+        block: { period: offer.period, covered, price, size, shared },
         tail,
       };
       if (!best || prefer(path, best)) best = path;
@@ -543,7 +547,7 @@ export function continuousCover(
           continue;
         const size = offer.size(at.pos);
         const next = advance(segments, at.pos, offer.period, size);
-        const { part, covered } = chargedPart(
+        const { part, covered, shared } = chargedPart(
           component,
           offer.period,
           offer === offers.at(-1),
@@ -579,7 +583,7 @@ export function continuousCover(
           price: total,
           count: at.count + 1,
           counts,
-          block: { period: offer.period, covered, price, size },
+          block: { period: offer.period, covered, price, size, shared },
           from: at,
         };
         if (ahead && order(ahead, reach) <= 0) continue;

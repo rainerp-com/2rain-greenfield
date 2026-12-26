@@ -7,6 +7,10 @@ import {
   type AuthoredBillingPlan,
   type BillingRateTable,
 } from '../../canonical-model/src/billing.js';
+import {
+  daysWithin,
+  type Span,
+} from '../../canonical-model/src/billing-cover.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
   BillingRoleBindingsSchema,
@@ -148,7 +152,9 @@ export interface RatedShare {
     readonly rate: string;
     readonly days: number;
     readonly of: number;
+    readonly whole?: true;
   }[];
+  readonly begins: readonly [string, string];
   readonly cents: string;
   readonly since?: string;
   readonly least?: string;
@@ -183,19 +189,21 @@ function shareWords(share: RatedShare): string {
     const last = all.at(-1);
     if (
       last?.block.period === block.period &&
-      last.block.days === block.days &&
-      last.block.of === block.of
+      last.block.whole === block.whole &&
+      (block.whole ||
+        (last.block.days === block.days && last.block.of === block.of))
     )
       last.count += 1;
     else all.push({ count: 1, block });
     return all;
   }, []);
   // One month of the calendar is always told by its days, a whole one too.
-  const calendar = blocks.length === 1 && blocks[0]!.period === 'month';
+  const calendar =
+    blocks.length === 1 && blocks[0]!.period === 'month' && !blocks[0]!.whole;
   const sum = parts
-    .map(({ count, block: { period, days, of, rate } }) => {
+    .map(({ count, block: { period, days, of, rate, whole } }) => {
       const price = plainAmount(rate);
-      return !calendar && days === of
+      return whole || (!calendar && days === of)
         ? `${count > 1 ? `${String(count)} x ` : ''}${RATE_NAMES[period]} ${price}`
         : `${String(days)} of ${String(of)} days of ${price}`;
     })
@@ -212,8 +220,10 @@ function shareWords(share: RatedShare): string {
 }
 /**
  * PRICE-DAYS-1: what a time charge that counts started days is for. The months
- * that earlier bills hold exactly are left out; otherwise all of it is told and
- * what is billed already is said beside it.
+ * whose own days the live lines cover are left out, when those lines hold what
+ * these months cost and what is left is one stretch; otherwise all of it is
+ * told and what is billed already is said beside it. The sum alone does not say
+ * which: two months can cost the same, and one of them can be voided.
  */
 export function shareChargeWords(
   shares: readonly RatedShare[],
@@ -221,22 +231,33 @@ export function shareChargeWords(
     readonly before: string;
     readonly now: string;
     readonly planned?: string;
+    /** The days of the lines that hold what was billed before. */
+    readonly live: readonly Span[];
   },
   lead = '',
   limit = BILLING_LINE_WORDS_LIMIT,
 ): string | null {
   const before = BigInt(billed.before),
     planned = BigInt(billed.planned ?? '0');
-  let sum = 0n,
-    done = before === 0n ? 0 : -1;
-  shares.forEach((share, k) => {
-    sum += BigInt(share.cents);
-    if (before > 0n && sum === before && k < shares.length - 1) done = k + 1;
-  });
-  const told = done < 0 ? shares : shares.slice(done);
+  // A day is billed with the bill that holds its beginning.
+  const isBilled = ({ begins: [first, last] }: RatedShare) =>
+    daysWithin([[Date.parse(first), Date.parse(last) + 1]], billed.live);
+  const open = shares.filter((share) => !isBilled(share));
+  const from = shares.indexOf(open[0]!);
+  const ownDays =
+    before > 0n &&
+    open.length > 0 &&
+    open.every((share, k) => share === shares[from + k]) &&
+    // The least amount is for all of the time, and is said of the last month.
+    (open.at(-1) === shares.at(-1) || !shares.at(-1)!.least) &&
+    shares.reduce(
+      (sum, share) => (open.includes(share) ? sum : sum + BigInt(share.cents)),
+      0n,
+    ) === before;
+  const told = ownDays ? open : shares;
   const held = before - planned;
   const after =
-    done < 0
+    before !== 0n && !ownDays
       ? ` ${[
           ...(held > 0n ? [`${centsWords(held)} is billed already`] : []),
           ...(planned > 0n

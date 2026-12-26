@@ -528,12 +528,16 @@ export interface RatedShare {
   readonly from: string;
   readonly to: string;
   readonly days: number;
+  /** When the first and the last of them begin. */
+  readonly begins: readonly [string, string];
   readonly blocks: readonly {
     readonly period: BillingPeriod;
     readonly rate: string;
     /** Its started days, of the days it has. */
     readonly days: number;
     readonly of: number;
+    /** Charged as a whole one, however many of its days were used. */
+    readonly whole?: true;
   }[];
   /** What it adds to the line, for the quantity: these add up to the line. */
   readonly cents: string;
@@ -1481,11 +1485,16 @@ function calculate(
       from: date(charged[0]!),
       to: date(charged.at(-1)!),
       days: Number(daysIn(segments).ceil().n),
-      blocks: blocks.map(({ period, covered: part, size }) => ({
+      begins: [
+        iso(rating.day(charged[0]!)),
+        iso(rating.day(charged.at(-1)!)),
+      ] as const,
+      blocks: blocks.map(({ period, covered: part, size, shared }) => ({
         period,
         rate: values[c.rates[period]!]!,
         days: Number(part.times(size).ceil().n),
         of: Number(size.n),
+        ...(!shared && { whole: true as const }),
       })),
     };
   };
