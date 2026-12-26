@@ -204,7 +204,7 @@ test('prices and amounts of an order, by clicking', { timeout: 900_000 }, (t) =>
           const words = await said();
           assert.match(words, /108\.00/u);
           assert.match(words, /85\.00/u);
-          assert.match(words, /Price list “List A”, from 10/u);
+          assert.match(words, /Price list “A”, from 10/u);
           const amount = async (id: string) =>
             Number(
               (await world.read(LINES, id)).values[field(`${LINES}_amount`)],

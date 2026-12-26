@@ -49,11 +49,24 @@ test(
       await w.ship([
         {
           name: 'Technicians',
-          draft: (authored: Record<string, unknown>) =>
-            technicianRole(authored, [
+          // Who may add a supplier's price has to see it: they may not.
+          draft: (authored: Record<string, unknown>) => {
+            const { kind, role } = technicianRole(authored, [
               permission('party_read'),
               permission('item_read'),
-            ]),
+            ]);
+            return {
+              kind,
+              role: {
+                ...role,
+                applicationPermissions: role.applicationPermissions.filter(
+                  (id) =>
+                    !id.startsWith(permission(SUPPLIER_PRICES)) ||
+                    id.endsWith('_read'),
+                ),
+              },
+            };
+          },
         },
       ]);
       const { read, ship } = await technicianOf(w);
