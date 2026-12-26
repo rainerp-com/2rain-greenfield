@@ -1,16 +1,23 @@
-# BATCH-276: notes for the join (kept by the orchestrator; the join lane starts after 275 is joined)
-Base: packet/BATCH-275 when it is joined, then main. Every piece claims migration and reader numbers that clash: renumber. staff_member_closed_part is restated by several: write ONE last text that keeps every row.
+# BATCH-276: notes for the join (kept by the orchestrator; BINDING)
+Base: packet/BATCH-275 at `3042aa2e4` (main 0f43a8347 in it; its last read is ACCEPT and only tests and records can still follow: merge them when they come). Once main holds 275, merge main.
+**Numbers for every piece:** each claims 0327 and reader 240 on its own branch; here migrations start at 0335, surface readers at 246 (operation and page readers: the next free one after 275's). ONE last text each for `staff_member_closed_part` (275's last: 0334) and `staff_part_waits` (0332) with the rows of all pieces; a piece's own text would silently lose rows.
 
-## Accepted
-1. JOB-GAPS-276: ACCEPTED and BUILT at 6042bc342 (code read to c90593f43, after it only the record; review: origin/claude/review-JOB-GAPS-276). Migration 0327, readers 240 and 241 there. Run what the review lists, with job-gaps-276-rights and line-host.
-2. SCAN-CLEAN-2: code ACCEPTED at 25f983030 (review: origin/claude/review-SCAN-CLEAN-2). Four older places are being added: join its newest commit once it says CODE FINAL. No migration. Read the code scan on the batch PR.
-3. CHARGE-FAST-1: code ACCEPTED at e6caa86d3 (review: origin/claude/review-CHARGE-FAST-1). One line, times and gates follow: join its newest commit once it says CODE FINAL. Migration 0327 there, restating booking_usage_owner from 0325: LOST-UNIT-2 and others may restate bookings too.
-4. APP-SIZE-1: code ACCEPTED at 1687ca5ce (review: origin/claude/review-APP-SIZE-1). Its second session (from 05:07 UTC) fills in the gates: join its newest commit once it says CODE FINAL. Renumber 0327, also in the two renewal controls; snapshot, shards and the CLASSIFIED count again; app-size-once on the joined tree; PROOF-3's "holds 55" test turns over. The compile budget at the new size needs a quiet machine.
-5. MADE-UNIT-1: code ACCEPTED at e5a8bb501 (review: origin/claude/review-MADE-UNIT-1). Its second session (from 05:06 UTC) adds one test and the gates: join its newest commit once it says CODE FINAL. No migration, reader 240 there. Run the neighbours the review lists.
+## Order. A = take now, B = only when this table says so
+| | Piece | Take |
+|---|---|---|
+| A1 | JOB-GAPS-276 | `6042bc342`; run job-gaps-276-rights and line-host |
+| A2 | CHARGE-FAST-1 | `4bbeda804`; restates booking_usage_owner from 0325; longest wait limit 250 ms |
+| A3 | APP-SIZE-1 | `f2119b52e`; renumber also in the two renewal controls; app-size-once; PROOF-3's "holds 55" turns over |
+| A4 | MADE-UNIT-1 | `e62088438`; every made-unit file and the neighbours its record lists |
+| A5 | OPENED-FILLS-1 | `0d3b25841`; run work-plan and opened-fills first |
+| A6 | CREDIT-LINE-ACCOUNT-1 | `7bc4a1222` |
+| A7 | LOT-EXPIRY-1 | `8f246eb71` |
+| A8 | ORDERED-PARTS-1 | `abe081753` |
+| B | SCAN-CLEAN-2, EXCHANGE-ASKS-1, START-UNDO-1, MOVE-IN-BOOKS-1, SELL-HOME-1, PRICES-HOME-1 | code accepted; take the head when the piece's own record says BUILT |
+| B | ASSET-VOID-GUARD-1, COST-HOME-1 | small points left; only when a line below says so |
+| last | LOST-UNIT-2 | code accepted; only when a line below says so (hidden examples run again first) |
 
-## Still at work
-OPENED-FILLS-1, EXCHANGE-ASKS-1, MOVE-IN-BOOKS-1, CREDIT-LINE-ACCOUNT-1, START-UNDO-1, SELL-HOME-1, LOT-EXPIRY-1, ORDERED-PARTS-1, LOST-UNIT-2 (only after its own review and the rerun of the hidden examples), PRICES-HOME-1.
-
+## Where they meet (older "in repair" remarks are settled by the table)
 ## Where they meet
 - CREDIT-LINE-ACCOUNT-1 (in repair) with CREDIT-FREES-1 of batch 275: "Bill it again?" would also be asked on supplier credits in a customer's words: ask it for customers only, with a test. Its migration comes after 0330 and 0331 (ledger_mark_copied).
 - ORDERED-PARTS-1 (in repair) with MARKUP-1 of batch 275: `cheaperShop` in test/helpers/proof2-repair-stock-days.ts becomes 110.00 / 10.00 / 120.00 with the new sentence; its surface reader follows 275's 242.
@@ -22,12 +29,8 @@ OPENED-FILLS-1, EXCHANGE-ASKS-1, MOVE-IN-BOOKS-1, CREDIT-LINE-ACCOUNT-1, START-U
 - CREDIT-LINE-ACCOUNT-1: ACCEPT at `3942c58a1`, take the head when its record says BUILT (two sentences may follow). New control `cla-asset-line-refused` and its count. List in origin/claude/review-CREDIT-LINE-ACCOUNT-1.
 - ASSET-VOID-GUARD-1 (new, small, from 05:59Z): the void of a bill whose asset was disposed of. Joins only if accepted before the join is otherwise complete.
 - PRICES-HOME-1 (in repair) at the join: suites 594 and 595 are taken in 275; COST-HOME-1 conflicts with it in the exit test and the `without-built-in-orders` helper, keep both sides. `check:app-release` must confirm the shipped bytes. List in origin/claude/review-PRICES-HOME-1.
-- APP-SIZE-1 (ACCEPT; take `182b851c6`) and MADE-UNIT-1 (ACCEPT; take `e03e6d081`): their sessions ended with the wide suites open. Owed on the joined tree: unit, compiler, integration, agent and architecture lists whole; `app-size-once`, the compile budget at the new size on a quiet machine; every `made-unit` file with the follower click test. Their records get the results there.
 - CHARGE-FAST-1: ACCEPT also at `87c0b6a6d`, take the head when its record says BUILT (third session: times and gates). At the join unit `charge-page` besides the first review's list; `charge-so-far-periods`: longest wait before and after, limit 250 ms.
 - SELL-HOME-1 (in repair) at the join: `staff_member_closed_part` from the joined branch's last text (its own would reopen nine rows of 275); two code conflicts with 275, keep both sides; LOST-UNIT-2 only with its B1(b) cured. List in origin/claude/review-SELL-HOME-1.
-- **For every piece of 276:** migrations from 0335 on (275 ends at 0333 or 0334 with PARTS-BY-SECTION-1), surface readers from 246, and ONE last text each for `staff_member_closed_part` and `staff_part_waits` with the rows of all pieces.
-- CHARGE-FAST-1 is BUILT at `4bbeda804`: take that head (only its record moved since the accepted code).
-- BUILT now, take these heads: APP-SIZE-1 `f2119b52e` (its session finished the wide suites and the compile budget itself: not owed any more), OPENED-FILLS-1 `0d3b25841`.
 - LOST-UNIT-2 (in repair) at the join: with 275 `billing/quote.ts` merges WITHOUT a conflict but broken (`floorOf` declared twice, one copy with a name out of scope): mend by hand, types show it. EXCHANGE-ASKS-1 restates three booking functions: the later text holds both. One combined last text of `staff_member_closed_part`. Lists per branch in origin/claude/review-LOST-UNIT-2.
 - ORDERED-PARTS-1: ACCEPT at `543bf84ba`, final at `abe081753` (record only). MARKUP-1's `cheaperShop` figures, pins and shards are made again.
 - PRICES-HOME-1: ACCEPT at `8f5327edc`; a small addition (blanks instead of a false open 0.00) is coming, take the head once its record says BUILT. `record-fact.ts` and `record-facts.ts` also change in 275 and SELL-HOME-1: keep the `creditLimit` reads entry, otherwise nobody sees the rule's figures.
