@@ -107,7 +107,7 @@ test(
           databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
           port: 0,
           tenantSlug: 'role-papers-later',
-          documentDemoScanner: true,
+          documentDemoScanner: true as const,
         };
         const app = await startComposedApplication(options);
         const customize = await openCustomizeService(options);
