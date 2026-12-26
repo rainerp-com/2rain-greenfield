@@ -100,6 +100,14 @@ const derived = (type: string, name: string, expression: Json) => ({
   value: { kind: 'derived', fieldId: field(`${type}_${name}`), expression },
 });
 
+/** An amount is worked out only in a currency that cannot change. */
+const keepsCurrency = (type: string) => ({
+  kind: 'addDerivedValue',
+  schemaVersion: V,
+  entity: entity(type),
+  value: { kind: 'createOnly', fieldId: field(`${type}_currency`) },
+});
+
 /** (a) An estimate a person accepts or refuses; a yes makes the job. */
 const estimates: readonly Step[] = [
   {
@@ -506,43 +514,33 @@ const photos: Step = {
       }),
     ),
 };
-/** (i) Other costs by quantity and price: the list of MARKUP-1 with two more
- * fields, and what it is sold at worked out from them. */
-const costs = (step: Step): Step => ({
-  name: step.name,
-  draft: (authored) => {
-    const { patches } = step.draft(authored) as { patches: Json[] };
-    return set(
-      patches.map((patch) =>
-        patch.label === 'Other costs'
-          ? {
-              ...patch,
-              fields: [
-                ...(patch.fields as Json[]),
-                number('Quantity', 2),
-                {
-                  label: 'Price each',
-                  type: 'money',
-                  currency: {
-                    kind: 'stored',
-                    fieldId: field(`${JOB}_currency`),
-                  },
-                },
-              ],
-            }
-          : patch,
-      ),
-    );
-  },
-});
-const soldByPrice: Step = {
+/** (i) Other costs by quantity and price. */
+const costs: Step = {
   name: 'Another cost is so many times a price',
   draft: () =>
-    derived(
-      COST,
-      'sold_at',
-      math('multiply', f(`${COST}_quantity`), f(`${COST}_price_each`)),
-    ),
+    set([
+      {
+        kind: 'addLineTable',
+        entity: entity(JOB),
+        label: 'Other costs',
+        fields: [
+          { label: 'Cost', type: 'text', required: true },
+          number('Paid', 2, { required: true }),
+          number('Quantity', 2),
+          ...['Price each', 'Sold at'].map((label) => ({
+            label,
+            type: 'money',
+            currency: { kind: 'stored', fieldId: field(`${JOB}_currency`) },
+          })),
+        ],
+      },
+      keepsCurrency(JOB),
+      derived(
+        COST,
+        'sold_at',
+        math('multiply', f(`${COST}_quantity`), f(`${COST}_price_each`)),
+      ),
+    ]),
 };
 /** Two amounts stand on such a cost; the owner picks the one worked out. */
 const billsCosts: Step = {
@@ -712,7 +710,7 @@ export const TECHNICIAN = {
  * out, so that the company goes live in three changes.
  */
 const NOT_NEEDED =
-  /paper|What was agreed stays|What a project comes to|[Ww]ork order|^Payments$|^Deposits held|^Credit notes|^A filled-in credit|^The bill of another shop|^What is ordered for a job counts|says why it was closed|^The dates of a hire|^Down time|^The rent can stop|^The price rule|^Delivered |^Collected |^A collection job|^An invoice says|^Collect charges|^Repairs$|^Rule: |^Damaged opens/u;
+  /paper|What was agreed stays|What a project comes to|[Ww]ork order|^Payments$|^Deposits held|^Credit notes|^A filled-in credit|^The bill of another shop|says why it was closed|^The dates of a hire|^Down time|^The rent can stop|^The price rule|^Delivered |^Collected |^A collection job|^An invoice says|^Collect charges|^Repairs$|^Rule: |^Damaged opens/u;
 const needed = (steps: readonly Step[]) =>
   steps.filter(({ name }) => !/ waits: /u.test(name) && !NOT_NEEDED.test(name));
 /** Without the lists nobody writes in here. */
@@ -723,16 +721,22 @@ const without = (step: Step, table: string): Step => ({
     return set(patches.filter(({ label }) => label !== table));
   },
 });
-const ownCosts = (step: Step) =>
-  step.name === 'A job has a list of other costs and one of outside work'
-    ? costs(step)
-    : step.name === `${COST} is sold at its cost plus 30 %`
-      ? soldByPrice
-      : step.name === 'Bill costs, onto the same invoice'
-        ? billsCosts
-        : step.name === 'Tasks and a checklist'
-          ? without(step, 'Checklist')
-          : step;
+/** The costs of this company are its own (`costs`): what MARKUP-1 added to the
+ * shared shop, prices made from a cost and ordered work, is proved there. */
+const MARKED_UP =
+  /^The currency of a job is fixed|^Ordered work costs|is sold at its cost plus|^Bill outside work|^What is ordered for a job counts|^What the parts of a job are planned/u;
+const ownCosts = (step: Step): readonly Step[] =>
+  MARKED_UP.test(step.name)
+    ? []
+    : [
+        step.name === 'A job has a list of other costs and one of outside work'
+          ? costs
+          : step.name === 'Bill costs, onto the same invoice'
+            ? billsCosts
+            : step.name === 'Tasks and a checklist'
+              ? without(step, 'Checklist')
+              : step,
+      ];
 const rest = RULE_STEPS.slice(STOCK_STEPS.length);
 const onHold = rest.find(({ name }) => name === 'A customer can be on hold')!;
 /** MOVE-IN-BOOKS-1: the pump's own place can be put right on a saved one. */
@@ -749,7 +753,7 @@ const keptLater: Step = {
     })[0],
 };
 export const COMPANY_STEPS: readonly Step[] = [
-  ...needed(STOCK_JOB_STEPS).map(ownCosts),
+  ...needed(STOCK_JOB_STEPS).flatMap(ownCosts),
   ordered,
   {
     name: 'Correct time',

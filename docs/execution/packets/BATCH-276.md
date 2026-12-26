@@ -2,7 +2,7 @@
 
 Status: BUILDING (sixteen pieces joined; LOST-UNIT-2 to come)
 CI tier: pending full
-Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `70131d039`. Integrator lane: no new feature.
+Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `f45dafed8`. Integrator lane: no new feature.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -38,8 +38,7 @@ Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged u
 11. **COST-HOME-1 after STOCK-SPEED-1:** 0342 renames 0331's fast text to `inventory_valued_route_reads` and wraps it, so the protection stays; `cost-home-rights` is red in the other order.
 12. **A press opens records of two kinds:** the finished piece (MADE-UNIT-1) and the exchange that is written down (EXCHANGE-ASKS-1) go through one door, each with a key of its own.
 13. **The ruling on “New credit note”** (join review, 0345): in the real sign-in a supplier's bill, and an invoice whose lines choose their account, are not credited line by line until a ruling names them. The change says it by a word of its own (`creditsLines.eachAccount`), refused in one sentence at the page, at the press and in SQL. Against one account, and line by line where all went to one account, the form does what it did on main. Test `credit-accounts-closed`, control `b276-credit-accounts-wait`.
-14. **PROOF-3 and MARKUP-1 (both 275):** MARKUP-1 renamed two steps that PROOF-3's company replaces by name, so its own cost list was left out and the long run was red on 275's tip too. The helper goes by the new names; the long run is whole again (21).
-15. **PARTS-BY-SECTION-1 (275) and the robots:** `line_cost_places.principal_id` had no answer in `standing-authority`, red on 275's tip too. It says who saved a line, not whose yes it was, so it stands on the test's list of such columns, with its reason.
+14. **Two faults of 275 found here too:** PROOF-3's company lost its own cost list when MARKUP-1 renamed two steps, and `line_cost_places.principal_id` had no answer in `standing-authority`. 275 cured both itself (`f45dafed8`); its words are taken.
 
 ## The crossings the join owed (PostgreSQL, figures by hand)
 | Test | Result |
