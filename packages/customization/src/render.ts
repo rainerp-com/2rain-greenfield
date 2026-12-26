@@ -4,6 +4,12 @@ import {
   stagesOf,
   type PaperDefinition,
 } from '../../canonical-model/src/linked-paper.js';
+import {
+  isLinkedPlace,
+  linkedLabelOf,
+  printsLinkedNames,
+  type PaperVia,
+} from '../../canonical-model/src/linked-names.js';
 import { partlySeenFigures } from './linked-paper-words.js';
 import type { DocumentTaxRulesDeclaration } from '../../canonical-model/src/document-tax-schema.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
@@ -1030,6 +1036,8 @@ export function renderReleaseDiff(input: {
   const printedLabels = (
     definition: DiffDefinition,
     ids: readonly string[],
+    /** PAPER-NAMES-1: a paper says whose name it prints. */
+    paper?: Parameters<typeof linkedLabelOf>[0],
   ) => {
     const apart = (names: readonly string[], more: (id: string) => string) =>
       names.map((name, at) =>
@@ -1038,7 +1046,12 @@ export function renderReleaseDiff(input: {
           : name,
       );
     const typed = apart(
-      ids.map((id) => stageLabel(definition, id) ?? fieldLabel(definition, id)),
+      ids.map(
+        (id) =>
+          (paper && linkedLabelOf(paper, id)) ??
+          stageLabel(definition, id) ??
+          fieldLabel(definition, id),
+      ),
       (id) => {
         const owner = definition.fields.find((field) => field.fieldId === id)
           ?.entity as Json | undefined;
@@ -1607,11 +1620,11 @@ export function renderReleaseDiff(input: {
           : link.maximumLifetimeHours + ' hours.'),
       ...(staysOpenForDays(link) ? [LINK_DAYS_WORDS] : []),
       'The PDF shows the company name and ' +
-        printedLabels(to, purpose.disclosedFieldIds).join(', ') +
+        printedLabels(to, purpose.disclosedFieldIds, publication).join(', ') +
         '. The Record records each authorized read.',
       customerLinkAccess(
         link.label,
-        printedLabels(to, purpose.disclosedFieldIds),
+        printedLabels(to, purpose.disclosedFieldIds, publication),
       ),
     );
     // FAB-GAPS-2: a record with no line table is locked after a decision
@@ -1667,17 +1680,45 @@ export function renderReleaseDiff(input: {
       lines.push(
         'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do. A customer can no longer sign or answer it once something printed or added up on it has changed. After the signature the linked records can still be changed, unless “What was agreed stays” is set for them. A paper with parts left out is for use inside the company: it cannot be sent or signed.',
       );
+    if (printsLinkedNames(revision))
+      lines.push(
+        'Reads fields of linked records with the rights of the person who makes the paper. What that person may not see is named to them first and stays empty when they agree; that paper is for use inside the company. A paper already made, sent or signed keeps what stood there and never reads those records again. An issued invoice or bill prints them as they were when it was issued; every other paper as they are when it is made.',
+      );
+    /** PAPER-NAMES-1: whose field it is, link by link. */
+    const printed = (place: {
+      readonly label: string;
+      readonly fieldId: string;
+      readonly via?: PaperVia | undefined;
+    }) => {
+      const type = (relationId: string) =>
+        entityLabel(
+          to,
+          String(
+            (
+              to.relations?.find((one) => one.relationId === relationId)
+                ?.targetEntity as Json | undefined
+            )?.targetId ?? relationId,
+          ),
+        );
+      const links = (place.via ?? []).map(
+        ({ relationId, queryId }) =>
+          `${type(relationId)}, linked by ${relationId} and read through ${queryId}`,
+      );
+      return `“${place.label}” (${place.fieldId}${links.length ? ` of ${links.join('; then ')}` : ''})`;
+    };
     for (const block of revision.layout) {
       if (block.kind === 'table') {
         lines.push(
-          `Shows table “${block.label}” from ${block.queryId} through ${block.parentRelationId}, using ${block.columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}.` +
+          `Shows table “${block.label}” from ${block.queryId} through ${block.parentRelationId}, using ${block.columns.map(printed).join(', ')}.` +
             (block.currencyFieldId
               ? ` Checks currency using ${block.currencyFieldId}.`
               : ''),
         );
       } else if (block.kind === 'field') {
         lines.push(
-          `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
+          isLinkedPlace(block)
+            ? `Shows ${printed(block)}, for ${revision.headerQueryId}.`
+            : `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
         );
       } else if (block.kind === 'worked') {
         lines.push(
@@ -1718,7 +1759,7 @@ export function renderReleaseDiff(input: {
             (id) =>
               `“${stages?.states.find(({ stateId }) => stateId === id)?.label ?? id}”`,
           );
-          return `${columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}${order ? `, in order of “${fieldLabel(to, order.fieldId)}”${order.direction === 'descending' ? ', highest or latest first' : ''}` : ''}${
+          return `${columns.map(printed).join(', ')}${order ? `, in order of “${fieldLabel(to, order.fieldId)}”${order.direction === 'descending' ? ', highest or latest first' : ''}` : ''}${
             names.length
               ? `, without those in stage ${names.join(' or ')}`
               : stages

@@ -93,6 +93,11 @@ import {
   type GeneratedDocumentSource,
 } from './document-template-sources.js';
 import { leftOutSentence, PAPER_PARENT } from './document-linked-sources.js';
+import {
+  asIssuedReader,
+  linkedRecordReads,
+  mayReadLinkedNames,
+} from './document-linked-names.js';
 import { LINKED_PAPER_MAX_ROWS } from '../../canonical-model/src/linked-paper.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import {
@@ -126,6 +131,9 @@ interface PaperShows {
   readonly path?: readonly string[];
   readonly fieldIds: readonly string[];
   readonly worked?: readonly string[];
+  /** PAPER-NAMES-1: these records of the list, reached so, and no others. */
+  readonly recordIds?: readonly string[];
+  readonly from?: string;
 }
 
 interface GoverningRecord {
@@ -483,6 +491,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
           return signed ? this.paperShows(c, record, signed.o.versionId) : null;
         },
       ),
+      documentDeadline(),
     );
     const { failed, bundle } = await this.withRecord(
       view,
@@ -633,6 +642,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         deadline,
         (client, record) => this.paperShows(client, record, versionId),
       ),
+      deadline,
     );
     await this.withRecord(
       view,
@@ -730,6 +740,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
       ...(rendered.leftOut.length && {
         leftOut: rendered.leftOut.map(({ key }) => key),
       }),
+      ...(rendered.linkedNames.length && {
+        linkedNames: rendered.linkedNames,
+      }),
       inputDigest: documentDigest(
         Buffer.from(
           canonicalize({
@@ -742,6 +755,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
             logo: rendered.logo,
             ...(rendered.leftOut.length && {
               leftOut: rendered.leftOut.map(({ key }) => key),
+            }),
+            ...(rendered.linkedNames.length && {
+              linkedNames: rendered.linkedNames,
             }),
           }),
         ),
@@ -861,6 +877,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
               target.companyId,
               ...lines,
             ),
+          () => asIssuedReader(this.pool, view, target, template.entityId),
         ),
         brand: await this.companyBrand.resolve(view, target.companyId, context),
       }),
@@ -943,6 +960,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       bytes,
       brandRevision: brand.revision,
       leftOut,
+      linkedNames: inputs.linkedNames,
       ...sources,
       queries,
     };
@@ -1165,6 +1183,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     view: RequestRuntimeView,
     target: DocumentTarget,
     shown: readonly PaperShows[] | null,
+    deadline: DocumentDeadline,
   ): Promise<void> {
     if (!shown) return;
     const refuse = () =>
@@ -1173,7 +1192,20 @@ export class PostgresDocumentGateway implements DocumentGateway {
         'This paper shows something you may not see, so it does not open for you.',
       );
     const companies = target.companyId ? [target.companyId] : [];
-    for (const { queryId, path, fieldIds, worked = [] } of shown) {
+    // PAPER-NAMES-1: the names on it, by the right to those very records.
+    const names = shown.flatMap(({ from, path, recordIds, ...one }) =>
+      from && path && recordIds ? [{ ...one, from, path, recordIds }] : [],
+    );
+    if (
+      names.length &&
+      !(await mayReadLinkedNames(
+        linkedRecordReads(view, target, this.queryGateway, deadline.signal),
+        names,
+      ))
+    )
+      throw refuse();
+    for (const { queryId, path, fieldIds, worked = [], recordIds } of shown) {
+      if (recordIds) continue;
       if (
         path &&
         (await this.queryGateway.previewOwnRecordsOnly(

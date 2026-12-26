@@ -20778,6 +20778,13 @@ async function listSharedRecords(
       )}::uuid`,
     );
   }
+  if (list.query.recordIds)
+    predicates.push(
+      `${qualified(sourceAlias, entity.recordIdentity.column)} = ANY(${parameter(
+        values,
+        [...list.query.recordIds],
+      )}::uuid[])`,
+    );
   if (relatedFilter) {
     // Ahead of the count and the page window, like the parent scope: a page of
     // customers is a page of the eligible set, never a filtered broader page.

@@ -11,6 +11,11 @@ import {
 } from '../../canonical-model/src/formula-validation.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import {
+  isLinkedPlace,
+  isOwnPlace,
+} from '../../canonical-model/src/linked-names.js';
+import type { LinkedCells, LinkedNames } from './document-linked-names.js';
+import {
   LINKED_PAPER_MAX_RECORDS,
   LINKED_PAPER_MAX_ROWS,
   fieldCurrency,
@@ -260,6 +265,7 @@ export function linkedPaperReader({
   definition,
   used,
   withLotDays,
+  names,
 }: {
   readonly view: RequestRuntimeView;
   readonly target: DocumentTarget;
@@ -272,6 +278,8 @@ export function linkedPaperReader({
   readonly used: DocumentQuerySource[];
   /** LOT-EXPIRY-1: a printed lot has its day beside it. */
   readonly withLotDays: LotDayWriter;
+  /** PAPER-NAMES-1: the columns that are a field of a further record. */
+  readonly names?: LinkedNames | undefined;
 }) {
   const paper = template.format.currency;
   const leftOut: LeftOutPart[] = [];
@@ -496,7 +504,8 @@ export function linkedPaperReader({
     );
     const query = registeredQueryFromPinnedView(view, rows.queryId);
     const stages = query && stagesOf(definition, query.sourceEntityId);
-    const currencies = rows.columns.map(({ fieldId }) =>
+    const own = rows.columns.filter(isOwnPlace);
+    const currencies = own.map(({ fieldId }) =>
       fieldCurrency(definition, fieldId, links),
     );
     const needed = [
@@ -508,14 +517,18 @@ export function linkedPaperReader({
       ),
     ];
     if (needed.some((fieldId) => hidden.has(fieldId))) return null;
-    const columns = rows.columns.filter(({ fieldId }) => !hidden.has(fieldId));
+    const columns = own.filter(({ fieldId }) => !hidden.has(fieldId));
     return columns.length
       ? {
           columns: columns.map((column) => ({
             ...column,
             currency: fieldCurrency(definition, column.fieldId, links),
           })),
-          without: rows.columns.filter(({ fieldId }) => hidden.has(fieldId)),
+          /** As the design has them, with those of further records. */
+          inOrder: rows.columns.filter(
+            (column) => isLinkedPlace(column) || !hidden.has(column.fieldId),
+          ),
+          without: own.filter(({ fieldId }) => hidden.has(fieldId)),
           stages: stages ?? null,
         }
       : null;
@@ -550,15 +563,19 @@ export function linkedPaperReader({
     fields: ReadonlyMap<string, Parameters<typeof formatField>[1]>,
     chain: readonly (Pick<SemanticRecordDto, 'values'> | undefined)[],
     row: SemanticRecordDto,
+    said: LinkedCells,
   ): string[] => [
-    ...seen.columns.map(({ fieldId, label, currency }) => {
+    ...seen.inOrder.map((column) => {
+      if (isLinkedPlace(column)) return said(row.recordId, column);
+      const { fieldId, label } = column;
+      const { currency } = seen.columns.find((one) => one.fieldId === fieldId)!;
       inPaperCurrency(label, currency, chain, row.values[fieldId]);
       return cell(row, fields.get(fieldId)!, currency !== null);
     }),
     ...(shown ? [stageName(shown, row)] : []),
   ];
   const headings = (seen: Visible, shown: Visible['stages']) => [
-    ...seen.columns.map(({ label }) => safeDocumentPdfText(label)),
+    ...seen.inOrder.map(({ label }) => safeDocumentPdfText(label)),
     ...(shown ? [stageHeading] : []),
   ];
   /** What a customer reads of a row, its stage too: each may be refused. */
@@ -586,6 +603,27 @@ export function linkedPaperReader({
       registeredQueryFromPinnedView(view, queryId)!.sourceEntityId,
       seen.columns.map(({ fieldId }) => fieldId),
     );
+  /** The columns of further records, beside rows already read. */
+  const beside = (
+    index: number,
+    part: 'whole' | 'lines',
+    where: string,
+    { queryId, columns }: Rows,
+    rows: readonly SemanticRecordDto[],
+  ): Promise<LinkedCells> => {
+    const linked = columns.filter(isLinkedPlace);
+    if (linked.length && !names) throw unavailableBinding();
+    return names
+      ? names.table(
+          index,
+          part,
+          where,
+          queryId,
+          rows.map(({ recordId }) => recordId),
+          linked,
+        )
+      : Promise.resolve(() => EMPTY);
+  };
   const linkedTable = async (
     block: LinkedTableBlock,
     index: number,
@@ -634,6 +672,8 @@ export function linkedPaperReader({
         key: leftOutKey(index, 'whole', fieldId),
         name: `“${label}” in ${name}`,
       });
+
+    const said = await beside(index, 'whole', name, block, rows);
 
     let under: Extract<PdfBlock, { kind: 'table' }>['under'];
     if (block.lines) {
@@ -685,6 +725,13 @@ export function linkedPaperReader({
             key: leftOutKey(index, 'lines', fieldId),
             name: `“${label}” in the lines under ${name}`,
           });
+        const innerSaid = await beside(
+          index,
+          'lines',
+          `the lines under ${name}`,
+          lines,
+          kept.flat(),
+        );
         under = {
           columns: headings(inner, innerShown),
           rows: kept.map((group, at) =>
@@ -695,6 +742,7 @@ export function linkedPaperReader({
                 lineFields,
                 [row, rows[at], headerRow],
                 row,
+                innerSaid,
               ),
             ),
           ),
@@ -703,12 +751,12 @@ export function linkedPaperReader({
     }
 
     const body = rows.map((row) =>
-      cells(seen, shown, fields, [row, headerRow], row),
+      cells(seen, shown, fields, [row, headerRow], row, said),
     );
     let total: string[] | undefined;
     const { sum } = block;
-    const at = seen.columns.findIndex(
-      ({ fieldId }) => fieldId === sum?.fieldId,
+    const at = seen.inOrder.findIndex(
+      (column) => isOwnPlace(column) && column.fieldId === sum?.fieldId,
     );
     if (sum && at >= 0) {
       const type = fieldsById.get(sum.fieldId)?.fieldType;
@@ -722,7 +770,8 @@ export function linkedPaperReader({
           },
         },
         fields.get(sum.fieldId)!,
-        seen.columns[at]!.currency !== null,
+        seen.columns.find(({ fieldId }) => fieldId === sum.fieldId)!
+          .currency !== null,
       );
       total = headings(seen, shown).map((_, column) =>
         column === at

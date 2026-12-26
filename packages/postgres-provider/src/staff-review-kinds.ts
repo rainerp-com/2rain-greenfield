@@ -204,7 +204,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * themselves (BATCH-268). */
   untilOwnReview: {
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
-    addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked'],
+    // PAPER-NAMES-1: and a field of a linked record.
+    addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.

@@ -60,6 +60,7 @@ import {
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
 
+import { placeToken } from '../../canonical-model/src/linked-names.js';
 import { WorkflowDefinitionSchema } from '../../canonical-model/src/schemas.js';
 import {
   workflowTriggerDrafterLines,
@@ -3519,14 +3520,39 @@ export function documentTemplatePromptLines(
     choices
       .map(({ fieldId, label }) => `${fieldId} ${JSON.stringify(label)}`)
       .join(', ');
-  return [
+  // PAPER-NAMES-1: each list of linked records once, with its links onward.
+  type Named = NonNullable<(typeof listed)[number]['queries'][number]['names']>;
+  const lists = new Map<
+    string,
+    { fields: Map<string, string>; links: Map<string, string> }
+  >();
+  const named = (names: Named | undefined): string => {
+    const first = new Map<string, string>();
+    for (const { label, place } of names ?? []) {
+      const [near, far] = place.via;
+      first.set(near!.relationId, near!.queryId);
+      for (const { queryId } of place.via)
+        if (!lists.has(queryId))
+          lists.set(queryId, { fields: new Map(), links: new Map() });
+      if (far) lists.get(near!.queryId)!.links.set(far.relationId, far.queryId);
+      lists
+        .get((far ?? near)!.queryId)!
+        .fields.set(place.fieldId, label.split(' · ').at(-1)!);
+    }
+    return links(first);
+  };
+  const links = (all: ReadonlyMap<string, string>) =>
+    [...all].map(([relation, query]) => `${relation} → ${query}`).join(', ');
+  const linksLine = (names: Named | undefined) =>
+    names?.length ? [`    Links to names: ${named(names)}`] : [];
+  const targetsLines = [
     'Document template targets (addDocumentTemplateRevision, retireDocumentTemplate); the columns of linked records, and of what stands under each, are the fields listed with their own record type:',
     ...listed.flatMap((target) => [
       `- ${target.entityId} — ${JSON.stringify(target.label)}`,
-      ...target.queries.map(
-        (query) =>
-          `  Header fields (${query.queryId}): ${fields(query.fields)}`,
-      ),
+      ...target.queries.flatMap((query) => [
+        `  Header fields (${query.queryId}): ${fields(query.fields)}`,
+        ...linksLine(query.names),
+      ]),
       ...target.queries.flatMap((query) =>
         query.worked
           ? [
@@ -3534,15 +3560,16 @@ export function documentTemplatePromptLines(
             ]
           : [],
       ),
-      ...target.tables.map(
-        (table) =>
-          `  Line table ${table.relationId} (query ${table.queryId}) ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
-      ),
+      ...target.tables.flatMap((table) => [
+        `  Line table ${table.relationId} (query ${table.queryId}) ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
+        ...linksLine(table.names),
+      ]),
       // The columns are not repeated: each stands with its own record type.
-      ...(target.linked ?? []).map(
-        (table) =>
-          `  Linked records ${table.relationId} (${table.queryId})${table.stages ? `, stages ${table.stages.map(({ label }) => JSON.stringify(label)).join(' ')}` : ''}${table.lines.length ? `; under each ${table.lines.map((line) => `${line.relationId} (${line.queryId})`).join(', ')}` : ''}`,
-      ),
+      ...(target.linked ?? []).flatMap((table) => [
+        `  Linked records ${table.relationId} (${table.queryId})${table.stages ? `, stages ${table.stages.map(({ label }) => JSON.stringify(label)).join(' ')}` : ''}${table.lines.length ? `; under each ${table.lines.map((line) => `${line.relationId} (${line.queryId})`).join(', ')}` : ''}`,
+        ...linksLine(table.names),
+        ...table.lines.flatMap((line) => linksLine(line.names)),
+      ]),
       ...target.templates.map((revision) => {
         const linked = (target.linkedPublications ?? []).some(
           (link) => link.revisionId === revision.revisionId,
@@ -3550,18 +3577,30 @@ export function documentTemplatePromptLines(
         const layout = revision.layout
           .map((block) =>
             block.kind === 'field'
-              ? `field ${block.fieldId}`
+              ? `field ${placeToken(block)}`
               : block.kind === 'table'
-                ? `table ${block.parentRelationId} [${block.columns.map((c) => c.fieldId).join(', ')}]`
+                ? `table ${block.parentRelationId} [${block.columns.map(placeToken).join(', ')}]`
                 : block.kind === 'worked'
                   ? `worked-out figure ${block.fieldId}`
                   : block.kind === 'linkedTable'
-                    ? `linked records ${block.relationId} [${block.columns.map((c) => c.fieldId).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map((c) => c.fieldId).join(', ')}] under each` : ''}`
+                    ? `linked records ${block.relationId} [${block.columns.map(placeToken).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map(placeToken).join(', ')}] under each` : ''}`
                     : `${block.kind} ${JSON.stringify(block.text)}`,
           )
           .join('; ');
         return `  Template ${revision.templateId} ${JSON.stringify(revision.label)} (${revision.documentKind}${linked ? ', published by customer links: change in Customize' : ''}): ${layout}`;
       }),
     ]),
+  ];
+  return [
+    ...targetsLines,
+    ...(lists.size
+      ? [
+          'A paper may print a field of a record that is linked: write link>field, or link>link>field, where a header field or a column is asked for. Only links and fields listed here:',
+          ...[...lists].map(
+            ([queryId, { fields: shown, links: onward }]) =>
+              `  ${queryId}: ${[...shown].map(([id, label]) => `${id} ${JSON.stringify(label)}`).join(', ')}${onward.size ? `; links on: ${links(onward)}` : ''}`,
+          ),
+        ]
+      : []),
   ];
 }

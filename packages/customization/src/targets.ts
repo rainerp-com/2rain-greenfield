@@ -68,6 +68,12 @@ import {
   workedRefusal,
   type PaperDefinition,
 } from '../../canonical-model/src/linked-paper.js';
+import {
+  linkedChoices,
+  linkedLabelOf,
+  placeToken,
+  type PaperVia,
+} from '../../canonical-model/src/linked-names.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
 import {
@@ -253,11 +259,18 @@ export interface DocumentTemplateChoice {
   readonly kind: string;
 }
 
+/** PAPER-NAMES-1: a field of a linked record; `fieldId` is its whole place
+ * (`placeToken`), so the form and the drafter choose it as they do a field. */
+export interface DocumentTemplateLinkedChoice extends DocumentTemplateChoice {
+  readonly place: { readonly fieldId: string; readonly via: PaperVia };
+}
+
 export interface DocumentTemplateTable {
   readonly queryId: string;
   readonly relationId: string;
   readonly label: string;
   readonly fields: readonly DocumentTemplateChoice[];
+  readonly names?: readonly DocumentTemplateLinkedChoice[];
   /** PAPERS-LINKED-1: the stages of linked records, which may be left out. */
   readonly stages?: readonly {
     readonly stateId: string;
@@ -271,6 +284,7 @@ export interface DocumentTemplateTarget {
   readonly queries: ReadonlyArray<{
     readonly queryId: string;
     readonly fields: readonly DocumentTemplateChoice[];
+    readonly names?: readonly DocumentTemplateLinkedChoice[];
     /** PAPERS-LINKED-1: the figures this read works out, when it has any. */
     readonly worked?: readonly DocumentTemplateChoice[];
   }>;
@@ -917,6 +931,32 @@ export function documentOffers(
       ((query.parameters ?? []) as Json[]).length ===
         (query.legalEntityScope ? 1 : 0),
   );
+  // PAPER-NAMES-1: fields of the records a record of this type links to.
+  const placesOf = new Map<string, readonly DocumentTemplateLinkedChoice[]>();
+  const names = (
+    query: Json,
+    company: boolean,
+  ): { readonly names?: readonly DocumentTemplateLinkedChoice[] } => {
+    const entityId = String((query.sourceEntity as Json).targetId);
+    const key = `${entityId} ${String(company)}`;
+    let found = placesOf.get(key);
+    if (!found)
+      placesOf.set(
+        key,
+        (found = linkedChoices(
+          definition as unknown as PaperDefinition,
+          entityId,
+          company,
+          (relationId) => relationLinkLabel(definition, relationId),
+        ).map((one) => ({
+          fieldId: placeToken(one),
+          label: one.label,
+          kind: one.kind,
+          place: { fieldId: one.fieldId, via: one.via },
+        }))),
+      );
+    return found.length ? { names: found } : {};
+  };
   // PAPERS-LINKED-1: what a get works out, offered as the compiler admits it.
   const workedChoices = (query: Json): DocumentTemplateChoice[] => {
     const v6 = definition as unknown as Parameters<typeof workedFiguresOf>[0];
@@ -964,6 +1004,7 @@ export function documentOffers(
       )
       .map((query) => ({
         ...queryChoices(query),
+        ...names(query, Boolean(query.legalEntityScope)),
         relationId: String(relation.relationId),
         label: name(childId),
         ...(stages && { stages }),
@@ -1035,6 +1076,7 @@ export function documentOffers(
               const worked = workedChoices(query);
               return {
                 ...queryChoices(query),
+                ...names(query, Boolean(query.legalEntityScope)),
                 ...(worked.length && { worked }),
               };
             })
@@ -1062,6 +1104,7 @@ export function documentOffers(
               )
               .map((query) => ({
                 ...queryChoices(query),
+                ...names(query, Boolean(query.legalEntityScope)),
                 relationId: String(relation.relationId),
                 label: entityLabel.get(childId) ?? childId,
               }))
@@ -1142,7 +1185,8 @@ export function documentOffers(
           ).map((id) => ({
             id,
             label: String(
-              definition.fields.find((f) => f.fieldId === id)?.label ??
+              linkedLabelOf(t, id) ??
+                definition.fields.find((f) => f.fieldId === id)?.label ??
                 target.queries
                   .flatMap(({ worked }) => worked ?? [])
                   .find(({ fieldId }) => fieldId === id)?.label ??

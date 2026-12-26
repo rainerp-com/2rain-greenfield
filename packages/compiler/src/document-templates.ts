@@ -16,6 +16,13 @@ import {
   type PaperCurrency,
   type WorkedFigures,
 } from '../../canonical-model/src/linked-paper.js';
+import {
+  isLinkedPlace,
+  isOwnPlace,
+  linkedPlaceRefusal,
+  placeToken,
+  printsLinkedNames,
+} from '../../canonical-model/src/linked-names.js';
 import { addressComponents } from '../../canonical-model/src/address.js';
 import { DATE_TIME_COMPONENTS } from '../../canonical-model/src/date-time-field.js';
 import type {
@@ -145,7 +152,7 @@ export function compileDocumentTemplates(
         revision.currencyFieldId,
         revision.format.currency,
         revision.layout.flatMap((block) =>
-          block.kind === 'field' ? [block.fieldId] : [],
+          block.kind === 'field' && isOwnPlace(block) ? [block.fieldId] : [],
         ),
       )
     )
@@ -153,11 +160,14 @@ export function compileDocumentTemplates(
         revisionId,
         'Money bindings use the currency declared by the field type.',
       );
-    const linked = linkedPaperRefusal(definition, revision, header);
+    const linked =
+      linkedNamesRefusal(definition, revision, header) ??
+      linkedPaperRefusal(definition, revision, header);
     if (linked) return refusal(revisionId, linked);
     for (const block of revision.layout) {
       if (
         block.kind === 'field' &&
+        isOwnPlace(block) &&
         !selectedField(definition, header, block.fieldId)
       )
         return refusal(
@@ -177,15 +187,15 @@ export function compileDocumentTemplates(
         relation.ownership !== 'parentScopedChild' ||
         relation.lifecycle !== 'active' ||
         Boolean(query.legalEntityScope) !== Boolean(header.legalEntityScope) ||
-        block.columns.some(
-          ({ fieldId }) => !selectedField(definition, query, fieldId),
-        ) ||
+        block.columns
+          .filter(isOwnPlace)
+          .some(({ fieldId }) => !selectedField(definition, query, fieldId)) ||
         !currencyIsBound(
           definition,
           query,
           block.currencyFieldId,
           revision.format.currency,
-          block.columns.map(({ fieldId }) => fieldId),
+          block.columns.filter(isOwnPlace).map(({ fieldId }) => fieldId),
         )
       )
         return refusal(
@@ -198,6 +208,48 @@ export function compileDocumentTemplates(
 }
 
 type Query = NonNullable<ReturnType<typeof sourceQuery>>;
+
+/** PAPER-NAMES-1: why a field of a linked record cannot be printed, or null. */
+function linkedNamesRefusal(
+  definition: Definition,
+  revision: DocumentTemplateRevision,
+  header: Query,
+): string | null {
+  if (!printsLinkedNames(revision)) return null;
+  const company = Boolean(header.legalEntityScope);
+  for (const block of revision.layout) {
+    const rows: readonly {
+      readonly queryId: string;
+      readonly columns: LinkedTableBlock['columns'];
+    }[] =
+      block.kind === 'field'
+        ? [{ queryId: revision.headerQueryId, columns: [block] }]
+        : block.kind === 'table'
+          ? [block]
+          : block.kind === 'linkedTable'
+            ? [block, ...(block.lines ? [block.lines] : [])]
+            : [];
+    for (const { queryId, columns } of rows) {
+      const from = definition.queries.find((one) => one.queryId === queryId)
+        ?.sourceEntity.targetId;
+      for (const column of columns.filter(isLinkedPlace)) {
+        const problem = linkedPlaceRefusal(
+          definition,
+          from ?? '',
+          company,
+          column,
+        );
+        if (problem) return `“${column.label}”: ${problem}`;
+      }
+      if (block.kind !== 'table' && block.kind !== 'linkedTable') continue;
+      if (!columns.some(isOwnPlace))
+        return `“${block.label}”: show at least one column of its own beside those of linked records.`;
+      if (new Set(columns.map(placeToken)).size !== columns.length)
+        return `“${block.label}”: show each column of a table once.`;
+    }
+  }
+  return null;
+}
 
 /** Why the linked tables and worked-out figures cannot be printed, or null. */
 function linkedPaperRefusal(
@@ -227,7 +279,7 @@ function linkedPaperRefusal(
     links: readonly string[],
     queries: readonly Query[],
   ) => {
-    for (const { fieldId } of columns) {
+    for (const { fieldId } of columns.filter(isOwnPlace)) {
       const problem = amount(
         fieldCurrency(definition, fieldId, links),
         queries,
@@ -241,6 +293,7 @@ function linkedPaperRefusal(
   let figures: WorkedFigures | string | undefined;
   for (const block of revision.layout) {
     if (block.kind === 'field') {
+      if (isLinkedPlace(block)) continue;
       const problem = columnsProblem([block], [], [header]);
       if (problem) return named(block.label, problem);
     } else if (block.kind === 'worked') {
@@ -336,10 +389,10 @@ function linkedTableQueries(
         (owned && relation.ownership === 'parentScopedChild')
       ) ||
       Boolean(query.legalEntityScope) !== Boolean(header.legalEntityScope) ||
-      columns.some(
-        ({ fieldId }) => !selectedField(definition, query, fieldId),
-      ) ||
-      new Set(columns.map(({ fieldId }) => fieldId)).size !== columns.length
+      columns
+        .filter(isOwnPlace)
+        .some(({ fieldId }) => !selectedField(definition, query, fieldId)) ||
+      new Set(columns.map(placeToken)).size !== columns.length
     )
       return NOT_ONE_LINK;
     if (order && !selectedField(definition, query, order.fieldId))
@@ -378,7 +431,7 @@ function valuesRefusal(
 ): string | null {
   const stages = stagesOf(definition, query.sourceEntity.targetId);
   const count = storedValueCount(definition, [
-    ...columns.map(({ fieldId }) => fieldId),
+    ...columns.filter(isOwnPlace).map(({ fieldId }) => fieldId),
     ...(stages ? [stages.fieldId] : []),
   ]);
   return count > LINKED_PAPER_MAX_VALUES
@@ -393,7 +446,7 @@ function sumRefusal(
 ): string | null {
   const field = sum && selectedField(definition, query, sum.fieldId);
   return !sum ||
-    (columns.some(({ fieldId }) => fieldId === sum.fieldId) &&
+    (columns.some((one) => isOwnPlace(one) && one.fieldId === sum.fieldId) &&
       field &&
       [
         'integerFieldType',

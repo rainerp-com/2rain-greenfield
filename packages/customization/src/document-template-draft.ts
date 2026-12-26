@@ -10,15 +10,47 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import { unprintableInPdf } from '../../canonical-model/src/documents.js';
+import {
+  isLinkedPlace,
+  isOwnPlace,
+  placeToken,
+  type PaperVia,
+} from '../../canonical-model/src/linked-names.js';
 import { slug } from './apply/shared.js';
 import type {
   DocumentTemplateChoice,
+  DocumentTemplateLinkedChoice,
   DocumentTemplateTable,
   DocumentTemplateTarget,
 } from './targets.js';
 
 /** The date format a new template starts with, in the form and the drafter. */
 export const DEFAULT_TEMPLATE_DATE_STYLE = 'medium' as const;
+
+/** PAPER-NAMES-1: a list's own fields, then those of the records it names. */
+interface Shows {
+  readonly fields: readonly DocumentTemplateChoice[];
+  readonly names?: readonly DocumentTemplateLinkedChoice[];
+}
+type Choice = DocumentTemplateChoice | DocumentTemplateLinkedChoice;
+const allOf = (source: Shows | undefined): readonly Choice[] => [
+  ...(source?.fields ?? []),
+  ...(source?.names ?? []),
+];
+/** What the layout holds of a choice: its field, and through which links. */
+const placeOf = (choice: Choice) =>
+  'place' in choice
+    ? {
+        fieldId: choice.place.fieldId,
+        label: choice.label.slice(0, 80),
+        via: choice.place.via.map((link) => ({ ...link })),
+      }
+    : { fieldId: choice.fieldId, label: choice.label };
+interface Printed {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly via?: PaperVia | undefined;
+}
 
 export const unsupportedTemplateLayout =
   'This template layout cannot be edited in this form.';
@@ -78,6 +110,20 @@ export function canReviseTemplateInForm(
     fields: readonly DocumentTemplateChoice[] | undefined,
     fieldId: string,
   ) => fields?.some((field) => field.fieldId === fieldId) === true;
+  // A place is offered again only through the very lists it was drafted with.
+  const hasPlace = (
+    source: Shows | undefined,
+    place: { readonly fieldId: string; readonly via?: PaperVia | undefined },
+  ) =>
+    isLinkedPlace(place)
+      ? source?.names?.some(
+          ({ fieldId, place: { via } }) =>
+            fieldId === placeToken(place) &&
+            via.every(
+              ({ queryId }, hop) => queryId === place.via[hop]!.queryId,
+            ),
+        ) === true
+      : hasField(source?.fields, place.fieldId);
   if (
     !header ||
     (revision.identityFieldId !== null &&
@@ -95,7 +141,7 @@ export function canReviseTemplateInForm(
           block.kind === revision.layout[index - 1]!.kind))
     )
       return false;
-    if (block.kind === 'field') return hasField(header?.fields, block.fieldId);
+    if (block.kind === 'field') return hasPlace(header, block);
     if (block.kind === 'worked') return hasField(header.worked, block.fieldId);
     if (block.kind === 'linkedTable') {
       const linked = target.linked?.find(
@@ -106,7 +152,7 @@ export function canReviseTemplateInForm(
         rows: NonNullable<typeof block.lines>,
         table: DocumentTemplateTable | undefined,
       ) =>
-        rows.columns.every(({ fieldId }) => hasField(table?.fields, fieldId)) &&
+        rows.columns.every((column) => hasPlace(table, column)) &&
         rows.order !== undefined &&
         hasField(table?.fields, rows.order.fieldId) &&
         (rows.leaveOut ?? []).length <= LEFT_OUT_STAGES &&
@@ -132,7 +178,7 @@ export function canReviseTemplateInForm(
         queryId === block.queryId && relationId === block.parentRelationId,
     );
     return (
-      block.columns.every(({ fieldId }) => hasField(table?.fields, fieldId)) &&
+      block.columns.every((column) => hasPlace(table, column)) &&
       (!block.currencyFieldId || hasField(table?.fields, block.currencyFieldId))
     );
   });
@@ -178,36 +224,33 @@ export function templatePatchFromForm(
       Boolean,
     ) as string[];
   const findField = (
-    choices: readonly DocumentTemplateChoice[],
+    choices: readonly Choice[],
     fieldId: string | undefined,
-  ) => {
+  ): Printed => {
     const field = choices.find((entry) => entry.fieldId === fieldId);
     if (!field) throw new Error('Choose a field from the selected source.');
-    return { fieldId: field.fieldId, label: field.label };
+    return placeOf(field);
   };
-  const fromHeader = (entry: string) => {
+  const fromHeader = (entry: string, own = false) => {
     const [queryId, fieldId] = entry.split('/');
     if (queryId !== headerQueryId)
       throw new Error(
         'The issued number, header fields and currency must use the same record query.',
       );
-    return findField(header.fields, fieldId);
+    return findField(own ? header.fields : allOf(header), fieldId);
   };
   const previousFields = previous?.layout.filter(
     (block) => block.kind === 'field',
   );
   // A renamed label follows its field, not its position: the nth time a field
   // is shown it takes the label the nth showing of that field had.
-  const labelled = (
-    prior: readonly { fieldId: string; label: string }[] | undefined,
-  ) => {
+  const labelled = (prior: readonly Printed[] | undefined) => {
     const seen = new Map<string, number>();
-    return (field: { fieldId: string; label: string }) => {
-      const nth = seen.get(field.fieldId) ?? 0;
-      seen.set(field.fieldId, nth + 1);
-      const same = (prior ?? []).filter(
-        ({ fieldId }) => fieldId === field.fieldId,
-      );
+    return (field: Printed) => {
+      const place = placeToken(field);
+      const nth = seen.get(place) ?? 0;
+      seen.set(place, nth + 1);
+      const same = (prior ?? []).filter((one) => placeToken(one) === place);
       return same[nth]?.label ?? field.label;
     };
   };
@@ -219,7 +262,7 @@ export function templatePatchFromForm(
       const field = fromHeader(entry);
       return {
         kind: 'field' as const,
-        ...field,
+        ...inLayout(field),
         label: headerLabel(field),
       };
     }),
@@ -231,11 +274,11 @@ export function templatePatchFromForm(
       (entry) => entry.queryId === queryId && entry.relationId === relationId,
     );
     if (!table) throw new Error('Choose a line table.');
-    const fromTable = (entry: string) => {
+    const fromTable = (entry: string, own = false) => {
       const [query, relation, fieldId] = entry.split('/');
       if (query !== table.queryId || relation !== table.relationId)
         throw new Error('Choose columns from one line table.');
-      return findField(table.fields, fieldId);
+      return findField(own ? table.fields : allOf(table), fieldId);
     };
     const previousTable = previous?.layout.find(
       (block) =>
@@ -246,17 +289,19 @@ export function templatePatchFromForm(
     const columnLabel = labelled(
       previousTable?.kind === 'table' ? previousTable.columns : undefined,
     );
+    const shown = columns.map((entry) => {
+      const field = fromTable(entry);
+      return { ...inLayout(field), label: columnLabel(field) };
+    });
+    ownFirst(shown, table.label);
     layout.push({
       kind: 'table',
       queryId: table.queryId,
       parentRelationId: table.relationId,
       label: form.tableLabel ?? '',
-      columns: columns.map((entry) => {
-        const field = fromTable(entry);
-        return { ...field, label: columnLabel(field) };
-      }),
+      columns: shown,
       currencyFieldId: form.lineCurrency
-        ? fromTable(form.lineCurrency).fieldId
+        ? fromTable(form.lineCurrency, true).fieldId
         : null,
     });
   }
@@ -274,8 +319,8 @@ export function templatePatchFromForm(
       : fromHeader(entry);
     layout.push(
       figure
-        ? { kind: 'worked', ...field, label: workedLabel(field) }
-        : { kind: 'field', ...field, label: headerLabel(field) },
+        ? { kind: 'worked', ...figureOf(field), label: workedLabel(field) }
+        : { kind: 'field', ...inLayout(field), label: headerLabel(field) },
     );
   }
   // Refused here, not when somebody presses Generate PDF on a live record.
@@ -323,7 +368,7 @@ export function templatePatchFromForm(
     headerQueryId,
     identityFieldId,
     currencyFieldId: form.currencyField
-      ? fromHeader(form.currencyField).fieldId
+      ? fromHeader(form.currencyField, true).fieldId
       : null,
     format: {
       locale: form.locale,
@@ -340,8 +385,26 @@ export function templatePatchFromForm(
 
 type Layout = DocumentTemplateRevision['layout'];
 type Labelled = (
-  prior: readonly { fieldId: string; label: string }[] | undefined,
-) => (field: { fieldId: string; label: string }) => string;
+  prior: readonly Printed[] | undefined,
+) => (field: Printed) => string;
+const figureOf = ({ fieldId, label }: Printed) => ({ fieldId, label });
+const inLayout = ({ via, ...field }: Printed) => ({
+  ...field,
+  ...(via && { via: [...via] }),
+});
+
+/** The columns of the table itself: a sum, an order and a count need one. */
+function ownFirst<T extends Printed>(
+  columns: readonly T[],
+  table: string,
+): readonly T[] {
+  const own = columns.filter(isOwnPlace);
+  if (!own.length)
+    throw new Error(
+      `“${table}”: show at least one column of its own beside those of linked records.`,
+    );
+  return own;
+}
 
 /** PAPERS-LINKED-1: the form's table of linked records, or nothing. */
 function linkedTableFromForm(
@@ -374,10 +437,10 @@ function linkedTableFromForm(
   );
   if (!table) throw new Error('Choose records that link to this record.');
   const pick = (
-    fields: readonly DocumentTemplateChoice[],
+    fields: readonly Choice[],
     entry: readonly string[],
     scope: readonly string[],
-  ) => {
+  ): Printed => {
     const field = fields.find(({ fieldId }) => fieldId === entry.at(-1));
     if (
       !field ||
@@ -387,7 +450,7 @@ function linkedTableFromForm(
       throw new Error(
         'Choose the columns, the order and the sum of one table from one list of linked records.',
       );
-    return { fieldId: field.fieldId, label: field.label };
+    return placeOf(field);
   };
   const rows = (
     from: DocumentTemplateTable,
@@ -396,14 +459,15 @@ function linkedTableFromForm(
     scope: readonly string[],
     order: string | undefined,
     direction: string | undefined,
-    prior: readonly { fieldId: string; label: string }[] | undefined,
+    prior: readonly Printed[] | undefined,
   ) => {
     const name = labelled(prior);
     const shown = entries.map((entry) => {
-      const field = pick(from.fields, entry, scope);
-      return { ...field, label: name(field) };
+      const field = pick(allOf(from), entry, scope);
+      return { ...inLayout(field), label: name(field) };
     });
-    if (new Set(shown.map(({ fieldId }) => fieldId)).size !== shown.length)
+    const own = ownFirst(shown, from.label);
+    if (new Set(shown.map(placeToken)).size !== shown.length)
       throw new Error('Show each column of a table once.');
     const leaveOut = [
       ...new Set(
@@ -436,7 +500,7 @@ function linkedTableFromForm(
                 ? ('descending' as const)
                 : ('ascending' as const),
           }
-        : startingOrder(from.fields, shown),
+        : startingOrder(from.fields, own),
     };
   };
   const before = previous?.layout.find(
@@ -459,7 +523,10 @@ function linkedTableFromForm(
   const sum = form.linkedSum
     ? pick(table.fields, form.linkedSum.split('/'), scope)
     : null;
-  if (sum && !own.columns.some(({ fieldId }) => fieldId === sum.fieldId))
+  if (
+    sum &&
+    !own.columns.some((one) => isOwnPlace(one) && one.fieldId === sum.fieldId)
+  )
     throw new Error('Show the column that is added up.');
   const [, , lineQuery, lineRelation] = lineColumns[0] ?? [];
   const under = table.lines.find(
@@ -498,10 +565,12 @@ function linkedTableFromForm(
 // ------------------------------------------------------------- the drafter
 
 const id = z.string().min(1).max(180);
-const ids = z.array(id).max(24);
+/** PAPER-NAMES-1: or a listed link, or two, and a field, with > between. */
+const place = z.string().min(1).max(560);
+const ids = z.array(place).max(24);
 
 const linkedRowsEdit = {
-  columns: z.array(id).min(1).max(6),
+  columns: z.array(place).min(1).max(6),
   order: z
     .strictObject({
       field: id,
@@ -570,7 +639,7 @@ export const TemplateEditSchema = z.strictObject({
           'The line table query ID; needed only when more than one lists the columns',
         ),
       label: z.string().trim().min(1).max(80).optional(),
-      columns: z.array(id).min(1).max(6),
+      columns: z.array(place).min(1).max(6),
       currencyField: id
         .nullable()
         .optional()
@@ -604,7 +673,7 @@ export const TemplateEditSchema = z.strictObject({
     .optional()
     .describe('A table of the records that link here; null removes it'),
   under: z
-    .array(id)
+    .array(place)
     .max(UNDER_TABLES)
     .optional()
     .describe(
@@ -744,7 +813,7 @@ export function draftDocumentTemplate(
     headerQueryId = pick(
       withIdentity,
       edit.query,
-      ({ fields }) => lists(fields, wanted),
+      (query) => lists(allOf(query), wanted),
       'header query',
       'Choose the issued number from the listed header fields.',
     ).queryId;
@@ -752,9 +821,12 @@ export function draftDocumentTemplate(
   const headerListed =
     target.queries.find(({ queryId }) => queryId === headerQueryId)?.fields ??
     [];
+  const headerPlaces = allOf(
+    target.queries.find(({ queryId }) => queryId === headerQueryId),
+  );
   // Only exactly listed ids are composed into 'query/field' entries.
   const listedHeader = (fieldId: string) => {
-    if (!headerListed.some((field) => field.fieldId === fieldId))
+    if (!headerPlaces.some((field) => field.fieldId === fieldId))
       throw new Error('Choose a field from the selected source.');
     return fieldId;
   };
@@ -784,7 +856,7 @@ export function draftDocumentTemplate(
   const above = under < 0 ? previous?.layout : previous?.layout.slice(0, under);
   let headerFields =
     edit.fields ??
-    (above ?? []).flatMap((b) => (b.kind === 'field' ? [b.fieldId] : []));
+    (above ?? []).flatMap((b) => (b.kind === 'field' ? [placeToken(b)] : []));
   if (edit.fields && new Set(edit.fields).size !== edit.fields.length)
     throw new Error('Show each header field once.');
   if (edit.removeFields) {
@@ -836,7 +908,7 @@ export function draftDocumentTemplate(
               ({ relationId }) => relationId === request.relation,
             );
             const covers = (candidate: (typeof target.tables)[number]) =>
-              lists(candidate.fields, request.columns);
+              lists(allOf(candidate), request.columns);
             const kept = sameRelationTables.find(
               ({ queryId }) => queryId === priorTable?.queryId,
             );
@@ -854,7 +926,7 @@ export function draftDocumentTemplate(
                     'Choose a line table listed for this record type.',
                   );
             const listedColumn = (fieldId: string) => {
-              if (!listed.fields.some((field) => field.fieldId === fieldId))
+              if (!allOf(listed).some((field) => field.fieldId === fieldId))
                 throw new Error('Choose a field from the selected source.');
               return fieldId;
             };
@@ -881,7 +953,7 @@ export function draftDocumentTemplate(
               queryId: priorTable.queryId,
               relationId: priorTable.parentRelationId,
               label: priorTable.label,
-              columns: priorTable.columns.map(({ fieldId }) => fieldId),
+              columns: priorTable.columns.map(placeToken),
               currencyFieldId: priorTable.currencyFieldId,
             }
           : null;
@@ -902,7 +974,11 @@ export function draftDocumentTemplate(
   (
     edit.under ??
     (under < 0 ? [] : previous!.layout.slice(under)).flatMap((b) =>
-      b.kind === 'field' || b.kind === 'worked' ? [b.fieldId] : [],
+      b.kind === 'field'
+        ? [placeToken(b)]
+        : b.kind === 'worked'
+          ? [b.fieldId]
+          : [],
     )
   ).forEach((fieldId, index) => {
     form[`under_${index}`] = figures.some((one) => one.fieldId === fieldId)
@@ -958,7 +1034,7 @@ function linkedEditToForm(
           relation: prior.relationId,
           query: prior.queryId,
           label: prior.label,
-          columns: prior.columns.map(({ fieldId }) => fieldId),
+          columns: prior.columns.map(placeToken),
           order: prior.order && {
             field: prior.order.fieldId,
             direction: prior.order.direction,
@@ -969,7 +1045,7 @@ function linkedEditToForm(
           lines: prior.lines && {
             relation: prior.lines.relationId,
             query: prior.lines.queryId,
-            columns: prior.lines.columns.map(({ fieldId }) => fieldId),
+            columns: prior.lines.columns.map(placeToken),
             leaveOutStages: prior.lines.leaveOut,
             order: prior.lines.order && {
               field: prior.lines.order.fieldId,
