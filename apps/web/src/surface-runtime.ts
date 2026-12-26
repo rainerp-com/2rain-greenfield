@@ -3648,6 +3648,26 @@ async function renderSurfaceRuntimeWithDataInContext(
           ),
         };
       }
+      if (
+        data.status === 'READY' &&
+        data.records[0] &&
+        selection.selected.surfaceRole === 'form'
+      ) {
+        const formButtons = await loadRowButtons(
+          view,
+          findRelatedSurface(
+            view,
+            selection.selected,
+            selection.surfaces,
+            'record',
+          ),
+          compositionScope ?? null,
+          gateways.operationGateway,
+          false,
+          'form',
+        );
+        if (formButtons.length) data = { ...data, formButtons };
+      }
       if (data.status === 'READY' && data.composition) {
         // SCREENS-UPGRADE-1: a line page's own buttons, on each of its rows.
         const lineButtons: Record<string, readonly RowButton[]> = {};

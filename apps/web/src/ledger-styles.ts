@@ -1514,4 +1514,24 @@ export const WORK_PLAN_STYLES = `
 :is(button,a):is([data-purpose=ordinary],[data-purpose=quiet])[data-purpose]:not(:disabled):hover{background:var(--hover)}
 :is(button,a)[data-purpose=danger][data-purpose]:not(:disabled):hover{background:var(--blocked-soft)}
 :is(button,a)[data-part-tone][data-part-tone][data-part-tone]{border-color:var(--tone-ink);background:var(--tone-ground);box-shadow:none;color:var(--tone-ink)}
+.look-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));align-items:end;gap:12px 16px;margin:12px 0}
+.look-grid label{display:grid;gap:4px}
+.look-editor details{margin:12px 0;padding-top:12px;border-top:1px solid var(--rule)}
+.look-editor summary{font-weight:600;cursor:pointer}
+.look-table :is(select,input:not([type=checkbox])){width:100%;min-width:8ch}
+.look-table th[scope=row]{font-weight:500;text-align:start}
+.look-rules{display:grid;gap:8px;margin:12px 0 0;padding:0;list-style:none}
+.look-rules form{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.button-menu>summary{gap:6px}
+.command-bar .button-menu{margin-left:0}
+.button-menu__mark{font-size:.8em}
+summary[data-purpose=main][data-purpose]{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+summary[data-purpose=quiet][data-purpose]{border-color:transparent;background:transparent;color:var(--accent-text)}
+summary[data-purpose=danger][data-purpose]{border-color:var(--blocked);color:var(--blocked)}
+td .button-menu,.placed-buttons .button-menu{display:inline-block;vertical-align:top}
+:is(td,.placed-buttons,.command-bar) .button-menu .action-overflow__menu :is(button,a){width:100%;justify-content:flex-start}
+td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-top:4px;gap:6px;padding:6px}
+.field-opens form{margin:0}
+.field-opens :is(button,a){height:auto;min-height:32px;padding:4px 10px;white-space:normal;text-align:start}
+.field-opens__does{margin-inline-start:8px;color:var(--muted);font-size:var(--t-caption)}
 `;

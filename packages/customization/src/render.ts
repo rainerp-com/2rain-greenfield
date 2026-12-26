@@ -1,3 +1,11 @@
+import type {
+  ButtonLook,
+  ButtonMenu,
+} from '../../canonical-model/src/surface-presentation-schema.js';
+import {
+  pageParts,
+  type PageParts,
+} from '../../canonical-model/src/surface-page-look.js';
 import type { DocumentTaxRulesDeclaration } from '../../canonical-model/src/document-tax-schema.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
@@ -2522,6 +2530,13 @@ export function renderReleaseDiff(input: {
     if (!before || !after) continue;
     const beforeMetrics = ((before.launcher as Json | undefined)?.metrics ??
       []) as Json[];
+    type PresentedTarget = {
+      kind: string;
+      fieldId?: string;
+      tableId?: string;
+      sectionId?: string;
+      buttonId?: string;
+    };
     type Presented = {
       revisionId: string;
       status: string;
@@ -2529,7 +2544,16 @@ export function renderReleaseDiff(input: {
         ruleId: string;
         tone: string;
         reason: { text: string };
-        target: { kind: string; fieldId?: string };
+        target: PresentedTarget;
+        when: ValidationPredicate;
+      }[];
+      buttons?: ButtonLook[];
+      menus?: ButtonMenu[];
+      states?: {
+        ruleId: string;
+        effect: string;
+        reason: { text: string };
+        target: PresentedTarget;
         when: ValidationPredicate;
       }[];
       sizing: {
@@ -2537,6 +2561,10 @@ export function renderReleaseDiff(input: {
         fieldId?: string;
         width?: string;
         bar?: string;
+        span?: string;
+        tableId?: string;
+        order?: string[];
+        hidden?: string[];
       }[];
       density: string | null;
       viewDensity?: { viewId: string; density: string }[];
@@ -2550,6 +2578,32 @@ export function renderReleaseDiff(input: {
           to.fields.find((entry) => entry.fieldId === fieldId)?.label ??
             fieldId,
         );
+      const parts = pageParts(to as never, after as never);
+      const named = (
+        among: readonly { readonly id: string; readonly label: string }[],
+        id: string | undefined,
+      ) => among.find((one) => one.id === id)?.label ?? String(id);
+      const part = (target: PresentedTarget) => {
+        const table = named(parts.tables, target.tableId);
+        switch (target.kind) {
+          case 'listRow':
+            return 'whole row';
+          case 'lineRow':
+            return `whole line of ${table}`;
+          case 'lineCell':
+            return `${label(String(target.fieldId))} cell of ${table}`;
+          case 'lineTable':
+            return `lines ${table}`;
+          case 'field':
+            return `field ${named(parts.fields, target.fieldId)}`;
+          case 'formSection':
+            return `section ${named(parts.sections, target.sectionId)}`;
+          case 'button':
+            return `button ${named(parts.buttons, target.buttonId)}`;
+          default:
+            return `${label(String(target.fieldId))} cell`;
+        }
+      };
       if (presented.status === 'retired')
         lines.push(`${on}, retire the colour rules and sizing.`);
       else {
@@ -2563,7 +2617,7 @@ export function renderReleaseDiff(input: {
         const count = presented.toneRules.length;
         for (const [index, rule] of presented.toneRules.entries())
           lines.push(
-            `${on}, rule ${String(index + 1)} of ${String(count)}: show "${rule.reason.text}" as ${rule.tone} on the ${rule.target.kind === 'listRow' ? 'whole row' : `${label(String(rule.target.fieldId))} cell`} when ${describeCondition(rule.when, label)}. An earlier rule that holds wins.`,
+            `${on}, rule ${String(index + 1)} of ${String(count)}: show "${rule.reason.text}" as ${rule.tone} on the ${part(rule.target)} when ${describeCondition(rule.when, label)}. An earlier rule that holds wins.`,
           );
         const sized = new Set(
           presented.sizing.flatMap((entry) =>
@@ -2580,6 +2634,19 @@ export function renderReleaseDiff(input: {
             lines.push(
               `${on}, make column ${label(String(entry.fieldId))} ${String(entry.width)}${entry.bar ? ' and draw it as a percent bar' : ''}.`,
             );
+        lines.push(
+          ...pageLookLines(on, parts, label, was, presented),
+          ...(was?.states ?? [])
+            .filter(
+              (rule) =>
+                !presented.states?.some((one) => one.ruleId === rule.ruleId),
+            )
+            .map((rule) => `${on}, remove the rule "${rule.reason.text}".`),
+          ...(presented.states ?? []).map(
+            (rule) =>
+              `${on}, ${rule.effect === 'hide' ? 'hide' : 'grey out'} the ${part(rule.target)}, saying "${rule.reason.text}", when ${describeCondition(rule.when, label)}. This changes what people see, not what they may do.`,
+          ),
+        );
         const views = new Set(
           (presented.viewDensity ?? []).map((view) => view.viewId),
         );
@@ -5734,4 +5801,130 @@ export function resourcePlanChangeSentences(
     );
   }
   return lines;
+}
+
+/** SCREENS-UPGRADE-1: what a record page's look changes, in plain words. */
+function pageLookLines(
+  on: string,
+  parts: PageParts,
+  fieldLabel: (fieldId: string) => string,
+  was: PageLookLike | undefined,
+  now: PageLookLike,
+): string[] {
+  const named = (
+    among: readonly { id: string; label: string }[],
+    id?: string,
+  ) => among.find((one) => one.id === id)?.label ?? String(id);
+  const sizes = (look: PageLookLike | undefined) =>
+    new Map(
+      (look?.sizing ?? []).flatMap((entry): [string, string][] => {
+        const table = named(parts.tables, entry.tableId);
+        const column = () => fieldLabel(String(entry.fieldId));
+        switch (entry.kind) {
+          case 'formField':
+            return [
+              [
+                `the field ${named(parts.fields, entry.fieldId)}`,
+                `takes ${entry.span === 'full' ? 'the whole row' : `a ${String(entry.span)} of the row`}`,
+              ],
+            ];
+          case 'lineColumn':
+            return [
+              [`column ${column()} of ${table}`, `is ${String(entry.width)}`],
+            ];
+          case 'lineTable':
+            return [
+              [
+                `the lines ${table}`,
+                [
+                  entry.order?.length
+                    ? `start with ${entry.order.map(fieldLabel).join(', ')}`
+                    : '',
+                  entry.hidden?.length
+                    ? `do not show ${entry.hidden.map(fieldLabel).join(', ')}`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' and '),
+              ],
+            ];
+          default:
+            return [];
+        }
+      }),
+    );
+  const place = (
+    at: ButtonLook['place'] | ButtonMenu['place'],
+    menus: readonly ButtonMenu[] | undefined,
+  ): string => {
+    switch (at?.at) {
+      case 'bar':
+        return 'in the bar at the top';
+      case 'menu':
+        return at.menuId
+          ? `in the drop-down "${menus?.find((one) => one.menuId === at.menuId)?.label.text ?? at.menuId}"`
+          : 'in the "…" menu';
+      case 'rows':
+        return at.as === 'menu'
+          ? 'in the "…" menu of every row'
+          : 'on every row that lists these records';
+      case 'section':
+        return `in the section ${named(parts.sections, at.sectionId)}`;
+      case 'field':
+        return 'opens' in at && at.opens
+          ? `behind the field ${named(parts.fields, at.fieldId)}, whose value opens it`
+          : `beside the field ${named(parts.fields, at.fieldId)}`;
+      default:
+        return '';
+    }
+  };
+  const buttons = (look: PageLookLike | undefined) =>
+    new Map([
+      ...(look?.menus ?? []).map((menu): [string, string] => [
+        `the drop-down "${menu.label.text}"`,
+        [
+          `stands ${place(menu.place, look?.menus) || 'in the bar at the top'}`,
+          menu.purpose ? `as ${menu.purpose}` : '',
+          menu.icon ? `with the picture ${menu.icon}` : '',
+        ]
+          .filter(Boolean)
+          .join(', '),
+      ]),
+      ...(look?.buttons ?? []).map((one): [string, string] => [
+        `the button ${named(parts.buttons, one.buttonId)}`,
+        [
+          one.place ? `stands ${place(one.place, look?.menus)}` : '',
+          one.purpose ? `looks ${one.purpose}` : '',
+          one.icon ? `has the picture ${one.icon}` : '',
+          one.onForm ? 'is also in the "…" menu of the form' : '',
+        ]
+          .filter(Boolean)
+          .join(', '),
+      ]),
+    ]);
+  return [sizes, buttons].flatMap((of) => {
+    const before = of(was);
+    const after = of(now);
+    return [
+      ...[...before.keys()]
+        .filter((key) => !after.has(key))
+        .map((key) => `${on}, ${key} is as standard again.`),
+      ...[...after]
+        .filter(([key, words]) => before.get(key) !== words)
+        .map(([key, words]) => `${on}, ${key} ${words}.`),
+    ];
+  });
+}
+interface PageLookLike {
+  readonly sizing: readonly {
+    readonly kind: string;
+    readonly fieldId?: string;
+    readonly tableId?: string;
+    readonly width?: string;
+    readonly span?: string;
+    readonly order?: readonly string[];
+    readonly hidden?: readonly string[];
+  }[];
+  readonly buttons?: readonly ButtonLook[];
+  readonly menus?: readonly ButtonMenu[];
 }

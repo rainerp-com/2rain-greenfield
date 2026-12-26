@@ -120,6 +120,7 @@ export type ButtonIcon = (typeof BUTTON_ICONS)[number];
 export const PAGE_BUTTONS = ['edit', 'create', 'archive'] as const;
 export const MAX_BUTTON_LOOKS = 24;
 export const MAX_STATE_RULES = 24;
+export const MAX_BUTTON_MENUS = 6;
 
 /**
  * The shared CONDITION block is the ADR-0076 kernel unchanged: comparisons,
@@ -293,6 +294,26 @@ export const StatePlacementSchema = z.discriminatedUnion('kind', [
 ]);
 export type StatePlacement = z.infer<typeof StatePlacementSchema>;
 
+const menuId = z.string().regex(/^[a-z0-9][a-z0-9_]{0,59}$/u);
+/**
+ * A drop-down of the page's own: several buttons under one name, in the bar
+ * unless it stands in a section or beside a field.
+ */
+export const ButtonMenuSchema = z.strictObject({
+  schemaVersion: version,
+  menuId,
+  label: LayoutTextSchema,
+  purpose: z.enum(BUTTON_PURPOSES).optional(),
+  icon: z.enum(BUTTON_ICONS).optional(),
+  place: z
+    .discriminatedUnion('at', [
+      z.strictObject({ at: z.literal('section'), sectionId }),
+      z.strictObject({ at: z.literal('field'), fieldId: id }),
+    ])
+    .optional(),
+});
+export type ButtonMenu = z.infer<typeof ButtonMenuSchema>;
+
 /**
  * One button's look. `place` is one of the page's own places, never a
  * position in pixels: beside a field, at the end of a section, in the bar, in
@@ -306,12 +327,24 @@ export const ButtonLookSchema = z.strictObject({
   place: z
     .discriminatedUnion('at', [
       z.strictObject({ at: z.literal('bar') }),
-      z.strictObject({ at: z.literal('menu') }),
-      z.strictObject({ at: z.literal('rows') }),
+      // Without a name it is the page's own "…" menu.
+      z.strictObject({ at: z.literal('menu'), menuId: menuId.optional() }),
+      // Unsaid, a row shows its first two and folds the others into "…".
+      z.strictObject({
+        at: z.literal('rows'),
+        as: z.enum(['button', 'menu']).optional(),
+      }),
       z.strictObject({ at: z.literal('section'), sectionId }),
-      z.strictObject({ at: z.literal('field'), fieldId: id }),
+      z.strictObject({
+        at: z.literal('field'),
+        fieldId: id,
+        /** The field's value itself is pressed, and opens what the button does. */
+        opens: z.literal(true).optional(),
+      }),
     ])
     .optional(),
+  /** It is also in the "…" menu of the record's own edit form. */
+  onForm: z.literal(true).optional(),
 });
 export type ButtonLook = z.infer<typeof ButtonLookSchema>;
 
@@ -426,6 +459,7 @@ export function surfacePresentationRevisionSchema(
       .max(8),
     /** Only on a record page, and only when it states any. */
     buttons: z.array(ButtonLookSchema).min(1).max(MAX_BUTTON_LOOKS).optional(),
+    menus: z.array(ButtonMenuSchema).min(1).max(MAX_BUTTON_MENUS).optional(),
     states: z.array(stateRule).min(1).max(MAX_STATE_RULES).optional(),
   });
 }

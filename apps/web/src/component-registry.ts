@@ -942,6 +942,8 @@ export type SurfaceDataRenderState =
       readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
       readonly popupButtons?: readonly PopupButton[];
+      /** SCREENS-UPGRADE-1: the record page's buttons, on its edit form too. */
+      readonly formButtons?: readonly RowButton[];
       readonly compositionTask?: string;
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
@@ -5973,7 +5975,7 @@ function renderLayoutDetailSection(
         ? isQuietFigure(cells[field.binding])
         : stored === null || stored === undefined || stored === '';
       const after = look?.fieldAfter(field.id) ?? '';
-      return `<div data-field-id="${escapeHtml(field.id)}"${empty && !after ? ' data-field-quiet' : ''}${look?.fieldMarks(field.id) ?? ''}><dt>${escapeHtml(field.label.text)}</dt><dd>${value}${after}</dd></div>`;
+      return `<div data-field-id="${escapeHtml(field.id)}"${empty && !after ? ' data-field-quiet' : ''}${look?.fieldMarks(field.id) ?? ''}><dt>${escapeHtml(field.label.text)}</dt><dd>${look?.fieldValue(field.id, value) ?? value}${after}</dd></div>`;
     },
     escapeHtml,
     'detail',
@@ -8068,7 +8070,7 @@ function renderSections(context: SurfaceComponentContext): string {
                     )
                     .map(
                       (fieldId) =>
-                        `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}${lookOf(context)?.fieldMarks(fieldId) ?? ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}${lookOf(context)?.fieldAfter(fieldId) ?? ''}</dd></div>`,
+                        `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}${lookOf(context)?.fieldMarks(fieldId) ?? ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${lookOf(context)?.fieldValue(fieldId, recordFieldValue(context, record, fieldId)) ?? recordFieldValue(context, record, fieldId)}${lookOf(context)?.fieldAfter(fieldId) ?? ''}</dd></div>`,
                     )
                     .join(
                       '',
@@ -9024,7 +9026,21 @@ function renderFormActions(
     : list
       ? surfaceHref(list, undefined, false, context)
       : undefined;
-  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save${operationId ? ` data-action-id="${escapeHtml(operationId)}"` : ''}>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}<span class="command-bar__status" role="status" data-form-status></span></div>`;
+  // They leave for the record's page; the browser asks before typed values go.
+  const asked =
+    context.data?.status === 'READY' ? context.data.formButtons : undefined;
+  const menu =
+    detail && cancel && asked?.length
+      ? rowButtonsHtml(
+          detail,
+          record!,
+          asked.map((button) => ({ ...button, as: 'menu' as const })),
+          cancel,
+          null,
+          'this record',
+        )
+      : '';
+  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save${operationId ? ` data-action-id="${escapeHtml(operationId)}"` : ''}>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}${menu}<span class="command-bar__status" role="status" data-form-status></span></div>`;
 }
 
 interface RenderedFormFields {

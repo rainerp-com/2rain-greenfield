@@ -2612,7 +2612,7 @@ function renderCompositionFacts(
       quiet: !column?.showWhenEmpty && isQuietFigure(value),
     };
   });
-  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${h(facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
+  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), h(facts[index]!.value)) ?? h(facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
 }
 
 /**
@@ -3704,7 +3704,7 @@ export function renderCompositionFields(
         return {
           orderKey: column.orderKey,
           quiet,
-          html: `<div${quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(column.field) ?? ''}><dt>${h(column.label)}</dt><dd>${h(value)}${look?.fieldAfter(column.field) ?? ''}</dd></div>`,
+          html: `<div${quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(column.field) ?? ''}><dt>${h(column.label)}</dt><dd>${look?.fieldValue(column.field, h(value)) ?? h(value)}${look?.fieldAfter(column.field) ?? ''}</dd></div>`,
         };
       }),
     ...blocks.map((block) => {

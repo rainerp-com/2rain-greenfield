@@ -7,6 +7,7 @@ import {
 import type {
   ButtonIcon,
   ButtonLook,
+  ButtonMenu,
 } from '../../../packages/canonical-model/src/surface-presentation-schema.js';
 import {
   evaluateRegisteredOperationPrecondition,
@@ -60,17 +61,24 @@ export const buttonIcon = (icon: ButtonIcon): string => ICONS[icon];
 export const tonePill = (tone: AppliedTone): string =>
   ` <span class="status-pill"${tone.tone === 'neutral' ? '' : ` data-status-role="${tone.tone}"`} data-tone-rule="${h(tone.ruleId)}">${h(tone.reason)}</span>`;
 
-/** Where the bar's own buttons go; the rest stand beside a field or section. */
-interface BarPlaces {
-  /** Buttons the company put in the bar itself, in its order. */
-  readonly front: string[];
-  readonly menu: string[];
-}
+/** A drop-down of buttons: it opens without a script, in its own place. */
+export const buttonMenu = (
+  buttons: string,
+  menu?: ButtonMenu,
+  name = 'More actions',
+): string =>
+  buttons
+    ? `<details class="action-overflow button-menu"${menu ? ` data-menu-id="${h(menu.menuId)}"` : ''}><summary${menu?.purpose ? ` data-purpose="${menu.purpose}"` : ''}${menu ? '' : ` aria-label="${h(name)}"`}>${menu?.icon ? `<span class="button-icon" aria-hidden="true">${ICONS[menu.icon]}</span>` : ''}${menu ? `${h(menu.label.text)}<span class="button-menu__mark" aria-hidden="true">▾</span>` : '…'}</summary><div class="action-overflow__menu">${buttons}</div></details>`
+    : '';
 
 export class PageLook {
-  /** Buttons beside a field (`field:…`) or a section (`section:…`). */
-  readonly #beside = new Map<string, string[]>();
-  #bar: BarPlaces = { front: [], menu: [] };
+  /**
+   * The buttons put somewhere: `bar`, `menu` (the page's own "…"),
+   * `menu:<id>`, `field:<id>`, `opens:<field>` and `section:<id>`.
+   */
+  readonly #placed = new Map<string, { at: number; html: string }[]>();
+  readonly #menus: readonly ButtonMenu[];
+  readonly #drawn: ReadonlySet<string>;
   /** The bar was drawn, so what stands beside a part is known. */
   drawn = false;
   readonly #spans = new Map<string, string>();
@@ -85,6 +93,8 @@ export class PageLook {
     this.#buttons = new Map(
       (revision?.buttons ?? []).map((look) => [look.buttonId, look]),
     );
+    this.#menus = revision?.menus ?? [];
+    this.#drawn = drawnParts(surface);
     for (const entry of revision?.sizing ?? [])
       if (entry.kind === 'formField')
         this.#spans.set(entry.fieldId, entry.span);
@@ -93,8 +103,7 @@ export class PageLook {
 
   /** Begin drawing the bar; a second drawing starts again. */
   startBar(): void {
-    this.#beside.clear();
-    this.#bar = { front: [], menu: [] };
+    this.#placed.clear();
     this.drawn = true;
   }
 
@@ -107,16 +116,51 @@ export class PageLook {
     const dressed = this.dress(buttonId, html);
     const place = this.#buttons.get(buttonId)?.place;
     if (!dressed || !place || place.at === 'rows') return dressed;
-    if (place.at === 'bar') this.#bar.front.push(dressed);
-    else if (place.at === 'menu') this.#bar.menu.push(dressed);
-    else {
-      const key =
-        place.at === 'field'
-          ? `field:${place.fieldId}`
-          : `section:${place.sectionId}`;
-      this.#beside.set(key, [...(this.#beside.get(key) ?? []), dressed]);
+    let key: string;
+    if (place.at === 'bar') key = 'bar';
+    else if (place.at === 'menu') {
+      const menu = this.#menus.find((one) => one.menuId === place.menuId);
+      key = menu ? `menu:${menu.menuId}` : 'menu';
+    } else {
+      const part = partKey(place);
+      // Beside a part this page does not draw now, it stays where it was.
+      if (!this.#shows(part)) return dressed;
+      key =
+        place.at === 'field' && place.opens && !dressed.includes('button-off')
+          ? `opens:${place.fieldId}`
+          : part;
     }
+    this.#placed.set(key, [
+      ...(this.#placed.get(key) ?? []),
+      { at: [...this.#buttons.keys()].indexOf(buttonId), html: dressed },
+    ]);
     return '';
+  }
+
+  #shows(part: string): boolean {
+    const hidden = part.startsWith('section:')
+      ? `formSection:${part.slice('section:'.length)}`
+      : part;
+    return this.#drawn.has(part) && !this.#judged.hidden.has(hidden);
+  }
+
+  /** What stands at a place, in the company's order, its drop-downs last. */
+  #at(key: string): string {
+    const own = (of: string) =>
+      [...(this.#placed.get(of) ?? [])]
+        .sort((a, b) => a.at - b.at)
+        .map(({ html }) => html)
+        .join('');
+    return (
+      own(key) +
+      this.#menus
+        .filter((menu) => {
+          const part = menu.place ? partKey(menu.place) : 'bar';
+          return (this.#shows(part) ? part : 'bar') === key;
+        })
+        .map((menu) => buttonMenu(own(`menu:${menu.menuId}`), menu))
+        .join('')
+    );
   }
 
   /** The button in its own colours and state, in the place it has. */
@@ -132,16 +176,27 @@ export class PageLook {
   }
 
   get front(): string {
-    return this.#bar.front.join('');
+    return this.#at('bar');
   }
   get menu(): string {
-    return this.#bar.menu.join('');
+    return this.#at('menu');
   }
   beside(kind: 'field' | 'section', id: string): string {
-    const buttons = this.#beside.get(`${kind}:${id}`);
-    return buttons
-      ? `<span class="placed-buttons">${buttons.join('')}</span>`
-      : '';
+    const buttons = this.#at(`${kind}:${id}`);
+    return buttons ? `<div class="placed-buttons">${buttons}</div>` : '';
+  }
+
+  /** A field's value; where the company put a pop-up behind it, its button. */
+  fieldValue(fieldId: string, value: string): string {
+    const opens = this.#placed.get(`opens:${fieldId}`)?.[0]?.html;
+    const tag = opens && /<(button|a)\b[^>]*>/u.exec(opens);
+    if (!tag) return value;
+    // What can be pressed already keeps its own press; the button follows it.
+    if (/<(?:a|button|input|form|details|div|ul|p|table)\b/u.test(value))
+      return `${value}<div class="placed-buttons">${opens}</div>`;
+    const from = tag.index + tag[0].length;
+    const until = opens.indexOf(`</${tag[1]!}>`, from);
+    return `<div class="field-opens">${opens.slice(0, from)}<span class="field-opens__value">${value}</span><span class="field-opens__does">${opens.slice(from, until)}</span>${opens.slice(until)}</div>`;
   }
 
   hides(kind: 'field' | 'formSection' | 'lineTable', id: string): boolean {
@@ -163,6 +218,35 @@ export class PageLook {
     const tone = this.tone('field', fieldId);
     return `${tone ? tonePill(tone) : ''}${this.beside('field', fieldId)}`;
   }
+}
+
+const partKey = (
+  place:
+    | { readonly at: 'field'; readonly fieldId: string }
+    | { readonly at: 'section'; readonly sectionId: string },
+) =>
+  place.at === 'field'
+    ? `field:${place.fieldId}`
+    : `section:${place.sectionId}`;
+
+/** The fields and sections this page draws, so nothing is put out of sight. */
+function drawnParts(surface: CompiledSurfaceDefinition): Set<string> {
+  const layout = surface.layouts?.find((one) => one.body.mode === 'detail');
+  const composition = surface.composition;
+  const facts = composition?.presentation?.header?.facts ?? [];
+  const fields = layout
+    ? layout.body.sections.flatMap((section) =>
+        section.fields.map((field) => String(field.id)),
+      )
+    : (composition?.fields.map((column) => String(column.field)) ??
+      surface.fieldIds.map(String));
+  return new Set([
+    ...fields.map((id) => `field:${id}`),
+    ...(composition?.fields ?? [])
+      .filter((column) => facts.includes(column.columnId))
+      .map((column) => `field:${String(column.field)}`),
+    ...(layout?.body.sections ?? []).map((section) => `section:${section.id}`),
+  ]);
 }
 
 export const toneMark = (tone: AppliedTone | undefined): string =>
@@ -290,10 +374,15 @@ export function lineTableLook(
   };
 }
 
+/** How many buttons a row shows before the others wait in its menu. */
+const ROW_ROOM = 2;
+
 /** Buttons of these records that a list or a line table shows on every row. */
 export interface RowButton {
   readonly buttonId: string;
   readonly label: string;
+  /** Always in sight, or in the row's own menu; unsaid, as there is room. */
+  readonly as?: 'button' | 'menu';
   /** Whether a row's own values rule it out; what they do not hold does not. */
   readonly refusedBy: (record: SemanticRecordDto) => boolean;
 }
@@ -311,16 +400,16 @@ export async function loadRowButtons(
   scope: string | null,
   gateway: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
   mayEdit: boolean,
+  where: 'rows' | 'form' = 'rows',
 ): Promise<RowButton[]> {
-  const declared = page ? declaredRowButtons(page) : [];
+  const declared = page ? declaredRowButtons(page, where) : [];
   if (!declared.length) return [];
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
   const offered = await Promise.all(
-    declared.map(async ({ buttonId, label, task }) => {
-      if (!task)
-        return mayEdit ? [{ buttonId, label, refusedBy: () => false }] : [];
+    declared.map(async ({ task, ...button }) => {
+      if (!task) return mayEdit ? [{ ...button, refusedBy: () => false }] : [];
       const ids = task.steps.map((step) => String(step.operation.targetId));
       const operations = catalog.filter(
         (one) => ids.includes(one.operationId) && one.lifecycle === 'active',
@@ -335,8 +424,7 @@ export async function loadRowButtons(
       const first = operations.find((one) => one.operationId === ids[0])!;
       return [
         {
-          buttonId,
-          label,
+          ...button,
           refusedBy: (record: SemanticRecordDto) =>
             evaluateRegisteredOperationPrecondition(
               first.precondition,
@@ -368,7 +456,8 @@ const ruledOut = (task: Task, record: SemanticRecordDto) =>
 
 function declaredRowButtons(
   page: CompiledSurfaceDefinition,
-): { buttonId: string; label: string; task?: Task }[] {
+  where: 'rows' | 'form',
+): (Pick<RowButton, 'buttonId' | 'label' | 'as'> & { task?: Task })[] {
   const tasks: { buttonId: string; label: string; task?: Task }[] = [
     ...(page.popupActions ?? []).flatMap((popup) =>
       popup.task && popup.revision.status === 'active'
@@ -398,7 +487,11 @@ function declaredRowButtons(
   ];
   return (activeRevision(page)?.buttons ?? []).flatMap((look) => {
     const button = tasks.find((one) => one.buttonId === look.buttonId);
-    return look.place?.at === 'rows' && button ? [button] : [];
+    if (!button) return [];
+    if (where === 'form') return look.onForm ? [button] : [];
+    return look.place?.at === 'rows'
+      ? [{ ...button, ...(look.place.as && { as: look.place.as }) }]
+      : [];
   });
 }
 /**
@@ -415,9 +508,11 @@ export function rowButtonsHtml(
 ): string {
   if (record.archived) return '';
   const look = pageLook(page, record);
-  return buttons
-    .map(({ buttonId, label, refusedBy }) => {
-      if (refusedBy(record)) return '';
+  const shown: string[] = [];
+  const folded: string[] = [];
+  const drawn = buttons
+    .map(({ buttonId, label, as, refusedBy }) => {
+      if (refusedBy(record)) return { as, html: '' };
       const name = ` aria-label="${h(`${label}, ${title}`)}"`;
       const html =
         buttonId === 'edit'
@@ -425,7 +520,18 @@ export function rowButtonsHtml(
             ? `<a class="secondary-action" href="${h(editHref)}"${name}>${h(label)}</a>`
             : ''
           : `<form method="post" action="${h(href)}"><input type="hidden" name="compositionAction" value="${h(buttonId)}"><button class="secondary-action" data-action-id="${h(buttonId)}"${name}>${h(label)}</button></form>`;
-      return look ? look.dress(buttonId, html) : html;
+      return { as, html: look ? look.dress(buttonId, html) : html };
     })
-    .join('');
+    .filter(({ html }) => html);
+  // A menu of one is the button itself, unless the company asked for a menu.
+  const free = drawn.filter(({ as }) => !as).length;
+  const room = free > ROW_ROOM ? ROW_ROOM - 1 : ROW_ROOM;
+  let used = 0;
+  for (const { as, html } of drawn) {
+    const fits = as === 'button' || (!as && (used += 1) <= room);
+    (fits ? shown : folded).push(html);
+  }
+  return (
+    shown.join('') + buttonMenu(folded.join(''), undefined, `More for ${title}`)
+  );
 }

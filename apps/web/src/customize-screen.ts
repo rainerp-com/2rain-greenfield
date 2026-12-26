@@ -353,6 +353,7 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly presentation?: ServiceTargets['presentation'];
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
   readonly unpostedActions?: ServiceTargets['unpostedActions'];
@@ -593,6 +594,11 @@ import {
 } from '../../../packages/customization/src/bill-stage-words.js';
 import type { BillStage } from '../../../packages/canonical-model/src/bill-stages.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
+import {
+  lookEditor,
+  lookPicker,
+  lookSubmission,
+} from './customize-page-look.js';
 import {
   draftSalesTax,
   salesTaxSentences,
@@ -835,6 +841,20 @@ export async function renderCustomizeScreen(
           'Document templates',
           documentTemplateForm(target, url.searchParams.get('revision')),
         );
+      }
+      const looks = url.searchParams.get('looks');
+      if (looks) {
+        const target = (await loadTargets()).presentation?.find(
+          (one) => one.surfaceId === looks,
+        );
+        return target
+          ? page(
+              'Looks and rules',
+              pageHeading(`Looks and rules · ${target.label}`) +
+                lookEditor(target) +
+                backLink(),
+            )
+          : failure('Choose an available page.');
       }
       const layout = url.searchParams.get('layout');
       if (layout) {
@@ -2569,31 +2589,38 @@ export async function renderCustomizeScreen(
                               (await loadTargets()).boards ?? [],
                               submission,
                             )
-                          : submission.kind === 'addLayoutRevision'
-                            ? layoutSubmission(
-                                (await loadTargets()).layouts ?? [],
-                                submission,
+                          : submission.kind === 'addPresentationRevision'
+                            ? lookSubmission(
+                                (await loadTargets()).presentation ?? [],
+                                submission as Readonly<Record<string, string>>,
                               )
-                            : patchFromForm(
-                                submission,
-                                submission.kind === 'addValidation' ||
-                                  submission.kind === 'addRatio'
-                                  ? (
-                                      await loadTargets()
-                                    ).validationTargets?.find(
-                                      ({ entityId }) =>
-                                        entityId === submission.entity,
-                                    )
-                                  : undefined,
-                                submission.kind === 'addCalculatedDisplayField'
-                                  ? (
-                                      await loadTargets()
-                                    ).calculatedDisplayTargets?.find(
-                                      ({ recordSurfaceId }) =>
-                                        recordSurfaceId === submission.surface,
-                                    )
-                                  : undefined,
-                              ),
+                            : submission.kind === 'addLayoutRevision'
+                              ? layoutSubmission(
+                                  (await loadTargets()).layouts ?? [],
+                                  submission,
+                                )
+                              : patchFromForm(
+                                  submission,
+                                  submission.kind === 'addValidation' ||
+                                    submission.kind === 'addRatio'
+                                    ? (
+                                        await loadTargets()
+                                      ).validationTargets?.find(
+                                        ({ entityId }) =>
+                                          entityId === submission.entity,
+                                      )
+                                    : undefined,
+                                  submission.kind ===
+                                    'addCalculatedDisplayField'
+                                    ? (
+                                        await loadTargets()
+                                      ).calculatedDisplayTargets?.find(
+                                        ({ recordSurfaceId }) =>
+                                          recordSurfaceId ===
+                                          submission.surface,
+                                      )
+                                    : undefined,
+                                ),
             'visualBuilder',
             undefined,
             actor,
@@ -2953,6 +2980,7 @@ function overviewGroups(
       title: 'Pages, buttons and calculations',
       content: [
         layoutPicker(targets.layouts ?? []),
+        lookPicker(targets.presentation ?? []),
         formArrangements,
         mapPlacementForms(targets.layouts ?? []),
         popupPicker(targets.popupActions ?? []),
@@ -3073,6 +3101,7 @@ const EDITOR_KINDS: Readonly<Record<string, string>> = Object.freeze({
   documentTemplate: 'addDocumentTemplateRevision',
   formula: 'addDerivedValue',
   layout: 'addLayoutRevision',
+  looks: 'addPresentationRevision',
   map: 'addMapViewRevision',
   metric: 'addMetricCard',
   popup: 'addPopupActionRevision',
@@ -4958,7 +4987,7 @@ function describe(patch: PatchSummary): string {
     case 'addPopupActionRevision':
       return `Record button “${label}”`;
     case 'addPresentationRevision':
-      return 'List colours and sizing';
+      return 'Looks and rules of a page or list';
     case 'addLayoutRevision':
       return 'Arranged form or record page';
     case 'changeSet':

@@ -460,7 +460,7 @@ export function compilePresentation(
         );
       bound[rule.ruleId] = bindToneCondition(operands, rule.ruleId, rule.when);
     });
-  checkButtons(revision.buttons ?? [], placements, subject, check);
+  checkButtons(revision, placements, subject, check);
   const parts = pageParts(def, surface);
   const sized = new Set<string>();
   for (const entry of revision.sizing) {
@@ -576,7 +576,10 @@ export function sizingKey(
 }
 
 function checkButtons(
-  buttons: readonly ButtonLook[],
+  {
+    buttons = [],
+    menus = [],
+  }: Pick<SurfacePresentationRevision, 'buttons' | 'menus'>,
   placements: ReadonlySet<string>,
   subject: string,
   check: (id: string, work: () => void) => void,
@@ -588,30 +591,64 @@ function checkButtons(
       subject,
       'One button of a page is the main one; make the others ordinary',
     );
+  if (new Set(menus.map((one) => one.menuId)).size !== menus.length)
+    throw new PresentationProblem(subject, 'State each drop-down once');
+  const has = (place: Placement) => placements.has(placementKey(place));
+  const v = 'v6' as const;
+  const stands = (place: ButtonLook['place']) =>
+    place?.at === 'section'
+      ? has({
+          schemaVersion: v,
+          kind: 'formSection',
+          sectionId: place.sectionId,
+        })
+      : place?.at !== 'field' ||
+        has({ schemaVersion: v, kind: 'field', fieldId: place.fieldId });
+  for (const menu of menus)
+    check(menu.menuId, () => {
+      if (!stands(menu.place))
+        throw new PresentationProblem(
+          menu.menuId,
+          'The drop-down stands beside a part this page does not have',
+        );
+    });
+  const opened = new Set<string>();
   for (const look of buttons)
     check(look.buttonId, () => {
-      const has = (place: Placement) => placements.has(placementKey(place));
-      const v = 'v6' as const;
       if (!has({ schemaVersion: v, kind: 'button', buttonId: look.buttonId }))
         throw new PresentationProblem(
           look.buttonId,
           'The button is not on this page',
         );
       const place = look.place;
-      if (
-        (place?.at === 'section' &&
-          !has({
-            schemaVersion: v,
-            kind: 'formSection',
-            sectionId: place.sectionId,
-          })) ||
-        (place?.at === 'field' &&
-          !has({ schemaVersion: v, kind: 'field', fieldId: place.fieldId }))
-      )
+      if (!stands(place))
         throw new PresentationProblem(
           look.buttonId,
           'The button stands beside a part this page does not have',
         );
+      if (
+        place?.at === 'menu' &&
+        place.menuId !== undefined &&
+        !menus.some((menu) => menu.menuId === place.menuId)
+      )
+        throw new PresentationProblem(
+          look.buttonId,
+          'The button is in a drop-down this page does not have',
+        );
+      const opens = place?.at === 'field' && place.opens === true;
+      if ((opens || look.onForm) && !look.buttonId.includes(':action.'))
+        throw new PresentationProblem(
+          look.buttonId,
+          'Only a button that opens a pop-up can be behind a field or on the form',
+        );
+      if (opens) {
+        if (opened.has(place.fieldId))
+          throw new PresentationProblem(
+            look.buttonId,
+            'One field opens one pop-up; put the other button beside it',
+          );
+        opened.add(place.fieldId);
+      }
       // Rows of a list open a task of the record or its form; a move of its
       // stage is made on the record itself, or on a Board.
       if (

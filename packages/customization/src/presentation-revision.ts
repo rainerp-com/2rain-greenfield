@@ -9,11 +9,13 @@ import {
   DENSITIES,
   FIELD_SPANS,
   MAX_BUTTON_LOOKS,
+  MAX_BUTTON_MENUS,
   MAX_SIZING_ENTRIES,
   MAX_STATE_RULES,
   MAX_TONE_RULES,
   TONES,
   type ButtonLook,
+  type ButtonMenu,
   type StateRule,
   type ToneRule,
   type SurfacePresentationRevision,
@@ -252,9 +254,30 @@ export const PresentationDraftSchema = z.strictObject({
         at: z.enum(['bar', 'menu', 'rows', 'section', 'field']).optional(),
         /** The section or field it stands beside. */
         beside: partId.optional(),
+        /** With at menu: the name of a drop-down; without it, the "…" menu. */
+        menu: z.string().trim().min(1).max(40).optional(),
+        /** With at rows: always in sight, or in the row's "…" menu. */
+        row: z.enum(['button', 'menu']).optional(),
+        /** With at field: pressing the field's value opens the pop-up. */
+        opens: z.boolean().optional(),
+        /** Also in the "…" menu of the record's edit form. */
+        onForm: z.boolean().optional(),
       }),
     )
     .max(MAX_BUTTON_LOOKS)
+    .optional(),
+  /** Named drop-downs. One that no button is in any more goes by itself. */
+  menus: z
+    .array(
+      z.strictObject({
+        name: z.string().trim().min(1).max(40),
+        purpose: z.enum(BUTTON_PURPOSES).optional(),
+        icon: z.enum(BUTTON_ICONS).optional(),
+        at: z.enum(['bar', 'section', 'field']).optional(),
+        beside: partId.optional(),
+      }),
+    )
+    .max(MAX_BUTTON_MENUS)
     .optional(),
   /** What is hidden or greyed out while a condition holds. */
   rules: z
@@ -276,6 +299,8 @@ export const PresentationDraftSchema = z.strictObject({
    */
   remove: z.array(z.string().trim().min(1).max(80)).max(24).optional(),
   replaceCurrent: z.boolean().optional(),
+  /** The sizes drafted here are all of them; the rules stay. */
+  replaceSizing: z.boolean().optional(),
   retire: z.boolean().optional(),
 });
 export type PresentationDraft = z.infer<typeof PresentationDraftSchema>;
@@ -358,6 +383,7 @@ export function presentationMember(
       : draft.fields?.length ||
         draft.lineTables?.length ||
         draft.buttons?.length ||
+        draft.menus?.length ||
         draft.rules?.length
   )
     throw new Error(
@@ -379,6 +405,7 @@ export function presentationMember(
     toneRules: active.toneRules.filter((rule) => binds(rule.ruleId)),
     sizing: active.sizing.filter((entry) => binds(sizingKey(entry))),
     buttons: (active.buttons ?? []).filter((one) => binds(one.buttonId)),
+    menus: (active.menus ?? []).filter((one) => binds(one.menuId)),
     states: (active.states ?? []).filter((rule) => binds(rule.ruleId)),
     viewDensity: active.viewDensity.filter((view) => binds(view.viewId)),
   };
@@ -523,10 +550,39 @@ export function presentationMember(
     effect: rule.effect,
     reason: { schemaVersion: v, text: rule.reason },
   }));
+  const besides = (asked: {
+    at?: string | undefined;
+    beside?: string | undefined;
+  }) => {
+    if (!asked.beside)
+      throw new Error('Say which section or field it stands beside.');
+    return asked.at === 'section'
+      ? ({ at: 'section', sectionId: partOf('section', asked.beside) } as const)
+      : ({ at: 'field', fieldId: partOf('field', asked.beside) } as const);
+  };
+  const menus: ButtonMenu[] = (draft.menus ?? []).map((asked) => ({
+    schemaVersion: v,
+    menuId: slug(asked.name),
+    label: { schemaVersion: v, text: asked.name },
+    ...(asked.purpose && { purpose: asked.purpose }),
+    ...(asked.icon && { icon: asked.icon }),
+    ...(asked.at && asked.at !== 'bar' && { place: besides(asked) }),
+  }));
+  if (new Set(menus.map((one) => one.menuId)).size !== menus.length)
+    throw new Error('Give each drop-down a name of its own.');
+  const standing = byRule(
+    draft.replaceSizing ? [] : (current?.menus ?? []),
+    menus,
+    (one) => one.menuId,
+  );
+  const menuOf = (name: string) => {
+    const found = standing.find((one) => one.menuId === slug(name));
+    if (!found)
+      throw new Error(`There is no drop-down named ${name}; add it to menus.`);
+    return found.menuId;
+  };
   const buttons: ButtonLook[] = (draft.buttons ?? []).map((asked) => {
     const buttonId = partOf('button', asked.button);
-    if ((asked.at === 'section' || asked.at === 'field') && !asked.beside)
-      throw new Error('Say which section or field the button stands beside.');
     return {
       schemaVersion: v,
       buttonId,
@@ -534,16 +590,26 @@ export function presentationMember(
       ...(asked.icon && { icon: asked.icon }),
       ...(asked.at && {
         place:
-          asked.at === 'section'
-            ? { at: 'section', sectionId: partOf('section', asked.beside) }
-            : asked.at === 'field'
-              ? { at: 'field', fieldId: partOf('field', asked.beside) }
-              : { at: asked.at },
+          asked.at === 'section' || asked.at === 'field'
+            ? {
+                ...besides(asked),
+                ...(asked.at === 'field' &&
+                  asked.opens && { opens: true as const }),
+              }
+            : asked.at === 'menu'
+              ? {
+                  at: 'menu',
+                  ...(asked.menu && { menuId: menuOf(asked.menu) }),
+                }
+              : asked.at === 'rows'
+                ? { at: 'rows', ...(asked.row && { as: asked.row }) }
+                : { at: 'bar' },
       }),
+      ...(asked.onForm && { onForm: true as const }),
     };
   });
   const sizing = [
-    ...(current?.sizing ?? []).filter((entry) => {
+    ...(draft.replaceSizing ? [] : (current?.sizing ?? [])).filter((entry) => {
       switch (entry.kind) {
         case 'listColumn':
           return !draft.columns?.some((c) => c.fieldId === entry.fieldId);
@@ -627,7 +693,15 @@ export function presentationMember(
     current?.buttons ?? [],
     buttons,
     (one) => one.buttonId,
-  ).filter((one) => one.purpose || one.icon || one.place);
+  ).filter((one) => one.purpose || one.icon || one.place || one.onForm);
+  const inUse = (menu: ButtonMenu) =>
+    nextButtons.some(
+      (one) => one.place?.at === 'menu' && one.place.menuId === menu.menuId,
+    );
+  const unused = menus.find((menu) => !inUse(menu));
+  if (unused)
+    throw new Error(`Put at least one button in ${unused.label.text}.`);
+  const nextMenus = standing.filter(inUse);
   const patch: PresentationRevisionPatch = {
     kind: 'addPresentationRevision',
     schemaVersion: v,
@@ -643,6 +717,7 @@ export function presentationMember(
     density: draft.density ?? current?.density ?? null,
     viewDensity: current?.viewDensity ?? [],
     ...(nextButtons.length ? { buttons: nextButtons } : {}),
+    ...(nextMenus.length ? { menus: nextMenus } : {}),
     ...(nextStates.length ? { states: nextStates } : {}),
   };
   if (draft.retire) {
@@ -775,5 +850,17 @@ export function presentationReplayProblem(
   for (const look of patch.buttons ?? [])
     if (!parts.buttons.some((one) => one.id === look.buttonId))
       return { subject: look.buttonId, message: 'removed button' };
+  for (const { place } of [...(patch.buttons ?? []), ...(patch.menus ?? [])]) {
+    if (
+      place?.at === 'field' &&
+      !parts.fields.some((one) => one.id === place.fieldId)
+    )
+      return { subject: place.fieldId, message: 'removed field' };
+    if (
+      place?.at === 'section' &&
+      !parts.sections.some((one) => one.id === place.sectionId)
+    )
+      return { subject: place.sectionId, message: 'removed section' };
+  }
   return null;
 }
