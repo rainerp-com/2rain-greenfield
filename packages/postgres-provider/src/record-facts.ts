@@ -278,8 +278,8 @@ const linesFact: Answer<'linesIn'> = async ({
   );
 };
 
-/** JOB-GAPS-276: a named list that must hold a line. The move holds the
- * record's row, and whoever archives a line of it waits for that row. */
+/** JOB-GAPS-276: a named list that must hold a line, as it is when the move is
+ * made. Where the record can still be edited afterwards, so can its lines. */
 const hasLineFact: Answer<'hasLine'> = async ({
   client,
   storage,
