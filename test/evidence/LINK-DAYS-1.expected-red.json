@@ -5,9 +5,9 @@
     {
       "name": "link-days-elapsed-hours",
       "claim": "The limit is 336 elapsed hours: with calendar days a link of 14 days could not be sent before the clock change of spring.",
-      "file": "db/migrations/0295_link_days.sql",
-      "original": "  AND expires_at<=issued_at+interval '336 hours'",
-      "replacement": "  AND expires_at<=issued_at+interval '14 days'",
+      "file": "db/migrations/0353_read_links.sql",
+      "original": "make_interval(hours=>greatest(336,coalesce(readable_days,0)*24))",
+      "replacement": "make_interval(days=>greatest(14,coalesce(readable_days,0)))",
       "test": {
         "files": ["test/postgres/customer-link-days.test.ts"],
         "namePattern": "^LINK-DAYS-1$"
@@ -23,7 +23,7 @@
     {
       "name": "link-days-other-links-24h",
       "claim": "Where a link is written, the database refuses more than 24 hours for every link that does not ask to approve or decline.",
-      "file": "db/migrations/0295_link_days.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "  IF NOT EXISTS(SELECT FROM jsonb_array_elements(platform.document_app(NEW.",
       "replacement": "  IF false AND NOT EXISTS(SELECT FROM jsonb_array_elements(platform.document_app(NEW.",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "link-days-overtaken",
       "claim": "A newer link ends the earlier open one of the same record and person.",
-      "file": "db/migrations/0295_link_days.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "      AND g.grant_id<>NEW.grant_id AND",
       "replacement": "      AND false AND",
       "test": {
@@ -64,7 +64,7 @@
     {
       "name": "link-days-dead-like-never",
       "claim": "A withdrawn, answered, overtaken or ended link asks for no passkey, as an address that never existed.",
-      "file": "db/migrations/0295_link_days.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "(g.tenant_id,g.environment_id,g.release_id,g.fence)))\n    THEN RETURN NULL;",
       "replacement": "(g.tenant_id,g.environment_id,g.release_id,g.fence)))\n    THEN RETURN NEW;",
       "test": {
@@ -123,8 +123,8 @@
     {
       "name": "link-days-closed-in-sql",
       "claim": "The real sign-in keeps days closed in the database.",
-      "file": "db/migrations/0352_kind_count.sql",
-      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareCustomerLink\" && @.maximumLifetimeHours > 24)')\n",
+      "file": "db/migrations/0353_read_links.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareCustomerLink\" && (@.maximumLifetimeHours > 24 || exists(@.readableDays)))')\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/customer-link-days.test.ts"],
@@ -176,8 +176,8 @@
       "name": "link-days-compiler",
       "claim": "A release with a link only to read that lasts for days is refused.",
       "file": "packages/compiler/src/documents.ts",
-      "original": "if (staysOpenForDays(link) && purpose.kind !== 'decide')",
-      "replacement": "if (false as boolean)",
+      "original": "if (life) return { subjectId",
+      "replacement": "if (life && (false as boolean))\n      return { subjectId",
       "test": {
         "files": ["test/unit/customer-link-days.test.ts"]
       },
@@ -192,7 +192,7 @@
     {
       "name": "link-days-answered-kept",
       "claim": "An answered link keeps its receipt when a newer one is sent.",
-      "file": "db/migrations/0295_link_days.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "      AND NOT platform.contact_grant_answered(g)\n    RETURNING",
       "replacement": "    RETURNING",
       "test": {
@@ -210,7 +210,7 @@
     {
       "name": "link-days-session-one-day",
       "claim": "An opened page lives 24 hours at most, however long the link is open.",
-      "file": "db/migrations/0295_link_days.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "  NEW.expires_at:=least(NEW.expires_at,NEW.authenticated_at+interval '24 hours');\n",
       "replacement": "",
       "test": {
@@ -233,7 +233,7 @@
     {
       "name": "link-days-one-page",
       "claim": "Opening the link again ends the page that was open before.",
-      "file": "db/migrations/0295_link_days.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "    WHERE s.grant_id=NEW.grant_id AND s.expires_at>NEW.authenticated_at;",
       "replacement": "    WHERE false;",
       "test": {
@@ -251,9 +251,9 @@
     {
       "name": "link-days-passkey-of-the-day",
       "claim": "An answer on a later day needs the passkey of that day.",
-      "file": "db/migrations/0295_link_days.sql",
-      "original": "platform.contact_passkey_today(g,s.authenticated_at) IS NOT TRUE)\n    THEN RETURN NULL;",
-      "replacement": "platform.contact_passkey_today(g,s.authenticated_at) IS NOT TRUE)\n    THEN RETURN NEW;",
+      "file": "db/migrations/0353_read_links.sql",
+      "original": "(platform.contact_passkey_today(g,s.authenticated_at) IS NOT TRUE\n",
+      "replacement": "(false\n",
       "test": {
         "files": ["test/postgres/customer-link-days.test.ts"],
         "namePattern": "^LINK-DAYS-1$"
@@ -274,7 +274,7 @@
     {
       "name": "link-days-list-asks-the-right",
       "claim": "“Links to send again” names a record only to a person who may send that link.",
-      "file": "db/migrations/0295_link_days.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "\n      OR NOT coalesce((SELECT can_issue FROM platform.contact_command_authority(co,entity,g.record_id)),false);",
       "replacement": ";",
       "test": {

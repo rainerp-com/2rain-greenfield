@@ -282,6 +282,8 @@ test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
             const link = await w.send(q.record, q.version, look.definitionId);
             await w.send(removed.record, removed.version, look.definitionId);
             const done = await w.send(answered.record, answered.version, ask);
+            const unanswered = await w.quote('Never answered');
+            await w.send(unanswered.record, unanswered.version, ask);
             await w.removeLine(removed);
             const before = (await f.customize.service.openCustomerLinks())!;
             assert.ok(await w.answer(done, (await w.open(done))!));
@@ -299,14 +301,17 @@ test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
             });
             assert.equal(await w.open(link), null, 'read after the change');
             assert.equal(await w.open(done), null, 'read after the change');
-            const listed = await f.app.runtime.entry.run({}, (view) =>
-              f.app.runtime.documents!.contactLinksEnded!(view, {
-                companyId: company,
-                entityId: id('entity.' + TYPE),
-              }),
-            );
+            const list = () =>
+              f.app.runtime.entry.run({}, (view) =>
+                f.app.runtime.documents!.contactLinksEnded!(view, {
+                  companyId: company,
+                  entityId: id('entity.' + TYPE),
+                }),
+              );
+            let listed = await list();
             const of = (record: string) =>
               listed.filter((row) => row.recordId === record);
+            assert.equal(of(unanswered.record).length, 1);
             assert.deepEqual(
               of(q.record).map((row) => row.versionId),
               [q.version],
@@ -317,6 +322,16 @@ test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
               'a paper with a line that is gone is offered as it is',
             );
             assert.deepEqual(of(answered.record), []);
+            // Twenty days on: still worth reading, too late to answer.
+            await w.clock(Date.now() + 20 * 86_400_000);
+            listed = await list();
+            assert.equal(of(q.record).length, 1);
+            assert.deepEqual(
+              of(unanswered.record),
+              [],
+              'a link past its answer is offered again',
+            );
+            await w.clock(Date.now());
             const again = await w.send(q.record, q.version, look.definitionId);
             assert.ok(await w.seen((await w.open(again))!));
           },

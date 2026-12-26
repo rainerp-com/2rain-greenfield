@@ -178,7 +178,7 @@
     {
       "name": "paper-names-undisclosed",
       "claim": "A customer's link shows the name of a linked record only with the right to show that field to a customer.",
-      "file": "db/migrations/0349_paper_names.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "      coalesce(v.generated_source->'linkedNames','[]') || jsonb_build_array(",
       "replacement": "      jsonb_build_array(",
       "test": {

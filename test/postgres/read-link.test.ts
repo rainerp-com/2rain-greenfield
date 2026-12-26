@@ -254,6 +254,17 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
           assert.equal((await w.stateOf(newer)).revoked, true);
           await likeNever('the same paper sent again', newer);
           assert.ok(await w.answer(again, (await w.open(again))!));
+          // Printed again with nothing changed: only the overtaking refuses it.
+          const twice = await w.quote('Printed twice');
+          const before = await w.send(twice.record, twice.version, ASK);
+          const by = (await w.open(before))!;
+          const ready = await w.proofs(before, by);
+          await w.send(twice.record, await w.print(twice.record), ASK);
+          assert.equal(
+            await w.decide(before, by, 'approve', ready),
+            false,
+            'the overtaken paper was answered',
+          );
           // One that only looks says it too, by whichever link it came.
           const look = await w.send(q.record, q.version, LOOK);
           await w.clock(at('06-06'));
@@ -391,7 +402,7 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
             f.pool.query<{ days: number | null; ends: boolean }>(
               `INSERT INTO platform.contact_grants SELECT (jsonb_populate_record(g,jsonb_build_object('grant_id',gen_random_uuid())||$2::jsonb)).*
               FROM platform.contact_grants g WHERE grant_id=$1
-              RETURNING readable_days AS days,answers_until=issued_at+interval '336 hours' AS ends`,
+              RETURNING readable_days AS days,abs(extract(epoch FROM answers_until-issued_at)-336*3600)<120 AS ends`,
               [from.claims.grant, JSON.stringify(changes)],
             );
           await assert.rejects(

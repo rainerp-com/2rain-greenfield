@@ -10,6 +10,10 @@ import test from 'node:test';
 import { CustomerLinkDefinitionSchema } from '../../packages/canonical-model/src/document-template-schema.js';
 import {
   CUSTOMER_LINK_DAYS_SURFACE_READER,
+  CUSTOMER_LINK_READ_SURFACE_READER,
+  customerLinkLifeRefusal,
+  READ_DAYS_REFUSAL,
+  READ_DAYS_SHORT_REFUSAL,
   customerLinksEndSentence,
   LINK_DAYS_REFUSAL,
 } from '../../packages/canonical-model/src/documents.js';
@@ -150,11 +154,12 @@ test('days are for a link that asks to approve or decline, and the hours stay wh
       hours({ ...choice, ...moves, maximumLifetimeDays: days }),
     );
   assert.throws(() => hours({ ...choice, ...moves, maximumLifetimeHours: 25 }));
-  assert.throws(
-    () => hours({ ...choice, maximumLifetimeDays: 2 }),
-    { message: LINK_DAYS_REFUSAL },
-    'a link only to read got days',
-  );
+  for (const days of [1, 2])
+    assert.throws(
+      () => hours({ ...choice, maximumLifetimeDays: days }),
+      { message: LINK_DAYS_REFUSAL },
+      'a link only to read got days',
+    );
   // The assistant's choice goes through the same builder.
   assert.deepEqual(
     draftCustomerLinkFromInput(
@@ -257,4 +262,79 @@ test('days wait in the real sign-in, whatever was opened', () => {
     );
   assert.equal(waits(24), false);
   assert.equal(waits(48), true, 'days are taken from a signed-in owner');
+});
+
+test('days to read are for a link to look at or to answer, never shorter than its answer, and empty until a company chooses', () => {
+  const made = (value: object) =>
+    draftCustomerLink(targets, { ...choice, ...value });
+  assert.equal('readableDays' in made({}), false);
+  assert.equal(made({ readableDays: 90 }).readableDays, 90);
+  for (const days of [0, 91, 1.5])
+    assert.throws(() => made({ readableDays: days }));
+  const both = made({ ...moves, maximumLifetimeDays: 14, readableDays: 90 });
+  assert.deepEqual([both.maximumLifetimeHours, both.readableDays], [336, 90]);
+  assert.throws(
+    () => made({ ...moves, maximumLifetimeDays: 14, readableDays: 13 }),
+    { message: READ_DAYS_SHORT_REFUSAL },
+  );
+  // The design that is stored, the assistant's builder and the reader it needs.
+  assert.deepEqual(
+    draftCustomerLinkFromInput(
+      { customerLinkTargets: targets },
+      { ...choice, readableDays: 90 },
+    ),
+    made({ readableDays: 90 }),
+  );
+  const stored = (authored: Authored) =>
+    (authored.customerLinks as { readableDays?: number }[])[0]!;
+  assert.equal(stored(add(base, both)).readableDays, 90);
+  assert.equal('readableDays' in stored(add(base, made({}))), false);
+  assert.equal(compiled(add(base, both)).message, undefined);
+  assert.ok(CUSTOMER_LINK_READ_SURFACE_READER <= SURFACE_READER_MAXIMUM);
+});
+
+test('a link that takes a signature or files gets no days to read', () => {
+  for (const kind of ['sign', 'submitFiles'])
+    assert.equal(
+      customerLinkLifeRefusal({
+        maximumLifetimeHours: 8,
+        readableDays: 90,
+        purpose: { kind },
+      }),
+      READ_DAYS_REFUSAL,
+      'it got days to read',
+    );
+});
+
+test('the approver reads how long a link can be read, what is risked and what ends it early', () => {
+  const said = (value: object) =>
+    JSON.stringify(words(draftCustomerLink(targets, { ...choice, ...value })));
+  const look = said({ readableDays: 90 });
+  assert.match(look, /for up to 90 days\./u);
+  assert.match(look, /always the document as it was sent/u);
+  assert.match(look, /It ends early when the company withdraws it/u);
+  assert.doesNotMatch(look, /What the company risks|approved or declined/u);
+  const both = said({ ...moves, maximumLifetimeDays: 14, readableDays: 90 });
+  assert.match(both, /as it was sent for 14 days from the sending\./u);
+  assert.match(both, /until 90 days from the sending\./u);
+});
+
+test('days to read wait in the real sign-in', () => {
+  for (const [patch, waits] of [
+    [{}, false],
+    [{ readableDays: 1 }, true],
+  ] as const)
+    assert.equal(
+      partWaits(
+        {
+          kind: 'changeSet',
+          patches: [
+            { kind: 'declareCustomerLink', maximumLifetimeHours: 8, ...patch },
+          ],
+        },
+        openedKinds(['declareCustomerLink']),
+      ),
+      waits,
+      'days to read are taken from a signed-in owner',
+    );
 });

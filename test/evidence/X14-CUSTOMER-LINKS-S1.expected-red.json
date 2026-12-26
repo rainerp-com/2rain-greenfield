@@ -23,7 +23,7 @@
     {
       "name": "x14-field-disclosure",
       "claim": "Withdrawal of a published field’s disclosure permission withholds the exact PDF.",
-      "file": "db/migrations/0349_paper_names.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId')",
       "replacement": "WHERE false AND NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId')",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "x14-active-predecessor",
       "claim": "An invitation can replace only a predecessor still valid under its original release fence.",
-      "file": "db/migrations/0130_contract_signatures.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "ELSIF action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
       "replacement": "ELSIF false AND action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "x14-task-address",
       "claim": "A session for the second job cannot serve the first job’s task.",
-      "file": "db/migrations/0295_link_days.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();\n  IF g.grant_id IS NULL OR observed IS NULL",
       "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();\n  IF g.grant_id IS NULL OR observed IS NULL",
       "test": {
@@ -347,7 +347,7 @@
     {
       "name": "x14-restored-credential",
       "claim": "A restored credential cannot authorize a fresh invitation.",
-      "file": "db/migrations/0130_contract_signatures.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "WHERE k.restore_generation=epoch AND (k.tenant_id",
       "replacement": "WHERE (k.tenant_id",
       "test": {

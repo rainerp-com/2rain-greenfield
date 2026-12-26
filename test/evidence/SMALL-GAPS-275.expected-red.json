@@ -5,7 +5,7 @@
     {
       "name": "sg275-ready-list-open-in-sql",
       "claim": "A signed-in owner cannot install the list of what is ready to bill inside a set before it has had its own review; the database closes it as the worker does.",
-      "file": "db/migrations/0352_kind_count.sql",
+      "file": "db/migrations/0353_read_links.sql",
       "original": "\n        || @.kind == \"ready\"",
       "replacement": "",
       "test": {

@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "READ-LINK-90-1",
+  "entries": [
+    {
+      "name": "read-link-answer-after-its-time",
+      "claim": "After the time to answer nothing can be accepted, also not when the page was opened before.",
+      "file": "db/migrations/0353_read_links.sql",
+      "original": "coalesce(at<g.answers_until,false)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/read-link.test.ts"],
+        "namePattern": "^READ-LINK-90-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "answered until 15 June, readable on 20 June without an answer, like an address that never existed on 30 August",
+          "expected": "an answer was taken after its time"
+        }
+      ]
+    },
+    {
+      "name": "read-link-overtaken-answer",
+      "claim": "A paper that was overtaken by a newer one is still read, and never answered.",
+      "file": "db/migrations/0353_read_links.sql",
+      "original": "  SELECT g.overtaken_at IS NULL AND (",
+      "replacement": "  SELECT (",
+      "test": {
+        "files": ["test/postgres/read-link.test.ts"],
+        "namePattern": "^READ-LINK-90-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "a newer paper ends the answer of the earlier link, which stays readable and says so; the same paper sent again ends the earlier link",
+          "expected": "the overtaken paper was answered"
+        }
+      ]
+    },
+    {
+      "name": "read-link-past-not-listed",
+      "claim": "A link whose time to answer was over is not offered to be sent again: that would open the answer again.",
+      "file": "db/migrations/0353_read_links.sql",
+      "original": "\n      OR NOT platform.contact_grant_answers(g,observed)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/read-link-clicks.test.ts"],
+        "namePattern": "^READ-LINK-90-1 by clicking$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link-clicks.test.ts",
+          "name": "a published change ends reading too: the approver reads how many, and the sender finds those to send again",
+          "expected": "a link past its answer is offered again"
+        }
+      ]
+    },
+    {
+      "name": "read-link-closed-in-sql",
+      "claim": "The real sign-in keeps the days to read closed in the database.",
+      "file": "db/migrations/0353_read_links.sql",
+      "original": " || exists(@.readableDays)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/read-link.test.ts"],
+        "namePattern": "^READ-LINK-90-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "the real sign-in keeps the days closed",
+          "expected": "in SQL"
+        }
+      ]
+    },
+    {
+      "name": "read-link-closed-in-worker",
+      "claim": "The real sign-in keeps the days to read closed in the worker.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "carries(one, 'readableDays')",
+      "replacement": "carries(one, 'never')",
+      "test": {
+        "files": ["test/unit/customer-link-days.test.ts"],
+        "namePattern": "^days to read wait in the real sign-in$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-link-days.test.ts",
+          "name": "days to read wait in the real sign-in",
+          "expected": "days to read are taken from a signed-in owner"
+        }
+      ]
+    },
+    {
+      "name": "read-link-not-for-signing",
+      "claim": "A link that takes a signature or files gets no longer life.",
+      "file": "packages/canonical-model/src/documents.ts",
+      "original": "if (kind !== 'view' && kind !== 'decide') return READ_DAYS_REFUSAL;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customer-link-days.test.ts"],
+        "namePattern": "^a link that takes a signature or files gets no days to read$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-link-days.test.ts",
+          "name": "a link that takes a signature or files gets no days to read",
+          "expected": "it got days to read"
+        }
+      ]
+    }
+  ]
+}
