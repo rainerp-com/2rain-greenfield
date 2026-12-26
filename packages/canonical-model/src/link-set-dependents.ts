@@ -386,6 +386,18 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'progress reads a line-table link; line tables are refused at emission (A9)',
   },
+  'catalogPricing.customer.eligibility.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
+  },
+  'catalogPricing.rows.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
+  },
+  'catalogPricing.tables.assignment.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
+  },
   'resolvedValues[].parentRelationId': {
     class: 'emit',
     reason: 'resolved at read or copied at create; not recomputed',

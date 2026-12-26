@@ -232,6 +232,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   billingPlans: 'a price or billing rule',
   costObjects: 'the cost of a record',
   connectorBindings: 'an address looked up on a map',
+  catalogPricing: 'the prices of the catalog',
   customerLinks: 'a link sent to a customer',
   documentCategories: 'the files of a record',
   documentEmails: 'a paper sent by email',

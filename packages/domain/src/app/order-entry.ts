@@ -1,4 +1,4 @@
-import { catalogPickers } from '../../../canonical-model/src/catalog-prices.js';
+import { catalogPickers } from '../catalog/price-source.js';
 import { salesPriceSources } from '../sales/definition.js';
 import { isWorklist, worklistPlacement } from './list-declarations.js';
 

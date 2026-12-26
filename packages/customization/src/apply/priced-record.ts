@@ -1,4 +1,7 @@
-import { catalogPriceSource } from '../../../canonical-model/src/catalog-prices.js';
+import {
+  catalogPricingOf,
+  catalogPricingProblem,
+} from '../../../canonical-model/src/catalog-pricing.js';
 import { pricedValues } from '../../../canonical-model/src/starting-value-schema.js';
 import type {
   SurfaceDocumentEditor,
@@ -90,51 +93,55 @@ const pricesLines = (authored: Json) =>
 
 /**
  * PRICES-HOME-1: the catalog's own declaration, for a release in which no
- * supplied document prices lines. Every list, field and link it names must be
- * there: a part of a catalog finds no price.
+ * supplied document prices lines. The fields of the document stay empty here:
+ * the record type that is made fills in every one of them.
  */
 function catalogPrices(authored: Json) {
-  const source = catalogPriceSource(namespaceOf(authored));
-  const known = new Set(
-    (
-      [
-        ['queries', 'queryId'],
-        ['relations', 'relationId'],
-        ['fields', 'fieldId'],
-        ['entities', 'entityId'],
-      ] as const
-    ).flatMap(([name, key]) =>
-      list(authored, name)
-        .filter((row) => row.lifecycle !== 'retired')
-        .map((row) => String(row[key])),
-    ),
-  );
-  let whole = true;
-  JSON.stringify(source, (_key, value: unknown) => {
-    if (
-      typeof value === 'string' &&
-      /:(?:query|relation|field|entity)\./u.test(value) &&
-      !known.has(value)
-    )
-      whole = false;
-    return value;
-  });
-  if (!whole) return null;
-  const { rule, reference, schedule, pickers, amountFieldId } = source;
+  const catalog = catalogPricingOf(authored);
+  if (!catalog || catalogPricingProblem(authored)) return null;
+  const { options, defaultValue, sourceFieldId } = catalog.currency;
+  const { getQueryId, labelFieldId, currencyFieldId, match, ...tables } =
+    catalog.tables;
+  const cases = options.map(({ value, sourceFieldId }) => ({
+    value,
+    sourceFieldId,
+  }));
   return {
-    source: rule,
-    selectionPolicy: rule.selectionPolicy,
-    customer: pickers.party('customer'),
-    item: pickers.item,
-    currency: pickers.currency,
-    currencySourceFieldId: pickers.currencyFromFieldId,
-    referenceFieldId: reference.sourceFieldId,
-    schedule: {
-      getQueryId: schedule.tiers.tables.getQueryId!,
-      labelFieldId: schedule.tiers.tables.labelFieldId!,
+    source: {
+      schemaVersion: catalog.schemaVersion,
+      referenceQueryId: catalog.item.getQueryId,
+      basis: catalog.basis,
+      sourceByHeader: { headerFieldId: '', cases },
+      tiers: {
+        tables: {
+          ...tables,
+          match: [
+            {
+              fieldId: currencyFieldId,
+              allowedValues: cases.map(({ value }) => value),
+              headerFieldId: '',
+            },
+            ...match,
+          ],
+        },
+        rows: catalog.rows,
+      },
     },
-    amount: list(authored, 'fields').find((f) => f.fieldId === amountFieldId)
-      ?.fieldType as Json,
+    selectionPolicy: catalog.selectionPolicy,
+    customer: catalog.customer,
+    item: catalog.item,
+    currency: {
+      kind: 'choice' as const,
+      options: options.map(({ value, label }) => ({ value, label })),
+      defaultValue,
+    },
+    currencySourceFieldId: sourceFieldId,
+    referenceFieldId: cases.find(({ value }) => value === defaultValue)
+      ?.sourceFieldId,
+    schedule: { getQueryId, labelFieldId },
+    amount: list(authored, 'fields').find(
+      (f) => f.fieldId === catalog.rows.valueFieldId,
+    )?.fieldType as Json,
   };
 }
 

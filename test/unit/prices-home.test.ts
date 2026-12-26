@@ -93,6 +93,27 @@ test('PRICES-HOME-1: a catalog that lacks a part of the finder prices no line', 
       /one supplied catalog with dated prices/u,
     );
   }
+  const { catalogPricing, ...unsaid } = without;
+  assert.ok(catalogPricing);
+  assert.equal(
+    applyCustomizationPatches(unsaid, SHEETS, undefined, true).status,
+    'unsupported',
+    'prices were guessed from the lists that are there',
+  );
+  assert.ok(!('catalogPricing' in shipped));
+  // A declaration that names what is not there never becomes a release.
+  const wrong = JSON.parse(
+    JSON.stringify(without).replace(
+      '"fromFieldId":"northstar.app:field.price_list_entry_valid_from"',
+      '"fromFieldId":"northstar.app:field.price_list_entry_not_there"',
+    ),
+  ) as Row;
+  const compiled = compileRental(
+    wrong as never,
+    customPermissionBindings(wrong),
+  );
+  assert.equal(compiled.status, 'failed');
+  assert.match(JSON.stringify(compiled), /catalogPricing/u);
 });
 
 test('PRICES-HOME-1: an owner’s own priced type is never the source of another', () => {

@@ -5,7 +5,7 @@
     {
       "name": "ph1-supplier-priced-as-customer",
       "claim": "Without the built-in order a priced document still names a customer: a party that is only a supplier gets no customer's price.",
-      "file": "packages/customization/src/apply/priced-record.ts",
+      "file": "packages/domain/src/catalog/price-source.ts",
       "original": "customer: pickers.party('customer'),",
       "replacement": "customer: pickers.party('supplier'),",
       "test": {

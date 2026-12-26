@@ -13,7 +13,6 @@ import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import type { CompiledCreditLimit } from '../../canonical-model/src/credit-limit.js';
-import { CUSTOMER_CREDIT_BINDING } from '../../domain/src/party/credit.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
 import {
   authorizeCurrentPolicy,
@@ -32,6 +31,7 @@ import {
 import { creditPosition } from './commercial-amounts.js';
 import {
   centsUp,
+  companyCreditLimit,
   countsOthersRecords,
   CREDIT_BUSY,
   CREDIT_CENT,
@@ -167,9 +167,11 @@ export function withOwnCredit(
     const result = await next(request);
     const { definition, gateway, view } = request;
     const model = definition.readModel;
+    // The page of the customer type the company's rule is about.
     if (
-      model?.binding !== CUSTOMER_CREDIT_BINDING ||
-      result.outcome !== 'exact'
+      !model?.queries.companies ||
+      result.outcome !== 'exact' ||
+      companyCreditLimit(view, definition.sourceEntityId) === null
     )
       return result;
     const ns = definition.sourceEntityId.split(':')[0]!;
