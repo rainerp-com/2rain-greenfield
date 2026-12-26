@@ -32,7 +32,7 @@ for (const [name, run] of [
     twoLinks,
   ],
   ['S19: a link for 21 days', aDayAtMost],
-  ['S37, S38: Complete does not bill, Void does not wait', noStep],
+  ['S38: Void does not wait; S37: Complete bills since STAGE-BILLS-1', noStep],
 ] as const)
   test(`CANNOT BE SET UP ${name}`, run);
 test('S2 h: a credit line by line, also with two accounts', lineCredit);

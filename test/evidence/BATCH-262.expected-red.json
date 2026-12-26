@@ -219,24 +219,6 @@
       ]
     },
     {
-      "name": "batch-262-bill-taken-as-step",
-      "claim": "Only the button that bills lines is a step. The mutant takes every billing button; what was taken is then billed by a list nobody tried.",
-      "file": "packages/canonical-model/src/linked-step.ts",
-      "original": "lines?.kind === 'relation')",
-      "replacement": "lines?.kind)",
-      "test": {
-        "files": ["test/unit/lists-meet-holds.test.ts"],
-        "namePattern": "^(?:only the button that bills lines is a step: not one that bills what was taken, clocked or credited)$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/lists-meet-holds.test.ts",
-          "name": "only the button that bills lines is a step: not one that bills what was taken, clocked or credited",
-          "expected": "Expected values to be strictly deep-equal"
-        }
-      ]
-    },
-    {
       "name": "batch-262-list-and-opened-record",
       "claim": "An action does not open a record and make a draft in one list. The mutant lets the compiler accept it; one of the two would be left out without a word.",
       "file": "packages/canonical-model/src/opened-record.ts",
