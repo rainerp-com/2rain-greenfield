@@ -263,7 +263,7 @@ import {
   type TracedRecord,
 } from './stock-number-page.js';
 import {
-  ARRIVAL_DAY,
+  arrivalDayName,
   type ArrivingLotView,
   bookedWords,
   type DailyStockGateway,
@@ -9374,8 +9374,8 @@ export function renderArrivingLots(
 ): string {
   return lots.length
     ? `<fieldset data-arriving-lots><legend>Use by</legend><p>The last day each lot is good. Leave a day empty when none is known; it can be entered later on the page of the item.</p>${lots
-        .map((one, index) => {
-          const name = `${ARRIVAL_DAY}${String(index)}`;
+        .map((one) => {
+          const name = arrivalDayName(one);
           return one.expires === null
             ? `<label class="stock-number">${h(one.item)} · lot ${h(one.lot)} <input type="date" name="${h(name)}" value="${h(typed[name] ?? '')}" data-arriving-lot="${h(one.lot)}"></label>`
             : `<p data-arriving-lot="${h(one.lot)}">${h(one.item)} · lot ${h(one.lot)} is good to ${h(one.expires)} already.</p>`;

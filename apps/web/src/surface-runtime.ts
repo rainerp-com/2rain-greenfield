@@ -405,6 +405,7 @@ import {
   displayFieldValue,
   renderCompositionPrintDocument,
   renderMyTimeEntries,
+  renderArrivingLots,
   renderDailyStockPage,
   renderStockNumberTrace,
   renderCompositionChildren,
@@ -775,7 +776,9 @@ import { escapeHtml, shortIdentity } from './html.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import {
+  ARRIVAL_DAY,
   dailyStockPage,
+  typedLotDays,
   leadsTo,
   LOT_EXPIRY_TITLE,
   lotExpiryHref,
@@ -11871,7 +11874,51 @@ async function submitSurfaceRuntimeIntentInContext(
       told,
     );
   };
-  const showIssue = async (changed = false, rechoose?: string) => {
+  // LOT-EXPIRY-1: the lots this document brings in, where the company gives
+  // them a day; each is asked for its day beside the yes.
+  const lotsArriving = async () => {
+    const [company] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+    return gateways.dailyStock &&
+      company &&
+      submission.recordId &&
+      operation.capabilityId
+      ? {
+          company,
+          lots: await gateways.dailyStock.arriving(view as never, company, {
+            operationIds: [operation.operationId],
+            recordId: submission.recordId,
+            typed: [],
+          }),
+        }
+      : { company: '', lots: [] };
+  };
+  const arrivalFields = async () =>
+    renderArrivingLots((await lotsArriving()).lots, submission);
+  /** Keeps the days that were typed, before anything is posted; why not, when
+   * one could not be kept. */
+  const keepLotDays = async (): Promise<string | null> => {
+    if (
+      !Object.entries(submission).some(
+        ([name, value]) => name.startsWith(ARRIVAL_DAY) && value.trim(),
+      )
+    )
+      return null;
+    const { company, lots } = await lotsArriving();
+    const typed = typedLotDays(lots, submission);
+    return 'problem' in typed
+      ? typed.problem
+      : typed.days.length
+        ? gateways.dailyStock!.setDates(view as never, company, typed.days)
+        : null;
+  };
+  const showIssue = async (
+    changed = false,
+    rechoose?: string,
+    note?: string,
+  ) => {
     // PREPAID-SPREAD-1: a company's own page names no company beside it; the
     // months of a company are reviewed on its record, so the record is it.
     const ofCompany = parsePinnedOperationCatalog(
@@ -12002,11 +12049,14 @@ async function submitSurfaceRuntimeIntentInContext(
           : review,
         changed,
         [
+          note,
           await heldWarning(operation.operationId),
           await stoppedOfDraft(company),
         ]
           .filter(Boolean)
           .join(' ') || undefined,
+        undefined,
+        await arrivalFields(),
       );
     } catch (error) {
       // MONEY-TO-BANK-1: several cash accounts could take this. The person
@@ -13105,7 +13155,7 @@ async function submitSurfaceRuntimeIntentInContext(
         voidReview?.due ?? '',
         (operation.transition
           ? await stillToComeFields(operation.operationId)
-          : '') +
+          : await arrivalFields()) +
           (follows ? followsFields(follows.sentences, follows.digest) : ''),
       );
     } catch {
@@ -13120,6 +13170,23 @@ async function submitSurfaceRuntimeIntentInContext(
         'unsaved',
       );
     }
+  }
+
+  if (typeof submission.confirmationGrant === 'string') {
+    const problem = await keepLotDays().catch(
+      () => 'The days could not be saved, so nothing was done. Try again.',
+    );
+    if (problem !== null)
+      return issue && !linked
+        ? showIssue(false, undefined, problem)
+        : {
+            statusCode: 422,
+            html: plainRefusalPage(
+              `${operation.label}: not done`,
+              problem,
+              backHere(requestUrl),
+            ),
+          };
   }
 
   let result;
@@ -18613,7 +18680,7 @@ function renderConfirmationTransition(
           STILL_TO_COME,
           STILL_TO_COME_SEEN,
           FOLLOWS_READ,
-        ].includes(key),
+        ].includes(key) && !key.startsWith(ARRIVAL_DAY),
     )
     .map(
       ([key, value]) =>

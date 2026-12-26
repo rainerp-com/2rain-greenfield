@@ -353,7 +353,7 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
         assert.match(
           await asked(
             person,
-            `SELECT platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01',ARRAY['${ns}:operation.inventory_transaction_post','${ns}:operation.goods_receipt_post'])`,
+            `SELECT platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01',ARRAY['${ns}:operation.inventory_transaction_post','${ns}:operation.goods_receipt_post'],NULL)`,
           ),
           /stockLot\.denied/u,
         );
@@ -378,7 +378,7 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
         );
         for (const sql of [
           `SELECT platform.stock_expired_allow('${f.scope}','${paint}','X','${await day(-2)}',1,'because')`,
-          `SELECT platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01',ARRAY['${ns}:operation.inventory_transaction_post','${ns}:operation.goods_receipt_post'])`,
+          `SELECT platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01',ARRAY['${ns}:operation.inventory_transaction_post','${ns}:operation.goods_receipt_post'],NULL)`,
         ])
           assert.match(await asked(robot, sql), /stockLot\.denied/u);
         assert.match(

@@ -338,8 +338,16 @@ export function readLotDays(
   return { rows };
 }
 
-/** The days typed beside arriving lots, by their place in the list. */
+/** The box beside an arriving lot, named by the lot itself. */
+export const arrivalDayName = (lot: {
+  readonly itemId: string;
+  readonly lot: string;
+}) => `${ARRIVAL_DAY}${lot.itemId}~${lot.lot}`;
 export const ARRIVAL_DAY = 'lotDay~';
+/**
+ * The days typed beside arriving lots. A lot that got a day since the page was
+ * shown is sent along all the same: the database says when the two differ.
+ */
 export function typedLotDays(
   lots: readonly ArrivingLotView[],
   form: Form,
@@ -353,9 +361,9 @@ export function typedLotDays(
     }
   | { readonly problem: string } {
   const days = [];
-  for (const [index, { itemId, lot, expires }] of lots.entries()) {
-    const typed = (form[`${ARRIVAL_DAY}${String(index)}`] ?? '').trim();
-    if (expires !== null || !typed) continue;
+  for (const { itemId, lot } of lots) {
+    const typed = (form[arrivalDayName({ itemId, lot })] ?? '').trim();
+    if (!typed) continue;
     if (!realDay(typed))
       return {
         problem: `“${typed}” is not a day lot ${lot} can be good to. Nothing was done.`,
