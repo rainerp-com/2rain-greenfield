@@ -64,3 +64,10 @@ node --import tsx --test test/unit/{timeline-chart,report-chart,list-display-sta
 
 The tests above, and `test/postgres/{board-policy,first-page-clicks,presentation-list}.test.ts`. The full CI run has not been made: this
 branch is not pushed.
+
+Measured at `152faf628` on the laptop, one at a time, all green: presentation-list, board-policy, first-page-clicks,
+timeline-view-tenant-shared, form-fill, calendar-view, report-company-reader-invoice-report, dispatch-day (in two runs), and
+board-held-money: 996 s there against its own 900 s limit, so it was run from a copy with a longer one; its CI estimate is 515 s, and the
+other files also ran 2 to 3 times over their estimates. One isolated compile takes 4.6 to 5.4 s at base and at head alike; a whole go-live
+was not timed at base. Owed: the full CI run, the AI cases P06 and P07 against a live model, and the merge with main
+(12 files conflict at `0f43a8347`).
