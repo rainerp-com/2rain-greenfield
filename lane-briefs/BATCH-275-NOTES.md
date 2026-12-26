@@ -7,9 +7,10 @@
 4. RHYTHM-CUSTOMER-1 at 073dd8026, BUILT (0327 there).
 5. PRICE-DAYS-1: code accepted at 57ba35287; its second session corrects words and runs the gates: join its newest commit once line 3 of its record says "code final" or BUILT (reader 240 there, no migration).
 6. STOCK-SPEED-1: code ACCEPTED at 6974a2b84 (review: origin/claude/review-STOCK-SPEED-1). Join its newest commit once line 3 of its record says BUILT; product code must be that of 6974a2b84. Its migration (0327 there) gets the next free number, its file name stands in nine evidence files. After the join compare its eight restated functions once more with the LAST text on your tree (a piece joined before it may have restated one): nothing newer may be undone.
+7. SHOP-RESULT-2: ACCEPTED at e91edda58, BUILT (review: origin/claude/review-SHOP-RESULT-2). It stands on 1B's base 4305e5548; its migration (0326 there) gets the next free number. It restates ledger_mark_copied and stock functions: STOCK-SPEED-1 restates ledger_mark_copied too, so whichever comes second starts from the other's text and keeps BOTH changes (the proof through taken_from, and each row finding the next by its key). Same for every other function both name: list them in the record. The 29 older controls its lane did not run go into the controls list.
 
 ## Still at work: join when this file says accepted
-SHOP-RESULT-2 (built on 1B), CREDIT-FREES-1 (0327), MARKUP-1, SMALL-GAPS-275 (0327), PARTS-BY-SECTION-1 (0327).
+CREDIT-FREES-1 (0327), MARKUP-1, SMALL-GAPS-275 (0327), PARTS-BY-SECTION-1 (0327).
 
 ## Joined tests that are owed
 - RHYTHM-CUSTOMER-1 with PRICE-DAYS-1: 930.00 a month, 11 June to 1 August: 1,550.00 in all for every rhythm (monthly, every 28 days, once at the end), each bill told in days.
