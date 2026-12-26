@@ -35,7 +35,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
-const previousReader = 'eda6d12f';
+const previousReader = 'eda6d12ffc4d38ba84146b712c3bbeed1eabb729';
 const address = {
   kind: 'addAddressField',
   schemaVersion: 'v6',

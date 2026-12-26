@@ -14,6 +14,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import pg from 'pg';
 
+import { requireCommit } from './archived-commit';
+
 const execute = promisify(execFile);
 
 // Last full-green compiler before the pre-tenant purchase storage reset.
@@ -194,6 +196,7 @@ export async function withArchivedCustomizationRuntime<T>(
   // commit ever carried (a capability cap below the revision's own).
   prepare?: (workspace: string) => Promise<void>,
 ): Promise<T> {
+  requireCommit(revision);
   const temporary = await mkdtemp(join(tmpdir(), 'north-star-old-reader-'));
   const workspace = join(temporary, 'workspace');
   try {
