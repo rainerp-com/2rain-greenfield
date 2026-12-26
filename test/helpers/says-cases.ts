@@ -366,17 +366,107 @@ const physical = (kind: 'field' | 'relation', id: string) =>
       `${NS}:${kind}.${id}${kind === 'relation' ? '/target-record-id' : ''}`,
     ),
   );
+type Entry = Readonly<Record<string, unknown>>;
+type ListedStep = { stepId: string; operationId: string };
+/** FIXTURE: the press `key` is of an older release, whose lists `changed` puts
+ * as they were then; `stored` rewrites what its change document says. */
+async function pressedInOlder(
+  w: LostWorld,
+  key: string,
+  changed: (list: (operationId: string) => ListedStep[]) => void,
+  stored: (entries: readonly Entry[]) => readonly Entry[],
+): Promise<void> {
+  const client = await w.admin.connect();
+  try {
+    const { id: now, document } = (
+      await client.query<{ id: string; document: string }>(
+        'SELECT release_id::text AS id,change_document_id::text AS document FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
+        [key],
+      )
+    ).rows[0]!;
+    const older = randomUUID();
+    const { rows } = await client.query<{ hash: string; text: string }>(
+      `SELECT b.content_hash AS hash,convert_from(b.canonical_bytes,'UTF8') AS text
+         FROM platform.tenant_release_chunk_links c JOIN platform.release_artifact_blobs b ON b.content_hash=c.chunk_hash AND b.artifact_kind='projectionChunk'
+         JOIN platform.tenant_release_projection_links p USING (tenant_id,environment_id,release_id,projection_instance_id)
+        WHERE c.release_id=$1 AND p.projection_family_id='northstar.compiler:projection-family.operation-catalog'`,
+      [now],
+    );
+    assert.equal(rows.length, 1);
+    const catalog = JSON.parse(rows[0]!.text) as {
+      operations: {
+        operationId: string;
+        effect: { linkedSteps?: ListedStep[] };
+      }[];
+    };
+    changed(
+      (id) =>
+        catalog.operations.find(({ operationId }) => operationId === id)!.effect
+          .linkedSteps!,
+    );
+    const {
+      rows: [said],
+    } = await client.query<{ entries: Entry[] }>(
+      'SELECT changes AS entries FROM platform.trust_business_change_documents WHERE change_document_id=$1',
+      [document],
+    );
+    await client.query('BEGIN');
+    await client.query('SET LOCAL session_replication_role=replica');
+    const { hash } = (
+      await client.query<{ hash: string }>(
+        `INSERT INTO platform.release_artifact_blobs SELECT (jsonb_populate_record(b,to_jsonb(b)||jsonb_build_object('content_hash',encode(sha256(convert_to($2,'UTF8')),'hex'),'canonical_bytes',convert_to($2,'UTF8')::text,'byte_length',octet_length(convert_to($2,'UTF8'))))).*
+           FROM platform.release_artifact_blobs b WHERE b.content_hash=$1 AND b.artifact_kind='projectionChunk' RETURNING content_hash AS hash`,
+        [rows[0]!.hash, JSON.stringify(catalog)],
+      )
+    ).rows[0]!;
+    for (const [table, more, given] of [
+      ['tenant_release_projection_links', '', []],
+      [
+        'tenant_release_chunk_links',
+        "||jsonb_build_object('chunk_hash',$3::text)",
+        [hash],
+      ],
+    ] as const)
+      await client.query(
+        `INSERT INTO platform.${table} SELECT (jsonb_populate_record(l,to_jsonb(l)||jsonb_build_object('release_id',$2::text)${more})).*
+           FROM platform.${table} l WHERE l.release_id=$1`,
+        [now, older, ...given],
+      );
+    await client.query(
+      'UPDATE platform.trust_business_change_documents SET release_id=$2,changes=$3 WHERE change_document_id=$1',
+      [document, older, JSON.stringify(stored(said!.entries))],
+    );
+    await client.query(
+      'UPDATE platform.semantic_operation_receipts SET release_id=$2 WHERE idempotency_key=$1',
+      [key, older],
+    );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+}
 /** What an undo does with a step that moved a record of its own. */
 export const UNDO_CASES: readonly LostCase[] = [
-  {
-    name: 'a loss whose press also called off a visit is taken back, and the visit that stays is named before the yes',
+  ...(
+    [
+      [
+        'Y2',
+        'a loss whose press also called off a visit is taken back, and the visit that stays is named before the yes',
+      ],
+      [
+        'Y4',
+        'a loss is taken back also where the step that called off its visit was taken off the list since, and the visit is named all the same',
+      ],
+    ] as const
+  ).map(([at, name]): LostCase => ({
+    name,
     async run(w) {
       const { recordId: visit } = await w.world.create(VISIT, {
-        name: 'Visit Y2',
+        name: `Visit ${at}`,
       });
-      const unit = await w.unit('Loader Y2');
+      const unit = await w.unit(`Loader ${at}`);
       const rental = await w.out(
-        'Visited',
+        `Visited ${at}`,
         unit,
         10,
         5,
@@ -396,7 +486,30 @@ export const UNDO_CASES: readonly LostCase[] = [
       const known = new Set((await w.bills()).map(({ id }) => id));
       const reviewed = await w.review(GONE, rental, w.lostOn(w.day(-3)));
       assert.ok(reviewed.grant, w.said(reviewed));
-      await w.confirm(GONE, reviewed);
+      const key = randomUUID();
+      await w.confirm(GONE, reviewed, key);
+      if (at === 'Y4') {
+        // As if “Call off” had been another step of that list, gone since.
+        const was = (list: (id: string) => ListedStep[]) =>
+          list(GONE).find(({ operationId }) =>
+            operationId.endsWith('_action_call_off'),
+          )!;
+        let today = '';
+        await pressedInOlder(
+          w,
+          key,
+          (list) => {
+            today = was(list).stepId;
+            was(list).stepId = `${today}_gone`;
+          },
+          (stored) =>
+            stored.map((entry) =>
+              entry.fieldId === auditFieldId(today)
+                ? { ...entry, fieldId: auditFieldId(`${today}_gone`) }
+                : entry,
+            ),
+        );
+      }
       assert.equal(await w.state(VISIT, visit), 'not_needed');
       assert.equal(await w.state(UNIT, unit), 'lost');
       const undone = await w.review(TURNED_UP, rental);
@@ -422,7 +535,7 @@ export const UNDO_CASES: readonly LostCase[] = [
       );
       assert.equal(await w.state(VISIT, visit), 'not_needed');
     },
-  },
+  })),
   {
     name: 'a step that moved a machine and was taken off the list since the press stops the undo, and nothing is made void',
     async run(w) {
@@ -431,78 +544,32 @@ export const UNDO_CASES: readonly LostCase[] = [
       const reviewed = await w.review(BILL_JOB, job);
       const key = randomUUID();
       await w.confirm(BILL_JOB, reviewed, key);
-      // FIXTURE: as if the owner had taken “Back in service” off that list
-      // since: the press is of a release whose list had it too, and its own
-      // change document says that it moved the machine.
+      // As if the owner had taken “Back in service” off that list since: the
+      // press is of a release whose list had it too, and its own change
+      // document says that it moved the machine.
       const step = `${NS}:linkedstep.${JOB}_bill_the_job.back`;
-      const client = await w.admin.connect();
-      try {
-        const now = (
-          await client.query<{ id: string }>(
-            'SELECT release_id::text AS id FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
-            [key],
-          )
-        ).rows[0]!.id;
-        const older = randomUUID();
-        const { rows } = await client.query<{ hash: string; text: string }>(
-          `SELECT b.content_hash AS hash,convert_from(b.canonical_bytes,'UTF8') AS text
-             FROM platform.tenant_release_chunk_links c JOIN platform.release_artifact_blobs b ON b.content_hash=c.chunk_hash AND b.artifact_kind='projectionChunk'
-             JOIN platform.tenant_release_projection_links p USING (tenant_id,environment_id,release_id,projection_instance_id)
-            WHERE c.release_id=$1 AND p.projection_family_id='northstar.compiler:projection-family.operation-catalog'`,
-          [now],
-        );
-        assert.equal(rows.length, 1);
-        const catalog = JSON.parse(rows[0]!.text) as {
-          operations: {
-            operationId: string;
-            effect: { linkedSteps?: { stepId: string; operationId: string }[] };
-          }[];
-        };
-        const list = (id: string) =>
-          catalog.operations.find(({ operationId }) => operationId === id)!
-            .effect.linkedSteps!;
-        const moved = list(FINISH_JOB).find(({ operationId }) =>
-          operationId.endsWith('_back_in_service'),
-        )!;
-        list(BILL_JOB).unshift({ ...moved, stepId: step });
-        await client.query('BEGIN');
-        await client.query('SET LOCAL session_replication_role=replica');
-        const hash = (
-          await client.query<{ hash: string }>(
-            `INSERT INTO platform.release_artifact_blobs SELECT (jsonb_populate_record(b,to_jsonb(b)||jsonb_build_object('content_hash',encode(sha256(convert_to($2,'UTF8')),'hex'),'canonical_bytes',convert_to($2,'UTF8')::text,'byte_length',octet_length(convert_to($2,'UTF8'))))).*
-               FROM platform.release_artifact_blobs b WHERE b.content_hash=$1 AND b.artifact_kind='projectionChunk' RETURNING content_hash AS hash`,
-            [rows[0]!.hash, JSON.stringify(catalog)],
-          )
-        ).rows[0]!.hash;
-        for (const [table, more, given] of [
-          ['tenant_release_projection_links', '', []],
-          [
-            'tenant_release_chunk_links',
-            "||jsonb_build_object('chunk_hash',$3::text)",
-            [hash],
-          ],
-        ] as const)
-          await client.query(
-            `INSERT INTO platform.${table} SELECT (jsonb_populate_record(l,to_jsonb(l)||jsonb_build_object('release_id',$2::text)${more})).*
-               FROM platform.${table} l WHERE l.release_id=$1`,
-            [now, older, ...given],
-          );
-        const { rowCount } = await client.query(
-          `UPDATE platform.trust_business_change_documents d SET release_id=$2,changes=changes||jsonb_build_array(jsonb_build_object(
-               'classification','INTERNAL','fieldId',$3::text,'oldState','{"state":"ABSENT"}'::jsonb,
-               'newState',jsonb_build_object('state','VALUE','value',jsonb_build_object('targetRecordId',$4::text,'outcome','moved'))))
-             FROM platform.semantic_operation_receipts r WHERE r.idempotency_key=$1 AND d.change_document_id=r.change_document_id`,
-          [key, older, auditFieldId(step), unit],
-        );
-        assert.equal(rowCount, 1);
-        await client.query(
-          'UPDATE platform.semantic_operation_receipts SET release_id=$2 WHERE idempotency_key=$1',
-          [key, older],
-        );
-        await client.query('COMMIT');
-      } finally {
-        client.release();
-      }
+      await pressedInOlder(
+        w,
+        key,
+        (list) => {
+          const moved = list(FINISH_JOB).find(({ operationId }) =>
+            operationId.endsWith('_back_in_service'),
+          )!;
+          list(BILL_JOB).unshift({ ...moved, stepId: step });
+        },
+        (stored) => [
+          ...stored,
+          {
+            classification: 'INTERNAL',
+            fieldId: auditFieldId(step),
+            oldState: { state: 'ABSENT' },
+            newState: {
+              state: 'VALUE',
+              value: { targetRecordId: unit, outcome: 'moved' },
+            },
+          },
+        ],
+      );
       const undone = await w.review(UNBILL_JOB, job);
       assert.equal(undone.grant, undefined, w.said(undone));
       assert.match(w.said(undone), /changed in Customize since it was/u);

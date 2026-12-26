@@ -1067,6 +1067,8 @@ async function whatStays(
   read: PressStepRead,
   press: EarlierPress,
   steps: readonly CompiledLinkedStep[],
+  /** The steps the press had, in the release it was pressed in. */
+  pressed: readonly PressedStep[],
 ): Promise<readonly string[]> {
   const { client, scope, view } = read;
   const catalog = catalogOf(view);
@@ -1075,42 +1077,55 @@ async function whatStays(
     return label ? `“${label}”` : undefined;
   };
   const endsBooking = steps.some(({ acts }) => acts === 'endLost');
-  const others = steps.filter(
-    (step) => !step.acts && stepFamily(step) === 'move',
+  const ended = await storedSteps(
+    client,
+    scope,
+    press.document,
+    pressed.map(({ stepId }) => stepId),
   );
-  const ended = others.length
-    ? await storedSteps(
-        client,
-        scope,
-        press.document,
-        others.map(({ stepId }) => stepId),
-      )
-    : new Map<string, never>();
-  const stay: string[] = [];
-  for (const step of others) {
-    const end = ended.get(step.stepId);
-    const moved = end?.outcome === 'moved';
-    const name = labelled(step.operationId) ?? 'A step';
-    const effect = catalog.find(
-      ({ operationId }) => operationId === step.operationId,
-    )?.effect;
+  const movesBack = (operationId: string) => {
+    const effect = catalog.find((op) => op.operationId === operationId)?.effect;
+    if (effect?.kind !== 'transitionStateEffect') return {};
     const back = catalog.find(
       (op) =>
         op.lifecycle === 'active' &&
         op.effect.kind === 'transitionStateEffect' &&
-        effect?.kind === 'transitionStateEffect' &&
         op.effect.entity.targetId === effect.entity.targetId &&
         op.effect.fromStateId === effect.toStateId &&
         op.effect.toStateId === effect.fromStateId,
     );
-    const byPress = labelled(back?.operationId);
-    if (endsBooking) {
-      if (moved && end.recordId)
-        stay.push(
-          `${namedRecord({ entityId: step.targetEntityId, recordId: end.recordId })} stays as it is: ${name} moved it with that press, and this does not move it back.${byPress ? ` If it has to go back, press ${byPress} on it.` : ''}`,
-        );
-      continue;
-    }
+    return {
+      entityId: effect.entity.targetId,
+      byPress: labelled(back?.operationId),
+    };
+  };
+  // Told by what the press had and stored, never by the list of today: a step
+  // may have been taken off it since, or another one put in its place.
+  const stay = endsBooking
+    ? pressed.flatMap(({ operationId, stepId }) => {
+        const end = ended.get(stepId);
+        if (end?.outcome !== 'moved' || !end.recordId) return [];
+        const { entityId, byPress } = movesBack(operationId);
+        return [
+          `${entityId ? namedRecord({ entityId, recordId: end.recordId }) : 'Another record'} stays as it is: ${labelled(operationId) ?? 'a step'} moved it with that press, and this does not move it back.${byPress ? ` If it has to go back, press ${byPress} on it.` : ''}`,
+        ];
+      })
+    : [];
+  const [step] = endsBooking
+    ? []
+    : steps.filter(
+        (one) =>
+          !one.acts &&
+          stepFamily(one) === 'move' &&
+          pressed.some(
+            ({ operationId, stepId }) =>
+              operationId === one.operationId && stepId === one.stepId,
+          ),
+      );
+  if (step) {
+    const moved = ended.get(step.stepId)?.outcome === 'moved';
+    const name = labelled(step.operationId) ?? 'A step';
+    const { byPress } = movesBack(step.operationId);
     // Only what it posted, not what it found nothing for.
     const posted: CompiledLinkedStep[] = [];
     for (const one of steps.filter(postsItsRecord))
@@ -1340,8 +1355,13 @@ export async function takeBackPlan(
     return stop(
       'There is nothing to take back: that action was not pressed here.',
     );
-  await refuseOtherSteps(read, press, action.operationId, steps);
-  const stays = await whatStays(read, press, steps);
+  const pressed = await refuseOtherSteps(
+    read,
+    press,
+    action.operationId,
+    steps,
+  );
+  const stays = await whatStays(read, press, steps, pressed);
   const made = (step: CompiledLinkedStep) => madeBy(read, press, step);
   const invoices: TakeBackPlan['invoices'][number][] = [];
   const slips: (TakeBackPlan['slips'][number] & {
@@ -1606,6 +1626,19 @@ export async function takeBackPlan(
   };
 }
 
+interface PressedStep {
+  readonly stepId: string;
+  readonly operationId: string;
+}
+/** How a step ends that is about another record's own stage. */
+const MOVES = new Set<string | null>([
+  'moved',
+  'alreadyMoved',
+  'notMoved',
+  'stillHeld',
+  'letGo',
+  'goesOn',
+]);
 /** The steps of today are those of the press: whatever else it did, by a step
  * the owner took out or changed since, would stay and nobody would be told. */
 async function refuseOtherSteps(
@@ -1618,17 +1651,18 @@ async function refuseOtherSteps(
   },
   operationId: string,
   steps: readonly CompiledLinkedStep[],
-): Promise<void> {
-  if (press.release === view.release.releaseId) return;
+): Promise<readonly PressedStep[]> {
+  if (press.release === view.release.releaseId) return steps;
   // The list as it was, from the release the action was pressed in, and which
   // of its steps left a receipt.
   const { rows } = await client.query<{
-    steps: readonly Pick<CompiledLinkedStep, 'stepId' | 'operationId'>[] | null;
+    steps: readonly PressedStep[] | null;
   }>('SELECT north_star_internal.pressed_steps($1,$2) AS steps', [
     press.release,
     operationId,
   ]);
   const pressed = rows[0]?.steps;
+  const endsBooking = steps.some(({ acts }) => acts === 'endLost');
   const known = new Set(
     steps.map((step) => `${step.operationId} ${step.stepId}`),
   );
@@ -1658,11 +1692,17 @@ async function refuseOtherSteps(
   if (
     !pressed ||
     ran.length ||
-    [...ended.values()].some(({ outcome }) => outcome !== 'started')
+    [...ended.values()].some(
+      ({ outcome }) =>
+        outcome !== 'started' &&
+        // A loss cannot be taken back by hand: `whatStays` names the record.
+        !(endsBooking && MOVES.has(outcome)),
+    )
   )
-    stop(
+    return stop(
       'The steps of that action were changed in Customize since it was pressed, so it cannot be taken back in one press. Undo each part by hand.',
     );
+  return pressed;
 }
 
 /** The button that drafts the return of a slip that `take` made. */

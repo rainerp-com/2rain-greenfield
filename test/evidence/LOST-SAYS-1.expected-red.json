@@ -96,8 +96,8 @@
       "name": "ls1-an-undo-leaves-no-machine-out",
       "claim": "Bookings: an undo that would put a job back without its machine is refused, so nobody else can free that machine meanwhile.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "    if (endsBooking) {\n",
-      "replacement": "    if (endsBooking || steps.length) {\n",
+      "original": "  const [step] = endsBooking\n    ? []\n",
+      "replacement": "  const [step] = endsBooking || steps.length\n    ? []\n",
       "test": {
         "files": ["test/postgres/lost-says.test.ts"],
         "namePattern": "^(?:an undo that would leave a machine out of its job is refused before the yes, with what to do by hand)$"
@@ -114,8 +114,8 @@
       "name": "ls1-a-step-gone-since-counts",
       "claim": "Bookings: a step that moved a machine and was taken off the list since stops the undo, so no machine is left free without a word.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "    [...ended.values()].some(({ outcome }) => outcome !== 'started')\n",
-      "replacement": "    [...ended.values()].some(({ outcome }) => outcome === 'started')\n",
+      "original": "        outcome !== 'started' &&\n",
+      "replacement": "        outcome === 'started' &&\n",
       "test": {
         "files": ["test/postgres/lost-says.test.ts"],
         "namePattern": "^(?:a step that moved a machine and was taken off the list since the press stops the undo, and nothing is made void)$"
@@ -132,8 +132,8 @@
       "name": "ls1-a-loss-can-always-be-taken-back",
       "claim": "Bookings: a loss whose press also moved a linked record can be taken back, for nobody can do that by hand.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "    if (endsBooking) {\n",
-      "replacement": "    if (endsBooking && !steps.length) {\n",
+      "original": "  const [step] = endsBooking\n    ? []\n",
+      "replacement": "  const [step] = endsBooking && !steps.length\n    ? []\n",
       "test": {
         "files": ["test/postgres/lost-says.test.ts"],
         "namePattern": "^(?:a loss whose press also called off a visit is taken back, and the visit that stays is named before the yes)$"
@@ -143,6 +143,24 @@
           "file": "test/postgres/lost-says.test.ts",
           "name": "a loss whose press also called off a visit is taken back, and the visit that stays is named before the yes",
           "expected": "is not taken back in one press"
+        }
+      ]
+    },
+    {
+      "name": "ls1-a-step-gone-stops-no-loss",
+      "claim": "Bookings: a loss can be taken back also where the owner took the step that moved a linked record off the list since.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "        !(endsBooking && MOVES.has(outcome)),\n",
+      "replacement": "        !(endsBooking && !steps.length),\n",
+      "test": {
+        "files": ["test/postgres/lost-says.test.ts"],
+        "namePattern": "^(?:a loss is taken back also where the step that called off its visit was taken off the list since, and the visit is named all the same)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says.test.ts",
+          "name": "a loss is taken back also where the step that called off its visit was taken off the list since, and the visit is named all the same",
+          "expected": "changed in Customize"
         }
       ]
     }
