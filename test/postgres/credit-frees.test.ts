@@ -5,11 +5,13 @@
  * again once; 60.00 of it frees nothing.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { CreditAgainChoiceNeeded } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { CREDIT, withCredits } from '../helpers/credit-frees-world.js';
-import { BILL, formsOf, JOB } from '../helpers/money-asks-world.js';
+import { BILL, formsOf, JOB, MANAGER } from '../helpers/money-asks-world.js';
 
 const RENT = [['Three days', '270.00']] as const;
 
@@ -258,6 +260,63 @@ test('a whole credit gives back what it credits', { timeout: 900_000 }, (t) =>
         );
         assert.match(said.text, /Only a credit of all of a line can say/u);
         assert.match(said.html, /confirmationGrant/u);
+      },
+    );
+
+    await t.test(
+      'only the credit confirmed now frees, and only its own company reads it',
+      async () => {
+        const { job, bill, lines } = await billed('Doors');
+        const credit = await c.draft(bill, { [lines['270.00']!]: '270.00' });
+        const { tenantId, environmentId } = w.runtime.identity;
+        /** A function of the database as the application's own login calls it. */
+        const called = async (sql: string, values: readonly unknown[]) => {
+          const client = await w.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+              [tenantId, environmentId],
+            );
+            await client.query('SET LOCAL ROLE north_star_runtime');
+            return await client.query(sql, [...values]).then(
+              () => 'accepted',
+              (error: Error) => error.message,
+            );
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        };
+        await c.issued(credit, 'notBilled');
+        const { rows } = await w.pool.query<{ id: string }>(
+          `SELECT grant_id::text AS id FROM platform.open_item_approval_grants
+          WHERE input->>'recordId'=$1 AND consumed_xact IS NOT NULL`,
+          [credit],
+        );
+        // Its confirmation is spent: nothing is freed with it afterwards.
+        assert.equal(
+          await called('SELECT platform.open_item_credit_free($1,$2)', [
+            rows[0]!.id,
+            credit,
+          ]),
+          'openItem.supplyUnbound',
+          'a spent confirmation freed work',
+        );
+        assert.equal(await c.pressed(job.id), null);
+        assert.equal(await c.voidCredit(credit), 'done');
+        const again = await c.draft(bill, { [lines['270.00']!]: '270.00' });
+        await c.issued(again, 'bill');
+        const told = (company: string) =>
+          w.runtime.entry.run(MANAGER, (view) =>
+            w.runtime.itemVoids.freed(view, company, again),
+          );
+        assert.equal((await told(COMPANY))?.lineIds.length, 1);
+        assert.equal(
+          await told(randomUUID()),
+          null,
+          'another company read what a credit freed',
+        );
       },
     );
 

@@ -180,11 +180,13 @@ test(
         await t.test(
           'CREDIT-FREES-1: credited whole and billed again, income and tax stand once',
           async () => {
+            const mine = await generated();
+            await issueTaxed(tax, books.date, [mine], '2026-02-01');
             const before = await tax.balances();
             const credit = await tax.creditOf(
-              { invoice: draft.invoice, party },
+              { invoice: mine.invoice, party },
               '2026-02-02',
-              [[draft.line, '500']],
+              [[mine.line, '500']],
             );
             const { said, html } = await tax.press(CREDIT, credit);
             assert.match(said, /Nothing is issued yet\..+CAD 500\.00/u);
@@ -199,9 +201,9 @@ test(
               controls(review.html, 'confirmationGrant'),
             );
             assert.ok(done.status < 400, words(done.html));
-            await draft.generate();
-            const [again] = (await draft.lines()).filter(
-              ({ invoice }) => invoice !== draft.invoice,
+            await mine.generate();
+            const [again] = (await mine.lines()).filter(
+              ({ invoice }) => invoice !== mine.invoice,
             );
             assert.ok(again, 'the time was not free');
             assert.deepEqual(
