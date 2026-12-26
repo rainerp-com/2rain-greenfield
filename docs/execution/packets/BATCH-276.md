@@ -2,7 +2,7 @@
 
 Status: BUILDING (all seventeen pieces joined; the gates are running)
 CI tier: pending full
-Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `6d10fcafd` (final, its full run green). Integrator lane: no new feature.
+Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged up to `6d10fcafd` (final, its full run green), and main at `2d971abc5`, which is the same tree. Integrator lane: no new feature.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -54,15 +54,18 @@ Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged u
 | `batch-276-lost-beside`: a unit that came by an exchange is lost, no exchange back until the loss is taken back; and its yard | 8,800.00 + 300.00 + 25.00 = 9,125.00, then void; stock 9/1, 9/0, 9/1; the others go out while loose pieces lie at the second yard |
 | `batch-276-lost-money`: a loss between two bills of a 7-day rhythm, by shop, then the unit sold | 400.00 twice, 11,525.00, void; at the end the same as a twin that was never lost; 9,400.00 cost with its shop, and 0.00 after the undo; sold only once it is home |
 | `lost-of-several` (the piece's own, on the joined tree): one of three lost on its line | one bill of 180.00 + 270.00 + 9,400.00; the third goes on, 360.00 |
+| `batch-276-lost-free`: a loss the company does not charge, the same press sent twice, and its undo | 400.00 + 100.00 + 25.00 = 525.00, once, then void; no line of the unit |
 
 ## The general rule: does a compile check become stricter for something that could be live?
 No, for all seventeen. Each new refusal needs the piece's own new choice; APP-SIZE-1 widens limits, CREDIT-LINE-ACCOUNT-1 allows what was refused, CHARGE-FAST-1, LOT-EXPIRY-1, SCAN-CLEAN-2 and ASSET-VOID-GUARD-1 change no check. COST-HOME-1 refuses a take at cost only where no record brings goods in at one and the built-in ones are gone, which no shipped design is.
 
 ## Migrations, readers, shards
-0335 to 0347; operation readers 246 to 255, page readers 246 and 247. The schema picture is made on a `C.utf8` cluster. New files have shards 618 to 673 of their own.
+0335 to 0347; operation readers 246 to 255, page readers 246 and 247. The schema picture is made on a `C.utf8` cluster. New files have shards 618 to 674 of their own.
 
 ## Older controls
 95 controls in money, stock, bookings and rights only name a later file now, because their function is stated again: `BATCH-276-older-controls.md`, run by the orchestrator on GitHub, with 18 more that got a new text and the 144 new ones.
+
+**The six the orchestrator found not red, repaired at `6d210dea33`; tests and evidence only.** `sh-open-in-database` read a stale migration: that test and every other that reads a closed part, a refusal or a state by a fixed file name now find the last text themselves (`last-function-text`); only `sell-home` had gone stale. `lu1b-undo-forgets-the-rent-alone` and `lu1b-repeated-press-called-changed` stand on `batch-276-lost-free`, the design that still reaches them. `b276-lost-stands-nowhere` and `hire-right-late-hand-over` name the second test they turn red (S29 hands over late too). `cla-marks-as-issued` has the room it needs. “TODAY WRONG S29” is still true and another road: a write-off by hand, in a company without a “Report lost” list. All six red here on the text they name, and restored; their files are green.
 
 ## Filed by the second join read (ACCEPT at `eaf393fb8`), for LOST-SAYS-1
 The lock order of a list of steps with followers; the place of a lost unit is refused with a reason that is not the real one.
