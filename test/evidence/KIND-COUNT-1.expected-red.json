@@ -128,6 +128,11 @@
           "file": "test/postgres/kind-count-corners.test.ts",
           "name": "a full fleet: never less than its worst day says",
           "expected": " of "
+        },
+        {
+          "file": "test/postgres/kind-count-corners.test.ts",
+          "name": "seven of six on one day, whoever gets which",
+          "expected": "deep-equal"
         }
       ]
     },
@@ -145,6 +150,11 @@
           "file": "test/postgres/kind-count-apart.test.ts",
           "name": "a number that is promised to an order",
           "expected": "without saying which ones"
+        },
+        {
+          "file": "test/postgres/kind-count-apart.test.ts",
+          "name": "with a number: nothing leaves from under it",
+          "expected": "sale"
         }
       ]
     },

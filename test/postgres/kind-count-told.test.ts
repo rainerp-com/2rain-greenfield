@@ -132,6 +132,7 @@ test('told, not stopped', { timeout: 900_000 }, (t) =>
       assert.equal(await one.asks.hold('2'), 'succeeded');
       await w.clock('2027-06-01T09:10');
       assert.equal(await two.asks.hold('1'), 'succeeded');
+      await w.clock('2027-06-01T09:20');
       assert.equal(await three.asks.hold('2', from, to), 'succeeded');
       await w.move(PUMP, own.pumps[2]!, 'report_lost');
       const short = async () =>
