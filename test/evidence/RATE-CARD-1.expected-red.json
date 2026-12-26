@@ -161,6 +161,11 @@
         },
         {
           "file": "test/unit/rate-card.test.ts",
+          "name": "HIRE-FAULTS-2: how a month is counted, as the engine bills it and as preview and approver say it",
+          "expected": "931"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
           "name": "BATCH-255: a total through an earlier day is the same amount, without the searches behind its reasons",
           "expected": "120000n"
         }
