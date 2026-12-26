@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { escapeHtml } from '../../apps/web/src/html.js';
 import {
+  bodyRows,
   decodeEntities,
+  pageText,
   scriptElements,
   visibleText,
   withoutTags,
@@ -107,4 +109,29 @@ test('the readers stay fast on long input', () => {
     run();
     assert.ok(performance.now() - started < 500);
   }
+});
+
+// SCAN-CLEAN-2: the whole-page reader and the table-row reader of the page
+// helpers.
+test('a page reads without its styles and scripts, decoded once', () => {
+  assert.equal(
+    pageText(
+      '<style >p{}</STYLE ><p>A&amp;quot;B</p><SCRIPT type="x">no()</script >' +
+        '<stylesheet>kept</stylesheet>\n  <b>&#39;C&#39;</b>',
+    ),
+    ' A&quot;B kept \'C\' ',
+  );
+});
+
+test('a row of cells that never ends is read at once', () => {
+  const row = '<tr role="row">';
+  assert.deepEqual(
+    bodyRows(
+      `${row}<th>Head</th></tr>${row}<td>1</td><td>2</td></tr>${row}<td>3</td></tr>`,
+    ),
+    ['<td>1</td><td>2</td>', '<td>3</td>'],
+  );
+  const started = performance.now();
+  assert.deepEqual(bodyRows(row + '<td</td>'.repeat(100_000)), []);
+  assert.ok(performance.now() - started < 500);
 });

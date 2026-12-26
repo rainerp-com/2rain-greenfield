@@ -10,6 +10,8 @@ import {
   exactUnits,
 } from '../../packages/canonical-model/src/buying-orders.js';
 import { inputValue } from '../../packages/postgres-provider/src/docgen-capability-executor.js';
+import { wordFieldIds } from '../../packages/canonical-model/src/line-words.js';
+import { plainDecimal } from '../../packages/canonical-model/src/taken-billing-words.js';
 import { enteredDecimal } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { compareDecimal } from '../../packages/canonical-model/src/document-generation.js';
 import { canonicalDecimalText } from '../../packages/canonical-model/src/line-totals.js';
@@ -229,5 +231,42 @@ test('BATCH-273: a typed price keeps its value, and a long run of zeros costs no
   const started = performance.now();
   const long = `1.${'0'.repeat(200_000)}1`;
   assert.equal(enteredDecimal(long), long);
+  assert.ok(performance.now() - started < 500);
+});
+
+test('SCAN-CLEAN-2: a long run of zeros costs a sentence nothing', () => {
+  for (const [stored, shown] of [
+    ['12.500', '12.5'],
+    ['5.00', '5'],
+    ['10.0', '10'],
+    ['100', '100'],
+    ['0.000', '0'],
+    ['-3.10', '-3.1'],
+    ['1.', '1.'],
+  ] as const)
+    assert.equal(plainDecimal(stored), shown, stored);
+  const long = `1.${'0'.repeat(200_000)}1`;
+  const started = performance.now();
+  assert.equal(plainDecimal(long), long);
+  assert.ok(performance.now() - started < 500);
+});
+
+test('SCAN-CLEAN-2: field IDs are found in a long design text at once', () => {
+  const field = 'shop.parts:field.note_a';
+  const found = (text: string) => [
+    ...wordFieldIds(
+      { formulaRule: [{ text }] } as unknown as Parameters<
+        typeof wordFieldIds
+      >[0],
+      [field],
+    ),
+  ];
+  // A field a formula reads is not among the words.
+  const kept = (text: string) => !found(text).includes(field);
+  assert.ok(kept(`sum(${field}) + 1`));
+  assert.ok(kept(`9.${field}`));
+  assert.ok(!kept('shop.parts:field.note_b and words'));
+  const started = performance.now();
+  assert.ok(kept(`${'a'.repeat(100_000)} ${field}`));
   assert.ok(performance.now() - started < 500);
 });
