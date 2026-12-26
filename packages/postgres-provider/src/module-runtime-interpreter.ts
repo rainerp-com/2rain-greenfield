@@ -2964,6 +2964,7 @@ export class PostgresModuleRuntimeInterpreter
               request.recordId,
               reads,
               await readable(reads),
+              request.company,
             )),
           );
         }
@@ -10183,6 +10184,7 @@ async function prepareMutationOnClient(
           storage,
           reads,
           authorizedValidationReads,
+          company,
         );
         const answer = await creditLimitAnswer(
           {
@@ -13451,7 +13453,7 @@ async function requireStays(
     storage,
     parsePinnedOperationCatalog(catalog),
     { entityId, recordId, operationId },
-    recordNames(client, storage, new Map(), new Set()),
+    recordNames(client, storage, new Map(), new Set(), null),
     before,
   );
   if (sentence)
@@ -14093,7 +14095,14 @@ async function transitionRecordState(
     input.recordId,
     typeof stored === 'string' ? stored : null,
   );
-  await requireNotHeld(client, storage, entity, request, input.recordId);
+  await requireNotHeld(
+    client,
+    storage,
+    entity,
+    request,
+    input.recordId,
+    typeof stored === 'string' ? stored : null,
+  );
   if (entity.legalEntity) {
     // ADR-0073 A1 (O1): name this move with the company the row was written in.
     const company = (result.rows[0] as { company?: unknown } | undefined)
@@ -14218,6 +14227,9 @@ function recordNames(
   storage: StorageTargetPayloadV1,
   reads: ReadonlyMap<string, string>,
   readable: ReadonlySet<string>,
+  /** The company `readable` was decided in; another company's record has no
+   * name here, as row security knows only the tenant (SELL-HOME-1). */
+  company: string | null,
 ): ConditionNames & {
   readonly own: (entityId: string, recordId: string) => Promise<string>;
 } {
@@ -14225,12 +14237,17 @@ function recordNames(
   const own = async (entityId: string, recordId: string, queryId?: string) => {
     const of = requiredEntity(storage, entityId);
     const column = labels && listTitleColumn(labels, of, queryId);
-    if (!column) return '';
+    const named = queryId !== undefined;
+    if (!column || (named && of.legalEntity && company === null)) return '';
+    const values: unknown[] = [recordId];
+    const inCompany = named
+      ? approvalCompanyPredicate(of, company, values)
+      : '';
     const { rows } = await client.query<{ title: string | null }>(
       `SELECT ${quoted(column.physicalName)}::text AS title
          FROM north_star_module.${quoted(of.physicalTableName)}
-        WHERE ${quoted(of.recordIdentity.column)} = $1`,
-      [recordId],
+        WHERE ${quoted(of.recordIdentity.column)} = $1${inCompany}`,
+      values,
     );
     return rows[0]?.title?.trim() ?? '';
   };
@@ -14384,6 +14401,7 @@ async function conditionSubject(
     storage,
     namingReads(view, definition),
     readable,
+    company,
   );
   return {
     names,
@@ -14474,6 +14492,7 @@ async function requireNotHeld(
   entity: StorageEntity,
   request: SemanticOperationExecutionRequest,
   recordId: string,
+  company: string | null,
 ): Promise<void> {
   const { view, definition } = request;
   const links = linksThatHold(
@@ -14493,6 +14512,7 @@ async function requireNotHeld(
     storage,
     namingReads(view, definition),
     holderReads.get(request) ?? new Set(),
+    company,
   );
   const subject =
     (await names.own(entity.entityId, recordId)) || names.type(entity.entityId);
@@ -14542,6 +14562,7 @@ async function leftWhere(
   recordId: string,
   reads: ReadonlyMap<string, string>,
   granted: ReadonlySet<string>,
+  company: string | null,
 ): Promise<readonly string[]> {
   const entity = requiredEntity(storage, link.entityId);
   const column = storage.relations.find(
@@ -14584,7 +14605,7 @@ async function leftWhere(
   const { holders } = await readHolds(client, releaseId, [link], at.id, null);
   if (!holders.some((one) => one.recordId === recordId)) return [];
   return withModuleRuntimeRole(client, async () => {
-    const names = recordNames(client, storage, reads, granted);
+    const names = recordNames(client, storage, reads, granted, company);
     const title = await names.title(link.heldEntityId, at.id);
     return [
       MOVE_CONDITION_SENTENCES.left(
@@ -14608,6 +14629,7 @@ async function openingAhead(
     readonly view: SemanticOperationExecutionRequest['view'];
     readonly definition: MoveDefinition;
     readonly recordId: string;
+    readonly company: string | null;
   },
   readable: (
     names: ReadonlyMap<string, string>,
@@ -14637,7 +14659,13 @@ async function openingAhead(
     const granted = await readable(reads);
     sentences.push(
       await withModuleRuntimeRole(client, async () => {
-        const names = recordNames(client, storage, reads, granted);
+        const names = recordNames(
+          client,
+          storage,
+          reads,
+          granted,
+          request.company,
+        );
         return MOVE_CONDITION_SENTENCES.openAlready(
           names.type(opens.entityId),
           await names.title(opens.entityId, already),
@@ -14662,7 +14690,13 @@ async function openingAhead(
     const granted = await readable(reads);
     sentences.push(
       await withModuleRuntimeRole(client, async () => {
-        const names = recordNames(client, storage, reads, granted);
+        const names = recordNames(
+          client,
+          storage,
+          reads,
+          granted,
+          request.company,
+        );
         const type = names.type(one.heldEntityId);
         const title = await names.title(one.heldEntityId, one.heldId);
         const say = one.passes

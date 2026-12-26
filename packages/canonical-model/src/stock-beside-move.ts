@@ -1,8 +1,8 @@
 import { stockOfType } from './record-fact.js';
 
 /**
- * SELL-HOME-1: a move that takes a thing away for good, or brings it back,
- * changes no stock. What the person reads before the yes is which slip is
+ * SELL-HOME-1: a move that takes a thing away for good, or that starts
+ * where one took it, changes no stock. What the person reads before the yes is which slip is
  * still to be made or taken back. Which moves these are comes only from what the
  * company said on its rule (`stockLeaves` beside `nobodyHas`), never from a
  * stage's name, its mark or the shape of the design: a unit sent to repair may
@@ -22,8 +22,9 @@ interface MoveEffect {
   }[];
 }
 export interface StockBesideMove {
-  /** The thing goes, or it comes back from where such a move took it. */
-  readonly way: 'leaves' | 'returns';
+  /** The thing goes; or the move starts where such a move took it. Whether it
+   * comes back with that, no design says: the words leave it to the person. */
+  readonly way: 'leaves' | 'after';
   /** The slip the company named; null where two moves into the stage that is
    * left name one each. */
   readonly by: Leaves | null;
@@ -66,7 +67,7 @@ export function stockBesideMove(
   if (!stock) return null;
   const slips = new Set(away.map((rule) => rule.stockLeaves!));
   return {
-    way: own ? 'leaves' : 'returns',
+    way: own ? 'leaves' : 'after',
     by: slips.size === 1 ? [...slips][0]! : null,
     item: stock.item,
     location: stock.location,
@@ -80,8 +81,8 @@ const SLIPS = {
 } as const;
 
 /**
- * Nothing links a slip to the thing, so it is never said that one is missing or
- * is there. `item` and `place` are null for a person who may not read them.
+ * Nothing links a slip to the thing, and any kind of slip may have taken it out:
+ * so it is never said that one is missing or is there. `item` and `place` are null for a person who may not read them.
  */
 export function stockBesideMoveWords(
   { way, by }: Pick<StockBesideMove, 'way' | 'by'>,
@@ -93,6 +94,6 @@ export function stockBesideMoveWords(
   const slip = SLIPS[by ?? 'either'];
   const what = `${subject} is also stock${item ? `: 1 of ${item}` : ''}${place ? `${item ? '' : ':'} kept at ${place} by its own record` : ''}.`;
   return way === 'leaves'
-    ? `${what} “${move}” takes nothing out of stock. If no ${slip} has taken this one out yet, make one. If one has, do not make a second.`
-    : `${what} “${move}” puts nothing back in stock. If a ${slip} took this one out, reverse that slip. If none did, there is nothing to reverse.`;
+    ? `${what} “${move}” takes nothing out of stock. If no slip of any kind has taken this one out yet, make a ${slip}. If one has, do not make a second.`
+    : `${what} “${move}” changes no stock. Only if the thing itself comes back with this, and a slip took it out, reverse that slip. If it stays away, leave the stock as it is.`;
 }

@@ -42,20 +42,29 @@ export interface BookedBy {
   /** The hours as entered, in the business calendar. */
   readonly start: string;
   readonly end: string;
+  /** No business calendar is known here, so an hour not typed is in UTC. */
+  readonly utc?: true;
   /** The same hours as instants. */
   readonly from: string;
   readonly until: string;
 }
 /** The business calendar's zone; the role a record is written in may not ask. */
-const calendarZone = async (client: PoolClient, company: string | null) =>
-  (
-    await withRuntimeLogin(client, () =>
-      client.query<{ zone: string }>(
-        'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
-        [company],
-      ),
-    )
-  ).rows[0]?.zone ?? null;
+const calendarZone = async (
+  client: PoolClient,
+  company: string | null,
+  releaseId: string,
+  record: { readonly entityId: string; readonly recordId: string },
+): Promise<string | null> => {
+  // SELL-HOME-1: a thing every company shares has none; the business's own zone.
+  if (company === null) return (await hasNow(client, releaseId, record)).zone;
+  const { rows } = await withRuntimeLogin(client, () =>
+    client.query<{ zone: string }>(
+      'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
+      [company],
+    ),
+  );
+  return rows[0]?.zone ?? null;
+};
 export async function bookingsOfRecord(
   client: PoolClient,
   releaseId: string,
@@ -86,13 +95,17 @@ export async function bookingsOfRecord(
   if (booked.every((one) => one.start && one.end)) return booked;
   // Handed over at once ("now"): no hour was typed, so its own instant is
   // stated in the same business calendar.
-  const zone = await calendarZone(client, company);
+  const zone = await calendarZone(client, company, releaseId, {
+    entityId,
+    recordId,
+  });
   const wall = (instant: string) =>
     new Date(instant)
       .toLocaleString('sv-SE', { timeZone: zone ?? 'UTC' })
       .replace(' ', 'T');
   return booked.map((one) => ({
     ...one,
+    ...(zone === null && !(one.start && one.end) ? { utc: true as const } : {}),
     start: one.start ?? wall(one.from),
     end: one.end ?? wall(one.until),
   }));
@@ -119,10 +132,16 @@ export async function outagesOfRecord(
   );
   const { found } = rows[0]!;
   if (!found.length) return [];
-  const zone = await calendarZone(client, given.company);
+  const zone = await calendarZone(
+    client,
+    given.company,
+    given.releaseId,
+    given,
+  );
+  const utc = zone === null ? ' UTC' : '';
   return found.map(({ from, until }) => ({
-    start: zoned(from, zone),
-    end: zoned(until, zone),
+    start: zoned(from, zone) + utc,
+    end: zoned(until, zone) + utc,
   }));
 }
 
@@ -456,7 +475,7 @@ const bookedFact: Answer<'notBooked'> = async ({
       by: title ? `${names.type(one.entityId)} ${title}` : null,
       state: one.state,
       start: one.start.replace('T', ' ').slice(0, 16),
-      end: one.end.replace('T', ' ').slice(0, 16),
+      end: one.end.replace('T', ' ').slice(0, 16) + (one.utc ? ' UTC' : ''),
     });
   }
   const having: string[] = [];
@@ -467,7 +486,7 @@ const bookedFact: Answer<'notBooked'> = async ({
     having.push(
       MOVE_CONDITION_SENTENCES.hasIt(
         `${names.type(holder.entityId)} ${title}`,
-        now?.zone ? zoned(since, now.zone) : null,
+        `${zoned(since, now!.zone)}${now!.zone ? '' : ' UTC'}`,
       ),
     );
   }

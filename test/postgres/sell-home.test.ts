@@ -206,11 +206,11 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
         const sale = await notes('sell', y.p1);
         assert.equal(
           sale,
-          'P-1-S4 is also stock: 1 of Pump-S4 kept at DEPOT-S4 by its own record. “Sell” takes nothing out of stock. If no slip of the sale has taken this one out yet, make one. If one has, do not make a second.',
+          'P-1-S4 is also stock: 1 of Pump-S4 kept at DEPOT-S4 by its own record. “Sell” takes nothing out of stock. If no slip of any kind has taken this one out yet, make a slip of the sale. If one has, do not make a second.',
         );
         assert.match(
           await notes('scrap', y.p1),
-          /If no stock adjustment of -1 has taken this one out yet, make one/u,
+          /If no slip of any kind has taken this one out yet, make a stock adjustment of -1\./u,
         );
         // The page of the action says it, before the button that confirms it.
         const review = await pressed(PUMP, y.p1, 'sell');
@@ -222,7 +222,7 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
         // Undo: the action says which slip to reverse; both are then as before.
         assert.match(
           await notes('keep_it_after_all', y.p1),
-          /“Keep it after all” puts nothing back in stock\. If a stock adjustment of -1 took this one out, reverse that slip\. If none did, there is nothing to reverse\./u,
+          /“Keep it after all” changes no stock\. Only if the thing itself comes back with this, and a slip took it out, reverse that slip\./u,
         );
         await w.move(PUMP, y.p1, 'keep_it_after_all');
         assert.equal(await state(y.p1), 'available');
@@ -253,7 +253,7 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
       await w.move(CHECK, check!, 'in_order');
       assert.match(
         JSON.stringify(await planned(op('sell'), y.p2)),
-        /If no slip of the sale has taken this one out yet, make one/u,
+        /If no slip of any kind has taken this one out yet, make a slip of the sale\./u,
       );
       assert.equal(await state(y.p2), 'sold');
       await w.move(DEAL, deal, 'hand_it_over');

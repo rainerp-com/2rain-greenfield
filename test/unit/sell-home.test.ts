@@ -302,12 +302,12 @@ test('which slip: only from the rule, whatever the stages are called or marked',
     return one && [one.way, one.by];
   };
   assert.deepEqual(says(sell, stock, sell, back), ['leaves', 'sale']);
-  assert.deepEqual(says(back, stock, sell, back), ['returns', 'sale']);
+  assert.deepEqual(says(back, stock, sell, back), ['after', 'sale']);
   // Not said, as for a unit that only goes to repair: nothing is told.
   const unsaid = effect('free', 'repair', [rule()]);
   assert.equal(says(unsaid, stock, unsaid), null);
   // Two ways into one stage: the program does not choose.
-  assert.deepEqual(says(back, stock, sell, lose, back), ['returns', null]);
+  assert.deepEqual(says(back, stock, sell, lose, back), ['after', null]);
   assert.equal(says(plain, stock, sell, plain), null);
   assert.equal(says(found, stock, sell, plain, found), null);
   assert.equal(says(sell, sell, back), null, 'a type that is no stock');
@@ -323,7 +323,32 @@ test('which slip: only from the rule, whatever the stages are called or marked',
       null,
       null,
     ),
-    'P-1 is also stock. “Sell” takes nothing out of stock. If no slip (that of the sale, or else a stock adjustment of -1) has taken this one out yet, make one. If one has, do not make a second.',
+    'P-1 is also stock. “Sell” takes nothing out of stock. If no slip of any kind has taken this one out yet, make a slip (that of the sale, or else a stock adjustment of -1). If one has, do not make a second.',
+  );
+});
+
+test('a step onward from Sold reverses nothing by itself, and a second kind of slip is never asked for', () => {
+  // Collected after a sale: the slip stays, unless the thing itself is back.
+  assert.equal(
+    stockBesideMoveWords(
+      { way: 'after', by: 'sale' },
+      'P-1',
+      'Collected',
+      null,
+      null,
+    ),
+    'P-1 is also stock. “Collected” changes no stock. Only if the thing itself comes back with this, and a slip took it out, reverse that slip. If it stays away, leave the stock as it is.',
+  );
+  // Written off after a sale: the slip of the sale counts too.
+  assert.match(
+    stockBesideMoveWords(
+      { way: 'leaves', by: 'adjustment' },
+      'P-1',
+      'Write off',
+      null,
+      null,
+    ),
+    /If no slip of any kind has taken this one out yet, make a stock adjustment of -1\. If one has, do not make a second\.$/u,
   );
 });
 
