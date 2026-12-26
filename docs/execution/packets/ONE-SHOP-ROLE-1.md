@@ -1,6 +1,6 @@
 # ONE-SHOP-ROLE-1 — A role may read the result of its own shop only
 
-Status: BUILDING (gates running)
+Status: CODE FINAL (gates green in lane; waits for the code review)
 CI tier: pending full
 Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: permissions, company separation, money read; one migration (0353, provisional), reads only. "Shop" is only an example: the company names its own kind (shop, department, depot). Design read by `claude/review-ONE-SHOP-ROLE-1` (7094872ce, on 0ac578143): the approach stays, three points, all built (below).
 
@@ -41,7 +41,13 @@ Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: per
 ## Controls
 `test/evidence/ONE-SHOP-ROLE-1.expected-red.json`, eleven, all red for their declared reason and restored. Twelve older ones follow the two functions to 0353 with their text unchanged. Run red and restored: `role-choices-all-rights-take-none`, `role-choices-wait-in-sql`, `kc1-open-in-sign-in`. NOT run red here, for the orchestrator: `aba-closed-database`, `batch-268-price-kind-open-in-sql`, `b272-income-months-open-in-sql`, `clock-fix-credit-waits-in-sql`, `link-days-closed-in-sql`, `prepaid-open-in-sql`, `rc-closed-in-sql`, `su-closed-in-sql`, `sg275-ready-list-open-in-sql`.
 
-@@GATES@@
+## Gates
+Sandbox, Node 22.22.2, PostgreSQL 16.
+- PostgreSQL, green: the four files above, `role-choices` 12, `role-choices-role` 1, `result-report`, `-bill`, `-clicks`, `result-marks-same`, `-journal`, `-bill`, `-credit`, `goods-marks-same`, `-taken`, `first-page`, `role-reads`, `batch-270-joined`, `application-grants` 4, `engine-grants-explicit` 6, `migrations` 10 (on a cluster that sorts by bytes, as GitHub's; three are red with en_US order).
+- All unit parts, compiler 241, integration, compile time 5: green. Three inventories were red first and have their entry now: capability rows, the language decision, the list of buttons. `customization-timeline-view` ran out of time on the busy machine and is green alone.
+- Architecture: the whole run was cut off at 25 minutes in `test-lock-observability`; what stands after it was run apart, green. Red, for want of Docker or a user who is not root: the three "matrix pre-lock guard" tests, "matrix lock and legacy-process waits", "refuses to run when it cannot record its lease".
+- Types, eslint and prettier of changed files, boundaries, app release, schema check, `regen-shared --check`, static check of all 8,086 controls: green.
+**Not verified:** full CI; `check:language-coverage` and `check:reachability` (they need a CI run); the fresh-tenant picture; the forms clicked in a browser; `test-lock-observability` to its end.
 
 ## Filed
 - Who named themselves while they still could, and then lost that right, keeps that shop until somebody changes it.
