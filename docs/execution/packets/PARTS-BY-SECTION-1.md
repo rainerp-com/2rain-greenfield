@@ -1,6 +1,6 @@
 # PARTS-BY-SECTION-1: one work order for several sections, each part's cost under its own section
 
-Status: BUILDING
+Status: BUILDING (code final, waits for the review)
 CI tier: pending full
 Branch `packet/PARTS-BY-SECTION-1` from `packet/BATCH-274` 2d55460ef. Critical: cost figures, one migration (0327, provisional). "Section" is only an example: the company names its own record type (a section of a job, a machine of a repair, a place of a hire). No new role, permission, ledger role, account, tax rule or kind of change; nothing is posted.
 
@@ -54,10 +54,15 @@ Branch `packet/PARTS-BY-SECTION-1` from `packet/BATCH-274` 2d55460ef. Critical: 
 - **LINE-LIST-WITHIN-1:** the line editor's list of sections shows other jobs' too (refused in words, nothing saved); `reference.within` narrows only lists a parent owns, so the shared editor has to change.
 
 ## Controls (`test/evidence/PARTS-BY-SECTION-1.expected-red.json`, 14)
-Nine from the first session (red there; not run again but `pbs-into-closed-month`, whose text moved): `pbs-other-job-refused`, `pbs-only-where-one`, `pbs-later-cost-forgotten`, `pbs-return-forgotten`, `pbs-move-rewrites-months`, `pbs-into-closed-month`, `pbs-cost-told`, `pbs-margin-without-parts`, `pbs-linked-counted-twice`. Five new, red and restored: `pbs-other-door`, `pbs-agreed-again` (the work order changes while the writer waits for its lock), `pbs-a9-others`, `pbs-same-right`, `pbs-slip-waits`. All 7,772 entries still name live text.
+All 14 run by the runner on this branch, each red for its declared reason, then restored green: `pbs-other-job-refused`, `pbs-only-where-one` (it broke the whole migration before, by a `$$` the runner writes as `$`; it changes one word now), `pbs-later-cost-forgotten`, `pbs-return-forgotten`, `pbs-move-rewrites-months`, `pbs-into-closed-month`, `pbs-cost-told`, `pbs-margin-without-parts`, `pbs-linked-counted-twice`; for the button `pbs-other-door`, `pbs-agreed-again` (the work order changes while the writer waits for its lock), `pbs-a9-others`, `pbs-same-right`, `pbs-slip-waits`. No older control was deleted or changed in this session; all 7,772 entries still name live text.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8)
-@@GATES@@
+- Types, eslint on every changed file, `regen-shared --check`, boundaries, app release check, database snapshot check (327 migrations, no drift): clean. The replay snapshot comes out the same.
+- **PostgreSQL**, tests passed, none failed: `parts-by-section` 8, `-moved` 7, `-billed` 4, `-button` 8, `proof2-make-build` 19, `link-set-later` 17, `line-host` 12, `cost-plan` 11, `structure-writers` 6, `line-host-automation` 1, `line-host-clicks` 1 (Chromium). After most of them only the page's markup moved to another file and test lists changed; `-button` ran again on that.
+- **Compiler and integration:** 729; the two time budgets refused to measure on a busy machine and passed alone (7 of 7).
+- **Unit, full:** 7,008, 8 failed, all accounted for: `learn-tour` and `merge-points-at` were this packet's lists, cured and green; `language-conformance-ledger` (out of memory) and `fab-project-discovery` (4, a 90 s limit) passed alone; `new-change-kind` 1 is red on the base 2d55460ef too. `compile-perf-combined` failed beside the other runs and passed alone (5 of 5).
+- **Architecture:** 455. This packet's own (markup outside the registry, two tables without a tenant class, a new member of the design language) are cured and their files green. **Left for the orchestrator, by name:** in `dependency-boundaries` "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "... does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains"; in `repository-hygiene` "matrix lock and legacy-process waits fail busy"; in `test-lock-observability` "the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease" (a real Docker, or not root).
+- **Red without this packet, for the join:** `test-lock-observability` "each derived container-bearing entry point ..." and "the matrix downgrades only after ...": `declare-result-mark-customize.test.ts` reaches a database world by its imports.
 
 ## Not verified
 Hosted CI and the full matrix; the button in a real browser or at phone width (the test presses it over HTTP); a real model call.
