@@ -84,6 +84,21 @@
           "file": "test/postgres/line-prices.test.ts",
           "name": "a later price changes no saved line",
           "expected": "10.00"
+        },
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "a lump sum stays when a remark is edited",
+          "expected": "108.00"
+        },
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "a check refuses the new price: the old one stays and says so",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "the page of an order with 100 lines",
+          "expected": "did not match"
         }
       ]
     },
@@ -101,6 +116,21 @@
           "file": "test/postgres/line-prices.test.ts",
           "name": "12 to 8 on an open line gives 80.00",
           "expected": "80.00"
+        },
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "a lump sum stays when a remark is edited",
+          "expected": "80.00"
+        },
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "a typed 9.75 stays until it is emptied",
+          "expected": "Typed over"
+        },
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "a check refuses the new price: the old one stays and says so",
+          "expected": "did not match"
         }
       ]
     },
@@ -395,6 +425,11 @@
           "file": "test/unit/line-prices.test.ts",
           "name": "the exact price stays hidden with the price while its rule is off",
           "expected": "deep-equal"
+        },
+        {
+          "file": "test/unit/line-prices.test.ts",
+          "name": "where the price is off a page, the exact one and its notes are too",
+          "expected": "did not match"
         }
       ]
     }
