@@ -93,19 +93,20 @@ test(
         await nothing();
 
         const shorter = await changeDates(on, '2026-05-06T10:00');
-        const tooMuch =
-          'That is CAD 112.00 too much: give a credit for CAD 112.00 on HI-';
-        says(shorter.shown, tooMuch);
-        await shorter.press();
-        // Generate names the invoice and the days of each part of it too.
         says(
-          (await on.prepare()).shown,
-          'That is CAD 112.00 too much: HI-',
-          '100.00 too much',
-          '12.00 too much',
-          ' For it, give a credit for CAD 112.00 on HI-',
+          shorter.shown,
+          'That is CAD 112.00 too much: give a credit for CAD 112.00 on HI-',
         );
-        says(words(await on.get()), tooMuch);
+        await shorter.press();
+        // Generate and the record name the invoice and the days of each part too.
+        for (const page of [(await on.prepare()).shown, words(await on.get())])
+          says(
+            page,
+            'That is CAD 112.00 too much: HI-',
+            ', 4 to 7 May 2026, 100.00 too much',
+            ', 4 to 7 May 2026, 12.00 too much',
+            ' For it, give a credit for CAD 112.00 on HI-',
+          );
         for (const [of, amount] of [
           ['30000', '100'],
           ['3600', '12'],
