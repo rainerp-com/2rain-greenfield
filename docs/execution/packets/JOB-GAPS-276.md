@@ -1,13 +1,14 @@
 # JOB-GAPS-276 — small gaps of a job: a kit brings its prices, an action asks for a line, for a photo and for a price
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Lane 2026-12-26, `packet/JOB-GAPS-276` from `packet/BATCH-274` 610cd3762. PROOF-3 rows (1), (2), (9). One migration, 0327 (the closed parts of the sign-in, one text with all rows). Two reader rungs, 240 and 241. All three numbers are provisional. No permission, role, account, tax rule or dependency. No question for the owner.
+Code review: ACCEPT at 50f60bfd0, no blocking point. Its three points for the lane are done after it, and that later code is not reviewed yet: `costsOf` made public, `givenNumbersOf`, one sentence.
 
 ## Built
-1. **A ready-made list brings its prices.** “Fill lines from a linked record” lists amounts beside the other fields (“Copy where the currency is the same”). At the press the currency is read on both sides. The same: copied to the cent, never multiplied. Another, or none: left empty, and the review and the result say which met which; nothing is converted. Whoever may not see the amount (a role it is hidden from, a price made of an item's cost, a price agreed with a customer) adds the lines without it and reads only that. New: `lineFills[].amounts`, rung 241. Reused: the fill's form, review, digest, claim and one writer; the currency every amount already names; the rule for hidden fields.
+1. **A ready-made list brings its prices.** “Fill lines from a linked record” lists amounts beside the other fields (“Copy where the currency is the same”). At the press the currency is read on both sides. The same: copied to the cent, never multiplied. Another, or none: left empty, and the review and the result say which met which; nothing is converted. Whoever may not see the amount (a role it is hidden from, a price made of an item's cost, a price agreed with a customer) adds the lines without it and reads only that. Where the list's price is made of a cost, the form and the approver's text say that this price is then hidden on every line of the filled type, also one typed by hand, from people who may not see costs. New: `lineFills[].amounts`, rung 241. Reused: the fill's form, review, digest, claim and one writer; the currency every amount already names; the rule for hidden fields.
 2. **An action needs a line in a named list** (`hasLine`, refuse or warn, rung 240): one more condition of a move, checked by the single state writer. An archived line does not count.
-3. **An action needs a price** (`numberGiven`): the condition that asks for a text also takes an optional number or amount the owner built. No rung: the stored condition is the one that exists. 0 counts as filled in. A guard rule could not do it: it does not take an amount whose currency stands on the record.
+3. **An action needs a price** (`numberGiven`): the condition that asks for a text also takes an optional number or amount the owner built. No rung: the stored condition is the one that exists. 0 counts as filled in. The number a lookup writes by itself is not offered. A guard rule could not do it: it does not take an amount whose currency stands on the record.
 4. **An action needs a photo** (`filesGiven`): the form writes the guard rule the service already checks. No engine code, no rung.
 
 2 to 4 are each on Customize's “Rule on an action”, in the assistant's list and in the approver's text, in one wording.
@@ -44,7 +45,11 @@ Release digests and the approver's text are the same bytes (`company-rule.test.t
 Older ones that point at the new text, run red and restored: `credit-limit-open-for-staff`, `batch-266-shares-closed-for-staff`, `batch-268-prepared-` and `-corrections-closed-for-staff`, `mt-open-in-database`, `chart-closed-in-the-database`, `b271-waiting-lines-open-for-staff`, `papers-linked-closed-for-staff`. None deleted.
 
 ## Gates
-@@GATES@@
+Sandbox, Node 22.22.2, PostgreSQL 16. No workflow dispatched.
+- PostgreSQL, 19 files, 0 failed. New: `job-gaps-276` 6 and `job-gaps-276-rights` 4 (a copied cost on the page, in the history and from the assistant; two steps in one press; an approval), both on the last code. On 346c39c35, before the review's points: `line-fill` 1, `-member` 1, `-append` 1, `logic-block-line-fill` 1, `given-text` 7, `guard-move` 7, `x3-guarded-moves` 9, `role-reads` 12, `record-facts` 2, `-linked` 6, `-many` 3, `taken-line` 9, `proof-make-price` 12, `fab-gaps-3-s1` 2, `structure-writers` 6, `record-follows-doors` 5, `staff-open-kinds` 1.
+- Unit, compiler, integration and architecture files that reach the changed code, 246 files on 346c39c35: 3,424 tests passed, 3 red. `line-host` pins the newest rungs: it names 240 and 241 now, green. `language-conformance-ledger` was ended for want of memory: alone 24 of 24. “matrix lock and legacy-process waits fail busy at their bounded deadline” needs Docker. After the review's points 16 of these files again, 263 tests passed; red only that same one.
+- Types, ESLint and prettier on touched files, app and demo release, `regen-shared --check`, packing, expected-red validate (7,762), `git diff --check`: clean. Database picture on `C.UTF-8`: 327 migrations, one line changed.
+- **Not run:** full CI, the other PostgreSQL, unit and architecture files, a production build, browser specs, `check:language-coverage`.
 
 ## For the join
 - PROOF-3 is not in this base. Its `proof3-refusals` stays green: it puts the price among the plain fields of a fill, which is still refused in those words, and reads the save-check form, which still lists no photo. Its rows S28, 15 and 25 of `PROOF-2-list.md` meet the ones put right here: keep both facts.
@@ -58,4 +63,6 @@ Older ones that point at the new text, run red and restored: `credit-limit-open-
 - A plain number a fill already copied (not an amount) is not followed as a cost when it starts from one: older than this packet, not changed.
 - Where a condition or a save check names a price, hiding that price from a role is refused, as before.
 - The price is asked for by its one action; a second action into the same stage needs its own rule.
-- The six architecture tests that need Docker or a user who is not root.
+- Going back to a release without the fill: a price made of a cost and already copied is no longer followed. Buttons that make records have the same gap; cure both together.
+- The digest of a review still holds the list's own header, as before.
+- An amount whose currency stands neither on the line nor on its record is refused by the compiler with a code, not a sentence.
