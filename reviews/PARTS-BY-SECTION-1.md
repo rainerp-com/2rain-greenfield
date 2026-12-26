@@ -1,4 +1,48 @@
 Verdict: REVISE
+7fd659a75bbb5ffe0d5584ea36c6450432ee3cae
+# PARTS-BY-SECTION-1: code review (diff from 2d55460ef read; nothing was run)
+FOR THE LANE. The design read's points B1, B2, B4, B5 and R1 to R8 are built (B3 filed by ruling, R6 only on the button's page), and the button is closed as it should be. Three points remain, each small. Cure them with one test each and push; the next read is of these three only.
+
+## Blocking
+**C1. A condition approved earlier on a LINE's own stage no longer compiles.** `packages/canonical-model/src/record-fact.ts:291-299` (and `waitsThroughLines`, :330).
+`linkedHereOf` now always goes from a line to its record. But a line table may have stages of its own (LINE-ROWS-1; `authoring-rules.ts`), and until this packet the condition "every linked record is in one of these stages" took that line type with ITS stages.
+Scenario: a hire has lines "Machines" with the stages Out and Back, each naming a machine. "Retire" on a machine waits until every such line is Back; approved and in use. After this packet the stages offered are those of the hire (Draft, Open, Closed), `Back` is not among them, `problem` answers, and the company can publish no change of any kind any more. Where the hire has no stages the link is not found at all: the same. So "a design approved before compiles to the same bytes" does not hold.
+Cure: go to the record above only where the line type has no active state machine of its own; otherwise exactly what stood there. `waitsThroughLines` with the same test, or such a design also gets reader 240 and other bytes. Test: a line table with its own stages, a condition on them, compiled at the base and here: equal.
+
+**C2. `line_cost_read` keeps `own` and `host` of the LAST rule only.** `db/migrations/0327_line_cost_places.sql:232`, used after the loop at :269, :278 and :281. The rules come out of a join without an order, so which one is last is chance. Nothing refuses such a design: `declareCostPlan` offers both, `lineStockDeclarationProblem` only refuses `named === host`.
+(a) A job takes parts on lines of its own and on its work orders, and both kinds of line name a section. Own line: 1 part for the gate, 7.25. Work order: 3 for the frame, 21.75. On the job's page, with the job's own rule last: Frame 21.75, Gate 7.25, "Not from a line: bills, journals and the rest" -21.75, together 7.25. Nobody ever booked -21.75. With the other rule last the rows are 29.00 and what the job's own books hold beside the parts (a bill of 98.00) is missing.
+(b) A section that is named by work order lines and whose own lines name something in turn. With its own rule last `own` is false: the column of its parts falls out of its margin (600.00 billed, 21.75 of parts: the page says 600.00, not 578.25).
+Cure: keep both per rule. The remainder is the record's books less ONLY the parts of the rules in which the record is the host; "its own parts" (totals, months, moves, waiting, `own`) come only from the rules in which it is the one named. Or, if one page cannot say both, refuse the second declaration in words at Customize and in the compiler. Test (a) with these figures: 21.75, 7.25, no third row, together 29.00.
+
+**C3. Where every line MUST name its section, the choice cannot be made.** `packages/customization/src/apply/declare-cost-plan.ts:163-175` against `packages/compiler/src/conformance.ts:2642`.
+`waysToCount` lists a required link, `lineMover` makes the button for it (`classifyLinkDependents` does not look at `required`), and the compiler refuses every set action on a required link. An owner who made "For section" required with the line table, the most careful setup there is, chooses "Count the parts of each line" and gets COMPILER_SET_RELATION_UNSUPPORTED.
+Cure: no mover for a required link (the writer refuses it anyway, `MODULE_LINK_SET_REQUIRED`); the sentence for "keeps what it names" then has to say that the link is required, not that something else holds it. Test: required link, chosen, compiled, no setter. (If the button is wanted there too: that is a ruling, not this packet.)
+
+## Read and found right
+- **Money.** Every figure comes from the movements and the entry's day; the later cost from the entry's own cents by record. Both issuers of `stock_cost_shares` (0261, 0288) write their shares in one statement after the entry, so the trigger sees all of them. An undo mirrors. Part returns, months, a move there and back, a move behind closed books, finished goods and the linked table each count once. A line with parts out cannot be removed, sent to another record or given another item, so nothing leaves with it. One line table has one stock setting (`lineStock.duplicate`): no rule is read twice.
+- **The day:** the company's business day, else the first open day, never before the last move; it is part of what is agreed to.
+- **The button.** One writer, one mark (line, record, action and target); API, assistant, workflow, linked step and set reach the writer without it. Line, then record, then section: ADR-0094 point 9. Read again under the locks. The line's edit right, its change approval, its record's stage, a waiting slip and an issued bill are asked as for an edit; a waiting move approval is bound to the image it was asked for.
+- **Another job:** all three places where a line is created and every update, link change, move and restore pass `costForKept`. Create and "the record goes to another job" meet on the record's row; the section is held FOR SHARE before it is read.
+- **Rights.** No amount without the cost right and the right to read the record: page, digest, refusal, history, task journal. The digest without the right is made without the amount, so it cannot be guessed back.
+- **0327.** Both tables: forced row security, no grant, append-only; five functions granted, all with a fixed search_path; every read by tenant and environment. No earlier function stated again. `declareCostPlan` stays closed as a kind, so `staff_member_closed_part` needs no row for it.
+- **`surface-contract.ts`** leaves the action out of forms and commands; it opens nothing.
+
+## Filed (one line each, no round)
+- **Later costs booked before 0327** have no cents per movement: the work order shows them under "Not from a line", the section does not. Freight of 0.30 then: 14.50 instead of 14.70. Fine while there is no live company (ADR-0066); say it in the record, and in the approver's sentence before the first one.
+- **For the orchestrator:** the condition through a line is a new part of `guardMove`, a kind that can be opened for a company in the real sign-in, and its text cannot be told from the old condition there. Accept that, or give it a marker and a row in the closed list.
+- Lines that named a section of another job BEFORE the choice was made: every later write of that work order is refused until the line is put right, its stages too. The approver should read how many there are.
+- `line_cost_place`, `_stray` and `_move` find the line by its id without the company, and an id is only unique within one company. The creation check happens to refuse a second one; pass the company.
+- The books closed by somebody in the very second of a move: the day agreed to is read before `line_cost_place` works it out again, and nothing holds the close.
+- Who sees the posted cost but not what items cost loses the margin of the work order as well, on a design with this choice.
+- Two moves on one work order whose link also fills a value that is added up: both hold the record FOR SHARE and then write it; one gets a deadlock. No data is lost.
+- An issued bill and a change approval of the line are not tested with the button (the record says so).
+
+## At the join
+Four files `parts-by-section*`, `cost-plan`, `link-set-later`, `line-host`, `line-host-automation`, `line-rows`, `record-stays`, `billed-stands`, `proof2-make-build`, the 0261 and 0288 stock cost files (new trigger on their table); unit `record-facts`, `record-wait-ring`, `parts-by-section`, `merge-points-at`; the 14 controls plus one for C2; the six architecture tests the record names (real Docker, not root); snapshot and `regen-shared --check` after the numbers 0327 and 240 are final.
+
+---
+# Below: the design read, as it stood
+Design verdict then: REVISE
 ba32907aaf76d82a2f9bb2756c56b141d8d3aa73
 # PARTS-BY-SECTION-1: design read (the design and the code it relies on at 2d55460ef; nothing was run)
 FOR THE LANE. The way is right and stays: one key `costFor` on "Lines take stock", cost read by movement, no posting function stated again, no new right, account or kind of change, and no mark of the books (that decision is confirmed). It is general and off by default. Go on building with it. Five points are missing or give a wrong figure. Each has a cure below; change the design in the same push as the code. No new round for wording.
