@@ -1,4 +1,4 @@
-// postgres-suite: postgres-731 (estimate 100 s)
+// postgres-suite: postgres-729 (estimate 100 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -262,7 +262,7 @@ test(
             assert.deepEqual(
               (await machines(made.recordId)).map((m) => m.amount).sort(),
               ['1440000', '30010'],
-              'a line of 0.00 is no journal line',
+              'not one journal line for each machine that cost something',
             );
             assert.deepEqual(await w.books(owner), {
               '1500 -': 1_470_010,
@@ -368,7 +368,11 @@ test(
                 },
               }),
             );
-            assert.notEqual(told, 'admitted');
+            assert.notEqual(
+              told,
+              'admitted',
+              'another entry was posted than the one that was approved',
+            );
             assert.match(told, /previewChanged|changed/u);
             assert.deepEqual(await w.books(owner), {});
           },

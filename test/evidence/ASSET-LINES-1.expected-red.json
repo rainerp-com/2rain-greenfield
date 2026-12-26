@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "ASSET-LINES-1",
+  "entries": [
+    {
+      "name": "al-each-machine-its-own-line",
+      "claim": "Money: each line of a supplier's bill on a fixed asset account is a journal line of its own, so two machines are never one cost that one asset depreciates and disposes of.",
+      "file": "db/migrations/0353_asset_lines.sql",
+      "original": "IS DISTINCT FROM ('payable','debit')",
+      "replacement": "IS DISTINCT FROM ('payable','nothing')",
+      "test": {
+        "files": ["test/postgres/asset-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asset-lines.test.ts",
+          "name": "two loaders of 14,400.00: two journal lines, each with its bill line",
+          "expected": "two machines on one bill became one journal line"
+        },
+        {
+          "file": "test/postgres/asset-lines.test.ts",
+          "name": "two machines, each with its own start, depreciation and disposal",
+          "expected": "two machines on one bill became one journal line"
+        },
+        {
+          "file": "test/postgres/asset-lines.test.ts",
+          "name": "machines beside costs: the costs are added up as before",
+          "expected": "not one journal line for each machine that cost something"
+        },
+        {
+          "file": "test/postgres/asset-lines.test.ts",
+          "name": "void: each line has its mirror, and nothing is left",
+          "expected": "two machines on one bill became one journal line"
+        },
+        {
+          "file": "test/postgres/asset-lines.test.ts",
+          "name": "approved before and posted after: nothing posts, it is reviewed again",
+          "expected": "another entry was posted than the one that was approved"
+        }
+      ]
+    },
+    {
+      "name": "al-machine-bears-its-own-tax",
+      "claim": "Money: the tax nobody claims back is part of the cost of the machine whose line bears it, not of the other one on the bill.",
+      "file": "db/migrations/0353_asset_lines.sql",
+      "original": "WHERE p->>'lineId'=l->>'lineId'),0) AS amount",
+      "replacement": "),0)*(l->>'base')::numeric/nullif((SELECT sum((o->>'base')::numeric) FROM jsonb_array_elements(facts->'lines') o),0) AS amount",
+      "test": {
+        "files": ["test/postgres/asset-lines-taxed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asset-lines-taxed.test.ts",
+          "name": "each machine on a taxed bill carries its own tax, and one is not credited away",
+          "expected": "the tax nobody claims back is not on the machine that bears it"
+        }
+      ]
+    }
+  ]
+}
