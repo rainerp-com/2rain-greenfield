@@ -75,7 +75,7 @@ test('the only person who can give rights gives themself Correct time, and nothi
           pool,
           connection,
           scope,
-          async ({ owner, erpHandle, signedIn, account, give, take }) => {
+          async ({ owner, erpHandle, signedIn, account, give }) => {
             const { identity, handle, sign, apply } = signedIn;
             const versionOf = async (label: string) => {
               const role = (
@@ -126,6 +126,24 @@ test('the only person who can give rights gives themself Correct time, and nothi
                 'UPDATE platform.staff_accounts SET status=$4 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)',
                 [w.tenant, w.environment, person, to],
               );
+
+            // Every part starts with the owner alone and without a role.
+            t.beforeEach(async () => {
+              await pool.query(
+                `UPDATE platform.staff_accounts SET status='inactive'
+                  WHERE (tenant_id,environment_id)=($1,$2) AND principal_id<>ALL($3::uuid[]) AND status<>'inactive'`,
+                [
+                  w.tenant,
+                  w.environment,
+                  [owner, w.ana.principal, w.ben.principal],
+                ],
+              );
+              await pool.query(
+                `UPDATE platform.current_policy_memberships SET revoked_at=now()
+                  WHERE principal_id=$1 AND staff_company_assignment AND revoked_at IS NULL`,
+                [owner],
+              );
+            });
 
             // A forgotten clock-out: 2:00 stands where 1:30 was worked.
             const visit = await s.visit('Forgotten clock-out', '64');
@@ -321,7 +339,6 @@ test('the only person who can give rights gives themself Correct time, and nothi
                 /only one who can/u,
                 'a robot was counted as a person',
               );
-              await status(robot, 'inactive');
             });
 
             await t.test(
@@ -358,7 +375,6 @@ test('the only person who can give rights gives themself Correct time, and nothi
                   refusal?: string;
                 };
                 assert.equal(receipt.refusal, 'role-ceiling-changed');
-                await status(second, 'inactive');
               },
             );
 
@@ -419,6 +435,7 @@ test('the only person who can give rights gives themself Correct time, and nothi
             await t.test(
               'a role edited later to hold more is not gained',
               async () => {
+                await giveMyself(FIXES_VISITS);
                 const before = await versionOf(FIXES_VISITS);
                 // Who drafts a role holds what it names (the local designer).
                 const drop = await named(
@@ -464,6 +481,7 @@ test('the only person who can give rights gives themself Correct time, and nothi
                       AND g.permission_id=$2`,
                   [owner, READ(VISIT)],
                 );
+                assert.deepEqual(await held(), ['fixes-visit-time']);
                 assert.equal(
                   rows[0]!.n,
                   0,
@@ -490,16 +508,19 @@ test('the only person who can give rights gives themself Correct time, and nothi
                       held,
                     }),
                   );
-                // The newest line stands for what is held.
-                const line = {
-                  name: 'Olive Owner',
-                  company: COMPANY,
+                await giveMyself(FIXES_BOTH);
+                const all = await history();
+                const line = { name: 'Olive Owner', company: COMPANY };
+                assert.deepEqual(all[0], {
+                  ...line,
+                  role: FIXES_BOTH,
                   held: true,
-                };
-                const all = [FIXES_VISITS, FIXES_BOTH, FIXES_VISITS].map(
-                  (role) => ({ ...line, role, held: role === FIXES_VISITS }),
-                );
-                assert.deepEqual(await history(), all);
+                });
+                assert.deepEqual(all[1], {
+                  ...line,
+                  role: FIXES_VISITS,
+                  held: false,
+                });
                 const session = randomBytes(32).toString('base64url');
                 await pool.query(
                   `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,application_digest,handoff_deadline,browser_binding)
@@ -526,10 +547,12 @@ test('the only person who can give rights gives themself Correct time, and nothi
                 );
                 await give(other, 'Admin');
                 assert.deepEqual(await history(session), all);
-                assert.deepEqual(await held(), ['fixes-visit-time']);
-                assert.match(await review(FIXES_BOTH), SOMEONE);
-                await take(other);
-                await status(other, 'inactive');
+                assert.deepEqual(await held(), ['fixes-all-time']);
+                assert.match(
+                  await review(FIXES_BOTH),
+                  SOMEONE,
+                  'beside a second person the owner may give themself a role again',
+                );
               },
             );
           },

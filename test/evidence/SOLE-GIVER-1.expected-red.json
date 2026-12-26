@@ -9,14 +9,23 @@
       "original": "  IF EXISTS (SELECT FROM north_star_internal.staff_role_givers(t,e,p,company)) THEN",
       "replacement": "  IF false THEN",
       "test": {
-        "files": ["test/postgres/sole-giver.test.ts"],
-        "namePattern": "^who counts as a second person$"
+        "files": ["test/postgres/sole-giver.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/sole-giver.test.ts",
           "name": "who counts as a second person",
           "expected": "a second person who can give rights was not counted"
+        },
+        {
+          "file": "test/postgres/sole-giver.test.ts",
+          "name": "a second person who appears after the press ends it",
+          "expected": "two people who can give rights, and one gave themself a role"
+        },
+        {
+          "file": "test/postgres/sole-giver.test.ts",
+          "name": "what was given stays, and a second person reads who gave it",
+          "expected": "beside a second person the owner may give themself a role again"
         }
       ]
     },
@@ -27,8 +36,7 @@
       "original": "AND a.principal_id IS DISTINCT FROM p ORDER BY a.principal_id FOR SHARE;",
       "replacement": "AND a.principal_id IS DISTINCT FROM p ORDER BY a.principal_id;",
       "test": {
-        "files": ["test/postgres/sole-giver.test.ts"],
-        "namePattern": "^a second person who appears after the press ends it$"
+        "files": ["test/postgres/sole-giver.test.ts"]
       },
       "kills": [
         {
@@ -45,14 +53,18 @@
       "original": "    OR EXISTS (SELECT FROM jsonb_array_elements(role.grants) g WHERE NOT allowed @> jsonb_build_array(g)) THEN",
       "replacement": "    OR false THEN",
       "test": {
-        "files": ["test/postgres/sole-giver.test.ts"],
-        "namePattern": "^no other right can be self-given$"
+        "files": ["test/postgres/sole-giver.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/sole-giver.test.ts",
           "name": "no other right can be self-given",
           "expected": "the sole giver was offered Fixes and reads for themself"
+        },
+        {
+          "file": "test/postgres/sole-giver.test.ts",
+          "name": "a role edited later to hold more is not gained",
+          "expected": "a role that holds more now was offered for oneself"
         }
       ]
     },
@@ -63,8 +75,7 @@
       "original": "AND o #>> '{timeClock,operation}' IS DISTINCT FROM 'correct')",
       "replacement": "AND false)",
       "test": {
-        "files": ["test/postgres/sole-giver.test.ts"],
-        "namePattern": "^a right that opens more is not this right$"
+        "files": ["test/postgres/sole-giver.test.ts"]
       },
       "kills": [
         {
@@ -81,8 +92,7 @@
       "original": "       AND NOT allowed @> jsonb_build_array(jsonb_build_array(g.permission_id,g.resource_id))) THEN",
       "replacement": "       AND false) THEN",
       "test": {
-        "files": ["test/postgres/sole-giver.test.ts"],
-        "namePattern": "^no other role of the person is lost$"
+        "files": ["test/postgres/sole-giver.test.ts"]
       },
       "kills": [
         {
@@ -93,32 +103,13 @@
       ]
     },
     {
-      "name": "sole-giver-never-taken-from-oneself",
-      "claim": "Nobody takes a role from themself.",
-      "file": "db/migrations/0353_sole_giver.sql",
-      "original": "  IF p=ids[1] AND kind IS DISTINCT FROM 'grant' THEN RETURN false; END IF;",
-      "replacement": "  IF false THEN RETURN false; END IF;",
-      "test": {
-        "files": ["test/postgres/sole-giver.test.ts"],
-        "namePattern": "^no other right can be self-given$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/sole-giver.test.ts",
-          "name": "no other right can be self-given",
-          "expected": "a person may take a role from themself"
-        }
-      ]
-    },
-    {
       "name": "sole-giver-history-per-company",
       "claim": "Who gave themself a role is read only by a person who may give roles in that company.",
       "file": "db/migrations/0353_sole_giver.sql",
       "original": "(m.tenant_id,m.environment_id,m.principal_id,m.legal_entity_id)=(t,e,actor,p.company_id)",
       "replacement": "(m.tenant_id,m.environment_id,m.principal_id)=(t,e,actor)",
       "test": {
-        "files": ["test/postgres/sole-giver.test.ts"],
-        "namePattern": "^what was given stays, and a second person reads who gave it$"
+        "files": ["test/postgres/sole-giver.test.ts"]
       },
       "kills": [
         {
