@@ -5,9 +5,9 @@
     {
       "name": "cost-home-press-without-arrivals",
       "file": "packages/compiler/src/document-stock-dependencies.ts",
-      "claim": "Without the built-in records a costed step asks for the read of every arrival: were it to ask for stock movements alone, whoever takes goods would read their average cost.",
+      "claim": "Without the built-in records a costed step asks for the read of every arrival AND of its lines, where the unit cost stands: were it to ask for the arrivals alone, who may not read the lines would be told the average cost at a take.",
       "original": "  return own ? [...reads, ...own] : reads;",
-      "replacement": "  return reads;",
+      "replacement": "  return own\n    ? [...reads, ...own.filter((r) => !r.entityId!.endsWith('_lines'))]\n    : reads;",
       "test": {
         "files": ["test/postgres/cost-home-rights.test.ts"],
         "namePattern": "^COST-HOME-1: a cost made of an owner’s own arrivals is told to who may read them all$"
@@ -15,17 +15,7 @@
       "kills": [
         {
           "file": "test/postgres/cost-home-rights.test.ts",
-          "name": "without the read of custom_arrivals: on no page",
-          "expected": "a costed take is worked out for them"
-        },
-        {
-          "file": "test/postgres/cost-home-rights.test.ts",
           "name": "without the read of custom_arrivals_lines: on no page",
-          "expected": "a costed take is worked out for them"
-        },
-        {
-          "file": "test/postgres/cost-home-rights.test.ts",
-          "name": "without the read of custom_deliveries: on no page",
           "expected": "a costed take is worked out for them"
         },
         {
