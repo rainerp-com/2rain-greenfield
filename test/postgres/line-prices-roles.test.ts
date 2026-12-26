@@ -72,7 +72,7 @@ test(
           },
         },
       ]);
-      const { read, ship } = await technicianOf(w);
+      const { read, ship, technician } = await technicianOf(w);
       await ship(
         'Technicians do not see what suppliers ask',
         hide(SUPPLIER_PRICES, field(`${SUPPLIER_PRICES}_price`)),
@@ -105,6 +105,40 @@ test(
           assert.doesNotMatch(JSON.stringify(one.values), /2\.37|23\.7/u);
         assert.doesNotMatch(JSON.stringify(seen.values), /X-77/u);
       });
+
+      await t.test(
+        'nor how many and since when, hidden by themselves',
+        async () => {
+          await w.ship(
+            [
+              {
+                name: 'They see the price, not from how many or since when',
+                draft: () =>
+                  hide(
+                    SUPPLIER_PRICES,
+                    field(`${SUPPLIER_PRICES}_from_quantity`),
+                    field(`${SUPPLIER_PRICES}_valid_from`),
+                  ),
+              },
+            ],
+            'instead',
+          );
+          await technician();
+          await p.supplierPrice(bolt, supplier, '100', '2.11', {
+            valid_from: '2026-07-01',
+          });
+          const many = await p.line(buy, bolt, '120', {}, BUY_LINES);
+          assert.match(
+            String((await p.shown(many, BUY_LINES))[2]),
+            /from 100, since 2026-07-01/u,
+          );
+          const seen = await read(BUY_LINES, many);
+          assert.doesNotMatch(
+            JSON.stringify(seen.values),
+            /from 100|since 2026-07-01/u,
+          );
+        },
+      );
 
       const orderRules = [
         { name: 'Orders from the lists', draft: () => orderPrice },

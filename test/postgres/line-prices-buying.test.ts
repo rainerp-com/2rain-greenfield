@@ -130,6 +130,42 @@ test(
               const started = review.fields[`line_${bolt}_price`];
               assert.equal(started, wanted >= 100 ? '2.2' : '2.5');
               const count = await p.count();
+              // Another currency on the order: the price in dollars of here goes.
+              const [currency, price] = [
+                `order_${x}_currency`,
+                `line_${bolt}_price`,
+              ];
+              for (const step of ['make', 'again']) {
+                const other = await p.confirm(
+                  review,
+                  { ...more, [currency]: 'USD' },
+                  undefined,
+                  step,
+                );
+                assert.equal(other.fields[price], '', step);
+                assert.match(other.text, /No price of this supplier in USD/u);
+                assert.equal(
+                  await p.count(),
+                  count,
+                  'made in another currency',
+                );
+                // Back again, and it is found anew.
+                const back = await p.confirm(
+                  other,
+                  { ...more, [currency]: 'CAD' },
+                  undefined,
+                  'again',
+                );
+                assert.equal(back.fields[price], '2.2');
+              }
+              // What a person typed over it stays, whatever the currency.
+              const typed = await p.confirm(
+                review,
+                { ...more, [currency]: 'USD', [price]: '2.35' },
+                undefined,
+                'again',
+              );
+              assert.equal(typed.fields[price], '2.35');
               const told = await p.confirm(review, more);
               assert.equal(told.fields[`line_${bolt}_price`], '2.2');
               if (started !== '2.2') {

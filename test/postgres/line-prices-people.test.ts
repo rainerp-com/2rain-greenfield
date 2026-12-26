@@ -348,6 +348,48 @@ test('another customer: the lines ask again, a typed price stays', async () => {
   assert.deepEqual((await s.shown(LINES, lines[0]!)).slice(0, 2), [3, 6]);
 });
 
+test('another customer with two equal prices: refused, nothing half done', async () => {
+  const s = await shop();
+  const [easy, twice] = [await s.item('EASY'), await s.item('TWICE')];
+  const [first, second] = [await s.party('One'), await s.party('Two')];
+  for (const [name, of, price, whose] of [
+    ['E1', easy, '4', first],
+    ['E2', easy, '3', second],
+    ['T1', twice, '6', first],
+    ['T2', twice, '5', second],
+  ] as const)
+    await s.list(name, of, price, [whose]);
+  // A second list for the same customer, as an older design could leave it.
+  const { id } = await s.list('T3', twice, '7', []);
+  const assigned = s.table('price_list_assignment');
+  await s.w.admin.query(
+    `INSERT INTO ${assigned.name} (tenant_id, environment_id, record_id, ${assigned.column('party_id')}, ${assigned.link('price_list')})
+     SELECT tenant_id, environment_id, gen_random_uuid(), $1, $2::uuid FROM ${assigned.name} LIMIT 1`,
+    [second, id],
+  );
+  const order = await s.order(first);
+  const lines = [await s.line(order, easy, 1), await s.line(order, twice, 2)];
+  const said = await s
+    .invoke(SET, {
+      recordId: order,
+      expectedRevision: (await s.read(ORDERS, order)).revision,
+      target: second,
+    })
+    .then(
+      (one) =>
+        one.outcome === 'succeeded' ? 'succeeded' : JSON.stringify(one),
+      (error: Error) => error.message,
+    );
+  assert.match(said, /equally close/u);
+  assert.deepEqual(
+    [
+      (await s.shown(LINES, lines[0]!))[0],
+      (await s.shown(LINES, lines[1]!))[0],
+    ],
+    [4, 6],
+  );
+});
+
 test('2,000 prices and an order of 100 lines', async () => {
   const s = await shop();
   const [customer, washer] = [await s.party('Large'), await s.item('WASHER')];
@@ -377,8 +419,21 @@ test('2,000 prices and an order of 100 lines', async () => {
   assert.deepEqual((await s.shown(LINES, lines[99]!)).slice(0, 2), [1, 2]);
   // Half a second for a line would make a person wait; measured far below.
   assert.ok(each < 500, `a line takes ${each.toFixed(0)} ms`);
-  // The page of the order with its hundred lines.
-  const url = new URL('/', 'http://localhost');
-  assert.ok(url);
-  console.log(`# a priced line among 2,000 prices: ${each.toFixed(0)} ms`);
+  // Another customer on the whole order.
+  const other = await s.party('Larger');
+  await s.list('Larger', washer, '3', [other]);
+  const before = performance.now();
+  const done = await s.invoke(SET, {
+    recordId: order,
+    expectedRevision: (await s.read(ORDERS, order)).revision,
+    target: other,
+  });
+  const all = performance.now() - before;
+  assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  for (const id of [lines[0]!, lines[99]!])
+    assert.deepEqual((await s.shown(LINES, id)).slice(0, 2), [3, 6]);
+  assert.ok(all < 20_000, `100 lines ask again in ${all.toFixed(0)} ms`);
+  console.log(
+    `# among 2,000 prices a line takes ${each.toFixed(0)} ms, another customer on 100 lines ${all.toFixed(0)} ms`,
+  );
 });
