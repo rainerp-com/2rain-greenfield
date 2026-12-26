@@ -31,6 +31,7 @@ import {
   HELD_PRICE_OPERATION_READER,
   RESULT_MARK_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
+import { BILL_PRICE_OPERATION_READER } from '../../packages/canonical-model/src/stock-cost.js';
 import {
   RECORD_FOLLOWER_OPERATION_READER,
   RECORDS_APART_OPERATION_READER,
@@ -361,6 +362,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // LOST-UNIT-1B, both in the family of operations.
     BOOKING_LOSS_OPERATION_READER,
     LINKED_STEP_PRESS_OPERATION_READER,
+    // BILL-PRICE-1, in the family of operations.
+    BILL_PRICE_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

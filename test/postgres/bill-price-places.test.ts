@@ -1,0 +1,222 @@
+// postgres-suite: postgres-676 (estimate 160 s)
+/**
+ * BILL-PRICE-1 beside SHOP-RESULT-2 and PARTS-BY-SECTION-1: the difference of a
+ * bill goes to the shop each take was booked for, and to the section of the job
+ * its goods were for, as a later cost does. 1.00 on 3 of 10 pieces: 2.00 and
+ * 1.00, never 3.00 on a job and nothing on its shop or its sections.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import {
+  billPriceApplication,
+  JOBS,
+  placesDesign,
+  SECTION,
+  SHOP,
+} from '../helpers/bill-price-design.js';
+import { withBillPrice } from '../helpers/bill-price-world.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { shopsInBooks } from '../helpers/goods-marks-world.js';
+import { instantOf, T } from '../helpers/supplier-credit-world.js';
+
+const FINISHED = 'custom_finished_goods';
+const FINISH = `northstar.app:operation.${FINISHED}_action_receive_stock`;
+
+test('BILL-PRICE-1: a difference goes to the shop and the section of each take', async (t) => {
+  await withBillPrice(
+    'bill-price-places',
+    async (w) => {
+      const { operation: op, told } = w;
+      await w.setup!.enable(FINISH);
+      const shop = async (name: string) => {
+        const recordId = randomUUID();
+        const made = await w.world.invoke(`${SHOP}_create`, {
+          recordId,
+          values: { [`northstar.app:field.${SHOP}_name`]: name },
+          relations: {},
+        });
+        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        return recordId;
+      };
+      const names = { North: await shop('North'), South: await shop('South') };
+      /** What the steps changed for each shop, in cents of cost. */
+      const byShop = async (run: () => Promise<unknown>) => {
+        const before = await shopsInBooks(w.pool, names);
+        await run();
+        const after = await shopsInBooks(w.pool, names);
+        return Object.fromEntries(
+          [...new Set([...Object.keys(before), ...Object.keys(after)])]
+            .map((k) => [k, (after[k] ?? 0) - (before[k] ?? 0)] as const)
+            .filter(([, cents]) => cents !== 0),
+        );
+      };
+      const jobFor = (item: string, quantity: string, of?: string) =>
+        w.jobWith([[item, quantity]], {}, of ? { shop: of } : {});
+
+      await t.test(
+        'each shop that took goods, and what named none',
+        async () => {
+          const item = await w.item('SHOPS');
+          const lot = await w.lot(item, '10', '12');
+          const north = await jobFor(item, '2', names.North);
+          await jobFor(item, '1', names.South);
+          await jobFor(item, '1');
+          const bill = await w.drafted(lot, '10', '13');
+          let said = '';
+          assert.deepEqual(
+            await byShop(async () => {
+              said = (await w.confirm(bill, op.issueBill)).summary;
+            }),
+            { North: 200, South: 100, '-': 100 },
+            'the difference stands on the wrong shop',
+          );
+          assert.match(said, /CAD 2\.00 on [^,)]+ for North\b/u);
+          assert.match(said, /CAD 1\.00 on [^,)]+ for South\b/u);
+          assert.equal(await w.onRecord(north), 2600);
+          assert.deepEqual(await told(item), ['6', 'CAD 78.00', 'CAD 13']);
+          // North is gone from every list since: nobody is asked for it again.
+          assert.deepEqual(
+            await byShop(() => w.voidIt(T.bill, bill)),
+            { North: -200, South: -100, '-': -100 },
+            'the void left a part on a shop',
+          );
+          assert.deepEqual(
+            await byShop(() => w.billed(lot, '10', '11')),
+            { North: -200, South: -100, '-': -100 },
+            'the difference stands on the wrong shop',
+          );
+          assert.deepEqual(await told(item), ['6', 'CAD 66.00', 'CAD 11']);
+          await w.agree('each shop');
+        },
+      );
+
+      const section = (name: string, job: string) =>
+        w.create(SECTION, { name }, { job });
+      const partsOf = async (type: string, id: string) => {
+        const { partsFor } = await w.world.read(type, id);
+        assert.ok(partsFor?.status === 'available', JSON.stringify(partsFor));
+        return partsFor.totals.map((one: { amount: string }) => one.amount);
+      };
+
+      await t.test('the section each line of the job names', async () => {
+        const item = await w.item('SECTIONS');
+        const lot = await w.lot(item, '10', '12');
+        let [frame, gate] = ['', ''];
+        const job = await w.jobWith(
+          [
+            [item, '2'],
+            [item, '1'],
+          ],
+          {},
+          {},
+          async (id) => {
+            [frame, gate] = [
+              await section('Frame', id),
+              await section('Gate', id),
+            ];
+            return [{ for_section: frame }, { for_section: gate }];
+          },
+        );
+        const sections = async () => [
+          ...(await partsOf(SECTION, frame)),
+          ...(await partsOf(SECTION, gate)),
+          ...(await partsOf(JOBS.split('.').at(-1)!, job)),
+        ];
+        assert.deepEqual(await sections(), ['24.00', '12.00', '36.00']);
+        const { bill } = await w.billed(lot, '10', '13');
+        assert.deepEqual(await sections(), ['26.00', '13.00', '39.00']);
+        await w.voidIt(T.bill, bill);
+        assert.deepEqual(await sections(), ['24.00', '12.00', '36.00']);
+        // Cheaper, and two lines of one entry, each with its own difference.
+        const other = await w.lot(item, '10', '12', new Date());
+        await w.confirm(
+          await w.billOf([
+            { of: lot, quantity: '10', price: '11' },
+            { of: other, quantity: '10', price: '13' },
+          ]),
+          op.issueBill,
+        );
+        assert.deepEqual(await sections(), ['22.00', '11.00', '33.00']);
+        await w.agree('each section');
+      });
+
+      const finish = async (job: string, made: string) => {
+        const goods = await w.create(
+          FINISHED,
+          { name: 'Finish', finished_at: instantOf(new Date()) },
+          { made_on: job },
+        );
+        await w.create(
+          FINISHED + '_lines',
+          { line_number: '1', quantity: '1', unit: 'EA' },
+          { parent: goods, item: made, stock_location: w.location },
+        );
+        await w.move(FINISHED, goods, 'mark_ready');
+        return w.confirm(goods, FINISH);
+      };
+
+      await t.test(
+        'a job of two shops, and goods it makes itself',
+        async () => {
+          const part = await w.item('PARTS');
+          const made = await w.item('MADES');
+          const [lotP, lotM] = [
+            await w.lot(part, '10', '12'),
+            await w.lot(made, '1', '100'),
+          ];
+          const { job, slip } = await w.jobSlip(
+            [
+              [part, '10'],
+              [made, '1'],
+            ],
+            { how_many: '1' },
+            { makes: made },
+          );
+          const slipLine = T.sale + '_lines_stock_slip_lines';
+          const link = (name: string) =>
+            physicalNameFor(
+              'column',
+              `northstar.app:relation.${slipLine}_${name}/target-record-id`,
+            );
+          for (const [item, of] of [
+            [part, names.North],
+            [made, names.South],
+          ] as const) {
+            const { rowCount } = await w.pool.query(
+              `UPDATE north_star_module.${physicalNameFor('table', `northstar.app:entity.${slipLine}`)}
+                SET ${link('shop')}=$1 WHERE ${link('parent')}=$2 AND ${link('item')}=$3`,
+              [of, slip, item],
+            );
+            assert.equal(rowCount, 1);
+          }
+          await w.confirm(slip, op.takeOut);
+          assert.deepEqual(
+            await byShop(async () =>
+              w.confirm(
+                await w.billOf([
+                  { of: lotP, quantity: '10', price: '13' },
+                  { of: lotM, quantity: '1', price: '105' },
+                ]),
+                op.issueBill,
+              ),
+            ),
+            { North: 1000, South: 500 },
+            'the difference stands on the wrong shop',
+          );
+          assert.equal(await w.onRecord(job), 23500);
+          // 130.00 of North's parts go into the new one; South's goods were goods, not work.
+          assert.deepEqual(
+            await byShop(() => finish(job, made)),
+            { North: -13000 },
+            'the finished goods took the wrong part of a shop’s cost',
+          );
+          assert.deepEqual(await told(made), ['1', 'CAD 130.00', 'CAD 130']);
+          assert.equal(await w.onRecord(job), 10500);
+          await w.agree('finished for two shops');
+        },
+      );
+    },
+    billPriceApplication(placesDesign()),
+  );
+});

@@ -13,6 +13,8 @@ interface IssuedLine {
   readonly quantity: string;
   readonly returned: string | null;
   readonly own: string | null;
+  /** BILL-PRICE-1: the arrival is billed in part, so what is not goes first. */
+  readonly position?: { readonly partBilled?: true } | null;
 }
 interface ReturnLine {
   readonly id: string;
@@ -55,6 +57,10 @@ export const SEND_BACK_WORDS: typeof PUT_BACK_WORDS = {
     `Only ${left} of this line can still be sent back, not ${typed}.`,
   lineDone: 'Everything on this line has already been sent back.',
 };
+
+/** BILL-PRICE-1: one return line is of goods billed or of goods not billed. */
+export const partBilledWords = (left: string, typed: string) =>
+  `Only ${left} of this line ${left === '1' ? 'is' : 'are'} not billed yet, and what is not billed goes back first. Send back ${left} on this return, and the rest of the ${typed}, which is billed, on another return after it.`;
 
 /** Goods of a billed return that come in again. */
 export const TAKE_BACK_WORDS: typeof PUT_BACK_WORDS = {
@@ -113,7 +119,11 @@ export function chooseReturnLines<T extends IssuedLine>(
     const left = out(source);
     if (sign(minus(left, decimal(quantity))) < 0)
       return refuse(
-        sign(left) > 0 ? words.left(text(left), quantity) : words.lineDone,
+        sign(left) <= 0
+          ? words.lineDone
+          : source.position?.partBilled
+            ? partBilledWords(text(left), quantity)
+            : words.left(text(left), quantity),
       );
     wanted.set(line, quantity);
   }

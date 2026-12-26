@@ -167,6 +167,10 @@ import {
   type SuppliedLineProblem,
 } from './supplied-line-words.js';
 import {
+  priceDifferenceSummary,
+  type PriceDifference,
+} from './bill-price-words.js';
+import {
   creditedGoodsSummary,
   supplierCreditRefusal,
   type CreditedGoods,
@@ -2524,8 +2528,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const given = (
       item.posting?.counterRole.dimensionLinks ??
       item.credits?.invoice.dimensionLinks ??
-      // SHOP-RESULT-2: a price difference takes the mark of the goods.
-      (item.returned
+      // SHOP-RESULT-2, BILL-PRICE-1: a price difference takes the mark of the goods.
+      (item.returned || marked?.legs.some(({ dimensions }) => dimensions)
         ? goodsKinds(view).map((dimensionId) => ({ dimensionId }))
         : [])
     ).map(({ dimensionId }) => dimensionId);
@@ -2690,6 +2694,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       worth?.reads ?? [],
     );
     // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
+    let otherPrice:
+      | { difference: PriceDifference; currency: string; minorUnit: number }
+      | undefined;
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
     // STEPS-2 (c): inside a confirmed list, on what its steps before made.
@@ -2803,6 +2810,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 postingDigest: string;
                 otherCredits?: readonly CountedCredit[];
                 returnedGoods?: CreditedGoods;
+                /** BILL-PRICE-1: where a bill's other price goes. */
+                priceDifference?: PriceDifference;
                 /** SALES-TAX-T7A: each tax typed as printed, and ours. */
                 printedTax?: readonly {
                   name: string;
@@ -2897,6 +2906,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (plan.returnedGoods)
             creditedGoods = {
               goods: plan.returnedGoods,
+              currency,
+              minorUnit: plan.minorUnit,
+            };
+          if (plan.priceDifference)
+            otherPrice = {
+              difference: plan.priceDifference,
               currency,
               minorUnit: plan.minorUnit,
             };
@@ -3162,6 +3177,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             creditedGoods.goods,
             creditedGoods.currency,
             creditedGoods.minorUnit,
+          )}`,
+        };
+      if (otherPrice)
+        return {
+          ...reviewed,
+          summary: `${reviewed.summary} ${await priceDifferenceSummary(
+            this.context.queryGateway,
+            view,
+            company,
+            binding.item.entityId,
+            otherPrice.difference,
+            otherPrice.currency,
+            otherPrice.minorUnit,
           )}`,
         };
       if (!credits || !counted) return reviewed;

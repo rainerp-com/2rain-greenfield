@@ -1,0 +1,10 @@
+{
+  "packet": "BILL-PRICE-1",
+  "rationale": {
+    "unobserved": "The G2 fixtures contain no supplier bill that adds its costs to stock, the only declaration that can carry this key. test/unit/bill-price-customize.test.ts verifies the key where Customize writes it, its refusal on every other bill and act, and its absence without the choice. The PostgreSQL tests bill-price and bill-price-refused read its effect: with it a bill at another price is issued and the difference follows the goods; who lacks the right or the cost reads the refusal of a design without it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].stockCost.billPrice",
+    "authoredLanguage:$.operations[].stockCost.billPrice.$presence"
+  ]
+}

@@ -497,3 +497,27 @@ The owner was asked which account takes a counted difference and scrap, with the
   document states. A closed day refuses it: nothing is held.
 - Refused until the installer opens it by name with the ruling (`staff open-kinds stockDifferences`).
 - **Not approved:** a difference on a supplier bill, and opening stock.
+
+### 2026-12-26 amendment to §3 · A bill's other price follows the goods
+
+Who decided: on 26 December 2026 the owner left this choice to the orchestrator, 'based on accounting standards'. The
+orchestrator's choice: the bill's price is the purchase price, and the purchase price is part of the cost of goods
+(IAS 2.10-11, ASPE 3031); stock here is carried at moving average of real cost, not at a standard cost. So the difference
+follows the goods: what is still here changes the stock's value, what has left goes to cost of sales, on the job it was
+taken for.
+
+- For bills of a company's own type this replaces the variance method of 2026-12-11. It does not go to "Price difference":
+  that account stays for goods sent back after they were billed, nothing else.
+- Only for a bill type that chose it, and only for a person who may add that type's costs to stock and may read what the
+  goods cost. Without the choice, the right or the read a bill at another price is refused as before, word for word.
+- One entry, the bill's own: the receipt's clearing is relieved at the receipt's cost, tax that is claimed back stands
+  apart, the difference goes to `inventory_asset` and `cost_of_sales`, and the supplier is owed what the bill says. The
+  bill may take a part of an arrival; the difference is that of the part.
+- One costing method: what is still here is traced by the moving average that takes and returns already follow, as a
+  later cost is. No stored movement and no receipt cost changes. It may be negative, but the value of an item is never
+  below zero, today or at the end of any day since the bill's own.
+- The void is the exact mirror in one entry, refused once goods that took a part have left. Goods sent back afterwards,
+  and the supplier's credit for them, start from the corrected cost. Of an arrival billed in part, what is not billed
+  goes back first, at the receipt's cost.
+- Unchanged and still refused: another currency than the receipt, tax that is not claimed back, a closed month. Built-in
+  supplier bills are not touched.

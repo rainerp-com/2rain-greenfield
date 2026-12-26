@@ -200,7 +200,12 @@ import {
   hasClockStages,
 } from './clock-stages.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
-import { hasStockCosts, STOCK_COST_OPERATION_READER } from './stock-cost.js';
+import {
+  BILL_PRICE_OPERATION_READER,
+  hasBillPrice,
+  hasStockCosts,
+  STOCK_COST_OPERATION_READER,
+} from './stock-cost.js';
 import {
   declaresDivision,
   DIVISION_OPERATION_READER,
@@ -516,6 +521,7 @@ export function postingOperationReaderFloors(
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
   // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.
   if (hasStockCosts(revision)) declared.push(STOCK_COST_OPERATION_READER);
+  if (hasBillPrice(revision)) declared.push(BILL_PRICE_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(design)) declared.push(LINKED_STEP_OPERATION_READER);
   // LINKED-STEP-MOVE: a runtime below rung 127 would read a move step as a

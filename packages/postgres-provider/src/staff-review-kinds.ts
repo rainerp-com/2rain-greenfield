@@ -221,6 +221,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'above',
     ],
     declareLineStock: ['beforeApproval'],
+    // BILL-PRICE-1: a bill at another price than its goods came in at.
+    declareStockCosts: ['billPrice'],
     // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
     declareDocumentGeneration: [
       'perLinked',
@@ -504,6 +506,9 @@ export function readyFormMember(member: SingleCustomizationPatch): boolean {
       return (at.requires as { kind?: unknown } | undefined)?.kind === 'signed';
     case 'addDocumentField':
       return at.type === 'signature';
+    // BILL-PRICE-1: a bill at another price waits for its own review.
+    case 'declareStockCosts':
+      return !Object.hasOwn(at, 'billPrice');
     // What is exchanged and what is stock, never dates or corrections.
     case 'addBookingSlotTasks': {
       const choices = at.choices as Readonly<Record<string, unknown>>;

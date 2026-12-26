@@ -118,7 +118,10 @@ import {
 import type { Pool, PoolClient } from 'pg';
 
 import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
-import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
+import {
+  billPriceSentence,
+  stockCostSentence,
+} from '../../canonical-model/src/stock-cost.js';
 import { lockFinishedRecord } from './document-stock-finish.js';
 import { openingItem, stockDifferenceSentence } from './stock-difference.js';
 import { stockFinishSentence } from '../../canonical-model/src/stock-finish.js';
@@ -13896,11 +13899,13 @@ export function translateInventoryPostingError(error: unknown): unknown {
       ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
         named.startsWith('stockCost.beforeCost: ')
         ? stockCostSentence(named)
-        : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
-          (stockFinishSentence(named) ??
-          stockTransferSentence(named) ??
-          stockDifferenceSentence(named) ??
-          STOCK_BOOKS_REFUSALS[named])
+        : /^billPrice\.before(?:Bill|Void): /u.test(named)
+          ? billPriceSentence(named)
+          : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
+            (stockFinishSentence(named) ??
+            stockTransferSentence(named) ??
+            stockDifferenceSentence(named) ??
+            STOCK_BOOKS_REFUSALS[named])
       : undefined;
   if (booksRefusal)
     return postingError(

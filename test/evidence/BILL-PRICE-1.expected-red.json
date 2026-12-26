@@ -1,0 +1,452 @@
+{
+  "version": 1,
+  "packet": "BILL-PRICE-1",
+  "entries": [
+    {
+      "name": "bill-price-gone-part",
+      "claim": "The part of the difference that belongs to goods already gone goes to cost of sales, not into stock.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "    stocked:=div(2*exact+whole,2*whole);\n",
+      "replacement": "    stocked:=abs(amount);\n",
+      "test": {
+        "files": ["test/postgres/bill-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price.test.ts",
+          "name": "5 of 20 are gone: 7.50 to stock, 2.50 to their job",
+          "expected": "\\+ +inventory_asset: 1000"
+        },
+        {
+          "file": "test/postgres/bill-price.test.ts",
+          "name": "all gone, taken for a job: 10.00 on that job",
+          "expected": "\\+ +inventory_asset: 1000"
+        },
+        {
+          "file": "test/postgres/bill-price.test.ts",
+          "name": "goods moved since the review: shown and asked again",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/bill-price.test.ts",
+          "name": "the void takes all of it back in one entry",
+          "expected": "\\+ +inventory_asset: -1000"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-on-its-job",
+      "claim": "That part is booked on the record the goods were taken for.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "CASE WHEN g.record IS NULL THEN '{}'::jsonb\n          ELSE jsonb_build_object('costObject'",
+      "replacement": "CASE WHEN true THEN '{}'::jsonb\n          ELSE jsonb_build_object('costObject'",
+      "test": {
+        "files": ["test/postgres/bill-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price.test.ts",
+          "name": "5 of 20 are gone: 7.50 to stock, 2.50 to their job",
+          "expected": "6000 !== 6250"
+        },
+        {
+          "file": "test/postgres/bill-price.test.ts",
+          "name": "all gone, taken for a job: 10.00 on that job",
+          "expected": "12000 !== 13000"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-below-zero",
+      "claim": "A cheaper bill never leaves an item worth less than nothing on a day since.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "  IF north_star_internal.stock_cost_lowest(c,low.item,day)+low.out<0 THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/bill-price-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-refused.test.ts",
+          "name": "cheaper than a day since could bear",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-before-void",
+      "claim": "Goods do not leave at their full cost on a day the books held the cheaper bill.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "OR (a.split='bill' AND a.undoes IS NOT NULL AND s.stocked_minor>0))",
+      "replacement": "OR false)",
+      "test": {
+        "files": ["test/postgres/bill-price-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-refused.test.ts",
+          "name": "a take dated before a cheaper bill was made void",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-without-right",
+      "claim": "Who may not add the cost of this bill to stock cannot issue one at another price.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "\n        AND north_star_internal.ledger_may(c,o->>'permissionId',entity) IS TRUE) THEN RETURN false; END IF;",
+      "replacement": ") THEN RETURN false; END IF;",
+      "test": {
+        "files": ["test/postgres/bill-price-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-refused.test.ts",
+          "name": "without the right to add its cost to stock: as today",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-hidden-cost",
+      "claim": "Who may not read what the goods cost is shown no price and cannot issue one.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "  RETURN cardinality(ops)>0 AND NOT EXISTS (",
+      "replacement": "  RETURN true OR NOT EXISTS (",
+      "test": {
+        "files": ["test/postgres/bill-price-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-refused.test.ts",
+          "name": "without the right to read arrivals’ costs: as today",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-taken-apart",
+      "claim": "Only the void of the bill takes its difference out of stock.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "  IF north_star_internal.bill_price_addition(c,addition) THEN RAISE EXCEPTION 'stockCost.additionUnavailable'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-price-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-refused.test.ts",
+          "name": "“Undo cost added to stock” cannot take it apart",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-void-after-leaving",
+      "claim": "A bill is not voided once goods left with a part of its difference.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "RAISE EXCEPTION 'billPrice.stockLeftSince'; END IF;",
+      "replacement": "NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/bill-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price.test.ts",
+          "name": "a void after goods left with a part is refused in words",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-items-locked",
+      "claim": "A take and the bill of the same goods never work out their cents side by side.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(facts->'billClaims') c WHERE c ? 'lineCostMinor'));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-price-races.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-races.test.ts",
+          "name": "the take first: the bill is shown anew",
+          "expected": "did not wait for the item"
+        },
+        {
+          "file": "test/postgres/bill-price-races.test.ts",
+          "name": "the bill first: the take leaves at the corrected cost",
+          "expected": "did not wait for the item"
+        },
+        {
+          "file": "test/postgres/bill-price-races.test.ts",
+          "name": "goods sent back beside the bill",
+          "expected": "did not wait for the item"
+        },
+        {
+          "file": "test/postgres/bill-price-races.test.ts",
+          "name": "the rest of the order arrives beside its first bill",
+          "expected": "did not wait for the item"
+        },
+        {
+          "file": "test/postgres/bill-price-races.test.ts",
+          "name": "two bills for the same goods: one of them",
+          "expected": "did not wait for the item"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-goes-back-at",
+      "claim": "Billed goods go back to the supplier at what the bill says they cost.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "sum(clearing_minor+price_variance_minor) AS minor",
+      "replacement": "sum(clearing_minor) AS minor",
+      "test": {
+        "files": ["test/postgres/bill-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price.test.ts",
+          "name": "of an arrival billed in part the rest goes back first",
+          "expected": "\\+ +accrued_liability: 3600"
+        },
+        {
+          "file": "test/postgres/bill-price.test.ts",
+          "name": "goods sent back leave at 13.00, and the credit clears them",
+          "expected": "CAD 48\\.00"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-unbilled-first",
+      "claim": "Of an arrival billed in part, what is not billed goes back at its own cost and no credit is waited for.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "LEFT JOIN standing ON NOT EXISTS (SELECT FROM part)",
+      "replacement": "LEFT JOIN standing ON true",
+      "test": {
+        "files": ["test/postgres/bill-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price.test.ts",
+          "name": "of an arrival billed in part the rest goes back first",
+          "expected": "Only 6 of this line can still be sent back, not 7"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-counted-once",
+      "claim": "The lines of one bill count once in what a job made.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": " AND d.split<>'bill'\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/bill-price-finish.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-finish.test.ts",
+          "name": "two lines of one bill, each dearer",
+          "expected": "CAD 280\\.00"
+        },
+        {
+          "file": "test/postgres/bill-price-finish.test.ts",
+          "name": "one line of goods the job makes itself",
+          "expected": "CAD 135\\.00"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-own-goods",
+      "claim": "The difference of goods a job made itself is no cost of making them.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "AND h.item_id=ANY(made) AND (g->>'entity',g->>'record')=(entity,record::text)",
+      "replacement": "AND false",
+      "test": {
+        "files": ["test/postgres/bill-price-finish.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-finish.test.ts",
+          "name": "one line of goods the job makes itself",
+          "expected": "CAD 135\\.00"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-other-bill-void",
+      "claim": "While goods of an arrival are away none of its bills is voided.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "      ON (d.tenant_id,d.environment_id,d.company_id,d.receipt_movement_id)=\n         (s.tenant_id,s.environment_id,s.company_id,s.movement_id)",
+      "replacement": "      ON (d.tenant_id,d.environment_id,d.company_id,d.receipt_movement_id,d.bill_claim_id)=\n         (s.tenant_id,s.environment_id,s.company_id,s.movement_id,s.claim_id)",
+      "test": {
+        "files": ["test/postgres/bill-price-cents.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-cents.test.ts",
+          "name": "two bills of one arrival at two prices",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-taxed-part",
+      "claim": "On a bill type with sales tax a part of an arrival stays refused: two bills of it could carry two taxes, and a credit could not tell which goods came back.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "(NOT follows OR binding ? 'tax' OR grp.billed>grp.open_quantity)",
+      "replacement": "(NOT follows OR grp.billed>grp.open_quantity)",
+      "test": {
+        "files": ["test/postgres/bill-price-taxed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-taxed.test.ts",
+          "name": "tax not claimed back, and a part, are refused as before",
+          "expected": "it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-closed-for-staff",
+      "claim": "In the real sign-in nobody opens a bill at another price before its own review.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "('addDerivedValue','$.**.kind ? (@ == \"made\")'),\n      -- BILL-PRICE-1: a bill at another price than its goods came in at.\n      ('declareStockCosts','$.**.billPrice')",
+      "replacement": "('addDerivedValue','$.**.kind ? (@ == \"made\")')",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "declareStockCosts"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-form-for-staff",
+      "claim": "Nor does a ready form of the signed-in Customize write it.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "      return !Object.hasOwn(at, 'billPrice');",
+      "replacement": "      return true;",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review",
+          "expected": "a bill at another price is taken"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-compared-only",
+      "claim": "Only a bill whose lines are compared with arrivals can carry the choice, so no other bill ever moves stock.",
+      "file": "packages/canonical-model/src/stock-cost.ts",
+      "original": "    if (billPrice && (act !== 'add' || !compared.includes(entityId)))",
+      "replacement": "    if (billPrice && act !== 'add')",
+      "test": {
+        "files": ["test/unit/bill-price-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-price-customize.test.ts",
+          "name": "only a bill compared with arrivals takes it: Customize and the compiler",
+          "expected": "Cannot read properties of null"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-shop-of-each-take",
+      "claim": "The difference of goods already gone stands on the shop each take was booked for.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "            north_star_internal.stock_mark(c,m.movement_id) AS marks,sum((z->>'part')::numeric) AS part\n",
+      "replacement": "            NULL::jsonb AS marks,sum((z->>'part')::numeric) AS part\n",
+      "test": {
+        "files": ["test/postgres/bill-price-places.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "each shop that took goods, and what named none",
+          "expected": "the difference stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "a job of two shops, and goods it makes itself",
+          "expected": "the difference stands on the wrong shop"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-section-part",
+      "claim": "The difference of a job’s goods counts for the section each line names.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "    CONTINUE WHEN a.split NOT IN ('value','quantity','typed','bill');\n",
+      "replacement": "    CONTINUE WHEN a.split NOT IN ('value','quantity','typed');\n",
+      "test": {
+        "files": ["test/postgres/bill-price-places.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "the section each line of the job names",
+          "expected": "'24\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-own-goods-each-shop",
+      "claim": "Goods a job makes itself are left out on the shop that gave them, once.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "\n            AND coalesce(g->'dimensions','[]')=coalesce(north_star_internal.ledger_dimension_split(n.members)->'dimensions','[]')),0)",
+      "replacement": "),0)",
+      "test": {
+        "files": ["test/postgres/bill-price-places.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "a job of two shops, and goods it makes itself",
+          "expected": "the finished goods took the wrong part"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-order-not-held",
+      "claim": "Issue holds no order while it waits for goods, so receiving on that order and Issue never wait for each other.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(facts->'billClaims') c WHERE c ? 'lineCostMinor'));\n    PERFORM north_star_internal.bill_issue_exact_lock(binding,storage,company,facts->'billClaims');\n",
+      "replacement": "    PERFORM north_star_internal.bill_issue_exact_lock(binding,storage,company,facts->'billClaims');\n    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(facts->'billClaims') c WHERE c ? 'lineCostMinor'));\n",
+      "test": {
+        "files": ["test/postgres/bill-price-races.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-races.test.ts",
+          "name": "the rest of the order arrives beside its first bill",
+          "expected": "an act holds the order and waits for the item"
+        }
+      ]
+    },
+    {
+      "name": "bill-price-finished-first",
+      "claim": "A cheaper bill after the job’s cost went into finished goods is refused before the yes.",
+      "file": "db/migrations/0348_bill_price.sql",
+      "original": "    IF short THEN RAISE",
+      "replacement": "    IF false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/bill-price-finish.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-finish.test.ts",
+          "name": "cheaper after the job was finished",
+          "expected": "the review promised a cheaper bill"
+        }
+      ]
+    }
+  ]
+}

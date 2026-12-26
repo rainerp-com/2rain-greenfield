@@ -569,7 +569,7 @@ export class DocumentStockExecutor {
       if ([...cents.values()].every(({ minor }) => minor === 0n))
         return `. ${verb} ${quantity}. Its share of the original cost rounds to zero, so there is no journal entry.`;
       if (sendsBack)
-        return `. Send back ${quantity} at the cost they were received at, ${amounts.join(' and ')}. Credit inventory and debit goods received but not yet billed. ${
+        return `. Send back ${quantity} at the cost they were received at${image.lines.some((l) => l.atBillPrice) ? ', or at the price of their bill where that is another' : ''}, ${amounts.join(' and ')}. Credit inventory and debit goods received but not yet billed. ${
           image.lines.every((l) => l.billed)
             ? 'The supplier has billed these goods, so they wait as "Returned, credit expected"; this creates no credit.'
             : image.lines.some((l) => l.billed)
