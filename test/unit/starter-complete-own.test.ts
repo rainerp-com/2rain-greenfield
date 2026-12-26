@@ -281,9 +281,64 @@ test('two starters stand beside each other, each with its own steps', () => {
   );
 });
 
+test('a stage of the company’s own before Open: the refusal says what to choose, and where', () => {
+  const own = (transitions: readonly object[]) => {
+    const shop = company(SHOP);
+    take(shop, SHOP, 'purchase-orders', 'sales-orders');
+    shop.put({
+      kind: 'extendLifecycle',
+      entity: ORDERS,
+      states: [{ label: 'Checked' }],
+      transitions,
+    });
+    return shop;
+  };
+  const refused = (shop: Company) =>
+    (shop.draft(ask(SHOP, 'hold-stock')) as { refusal?: string }).refusal;
+  const asked = own([
+    { label: 'Check', from: 'Draft', to: 'Checked' },
+    { label: 'Uncheck', from: 'Checked', to: 'Draft' },
+  ]);
+  assert.equal(
+    refused(asked),
+    'Hold stock for open lines: First choose the stages where goods are taken, under “How Sales orders holds stock for its Order lines” on the Customize page: at Checked nothing would be held for them yet.',
+  );
+  // Chosen there, the step goes, and the choice stays.
+  asked.put({
+    kind: 'extendLifecycle',
+    entity: ORDERS,
+    states: [],
+    transitions: [],
+    stock: { lines: stock(asked).lines, takeIn: ['Open'] },
+  });
+  take(asked, SHOP, 'hold-stock');
+  assert.deepEqual(stock(asked).take, ['Open']);
+  compiles(asked, 'a stage before Open');
+  // Where another way leads into Open, it is that way that has to hold.
+  assert.match(
+    refused(
+      own([
+        { label: 'Check', from: 'Draft', to: 'Checked' },
+        { label: 'Agree', from: 'Checked', to: 'Open' },
+      ]),
+    )!,
+    /Name a move on that way.* Say so under “How Sales orders holds stock for its Order lines” on the Customize page, then take this step\.$/u,
+  );
+});
+
 test('drafts that wait do not make the page work the steps out again', () => {
   const shop = company(SHOP);
   take(shop, SHOP, 'purchase-orders', 'sales-orders');
+  const { lines } = stock(shop);
+  // One step cannot be drafted here at all; that is found out once, too.
+  shop.put({
+    kind: 'extendLifecycle',
+    entity: ORDERS,
+    states: [],
+    transitions: [],
+    stock: { lines, takeIn: ['Open'] },
+  });
+  shop.put({ kind: 'requireApproval', entity: ORDERS, action: 'Open' });
   const live = [...shop.changes];
   const set = shop.draft(ask(SHOP, 'papers'));
   assert.ok('change' in set);
@@ -291,7 +346,17 @@ test('drafts that wait do not make the page work the steps out again', () => {
   shop.put(set.change);
   const { change } = shop.changes.at(-1)!;
   const opened = (drafts: number) => {
-    const now = company(SHOP, design);
+    // Every change put on the design and every look at a part reads this.
+    let reads = 0;
+    const { stateMachines, ...rest } = design;
+    const counted = Object.defineProperty({ ...rest }, 'stateMachines', {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return stateMachines;
+      },
+    });
+    const now = company(SHOP, counted);
     now.changes.push(
       ...live,
       ...Array.from({ length: drafts }, (_, index) => ({
@@ -301,26 +366,15 @@ test('drafts that wait do not make the page work the steps out again', () => {
         live: false,
       })),
     );
-    now.progress();
-    const from = performance.now();
-    const at = now.progress();
-    return { ms: performance.now() - from, at };
+    const { steps } = now.progress();
+    return { reads, states: steps.map(({ id, state }) => [id, state]) };
   };
   const one = opened(1);
-  const twenty = opened(20);
-  assert.deepEqual(
-    twenty.at.steps.map(({ state }) => state),
-    one.at.steps.map(({ state }) => state),
+  assert.ok(one.reads > 5, String(one.reads));
+  assert.ok(
+    one.states.some(([id, state]) => id === 'papers' && state === 'saved'),
   );
-  assert.equal(
-    one.at.steps.find((step) => step.id === 'papers')!.state,
-    'saved',
-  );
-  console.log(
-    `# the steps worked out: ${one.ms.toFixed(0)} ms with 1 draft, ${twenty.ms.toFixed(0)} ms with 20`,
-  );
-  // Drafting every step again for each draft took twenty times as long.
-  assert.ok(twenty.ms < one.ms * 4 + 500, `${one.ms} and ${twenty.ms}`);
+  assert.deepEqual(opened(20), one, 'the drafts are not free');
 });
 
 test('the design after every step is far inside the limit', () => {

@@ -513,20 +513,39 @@ function drafted(
       const wanted = wantedHolds(design, place, part);
       if (!wanted) return undefined;
       const { found, moves } = wanted;
-      const taken = takenAt(found, part.notTaken).now;
-      return draftLineStockEdit([found], {
-        lines: found.lines,
-        moves,
-        takeIn: taken,
-        ...(!found.waits?.from && { waitsFrom: part.waitsFrom }),
-        ...(found.approval && {
-          beforeApproval: beforeApproval(
-            found,
-            taken,
-            Object.keys(moves).filter((name) => moves[name] === 'holds'),
-          ),
-        }),
-      });
+      const edit = (taken: readonly string[]) =>
+        draftLineStockEdit([found], {
+          lines: found.lines,
+          moves,
+          takeIn: taken,
+          ...(!found.waits?.from && { waitsFrom: part.waitsFrom }),
+          ...(found.approval && {
+            beforeApproval: beforeApproval(
+              found,
+              taken,
+              Object.keys(moves).filter((name) => moves[name] === 'holds'),
+            ),
+          }),
+        });
+      const { now, chosen } = takenAt(found, part.notTaken);
+      const change = edit(now);
+      const put = putOnDesign(design, change);
+      if (!('refusal' in put)) return change;
+      // The platform says what is wrong; where to say it is on this page.
+      const where = `under “How ${found.label} holds stock for its ${found.linesLabel}” on the Customize page`;
+      const loose = chosen
+        ? []
+        : now.filter(
+            (label) =>
+              label !== part.waitsFrom &&
+              'refusal' in putOnDesign(design, edit([part.waitsFrom, label])),
+          );
+      throw new Error(
+        loose.length &&
+          !('refusal' in putOnDesign(design, edit([part.waitsFrom])))
+          ? `First choose the stages where goods are taken, ${where}: at ${loose.join(' and ')} nothing would be held for them yet.`
+          : `${put.refusal} Say so ${where}, then take this step.`,
+      );
     }
     case 'action': {
       const { does } = part;

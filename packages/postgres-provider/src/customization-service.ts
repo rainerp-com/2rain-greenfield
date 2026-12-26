@@ -278,6 +278,7 @@ import {
 } from './logic-block-verification.js';
 import {
   readWorkflowBundle,
+  WorkflowBundleUnreadable,
   storeWorkflowBundle,
   verifyWorkflowBundle,
 } from './workflow-bundle.js';
@@ -471,6 +472,17 @@ export class CustomizationServiceRefusal extends Error {
   ) {
     super(message);
   }
+}
+
+/** A live workflow's code; a damaged one is said to be, and stays listed. */
+function shownWorkflowBody(bundle: Buffer): string {
+  try {
+    const { body } = JSON.parse(bundle.toString('utf8')) as { body?: unknown };
+    if (typeof body === 'string') return body;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  return 'The stored code of this workflow cannot be read.';
 }
 
 /** STARTER-2: how many drafts on the live design are looked at. */
@@ -3032,7 +3044,7 @@ export class PostgresCustomizationService {
               offset: { direction: string; amount: number; unit: string };
             } | null;
             condition: { rearm: string } | null;
-            body: string;
+            bundle: Buffer;
             grants: {
               queries: readonly string[];
               operations: readonly string[];
@@ -3041,7 +3053,7 @@ export class PostgresCustomizationService {
             `SELECT d.workflow_id AS "workflowId", d.event_type AS "eventType", d.record_type AS "recordType",
                   d.to_state AS "toState", d.from_state AS "fromState", d.fact_id AS "factId",
                   d.field_id AS "fieldId", d.schedule, d.condition,
-                  convert_from(b.bundle, 'UTF8')::jsonb->>'body' AS body, d.grants
+                  b.bundle, d.grants
              FROM platform.release_activation_verification_receipts AS v
              JOIN platform.release_activation_swap_receipts AS s
                USING (tenant_id, environment_id, activation_attempt_id)
@@ -3065,7 +3077,6 @@ export class PostgresCustomizationService {
                    ORDER BY policy_version DESC LIMIT 1
                 ), false)
               )
-              AND jsonb_typeof(convert_from(b.bundle, 'UTF8')::jsonb->'body') = 'string'
             ORDER BY d.workflow_id`,
             [
               context.tenantId,
@@ -3088,9 +3099,11 @@ export class PostgresCustomizationService {
         fieldId,
         schedule,
         condition,
+        bundle,
         ...workflow
       }) => ({
         ...workflow,
+        body: shownWorkflowBody(bundle),
         trigger:
           eventType === RECEIPT_POSTED_EVENT.eventType
             ? RECEIPT_POSTED_EVENT.label
@@ -3130,6 +3143,7 @@ export class PostgresCustomizationService {
     } catch (error) {
       if (
         error instanceof CustomizationLineageError ||
+        error instanceof WorkflowBundleUnreadable ||
         (error instanceof CustomizationServiceRefusal &&
           error.code === 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE')
       )

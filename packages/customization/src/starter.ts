@@ -647,7 +647,9 @@ function partsProgress(
   /** A step that makes record types is read back from what it made. */
   const holds = ({ change }: StarterChange, names: StarterNames) => {
     if (step.second === undefined) {
-      left ??= starterPartsLeft(design, place(names), parts);
+      // Null is an answer too: it cannot be drafted, whatever waits.
+      if (left === undefined)
+        left = starterPartsLeft(design, place(names), parts);
       const saved = left && membersIn(change);
       return !!saved && left!.every((member) => saved.has(member));
     }

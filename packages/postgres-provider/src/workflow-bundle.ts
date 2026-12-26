@@ -44,6 +44,9 @@ export async function storeWorkflowBundle(
   return digest;
 }
 
+/** The stored body of a workflow is missing, damaged or of a changed format. */
+export class WorkflowBundleUnreadable extends Error {}
+
 export async function readWorkflowBundle(
   client: PoolClient,
   context: TrustedRequestContext,
@@ -56,10 +59,21 @@ export async function readWorkflowBundle(
   );
   const bytes = rows[0]?.bundle;
   if (!bytes || sha256(bytes) !== digest)
-    throw new Error('Workflow bundle is missing or does not match its digest');
-  const bundle = WorkflowBodyBundleSchema.parse(JSON.parse(bytes.toString()));
+    throw new WorkflowBundleUnreadable(
+      'Workflow bundle is missing or does not match its digest',
+    );
+  let bundle: WorkflowBodyBundle;
+  try {
+    bundle = WorkflowBodyBundleSchema.parse(JSON.parse(bytes.toString()));
+  } catch (cause) {
+    throw new WorkflowBundleUnreadable('Workflow bundle no longer parses', {
+      cause,
+    });
+  }
   if (canonicalize(bundle) !== bytes.toString())
-    throw new Error('Workflow bundle bytes are not canonical');
+    throw new WorkflowBundleUnreadable(
+      'Workflow bundle bytes are not canonical',
+    );
   return bundle;
 }
 
