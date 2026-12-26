@@ -56,6 +56,7 @@ import {
 } from '../../packages/canonical-model/src/booking.js';
 import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
 import { REPORT_CHART_SURFACE_READER } from '../../packages/canonical-model/src/report-chart.js';
+import { REPORT_PAPERS_SURFACE_READER } from '../../packages/canonical-model/src/report-papers.js';
 import { COMPANY_BUDGET_OPERATION_READER } from '../../packages/canonical-model/src/company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from '../../packages/canonical-model/src/monthly-books.js';
 import {
@@ -374,6 +375,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     PRICED_START_OPERATION_READER,
     START_PLACES_OPERATION_READER,
     BOOKING_KIND_OPERATION_READER,
+    // REPORT-OPENS-1, in the family of pages.
+    REPORT_PAPERS_SURFACE_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
