@@ -19,6 +19,8 @@ export interface ChangedSince {
     readonly recordId: string;
     readonly stage: string;
   }[];
+  /** LOST-SAYS-1: what is told took this earlier press back. */
+  readonly undid?: Pick<ChangedSince, 'action' | 'you' | 'who' | 'at'>;
 }
 export interface PressToldGateway {
   /** LOST-SAYS-1: the zone of a company's own calendar, null without one. */
@@ -52,7 +54,10 @@ export const MOVED_ON =
 
 /** Within these minutes it was a moment ago: the two pressed together. */
 const JUST_NOW = 5 * 60_000;
-const whoAndWhen = (since: ChangedSince, now: number) => ({
+const whoAndWhen = (
+  since: Pick<ChangedSince, 'you' | 'who' | 'at' | 'zone'>,
+  now: number,
+) => ({
   who: since.you ? 'You' : (since.who ?? 'Somebody else'),
   when: `on ${displayInstant(since.at, since.zone ?? 'UTC')}${since.zone ? '' : ' UTC'}${
     Math.abs(now - Date.parse(since.at)) < JUST_NOW ? ', a moment ago' : ''
@@ -78,6 +83,12 @@ export function meanwhileWords(
   now: number = Date.now(),
 ): string {
   const { who, when } = whoAndWhen(since, now);
+  if (since.undid) {
+    const { undid, zone } = since;
+    const first = whoAndWhen({ ...undid, zone }, now);
+    const action = `“${undid.action ?? 'this'}”`;
+    return `${first.who} did ${action} here ${first.when}, and ${who === 'You' ? 'you' : who === 'Somebody else' ? 'somebody' : who} took it back since with “${since.action ?? 'an undo'}”, ${when}. Your own press did nothing. Open the record again to see how it stands: ${action} can be done there again.`;
+  }
   const became = moved
     .map(({ name, stage }) => ` ${name} is ${stage} since then.`)
     .join('');

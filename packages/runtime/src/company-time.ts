@@ -53,9 +53,12 @@ export function closedThroughWords(
   if (clock(next, zone) !== boundary.slice(0, 5))
     return companyMomentWords(instant, zone);
   const [hours, minutes] = boundary.split(':').map(Number);
-  // The day that ends there began a whole day before it: noon of it is inside.
+  // Twelve hours before the hour its days begin is noon of the day that ends
+  // there, or an hour beside it in a night that changes the clock.
   return calendarDay(
-    new Date(at.getTime() - ((hours ?? 0) * 60 + (minutes ?? 0)) * 60_000),
+    new Date(
+      at.getTime() - ((hours ?? 0) * 60 + (minutes ?? 0) + 12 * 60) * 60_000,
+    ),
     zone,
   );
 }

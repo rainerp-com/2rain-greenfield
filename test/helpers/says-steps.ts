@@ -11,6 +11,7 @@ import { entity, set, TYPES, type Step } from './three-in-one-setup.js';
 const job = entity(TYPES.job);
 const finishes = doesOn(job);
 export const FINISH = 'Finish job';
+export const UNFINISH = 'Take back the job';
 export const SAYS_STEPS: readonly Step[] = [
   // Where a unit is kept may be changed on a saved one, as stock allows.
   ...LOST_TOLD_STEPS.map((step) =>
@@ -25,9 +26,17 @@ export const SAYS_STEPS: readonly Step[] = [
         {
           kind: 'extendLifecycle',
           entity: job,
-          states: [{ label: 'Finished', role: 'success' }],
+          states: [
+            { label: 'Finished', role: 'success' },
+            { label: 'Aside', role: 'attention' },
+          ],
           transitions: [
             { label: FINISH, from: 'Unit in repair', to: 'Finished' },
+            // Leads back and takes nothing back.
+            { label: 'Reopen', from: 'Finished', to: 'Draft' },
+            { label: UNFINISH, from: 'Finished', to: 'Unit in repair' },
+            { label: 'Set aside', from: 'Unit in repair', to: 'Aside' },
+            { label: 'Take up', from: 'Aside', to: 'Unit in repair' },
           ],
         },
         { kind: 'declareChangeHistory', entity: job, show: true },
@@ -38,4 +47,8 @@ export const SAYS_STEPS: readonly Step[] = [
   finishes(FINISH, 'Take from stock'),
   finishes(FINISH, 'Bill lines', { whenNothing: 'goOn' }),
   finishes(FINISH, 'Issue', {}, 'Bill lines'),
+  finishes(UNFINISH, `Take back ${FINISH}`),
+  // A slip that nothing took has no way back in a list.
+  finishes('Set aside', 'Take work lines from stock'),
+  finishes('Take up', 'Take back Set aside'),
 ];

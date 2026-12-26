@@ -18,6 +18,7 @@ import { TYPES } from './three-in-one-setup.js';
 
 const { job: JOB, rental: RENTAL, unit: UNIT } = TYPES;
 export const FINISH_JOB = `${NS}:operation.${JOB}_action_finish_job`;
+const UNFINISH_JOB = `${NS}:operation.${JOB}_action_take_back_the_job`;
 const LONG = /This took too long, so nothing was done; try again\./u;
 const CHANGED = /Something changed|changed since|changed; check/u;
 
@@ -240,6 +241,117 @@ export const REPEAT_CASES: readonly LostCase[] = [
       );
     },
   },
+  {
+    name: 'an undo belongs to the last press of the action: an older one that still stands is not called taken back',
+    async run(w) {
+      const { job, unit } = await jobInRepair(w, 'T4');
+      const finish = async () => {
+        const reviewed = await w.review(FINISH_JOB, job);
+        assert.ok(reviewed.grant, w.said(reviewed));
+        const key = randomUUID();
+        return { again: () => w.confirm(FINISH_JOB, reviewed, key) };
+      };
+      const known = new Set((await w.bills()).map(({ id }) => id));
+      const one = await finish();
+      const first = notesOf(await one.again());
+      const press = async (action: string) =>
+        w.world.invoke(`${JOB}_action_${action}`, {
+          recordId: job,
+          expectedRevision: await w.revision(JOB, job),
+        });
+      await press('reopen');
+      await w.world.create(
+        `${JOB}_lines`,
+        {
+          line_number: '2',
+          description: 'Hose',
+          quantity: '1',
+          charge: '60',
+        },
+        { parent: job, product: w.make.item },
+      );
+      await press('open');
+      const taken = `${NS}:operation.${JOB}_action_take_unit_in`;
+      await w.confirm(taken, await w.review(taken, job));
+      const two = await finish();
+      await two.again();
+      const undone = await w.review(UNFINISH_JOB, job);
+      assert.ok(undone.grant, w.said(undone));
+      await w.confirm(UNFINISH_JOB, undone);
+      // The machine is in repair again too, as before that press.
+      assert.equal(await w.state(UNIT, unit), 'in_repair');
+      const bills = await w.bills(known);
+      const standing = bills.map(({ total, state }) => `${total} ${state}`);
+      assert.deepEqual(
+        bills.map(({ total }) => Number(total)).sort((a, b) => a - b),
+        [60, 250],
+      );
+      // The 250.00 of the first press stands; the 60.00 of the second is void.
+      assert.deepEqual(notesOf(await one.again()), first);
+      assert.match(
+        notesOf(await two.again())[0]!,
+        /^It was taken back since with “Take back the job”/u,
+      );
+      assert.deepEqual(
+        (await w.bills(known)).map(({ total, state }) => `${total} ${state}`),
+        standing,
+      );
+    },
+  },
+  {
+    name: 'an undo that cannot take back all of a press takes back nothing, and names what stays',
+    async run(w) {
+      const { job } = await jobInRepair(w, 'T6');
+      const [aside, up] = ['set_aside', 'take_up'].map(
+        (action) => `${NS}:operation.${JOB}_action_${action}`,
+      ) as [string, string];
+      const reviewed = await w.review(aside, job);
+      assert.ok(reviewed.grant, w.said(reviewed));
+      await w.confirm(aside, reviewed);
+      const undone = await w.review(up, job);
+      assert.equal(undone.grant, undefined);
+      assert.match(
+        w.said(undone),
+        /“Take work lines from stock” was done with it, and that has no way back in one press\. Nothing was undone\. Undo each part by hand\./u,
+      );
+      assert.equal(await w.state(JOB, job), 'aside');
+    },
+  },
+];
+
+/** Where a week is billed before the loss is reported (`LOST_BARE_STEPS`). */
+export const READER_CASES: readonly LostCase[] = [
+  {
+    name: 'who may not read invoices any more reads the plain words of a press sent again, without its number and amount',
+    async run(w) {
+      const rental = await w.out('Rights', await w.unit('Loader T5'), 10);
+      const known = new Set<unknown>((await w.bills()).map(({ id }) => id));
+      await w.generate(rental);
+      await w.generate(rental);
+      const early = (await w.bills(known)).find(
+        ({ lines }) => Number(lines[0]!.amount) === 400,
+      )!;
+      await w.date(early.id);
+      await w.post(TYPES.invoice, early.id);
+      const number = await w.numberOf(TYPES.invoice, early.id);
+      const reviewed = await w.review(REPORT, rental, w.lostOn(w.day(-8)));
+      assert.ok(reviewed.grant, w.said(reviewed));
+      const key = randomUUID();
+      const first = notesOf(await w.confirm(REPORT, reviewed, key)).join(' ');
+      assert.ok(first.includes(`${number}, `), first);
+      assert.match(first, /100\.00 too much/u);
+      await managerWithout(w, `${TYPES.invoice}_lines_read`, async () => {
+        const again = notesOf(await w.confirm(REPORT, reviewed, key)).join(' ');
+        assert.match(again, /More is billed than the time costs so far/u);
+        assert.ok(!again.includes(number), again);
+        assert.doesNotMatch(again, /100\.00/u);
+      });
+      assert.equal(
+        notesOf(await w.confirm(REPORT, reviewed, key)).join(' '),
+        first,
+      );
+    },
+  },
 ];
 
 const AGO = /on \w+ \d+, \d{4}, .+, a moment ago/u;
@@ -284,6 +396,72 @@ export const SECOND_CASES: readonly LostCase[] = [
           });
         }
       });
+    },
+  },
+  {
+    name: 'who comes second after the first took it back, or moved it on, reads that and no stage that is over: a loss and a finished job',
+    async run(w) {
+      const rental = await w.out('Back', await w.unit('Loader U5'), 10);
+      const { job, unit } = await jobInRepair(w, 'U6');
+      const known = await w.bills();
+      await pages(w, async ({ p, review }) => {
+        for (const [type, record, name, action, undo, ask] of [
+          [
+            RENTAL,
+            rental,
+            'Loader U5',
+            'Report lost',
+            () => review(rental, 'undo_report_lost', 'buyer'),
+            (actor: string) => review(rental, 'report_lost', actor),
+          ],
+          [
+            JOB,
+            job,
+            'Truck U6',
+            'Finish job',
+            () => p.ask(JOB, job, 'take_back_the_job', {}, 'buyer'),
+            (actor: string) => p.ask(JOB, job, 'finish_job', {}, actor),
+          ],
+        ] as const) {
+          const [ann, ben] = [await ask('manager'), await ask('buyer')];
+          assert.equal((await p.yes(type, record, ben, 'buyer')).status, 200);
+          const back = await undo();
+          assert.equal(back.status, 200, back.said);
+          assert.equal((await p.yes(type, record, back, 'buyer')).status, 200);
+          const told = await p.yes(type, record, ann, 'manager');
+          assert.equal(told.status, 409, told.said);
+          assert.match(
+            told.said,
+            new RegExp(
+              `Bo Buyer did “${action}” here on .+, a moment ago, and Bo Buyer took it back since with “.+”, on .+, a moment ago\\. Your own press did nothing\\. .*“${action}” can be done there again\\.`,
+              'u',
+            ),
+          );
+          assert.doesNotMatch(told.said, /done already|since then|done once/u);
+          assert.ok(!told.said.includes(`${name} is`), told.said);
+          // And it can be: the new review has its yes.
+          const again = await ask('manager');
+          assert.equal(again.status, 200, again.said);
+          assert.ok(again.form.confirmationGrant, again.said);
+        }
+        // Moved on by an action that takes nothing back: that one is told.
+        const [ann, ben] = [
+          await p.ask(JOB, job, 'finish_job', {}, 'manager'),
+          await p.ask(JOB, job, 'finish_job', {}, 'buyer'),
+        ];
+        assert.equal((await p.yes(JOB, job, ben, 'buyer')).status, 200);
+        await w.world.invoke(
+          `${JOB}_action_reopen`,
+          { recordId: job, expectedRevision: await w.revision(JOB, job) },
+          { actor: 'buyer' },
+        );
+        const told = await p.yes(JOB, job, ann, 'manager');
+        assert.equal(told.status, 409, told.said);
+        assert.match(told.said, /Bo Buyer did “Reopen” on this record/u);
+        assert.doesNotMatch(told.said, /done already|since then|done once/u);
+        assert.equal(await w.state(UNIT, unit), 'available');
+      });
+      assert.ok((await w.bills()).length > known.length);
     },
   },
   {
@@ -540,6 +718,21 @@ export const PLACE_CASES: readonly LostCase[] = [
         const lost = await place();
         const words = `This was reported lost on ${day}, so it lies nowhere and its place cannot change. Nothing was changed. Take that report back where it was made; its place can then be changed again.`;
         assert.ok(lost.said.includes(words), lost.said);
+        // The company's own calendar is far ahead of the booking's: it was
+        // lost on the day the page of the booking says.
+        const calendar = randomUUID();
+        const { rows } = await w.admin.query<{ t: string }>(
+          `INSERT INTO platform.business_calendars(calendar_id,tenant_id,environment_id,company_id)
+           SELECT $1,tenant_id,environment_id,$2 FROM platform.active_release_pointers LIMIT 1 RETURNING tenant_id::text AS t`,
+          [calendar, w.company],
+        );
+        await w.admin.query(
+          `INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary)
+           VALUES ($1,$2,1,'2020-01-01','Pacific/Auckland','00:00')`,
+          [rows[0]!.t, calendar],
+        );
+        const abroad = await place();
+        assert.ok(abroad.said.includes(words), abroad.said);
         await w.undo(rental);
         // It is out again: the reason is another one, and a true one.
         const out = await place();

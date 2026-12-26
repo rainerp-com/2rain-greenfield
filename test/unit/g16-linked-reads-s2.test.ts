@@ -1206,10 +1206,14 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // only after this person's own read of the record answered.
   const told = source('press-told');
   assert.doesNotMatch(told, /\bchanges\b/u);
+  const since = told.slice(told.indexOf('async changedSince('));
+  const asks =
+    'if (!(await recordSeen(view, company, record))) return null;\n      const context';
   assert.ok(
-    told.indexOf('return null;\n      const context') <
-      told.indexOf('FROM platform.trust_business_change_documents') &&
-      told.includes('=== record.recordId))'),
+    since.includes(asks) &&
+      since.indexOf(asks) <
+        since.indexOf('FROM platform.trust_business_change_documents') &&
+      told.includes('({ recordId }) => recordId === record.recordId) ?? null'),
     'who pressed first is told before asking for the right to the record',
   );
   // RETURN-CREDIT-1: when a credit was issued, and whether a line has a first

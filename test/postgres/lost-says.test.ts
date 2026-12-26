@@ -1,4 +1,4 @@
-// postgres-suite: postgres-675 (estimate 560 s)
+// postgres-suite: postgres-675 (estimate 660 s)
 /**
  * LOST-SAYS-1: a list of steps says what really happened: its reasons, a press
  * sent twice, who comes second, a draft that exists, and a lost one's place.
@@ -17,7 +17,7 @@ import {
 let opened: Promise<LostWorld> | undefined;
 const world = () =>
   (opened ??= lostWorld('lost-says', { says: true }).then(async (w) => {
-    await w.receive(Array.from({ length: 12 }, () => '9400'));
+    await w.receive(Array.from({ length: 16 }, () => '9400'));
     return w;
   }));
 // The worlds themselves are closed by the helper that opened them.

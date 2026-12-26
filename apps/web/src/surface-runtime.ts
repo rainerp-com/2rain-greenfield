@@ -14070,6 +14070,16 @@ async function submitSurfaceRuntimeIntentInContext(
     // LINKED-STEP S1: the move and its step rolled back together; the page
     // reviews again and says why (a stale review mints a fresh key).
     const stepRefusal = linked ? linkedStepRefusalReason(error) : null;
+    // LOST-SAYS-1: the record itself moved on: that is told before what became
+    // of a record it is linked to.
+    if (
+      stepRefusal &&
+      ['stale', 'wrongState'].includes(stepRefusal) &&
+      !linkedStepRefusalMessage(error)
+    ) {
+      const own = await changedMeanwhile(input.expectedRevision);
+      if (own) return own;
+    }
     if (stepRefusal)
       return showMoveReview(
         stepRefusal === 'stale'

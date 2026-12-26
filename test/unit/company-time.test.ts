@@ -28,6 +28,14 @@ test('a day that begins at four in the morning ends then', () => {
   const end = '2026-12-04T09:59:59.999Z';
   assert.equal(closedThroughWords(end, ZONE, '04:00:00'), '3 December 2026');
   assert.equal(closedThroughWords(end, ZONE), '4 December 2026, 03:59');
+  // Both nights the clock changes, and the days beside them.
+  for (const [at, day] of [
+    ['2026-03-08T07:59:59.999Z', '7 March 2026'],
+    ['2026-03-09T07:59:59.999Z', '8 March 2026'],
+    ['2026-11-01T08:59:59.999Z', '31 October 2026'],
+    ['2026-11-02T08:59:59.999Z', '1 November 2026'],
+  ] as const)
+    assert.equal(closedThroughWords(at, 'America/Toronto', '04:00:00'), day);
 });
 
 test('a closed time that ends within a day says the minute, so the rest of that day is not called closed', () => {
