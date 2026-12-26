@@ -34,10 +34,7 @@ import {
   type OrderToMake,
   type PastSupplier,
 } from '../../canonical-model/src/buying-orders.js';
-import {
-  stockSettlementRead,
-  type ItemFlowRead,
-} from '../../canonical-model/src/item-flow.js';
+import { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import {
   startingValues,
   type StartingPrices,
@@ -91,8 +88,6 @@ import {
 import { withTrustedRequestRead } from './request-context.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { unitCode, unitFactors, type UnitFactor } from './unit-factors-read.js';
-
-type Row = Record<string, unknown>;
 
 class ItemsChanged extends Error {
   constructor(readonly itemIds: readonly string[]) {

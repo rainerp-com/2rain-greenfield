@@ -17,6 +17,7 @@ import {
 import { roleSees } from '../../canonical-model/src/role-reads.js';
 import { relationLabels } from './relation-labels.js';
 import {
+  parentOf,
   PRICE_LISTS,
   priceQuestions,
   SUPPLIER_PRICE_TYPE,
@@ -275,7 +276,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
       );
     return questions.get(entityId);
   };
-  return [...entities.keys()]
+  const offers = [...entities.keys()]
     .filter((id) => own(id) && !invoiced.has(id))
     .flatMap((entityId) =>
       (byType.get(entityId) ?? []).flatMap((field) => {
@@ -371,6 +372,23 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
       }),
     )
     .sort((a, b) => a.label.localeCompare(b.label));
+  // PRICE-LIST-ANY-1: "Price of Lines" of two record types is told apart by
+  // the record the lines belong to; a label that stands alone stays as it was.
+  const times = Map.groupBy(offers, ({ label }) => label);
+  return offers.map((offer) =>
+    times.get(offer.label)!.length > 1
+      ? { ...offer, label: `${offer.label}${linesOf(def, offer.entityId)}` }
+      : offer,
+  );
+}
+
+/** " of Orders" for lines that belong to orders. */
+function linesOf(def: Row, entityId: string): string {
+  const parent = parentOf(def, entityId);
+  const label = rows(def, 'entities').find(
+    (e) => e.entityId === parent?.entityId,
+  )?.label;
+  return label === undefined ? '' : ` of ${String(label)}`;
 }
 
 /** "plus 25 %", "less 10 %". */
@@ -510,7 +528,11 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
     const readers = seenBy(to, rule.sourceFieldId);
     if (rule.prices) {
       lines.push(
-        ...priceSentences(from, to, rule, old, { field, type, readers }),
+        ...priceSentences(from, to, rule, old, {
+          field,
+          type: `${type}${linesOf(to, rule.entityId)}`,
+          readers,
+        }),
       );
       continue;
     }

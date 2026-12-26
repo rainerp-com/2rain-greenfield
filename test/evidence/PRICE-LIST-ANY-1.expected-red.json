@@ -1,0 +1,261 @@
+{
+  "version": 1,
+  "packet": "PRICE-LIST-ANY-1",
+  "entries": [
+    {
+      "name": "pla-price-of-another-company",
+      "claim": "What a supplier asks one company prices no line of another.",
+      "file": "packages/postgres-provider/src/starting-prices.ts",
+      "original": "              `${alias}.${quoted(of.legalEntity.column)} = ${bind(ask.company)}::uuid`,",
+      "replacement": "              `${bind(ask.company)}::uuid IS NOT NULL`,",
+      "test": {
+        "files": ["test/postgres/line-prices-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices-people.test.ts",
+          "name": "two companies with supplier prices of the same name",
+          "expected": "equally close"
+        }
+      ]
+    },
+    {
+      "name": "pla-price-in-another-currency",
+      "claim": "A supplier price in one currency prices no line in another.",
+      "file": "packages/postgres-provider/src/starting-prices.ts",
+      "original": "             `r.${column(rows, source.currencyFieldId)} = ${bind(ask.currency)}`,",
+      "replacement": "             `${bind(ask.currency)}::text IS NOT NULL`,",
+      "test": {
+        "files": ["test/postgres/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "supplier X 264.00, supplier Y 120.00",
+          "expected": "264.00"
+        }
+      ]
+    },
+    {
+      "name": "pla-list-in-another-currency",
+      "claim": "A price list in one currency prices no line in another.",
+      "file": "packages/postgres-provider/src/starting-prices.ts",
+      "original": "             `t.${column(list, source.currencyFieldId)} = ${bind(ask.currency)}`,",
+      "replacement": "             `${bind(ask.currency)}::text IS NOT NULL`,",
+      "test": {
+        "files": ["test/postgres/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "no list: the item’s own price; another currency: none",
+          "expected": "No price in USD"
+        }
+      ]
+    },
+    {
+      "name": "pla-list-before-its-day",
+      "claim": "A price counts from its first day, not before.",
+      "file": "packages/postgres-provider/src/starting-prices.ts",
+      "original": "    `AND ${dated!.asOf} BETWEEN COALESCE(${alias}.${column(entity, range.fromFieldId)},'-infinity'::date)",
+      "replacement": "    `AND ${dated!.asOf} BETWEEN LEAST(${alias}.${column(entity, range.fromFieldId)},'-infinity'::date)",
+      "test": {
+        "files": ["test/postgres/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "12 pieces: 108.00, 108.00 and 102.00",
+          "expected": "108.00"
+        }
+      ]
+    },
+    {
+      "name": "pla-saved-price-moves",
+      "claim": "A later price changes no saved line.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      askedAgain ||\n",
+      "replacement": "      (!!old && !!asked) ||\n",
+      "test": {
+        "files": ["test/postgres/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "a later price changes no saved line",
+          "expected": "10.00"
+        }
+      ]
+    },
+    {
+      "name": "pla-quantity-keeps-the-price",
+      "claim": "Another quantity asks the price again.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      askedAgain ||\n",
+      "replacement": "      (askedAgain && otherParty) ||\n",
+      "test": {
+        "files": ["test/postgres/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "12 to 8 on an open line gives 80.00",
+          "expected": "80.00"
+        }
+      ]
+    },
+    {
+      "name": "pla-typed-price-replaced",
+      "claim": "A price typed by hand stays for another quantity.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      current === null ||\n      (old && kept !== null && sameStartingValue(current, kept));",
+      "replacement": "      current === null ||\n      askedAgain ||\n      (old && kept !== null && sameStartingValue(current, kept));",
+      "test": {
+        "files": ["test/postgres/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices.test.ts",
+          "name": "a typed 9.75 stays until it is emptied",
+          "expected": "9.75"
+        }
+      ]
+    },
+    {
+      "name": "pla-draft-counts-as-paid",
+      "claim": "What stands on a draft order was never paid.",
+      "file": "packages/postgres-provider/src/last-paid-price.ts",
+      "original": "    [...stagesOf(view, flow).placed],",
+      "replacement": "    [...stagesOf(view, flow).placed, ...stagesOf(view, flow).before],",
+      "test": {
+        "files": ["test/postgres/line-prices-buying.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices-buying.test.ts",
+          "name": "with none, the last price paid",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "pla-price-of-a-box",
+      "claim": "The price of one prices no line that counts in boxes.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  return rows[0]?.unit?.trim().toLowerCase() !== entered.toLowerCase();",
+      "replacement": "  return rows[0]?.unit?.trim().toLowerCase() === '';",
+      "test": {
+        "files": ["test/postgres/line-prices-buying.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices-buying.test.ts",
+          "name": "a line in another unit gets no price",
+          "expected": "another unit"
+        }
+      ]
+    },
+    {
+      "name": "pla-made-before-read",
+      "claim": "A price that is another one for the typed quantity is read before the orders are made.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  if (otherPrices.length)\n",
+      "replacement": "  if (otherPrices.length > 99)\n",
+      "test": {
+        "files": ["test/postgres/line-prices-buying.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices-buying.test.ts",
+          "name": "made from the buying list: the same prices",
+          "expected": "2.2"
+        }
+      ]
+    },
+    {
+      "name": "pla-told-to-a-role",
+      "claim": "Who may not see what a supplier asks reads neither the price, its note nor the amount.",
+      "file": "packages/canonical-model/src/starting-value-schema.ts",
+      "original": "    rule.sourceFieldId,\n    ...priceReads(rule.prices),",
+      "replacement": "    ...(rule.prices ? [] : [rule.sourceFieldId]),\n    ...priceReads(rule.prices),",
+      "test": {
+        "files": ["test/postgres/line-prices-roles.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-prices-roles.test.ts",
+          "name": "a technician reads none of it",
+          "expected": "price"
+        }
+      ]
+    },
+    {
+      "name": "pla-role-without-the-lists",
+      "claim": "A role that reads the line and not the lists stops the rule.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    for (const [ownerId, fieldId] of reads) {",
+      "replacement": "    for (const [ownerId, fieldId] of reads.slice(0, 0)) {",
+      "test": {
+        "files": ["test/unit/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-prices.test.ts",
+          "name": "a role that reads the line and not the lists stops the rule",
+          "expected": "applied"
+        }
+      ]
+    },
+    {
+      "name": "pla-last-price-of-others",
+      "claim": "Who sees only their own orders is told no last price of others.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        if (own)\n          return `A role sees only its own",
+      "replacement": "        if (own && !own.entityId)\n          return `A role sees only its own",
+      "test": {
+        "files": ["test/unit/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-prices.test.ts",
+          "name": "who sees only their own orders is told no last price of others",
+          "expected": "applied"
+        }
+      ]
+    },
+    {
+      "name": "pla-worked-out-without-the-word",
+      "claim": "A formula over saved typed amounts needs the word that they are kept.",
+      "file": "packages/postgres-provider/src/derived-value-admission.ts",
+      "original": "    entry.keepsSaved !== true ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-prices.test.ts",
+          "name": "a typed amount is worked out over saved records only where it says so",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pla-on-an-older-server",
+      "claim": "An older server refuses a release whose lines start from a price.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresPricedStarts(revision))",
+      "replacement": "  if (declaresPricedStarts(null))",
+      "test": {
+        "files": ["test/unit/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-prices.test.ts",
+          "name": "a line that is there starts from the price lists, and compiles",
+          "expected": "false"
+        }
+      ]
+    }
+  ]
+}

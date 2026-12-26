@@ -8746,11 +8746,10 @@ async function orderFromList(
       readonly asked?: string;
     }[]
   > => {
-    const readable = asks.flatMap(
-      ({ row, supplierId, currency, quantity }) =>
-        /^\d{1,20}(?:\.\d{1,9})?$/u.test(quantity)
-          ? [{ itemId: row.itemId, supplierId, currency, quantity }]
-          : [],
+    const readable = asks.flatMap(({ row, supplierId, currency, quantity }) =>
+      /^\d{1,20}(?:\.\d{1,9})?$/u.test(quantity)
+        ? [{ itemId: row.itemId, supplierId, currency, quantity }]
+        : [],
     );
     const found =
       readable.length === asks.length && gateway.asked
@@ -8845,7 +8844,8 @@ async function orderFromList(
           quantity: row.proposed,
         })),
       );
-      const currency = known || (prices.find((p) => p.currency)?.currency ?? '');
+      const currency =
+        known || (prices.find((p) => p.currency)?.currency ?? '');
       orders.push({
         supplier: { recordId: supplierId, name },
         head: {
@@ -8917,7 +8917,13 @@ async function orderFromList(
     if (!row || !head) return [];
     const quantity = stale.includes(l) ? row.proposed : l.quantity;
     return [
-      { line: l, row, supplierId: l.supplierId, currency: head.currency, quantity },
+      {
+        line: l,
+        row,
+        supplierId: l.supplierId,
+        currency: head.currency,
+        quantity,
+      },
     ];
   });
   const answers = new Map(
@@ -9051,19 +9057,20 @@ async function orderFromList(
       ? ['Every line is 0, so there is no draft to make.']
       : []),
   ];
-  if (problems.length || step === 'again') return reviewed(problems);
   // What a person confirms is what they read.
-  const otherPrice = [...follows].filter(
-    ([line, { price }]) => price !== line.price,
-  );
-  if (otherPrice.length)
+  const otherPrices = [...follows]
+    .filter(([line, { price }]) => price !== line.price)
+    .map(([line, { price }]) => {
+      const { name } = rows.get(line.itemId)!;
+      return price
+        ? `${name}: for ${line.quantity} the price of one is ${moneyText(price)}${line.price ? `, not ${moneyText(line.price)}` : ''}. Read the amounts and confirm again.`
+        : `${name}: there is no price for ${line.quantity}. Type the price of one.`;
+    });
+  if (step === 'again') return reviewed(problems);
+  if (problems.length) return reviewed([...problems, ...otherPrices]);
+  if (otherPrices.length)
     return reviewed(
-      otherPrice.map(([line, { price }]) => {
-        const { name } = rows.get(line.itemId)!;
-        return price
-          ? `${name}: for ${line.quantity} the price of one is ${moneyText(price)}, not ${line.price ? moneyText(line.price) : 'unknown'}. Read the amounts and confirm again.`
-          : `${name}: there is no price for ${line.quantity}. Type the price of one.`;
-      }),
+      otherPrices,
       'The price is another one for this quantity. Nothing was made',
     );
   try {

@@ -8170,9 +8170,7 @@ async function readStartingPrice(
     new Map(
       [...parents].map((relationId) => [
         relationId,
-        new Set(
-          dayAt && dayAt.via[0] === relationId ? [dayAt.fieldId] : [],
-        ),
+        new Set(dayAt && dayAt.via[0] === relationId ? [dayAt.fieldId] : []),
       ]),
     ),
   );
@@ -8200,7 +8198,13 @@ async function readStartingPrice(
   if (currency === null) return nothing('No currency yet, so no price');
   if (
     prices.unitFieldId !== undefined &&
-    (await inAnotherUnit(client, storage, rule, itemId, own[prices.unitFieldId]))
+    (await inAnotherUnit(
+      client,
+      storage,
+      rule,
+      itemId,
+      own[prices.unitFieldId],
+    ))
   )
     return nothing('Counted in another unit than the item, so no price');
   let day: unknown;
@@ -8228,9 +8232,7 @@ async function readStartingPrice(
   };
   const found = await findStartingPrice(client, storage, rule, prices, ask);
   const last =
-    'none' in found &&
-    prices.source.kind === 'offers' &&
-    prices.source.lastPaid
+    'none' in found && prices.source.kind === 'offers' && prices.source.lastPaid
       ? await lastPaidPrice(
           client,
           storage,

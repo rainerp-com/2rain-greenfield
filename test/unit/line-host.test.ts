@@ -334,8 +334,6 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLING_STARTED_DAYS_SURFACE_READER,
     // MARKUP-1, in the family of operations.
     MARKED_UP_OPERATION_READER,
-    // PRICE-LIST-ANY-1, in the family of operations.
-    PRICED_START_OPERATION_READER,
     // SMALL-GAPS-275: one in the family of pages, two of operations.
     DOCGEN_READY_SURFACE_READER,
     LINKED_RECORD_OPERATION_READER,
@@ -355,6 +353,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // SELL-HOME-1.
     NOBODY_HAS_OPERATION_READER,
     EXCHANGE_ASKS_OPERATION_READER,
+    // PRICE-LIST-ANY-1, in the family of operations.
+    PRICED_START_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

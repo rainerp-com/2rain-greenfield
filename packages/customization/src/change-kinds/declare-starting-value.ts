@@ -59,8 +59,7 @@ const plain = (offer: unknown) =>
   sources(offer).filter(
     ({ value }) => !prices(offer)?.sources.some((one) => one.value === value),
   );
-const amounts = (offer: unknown) =>
-  offered(offer).amount ? plain(offer) : [];
+const amounts = (offer: unknown) => (offered(offer).amount ? plain(offer) : []);
 
 /** LOOKUP-KEEP-1 descriptor: one schema for the form and the drafter. */
 export const startingValueKind = defineChangeKind({
@@ -77,12 +76,15 @@ export const startingValueKind = defineChangeKind({
   replayEntity: (patch) => patch.entity,
   targets: { key: 'startingValueOffers', offers: startingValueOffers },
   apply: (authored, patch, context) =>
-    applyStartingValue(authored, patch, (into, entity, field) =>
-      context.addField(
-        into,
-        { kind: 'addField', entity, field },
-        context.previous,
-      ),
+    applyStartingValue(
+      authored,
+      patch,
+      (into, entity, field) =>
+        context.addField(
+          into,
+          { kind: 'addField', entity, field },
+          context.previous,
+        ),
       context.make,
     ),
   drafter: {

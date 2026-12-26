@@ -3523,8 +3523,7 @@ export function bindLineTotals(
     const money =
       v6.logicalFields?.find((one) => one.fieldId === target.fieldId)
         ?.logicalType === 'money';
-    if (money && prices.currency)
-      return `${name} names its currency itself.`;
+    if (money && prices.currency) return `${name} names its currency itself.`;
     const where = storedBindingField(amount.binding);
     if (amount.currency === null)
       return `${name} is a plain number, so say which field names its currency.`;

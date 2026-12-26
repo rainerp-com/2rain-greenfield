@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 260 s)
+// postgres-suite: postgres-658 (estimate 260 s)
 /**
  * PRICE-LIST-ANY-1 on PostgreSQL, with people and companies: two companies
  * with supplier prices of the same name; a list and a line saved at once;
@@ -220,7 +220,19 @@ async function openShop() {
       ],
     };
   };
-  return { w, invoke, create, read, shown, party, item, list, order, line, table };
+  return {
+    w,
+    invoke,
+    create,
+    read,
+    shown,
+    party,
+    item,
+    list,
+    order,
+    line,
+    table,
+  };
 }
 let opened: ReturnType<typeof openShop> | undefined;
 const shop = () => (opened ??= openShop());

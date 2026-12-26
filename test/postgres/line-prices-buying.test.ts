@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 240 s)
+// postgres-suite: postgres-657 (estimate 240 s)
 /**
  * PRICE-LIST-ANY-1 on PostgreSQL: a bought line starts from what the supplier
  * asks, whether typed by hand or made from the buying list; with none, from
@@ -51,7 +51,10 @@ test(
         try {
           const p = buyingPages(w, pool);
           const x = w.supplier;
-          const y = await w.made('party', { number: 'S-Y', name: 'Supplier Y' });
+          const y = await w.made('party', {
+            number: 'S-Y',
+            name: 'Supplier Y',
+          });
           const bolt = await w.item('BOLT', { reorder_point: '90' });
           const seal = await w.item('SEAL', { reorder_point: '50' });
           const old = await w.item('OLD', { reorder_point: '4' });
@@ -106,42 +109,53 @@ test(
             ];
           };
 
-          await t.test('made from the buying list: the same prices', async () => {
-            const page = await p.open();
-            assert.equal(page.status, 200, page.text.slice(-900));
-            const review = await p.review(page, { [bolt]: x, [seal]: y });
-            assert.equal(review.status, 200, review.text.slice(-900));
-            const wanted = Number(review.fields[`line_${bolt}_quantity`]);
-            assert.ok(wanted > 0 && wanted < 120, String(wanted));
-            assert.equal(review.fields[`order_${y}_currency`], 'CAD');
-            assert.match(review.text, /Price of this supplier/u);
-            // For 120 the supplier asks 2.20: read before anything is made.
-            const more = {
-              [`line_${bolt}_quantity`]: '120',
-              [`line_${seal}_quantity`]: '50',
-              [`order_${y}_place`]: w.main,
-            };
-            const started = review.fields[`line_${bolt}_price`];
-            assert.equal(started, wanted >= 100 ? '2.2' : '2.5');
-            const count = await p.count();
-            const told = await p.confirm(review, more);
-            assert.equal(told.fields[`line_${bolt}_price`], '2.2');
-            if (started !== '2.2') {
-              assert.equal(told.status, 422);
-              assert.match(told.text, /for 120 the price of one is 2\.20, not 2\.50/u);
-              assert.equal(await p.count(), count, 'made before it was read');
-              const made = await p.confirm(told, more);
-              assert.equal(made.status, 200, made.text.slice(-900));
-            }
-            const last = (await p.stored(bolt)).find(
-              (one) => one.quantity === '120' && one.name!.startsWith('Supplier A'),
-            );
-            assert.deepEqual([last?.price, last?.amount], ['2.2', '264.00']);
-            const seals = (await p.stored(seal)).find((one) =>
-              one.name!.startsWith('Supplier Y'),
-            );
-            assert.deepEqual([seals?.price, seals?.amount], ['2.4', '120.00']);
-          });
+          await t.test(
+            'made from the buying list: the same prices',
+            async () => {
+              const page = await p.open();
+              assert.equal(page.status, 200, page.text.slice(-900));
+              const review = await p.review(page, { [bolt]: x, [seal]: y });
+              assert.equal(review.status, 200, review.text.slice(-900));
+              const wanted = Number(review.fields[`line_${bolt}_quantity`]);
+              assert.ok(wanted > 0 && wanted < 120, String(wanted));
+              assert.equal(review.fields[`order_${y}_currency`], 'CAD');
+              assert.match(review.text, /Price of this supplier/u);
+              // For 120 the supplier asks 2.20: read before anything is made.
+              const more = {
+                [`line_${bolt}_quantity`]: '120',
+                [`line_${seal}_quantity`]: '50',
+                [`order_${x}_place`]: w.main,
+                [`order_${y}_place`]: w.main,
+              };
+              const started = review.fields[`line_${bolt}_price`];
+              assert.equal(started, wanted >= 100 ? '2.2' : '2.5');
+              const count = await p.count();
+              const told = await p.confirm(review, more);
+              assert.equal(told.fields[`line_${bolt}_price`], '2.2');
+              if (started !== '2.2') {
+                assert.equal(told.status, 422);
+                assert.match(
+                  told.text,
+                  /for 120 the price of one is 2\.20, not 2\.50/u,
+                );
+                assert.equal(await p.count(), count, 'made before it was read');
+                const made = await p.confirm(told, more);
+                assert.equal(made.status, 200, made.text.slice(-900));
+              }
+              const last = (await p.stored(bolt)).find(
+                (one) =>
+                  one.quantity === '120' && one.name!.startsWith('Supplier A'),
+              );
+              assert.deepEqual([last?.price, last?.amount], ['2.2', '264.00']);
+              const seals = (await p.stored(seal)).find((one) =>
+                one.name!.startsWith('Supplier Y'),
+              );
+              assert.deepEqual(
+                [seals?.price, seals?.amount],
+                ['2.4', '120.00'],
+              );
+            },
+          );
 
           await t.test('typed by hand: 264.00 and 120.00', async () => {
             assert.deepEqual(await line(x, bolt, '120'), [
@@ -166,7 +180,10 @@ test(
             await line(x, old, '3', { more: { unit_rate: '9' } });
             assert.equal((await line(x, old, '3'))[0], null);
             await line(x, old, '3', { more: { unit_rate: '4' }, open: true });
-            await line(x, old, '3', { more: { unit_rate: '4.25' }, open: true });
+            await line(x, old, '3', {
+              more: { unit_rate: '4.25' },
+              open: true,
+            });
             assert.deepEqual(await line(x, old, '2'), [
               4.25,
               8.5,
@@ -174,7 +191,10 @@ test(
             ]);
             // Not of another supplier, nor in another currency.
             assert.equal((await line(y, old, '2'))[0], null);
-            assert.equal((await line(x, old, '2', { currency: 'USD' }))[0], null);
+            assert.equal(
+              (await line(x, old, '2', { currency: 'USD' }))[0],
+              null,
+            );
           });
 
           await t.test('a line in another unit gets no price', async () => {
@@ -187,7 +207,6 @@ test(
               ],
             );
           });
-
         } finally {
           await w.close();
         }

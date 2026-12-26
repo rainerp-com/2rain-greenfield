@@ -176,6 +176,43 @@ test('supplier prices: one record type, made with the first rule', () => {
   compile(priced);
 });
 
+const role = (reads: readonly string[]) => ({
+  kind: 'saveStaffRole',
+  role: {
+    roleKey: 'clerk',
+    label: 'Clerk',
+    applicationPermissions: reads.map(
+      (local) => `northstar.app:permission.${local}`,
+    ),
+  },
+});
+
+test('a role that reads the line and not the lists stops the rule', () => {
+  const lines = [`${LINES}_read`, `${ORDERS}_read`, 'party_read', 'item_read'];
+  assert.match(
+    refused(changed(orders, role(lines)), orderPrice),
+    /must be able to see/u,
+  );
+  const lists = ['price_list', 'price_list_entry', 'price_list_assignment'];
+  changed(
+    changed(orders, role([...lines, ...lists.map((one) => `${one}_read`)])),
+    orderPrice,
+  );
+});
+
+test('who sees only their own orders is told no last price of others', () => {
+  const design = structuredClone(withBuying());
+  design.roleReads = [
+    {
+      schemaVersion: 'v6',
+      roleKey: 'admin',
+      entityId: entity(ORDERS),
+      ownRelationId: relation(`${ORDERS}_supplier`),
+    },
+  ];
+  assert.match(refused(design, SUPPLIER_PRICED), /tell it somebody else’s/u);
+});
+
 test('the closest price is one text, with and without a list', () => {
   const at = {
     live: () => 'TRUE',

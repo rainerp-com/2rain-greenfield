@@ -27,7 +27,10 @@ import {
   version,
 } from './shared.js';
 
-type Patch = Extract<SingleCustomizationPatch, { kind: 'declareStartingValue' }>;
+type Patch = Extract<
+  SingleCustomizationPatch,
+  { kind: 'declareStartingValue' }
+>;
 export const TODAY = 'today';
 
 export const startsFromPrice = (from: string | undefined) =>
@@ -152,13 +155,10 @@ export function startingPrice(
   }
   // A price is in one currency for as long as the record is there: from now on
   // it is chosen when the record is made, and saved records keep theirs.
-  const stored = money ? storedCurrencyOf(authored, String(field.fieldId)) : currency?.fieldId;
-  if (
-    stored &&
-    !fixedFields(authored).some(
-      (one) => one.fieldId === stored,
-    )
-  ) {
+  const stored = money
+    ? storedCurrencyOf(authored, String(field.fieldId))
+    : currency?.fieldId;
+  if (stored && !fixedFields(authored).some((one) => one.fieldId === stored)) {
     const code = list(authored, 'fields').find((one) => one.fieldId === stored);
     if (code?.presence !== 'required')
       return `“${String(code?.label)}” may be left empty, so it is not known in which currency a price would be. Make it a field that must be filled in.`;

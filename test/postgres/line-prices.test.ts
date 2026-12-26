@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 300 s)
+// postgres-suite: postgres-656 (estimate 300 s)
 /**
  * PRICE-LIST-ANY-1 on PostgreSQL: the lines of record types that are there,
  * live and with records, start from the price lists; bought lines from what the
@@ -7,16 +7,20 @@
  * Orders, repairs and buying are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+
+import { COMPANY } from '../agent/agent-world.js';
 
 import {
   BUY_LINES,
   BUYS,
-  LINES,
+  field,
   PARTS,
   PRICE_RULES,
   PRICE_SETUP,
   pricesWorld,
+  relation,
   REPAIRS,
 } from '../helpers/line-prices-fixture.js';
 import { withProofWorld } from '../helpers/proof-world.js';
@@ -110,53 +114,41 @@ test('lines that are there start from a price', { timeout: 900_000 }, (t) =>
       await w.edit('price_list_entry', listA.entries[0]!, { unit_price: '10' });
     });
 
-    await t.test('no list: the item’s own price; another currency: none', async () => {
-      const nobody = await w.party('Nobody');
-      assert.deepEqual(
-        await p.shown(await p.line(await p.order(nobody, '2026-07-02'), bolt, '2')),
-        ['11.00', '22.00', 'The item’s own price in CAD'],
-      );
-      const usd = await p.order(plain, '2026-07-02', 'USD');
-      assert.deepEqual(await p.shown(await p.line(usd, bolt, '12')), [
-        null,
-        null,
-        'No price in USD',
-      ]);
-      const undated = await p.order(plain, undefined);
-      assert.deepEqual(await p.shown(await p.line(undated, bolt, '12')), [
-        null,
-        null,
-        'No day yet, so no price',
-      ]);
-    });
+    await t.test(
+      'no list: the item’s own price; another currency: none',
+      async () => {
+        const nobody = await w.party('Nobody');
+        assert.deepEqual(
+          await p.shown(
+            await p.line(await p.order(nobody, '2026-07-02'), bolt, '2'),
+          ),
+          ['11.00', '22.00', 'The item’s own price in CAD'],
+        );
+        const usd = await p.order(plain, '2026-07-02', 'USD');
+        assert.deepEqual(await p.shown(await p.line(usd, bolt, '12')), [
+          null,
+          null,
+          'No price in USD',
+        ]);
+        const undated = await p.order(plain, undefined);
+        assert.deepEqual(await p.shown(await p.line(undated, bolt, '12')), [
+          null,
+          null,
+          'No day yet, so no price',
+        ]);
+      },
+    );
 
     await t.test('a repair shop: today, in its one currency', async () => {
-      const job = await w.create(REPAIRS, { name: 'Pump' }, { customer: plain });
+      const job = await w.create(
+        REPAIRS,
+        { name: 'Pump' },
+        { customer: plain },
+      );
       assert.deepEqual(
         await p.shown(await p.line(job, bolt, '10', {}, PARTS), PARTS),
         ['9.00', '90.00', 'Price list “A”, from 10'],
       );
-    });
-
-    await t.test('two equal prices are refused in words', async () => {
-      await p.priceList('C', {
-        of: bolt,
-        currency: 'USD',
-        prices: [['1', '5']],
-        customers: [plain],
-      });
-      await p.priceList('D', {
-        of: bolt,
-        currency: 'USD',
-        priority: '10',
-        prices: [['1', '6']],
-        customers: [special],
-      });
-      const usd = await p.order(plain, '2026-07-02', 'USD');
-      assert.deepEqual((await p.shown(await p.line(usd, bolt, '2'))).slice(0, 2), [
-        '5.00',
-        '10.00',
-      ]);
     });
 
     await t.test('supplier X 264.00, supplier Y 120.00', async () => {
@@ -199,6 +191,29 @@ test('lines that are there start from a price', { timeout: 900_000 }, (t) =>
         'No price of this supplier in USD',
       ]);
     });
-    assert.ok(LINES);
+
+    await t.test(
+      'two equal prices are refused in words, no amount told',
+      async () => {
+        const z = await w.party('Z');
+        await p.supplierPrice(bolt, z, '1', '5.11');
+        await p.supplierPrice(bolt, z, '1', '6.22');
+        const order = await p.order(z, '2026-07-02', 'CAD', BUYS);
+        const said = await w.tried(`${BUY_LINES}_create`, {
+          recordId: randomUUID(),
+          legalEntityId: COMPANY,
+          values: {
+            [field(`${BUY_LINES}_line_number`)]: '900',
+            [field(`${BUY_LINES}_quantity`)]: '2',
+          },
+          relations: {
+            [relation(`${BUY_LINES}_parent`)]: order,
+            [relation(`${BUY_LINES}_item`)]: bolt,
+          },
+        });
+        assert.match(JSON.stringify(said), /equally close/u);
+        assert.doesNotMatch(JSON.stringify(said), /5\.11|6\.22/u);
+      },
+    );
   }),
 );

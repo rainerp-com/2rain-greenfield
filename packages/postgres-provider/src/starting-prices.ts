@@ -238,7 +238,9 @@ export async function findStartingPrice(
 
   const list = entity(relation(source.relationId).targetEntityId);
   const rows = entity(relation(source.relationId).sourceEntityId);
-  const assigned = entity(relation(source.assignment.relationId).sourceEntityId);
+  const assigned = entity(
+    relation(source.assignment.relationId).sourceEntityId,
+  );
   const owner = entity(source.onlyLists.entityId);
   const { rows: found } = await client.query<{
     listed: string | null;

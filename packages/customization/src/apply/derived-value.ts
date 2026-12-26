@@ -367,7 +367,8 @@ function leaveToTheLine(authored: Json, fieldId: string): void {
     const into = (surface.list as Json | undefined)?.ordersInto as
       Json | undefined;
     if (into?.amount !== fieldId) return surface;
-    const { amount: _, ...rest } = into;
+    const rest = { ...into };
+    delete rest.amount;
     return {
       ...surface,
       list: { ...(surface.list as Json), ordersInto: rest },

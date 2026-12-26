@@ -64,7 +64,11 @@ const fixedAtCreation = (of: string) => ({
   value: { kind: 'createOnly', fieldId: field(`${of}_currency`) },
 });
 /** Quantity times price, on a field that a person typed until then. */
-export const worksOut = (of: string, quantity = 'quantity', more: Json = {}) => ({
+export const worksOut = (
+  of: string,
+  quantity = 'quantity',
+  more: Json = {},
+) => ({
   kind: 'addDerivedValue',
   schemaVersion: 'v6',
   entity: entity(of),
@@ -156,10 +160,7 @@ export const PRICE_RULES = [
     'What an order line comes to',
     worksOut(LINES, 'quantity', { savedRecords: 'keep' }),
   ),
-  step(
-    'A part and a bought line too',
-    changeSet([partPrice, buyPrice]),
-  ),
+  step('A part and a bought line too', changeSet([partPrice, buyPrice])),
 ];
 
 /** What the tests of prices press and read, on one world. */
@@ -184,7 +185,10 @@ export function pricesWorld(w: ProofWorld) {
         ]),
       ),
       relations: Object.fromEntries(
-        Object.entries(links).map(([key, id]) => [relation(`${of}_${key}`), id]),
+        Object.entries(links).map(([key, id]) => [
+          relation(`${of}_${key}`),
+          id,
+        ]),
       ),
     });
     return recordId;
