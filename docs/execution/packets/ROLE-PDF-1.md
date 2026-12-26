@@ -28,7 +28,8 @@ Lane 2026-12-26, `packet/ROLE-PDF-1` from `packet/BATCH-277` 074177a8d. Critical
 - Two sentences on the form changed: "Opens files" no longer says that no role can open a PDF.
 
 ## Where the neighbours meet this
-- ONE-SHOP-ROLE-1 and SOLE-GIVER-1 may state `staff_part_waits` or the role functions again: one last text with all rows, `rolePapers` among them. LINK-SET-LATER-S3 shares no function; readers 261 and up are to be numbered at the join.
+- **`staff_choice_grants`** is stated here and in ONE-SHOP-ROLE-1, **`staff_part_waits`** here and in several pieces of 278 to 280: one last text with every tick and every row (`document_paper_` and `rolePapers` are this packet's). The later text alone drops a tick without a conflict.
+- Migration 0353 and reader 261 are claimed by others too; both are to be numbered at the join (`ROLE_PAPERS_OPERATION_READER`, and its place in `line-host.test.ts`). LINK-SET-LATER-S3 shares no function; `contact_version_allowed` (278, READ-LINK-90-1) is not touched here.
 
 ## Filed
 - The day of a lot beside its number is printed only to who may read it; the paper does not say that it was left out (LOT-EXPIRY-1).
