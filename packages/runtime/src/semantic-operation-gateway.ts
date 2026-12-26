@@ -4316,13 +4316,8 @@ export class SemanticOperationGateway {
               operationId,
               idempotencyKey: request.idempotencyKey,
               company,
-              records: [
-                { entityId, recordId },
-                ...before.records.map((one) => ({
-                  entityId: one.entityId,
-                  recordId: one.recordId,
-                })),
-              ],
+              records: [{ entityId, recordId }, ...before.records],
+              made: before.records,
               named: [],
               steps: takenBackSteps(before),
               entries: [],
@@ -4337,8 +4332,10 @@ export class SemanticOperationGateway {
               );
             const plan = await own.plan(asked);
             if (plan?.refusal) throw takeBackRefusal(plan.refusal);
+            const locked = new Set(before.records.map((one) => one.recordId));
             if (
               !plan ||
+              plan.records.some((one) => !locked.has(one.recordId)) ||
               plan.revision !== input.expectedRevision ||
               plan.digest !== input[TAKE_BACK_READ]
             )

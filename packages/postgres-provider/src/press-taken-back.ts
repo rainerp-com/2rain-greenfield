@@ -9,7 +9,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
-import { listOr } from '../../canonical-model/src/bill-stages.js';
 import {
   TAKE_BACK_READ,
   TAKE_BACK_REASON,
@@ -17,6 +16,9 @@ import {
   type TakeBackDeclaration,
 } from '../../canonical-model/src/press-undo.js';
 import { clocksRead } from '../../canonical-model/src/record-fact.js';
+import { WORK_LOG_READ_CAPABILITY } from '../../canonical-model/src/work-log.js';
+import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
+import { readableRecordTypes } from '../../runtime/src/press-notes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -28,8 +30,8 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
-import { billedLines } from './billed-stands.js';
 import { sourceStateFieldId } from './docgen-bill.js';
+import { invoiceTypesOf } from './docgen-open-drafts.js';
 import { overStates } from './docgen-per-linked.js';
 import {
   fulfillmentTable,
@@ -44,21 +46,25 @@ import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { namingColumns, parentOf } from './record-merge-references.js';
 import { withRecordWrite } from './record-writer-transaction.js';
 import { generationsOf } from './step-locks.js';
-import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 /** More than one press makes at most (50 records, their lines, followers). */
 const RECORDS_CAP = 10_000;
-/** How many records the refusal names one by one. */
+/** How many records a refusal names one by one. */
 const NAMED = 25;
 
-export const TAKE_BACK_STALE =
+const TAKE_BACK_STALE =
   'Something changed since you read this. Look at it again; nothing was undone.';
+/** The same whether what they may not see is untouched, touched or over. */
 const UNSEEN =
   'This press made something you may not see, so you cannot undo it. Nothing was undone. Ask somebody who may see all of it.';
+/** Everything a person may not read, and what no read of its own decides: one
+ * sentence, the same whatever it is, without a record or a number. */
+const HELD_UNSEEN =
+  'Something stands on these records that this page may not tell you. Open them, or ask somebody who may see all of it.';
 
-export function refused(reason: string): never {
+function refused(reason: string): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
@@ -68,35 +74,41 @@ const HERE = (alias: string) =>
   `${alias}.tenant_id = north_star_internal.trusted_tenant_id()
      AND ${alias}.environment_id = north_star_internal.trusted_environment_id()`;
 
-interface MadeRecord {
+interface Row {
   readonly entityId: string;
   readonly recordId: string;
-  readonly revision: number;
-  readonly state: string | null;
   /** The record this is a line of. */
   readonly lineOf: string | null;
-  readonly archived: boolean;
+}
+interface MadeRecord extends Row {
+  readonly revision: number;
+  readonly state: string | null;
   readonly over: boolean;
 }
-/** One thing that stands on a made record; a record that names it, or a count. */
+/** What stands on a made record: a record that names it, or what an engine
+ * keeps, on the record itself or on a line (`of`, that type). */
 type Holding =
   | {
       readonly kind: 'record';
       readonly entityId: string;
       readonly recordId: string;
     }
-  | { readonly kind: string; readonly times: number };
+  | { readonly kind: string; readonly of: string };
 interface Found {
   readonly company: string;
   readonly revision: number;
   readonly state: string | null;
-  /** None: nothing it made still stands. */
+  /** Null: nothing it made still stands. */
   readonly press: string | null;
   readonly headers: readonly MadeRecord[];
-  readonly lines: readonly MadeRecord[];
-  /** What the press did besides making records. */
-  readonly moved: readonly string[];
+  /** What later presses made that is all called off already. */
+  readonly gone: readonly MadeRecord[];
+  /** The press did more than make records and move the pressed one. */
+  readonly more: boolean;
+  /** The button ran as a step of an action, or followed another change. */
   readonly partOfAnother: boolean;
+  /** The stages the press moved the pressed record between, as it stored them. */
+  readonly move: { readonly from: string; readonly to: string } | null;
   readonly holdings: ReadonlyMap<string, readonly Holding[]>;
   /** Clocked seconds of a made record; null where this person may not read it. */
   readonly seconds: ReadonlyMap<string, number | null>;
@@ -145,7 +157,7 @@ function stageOf(view: RequestRuntimeView, entity: Entity) {
 }
 
 /** The records whose once-store names this button: the pressed one, or, where
- * the button makes one for each linked record, those. */
+ * the button makes one for each linked record, those. Null for an action. */
 async function sourcesOf(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -177,7 +189,6 @@ async function readMade(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   view: RequestRuntimeView,
-  company: string,
   made: ReadonlyMap<string, readonly string[]>,
 ): Promise<readonly MadeRecord[]> {
   const out: MadeRecord[] = [];
@@ -199,9 +210,8 @@ async function readMade(
               m.archived_at IS NOT NULL AS archived
          FROM ${fulfillmentTable(entity)} m
         WHERE ${HERE('m')} AND m.record_id = ANY($1::uuid[])
-          AND m.${identifier(entity.legalEntity!.column)} = $2
         ORDER BY m.record_id`,
-      [ids, company],
+      [ids],
     );
     for (const row of rows)
       out.push({
@@ -210,46 +220,82 @@ async function readMade(
         revision: Number(row.revision),
         state: row.state,
         lineOf: row.line_of,
-        archived: row.archived,
         over: row.archived || stateIds.includes(row.state ?? ''),
       });
   }
   return out;
 }
 
+/** Every line of these records, at any depth, archived ones too. */
+async function linesOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  headers: readonly Row[],
+): Promise<readonly Row[]> {
+  const out: Row[] = [];
+  let parents = headers;
+  while (parents.length) {
+    const next: Row[] = [];
+    for (const link of storage.relations) {
+      if (link.ownership !== 'parentScopedChild') continue;
+      const ids = parents.flatMap((one) =>
+        link.targetEntityId === one.entityId ? [one.recordId] : [],
+      );
+      if (!ids.length) continue;
+      const lines = entityOf(storage, link.sourceEntityId);
+      const column = identifier(link.relationColumn.physicalName);
+      const { rows } = await client.query<{ id: string; line_of: string }>(
+        `SELECT l.record_id::text AS id, l.${column}::text AS line_of
+           FROM ${fulfillmentTable(lines)} l
+          WHERE ${HERE('l')} AND l.${column} = ANY($1::uuid[])
+          ORDER BY l.record_id`,
+        [ids],
+      );
+      for (const row of rows)
+        next.push({
+          entityId: lines.entityId,
+          recordId: row.id,
+          lineOf: row.line_of,
+        });
+    }
+    out.push(...next);
+    if (out.length > RECORDS_CAP)
+      throw new Error('take back: more lines than one undo reads');
+    parents = next;
+  }
+  return out;
+}
+
 /** Live records outside the press that name one of its records: by a link, or,
- * for the program's own documents, by the stored id. Under the module role. */
+ * for the program's own documents, by the stored id. */
 async function namedBy(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   pressed: string,
-  own: readonly MadeRecord[],
+  own: readonly Row[],
 ): Promise<readonly { readonly at: string; readonly holding: Holding }[]> {
   const out: { at: string; holding: Holding }[] = [];
   const types = new Set(own.map(({ entityId }) => entityId));
   const ids = own.map(({ recordId }) => recordId);
   for (const entity of storage.entities) {
     if (entity.lifecycle !== 'active') continue;
-    const builtIn = !/:entity\.custom_/u.test(entity.entityId);
-    const linkColumns = storage.relations
+    const links = storage.relations
       .filter(
         (r) =>
           r.sourceEntityId === entity.entityId && types.has(r.targetEntityId),
       )
-      .map((r) => ({
-        name: r.relationColumn.physicalName,
-        uuid: r.relationColumn.postgresqlType === 'uuid',
+      .map(({ relationColumn }) => ({
+        name: relationColumn.physicalName,
+        uuid: relationColumn.postgresqlType === 'uuid',
       }));
-    const columns = [
-      ...linkColumns,
-      ...(builtIn
-        ? namingColumns(storage, entity, new Set<string>())
-        : []
-      ).filter(({ name }) => !linkColumns.some((one) => one.name === name)),
-    ];
-    if (!columns.length) continue;
+    const texts = /:entity\.custom_/u.test(entity.entityId)
+      ? []
+      : namingColumns(storage, entity, new Set());
     const up = parentOf(storage, entity);
-    for (const { name, uuid } of columns) {
+    for (const { name, uuid } of [
+      ...links,
+      ...texts.filter((one) => !links.some((link) => link.name === one.name)),
+    ]) {
       const column = identifier(name);
       const { rows } = await client.query<{
         at: string;
@@ -264,61 +310,48 @@ async function namedBy(
           ORDER BY r.record_id LIMIT ${String(NAMED + 1)}`,
         [ids, [...ids, pressed]],
       );
-      for (const row of rows) {
-        // A line is named by the document a person opens; the pressed record
-        // names what it made by its own design.
-        if (row.holder === pressed) continue;
-        const inside = up && ids.includes(row.holder ?? '');
-        out.push({
-          at: row.at,
-          holding: inside
-            ? { kind: 'line', times: 1 }
-            : up && row.holder
-              ? {
-                  kind: 'record',
-                  entityId: up.parent.entityId,
-                  recordId: row.holder,
-                }
-              : { kind: 'record', entityId: entity.entityId, recordId: row.id },
-        });
-      }
+      for (const { at, id, holder } of rows)
+        // The pressed record names what it made by its own design. A line is
+        // named by the document a person opens.
+        if (holder !== pressed)
+          out.push({
+            at,
+            holding: {
+              kind: 'record',
+              entityId: up && holder ? up.parent.entityId : entity.entityId,
+              recordId: (up && holder) || id,
+            },
+          });
     }
   }
   return out;
 }
 
-/** Clocked time as this person may read it (0285, 0312 decide that). */
+/** Clocked time as this person may read it (0285 and 0312 decide that). */
 async function clockedSeconds(
   client: PoolClient,
   view: RequestRuntimeView,
   company: string,
-  records: readonly MadeRecord[],
+  records: readonly Row[],
 ): Promise<ReadonlyMap<string, number | null>> {
   const out = new Map<string, number | null>(
     records.map(({ recordId }) => [recordId, null]),
   );
+  const { queries } = view.projections.query.payload as unknown as {
+    readonly queries: readonly {
+      readonly queryId: string;
+      readonly permissionId: string;
+    }[];
+  };
   for (const entityId of new Set(records.map((one) => one.entityId))) {
     const ids = records.flatMap((one) =>
       one.entityId === entityId ? [one.recordId] : [],
     );
     const [read] = clocksRead(entityId, factCatalogs(view));
-    const permission = (
-      view.projections.query.payload as unknown as {
-        readonly queries: readonly {
-          readonly queryId: string;
-          readonly permissionId: string;
-        }[];
-      }
-    ).queries.find((one) => one.queryId === read?.queryId)?.permissionId;
+    const permission = queries.find(
+      (one) => one.queryId === read?.queryId,
+    )?.permissionId;
     if (!permission) continue;
-    const given = [
-      view.release.releaseId,
-      permission,
-      entityId,
-      ids,
-      ids.map(() => company),
-      ids.map(() => true),
-    ];
     for (const reader of [
       'time_seconds_for_records',
       'time_running_for_records',
@@ -327,12 +360,84 @@ async function clockedSeconds(
         await client.query<{ record: string; seconds: string }>(
           `SELECT record::text AS record, seconds::text AS seconds
              FROM platform.${reader}($1::uuid,$2::text,$3::text,$4::uuid[],$5::uuid[],$6::boolean[])`,
-          given,
+          [
+            view.release.releaseId,
+            permission,
+            entityId,
+            ids,
+            ids.map(() => company),
+            ids.map(() => true),
+          ],
         )
       ).rows)
         out.set(row.record, (out.get(row.record) ?? 0) + Number(row.seconds));
   }
   return out;
+}
+
+/** All that stands on these records and their lines, by record. */
+async function holdingsOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  at: At & { readonly company: string; readonly press: string },
+  standing: readonly MadeRecord[],
+  /** What the press itself made. */
+  ids: ReadonlySet<string>,
+): Promise<Pick<Found, 'holdings' | 'seconds'>> {
+  const { view, company, press, recordId } = at;
+  const lines = await withModuleRuntimeRole(client, () =>
+    linesOf(client, storage, standing),
+  );
+  const all: readonly Row[] = [...standing, ...lines];
+  const row = new Map(all.map((one) => [one.recordId, one]));
+  const heads = new Set(standing.map((one) => one.recordId));
+  const headOf = (id: string): string =>
+    heads.has(id) ? id : headOf(row.get(id)!.lineOf!);
+  const holdings = new Map<string, Holding[]>();
+  const hold = (id: string, holding: Holding) => {
+    const head = headOf(id);
+    const known = holdings.get(head) ?? [];
+    const text = JSON.stringify(holding);
+    if (!known.some((one) => JSON.stringify(one) === text))
+      holdings.set(head, [...known, holding]);
+  };
+  const touched = (
+    await client.query<{ record: string; what: string }>(
+      'SELECT record::text AS record, what FROM platform.press_touched($1,$2,$3::text[],$4::uuid[])',
+      [
+        company,
+        press,
+        all.map((one) => one.entityId),
+        all.map((one) => one.recordId),
+      ],
+    )
+  ).rows;
+  for (const { record, what } of touched)
+    hold(record, { kind: what, of: row.get(record)!.entityId });
+  for (const one of lines)
+    if (!ids.has(one.recordId))
+      hold(one.recordId, { kind: 'line', of: one.entityId });
+  for (const { at: id, holding } of await withModuleRuntimeRole(client, () =>
+    namedBy(client, storage, recordId, all),
+  ))
+    hold(id, holding);
+  const clocked = touched.flatMap(({ record, what }) =>
+    what === 'clock' ? [row.get(record)!] : [],
+  );
+  const seconds = new Map<string, number | null>();
+  for (const [id, each] of await clockedSeconds(
+    client,
+    view,
+    company,
+    clocked,
+  )) {
+    const known = seconds.get(headOf(id));
+    seconds.set(
+      headOf(id),
+      each === null || known === null ? null : (known ?? 0) + each,
+    );
+  }
+  return { holdings, seconds };
 }
 
 async function find(
@@ -342,7 +447,7 @@ async function find(
 ): Promise<Found | null> {
   const under = <T>(run: () => Promise<T>) =>
     withModuleRuntimeRole(client, run);
-  const { pressOperationId, made: types } = generation.target;
+  const { pressOperationId } = generation.target;
   const source = entityOf(storage, generation.sourceEntityId);
   const stage = stageOf(view, source);
   const { head, sources } = await under(async () => ({
@@ -353,7 +458,8 @@ async function find(
         state: string | null;
       }>(
         `SELECT s.${identifier(source.legalEntity!.column)}::text AS company,
-                s.revision::text AS revision, ${stage ? `s.${stage}::text` : 'NULL::text'} AS state
+                s.revision::text AS revision,
+                ${stage ? `s.${stage}::text` : 'NULL::text'} AS state
            FROM ${fulfillmentTable(source)} s
           WHERE ${HERE('s')} AND s.record_id = $1 AND s.archived_at IS NULL`,
         [recordId],
@@ -366,19 +472,21 @@ async function find(
   const { company } = head;
   const { rows } = await client.query<{
     press: string;
-    act: 'made' | 'pressed' | 'moved';
+    act: 'made' | 'pressed' | 'also';
     entity: string;
     record: string;
+    from_stage: string | null;
+    to_stage: string | null;
   }>(
-    'SELECT press, act, entity, record::text AS record FROM platform.press_made($1,$2,$3,$4::uuid[])',
+    'SELECT press, act, entity, record, from_stage, to_stage FROM platform.press_made($1,$2,$3,$4::uuid[])',
     [company, recordId, pressOperationId, sources ?? []],
   );
+  const gone: MadeRecord[] = [];
   const base = {
     company,
     revision: Number(head.revision),
     state: head.state,
-    holdings: new Map<string, readonly Holding[]>(),
-    seconds: new Map<string, number | null>(),
+    gone,
   };
   for (const press of new Set(rows.map((row) => row.press))) {
     const its = rows.filter((row) => row.press === press);
@@ -386,142 +494,144 @@ async function find(
     for (const { act, entity, record } of its)
       if (act === 'made')
         made.set(entity, [...(made.get(entity) ?? []), record]);
-    if ([...made.values()].flat().length > RECORDS_CAP)
-      throw new Error('take back: one press made more than it can');
-    const own = await under(() =>
-      readMade(client, storage, view, company, made),
-    );
+    const own = await under(() => readMade(client, storage, view, made));
     const ids = new Set(own.map((one) => one.recordId));
-    const lines = own.filter(
+    const headers = own.filter(
       ({ lineOf }) =>
-        lineOf !== null && (ids.has(lineOf) || lineOf === recordId),
+        lineOf === null || !(ids.has(lineOf) || lineOf === recordId),
     );
-    const headers = own.filter((one) => !lines.includes(one));
     const standing = headers.filter(({ over }) => !over);
     // All of it is called off already: the press before it, if any.
-    if (!standing.length) continue;
-    const kept = new Set(standing.map((one) => one.recordId));
-    const theirs = lines.filter(({ lineOf }) => kept.has(lineOf ?? ''));
-    const asked = [...standing, ...theirs];
-    const touched = (
-      await client.query<{ record: string; what: string; times: string }>(
-        'SELECT record::text AS record, what, times::text AS times FROM platform.press_touched($1,$2,$3::text[],$4::uuid[])',
-        [
-          company,
-          press,
-          asked.map((one) => one.entityId),
-          asked.map((one) => one.recordId),
-        ],
-      )
-    ).rows;
-    const holdings = new Map<string, Holding[]>();
-    const headerOf = (id: string) =>
-      theirs.find((one) => one.recordId === id)?.lineOf ?? id;
-    const hold = (id: string, holding: Holding) => {
-      const at = headerOf(id);
-      const known = holdings.get(at) ?? [];
-      if (!known.some((one) => JSON.stringify(one) === JSON.stringify(holding)))
-        holdings.set(at, [...known, holding]);
-    };
-    for (const { record, what, times } of touched)
-      hold(record, { kind: what, times: Number(times) });
-    for (const { at, holding } of await under(() =>
-      namedBy(client, storage, recordId, asked),
-    ))
-      hold(at, holding);
-    for (const { entityId } of types ?? []) {
-      const asks = standing.filter((one) => one.entityId === entityId);
-      for (const one of asks)
-        if (
-          (
-            await under(() =>
-              billedLines({ client, storage, view, company }, [
-                { entityId, ids: [one.recordId] },
-              ]),
-            )
-          ).some(({ stands }) => stands)
-        )
-          hold(one.recordId, { kind: 'billed', times: 1 });
+    if (!standing.length) {
+      gone.push(...headers);
+      continue;
     }
-    const seconds = new Map<string, number | null>();
-    for (const [id, each] of await clockedSeconds(
-      client,
-      view,
-      company,
-      asked.filter((one) =>
-        touched.some((t) => t.record === one.recordId && t.what === 'clock'),
-      ),
-    )) {
-      const at = headerOf(id);
-      seconds.set(
-        at,
-        each === null || seconds.get(at) === null
-          ? null
-          : (seconds.get(at) ?? 0) + each,
-      );
-    }
+    const [pressed] = its.filter(({ act }) => act === 'pressed');
     return {
       ...base,
       press,
       headers,
-      lines: theirs,
-      moved: its.flatMap(({ act, entity }) =>
-        act === 'moved' ? [entity] : [],
-      ),
-      partOfAnother: sources !== null && its.some(({ act }) => act !== 'made'),
-      holdings,
-      seconds,
+      more: its.some(({ act }) => act === 'also'),
+      partOfAnother:
+        sources !== null &&
+        (pressed !== undefined || sources.some((id) => ids.has(id))),
+      move:
+        (pressed && {
+          from: pressed.from_stage!,
+          to: pressed.to_stage!,
+        }) ||
+        null,
+      ...(await holdingsOf(
+        client,
+        storage,
+        { view, company, press, recordId },
+        standing,
+        ids,
+      )),
     };
   }
   return {
     ...base,
     press: null,
     headers: [],
-    lines: [],
-    moved: [],
+    more: false,
     partOfAnother: false,
+    move: null,
+    holdings: new Map(),
+    seconds: new Map(),
   };
 }
 
-const TOLD: Readonly<Record<string, (times: number) => string>> = {
-  changed: () => 'was changed since',
-  moved: () => 'was moved on since',
-  worked: () => 'has work noted on it',
-  booking: (n) => (n === 1 ? 'has a booking' : `has ${String(n)} bookings`),
-  stock: () => 'has stock that came or went',
-  posted: () => 'is in the books',
-  billed: () => 'is billed',
-  charged: () => 'has charges drafted for it',
-  signature: () => 'was sent to be signed or is signed',
-  paper: () => 'has a paper or a file',
-  sent: () => 'was sent to a customer',
-  message: () => 'has messages',
-  approval: () => 'was sent for approval',
-  made: () => 'had a record made from it',
-  line: () => 'was given more lines',
+/** What a person who may read the record itself reads of it. */
+const TOLD: Readonly<Record<string, string>> = {
+  changed: 'was changed since',
+  moved: 'was moved on since',
+  made: 'had a record made from it',
+  line: 'was given more lines',
 };
+/** Named only to a person who may read that kind of thing there. */
+const BEHIND: Readonly<Record<string, string>> = {
+  worked: 'has work noted on it',
+  booking: 'has a booking',
+  billed: 'is on a bill or a draft of one',
+};
+
+/** The reads that say whether this person may read a kind of thing there. */
+function readsOf(
+  view: RequestRuntimeView,
+  kind: string,
+  entityId: string,
+): readonly string[] {
+  if (kind === 'billed')
+    return invoiceTypesOf(view.projections.operation.payload, '').map(
+      ({ item }) => item.entityId,
+    );
+  const capability =
+    kind === 'worked'
+      ? WORK_LOG_READ_CAPABILITY
+      : 'northstar.booking:capability.owner_usage';
+  const { queries } = view.projections.query.payload as unknown as {
+    readonly queries: readonly {
+      readonly queryId: string;
+      readonly sourceEntityId: string;
+      readonly lifecycle: string;
+      readonly readModel?: {
+        readonly capability: { readonly targetId: string };
+      };
+    }[];
+  };
+  return queries.flatMap((one) =>
+    one.lifecycle === 'active' &&
+    one.sourceEntityId === entityId &&
+    one.readModel?.capability.targetId === capability
+      ? [one.queryId]
+      : [],
+  );
+}
 
 /** 1800 as a person reads clocked time: 0.50 h. */
 const hours = (seconds: number) => `${(seconds / 3600).toFixed(2)} h`;
 
+/** The names this person may read of these records; none for another one. */
+async function namesOf(
+  { ctx }: Asked,
+  view: RequestRuntimeView,
+  company: string,
+  records: readonly Pick<Row, 'entityId' | 'recordId'>[],
+): Promise<(recordId: string) => string | null> {
+  const names = new Map<string, string>();
+  for (const entityId of new Set(records.map((one) => one.entityId))) {
+    const ids = records.flatMap((one) =>
+      one.entityId === entityId ? [one.recordId] : [],
+    );
+    const labels = await readRecordLabels(
+      ctx.queryGateway,
+      view,
+      entityId,
+      [...new Set(ids)],
+      company,
+    );
+    for (const [id, name] of labels)
+      if (name !== UNOPENABLE_RECORD) names.set(id, name);
+  }
+  return (recordId) => names.get(recordId) ?? null;
+}
+
+type Told = TakeBackPlan & { readonly rows: readonly string[][] };
+
 /**
  * What the person may read of it and whether it can be done: the words, and
- * for the gateway the actions to press, last made first. A record that names
- * another one of the press goes before it.
+ * for the gateway the actions to press.
  */
-async function told(
-  { ctx, storage, generation }: Asked,
-  { view }: At,
-  found: Found,
-): Promise<TakeBackPlan & { readonly rows: readonly string[][] }> {
+async function told(asked: Asked, { view }: At, found: Found): Promise<Told> {
+  const { ctx, storage, generation } = asked;
   const { target, label } = generation;
-  const { company } = found;
+  const { company, headers: all } = found;
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const nameOf = (operationId: string | undefined) =>
-    `“${catalog.find((op) => op.operationId === operationId)?.label ?? 'its action'}”`;
-  const none = (refusal: string) => ({
+  const press = `“${catalog.find((op) => op.operationId === target.pressOperationId)?.label ?? 'this action'}”`;
+  const none = (refusal: string): Told => ({
     refusal,
     company,
     revision: found.revision,
@@ -535,114 +645,114 @@ async function told(
     !generation.gateStateIds.includes(found.state ?? '')
   )
     return none(`${label} is not available in this record's current state.`);
+  const holding = [...found.holdings.values()].flat();
+  const seen = await namesOf(asked, view, company, [
+    ...all,
+    ...found.gone,
+    ...holding.flatMap((one) => ('recordId' in one ? [one] : [])),
+  ]);
+  if ([...all, ...found.gone].some(({ recordId }) => seen(recordId) === null))
+    return none(UNSEEN);
   if (!found.press)
     return none(
-      `${label}: nothing that ${nameOf(target.pressOperationId)} made for this record still stands.`,
+      `${label}: nothing that ${press} made for this record still stands.`,
     );
   if (found.partOfAnother)
     return none(
-      `${label}: these records were made as a step of another action, not by pressing ${nameOf(target.pressOperationId)}. Undo that action, or call them off on their own pages.`,
+      `${label}: these records were made by another action, which pressed ${press} with it. Undo that action, or call them off on their own pages. Nothing was undone.`,
     );
-  if (found.moved.length)
+  if (found.more)
     return none(
-      `${label}: this press also moved ${listOr([...new Set(found.moved.map((id) => labelOf(view, id)))])}, which cannot be taken back with it. Nothing was undone. Call the records off on their own pages.`,
+      `${label}: this press did more than make records, and that cannot be taken back with them. Call the records off on their own pages. Nothing was undone.`,
     );
-  const moves = catalog.flatMap((op) =>
-    op.effect.kind === 'transitionStateEffect'
-      ? [
-          {
-            operationId: op.operationId,
-            entityId: op.effect.entity.targetId,
-            from: op.effect.fromStateId,
-          },
-        ]
+  const moves = catalog.flatMap(({ operationId, lifecycle, effect }) =>
+    lifecycle === 'active' && effect.kind === 'transitionStateEffect'
+      ? [{ operationId, from: effect.fromStateId, to: effect.toStateId }]
       : [],
   );
   const back = target.backOperationId ?? null;
+  // By the stages the press stored: the record still stands where it led to,
+  // and the way back leads to where it came from.
   if (
     back &&
-    !moves.some((one) => one.operationId === back && one.from === found.state)
+    !moves.some(
+      (one) =>
+        one.operationId === back &&
+        one.from === found.state &&
+        one.from === found.move?.to &&
+        one.to === found.move.from,
+    )
   )
     return none(
-      `${label}: this record went on since ${nameOf(target.pressOperationId)}. Take it back to the stage that led to first; nothing was undone.`,
+      `${label}: this record is no longer in the stage ${press} led to. Bring it back there first; nothing was undone.`,
     );
-  // Names, as the person may read them.
-  const wanted = new Map<string, Set<string>>();
-  const want = (entityId: string, recordId: string) =>
-    wanted.set(entityId, (wanted.get(entityId) ?? new Set()).add(recordId));
-  for (const one of found.headers) want(one.entityId, one.recordId);
-  for (const all of found.holdings.values())
-    for (const one of all)
-      if ('recordId' in one) want(one.entityId, one.recordId);
-  const names = new Map<string, string>();
-  for (const [entityId, ids] of wanted)
-    for (const [id, name] of await readRecordLabels(
-      ctx.queryGateway,
-      view,
-      entityId,
-      [...ids],
-      company,
-    ).catch(() => new Map<string, string>()))
-      names.set(id, name);
-  const seen = (id: string) => {
-    const name = names.get(id);
-    return name === undefined || name === UNOPENABLE_RECORD ? null : name;
-  };
-  if (found.headers.some(({ recordId }) => seen(recordId) === null))
-    return none(UNSEEN);
-  const holds = (one: MadeRecord): readonly string[] => {
-    const all = found.holdings.get(one.recordId) ?? [];
-    // "Was changed" says nothing beside what the change was.
-    const exact = all.filter(({ kind }) => kind !== 'changed');
-    return (exact.length ? exact : all).map((holding) => {
-      if ('recordId' in holding) {
-        const name = seen(holding.recordId);
-        return name === null
-          ? 'is named by a record you may not see'
-          : `is named by ${labelOf(view, holding.entityId)} “${name}”`;
-      }
-      if (holding.kind === 'clock') {
-        const seconds = found.seconds.get(one.recordId);
-        return seconds === null || seconds === undefined
-          ? 'has clocked time'
-          : `has ${hours(seconds)} clocked`;
-      }
-      return (TOLD[holding.kind] ?? TOLD.changed!)(holding.times);
-    });
-  };
-  const headers = [...found.headers].sort(
-    (a, b) =>
-      (seen(a.recordId) ?? '').localeCompare(seen(b.recordId) ?? '') ||
-      (a.recordId < b.recordId ? -1 : 1),
+  const reads = new Map(
+    holding.flatMap((one) =>
+      'of' in one && one.kind in BEHIND
+        ? [[`${one.kind} ${one.of}`, readsOf(view, one.kind, one.of)]]
+        : [],
+    ),
   );
-  const rows = headers.map((one) => [
-    labelOf(view, one.entityId),
-    seen(one.recordId)!,
-    one.over ? 'is called off already' : holds(one).join(', ') || 'nothing',
-  ]);
+  const readable = await readableRecordTypes(
+    view,
+    ctx.queryGateway,
+    company,
+    [...reads.values()].flat(),
+  );
+  /** Null: something stands there, and this person is not told what. */
+  const words = (at: string, one: Holding): string | null => {
+    if ('recordId' in one) {
+      const name = seen(one.recordId);
+      return name && `is named by ${labelOf(view, one.entityId)} “${name}”`;
+    }
+    if (one.kind === 'clock') {
+      const seconds = found.seconds.get(at);
+      return typeof seconds === 'number'
+        ? `has ${hours(seconds)} clocked`
+        : null;
+    }
+    const asks = reads.get(`${one.kind} ${one.of}`);
+    return (
+      TOLD[one.kind] ??
+      (asks?.length && asks.every((id) => readable.has(id))
+        ? BEHIND[one.kind]!
+        : null)
+    );
+  };
+  const holds = ({ recordId }: MadeRecord) => {
+    const its = found.holdings.get(recordId) ?? [];
+    // "Was changed" says nothing beside what the change was.
+    const exact = its.filter(({ kind }) => kind !== 'changed');
+    return (exact.length ? exact : its).map((one) => words(recordId, one));
+  };
+  const nameOf = (one: MadeRecord) =>
+    `${labelOf(view, one.entityId)} “${seen(one.recordId)!}”`;
+  const headers = [...all].sort(
+    (a, b) =>
+      nameOf(a).localeCompare(nameOf(b)) || (a.recordId < b.recordId ? -1 : 1),
+  );
   const standing = headers.filter(({ over }) => !over);
-  const held = standing.filter((one) => holds(one).length);
-  if (held.length)
-    return {
-      ...none(
-        `${label}: something has happened with ${held.length === 1 ? 'one of the records' : 'some of the records'} this press made, so none of them is taken back. ${held
-          .slice(0, NAMED)
-          .map(
-            (one) =>
-              `${labelOf(view, one.entityId)} “${seen(one.recordId)!}” ${holds(one).join(', ')}.`,
-          )
-          .join(
-            ' ',
-          )}${held.length > NAMED ? ` And ${String(held.length - NAMED)} more.` : ''}`,
-      ),
-      rows,
-    };
-  const records: {
-    entityId: string;
-    recordId: string;
-    revision: number;
-    operationId: string;
-  }[] = [];
+  const held = standing.flatMap((one) => {
+    const its = holds(one);
+    return its.length ? [{ one, its }] : [];
+  });
+  if (held.length) {
+    const named = held.flatMap(({ one, its }) => {
+      const said = its.filter((word) => word !== null);
+      return said.length ? [`${nameOf(one)} ${said.join(', ')}.`] : [];
+    });
+    return none(
+      [
+        `${label}: something has happened with what this press made, so none of it is taken back.`,
+        ...named.slice(0, NAMED),
+        ...(named.length > NAMED
+          ? [`And ${String(named.length - NAMED)} more.`]
+          : []),
+        ...(held.some(({ its }) => its.includes(null)) ? [HELD_UNSEEN] : []),
+      ].join(' '),
+    );
+  }
+  const records: TakeBackPlan['records'][number][] = [];
   for (const one of standing) {
     const own = target.made?.find((type) => type.entityId === one.entityId);
     const off = moves.find(
@@ -652,7 +762,7 @@ async function told(
     );
     if (!off)
       return none(
-        `${label}: no action calls ${labelOf(view, one.entityId)} “${seen(one.recordId)!}” off from the stage it is in, so nothing was undone.`,
+        `${label}: no action calls ${nameOf(one)} off from the stage it is in, so nothing was undone.`,
       );
     records.push({
       entityId: one.entityId,
@@ -678,7 +788,11 @@ async function told(
         ]),
       )
       .digest('hex'),
-    rows,
+    rows: headers.map((one) => [
+      labelOf(view, one.entityId),
+      seen(one.recordId)!,
+      one.over ? 'is called off already' : 'nothing',
+    ]),
   };
 }
 
@@ -795,7 +909,7 @@ const done = async (
   ).rowCount === 1;
 
 /** The reason as typed, or a sentence. */
-export function reasonOf(input: unknown): string {
+function reasonOf(input: unknown): string {
   const given = (
     input as { readonly arguments?: Readonly<Record<string, unknown>> } | null
   )?.arguments?.[TAKE_BACK_REASON];

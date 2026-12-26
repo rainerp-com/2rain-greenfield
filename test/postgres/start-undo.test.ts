@@ -18,6 +18,8 @@ const PHASES = [
 test('one yes takes back all that a press made, or nothing', (t) =>
   startUndoWorld(async (w) => {
     const { UNDO } = w;
+    const held = (rest: string) =>
+      `Undo this start: something has happened with what this press made, so none of it is taken back. ${rest}`;
     await t.test(
       'three jobs untouched: read, undone, pressed again',
       async () => {
@@ -60,7 +62,7 @@ test('one yes takes back all that a press made, or nothing', (t) =>
         await w.clock(north!.recordId, 1800);
         assert.equal(
           await w.undo('quote', q.recordId, UNDO.jobs),
-          'Undo this start: something has happened with one of the records this press made, so none of them is taken back. Job “Q2 North” has 0.50 h clocked.',
+          held('Job “Q2 North” has 0.50 h clocked.'),
         );
         assert.deepEqual(await w.stages(q.phases), [
           'Q2 North new',
@@ -75,8 +77,6 @@ test('one yes takes back all that a press made, or nothing', (t) =>
       const [north, south, notes] = await w.jobs(q.phases);
       return { ...q, north: north!, south: south!, notes: notes! };
     };
-    const held = (rest: string) =>
-      `Undo this start: something has happened with ${rest}`;
     await t.test(
       'what stands on each is named: a purchase, an edit, a move',
       async () => {
@@ -87,7 +87,7 @@ test('one yes takes back all that a press made, or nothing', (t) =>
         assert.equal(
           await w.undo('quote', q.recordId, UNDO.jobs),
           held(
-            'some of the records this press made, so none of them is taken back. Job “Q3 North” is named by Purchase “P-1”. Job “Q3 Notes” was moved on since. Job “Q3 South” was changed since.',
+            'Job “Q3 North” is named by Purchase “P-1”. Job “Q3 Notes” was moved on since. Job “Q3 South” was changed since.',
           ),
         );
         assert.deepEqual(await w.stages(q.phases), [
@@ -143,9 +143,7 @@ test('one yes takes back all that a press made, or nothing', (t) =>
         await w.edit('job', q.north.recordId, { note: 'meanwhile' });
         assert.equal(
           await w.confirm('quote', q.recordId, UNDO.jobs, { read }),
-          held(
-            'one of the records this press made, so none of them is taken back. Job “Q5 North” was changed since.',
-          ),
+          held('Job “Q5 North” was changed since.'),
         );
         assert.equal(
           (await w.stages(q.phases)).every((s) => s.endsWith('new')),
@@ -308,7 +306,7 @@ test('one yes takes back all that a press made, or nothing', (t) =>
       );
       assert.match(
         await w.undo('phase', phase!, UNDO.job),
-        /was given more lines/u,
+        /Job “Q8 North” was given more lines\./u,
       );
     });
   }));
