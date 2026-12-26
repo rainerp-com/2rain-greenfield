@@ -132,7 +132,7 @@
         {
           "file": "test/postgres/link-start.test.ts",
           "name": "an old record gets nothing at an unrelated edit, an emptied one stays empty; an amount is looked up as before",
-          "expected": "!== null"
+          "expected": "Ring at the blue gate"
         },
         {
           "file": "test/postgres/link-start.test.ts",

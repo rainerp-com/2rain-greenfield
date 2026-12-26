@@ -1,7 +1,6 @@
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import {
   LEAVE_EMPTY,
-  leaveEmptyBox,
   mayLeaveEmpty,
   SUGGESTED_FIRST,
   suggestedFrom,
@@ -21,6 +20,7 @@ import {
   lineRemovalWords,
   renderLayoutSection,
   surfaceHref,
+  leaveEmptyBox,
 } from './component-registry.js';
 import {
   FOLLOWS_AGAIN,

@@ -4,7 +4,8 @@ import {
 } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
-  leaveEmptyBox,
+  LEAVE_EMPTY,
+  mayLeaveEmpty,
   startsAsNote,
   suggestedFrom,
   SUGGESTION_SEEN,
@@ -8197,6 +8198,27 @@ function renderRelationPicker(
   return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}" autocomplete="off"${picker.required ? ' required' : ''}>${first}${options}</select></label>${starts}</div>`;
 }
 
+/** "Leave this empty": blank is filled in, ticked is not. */
+export function leaveEmptyBox(
+  view: SurfaceComponentContext['view'],
+  fieldId: string,
+  label: string,
+  {
+    name = `${LEAVE_EMPTY}${fieldId}`,
+    checked = false,
+    locked = false,
+    form,
+  }: {
+    readonly name?: string;
+    readonly checked?: boolean;
+    readonly locked?: boolean;
+    readonly form?: string;
+  } = {},
+): string {
+  if (!mayLeaveEmpty(view, fieldId)) return '';
+  const of = form ? ` form="${escapeHtml(form)}"` : '';
+  return ` <label class="leave-empty"><input type="checkbox" name="${escapeHtml(name)}" value="yes"${of}${checked ? ' checked' : ''}${locked ? ' disabled' : ''}> ${escapeHtml(`Leave “${label}” empty`)}</label>`;
+}
 const wasLeftEmpty = (
   { feedback }: Pick<SurfaceComponentContext, 'feedback'>,
   id: string,

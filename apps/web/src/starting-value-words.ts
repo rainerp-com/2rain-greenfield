@@ -103,27 +103,6 @@ export function mayLeaveEmpty(
     rule !== undefined && mayBeLeftEmpty({ resolvedValues: [rule] }).length > 0
   );
 }
-/** "Leave this empty": blank is filled in, ticked is not. */
-export function leaveEmptyBox(
-  view: RequestRuntimeView,
-  fieldId: string,
-  label: string,
-  {
-    name = `${LEAVE_EMPTY}${fieldId}`,
-    checked = false,
-    locked = false,
-    form,
-  }: {
-    readonly name?: string;
-    readonly checked?: boolean;
-    readonly locked?: boolean;
-    readonly form?: string;
-  } = {},
-): string {
-  if (!mayLeaveEmpty(view, fieldId)) return '';
-  const of = form ? ` form="${escapeHtml(form)}"` : '';
-  return ` <label class="leave-empty"><input type="checkbox" name="${escapeHtml(name)}" value="yes"${of}${checked ? ' checked' : ''}${locked ? ' disabled' : ''}> ${escapeHtml(`Leave “${label}” empty`)}</label>`;
-}
 /** The fields and links ticked on the form of a new record. */
 export const leftEmptyOf = (
   submission: Readonly<Record<string, string | undefined>>,
