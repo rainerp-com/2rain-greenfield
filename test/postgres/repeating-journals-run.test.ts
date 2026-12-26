@@ -102,6 +102,11 @@ test(
           w.pool.query(
             "UPDATE platform.daily_items SET lease_until=clock_timestamp()-interval '1 second' WHERE state='claimed'",
           );
+        // One that fails leaves no lease and no list to the next.
+        t.beforeEach(async () => {
+          await letGo();
+          await p.drain().catch(() => undefined);
+        });
         const change = (repeatId: string) =>
           w.listUrl('bookkeeping_draft', { books: 'repeat', change: repeatId });
         const ann = await p.owner(null);
