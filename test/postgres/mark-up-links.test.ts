@@ -1,10 +1,10 @@
 // postgres-suite: postgres-596 (estimate 200 s)
 /**
- * MARKUP-1 on PostgreSQL (ruling R6): a saved line gets another order. What it
- * costs follows the order; what a customer was told stays, and the line says
- * what the price would be now.
+ * MARKUP-1 on PostgreSQL (ruling R6): a saved record gets another order. What
+ * it costs follows the order; what a customer was told stays, and the record
+ * says what the price would be now. (The link of a line is never changed.)
  *
- * Repairs and orders are a test case only (rule 17).
+ * Subcontracts and orders are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -17,10 +17,10 @@ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/s
 import { COMPANY } from '../agent/agent-world.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import {
-  COSTS,
+  beside,
+  changeSet,
+  entity,
   field,
-  JOBS,
-  MARK_UP_RULES,
   MARK_UP_TYPES,
   ORDERED,
   ORDERS,
@@ -32,11 +32,53 @@ import { SCOPE, timeWorld } from '../helpers/time-clock-world.js';
 
 type Json = Record<string, unknown>;
 const N = 'northstar.app:';
-const SET = `${COSTS}_set_ordered_as`;
+const WORK = 'custom_subcontracts';
+const SET = `${WORK}_set_ordered_as`;
+const money = (label: string) => ({
+  label,
+  type: 'money',
+  currency: { kind: 'fixed', code: 'CAD' },
+});
+const start = (name: string, from: string, more: object = {}) => ({
+  kind: 'declareStartingValue',
+  entity: entity(WORK),
+  fieldId: field(`${WORK}_${name}`),
+  from,
+  ...more,
+});
+const STEPS = [
+  changeSet([
+    {
+      kind: 'addRecordType',
+      label: 'Subcontracts',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        money('Cost'),
+        money('Price'),
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: entity(WORK),
+      target: entity(ORDERED),
+      label: 'Ordered as',
+      required: false,
+    },
+  ]),
+  start(
+    'cost',
+    `${relation(`${WORK}_ordered_as`)} ${field(`${ORDERED}_amount`)}`,
+  ),
+  start('price', beside(WORK, 'cost'), { percent: '25' }),
+];
 
-/** No change kind writes this action yet: the link of a saved line is set. */
+/** No change kind writes this action yet: the link of a saved record is set. */
 function design() {
-  const { authored } = composeSteps([...MARK_UP_TYPES, ...MARK_UP_RULES]);
+  const { authored } = composeSteps([
+    ...MARK_UP_TYPES,
+    ...STEPS.map((one, at) => ({ name: String(at), draft: () => one })),
+  ]);
   authored.package = (
     JSON.parse(
       readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -44,7 +86,7 @@ function design() {
   ).package;
   const operations = authored.operations as Json[];
   const update = operations.find(
-    (one) => one.operationId === `${N}operation.${COSTS}_update`,
+    (one) => one.operationId === `${N}operation.${WORK}_update`,
   )!;
   operations.push({
     ...update,
@@ -54,7 +96,7 @@ function design() {
     effect: {
       ...(update.effect as Json),
       kind: 'setRelationEffect',
-      relationId: relation(`${COSTS}_ordered_as`),
+      relationId: relation(`${WORK}_ordered_as`),
     },
   });
   return nextPlatformRelease(
@@ -64,7 +106,7 @@ function design() {
   );
 }
 
-test('another order on the line: the cost follows, the price stays', async () => {
+test('another order on the record: the cost follows, the price stays', async () => {
   const w = await timeWorld('mark-up-links', design());
   const invoke = (operation: string, input: Json) =>
     w.run(w.ana.actor, async (view) => {
@@ -115,8 +157,8 @@ test('another order on the line: the cost follows, the price stays', async () =>
       await w.run(w.ana.actor, (view) =>
         w.world.runtime.queryGateway.invoke(view, {
           schemaVersion: 'northstar.semantic-query-request/v1',
-          queryId: `${N}query.${COSTS}_get`,
-          arguments: { recordId: id, [SCOPE(COSTS)]: COMPANY },
+          queryId: `${N}query.${WORK}_get`,
+          arguments: { recordId: id, [SCOPE(WORK)]: COMPANY },
         } as never),
       )
     ).records[0]!;
@@ -131,26 +173,19 @@ test('another order on the line: the cost follows, the price stays', async () =>
     await ordered('1', '120'),
     await ordered('2', '200'),
   ];
-  const line = await create(
-    COSTS,
-    { line_number: '1', what: 'Grinding' },
-    {
-      parent: await create(JOBS, { name: 'Job', currency: 'CAD' }),
-      ordered_as: first,
-    },
-  );
+  const work = await create(WORK, { name: 'Grinding' }, { ordered_as: first });
   const shown = async () => {
-    const { values } = await read(line);
+    const { values } = await read(work);
     return [
-      Number(values[field(`${COSTS}_cost`)]),
-      Number(values[field(`${COSTS}_price`)]),
-      values[field(`${COSTS}_price_comes_from`)],
+      Number(values[field(`${WORK}_cost`)]),
+      Number(values[field(`${WORK}_price`)]),
+      values[field(`${WORK}_price_comes_from`)],
     ];
   };
   assert.deepEqual(await shown(), [120, 150, 'Cost 120.00 plus 25 %']);
   await invoke(SET, {
-    recordId: line,
-    expectedRevision: (await read(line)).revision,
+    recordId: work,
+    expectedRevision: (await read(work)).revision,
     target: dearer,
   });
   const [cost, price, note] = await shown();
