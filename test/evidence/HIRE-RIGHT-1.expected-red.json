@@ -43,6 +43,11 @@
           "file": "test/postgres/proof-hire-stock.test.ts",
           "name": "S20 not for a time another customer had the pump, held or handed over",
           "expected": "staleRevision"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "TODAY WRONG S29: a lost pump that is written off stays in stock, 2/1, expected 2/0; its hire cannot be closed without a return, expected closed",
+          "expected": "staleRevision"
         }
       ]
     },

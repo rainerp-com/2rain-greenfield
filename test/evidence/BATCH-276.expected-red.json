@@ -34,6 +34,11 @@
           "file": "test/postgres/batch-276-lost-beside.test.ts",
           "name": "L-1 is lost and loose pieces lie at the second yard: L-3 still goes out",
           "expected": "stockMovedElsewhere"
+        },
+        {
+          "file": "test/postgres/batch-276-lost-beside.test.ts",
+          "name": "the loss taken back with both others out: L-1 is out again and comes home",
+          "expected": "all three units are out"
         }
       ]
     }

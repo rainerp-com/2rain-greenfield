@@ -14,7 +14,12 @@ import {
   draftSlotStock,
   slotStockTargets,
 } from '../../packages/customization/src/index.js';
-import { LOST_SLOT, LOST_STEPS } from './lost-unit-design.js';
+import {
+  does,
+  LOST_BARE_STEPS,
+  LOST_SLOT,
+  LOST_STEPS,
+} from './lost-unit-design.js';
 import { free } from './sell-home-steps.js';
 import {
   entity,
@@ -175,4 +180,53 @@ export const LOST_MONEY_STEPS: readonly Step[] = [
   ),
   ...shops,
   ...sold,
+];
+
+const FREE = 'Lost at no charge';
+/** A second action of the owner's: the unit is gone, the rent until that day is
+ * billed and the unit itself is not. No line of a loss is added, so the action
+ * posts the invoice that its charges stand on. */
+export const LOST_FREE_STEPS: readonly Step[] = [
+  ...LOST_BARE_STEPS,
+  {
+    name: 'A loss that is not charged, and back',
+    draft: (authored) => {
+      const back = (
+        authored.operations as {
+          operationId: string;
+          permission: { targetId: string };
+        }[]
+      ).find(
+        ({ operationId }) =>
+          operationId === `northstar.app:operation.${ORDER}_unit_return`,
+      )!;
+      const right = back.permission.targetId;
+      return {
+        kind: 'extendLifecycle',
+        entity: entity(ORDER),
+        states: [{ label: 'Lost free', role: 'attention' }],
+        transitions: [
+          {
+            label: FREE,
+            from: 'Agreed',
+            to: 'Lost free',
+            asks: [field(`${ORDER}_lost_on`)],
+            right,
+          },
+          {
+            label: `Undo ${FREE.toLowerCase()}`,
+            from: 'Lost free',
+            to: 'Agreed',
+            right,
+          },
+        ],
+      };
+    },
+  },
+  does(FREE, 'End the booking: the Fleet units is lost, on Lost on'),
+  does(FREE, 'Write off on the booked Fleet units'),
+  does(FREE, 'Generate charges', { whenNothing: 'goOn' }),
+  does(FREE, 'Bill losses', { whenNothing: 'goOn' }),
+  does(FREE, 'Issue', {}, 'Bill losses'),
+  does(`Undo ${FREE.toLowerCase()}`, `Take back ${FREE}`),
 ];

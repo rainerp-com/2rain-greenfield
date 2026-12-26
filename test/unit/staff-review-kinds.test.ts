@@ -25,11 +25,9 @@ import {
   STAFF_PARTS_CLOSED,
   staffReviewAdmits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { lastFunctionText } from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
-const FORMS_MIGRATION = 'db/migrations/0348_bill_price.sql';
-/** The last text of the list of kinds that are never opened. */
-const NEVER_MIGRATION = 'db/migrations/0326_result_marks.sql';
 const RULING = "the owner's yes of 2026-12-23, Q1";
 
 const partsClosed = (kind: string) =>
@@ -46,7 +44,7 @@ test('every change kind is openable, waits for its own review or is never opened
     'a new change kind must be put on one of the three lists',
   );
   const list = /kind=ANY\(ARRAY\[([^\]]*)\]\)\) IS NOT FALSE/u.exec(
-    readFileSync(NEVER_MIGRATION, 'utf8'),
+    lastFunctionText('north_star_internal.staff_kind_never_opened'),
   );
   assert.deepEqual(
     [...list![1]!.matchAll(/'(\w+)'/gu)].map((m) => m[1]).sort(),
@@ -78,10 +76,7 @@ test('every field of every kind that may ever open has an answer, open or closed
 });
 
 test('a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review', () => {
-  const sql = readFileSync(FORMS_MIGRATION, 'utf8');
-  const body = sql.slice(
-    sql.indexOf('FUNCTION north_star_internal.staff_form_set_member('),
-  );
+  const body = lastFunctionText('north_star_internal.staff_form_set_member');
   const list = /=ANY\(ARRAY\[([^\]]*)\]\)/u.exec(body)![1]!;
   assert.deepEqual(
     [...list.matchAll(/'(\w+)'/gu)].map((m) => m[1]).sort(),
@@ -289,20 +284,9 @@ test('the walk reads a second object that looks like the first and differs furth
 });
 
 test('the worker and SQL close the same parts, at any depth and for every one of them', () => {
-  // The function as the last migration that states it leaves it.
-  const sql = globSync('db/migrations/*.sql')
-    .sort()
-    .map((file) => readFileSync(file, 'utf8'))
-    .findLast((text) =>
-      text.includes('FUNCTION north_star_internal.staff_member_closed_part('),
-    )!;
+  const sql = lastFunctionText('north_star_internal.staff_member_closed_part');
   const listed = [
-    ...sql
-      .slice(
-        sql.indexOf('FUNCTION north_star_internal.staff_member_closed_part('),
-      )
-      .split(') closed(kind,part)')[0]!
-      .matchAll(/\('(\w+)','([^']+)'\)/gu),
+    ...sql.split(') closed(kind,part)')[0]!.matchAll(/\('(\w+)','([^']+)'\)/gu),
   ].map(([, kind, path]) => `${kind!} ${path!}`);
   const expected = CUSTOMIZATION_PATCH_KINDS.flatMap((kind) =>
     partsClosed(kind).map((part) => {
