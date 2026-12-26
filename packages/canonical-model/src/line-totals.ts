@@ -3519,12 +3519,13 @@ export function bindLineTotals(
       type(entityId, prices.unitFieldId) !== 'textFieldType'
     )
       return 'The unit is a text of the same record.';
+    // Of a record that belongs to no company nobody can say whether it sells at
+    // list prices only, whose supplier price counts, or which day today is.
     if (
-      !prices.day &&
       (entities.get(entityId) as { companyOwnership?: string } | undefined)
         ?.companyOwnership !== 'entityOwned'
     )
-      return `${String(entities.get(entityId)!.label)} belong to no company, so there is no “today” for them. Choose a date.`;
+      return `${String(entities.get(entityId)!.label)} are shared by all companies, and a price is looked up for one company. Use a record type that belongs to a company.`;
     // The currency: the one of the money, or for a plain number a named one.
     const money =
       v6.logicalFields?.find((one) => one.fieldId === target.fieldId)
@@ -3574,7 +3575,11 @@ export function bindLineTotals(
       !isRange(rowId, source.range)
     )
       return broken;
-    const reads: [string, string][] = [[rowId, start.sourceFieldId]];
+    const reads: [string, string][] = [
+      [rowId, start.sourceFieldId],
+      [rowId, source.minimumFieldId],
+      [rowId, source.range.fromFieldId],
+    ];
     if (source.kind === 'lists') {
       const listId = linkOf(source.relationId)?.targetEntity.targetId;
       const assigned = linkOf(source.assignment.relationId)?.sourceEntity

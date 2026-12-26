@@ -48,7 +48,11 @@ export interface StartingValueOffer {
   readonly prices?: Pick<
     PriceQuestions,
     'quantities' | 'parties' | 'days' | 'lastPaid'
-  > & { readonly sources: readonly StartingValueChoice[] };
+  > & {
+    readonly sources: readonly StartingValueChoice[];
+    /** How many decimal places the field keeps, where a price may have more. */
+    readonly keepsPlaces?: number;
+  };
   /** What it starts as now. */
   readonly now?: string;
 }
@@ -363,6 +367,9 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
                     parties: asked.parties,
                     days: asked.days,
                     lastPaid: asked.lastPaid,
+                    ...(placesOf(field) < PRICE_PLACES
+                      ? { keepsPlaces: placesOf(field) }
+                      : {}),
                   },
                 }
               : {}),
@@ -472,6 +479,20 @@ const currencyNamed = (def: Row, rule: StartingValueDeclaration): boolean =>
     return !!field && named(startingKindOf(def, field)?.text ?? '');
   });
 
+/** A supplier price keeps six decimal places, a price list more. */
+const PRICE_PLACES = 6;
+const placesOf = (field: Row | undefined) =>
+  Number((field?.fieldType as Row | undefined)?.scale ?? 0);
+
+/** Whether an action of the design sets this link on a saved record. */
+const canBeSet = (def: Row, relationId: string) =>
+  rows(def, 'operations').some(
+    ({ lifecycle, effect }) =>
+      lifecycle === 'active' &&
+      (effect as Row | undefined)?.kind === 'setRelationEffect' &&
+      (effect as Row).relationId === relationId,
+  );
+
 /** PRICE-LIST-ANY-1: a line that starts from a price, in plain words. */
 function priceSentences(
   from: Row,
@@ -496,10 +517,21 @@ function priceSentences(
     rows(from, 'fields').find((row) => row.fieldId === rule.fieldId)
       ?.presence === 'required';
   const lists = prices.source.kind === 'lists';
+  const places = placesOf(
+    rows(to, 'fields').find((row) => row.fieldId === rule.fieldId),
+  );
+  // Only what somebody can really change on a saved record is promised.
+  const again = [
+    'the quantity',
+    ...(canBeSet(to, rule.relationId!) ? ['the item'] : []),
+    ...(canBeSet(to, prices.party.relationId)
+      ? [lists ? 'the customer' : 'the supplier']
+      : []),
+  ];
   return [
     `“${field}” on ${type} ${old ? 'now starts' : 'starts'} as ${startsAs(rule)}${old ? ` (before: ${startsAs(old)})` : ''}. It is asked for “${nameOf(prices.quantityFieldId)}” of its “${link(rule.relationId!)}”, for “${link(prices.party.relationId)}”, ${prices.day ? `as of “${nameOf(prices.day.fieldId)}”` : 'as of the day the line is saved'}.`,
-    `  Saved records keep the price they have. It is filled in when a record is saved with the field empty, and asked again when the quantity, the item or ${lists ? 'the customer' : 'the supplier'} is changed, unless a person typed over it: that price stays until they empty the field. A later change of the prices${prices.day ? ' or of that date' : ''} changes no saved record.`,
-    `  Nothing is converted: where there is no price in the currency of the record it stays empty and says so${prices.unitFieldId ? `, and so does a record counted in another unit than the item’s own` : ''}.${relaxed ? ` “${field}” had to be filled in until now; it may be empty from now on.` : ''}`,
+    `  Saved records keep the price they have, and one without a price stays without it. It is filled in on a new record that is saved with the field empty, and asked again when ${again.length > 1 ? `${again.slice(0, -1).join(', ')} or ${again.at(-1)!}` : again[0]!} is changed, unless a person typed over it: that price stays until they empty the field. A later change of the prices${prices.day ? ' or of that date' : ''} changes no saved record.`,
+    `  A price is never rounded: “${field}” keeps ${String(places)} decimal places${places < PRICE_PLACES ? ', and where a price has more (0.125) it stays empty and says so' : ''}. Goods that come back, a quantity below zero, are priced as the same number sold. Nothing is converted: where there is no price in the currency of the record it stays empty and says so${prices.unitFieldId ? `, and so does a record counted in another unit than the item’s own` : ''}.${relaxed ? ` “${field}” had to be filled in until now; it may be empty from now on.` : ''}`,
     `  “${nameOf(rule.basisFieldId)}” shows which price it is. A person who may not see ${lists ? 'the price lists' : `“${rule.names.source}”`} sees neither “${field}” nor what is made of it.${readers.length ? ` They are read by ${readers.join(', ')}.` : ''}${old ? ` ${staysHidden(from, old)}` : ''}`,
   ];
 }

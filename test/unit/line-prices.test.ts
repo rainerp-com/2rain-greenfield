@@ -12,7 +12,10 @@ import {
   PRICED_START_OPERATION_READER,
   startingValues,
 } from '../../packages/canonical-model/src/starting-value-schema.js';
-import { rankedPriceSql } from '../../packages/postgres-provider/src/starting-prices.js';
+import {
+  rankedPriceSql,
+  startingPriceOf,
+} from '../../packages/postgres-provider/src/starting-prices.js';
 import {
   applyCustomizationPatches,
   customPermissionBindings,
@@ -20,7 +23,10 @@ import {
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import { changedStoredComputations } from '../../packages/postgres-provider/src/derived-value-admission.js';
-import { startingValueOffers } from '../../packages/customization/src/starting-value-offers.js';
+import {
+  startingValueChangeSentences,
+  startingValueOffers,
+} from '../../packages/customization/src/starting-value-offers.js';
 import {
   AMOUNT_WORKED_OUT,
   SUPPLIER_PRICED,
@@ -122,6 +128,67 @@ test('what does not hold together is refused in words', () => {
     }),
     /count as on order/u,
   );
+});
+
+test('a field that keeps every place of a price is offered and made', () => {
+  const offer = startingValueOffers(orders).find(
+    ({ fieldId }) => fieldId === field(`${LINES}_price`),
+  )!;
+  assert.equal(offer.prices!.keepsPlaces, 2);
+  const priced = changed(orders, { ...orderPrice, places: 'all' });
+  const exact = field(`${LINES}_price_exact`);
+  assert.equal(
+    startingValues(priced.resolvedValues as never)[0]!.fieldId,
+    exact,
+  );
+  // The typed price stays what it was, and the amount is made of the exact one.
+  const amount = worksOut(LINES, 'quantity', { savedRecords: 'keep' });
+  (amount.value.expression.right as { fieldId: string }).fieldId = exact;
+  compile(changed(priced, amount));
+});
+
+test('a price has more places than its field: empty and said, never rounded', () => {
+  const rule = {
+    names: { source: 'Price lists' },
+    decimal: { precision: 18, scale: 2 },
+  } as never;
+  const at = (value: string) => startingPriceOf(rule, { value, basis: 'A' });
+  assert.deepEqual(at('9.500000'), { value: '9.5', basis: 'A' });
+  assert.equal(at('0.125').value, null);
+  assert.match(String(at('0.125').basis), /0\.125, more decimal places/u);
+});
+
+test('what every company shares starts from no price', () => {
+  const shared = PRICE_SETUP.reduce<Json>(
+    (design, step) =>
+      changed(
+        design,
+        JSON.parse(
+          JSON.stringify(step.draft()).replaceAll(
+            'entityOwned',
+            'tenantShared',
+          ),
+        ),
+      ),
+    firstPartyAuthored as unknown as Json,
+  );
+  assert.match(refused(shared, orderPrice), /shared by all companies/u);
+});
+
+test('the approver reads what a price does, and only what can be done today', () => {
+  const words = startingValueChangeSentences(
+    orders,
+    changed(orders, orderPrice),
+  ).join('\n');
+  for (const said of [
+    /closest price in the price lists/u,
+    /one without a price stays without it/u,
+    /asked again when the quantity is changed/u,
+    /never rounded: “Price” keeps 2 decimal places/u,
+    /Nothing is converted/u,
+  ])
+    assert.match(words, said);
+  assert.doesNotMatch(words, /or the customer is changed/u);
 });
 
 test('the currency of a priced record is fixed with the rule', () => {

@@ -221,7 +221,7 @@ export interface TypedLine {
   readonly quantity: string;
   readonly price: string;
   readonly basis: string;
-  /** The quantity and the price that was proposed for it: "50 2.5". */
+  /** The quantity, the price proposed for it and its currency: "50 2.5 CAD". */
   readonly asked: string;
 }
 export interface TypedOrder {
@@ -289,18 +289,23 @@ export function typedOrders(submission: Submission) {
     : null;
 }
 
-/** PRICE-LIST-ANY-1: what was proposed for a quantity, kept on the form. */
-export const askedFor = (quantity: string, price: string) =>
-  `${quantity} ${price}`;
-/** Whether the proposed price still stands beside another quantity: nobody
- * typed over it, so it is asked for that quantity before anything is made. */
-export const priceToAsk = ({ asked, quantity, price }: TypedLine): boolean => {
-  const [before = '', proposed = ''] = asked.split(' ');
+/** PRICE-LIST-ANY-1: what was proposed for a quantity in a currency, kept on
+ * the form. */
+export const askedFor = (quantity: string, price: string, currency: string) =>
+  `${quantity} ${price} ${currency}`;
+/** Whether the proposed price still stands beside another quantity, or on an
+ * order in another currency: nobody typed over it, so it is asked for those
+ * before anything is made. An amount in one currency is none in another. */
+export const priceToAsk = (
+  { asked, quantity, price }: TypedLine,
+  currency: string,
+): boolean => {
+  const [before = '', proposed = '', inCurrency = ''] = asked.split(' ');
   return (
     QUANTITY.test(before) &&
     QUANTITY.test(quantity) &&
     exactUnits(quantity) !== 0n &&
-    exactUnits(before) !== exactUnits(quantity) &&
+    (exactUnits(before) !== exactUnits(quantity) || inCurrency !== currency) &&
     (proposed === ''
       ? price === ''
       : PRICE.test(price) && exactUnits(price) === exactUnits(proposed))

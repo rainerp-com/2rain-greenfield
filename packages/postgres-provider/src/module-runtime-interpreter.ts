@@ -7259,8 +7259,13 @@ interface StartingFill {
   readonly allowed: boolean;
   /** A decided change is written: no amount is added to what was approved. */
   readonly staged?: true;
+  /** PRICE-LIST-ANY-1: the second try. The price stays, and its note says what
+   * it would be: a rule of the owner refused the new one. */
+  readonly says?: true;
   /** Set when a value was filled into a saved record. */
   made: boolean;
+  /** Set when the prices themselves gave no one answer: no further try. */
+  refused?: boolean;
 }
 
 /**
@@ -7292,22 +7297,31 @@ async function fillingWhatMayChange<T>(
   // nothing is added to it.
   if (stagedChangeApplication.getStore())
     return accept({ allowed: false, staged: true, made: false });
-  const fill: StartingFill = { allowed: true, made: false };
   await client.query('SAVEPOINT starting_values');
-  let done: T;
-  try {
-    done = await accept(fill);
-  } catch (error) {
-    const { code } = error as { readonly code?: unknown };
-    if (
-      !fill.made ||
-      !(error instanceof ModuleRuntimeInterpreterError) ||
-      code === 'MODULE_REVISION_CONFLICT'
-    )
-      throw error;
-    await client.query('ROLLBACK TO SAVEPOINT starting_values');
-    done = await accept({ allowed: false, made: false });
-  }
+  const attempt = async (tries: readonly StartingFill[]): Promise<T> => {
+    const [fill, ...rest] = tries;
+    try {
+      return await accept(fill);
+    } catch (error) {
+      const { code } = error as { readonly code?: unknown };
+      if (
+        !rest.length ||
+        !fill!.made ||
+        fill!.refused ||
+        !(error instanceof ModuleRuntimeInterpreterError) ||
+        code === 'MODULE_REVISION_CONFLICT'
+      )
+        throw error;
+      await client.query('ROLLBACK TO SAVEPOINT starting_values');
+      return attempt(rest);
+    }
+  };
+  const done = await attempt([
+    { allowed: true, made: false },
+    // Where not even the note may be written, the save is made without it.
+    { allowed: false, says: true, made: false },
+    { allowed: false, made: false },
+  ]);
   await client.query('RELEASE SAVEPOINT starting_values');
   return done;
 }
@@ -7555,14 +7569,19 @@ async function resolveStartingValues(
     const follows =
       current === null ||
       (old && kept !== null && sameStartingValue(current, kept));
+    const cleared =
+      current === null &&
+      old?.[fieldId] != null &&
+      Object.hasOwn(input.patch, fieldId);
+    // PRICE-LIST-ANY-1 (review 1): on a saved record an empty price is found
+    // only for another quantity, item or customer, or when a person empties it
+    // in this very save. Filled in at an edit of a remark it would move an
+    // amount somebody typed.
+    if (prices && old && current === null && !moved && !cleared) continue;
     // MARKUP-1 (B1): emptied by the person in this very write: it is worked out
     // again wherever they may write it, on a drafted bill too, or the write is
     // refused. Left blank it would come off that bill.
-    const emptied =
-      current === null &&
-      old?.[fieldId] != null &&
-      Object.hasOwn(input.patch, fieldId) &&
-      !fill?.staged;
+    const emptied = cleared && !fill?.staged;
     if (follows && !emptied && !(await fillable())) {
       // Emptied by the person all the same: nothing is left to explain.
       if (current === null && old?.[fieldId] != null) {
@@ -7571,7 +7590,11 @@ async function resolveStartingValues(
       }
       // It stays at what a bill or an approval says of it; the note tells
       // what it would be for the new quantity.
-      else if (prices && moved && (fill?.allowed !== false || fill.staged)) {
+      else if (
+        prices &&
+        moved &&
+        (fill?.allowed !== false || fill.staged || fill.says)
+      ) {
         if (fill) fill.made = true;
         Object.assign(
           patch,
@@ -7611,6 +7634,12 @@ async function resolveStartingValues(
       if (!(error instanceof StartingValueRefusal)) throw error;
       // A person's own amount needs no answer from the owner's table.
       if (!follows) found = { value: null, basis: null };
+      // Two prices equally close: nobody can say which, so nothing is saved
+      // at a price of before (the first try must not become a silent second).
+      else if (prices && moved) {
+        if (fill) fill.refused = true;
+        throw failure('MODULE_STARTING_VALUE_REFUSED', error.message, fieldId);
+      }
       // Nor does an edit of something else wait for one.
       else if (old && !moved && !otherwiseMoved && old[fieldId] == null)
         continue;

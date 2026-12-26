@@ -212,20 +212,24 @@ export function startingValues<T extends object>(
   return (rules ?? []).filter(isStartingValue);
 }
 
-/** What a price tells besides itself: whose list it stands in, the item's own
- * price, the supplier's number and days. */
+/** What a price tells besides itself: whose list it stands in, from how many
+ * and since when, the item's own price, the supplier's number and days. */
 const priceReads = (
   prices: Pick<DeclaredPrices, 'source'> | undefined,
 ): readonly string[] =>
   prices === undefined
     ? []
-    : prices.source.kind === 'lists'
-      ? [
-          prices.source.nameFieldId,
-          prices.source.assignment.partyFieldId,
-          ...prices.source.own.map(({ fieldId }) => fieldId),
-        ]
-      : [prices.source.numberFieldId, prices.source.daysFieldId];
+    : [
+        prices.source.minimumFieldId,
+        prices.source.range.fromFieldId,
+        ...(prices.source.kind === 'lists'
+          ? [
+              prices.source.nameFieldId,
+              prices.source.assignment.partyFieldId,
+              ...prices.source.own.map(({ fieldId }) => fieldId),
+            ]
+          : [prices.source.numberFieldId, prices.source.daysFieldId]),
+      ];
 
 /** Every field of another record a starting value reads. */
 export function startingValueReads(rule: {

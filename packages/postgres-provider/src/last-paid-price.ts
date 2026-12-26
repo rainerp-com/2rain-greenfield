@@ -98,6 +98,7 @@ export async function lastPaidPrice(
         AND l.${at.id(line)}::text IS DISTINCT FROM $5::text
         AND l.${at.archived(line)} IS NULL AND o.${at.archived(order)} IS NULL
         AND l.${at.column(line, rule.fieldId)} IS NOT NULL
+        AND l.${at.column(line, prices.quantityFieldId)} > 0
         ${named} ${unit}`,
     values,
   );

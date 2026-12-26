@@ -268,7 +268,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
-    addDerivedValue: ['kind=made'],
+    // PRICE-LIST-ANY-1: a formula over amounts people typed on saved records.
+    addDerivedValue: ['kind=made', 'savedRecords'],
     // BATCH-276: a credit that lowers the account each of its lines was billed
     // to: a supplier's bill, or an invoice whose lines choose their account.
     declareOpenItem: ['eachAccount'],

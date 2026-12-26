@@ -269,6 +269,20 @@ test('two companies with supplier prices of the same name', async () => {
   assert.deepEqual(await theirs(), [7, 70]);
 });
 
+test('the word that keeps typed amounts stays closed in the real sign-in', async () => {
+  const s = await shop();
+  const closed = async (value: Json) =>
+    (
+      await s.w.admin.query<{ closed: boolean }>(
+        'SELECT north_star_internal.staff_member_closed_part($1::jsonb) AS closed',
+        [JSON.stringify({ kind: 'addDerivedValue', value })],
+      )
+    ).rows[0]!.closed;
+  const formula = { kind: 'derived', fieldId: field(`${LINES}_amount`) };
+  assert.equal(await closed(formula), false);
+  assert.equal(await closed({ ...formula, savedRecords: 'keep' }), true);
+});
+
 test('a list and a line saved at once: the price of before or of after', async () => {
   const s = await shop();
   const [customer, nut] = [await s.party('Busy'), await s.item('PIN')];

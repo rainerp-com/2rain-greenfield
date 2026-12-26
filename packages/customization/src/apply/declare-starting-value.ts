@@ -94,6 +94,18 @@ export function applyStartingValue(
           : `${labelOf('fields', fieldId)} of ${nameOfLink(relationId)}`,
     };
   };
+  if (patch.places !== undefined) {
+    if (!startsFromPrice(patch.from))
+      return fail('Only a price asks for a field that keeps more places.');
+    const more = placesField(authored, patch, label, addField);
+    if (typeof more !== 'string') return more;
+    return applyStartingValue(
+      authored,
+      { ...patch, fieldId: more, places: undefined },
+      addField,
+      make,
+    );
+  }
   const price = startsFromPrice(patch.from)
     ? startingPrice(authored, patch, field, nameOfLink, make)
     : null;
@@ -213,6 +225,28 @@ export function applyStartingValue(
         `${after.message}${fixFirst(authored, patch.fieldId, after.message, rule.prices?.currency?.fieldId)}`,
       )
     : null;
+}
+
+/** "Price (exact)": a number beside the field that keeps every place a price may
+ * have. The amount of the line is then quantity times this one. */
+function placesField(
+  authored: Json,
+  patch: { readonly entity: string },
+  label: string,
+  addField: Parameters<typeof applyStartingValue>[2],
+): string | Outcome {
+  const name = `${label.slice(0, NAME_ROOM).trim()} exact`;
+  const fieldId = `${patch.entity.replace(':entity.', ':field.')}_${slug(name)}`;
+  if (list(authored, 'fields').some((row) => row.fieldId === fieldId))
+    return fieldId;
+  return (
+    addField(authored, patch.entity, {
+      label: name,
+      type: 'exactDecimal',
+      precision: 38,
+      scale: 18,
+    } as unknown as CustomField) ?? fieldId
+  );
 }
 
 /** Names the currency that must be fixed first, and how. */

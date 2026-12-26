@@ -14,7 +14,7 @@ import { CHARGE } from '../helpers/billed-charge-fixture.js';
 import { entity, field, relation } from '../helpers/line-prices-fixture.js';
 import { pricesWorld } from '../helpers/line-prices-fixture.js';
 import { withProofWorld } from '../helpers/proof-world.js';
-import { LINES, SETUP } from '../helpers/starting-billed-steps.js';
+import { CEILING, LINES, SETUP } from '../helpers/starting-billed-steps.js';
 
 const PRICE = `${LINES}_piece_price`;
 const link = (label: string, target: string) => ({
@@ -36,7 +36,7 @@ const PIECES = [
           {
             label: 'Piece price',
             type: 'money',
-            currency: { kind: 'fixed', code: 'CAD' },
+            currency: { kind: 'stored', fieldId: field('custom_job_currency') },
           },
         ].map((one) => ({
           kind: 'addField',
@@ -84,7 +84,12 @@ test('a billed line keeps its price', { timeout: 900_000 }, (t) =>
       { client },
     );
     let lines = 0;
-    const line = () => {
+    /** Once the amount is worked out nobody types it. */
+    let ruled = false;
+    const line = ({
+      article = bolt,
+      ...more
+    }: { article?: string } & Record<string, string> = {}) => {
       lines += 1;
       return w.create(
         LINES,
@@ -92,10 +97,11 @@ test('a billed line keeps its price', { timeout: 900_000 }, (t) =>
           line_number: String(lines),
           item: 'Bolts',
           done_on: today,
-          amount: '150',
+          ...(ruled ? {} : { amount: '150' }),
           pieces: '12',
+          ...more,
         },
-        { parent: job, article: bolt, account },
+        { parent: job, article, account },
       );
     };
     const bill = async () => {
@@ -139,5 +145,81 @@ test('a billed line keeps its price', { timeout: 900_000 }, (t) =>
         assert.match(note, why);
       }
     });
+
+    // The owner's own check: a piece never costs more than its highest rate.
+    await w.ship([
+      {
+        name: CEILING.name,
+        draft: () => {
+          const { rule, ...patch } = (
+            CEILING.draft as unknown as () => {
+              rule: { predicate: Record<string, object> };
+            }
+          )();
+          return {
+            ...patch,
+            rule: {
+              ...rule,
+              fieldAnchors: [field(PRICE)],
+              predicate: {
+                ...rule.predicate,
+                left: { ...rule.predicate.left, fieldId: field(PRICE) },
+              },
+            },
+          };
+        },
+      },
+      {
+        name: 'What the pieces come to',
+        draft: () => ({
+          kind: 'addDerivedValue',
+          schemaVersion: 'v6',
+          entity: CHARGE.jobLines,
+          value: {
+            kind: 'derived',
+            fieldId: field(`${LINES}_amount`),
+            savedRecords: 'keep',
+            expression: {
+              kind: 'arithmetic',
+              operator: 'multiply',
+              left: { kind: 'field', fieldId: field(`${LINES}_pieces`) },
+              right: { kind: 'field', fieldId: field(PRICE) },
+            },
+          },
+        }),
+      },
+    ]);
+    ruled = true;
+    const amount = async (id: string) => {
+      const { values } = await w.world.read(LINES, id);
+      const value = values[field(`${LINES}_amount`)];
+      return value === null || value === undefined ? null : Number(value);
+    };
+    await t.test(
+      'a refused new price: the old one stays and says so',
+      async () => {
+        assert.equal(await amount(free), 150);
+        const id = await line({ highest_rate: '9.5' });
+        assert.deepEqual([(await shown(id))[0], await amount(id)], [9, 108]);
+        await w.edit(LINES, id, { pieces: '8' });
+        const [price, note] = await shown(id);
+        assert.deepEqual([price, await amount(id)], [9, 72]);
+        assert.match(note, /Since then: Price list “A”, which makes 10\.00/u);
+      },
+    );
+    await t.test(
+      'an amount left empty is never left off a bill quietly',
+      async () => {
+        const id = await line({ article: await p.item('No price') });
+        assert.equal(await amount(id), null);
+        const done = await w.tried(
+          'custom_job_invoice_generate',
+          await w.onRecord('custom_job', job),
+        );
+        const said = JSON.stringify(done);
+        console.log(`# billed with an empty amount: ${said.slice(0, 700)}`);
+        assert.match(said, /amount|Bolts|line/iu);
+      },
+    );
   }),
 );

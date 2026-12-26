@@ -7,6 +7,7 @@ import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
+  sameStartingValue,
   startingValueOf,
   StartingValueRefusal,
   type StartingValue,
@@ -37,7 +38,8 @@ interface DateRange {
  * Of the lists that are for this customer the one with the highest priority,
  * in it the largest quantity break at or below the quantity, and of two such
  * the one that starts last. Two that are equal in all of it come back both,
- * and the caller refuses.
+ * and the caller refuses. Goods that come back are a quantity below zero: -2
+ * are priced as 2 are, by their size and never by their sign.
  */
 export function rankedPriceSql({
   sql: { live, column, table, key, link },
@@ -90,7 +92,7 @@ export function rankedPriceSql({
          WHERE ${[...(list ? [live(list.entity, 't')] : []), live(rows, 'r')].join(' AND ')}
            ${(list?.matches ?? []).map((m) => 'AND ' + m).join(' ')}
            AND ${isItem}
-           AND ${minimum} <= ${quantity}
+           AND ${minimum} <= abs(${quantity})
            ${dated ? inRange(rows, 'r', dated.range) : ''}
            ${
              list
@@ -312,12 +314,18 @@ export async function findStartingPrice(
     : { none: `No price in ${ask.currency}` };
 }
 
-/** The price in the places of its field, rounded once. */
+/** The price, where its field keeps all of its places. It is never rounded: at
+ * 0.125 a thousand are 125.00, and 130.00 is somebody's money. */
 export function startingPriceOf(
   rule: CompiledStartingValue,
   found: FoundPrice | { readonly none: string },
 ): StartingValue {
   if ('none' in found) return { value: null, basis: found.none };
   const { value } = startingValueOf(rule, { source: found.value });
-  return { value, basis: found.basis };
+  return sameStartingValue(value, found.value)
+    ? { value, basis: found.basis }
+    : {
+        value: null,
+        basis: `The price is ${plain(found.value)}, more decimal places than this field keeps, so type it: ${found.basis}`,
+      };
 }

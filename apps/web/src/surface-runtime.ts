@@ -8982,7 +8982,7 @@ async function orderFromList(
             price: one.price ?? '',
             note: one.note,
             currency: one.currency,
-            asked: askedFor(quantity, one.price ?? ''),
+            asked: askedFor(quantity, one.price ?? '', one.currency),
           }
         : { ...priced(row, supplierId, currency), currency };
     });
@@ -9150,9 +9150,10 @@ async function orderFromList(
     (await askPrices(toAsk)).map((one, at) => [toAsk[at]!.line, one] as const),
   );
   const follows = new Map(
-    toAsk.flatMap(({ line, quantity }) => {
+    toAsk.flatMap(({ line, quantity, currency }) => {
       const one = answers.get(line);
-      return one?.asked !== undefined && priceToAsk({ ...line, quantity })
+      return one?.asked !== undefined &&
+        priceToAsk({ ...line, quantity }, currency)
         ? [[line, one] as const]
         : [];
     }),
@@ -9284,7 +9285,7 @@ async function orderFromList(
       const { name } = rows.get(line.itemId)!;
       return price
         ? `${name}: for ${line.quantity} the price of one is ${moneyText(price)}${line.price ? `, not ${moneyText(line.price)}` : ''}. Read the amounts and confirm again.`
-        : `${name}: there is no price for ${line.quantity}. Type the price of one.`;
+        : `${name}: there is no price for ${line.quantity} in the currency of this order. Type the price of one.`;
     });
   if (step === 'again') return reviewed(problems);
   if (problems.length) return reviewed([...problems, ...otherPrices]);
