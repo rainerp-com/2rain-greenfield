@@ -702,18 +702,26 @@ const without = (step: Step, table: string): Step => ({
     return set(patches.filter(({ label }) => label !== table));
   },
 });
-const ownCosts = (step: Step) =>
-  step.name === 'A job has a list of other costs'
-    ? costs
-    : step.name === 'Other costs are billed onto the same invoice'
-      ? billsCosts
-      : step.name === 'Tasks and a checklist'
-        ? without(step, 'Checklist')
-        : step;
+/** The costs of this company are its own (`costs`): what MARKUP-1 added to the
+ * shared shop, prices made from a cost and ordered work, is proved there. */
+const MARKED_UP =
+  /^The currency of a job is fixed|^Ordered work costs|is sold at its cost plus|^Bill outside work|^What is ordered for a job counts|^What the parts of a job are planned/u;
+const ownCosts = (step: Step): readonly Step[] =>
+  MARKED_UP.test(step.name)
+    ? []
+    : [
+        step.name === 'A job has a list of other costs and one of outside work'
+          ? costs
+          : step.name === 'Bill costs, onto the same invoice'
+            ? billsCosts
+            : step.name === 'Tasks and a checklist'
+              ? without(step, 'Checklist')
+              : step,
+      ];
 const rest = RULE_STEPS.slice(STOCK_STEPS.length);
 const onHold = rest.find(({ name }) => name === 'A customer can be on hold')!;
 export const COMPANY_STEPS: readonly Step[] = [
-  ...needed(STOCK_JOB_STEPS).map(ownCosts),
+  ...needed(STOCK_JOB_STEPS).flatMap(ownCosts),
   ordered,
   {
     name: 'Correct time',
