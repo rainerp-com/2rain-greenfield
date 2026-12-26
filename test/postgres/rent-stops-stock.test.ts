@@ -19,6 +19,12 @@ import {
   draftSlotStop,
   slotStopTargets,
 } from '../../packages/customization/src/booking-slot-stop.js';
+import {
+  draftResourceRowsRevision,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
@@ -58,6 +64,18 @@ test(
         slotId: SLOT,
         placeOut: 'On site',
       }),
+      {
+        kind: 'declareStepDeadline',
+        entity: `${NS}:entity.${RENTAL}`,
+        state: `${NS}:state.${RENTAL}_agreed`,
+        days: '1',
+      } as CustomizationPatch,
+      draftResourceRowsRevision(authored as never, {
+        kind: 'addCalendarResourceRowsRevision',
+        label: 'Units by day',
+        entity: `${NS}:entity.${RENTAL}`,
+        slotIds: [SLOT],
+      }) as CustomizationPatch,
       ...fetchJob(
         RENTAL.replace(/^custom_/u, ''),
         SLOT,
@@ -329,6 +347,46 @@ test(
           );
           assert.match(has?.place ?? '', /^On its way back since /u);
           assert.equal(has?.who.length, 1);
+          // The late list: this order is agreed for 5 days, 4 too long.
+          const client = await admin.connect();
+          try {
+            await client.query("SET session_replication_role = 'replica'");
+            await client.query(
+              `UPDATE platform.trust_business_change_documents SET recorded_at=$2 WHERE record_id=$1`,
+              [on.rental, ago(5 * 24)],
+            );
+          } finally {
+            await client.query("SET session_replication_role = 'origin'");
+            client.release();
+          }
+          const late = await world.runtime.entry.run(manager, (view) =>
+            world.runtime.stepLate.read(view, { company: COMPANY }),
+          );
+          assert.ok(late.kind === 'late', JSON.stringify(late));
+          assert.match(
+            late.late.find(({ recordId }) => recordId === on.rental)?.place ??
+              '',
+            /^On its way back/u,
+          );
+          // The calendar with a row for each unit.
+          const calendar = await world.runtime.entry.run(manager, (view) => {
+            const surface = readCompiledSurfaceManifest(view).surfaces.find(
+              ({ calendarResourceRows }) => calendarResourceRows,
+            )!;
+            return renderSurfaceRuntimeWithData(
+              view,
+              `/?surface=${encodeURIComponent(surface.surfaceId)}&collectionCompany=${COMPANY}&${encodeURIComponent(`${NS}:parameter.${RENTAL}_list_legal_entity_scope`)}=${COMPANY}&date=${at(0).slice(0, 10)}`,
+              {
+                queryGateway: world.runtime.queryGateway,
+                operationGateway: world.runtime.operationGateway,
+                operationMediation: world.runtime.operationMediation,
+              },
+            );
+          });
+          assert.match(
+            words(JSON.stringify(calendar)),
+            /Loader S5.*?On its way back/u,
+          );
         },
       );
     } finally {
