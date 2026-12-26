@@ -449,7 +449,7 @@
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
           "name": "agreed work that begins to count for more is asked again, and less never is",
-          "expected": "-   'kind=creditLimit'"
+          "expected": "\\+ undefined"
         },
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
@@ -547,7 +547,7 @@
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "it is closed for a signed-in owner until its own review",
-          "expected": "\\+ undefined"
+          "expected": "-   'kind=creditLimit'"
         }
       ]
     },
