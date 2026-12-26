@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/LOST-UNIT-2` from `packet/BATCH-274` 610cd3762, with `packet/LOST-UNIT-1B` 4ff70084d merged. Critical: money, stock, bookings, rights. No new role, permission, ledger role, account or tax rule. No question is open. First read of the review: REVISE at 0b8c985c7 (B1, B2), both repaired; second read, step 3 included: **ACCEPT at d760933ce**. What it filed is done below.
+Branch `packet/LOST-UNIT-2` from `packet/BATCH-274` 610cd3762, with `packet/LOST-UNIT-1B` 4ff70084d merged. Critical: money, stock, bookings, rights. No new role, permission, ledger role, account or tax rule. No question is open. First read of the review: REVISE at 0b8c985c7 (B1, B2), both repaired; second read, step 3 included: **ACCEPT at d760933ce**; third read, of what that one filed: **ACCEPT at 59b1c0318**.
 
 ## The join
 Migration 0294 is **0327**: its seven booking functions stood unchanged since 0293, 0254 and 0292; `staff_member_closed_part` is 0325's text plus nine rows. Readers 219 and 220 are **240 and 241**. Generate charges keeps SEVERAL-UNITS-1's members; the step of an action is one more way to press it.
@@ -50,4 +50,6 @@ Migration 0294 is **0327**: its seven booking functions stood unchanged since 02
 
 ## Filed
 - After an undo a return cannot be written down for a day between the loss and the undo: stock was not there then. It is refused in words; write it for today.
+- The undo's lock order is not whole yet (third read): the added loss line is locked after its order, and the unit's diary after the unit's row. With two different products on one order, or a later booking of the unit changed at that moment, PostgreSQL may end one of the two: "Nothing was undone … try again", never wrong money or stock. Cure: `keysOfTakeBack` also names the unit and the line, for the list's one `lockStepRecords`.
+- The undo of one unit voids an invoice that may carry the rent of others; Generate finds that rent again, the page does not say so.
 - A number that moved elsewhere since: the review says it is not in stock, the yes is refused. A named role may be limited to some records. "A step" is said of a step without a label.

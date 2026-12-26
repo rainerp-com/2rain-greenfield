@@ -229,7 +229,7 @@ async function plainWithout(
       const reviewed = await w.review(UNDO, rental);
       assert.equal(reviewed.grant, undefined);
       const said = w.said(reviewed);
-      assert.match(said, PLAIN, type);
+      assert.match(said, PLAIN, `without the right to ${type}: ${said}`);
       for (const one of secret) assert.ok(!said.includes(one), said);
     });
 }

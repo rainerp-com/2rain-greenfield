@@ -196,7 +196,7 @@
         {
           "file": "test/postgres/lost-unit-pages.test.ts",
           "name": "who may undo but not read invoices, credits or payments reads that something stands in the way, and no number, amount or day",
-          "expected": "did not match"
+          "expected": "without the right to"
         }
       ]
     },
