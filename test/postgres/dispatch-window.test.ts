@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test, { before, after } from 'node:test';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { requireCommit } from '../helpers/archived-commit.js';
 import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import { singleTransitionApplication } from '../helpers/application-before-stock-count-workflow.js';
 import {
@@ -452,6 +453,7 @@ test('the preceding binary preserves the ordinary envelope and refuses the opt-i
   // Its recorded compiled bytes carry X30's pre-merge rung numbers, so the
   // base is compiled here, directly after the retained bootstrap.
   const dispatchBase = '811eae34899da46a9e39ed32356fd673abde336a';
+  requireCommit(dispatchBase);
   const base = withoutCapabilityMoves(
     JSON.parse(
       execFileSync(
