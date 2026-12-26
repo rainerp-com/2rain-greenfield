@@ -127,7 +127,7 @@
         {
           "file": "test/postgres/kind-count-apart.test.ts",
           "name": "with a number: nothing leaves from under it",
-          "expected": "PLACEHOLDER"
+          "expected": "moved away"
         }
       ]
     },
@@ -144,7 +144,7 @@
         {
           "file": "test/postgres/kind-count-apart.test.ts",
           "name": "a sale beside the very first request",
-          "expected": "PLACEHOLDER"
+          "expected": "fewer than 2 sessions wait"
         }
       ]
     },
