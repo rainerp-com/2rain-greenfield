@@ -114,8 +114,8 @@
         },
         {
           "file": "test/postgres/paper-names.test.ts",
-          "name": "a role of one company prints a shared part only by the tick that shows names",
-          "expected": "200 !== 404"
+          "name": "a field kept from the person closes the older paper that shows it",
+          "expected": "a paper with a withheld field"
         }
       ]
     },
