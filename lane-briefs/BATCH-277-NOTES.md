@@ -56,3 +56,9 @@ Base: the head of packet/BATCH-276. Merge its later commits when they come; once
 - BATCH-276 has its last cures at `aa3b97565` (a missing right to the books answers 403 again; three tests): merge that head.
 - When all seven are in: 'all pieces joined' in the log; an independent join review starts at once. LOST-SAYS-1 is NOT part of 277.
 - BILL-PRICE-1: BUILT, its record is final: merge `a6fa8e7ed`.
+
+## The joined save: ACCEPT at f1fd70967 (origin/claude/review-BATCH-277-SAVE). Build in, no reread
+1. Three tests with figures: (a) quantity, unit, day or currency that starts by itself BEFORE the price is looked up; (b) one refused line when the customer changes: all lines keep the old price and each says so; (c) a required price with none found at another quantity.
+2. Two controls (money): the followed customer, and the order of the rules.
+3. The measured time of a save of 30 lines in the record, normal and refused.
+These go in together with whatever the join review of the whole batch (BATCH-277, still being read) asks for.
