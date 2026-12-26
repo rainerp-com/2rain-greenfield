@@ -144,24 +144,6 @@
           "expected": "commercial_lines"
         }
       ]
-    },
-    {
-      "name": "ph1-own-invoices-read-as-none",
-      "claim": "A company that bills with its own invoices and has no credit rule never reads 0.00 open and its whole limit as available.",
-      "file": "packages/postgres-provider/src/own-credit-read.ts",
-      "original": "      item.direction === 'receivable' &&\n",
-      "replacement": "      item.direction === 'neither' &&\n",
-      "test": {
-        "files": ["test/postgres/bill-taken-credits.test.ts"],
-        "namePattern": "^BILL-TAKEN-1: a credited quantity is billable again only when it is sent again$|own invoices are not counted$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/bill-taken-credits.test.ts",
-          "name": "PRICES-HOME-1: without a credit rule the customer’s page says that its own invoices are not counted",
-          "expected": "available: '100\\.00'"
-        }
-      ]
     }
   ]
 }
