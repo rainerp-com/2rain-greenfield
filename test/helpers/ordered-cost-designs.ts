@@ -6,7 +6,12 @@
  */
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
 import { firstPartyAuthored } from './customization-fixture.js';
-import { withBills } from './part-for-record-bills.js';
+import {
+  OUTSIDE,
+  OUTSIDE_CREDIT,
+  withBills,
+  withCreditAndInvoice,
+} from './part-for-record-bills.js';
 import {
   changed,
   entity,
@@ -107,5 +112,47 @@ export const countsForAssemblies = {
   entity: entity(ASSEMBLY),
   link: relation(FOR_ASSEMBLY),
   stages: [stage('open'), stage('closed')],
+};
+/**
+ * ORDERED-PARTS-1: the same two trades billed in parts. The workshop's outside
+ * bill and credit say how much of what, and a credit names the line of the
+ * bill; the maker's subcontract bill has amounts only.
+ */
+export const orderedPartsBase = (): Json =>
+  changed(withCreditAndInvoice(orderedCostBase()), {
+    kind: 'changeSet',
+    patches: [
+      ...[OUTSIDE, OUTSIDE_CREDIT].flatMap((type) => [
+        {
+          kind: 'addField',
+          entity: entity(`${type}_lines`),
+          field: { label: 'Quantity', type: 'decimal', scale: 3 },
+        },
+        {
+          kind: 'addField',
+          entity: entity(`${type}_lines`),
+          field: { label: 'Unit', type: 'text' },
+        },
+      ]),
+      {
+        kind: 'addLink',
+        entity: entity(`${OUTSIDE_CREDIT}_lines`),
+        label: 'Bill line',
+        target: entity(`${OUTSIDE}_lines`),
+      },
+    ],
+  });
+export const countsByQuantity = {
+  ...countsForJobs,
+  quantityField: field(`${ORDER}_lines_requested`),
+  unitField: field(`${ORDER}_lines_unit`),
+  billedQuantities: [
+    field(`${OUTSIDE}_lines_quantity`),
+    field(`${OUTSIDE_CREDIT}_lines_quantity`),
+  ],
+  billedUnits: [
+    field(`${OUTSIDE}_lines_unit`),
+    field(`${OUTSIDE_CREDIT}_lines_unit`),
+  ],
 };
 export { changed, entity, field, FOR_JOB, JOB, ORDER, relation, type Json };
