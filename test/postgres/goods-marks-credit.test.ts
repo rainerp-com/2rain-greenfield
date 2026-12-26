@@ -213,6 +213,8 @@ test(
         await t.test(
           'the owner rolled the kind back: goods of North are credited, and undone',
           async () => {
+            // Whatever the tests before left: the shelf is North's.
+            await belongs(north, names.North);
             const lot = await w.buy(supplier, await w.item('KIT-C'), [
               { quantity: '5', cost: '20', place: north },
             ]);
