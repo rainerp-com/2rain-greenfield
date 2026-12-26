@@ -583,6 +583,26 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
             available: '5.00',
             status: 'Within limit',
           });
+          // What a built-in order is worth is worked out from its lines: who
+          // may not read those is not told it in a sum.
+          const lines = async (revoked: string) => {
+            const { rowCount } = await company.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${revoked}
+                WHERE permission_id=$1`,
+              [`${NS}permission.sales_order_line_read`],
+            );
+            assert.ok(rowCount);
+          };
+          await lines('transaction_timestamp()');
+          const unseen = await company.customerPage(customer);
+          await lines('NULL');
+          assert.deepEqual(unseen, {
+            limit: '100.00',
+            open: null,
+            agreed: null,
+            available: null,
+            status: null,
+          });
         },
       );
 
