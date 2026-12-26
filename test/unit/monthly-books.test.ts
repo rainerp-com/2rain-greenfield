@@ -345,12 +345,17 @@ test('JOURNAL-READY-1: what waits is named with its reason, and a tick says who 
     /are not the same/u,
   );
   const on = all(rent('2000'), [], {
-    byRun: { state: 'on', by: 'Tom Example', since: '2026-01-05' },
+    byRun: {
+      state: 'on',
+      by: 'Tom Example',
+      since: '2026-01-05',
+      from: '2026-01-01',
+    },
     prepared: { d: { by: null } },
   });
   assert.match(
     byRunWords(on.repeats[0]!)!,
-    /Set up by Tom Example on 5 January 2026/u,
+    /from January 2026 on\. .* Set up by Tom Example on 5 January 2026/u,
   );
   assert.match(repeatRunWords(on)[0]!, /No owner has given the daily run/u);
   assert.match(

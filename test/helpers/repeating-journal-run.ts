@@ -118,7 +118,12 @@ export async function journalRun({ app, pool }: MonthlyBooksWorld) {
   };
   let days = 0;
   /** The next day of one schedule falls due, and one pass lists it. */
-  const list = async (scheduleId: string) => {
+  const list = async (
+    scheduleId: string,
+    /** What a test does as the run while it only lists. */
+    listing?: (view: RequestRuntimeView) => Promise<void>,
+  ) => {
+    const work = repeatingJournalsWork(journals);
     days += 1;
     const day = new Date(Date.UTC(2027, 0, days)).toISOString().slice(0, 10);
     await pool.query(
@@ -131,7 +136,15 @@ export async function journalRun({ app, pool }: MonthlyBooksWorld) {
       {
         kinds: [
           dailyListing(
-            repeatingJournalsWork(journals),
+            {
+              ...work,
+              due: {
+                async read(question) {
+                  await listing?.(question.view);
+                  return work.due.read(question);
+                },
+              },
+            },
             items,
             dailyRefusalWords,
           ),

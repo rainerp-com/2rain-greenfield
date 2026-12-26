@@ -142,6 +142,57 @@
           "expected": "a draft was made that cannot be right"
         }
       ]
+    },
+    {
+      "name": "jr1-before-the-yes",
+      "claim": "A yes counts from the month it is given in: the database gives a run no earlier one.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "IF for_month < yes.from_month THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "a yes counts from its own month: the months before it stay for a press",
+          "expected": "the run was given a month before the yes"
+        }
+      ]
+    },
+    {
+      "name": "jr1-only-lists",
+      "claim": "While it only lists, the run writes nothing.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "      THEN RAISE EXCEPTION 'standing.onlyLists'; END IF;",
+      "replacement": "      THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "while it lists, the run writes nothing; a line of it stands on no other draft",
+          "expected": "the run wrote a journal while it only listed"
+        }
+      ]
+    },
+    {
+      "name": "jr1-line-on-other-draft",
+      "claim": "A line of the run stands on the draft it took and on no other.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "'SELECT %I = $4 FROM",
+      "replacement": "'SELECT %I = $4 OR true FROM",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "while it lists, the run writes nothing; a line of it stands on no other draft",
+          "expected": "a line of the run stands on somebody else’s draft"
+        }
+      ]
     }
   ]
 }

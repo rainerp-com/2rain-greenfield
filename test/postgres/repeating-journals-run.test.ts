@@ -11,6 +11,7 @@ import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import { monthWords } from '../../apps/web/src/monthly-books.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { dailyRequestKey } from '../../packages/runtime/src/daily-work.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -25,7 +26,7 @@ import {
   repeats,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
-import { journalRun } from '../helpers/repeating-journal-run.js';
+import { journalRun, RUN_ROLE } from '../helpers/repeating-journal-run.js';
 
 const month = (n: number) => firstOf(n).slice(0, 7);
 const RENT = [
@@ -83,6 +84,24 @@ test(
           `6000 D ${amount}`,
           `1010 C ${amount}`,
         ];
+        /** The yes was given `months` ago, and the run has stood still since. */
+        const gaveYes = async (repeatId: string, months: number) => {
+          const guard = (word: string) =>
+            w.pool.query(
+              `ALTER TABLE platform.ledger_journal_repeat_runs ${word} TRIGGER ledger_journal_repeat_runs_immutable`,
+            );
+          await guard('DISABLE');
+          await w.pool.query(
+            'UPDATE platform.ledger_journal_repeat_runs SET from_month=$2::date WHERE repeat_id=$1',
+            [repeatId, firstOf(-months)],
+          );
+          await guard('ENABLE');
+        };
+        /** The lease of what was claimed runs out. */
+        const letGo = () =>
+          w.pool.query(
+            "UPDATE platform.daily_items SET lease_until=clock_timestamp()-interval '1 second' WHERE state='claimed'",
+          );
         const change = (repeatId: string) =>
           w.listUrl('bookkeeping_draft', { books: 'repeat', change: repeatId });
         const ann = await p.owner(null);
@@ -149,9 +168,57 @@ test(
         );
 
         await t.test(
+          'a yes counts from its own month: the months before it stay for a press',
+          async () => {
+            const id = await setUp('Late', true, { from: -6 });
+            await p.list(scheduleId);
+            const item = (await p.claim())!;
+            const earlier = await p.items.asRun(item, (v) =>
+              withTrustedRequestTransaction(
+                p.runtime,
+                trustedContextForRequestRuntimeView(v),
+                (client) =>
+                  client.query(
+                    'SELECT platform.ledger_repeat_take($1,$2,$3,$4::date,1,$5)',
+                    [w.releaseId, COMPANY, id, firstOf(-1), item.recordId],
+                  ),
+              ).then(
+                () => 'taken',
+                (error: Error) => error.message,
+              ),
+            );
+            assert.match(
+              earlier,
+              /ledger\.repeatRunEarlier/u,
+              'the run was given a month before the yes',
+            );
+            await letGo();
+            await p.drain();
+            assert.deepEqual(
+              await made('Late'),
+              [rent(0)],
+              'months before the yes were prepared',
+            );
+            const shown = await w.visit(page);
+            assert.match(
+              shown.text,
+              new RegExp(
+                `prepares its draft on its day, from ${monthWords(firstOf(0))} on\\. A month before that stays for a press`,
+                'u',
+              ),
+            );
+            const press = `month_${id}_${firstOf(-6)}`;
+            assert.ok(press in shown.fields, 'an earlier month is not ready');
+            await w.visit(page, { [press]: '1', booksStep: 'make' });
+            assert.deepEqual(await made('Late'), [rent(-6), rent(0)]);
+          },
+        );
+
+        await t.test(
           'a person and two workers at one moment: one draft',
           async () => {
             const id = await setUp('Race', true, { from: -3 });
+            await gaveYes(id, 3);
             await p.list(scheduleId);
             const press = Object.fromEntries(
               [-3, -2, -1, 0].map((n) => [`month_${id}_${firstOf(n)}`, '1']),
@@ -192,9 +259,7 @@ test(
               })),
               AggregateError,
             );
-            await w.pool.query(
-              "UPDATE platform.daily_items SET lease_until=clock_timestamp()-interval '1 second' WHERE state='claimed'",
-            );
+            await letGo();
             await p.drain();
             assert.equal((await p.itemsOf(scheduleId)).at(-1)!.state, 'done');
             assert.deepEqual(await made('Lost'), [rent(0)]);
@@ -204,7 +269,7 @@ test(
         await t.test(
           'a closed month, an account that is not active and sums that differ: nothing is made and the page says which waits',
           async () => {
-            await setUp('Shut', true, { from: -2 });
+            await gaveYes(await setUp('Shut', true, { from: -2 }), 2);
             await w.closeThrough(
               new Date(Date.parse(firstOf(0)) - 86_400_000)
                 .toISOString()
@@ -398,7 +463,7 @@ test(
               booksStep: 'change',
             });
             await p.run(scheduleId);
-            assert.deepEqual(await made('Quiet'), [rent(-1), rent(0, '2300')]);
+            assert.deepEqual(await made('Quiet'), [rent(0, '2300')]);
           },
         );
 
@@ -408,6 +473,10 @@ test(
             const catalog = await p.view(async (v) =>
               parsePinnedOperationCatalog(v.projections.operation.payload),
             );
+            const undoes = catalog
+              .map((o) => o.operationId)
+              .filter((id) => /revers|void/u.test(id));
+            assert.ok(undoes.length > 2, 'nothing here voids or reverses');
             const others = [
               '_update',
               '_line_update',
@@ -415,7 +484,9 @@ test(
               '_post',
               '_archive',
               '_line_archive',
-            ].map(name);
+            ]
+              .map(name)
+              .concat(undoes);
             const entry = (operationId: string) => {
               const op = catalog.find((o) => o.operationId === operationId)!;
               assert.ok(op, operationId);
@@ -426,18 +497,16 @@ test(
               resource: string;
             }>(
               `SELECT DISTINCT permission_id AS permission, resource_id AS resource
-                 FROM platform.current_policy_permission_grants WHERE revoked_at IS NULL AND tenant_id=$1`,
-              [w.tenantId],
+                 FROM platform.current_policy_permission_grants g JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+                WHERE g.revoked_at IS NULL AND (tenant_id, r.role_key)=($1,$2)`,
+              [w.tenantId, RUN_ROLE],
             );
-            const careless = others.map((operation) => {
-              const permission = entry(operation).permissionId;
-              return {
-                operation,
-                permission,
-                resource: grants.find((g) => g.permission === permission)!
-                  .resource,
-              };
+            const careless = others.flatMap((operation) => {
+              const { permissionId } = entry(operation);
+              const held = grants.find((g) => g.permission === permissionId);
+              return held ? [{ operation, ...held }] : [];
             });
+            assert.ok(careless.length >= 6);
             const [, draft] = await w.drafts('Rent');
             const line = w.table(`${NS}:entity.bookkeeping_draft_line`);
             const targets = async (draftId: string) => {
@@ -521,7 +590,7 @@ test(
                       ? more.length
                         ? /standing\.otherStep/u
                         : /policy denied/u
-                      : /requires a server-issued confirmation/u,
+                      : /requires a server-issued confirmation|policy denied/u,
                     `the run did more than a draft: ${operation}`,
                   );
                 assert.equal(
@@ -602,9 +671,7 @@ test(
                 JSON.stringify(month),
               );
               await tried(item.recordId);
-              await w.pool.query(
-                "UPDATE platform.daily_items SET lease_until=clock_timestamp()-interval '1 second' WHERE state='claimed'",
-              );
+              await letGo();
               await p.drain();
               assert.deepEqual(await made(memo), [rent(0)]);
               await w.pool.query(
@@ -613,6 +680,124 @@ test(
               );
             }
             assert.equal(await w.entries(), 0, 'something was posted');
+          },
+        );
+
+        await t.test(
+          'while it lists, the run writes nothing; a line of it stands on no other draft',
+          async () => {
+            const gateway = w.app.runtime.operationGateway;
+            let listing = '';
+            await p.list(scheduleId, async (view) => {
+              listing = await gateway
+                .invoke(
+                  view as never,
+                  {
+                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                    operationId: name('_create'),
+                    input: {
+                      recordId: randomUUID(),
+                      legalEntityId: COMPANY,
+                      relations: {},
+                      values: {
+                        [`${NS}:field.bookkeeping_draft_kind`]: `${NS}:option.bookkeeping_draft_kind_manual`,
+                        [`${NS}:field.bookkeeping_draft_currency`]: 'CAD',
+                        [`${NS}:field.bookkeeping_draft_date`]: firstOf(0),
+                        [`${NS}:field.bookkeeping_draft_memo`]: 'Listed',
+                      },
+                    },
+                    idempotencyKey: randomUUID(),
+                    confirmationGrant: null,
+                  },
+                  w.app.runtime.operationMediation.issueInvocation(
+                    view as never,
+                    'SYSTEM',
+                  ),
+                )
+                .then(
+                  (done) => done.outcome,
+                  (error: Error) => error.message,
+                );
+            });
+            assert.match(
+              listing,
+              /standing\.onlyLists/u,
+              'the run wrote a journal while it only listed',
+            );
+
+            const bonus = await w.journal(firstOf(0), 'Bonus', RENT);
+            const invoke = gateway.invoke.bind(gateway);
+            /** The run's own press, with one word of what it sends changed. */
+            const pressed = async (
+              memo: string,
+              bend: (input: Record<string, unknown>, step: string) => void,
+            ) => {
+              const id = await setUp(memo, true);
+              await p.list(scheduleId);
+              const item = (await p.claim())!;
+              gateway.invoke = ((view, asked, invocation) => {
+                const request = asked as {
+                  readonly operationId: string;
+                  readonly input: Record<string, unknown>;
+                };
+                const input = structuredClone(request.input);
+                bend(input, request.operationId);
+                return invoke(view, { ...request, input }, invocation);
+              }) as typeof gateway.invoke;
+              try {
+                const key = dailyRequestKey(item);
+                await p.items.request(
+                  item,
+                  {
+                    recordId: item.recordId,
+                    legalEntityId: COMPANY,
+                    repeatId: id,
+                    month: firstOf(0),
+                    version: 1,
+                  },
+                  key,
+                );
+                const answer = await p.items.asRun(item, (view) =>
+                  p.journals.make(
+                    view,
+                    COMPANY,
+                    { repeatId: id, month: firstOf(0), version: 1 },
+                    key,
+                  ),
+                );
+                return answer !== 'withheld' && answer.status === 'refused'
+                  ? String(answer.error)
+                  : 'made';
+              } finally {
+                gateway.invoke = invoke;
+                // Tried again as it is, the draft is made.
+                await letGo();
+                await p.drain();
+                assert.deepEqual(await made(memo), [rent(0)]);
+              }
+            };
+            const hung = await pressed('Hung', (input, step) => {
+              if (step === name('_line_create'))
+                input.relations = {
+                  [`${NS}:relation.bookkeeping_draft_line_draft`]: bonus,
+                };
+            });
+            assert.match(
+              hung,
+              /standing\.otherRequest/u,
+              'a line of the run stands on somebody else’s draft',
+            );
+            assert.match(
+              await pressed('Swapped', (input, step) => {
+                if (step === name('_create')) input.recordId = randomUUID();
+              }),
+              /standing\.otherRequest/u,
+              'the run made another draft than the one it took',
+            );
+            assert.deepEqual((await w.drafts('Bonus'))[0]!.lines, [
+              '6000 D 2000',
+              '1010 C 2000',
+            ]);
           },
         );
 
@@ -695,9 +880,7 @@ test(
             );
             assert.match(String(answer.error), /ledger\.repeatRunRight/u);
             assert.deepEqual(await made('Between'), []);
-            await w.pool.query(
-              "UPDATE platform.daily_items SET lease_until=clock_timestamp()-interval '1 second' WHERE state='claimed'",
-            );
+            await letGo();
             await p.drain();
           },
         );
@@ -762,9 +945,7 @@ test(
               /ledger\.unavailable/u,
               'a run of one company took a month of another',
             );
-            await w.pool.query(
-              "UPDATE platform.daily_items SET lease_until=clock_timestamp()-interval '1 second' WHERE state='claimed'",
-            );
+            await letGo();
             await p.drain();
             assert.deepEqual(await made('Here'), [rent(0)]);
             assert.deepEqual(
