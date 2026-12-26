@@ -2320,6 +2320,9 @@ export class PostgresModuleRuntimeInterpreter
                 request.create,
                 view,
                 numbered,
+                {
+                  verifying: this.#documentNumbers === 'verificationSentinel',
+                },
               ),
             );
             await lockTotalledParents(
@@ -4018,6 +4021,7 @@ export class PostgresModuleRuntimeInterpreter
                     request.context.principalId,
                     surfacePayload,
                     authorizeOverride,
+                    verifier,
                     fill,
                   ),
                 );
@@ -4295,6 +4299,7 @@ export class PostgresModuleRuntimeInterpreter
                         request.context.principalId,
                         surfacePayload,
                         authorizeOverride,
+                        verifier,
                       ),
                     );
                     const derivedSeed = await prepareMutation(
@@ -7416,11 +7421,13 @@ async function resolveStartingValues(
     relinked = null,
     otherParty = false,
     fill,
+    verifying = false,
   }: {
     readonly relinked?: string | null;
     /** The record these lines belong to has another customer. */
     readonly otherParty?: boolean;
     readonly fill?: StartingFill | undefined;
+    readonly verifying?: boolean;
   } = {},
 ): Promise<MutationInput> {
   const rules = startingValues(definition.inputContract?.resolvedValues);
@@ -7440,6 +7447,7 @@ async function resolveStartingValues(
     : null;
   if (update && !prior)
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+  const reader = { view, verifying };
   const old = prior?.values;
   const patch = { ...input.patch };
   /** D1: a record or a line that stands on an invoice is not filled in. */
@@ -7540,7 +7548,7 @@ async function resolveStartingValues(
             basis,
             current,
             fill?.staged === true,
-            view,
+            reader,
           );
           if (
             !sameStartingValue(
@@ -7608,7 +7616,7 @@ async function resolveStartingValues(
             basisOfTyped(rule, old!, current),
             current,
             fill?.staged === true,
-            view,
+            reader,
           ),
         );
       }
@@ -7628,7 +7636,7 @@ async function resolveStartingValues(
         update,
         otherwiseMoved,
         own ?? asked,
-        view,
+        reader,
       );
     } catch (error) {
       if (!(error instanceof StartingValueRefusal)) throw error;
@@ -7708,7 +7716,7 @@ async function sinceSaid(
   basis: string | null,
   current: ImmutableJsonValue,
   staged: boolean,
-  view: SemanticOperationExecutionRequest['view'],
+  reader: PriceReader,
 ): Promise<Readonly<Record<string, ImmutableJsonValue>>> {
   const now = await readStartingValue(
     client,
@@ -7719,7 +7727,7 @@ async function sinceSaid(
     true,
     false,
     own,
-    view,
+    reader,
   ).catch((error: unknown): StartingValue => {
     if (error instanceof StartingValueRefusal)
       return { value: null, basis: error.message };
@@ -7756,7 +7764,7 @@ async function withSinceSaid(
   update: RegisteredRecordOperationDefinition,
   input: MutationInput,
   prior: RawRecord,
-  view: SemanticOperationExecutionRequest['view'],
+  reader: PriceReader,
 ): Promise<MutationInput> {
   const patch = { ...input.patch };
   const own = { ...prior.values, ...input.patch };
@@ -7787,7 +7795,7 @@ async function withSinceSaid(
         : basisOfTyped(rule, prior.values, current),
       current,
       false,
-      view,
+      reader,
     );
     if (!sameStartingValue(said[basisFieldId] ?? null, kept))
       Object.assign(patch, said);
@@ -8058,7 +8066,7 @@ async function refillRecord(
       systemInput: null,
       ...(editCompany ? { editCompany } : {}),
     },
-    { ...how, fill },
+    { ...how, fill, verifying },
   );
   if (!Object.keys(started.patch).length) return null;
   const derived = await deriveStoredDecimals(
@@ -8107,6 +8115,12 @@ async function refillRecord(
   };
 }
 
+/** Who a price is read for: a request, or the check of a release. */
+interface PriceReader {
+  readonly view: SemanticOperationExecutionRequest['view'];
+  readonly verifying: boolean;
+}
+
 /** What the field starts as, from the linked records of the writer's company. */
 async function readStartingValue(
   client: PoolClient,
@@ -8119,7 +8133,7 @@ async function readStartingValue(
   otherwiseOnly: boolean,
   /** The record itself, where the source stands on it. */
   own: Readonly<Record<string, ImmutableJsonValue>> | null,
-  view: SemanticOperationExecutionRequest['view'],
+  reader: PriceReader,
 ): Promise<StartingValue> {
   if (rule.prices)
     return readStartingPrice(
@@ -8131,7 +8145,7 @@ async function readStartingValue(
       input,
       update,
       own ?? {},
-      view,
+      reader,
     );
   const reads = new Map<string, Set<string>>(
     rule.relationId === undefined
@@ -8214,7 +8228,7 @@ async function readStartingPrice(
   input: MutationInput,
   update: boolean,
   own: Readonly<Record<string, ImmutableJsonValue>>,
-  view: SemanticOperationExecutionRequest['view'],
+  reader: PriceReader,
 ): Promise<StartingValue> {
   const nothing = (basis: string): StartingValue => ({ value: null, basis });
   const parents = new Set([
@@ -8272,8 +8286,12 @@ async function readStartingPrice(
   let day: unknown;
   if (dayAt === null) {
     const { rows } = await client.query<{ day: string }>(
-      'SELECT day::text FROM north_star_internal.module_civil_days($1::uuid, statement_timestamp(), ARRAY[0])',
-      [company],
+      // The check of a release writes sample records in a company whose
+      // calendar it may not read.
+      reader.verifying
+        ? "SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date::text AS day"
+        : 'SELECT day::text FROM north_star_internal.module_civil_days($1::uuid, statement_timestamp(), ARRAY[0])',
+      reader.verifying ? [] : [company],
     );
     day = rows[0]?.day;
   } else if (dayAt.via.length)
@@ -8298,7 +8316,7 @@ async function readStartingPrice(
       ? await lastPaidPrice(
           client,
           storage,
-          view,
+          reader.view,
           rule,
           ask,
           definitionCreates(input) ? null : input.recordId,
@@ -8479,6 +8497,7 @@ async function resolveStoredValues(
     permission: string,
     company: string | null,
   ) => Promise<void>,
+  verifying: boolean,
   fill?: StartingFill,
 ): Promise<MutationInput> {
   input = await resolveStartingValues(
@@ -8488,7 +8507,7 @@ async function resolveStoredValues(
     definition,
     view,
     input,
-    { fill },
+    { fill, verifying },
   );
   const rules: readonly CompiledPricedValue[] | undefined = pricedValues(
     definition.inputContract?.resolvedValues,
@@ -9427,7 +9446,7 @@ async function refreshStoredTotals(
         update,
         derived.input,
         prior,
-        request.view,
+        { view: request.view, verifying },
       )),
       totalsOnly: true,
     },
@@ -10672,7 +10691,7 @@ async function rederiveLine(
       lineUpdate,
       derived.input,
       prior,
-      request.view,
+      { view: request.view, verifying },
     ),
     verifying,
     new Set(),

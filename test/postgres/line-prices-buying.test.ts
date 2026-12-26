@@ -9,13 +9,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import {
   AMOUNT_WORKED_OUT,
   BUYING,
   SUPPLIER_PRICED,
 } from '../helpers/buying-orders.js';
 import { buyingPages } from '../helpers/buying-orders-pages.js';
-import { SUPPLIER_PRICES } from '../helpers/line-prices-fixture.js';
+import {
+  PRICE_RULES,
+  PRICE_SETUP,
+  SUPPLIER_PRICES,
+} from '../helpers/line-prices-fixture.js';
 import {
   changed,
   field,
@@ -27,6 +33,8 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 
 const LINES = `${ORDER}_lines`;
 
@@ -251,3 +259,25 @@ test(
     );
   },
 );
+
+test('a business starts on a design whose lines take the price of today', () => {
+  // The check of the first release saves sample lines before anybody belongs
+  // to a company, so nobody can tell it that company's day.
+  const { authored } = composeSteps([...PRICE_SETUP, ...PRICE_RULES]);
+  return withEphemeralPostgres(
+    'line-prices-first',
+    async ({ connection }) => {
+      const app = await startComposedApplication({
+        databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+        tenantSlug: 'line-prices-first',
+        port: 0,
+        compiledApplication: rentalApplication(
+          authored as never,
+          customPermissionBindings(authored),
+        ),
+      });
+      await app.close();
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+});

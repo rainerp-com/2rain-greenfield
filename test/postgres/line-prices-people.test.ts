@@ -382,7 +382,13 @@ test('another customer with two equal prices: refused, nothing half done', async
     [second, id],
   );
   const order = await s.order(first);
-  const lines = [await s.line(order, easy, 1), await s.line(order, twice, 2)];
+  // Lines are taken in the order of their ids: one with a new price stands
+  // before the one that has two, so the refusal comes after a price was found.
+  const refusedLine = await s.line(order, twice, 1);
+  let found = await s.line(order, easy, 2);
+  for (let at = 3; found > refusedLine; at += 1)
+    found = await s.line(order, easy, at);
+  const lines = [found, refusedLine];
   const said = await s
     .invoke(SET, {
       recordId: order,
