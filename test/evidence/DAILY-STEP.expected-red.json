@@ -113,7 +113,7 @@
     {
       "name": "daily-step-own-step",
       "claim": "An item carries out its own step, not another one the authority lists.",
-      "file": "db/migrations/0255_daily_items.sql",
+      "file": "db/migrations/0353_journal_prepared.sql",
       "original": "    THEN RAISE EXCEPTION 'standing.otherStep'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {
@@ -560,7 +560,7 @@
     {
       "name": "daily-step-one-lease-one-request",
       "claim": "One lease carries one accepted request, the one kept on the item.",
-      "file": "db/migrations/0255_daily_items.sql",
+      "file": "db/migrations/0353_journal_prepared.sql",
       "original": "    THEN RAISE EXCEPTION 'standing.otherRequest'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {

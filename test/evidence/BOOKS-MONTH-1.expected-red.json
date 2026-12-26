@@ -5,7 +5,7 @@
     {
       "name": "bm1-month-made-before",
       "claim": "A month that has its draft is answered with that draft. Without it the second of two people is told of a fault, not of the draft that stands.",
-      "file": "db/migrations/0310_monthly_books.sql",
+      "file": "db/migrations/0353_journal_prepared.sql",
       "original": "  IF FOUND THEN RETURN jsonb_build_object('made', earlier); END IF;\n",
       "replacement": "",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "bm1-closed-month-made",
       "claim": "A month whose day the books are closed on is never made.",
-      "file": "db/migrations/0310_monthly_books.sql",
+      "file": "db/migrations/0353_journal_prepared.sql",
       "original": "IF books.closed_through >= booked THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "bm1-month-before-its-day",
       "claim": "A month is not made before its day has come.",
-      "file": "db/migrations/0310_monthly_books.sql",
+      "file": "db/migrations/0353_journal_prepared.sql",
       "original": "IF booked > north_star_internal.ledger_business_day(",
       "replacement": "IF false AND booked > north_star_internal.ledger_business_day(",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "bm1-figures-nobody-read",
       "claim": "A press makes a month only with the version the person read: a change in between is told, not made in silence.",
-      "file": "db/migrations/0310_monthly_books.sql",
+      "file": "db/migrations/0353_journal_prepared.sql",
       "original": "speaks.version <> read_version OR ",
       "replacement": "",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "bm1-other-company-journal",
       "claim": "A journal that repeats in one company is never made in another.",
-      "file": "db/migrations/0310_monthly_books.sql",
+      "file": "db/migrations/0353_journal_prepared.sql",
       "original": "(r.tenant_id, r.environment_id, r.company_id, r.repeat_id) = (t, e, company, repeated) AND r.from_month <= for_month",
       "replacement": "(r.tenant_id, r.environment_id, r.repeat_id) = (t, e, repeated) AND r.from_month <= for_month",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "bm1-repeat-without-right",
       "claim": "The database asks the right to create a journal draft before one is set to repeat, whatever a page let through.",
-      "file": "db/migrations/0310_monthly_books.sql",
+      "file": "db/migrations/0353_journal_prepared.sql",
       "original": "    IF writing THEN\n",
       "replacement": "    IF false THEN\n",
       "test": {

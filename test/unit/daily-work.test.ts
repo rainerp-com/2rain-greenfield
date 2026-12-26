@@ -42,19 +42,20 @@ const PRODUCT = globSync([
   'apps/*/scripts/**/*.{ts,mjs,js}',
   'packages/*/src/**/*.{ts,tsx,mts,mjs}',
 ]).filter((file) => !OWN.test(file));
-/** The one kind of work, and the one place that may start it. */
+/** The two kinds of work; the first is also the one place that may start them. */
 const PREPARES = 'packages/postgres-provider/src/prepared-bills.ts';
+const JOURNALS = 'packages/postgres-provider/src/repeating-journal-run.ts';
 const naming = (files: readonly string[], pattern: RegExp) =>
   files.filter((file) => pattern.test(readFileSync(file, 'utf8')));
 
-test('off 1: one kind of daily work exists, and only the local demo names it', () => {
+test('off 1: two kinds of daily work exist, and only the local demo starts them', () => {
   assert.ok(PRODUCT.length > 300, String(PRODUCT.length));
   assert.deepEqual(
     naming(
       PRODUCT,
       /daily-(?:work|items)|\bDailyWork\b|\bDueReader\b|dailyWorkRegistration|drainDailyItems|scheduleWorkRegistration\(\{/u,
     ),
-    [PREPARES],
+    [PREPARES, JOURNALS],
     'product code names the daily block',
   );
   assert.deepEqual(
@@ -62,6 +63,11 @@ test('off 1: one kind of daily work exists, and only the local demo names it', (
     ['apps/api/src/composition-root.ts', PREPARES].sort(),
     'something else can start it or set it up',
   );
+  // JOURNAL-READY-1: nothing sets the run of journals up but its owner's test.
+  assert.deepEqual(naming(PRODUCT, /setUpRepeatingJournals|setUpDailyRun/u), [
+    PREPARES,
+    JOURNALS,
+  ]);
   const root = readFileSync('apps/api/src/composition-root.ts', 'utf8');
   assert.equal(root.match(/startPreparingBills\(/gu)?.length, 1);
   assert.match(

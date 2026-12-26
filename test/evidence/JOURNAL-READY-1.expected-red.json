@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "packet": "JOURNAL-READY-1",
+  "entries": [
+    {
+      "name": "jr1-tick-taken-away",
+      "claim": "A journal whose tick was taken away is not prepared any more.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "IF NOT FOUND OR NOT last.prepares THEN",
+      "replacement": "IF NOT FOUND THEN",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "a change of the figures without a new tick switches it off; a tick alone switches it on and off",
+          "expected": "it was prepared after the tick was taken away"
+        }
+      ]
+    },
+    {
+      "name": "jr1-other-figures",
+      "claim": "A yes counts for the figures it was given for: changed ones need a new one.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "THEN RETURN 'changed'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "a change of the figures without a new tick switches it off; a tick alone switches it on and off",
+          "expected": "figures nobody asked for were prepared"
+        }
+      ]
+    },
+    {
+      "name": "jr1-right-lost",
+      "claim": "Nothing is prepared for a person who may not make the draft any more.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "    THEN RETURN 'right'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "whoever ticked it loses the right: it stops and says so, until somebody else asks",
+          "expected": "it went on for somebody without the right"
+        }
+      ]
+    },
+    {
+      "name": "jr1-only-this-draft",
+      "claim": "The run writes its draft and that draft's lines and nothing else, whatever the signed list says.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "NEW.action_id IN (i.step, d.line_step)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "the run can do nothing but this draft, whatever the owner’s list says",
+          "expected": "the run did more than a draft"
+        }
+      ]
+    },
+    {
+      "name": "jr1-nothing-without-a-month",
+      "claim": "The run writes no journal draft before the database gave it a month.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "d.item_id IS NOT NULL AND NEW",
+      "replacement": "NEW",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "the run can do nothing but this draft, whatever the owner’s list says",
+          "expected": "the run wrote a journal of its own"
+        }
+      ]
+    },
+    {
+      "name": "jr1-other-company",
+      "claim": "A run asks and gets nothing in another company, also when its owner may read there.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "      WHERE a.company_id = company AND (x->>'permission'",
+      "replacement": "      WHERE (x->>'permission'",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "a run for one company makes nothing in another",
+          "expected": "a run of one company read the journals of another"
+        }
+      ]
+    },
+    {
+      "name": "jr1-account-not-active",
+      "claim": "No draft is made on an account that is not active any more, by a press or by the run.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "  IF FOUND THEN RAISE EXCEPTION 'ledger.repeatAccount: %', left(stuck",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.repeatAccount: %', left(stuck",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "a closed month, an account that is not active and sums that differ: nothing is made and the page says which waits",
+          "expected": "a draft was made that cannot be right"
+        }
+      ]
+    },
+    {
+      "name": "jr1-sums-differ",
+      "claim": "No draft is made whose debit and credit are not the same.",
+      "file": "db/migrations/0353_journal_prepared.sql",
+      "original": "l) IS DISTINCT FROM 0 THEN RAISE",
+      "replacement": "l) IS NULL THEN RAISE",
+      "test": {
+        "files": ["test/postgres/repeating-journals-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals-run.test.ts",
+          "name": "a closed month, an account that is not active and sums that differ: nothing is made and the page says which waits",
+          "expected": "a draft was made that cannot be right"
+        }
+      ]
+    }
+  ]
+}
