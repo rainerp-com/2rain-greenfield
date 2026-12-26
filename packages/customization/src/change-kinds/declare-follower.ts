@@ -118,7 +118,7 @@ export function followerOffers(
         buttonLabel: label,
         followerLabel: typeLabel(target.entityId),
         datesFrom: followerDates(definition, from, false)
-          .filter(({ id }) => sources.has(id))
+          .filter(({ id }) => sources.has(id) || stopsOf.length > 0)
           .map(choice),
         datesTo: followerDates(definition, target.entityId, true)
           // A stop is copied by no button, so any date a person may change.

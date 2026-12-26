@@ -451,12 +451,18 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
       return unfit(
         `Both dates must keep their time by the company's calendar, so that the ${label} is at the same time.`,
       );
-    if (date.from === undefined && target.header.some((m) => m.to === date.to))
+    // RENT-STOPS-1: the day of a stop is written after the button has made it.
+    if (
+      date.stopOf !== undefined &&
+      rows(def, 'fields').some((f) => f.fieldId === date.to && f.required) &&
+      !target.header.some((m) => m.to === date.to)
+    )
       return unfit(
-        `“${buttonLabel}” copies a date of its own into the ${label}. Choose that date to be followed as well, or take the copy off.`,
+        `The date of ${label} must be given when one is made, and a stop is copied by no button. Let “${buttonLabel}” copy a date of the ${sourceLabel} into it, or let it be empty.`,
       );
     if (
       date.from !== undefined &&
+      date.stopOf === undefined &&
       !target.header.some((m) => m.from === date.from && m.to === date.to)
     )
       return unfit(
@@ -688,6 +694,21 @@ export function bindRecordFollowers(def: unknown): readonly BoundFollower[] {
   if (twice)
     unfit(
       `${withArticle(twice.label, true)} already follows ${withArticle(twice.sourceLabel)} this way.`,
+    );
+  // RENT-STOPS-1: two of them would send somebody twice for one thing.
+  const both = bound.find(({ date, entityId, sourceEntityId }, at) =>
+    bound.some(
+      (other, n) =>
+        n < at &&
+        date?.stopOf !== undefined &&
+        other.date?.stopOf === date.stopOf &&
+        other.entityId === entityId &&
+        other.sourceEntityId === sourceEntityId,
+    ),
+  );
+  if (both)
+    unfit(
+      `Each stop already has ${withArticle(both.label)} of the same type. Two would send somebody twice for one thing: let one rule go by the stop, and the other by a date.`,
     );
   refuseCircle(bound);
   return bound;

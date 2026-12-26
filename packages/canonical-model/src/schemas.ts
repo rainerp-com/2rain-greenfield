@@ -989,6 +989,10 @@ const compositionValue = z.discriminatedUnion('source', [
       'collectedRevision',
       'momentId',
       'momentRevision',
+      // 'stands', or 'missing' once it is back without one; null while it is
+      // out without one.
+      'stopEntry',
+      'collectedEntry',
     ]),
   }),
   /**

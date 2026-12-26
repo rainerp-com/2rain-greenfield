@@ -19,6 +19,7 @@ import {
 import { zoned } from '../../runtime/src/refusal-sentences.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { bookingPlacesRead, placedRoles } from './booking-places.js';
 import { anythingHeld } from './record-finish.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -49,6 +50,7 @@ function blockRead(view: RequestRuntimeView, one: Has): string | null {
 }
 
 export function whoHasRead(pool: Pool, queries: SemanticQueryGateway) {
+  const places = bookingPlacesRead(pool, queries);
   return async (
     view: RequestRuntimeView,
     company: string,
@@ -60,6 +62,14 @@ export function whoHasRead(pool: Pool, queries: SemanticQueryGateway) {
       )
     )
       return null;
+    // RENT-STOPS-1: only what is booked in a role that is collected has one.
+    const place = placedRoles(view).some(
+      ({ resourceEntity }) => resourceEntity === record.entityId,
+    )
+      ? (
+          await places(view, company, record.entityId, [record.recordId], true)
+        )?.get(record.recordId)
+      : undefined;
     const now = await withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
@@ -118,8 +128,13 @@ export function whoHasRead(pool: Pool, queries: SemanticQueryGateway) {
       lines(now.who, 'holder'),
       lines(now.has, 'held'),
     ]);
-    return who.length || has.length
-      ? { who, has, waiting: who.length ? now.waiting : 0 }
+    return who.length || has.length || place
+      ? {
+          who,
+          has,
+          waiting: who.length ? now.waiting : 0,
+          ...(place ? { place } : {}),
+        }
       : null;
   };
 }

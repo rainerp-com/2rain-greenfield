@@ -989,6 +989,8 @@ export type SurfaceDataRenderState =
       readonly declaredList?: DeclaredListRenderData;
       /** NUMBER-OWN-1: records without a number this person may number. */
       readonly unnumbered?: NumberingOfferNow;
+      /** RENT-STOPS-1: where each record of the list, or what it booked, is. */
+      readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
     }
   | { readonly status: 'EMPTY' }
@@ -1821,6 +1823,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       `${feedbackHtml(context.feedback)}${totalled.note}${unnumberedNote(context)}${dueListLink(context)}${renderDeclaredList(
         {
           base: declaredListBase(context),
+          ...(context.data?.status === 'READY' && context.data.places
+            ? { places: context.data.places }
+            : {}),
           chargeRefusal: (record, column) =>
             charged.refusal(record, column) ?? totalled.missing(record, column),
           chargeSplit: charged.split,
@@ -6348,7 +6353,7 @@ function lateTable(
         page
           ? `<a href="${escapeHtml(surfaceHref(page, row.recordId, false, links as SurfaceComponentContext))}">${name}</a>`
           : name
-      }<br>${escapeHtml(row.entityLabel)}</th>${cell('Stage', escapeHtml(row.stage) + (row.began ? `<br>since ${escapeHtml(row.began)}` : ''))}${cell('Due', escapeHtml(row.dueOn ?? 'Not known'))}${cell('How long', escapeHtml(lateWords(row)))}</tr>`;
+      }<br>${escapeHtml(row.entityLabel)}</th>${cell('Stage', escapeHtml(row.stage) + (row.began ? `<br>since ${escapeHtml(row.began)}` : ''))}${cell('Due', escapeHtml(row.dueOn ?? 'Not known'))}${cell('How long', escapeHtml(lateWords(row) + (row.place ? `. ${row.place}` : '')))}</tr>`;
     })
     .join('')}</tbody></table></div>`;
 }
@@ -7174,7 +7179,10 @@ export function renderHasNow(context: SurfaceComponentContext): string {
   const has = now.has.length
     ? `<section class="panel" data-still-has><h2>What this record has now</h2>${now.has.map((line) => said(line, hasWords(line))).join('')}</section>`
     : '';
-  return who + has;
+  const place = now.place
+    ? `<section class="panel" data-booking-place><h2>Where it is</h2><p>${escapeHtml(now.place)}</p></section>`
+    : '';
+  return place + who + has;
 }
 
 /** SALES-TAX-T4A: the tax code of each line of this bill, and why. */
@@ -9984,6 +9992,8 @@ export interface DeclaredListRenderInput {
   /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
   readonly sending?: ListSending;
   /** RUNNING-CHARGE: why a row's running charge cell is blank, if it is. */
+  /** RENT-STOPS-1: one more column at the end, “Where it is”. */
+  readonly places?: ReadonlyMap<string, string>;
   readonly chargeRefusal?: (
     record: SemanticRecordDto,
     column: DeclaredListColumn,
@@ -10561,7 +10571,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       const rowTone = judged?.row
         ? ` data-row-tone="${judged.row.tone}" data-tone-rule="${escapeHtml(judged.row.ruleId)}"`
         : '';
-      return `<tr data-compact-card="true"${rowTone} data-record-id="${escapeHtml(record.recordId)}">${input.selectionCell ? input.selectionCell(record, title) : ''}${cells}${actionCell(record, title)}</tr>`;
+      return `<tr data-compact-card="true"${rowTone} data-record-id="${escapeHtml(record.recordId)}">${input.selectionCell ? input.selectionCell(record, title) : ''}${cells}${input.places ? `<td data-column-label="Where it is" data-booking-place>${escapeHtml(input.places.get(record.recordId) ?? '—')}</td>` : ''}${actionCell(record, title)}</tr>`;
     })
     .join('');
   const emptyViewHref =
@@ -10609,7 +10619,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           .join(', '),
       )}.</p>`
     : '';
-  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${rowActions ? '<th scope="col">Actions</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${paging}</section>`;
+  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${paging}</section>`;
 }
 
 export function renderDocumentSection(

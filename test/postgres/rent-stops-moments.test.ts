@@ -52,10 +52,15 @@ test(
       false,
       async ({ app, pool, world, hire, review }) => {
         type Hire = Awaited<ReturnType<typeof hire>>;
-        const { step, down, stop, collect, correctMoment, moment } = pauseSteps(
-          { pool, world },
-          TYPE,
-        );
+        const {
+          step,
+          down,
+          stop,
+          collect,
+          correctMoment,
+          lateMoment,
+          moment,
+        } = pauseSteps({ pool, world }, TYPE);
         const priced = await hire(TYPE, START, 5);
         const done = await priced.post(
           controls(
@@ -86,7 +91,7 @@ test(
           await on.elapsed(day * DAY + HOUR);
         };
         const refused = (press: Promise<unknown>, code: string) =>
-          assert.rejects(press, new RegExp(`booking\\.${code}`, 'u'));
+          assert.rejects(press, new RegExp(`booking\\.(?:${code})`, 'u'));
         const state = async (on: Hire) =>
           (
             await pool.query<{ state: string; unit: string }>(
@@ -97,6 +102,12 @@ test(
             )
           ).rows[0]!;
 
+        const collectedFirst = async () => {
+          const on = await out();
+          await on.elapsed(3 * DAY);
+          await collect(on);
+          return (await moment(on, 'collected'))!;
+        };
         await t.test(
           'called on day 8, collected on day 9, home on day 10: 240.00; nobody else gets it before',
           async () => {
@@ -244,12 +255,6 @@ test(
             );
           },
         );
-        const collectedFirst = async () => {
-          const on = await out();
-          await on.elapsed(3 * DAY);
-          await collect(on);
-          return (await moment(on, 'collected'))!;
-        };
         await t.test(
           'down time that a moment ended ends with it as it stands',
           async () => {
@@ -262,6 +267,56 @@ test(
             await correctMoment(on, STOP);
             await back(on, 10);
             assert.equal(await generated(on), 150, '5 days before it was down');
+            // Moved instead: 5 days too, not the days between.
+            const moved = await out();
+            await moved.elapsed(6 * DAY);
+            await down(moved, at(5));
+            await moved.elapsed(8 * DAY);
+            await stop(moved);
+            await moved.elapsed(9 * DAY);
+            await correctMoment(moved, STOP, at(9));
+            await back(moved, 10);
+            assert.equal(await generated(moved), 150);
+          },
+        );
+        await t.test(
+          'a planned stop that a collection took off counts again without it',
+          async () => {
+            // Planned for day 11, collected by mistake on day 8, home on 14.
+            const on = await out();
+            await on.elapsed(7 * DAY);
+            await stop(on, at(11));
+            await on.elapsed(8 * DAY);
+            await collect(on);
+            await correctMoment(on, 'collected');
+            await back(on, 14);
+            assert.equal(await generated(on), 330);
+            // Corrected to day 12 after the return: still day 11.
+            const late = await out();
+            await late.elapsed(7 * DAY);
+            await stop(late, at(11));
+            await late.elapsed(8 * DAY);
+            await collect(late);
+            await back(late, 14);
+            await correctMoment(late, 'collected', at(12));
+            assert.equal(await generated(late), 330);
+          },
+        );
+        await t.test(
+          'a stop heard of after the return is entered by who may correct',
+          async () => {
+            const on = await out();
+            await back(on, 10);
+            assert.equal(await generated(on), 300);
+            await refused(lateMoment(on, 'stop', at(11)), 'effective|momentOrder');
+            await refused(lateMoment(on, 'stop', at(-1)), 'momentOrder');
+            await lateMoment(on, 'stop', at(8));
+            assert.equal(await generated(on), 240);
+            await refused(lateMoment(on, 'stop', at(7)), 'staleEvidence');
+            await refused(lateMoment(on, 'collected', at(7)), 'momentOrder');
+            await lateMoment(on, 'collected', at(9));
+            await correctMoment(on, STOP);
+            assert.equal(await generated(on), 270);
           },
         );
         await t.test(

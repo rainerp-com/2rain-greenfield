@@ -93,7 +93,8 @@ export async function correctedUse(
         'booking' in op &&
         op.booking?.slotId === source.subjectId &&
         op.booking.operation === 'correctActuals' &&
-        op.booking.records !== 'pauses',
+        op.booking.records !== 'pauses' &&
+        op.booking.records !== 'moments',
     )
   )
     return null;
@@ -147,7 +148,12 @@ export async function correctedUse(
       start: iso(last.agreed.start),
       end: iso(last.agreed.end),
     },
-    out: last?.returned === null,
+    // RENT-STOPS-1: once it is collected no later bill takes anything off.
+    out:
+      last?.returned === null &&
+      !ofRole(answer.pauses)?.times.some(
+        (time) => time.reason === 'collected' && time.end === null,
+      ),
     exchanged: last?.exchanged ?? false,
   };
 }

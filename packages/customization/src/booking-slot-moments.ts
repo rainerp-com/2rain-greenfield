@@ -38,7 +38,7 @@ import { SLOT_STOP_SENTENCES } from './booking-slot-stop.js';
  *
  * A setting of an existing role (`addBookingSlotTasks` with `moments`), beside
  * the stop of its charge; `moments: null` removes it. It makes no right: the
- * collection runs under the right of the role's own Hand over, a correction
+ * collection runs under the right of the role's own Return, a correction
  * under its existing right to correct.
  */
 const id: z.ZodType<string, string> = CanonicalIdSchema;
@@ -185,7 +185,7 @@ export const slotMomentsSentence = (
   t: SlotMomentsTarget,
   names: BookingPlaceNames,
 ): string =>
-  `A person can record on a ${t.ownerLabel} that the ${t.resourceLabel} booked for “${t.role}” was collected and is on its way back. Price rules that charge from the hand-over to the return charge nothing from then on: without a stop of the charge the time ends when it was collected, and without a collection when it came back. The ${t.resourceLabel} cannot be handed to somebody else until its return is recorded. Its page says where it is: “${names.out}”, “${names.onTheWay}” or “${names.home}”. The order is out, stopped, collected, back, and each of the two between may be left out; another order is refused. Whoever may hand over the ${t.resourceLabel} may record it. When the charge stopped and when it was collected can be put right or taken back, with a reason, up to ${t.days === 1 ? 'one day' : `${String(t.days)} days`} after it, by whoever has “${t.right}”; that right exists already and now changes what is charged here too. An issued invoice does not change: the next one has the rest, or a credit is owed. Nobody gets a new right, and no stock moves with it.`;
+  `A person can record on a ${t.ownerLabel} that the ${t.resourceLabel} booked for “${t.role}” was collected and is on its way back. Price rules that charge from the hand-over to the return charge nothing from then on: without a stop of the charge the time ends when it was collected, and without a collection when it came back. The ${t.resourceLabel} cannot be handed to somebody else until its return is recorded. Its page says where it is: “${names.out}”, “${names.onTheWay}” or “${names.home}”. The order is out, stopped, collected, back, and each of the two between may be left out; another order is refused. Whoever may record its return may record it. When the charge stopped and when it was collected can be put right, taken back, or entered after the return, with a reason, up to ${t.days === 1 ? 'one day' : `${String(t.days)} days`} after it, by whoever has “${t.right}”; that right exists already and now changes what is charged here too. An issued invoice does not change: the next one has the rest, or a credit is owed. Nobody gets a new right, and no stock moves with it.`;
 export const slotMomentsRemovedSentence = (t: SlotMomentsTarget): string =>
   `Nobody can record any more that the ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} was collected, or put right when its charge stopped. What is recorded stays: one that is on its way back is not charged until its return.`;
 
@@ -313,6 +313,16 @@ export function applySlotMoments(
   // Neither moves the unit in stock: it is still out until its return.
   const { stock: _stock, ...plain } = structuredClone(b);
   void _stock;
+  // Whoever may take it back may say that it was collected: a driver who only
+  // brings things home needs no right to hand any over.
+  const returns = (operations as Row[]).find(
+    (op) =>
+      active(op) &&
+      bookingOf(op)?.slotId === slotId &&
+      bookingOf(op)!.operation === 'return' &&
+      bookingOf(op)!.records === undefined,
+  );
+  if (!returns) return refuse(SLOT_PAUSE_SENTENCES.notTracked(name));
   const operation = (operationId: string, label: string, booking: Row) => ({
     ...structuredClone(start),
     operationId,
@@ -320,10 +330,13 @@ export function applySlotMoments(
     booking: { ...plain, ...booking, records: 'moments' },
   });
   operations.push(
-    operation(ids.collectOperationId, `${name} is collected`, {
-      operation: 'pause',
-      ...(places && { places }),
-    }),
+    {
+      ...operation(ids.collectOperationId, `${name} is collected`, {
+        operation: 'pause',
+        ...(places && { places }),
+      }),
+      permission: structuredClone(returns.permission),
+    },
     {
       ...operation(
         ids.correctOperationId,
@@ -377,7 +390,12 @@ export function applySlotMoments(
     actions.push({
       actionId,
       ...said,
-      conditions: [condition(`${of}Id`, 'notEquals', null)],
+      // One that was forgotten is entered after the return, too.
+      conditions: [
+        when
+          ? condition(`${of}Entry`, 'notEquals', null)
+          : condition('momentId', 'notEquals', null),
+      ],
       inputs: [
         ...(when
           ? [
@@ -420,7 +438,9 @@ export function applySlotMoments(
             bind('bookingRevision', booked('pausedRevision')),
             bind('evidenceId', booked(`${of}Id`)),
             bind('evidenceRevision', booked(`${of}Revision`)),
-            when ? bind('start', input(moment)) : bind('void', literal(true)),
+            ...(when
+              ? [bind('start', input(moment)), bind('moment', literal(of))]
+              : [bind('void', literal(true))]),
             bind('reason', input(reason)),
           ],
         },

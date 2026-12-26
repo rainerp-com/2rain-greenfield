@@ -13,13 +13,14 @@
  * - T6: plain sentences for booking refusals; marked rows return the Task to
  *   its entry step keeping the inputs.
  */
-import { pauseNotice, pauseValue } from './booking-pauses.js';
+import { momentsOf, pauseNotice, pauseValue } from './booking-pauses.js';
 import { stateLabelFromId } from './linked-step-review.js';
 import {
   calledByNumber,
   labelOrName,
 } from '../../../packages/canonical-model/src/called-by-number.js';
 import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
+import { boundFollowersOf } from '../../../packages/canonical-model/src/record-follower.js';
 import {
   offsetLabel,
   resolveTypedEntry,
@@ -561,6 +562,8 @@ export function bookingValue(
     case 'collectedRevision':
     case 'momentId':
     case 'momentRevision':
+    case 'stopEntry':
+    case 'collectedEntry':
       return pauseValue(bookings.pauses?.get(slotId), field);
   }
   const booking = bookings.slots.get(slotId);
@@ -1181,6 +1184,7 @@ export function bookingNotices(
   owner: string,
   /** BOOKING-EDGES-1: reads a value of the page's own record. */
   value: (fieldId: string) => unknown = () => null,
+  labelOf: (fieldId: string) => string | undefined = () => undefined,
 ): readonly { readonly kind: string; readonly sentence: string }[] {
   if (!usesBookingValues(composition)) return [];
   if (!bookings || bookings.status !== 'ready') {
@@ -1192,6 +1196,24 @@ export function bookingNotices(
     const said = pauseNotice(of, bookings.zone);
     const role = slotBinding(view, slotId)?.roleLabel ?? 'This role';
     return said ? [{ kind: 'downTime', sentence: `${role}: ${said}` }] : [];
+  });
+  // RENT-STOPS-1: a day of the record says when it is fetched, not when the
+  // charge ends: as long as it is out and nothing is said, it is charged on.
+  const charged = [...(bookings.pauses ?? [])].flatMap(([slotId, of]) => {
+    const { stop, collected } = momentsOf(of);
+    if (of.state !== 'inUse' || stop || collected) return [];
+    const planned = boundFollowersOf(view.projections.surface.payload).find(
+      ({ date }) => date?.stopOf === slotId && date.from !== undefined,
+    )?.date?.from;
+    if (!planned || !value(planned)) return [];
+    const role = slotBinding(view, slotId)?.roleLabel ?? 'It';
+    const label = labelOf(planned) ?? 'That date';
+    return [
+      {
+        kind: 'chargedOn',
+        sentence: `${role} is charged until its charge is stopped, or it is collected or back. “${label}” does not end the charge.`,
+      },
+    ];
   });
   const others = [...bookings.slots.values()].flatMap((b) => {
     const role = slotBinding(view, b.slotId)?.roleLabel ?? 'This role';
@@ -1232,7 +1254,7 @@ export function bookingNotices(
       },
     ];
   });
-  return [...others, ...down];
+  return [...others, ...down, ...charged];
 }
 
 // ---- BOOKING-EDGES-1 (N3): the hours the record itself says ----

@@ -4330,7 +4330,13 @@ export class SemanticOperationGateway {
     };
     const dated =
       datedOwner(view, definition) ?? followedStop(view, definition, false);
-    return entriesReached(entries, [
+    // RENT-STOPS-1: the button of a rule that goes by a stop gives its day too.
+    const stops = entries.filter(
+      (entry) =>
+        entry.operationId === definition.operationId &&
+        entry.date?.stopOf !== undefined,
+    );
+    const reached = entriesReached(entries, [
       ...('entity' in definition.effect
         ? [definition.effect.entity.targetId]
         : 'lineFill' in definition && definition.lineFill
@@ -4347,6 +4353,7 @@ export class SemanticOperationGateway {
           ])
         : []),
     ]);
+    return stops.length ? [...new Set([...stops, ...reached])] : reached;
   }
 
   /** The entries whose answer a posting of this very record may change: it is

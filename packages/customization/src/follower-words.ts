@@ -90,7 +90,7 @@ function sentence(def: Row, one: BoundFollower): string {
       ? `A press that posts to stock or to the books does nothing to the ${made}: with its result it says what is left to do, and a person presses that.`
       : '',
     date?.stopOf
-      ? `${field(date.to)} of the ${made} is the day the charge for “${role!}” stops, however it is stopped: at once, on a day to come, or put right later. When the stop is taken back${date.from ? `, ${field(date.from)} counts again` : `, the ${made} is no longer needed`}.`
+      ? `${field(date.to)} of the ${made} is the day the charge for “${role!}” stops, however it is stopped: at once, on a day to come, or put right later. When the stop is taken back${date.from ? `, ${field(date.from)} counts again` : `, the ${made} is no longer needed`}. Once it is collected or back, no ${made} is made or taken up for it any more.${date.from ? ` ${field(date.from)} itself ends no charge: it is charged until the charge is stopped, or it is collected or back, and the page says so.` : ''}`
       : '',
     date?.from
       ? `When ${field(date.from)} changes, ${field(date.to)} of the ${made} changes with it, unless somebody planned it on another day.`

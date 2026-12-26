@@ -143,6 +143,8 @@ const callKeys = {
     'outcome',
     // HIRE-CORRECT-1: the last hand-over or return did not take place.
     'takeBack',
+    // RENT-STOPS-1: which of the two, where none is recorded yet.
+    'moment',
     'reason',
   ],
   recordExisting: [

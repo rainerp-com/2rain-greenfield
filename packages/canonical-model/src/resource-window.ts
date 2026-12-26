@@ -46,6 +46,8 @@ export const WindowSegmentSchema = z.discriminatedUnion('kind', [
     occupiedStart: instant.nullable(),
     occupiedEnd: instant.nullable(),
     overdue: z.boolean(),
+    /** RENT-STOPS-1: collected and on its way back, in the company's words. */
+    place: z.string().optional(),
     calendar: z.record(z.string(), z.unknown()),
     entered: z.record(z.string(), z.unknown()),
   }),

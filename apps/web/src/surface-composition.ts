@@ -4027,6 +4027,7 @@ export function renderCompositionActions(
     data.bookings,
     ownerLabel(surface),
     (fieldId) => recordValue(data.record, fieldId),
+    (fieldId) => recordApprovalFieldLabels(view).get(fieldId),
   )
     .map(
       (notice) =>

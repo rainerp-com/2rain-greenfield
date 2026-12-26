@@ -451,7 +451,7 @@ async function resourceRowSlots(
               ? ' · ' +
                 h(role.get(entry.slotId) ?? entry.slotId) +
                 ' · ' +
-                h(entry.state)
+                h(entry.place ?? entry.state)
               : '';
           const title = busy
             ? bar + h(label)
@@ -492,7 +492,9 @@ async function resourceRowSlots(
                 ' – ' +
                 (entry.occupiedEnd
                   ? h(when(entry.occupiedEnd))
-                  : 'Overdue · still in use') +
+                  : entry.place
+                    ? h(entry.place)
+                    : 'Overdue · still in use') +
                 '</span>'
               : '';
           const facts = busy

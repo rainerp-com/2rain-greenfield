@@ -10,6 +10,7 @@ import {
   BOOKING_WINDOW_QUERY_READER,
   canonicalize,
 } from '@north-star/canonical-model';
+import { placedRoles, readPlaces } from './booking-places.js';
 import { calendarWindow, civilDay } from '../../runtime/src/calendar-window.js';
 import {
   BookingWindowAnswerSchema,
@@ -216,6 +217,33 @@ export async function readBookingWindow(
   }
   page.resources = answer.resources;
   page.segments = answer.segments;
+  // RENT-STOPS-1: one that is on its way back is said to be; only of a booking
+  // this person may read, for the others are nothing but busy here.
+  const placed = placedRoles(req.view).filter(
+    ({ resourceEntity }) => resourceEntity === d.sourceEntityId,
+  );
+  if (placed.length) {
+    const back = new Map(
+      (
+        await readPlaces(client, d.sourceEntityId, [
+          ...new Set(page.segments.map(({ recordId }) => recordId)),
+        ])
+      ).flatMap(({ record_id, slot_id, place }) =>
+        place === 'onTheWay' ? [[record_id, slot_id] as const] : [],
+      ),
+    );
+    page.segments = page.segments.map((one) =>
+      one.kind === 'booking' &&
+      one.state === 'inUse' &&
+      back.get(one.recordId) === one.slotId
+        ? {
+            ...one,
+            place: placed.find(({ slotId }) => slotId === one.slotId)!.names
+              .onTheWay,
+          }
+        : one,
+    );
+  }
   page.readInstant = answer.asOf;
   if (answer.partial) page.partial = true;
   else if (answer.next || answer.moreResources || ask.viewRevision) {

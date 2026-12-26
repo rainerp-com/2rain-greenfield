@@ -82,7 +82,9 @@ export function pauseValue(
     | 'collectedId'
     | 'collectedRevision'
     | 'momentId'
-    | 'momentRevision',
+    | 'momentRevision'
+    | 'stopEntry'
+    | 'collectedEntry',
 ): string | number | null {
   // The entry that started last: the one the undo takes off.
   const last = downs(of).at(-1);
@@ -125,6 +127,15 @@ export function pauseValue(
       return momentsOf(of).collected?.revision ?? null;
     case 'momentId':
       return momentsOf(of).last?.id ?? null;
+    case 'stopEntry':
+    case 'collectedEntry': {
+      const { stop, collected } = momentsOf(of);
+      return (field === 'stopEntry' ? stop : collected)
+        ? 'stands'
+        : of?.back !== undefined
+          ? 'missing'
+          : null;
+    }
     case 'momentRevision':
       return momentsOf(of).last?.revision ?? null;
     case 'pausedBookingId':

@@ -678,7 +678,16 @@ function overBilledOf(
     const ended = overOf(
       lines.filter((line) => periodKind(line.occurrence) !== 'time'),
     );
-    const goesOn = until.bands.some((band) =>
+    // RENT-STOPS-1: one that is on its way back is charged no more, so no later
+    // bill can take anything off, although its use has no end yet.
+    const collected = use?.snapshot.engagements.some(
+      (one) =>
+        one.subjectId === use.subjectId &&
+        one.pauses.some((p) => p.reason === 'collected' && p.end === null),
+    );
+    const goesOn =
+      !collected &&
+      until.bands.some((band) =>
       band.intervals.some(
         (span) =>
           span.end === null || instant(span.end) > instant(evidence.asOf),

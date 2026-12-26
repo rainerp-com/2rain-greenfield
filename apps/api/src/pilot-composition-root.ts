@@ -15,6 +15,7 @@ import {
 import { orderedForRead } from '../../../packages/postgres-provider/src/ordered-for-read.js';
 import { buyingOrders } from '../../../packages/postgres-provider/src/buying-orders.js';
 import { openingBills } from '../../../packages/postgres-provider/src/opening-bills.js';
+import { bookingPlacesRead } from '../../../packages/postgres-provider/src/booking-places.js';
 import { whoHasRead } from '../../../packages/postgres-provider/src/who-has-read.js';
 import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
@@ -363,6 +364,7 @@ export async function createPilotApplication(options: {
         openingBills: openingBills(pool, operationGateway, operationMediation),
         // HAS-NOW-1: who has this record now, and what it still has.
         whoHas: whoHasRead(pool, queryGateway),
+        bookingPlaces: bookingPlacesRead(pool, queryGateway),
         // COST-MANY-1: linked records' own figures beside this record's.
         linkedFigures: recordLinkedFiguresRead(
           queryGateway,

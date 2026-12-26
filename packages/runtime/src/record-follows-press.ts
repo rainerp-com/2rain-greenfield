@@ -17,6 +17,7 @@ import {
 } from '../../canonical-model/src/record-follower.js';
 import {
   dayWords,
+  fetchedAlready,
   FOLLOW_DEEDS_CAP,
   followAct,
   followChanged,
@@ -263,7 +264,7 @@ async function judged<V, R extends FollowResult>(
       ));
   if (!seen) return 'unseen' as const;
   const act = followAct(entry, was, source, followers);
-  if (!act) return null;
+  if (!act || fetchedAlready(source, act)) return null;
   // Without any right on that type they do not learn either that there is none
   // yet: the same words as where one stands that they may not see.
   if (
@@ -292,6 +293,69 @@ async function judged<V, R extends FollowResult>(
   };
 }
 
+/**
+ * RENT-STOPS-1: the button of a rule that goes by a stop, pressed by hand. It
+ * copies no day out of a booking, so what it made gets the day in the same
+ * commit, by its own Edit, as when the rule makes one.
+ */
+async function dayOfOwnStop<V, R extends FollowResult>(
+  doors: FollowDoors<V, R>,
+  view: V,
+  request: FollowRequest,
+  run: Run,
+): Promise<void> {
+  const { host, entries } = doors;
+  const own = entries.filter(
+    (entry) =>
+      entry.operationId === request.operationId &&
+      entry.date?.stopOf !== undefined,
+  );
+  const { recordId } = request.input as { readonly recordId?: unknown };
+  if (!own.length || typeof recordId !== 'string') return;
+  for (const { entry, source } of await host.sources(view, own, [
+    { entityId: own[0]!.sourceEntityId, recordId },
+  ])) {
+    if (!source.dayOfStop) continue;
+    const made = (await host.followers(view, entry, source)).find(
+      (one) => !one.calledOff && !one.started,
+    );
+    if (!made || made.day === source.day) continue;
+    if (!(await doors.may(view, entry.updateOperationId, source.company)))
+      throw new RecordFollowsRefusal(
+        withoutRightWords(entry, 'move', source.day, false),
+      );
+    const date: FollowRequest = {
+      operationId: entry.updateOperationId,
+      idempotencyKey: doors.key(
+        request.idempotencyKey,
+        `${entry.operationId}:${source.recordId}:ownDate`,
+      ),
+      input: {
+        recordId: made.recordId,
+        expectedRevision: made.revision,
+        patch: { [entry.date!.to]: dateWrite(source.day) } as ImmutableJsonValue,
+      },
+    };
+    const done = await host.asPart(view, date.idempotencyKey, (child) =>
+      pressed(doors, child, date, run, () =>
+        doors.deed(child, date, source.company),
+      ),
+    );
+    if (done.outcome !== 'succeeded')
+      throw new RecordFollowsRefusal(
+        `The ${entry.label} could not be planned for ${dayWords(source.day!)}. Nothing was saved.`,
+      );
+    run.lines.push({
+      operationId: entry.operationId,
+      sourceId: source.recordId,
+      act: 'todo',
+      followerId: null,
+      day: source.day,
+      text: `The ${entry.label} is planned for ${dayWords(source.day!)}, the day the charge stops.`,
+    });
+  }
+}
+
 /** Reads before and after one press, and does to the followers what follows
  * from the difference. `only`: says what it would do, and does nothing. */
 async function pressed<V, R extends FollowResult>(
@@ -308,6 +372,7 @@ async function pressed<V, R extends FollowResult>(
   const result = await (host.removing ? host.removing(press) : press());
   if (result.outcome !== 'succeeded') return result;
   const after = await sourcesAfter(doors, view, reach, before, result);
+  if (!only) await dayOfOwnStop(doors, view, request, run);
   for (const found of after) {
     const { entry, source } = found;
     const judgement = await judged(doors, view, before, found);
@@ -320,6 +385,12 @@ async function pressed<V, R extends FollowResult>(
       continue;
     }
     const { was, act, follower, names, day } = judgement;
+    // RENT-STOPS-1: the job in which this very press is done stays, unsaid.
+    if (
+      act.act === 'leave' &&
+      reach.records.some(({ recordId }) => recordId === follower?.recordId)
+    )
+      continue;
     const say = (told: FollowLine['act'], text: string) =>
       run.lines.push({
         operationId: entry.operationId,

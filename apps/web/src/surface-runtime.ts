@@ -1371,6 +1371,14 @@ export interface SurfaceRuntimeGateways {
     company: string,
     record: { readonly entityId: string; readonly recordId: string },
   ) => Promise<HasNowPanel | null>;
+  /** RENT-STOPS-1: where what is booked is now, by record; null for a type
+   * without places. */
+  readonly bookingPlaces?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    entityId: string,
+    ids: readonly string[],
+  ) => Promise<ReadonlyMap<string, string> | null>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures?: LinkedFiguresGateway;
   /** BOOKED-STOCK-1: what bookings hold of one item, or of every item. */
@@ -3094,6 +3102,23 @@ async function renderSurfaceRuntimeWithDataInContext(
           null,
         );
         if (bookedStock) data = { ...data, bookedStock };
+      }
+      if (
+        gateways.bookingPlaces &&
+        compositionScope &&
+        data.status === 'READY' &&
+        data.records.length
+      ) {
+        const places = await gateways
+          .bookingPlaces(
+            view,
+            compositionScope,
+            binding.query.sourceEntityId,
+            data.records.map(({ recordId }) => recordId),
+          )
+          // The list itself still shows.
+          .catch(() => null);
+        if (places) data = { ...data, places };
       }
       if (
         data.status === 'READY' &&

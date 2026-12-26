@@ -32,6 +32,7 @@ import {
   type HireType,
 } from './hire-design.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import { pressFollowed } from './press-followed.js';
 
 export { UNITS, VISITS, type HireRule };
 type Row = Record<string, unknown>;
@@ -93,6 +94,8 @@ const after = (civil: string, ms: number) => {
  * clock too, so a hire can be reviewed while it is still out. */
 export interface HiresOptions extends DesignOptions {
   readonly onTestClock?: boolean;
+  /** RENT-STOPS-1: a hire that is made makes a record that follows it. */
+  readonly followed?: true;
 }
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 /** The application with these rules live; `types[0]` brings the invoice.
@@ -110,6 +113,7 @@ async function openHires(
     visits,
     more,
     prepared,
+    followed,
   }: HiresOptions = {},
 ) {
   const options = {
@@ -234,6 +238,15 @@ async function openHires(
       assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
       return result.readBack!.recordId;
     };
+    /** The same where a record follows it, which its page says first. */
+    const createFollowed: typeof create = async (operation, input) => {
+      const recordId = randomUUID();
+      await pressFollowed(app.runtime, `${NS}operation.${operation}`, {
+        recordId,
+        ...input,
+      });
+      return recordId;
+    };
     let parties = 0;
     const customer = (name: string) =>
       create('party_create', {
@@ -259,7 +272,8 @@ async function openHires(
         zone: ZONE,
       });
       const ends = after(starts, agreedDays * DAY);
-      const recordId = await create(`${type.local}_create`, {
+      const make = followed ? createFollowed : create;
+      const recordId = await make(`${type.local}_create`, {
         legalEntityId: COMPANY,
         values: {
           [`${NS}field.${type.local}_name`]: 'Hire',

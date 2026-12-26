@@ -78,8 +78,12 @@ export function pauseSteps(
       ...(start === undefined ? { void: true } : { start }),
     });
   };
+  /** Heard of only after the return. */
+  const lateMoment = (on: On, which: 'stop' | 'collected', start: string) =>
+    step(on, 'correct_moment', { moment: which, start });
   return {
     step,
+    lateMoment,
     moment,
     correctMoment,
     /** It is on its way back since then, or since now. */

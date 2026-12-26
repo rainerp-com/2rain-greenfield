@@ -40,6 +40,7 @@ import {
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { activeReportCompany } from './grouped-report.js';
+import { bookingPlacesRead, placedRoles } from './booking-places.js';
 import { dueStorage } from './meter-readings.js';
 import {
   auditFieldId,
@@ -444,6 +445,47 @@ export function createStepLateGateway(options: {
       });
     return answer;
   };
+  /** RENT-STOPS-1: where what a late record booked is, for the rows shown. */
+  const places = bookingPlacesRead(pool, queryGateway);
+  const placed = async (
+    view: RequestRuntimeView,
+    company: string,
+    answer: LateAnswer,
+  ): Promise<LateAnswer> => {
+    if (answer.kind !== 'late') return answer;
+    const parts = ['late', 'dueToday', 'unknown'] as const;
+    const said = new Map<string, string>();
+    for (const entityId of new Set(
+      placedRoles(view).map(({ ownerEntity }) => ownerEntity),
+    )) {
+      const ids = parts.flatMap((part) =>
+        answer[part].flatMap((row) =>
+          row.entityId === entityId ? [row.recordId] : [],
+        ),
+      );
+      if (ids.length)
+        for (const [id, words] of (await places(
+          view,
+          company,
+          entityId,
+          ids,
+        )) ?? [])
+          said.set(id, words);
+    }
+    const rows = (of: readonly LateRow[]) =>
+      of.map((row) => {
+        const place = said.get(row.recordId);
+        return place ? { ...row, place } : row;
+      });
+    return said.size
+      ? {
+          ...answer,
+          late: rows(answer.late),
+          dueToday: rows(answer.dueToday),
+          unknown: rows(answer.unknown),
+        }
+      : answer;
+  };
   return {
     // The page that shows this holds a connection of its own (its snapshot). It
     // is given back first: whoever waits for a second one while holding the
@@ -451,7 +493,11 @@ export function createStepLateGateway(options: {
     read: (view, request) =>
       withoutReadSnapshot(async (): Promise<LateAnswer> => {
         try {
-          return await read(view, request);
+          return await placed(
+            view,
+            request.company,
+            await read(view, request),
+          );
         } catch (error) {
           if (tooLate(error) || error instanceof TooMany)
             return { kind: 'narrow' };
