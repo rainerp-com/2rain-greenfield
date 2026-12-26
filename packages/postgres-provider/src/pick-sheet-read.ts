@@ -817,7 +817,10 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
       );
       const places = [];
       for (const id of new Set(
-        wanted.flatMap(({ line }) => (line.location ? [line.location] : [])),
+        [
+          ...wanted.map(({ line }) => line.location),
+          ...units.map(({ placeId }) => placeId),
+        ].flatMap((id) => (id ? [id] : [])),
       ))
         places.push({ id, name: await placeName(id) });
       const shown = new Set(rows.map(({ line }) => line.hostId));

@@ -59,7 +59,14 @@ function toolSuitsVisit(booking: CustomizationPatch): CustomizationPatch {
 export async function withBookedNumbers(
   slug: string,
   work: (w: Awaited<ReturnType<typeof bookedNumberWorld>>) => Promise<void>,
-  { rule = false }: { readonly rule?: boolean } = {},
+  {
+    rule = false,
+    more = [],
+  }: {
+    readonly rule?: boolean;
+    /** PICK-LIST-1: changes shipped after the booking. */
+    readonly more?: readonly unknown[];
+  } = {},
 ) {
   await withEphemeralPostgres(
     slug,
@@ -73,7 +80,7 @@ export async function withBookedNumbers(
       });
       assert.ok(booking);
       const line = await prepareLineStockWorld(connection, pool, slug, {
-        before: rule ? [booking, toolSuitsVisit(booking)] : [booking],
+        before: [booking, ...(rule ? [toolSuitsVisit(booking)] : []), ...more],
       });
       try {
         await work(await bookedNumberWorld(line, pool));
@@ -199,6 +206,7 @@ async function bookedNumberWorld(
     name = 'Visit',
     interval: Values = { kind: 'now', end: wallTime(5) },
     confirm = true,
+    relations: Record<string, string> = {},
   ) => {
     const visit = randomUUID();
     succeeded(
@@ -206,7 +214,7 @@ async function bookedNumberWorld(
         recordId: visit,
         legalEntityId: COMPANY,
         values: { [`${NS}field.custom_visit_name`]: name },
-        relations: {},
+        relations,
       }),
     );
     let revision = 0;

@@ -486,6 +486,35 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
         );
 
         await t.test(
+          '500 open lines stand on one page, in seconds',
+          async () => {
+            const FAR = '2027-09-01';
+            const many: string[] = [];
+            for (let n = 0; n < 50; n++)
+              many.push(await item('none', `PART-${String(n)}`));
+            for (let n = 0; n < 100; n++)
+              await make(
+                'repair_order',
+                `Large ${String(n)}`,
+                FAR,
+                [0, 1, 2, 3, 4].map(
+                  (k) => [many[(n * 5 + k) % 50]!, '2'] as const,
+                ),
+              );
+            const asked = { from: FAR, to: FAR };
+            await page(asked);
+            const started = performance.now();
+            const rows = sheetRows((await page(asked)).html);
+            const took = performance.now() - started;
+            t.diagnostic(`500 lines: ${String(Math.round(took))} ms`);
+            assert.equal(rows.length, 50);
+            for (const row of rows)
+              assert.deepEqual(row.slice(2, 5), [`20 ${EA}`, '0', '20']);
+            assert.ok(took < 5_000, `500 lines took ${String(took)} ms`);
+          },
+        );
+
+        await t.test(
           'who may not see all of it reads a sentence and no list',
           async () => {
             const as = (over: Record<string, unknown>) =>
