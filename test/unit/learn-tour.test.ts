@@ -281,7 +281,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // LOT-SERIAL-2: and Find on "Where did this number go".
     // SHOP-STOCK-1 adds six: Show for a company, the days, a pick list's day
     // and its ticked records, Save the date, and the yes to an expired lot.
-    '<button type="submit">': 10,
+    // CLOCKS-1 adds two: Clock in on work a person names, and End the day with
+    // the clock on a job, once it was asked.
+    '<button type="submit">': 12,
     // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
     // dates of one item on or off.
     '<button type="submit" class="primary-action">': 1,
