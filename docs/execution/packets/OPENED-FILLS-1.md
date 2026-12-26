@@ -1,6 +1,6 @@
 # OPENED-FILLS-1 — What an action opens knows what it was opened for; a yes/no that starts from another record; a "not before" day gone by; time that goes on open tasks
 
-Status: CODE FINAL (gates green in lane; full CI rides the orchestrator batch)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/OPENED-FILLS-1` from `610cd3762` (packet/BATCH-274), with PROOF-3 `fed57069a` (accepted) merged, because the note asks that its company switches the cures on. PROOF-3 rows (5), (3), (4) and the yes/no fault. No migration, role, permission, account, tax rule or new change kind. No question for the owner.
 
@@ -32,7 +32,7 @@ Branch `packet/OPENED-FILLS-1` from `610cd3762` (packet/BATCH-274), with PROOF-3
 ## Doors and functions changed
 `confirmedUnitBooking`, `openingStep`, `openedRecordsProblem` (canonical); `openedRecordTargets`, `openedRecordSentence` (offer, form, approver, assistant); `bookingState`, `aheadOfOpening` (`opened-records.ts`); `planWork`, `planAroundDiary`; `clockWorkOwners`, `clockStagesProblem`, `applyClockStages`, `clockStageChangeSentences`; `TimeCapabilityExecutor.execute`; `readWorkPlan` with `begunBelow`; the record page (`clockOpenWork`).
 
-## Review of 2c1002e7d: REVISE, two points, both done
+## Review: ACCEPT at 6b744c6f0 (first read, 2c1002e7d: REVISE, two points, both cured)
 1. The plan said "nothing has begun" while people worked on the job's tasks. Red on that code, green now: `work-plan`, "time on the steps of a job". 2. Where a job also links to one of its tasks, the older "only while its Job is open" was taken for the new choice. Red, green: `opened-fills`, "keeps the older choice" and "in a circle".
 
 ## Closed and the same for others
@@ -58,6 +58,7 @@ Hosted CI; the whole unit matrix; the compiler, integration and architecture sui
 - A person who may not see the open tasks reads the refusal without their names.
 - A type with two links to the record is not offered for (4).
 - From the review: tasks whose own clock depends on the stage of their job, with (4): outside that stage neither takes a clock, and both pages say so; a press sent again after its clock was stopped, with a task added meanwhile, gets the question; a check for the other unit at an exchange before the hand-over.
+- The mark looks one level down: time on the lines of a job's tasks does not take the job's mark away.
 - `proof3-refusals` reached the database helper through `proof-jobs` and `proof3-company`, so `test-lock-observability` was red with PROOF-3 merged; two imports changed here.
 
 ## Test it yourself
