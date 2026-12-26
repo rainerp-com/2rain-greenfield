@@ -3,7 +3,7 @@
  * BATCH-276, MADE-UNIT-1 beside COST-HOME-1: parts came in by two types of
  * arrival, a unit was made of them, and the later type is taken out by a
  * rollback. The undo of the finish then takes the goods, their value and the
- * record of the unit out together, to the cent, or none of them. By hand: 40
+ * record of the unit out together, to the cent. By hand: 40
  * parts at 80.00 and 40 at 40.00 are 60.00 each, and a cart takes one.
  */
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ import {
 } from '../helpers/cost-home-designs.js';
 import { deliver } from '../helpers/cost-home-world.js';
 import { finishSteps } from '../helpers/finish-world.js';
-import { unitsDesign, unitsSteps, UNIT } from '../helpers/made-unit-world.js';
+import { unitsDesign, unitsSteps } from '../helpers/made-unit-world.js';
 import { ns } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
