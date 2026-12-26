@@ -31,6 +31,7 @@ import { registerDiscussionInboxWork } from '@north-star/postgres-provider/perso
 import { assertZoneDataCurrentAt } from '@north-star/postgres-provider/zone-data-guard';
 import { startPreparingBills } from '../../../packages/postgres-provider/src/prepared-bills.js';
 import { registerScheduledReversalWork } from '@north-star/postgres-provider/ledger-scheduled-reversals';
+import { registerSearchVocabularyWork } from '@north-star/postgres-provider/search-vocabulary';
 import { registerDocumentEmailWork } from '@north-star/postgres-provider/document-email';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
@@ -317,6 +318,7 @@ export async function startComposedApplication(
               answer: 9,
             }),
           registerConfirmationGrantSweep,
+          (pool) => registerSearchVocabularyWork(pool),
           registerDocumentEmailWork(NO_MAIL_SERVICE),
         ],
         INVENTORY_WRITE_INVARIANTS,

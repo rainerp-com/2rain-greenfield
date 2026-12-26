@@ -2,6 +2,7 @@ import {
   SEARCH_KEY_FUNCTION_NAME,
   searchKeyExpressionSql,
   searchKeyFunctionSource,
+  searchVocabularySegments,
 } from '../../canonical-model/src/search-key.js';
 import { reportIndexCeilingProblem } from './report-index-build.js';
 import { reportIndexReady } from './grouped-report.js';
@@ -2280,6 +2281,10 @@ async function createManagedTable(
     ))
   ) {
     await rebuildSearchKey(client, entity, entity.searchKey);
+  } else if (entity.searchKey) {
+    await ensureSearchVocabularyTriggers(client, entity, entity.searchKey, {
+      replace: false,
+    });
   }
   for (const check of entity.checkConstraints ?? []) {
     await ensureEnumCheckConstraint(client, entity, check);
@@ -4555,14 +4560,55 @@ async function verifyCatalogOnClient(
     if (trigger.name === 'card_funded_receipt' && trigger.enabled !== 'O')
       drift.push('funded receipt guard disabled on ' + trigger.table_name);
   }
+  // A search key a pending rebuild still grows (optional until its root's
+  // go-live) builds its vocabulary log triggers with it: until then they may
+  // be absent or the previous key's.
+  const pendingVocabularyTriggers = new Set(
+    [...expectedTables.values()].flatMap((entity) =>
+      entity.searchKey &&
+      optional.columns.has(
+        `${entity.physicalTableName}.${entity.searchKey.physicalName}`,
+      )
+        ? searchVocabularyTriggers(entity, entity.searchKey).map(
+            (trigger) => `${trigger.tableName}.${trigger.name}`,
+          )
+        : [],
+    ),
+  );
+  // A vocabulary log trigger is built beside its key from the same segments,
+  // so it is accepted exactly when built from segments the key itself would
+  // be accepted with (searchKeySegmentResolver).
+  const searchKeySegmentsFor = searchKeySegmentResolver(roots, neverLive);
+  const vocabularyTriggerAccepted = (
+    key: string,
+    actual: { definition: string; name: string; tableName: string },
+  ): boolean => {
+    if (pendingVocabularyTriggers.has(key)) return true;
+    if (!actual.name.startsWith(SEARCH_VOCABULARY_TRIGGER_PREFIX)) return false;
+    const entity = expectedTables.get(actual.tableName);
+    if (!entity?.searchKey) return false;
+    const segments = searchKeySegmentsFor(
+      `${entity.physicalTableName}.${entity.searchKey.physicalName}`,
+      actual.definition,
+    );
+    return (
+      segments !== undefined &&
+      searchVocabularyTriggers(entity, { ...entity.searchKey, segments }).some(
+        (trigger) =>
+          trigger.name === actual.name &&
+          normalizeSqlExpressionRequired(trigger.definition) ===
+            actual.definition,
+      )
+    );
+  };
   compareCatalogCollection(
     drift,
     'managed trigger',
     [...buildExpectedTriggers(expectedTables), ...expectedFundingGuards],
     actualTriggers,
     (value) => `${value.tableName}.${value.name}`,
-    undefined,
-    undefined,
+    pendingVocabularyTriggers,
+    vocabularyTriggerAccepted,
     inert.get('managed trigger'),
   );
 
@@ -7257,6 +7303,8 @@ function buildExpectedTriggers(
         tableName: legalEntityMaster.physicalTableName,
       });
     }
+    if (entity.searchKey)
+      triggers.push(...searchVocabularyTriggers(entity, entity.searchKey));
     return triggers.map((trigger) => ({
       definition: normalizeSqlExpressionRequired(
         trigger.definition !== undefined
@@ -7930,8 +7978,45 @@ function searchKeyAcceptance(
   neverLive: readonly StorageTargetPayloadV1[],
   expected: readonly ExpectedColumnShape[],
 ): (key: string, actual: ExpectedColumnShape) => boolean {
+  const segmentsFor = searchKeySegmentResolver(roots, neverLive);
+  const expectedByKey = new Map(
+    expected.map((column) => [`${column.tableName}.${column.name}`, column]),
+  );
+  return (key, actual) => {
+    const shape = expectedByKey.get(key);
+    const built = actual.defaultExpression;
+    if (!shape || built === null) return false;
+    const segments = segmentsFor(key, built);
+    if (segments === undefined) return false;
+    return (
+      canonicalize({
+        ...shape,
+        defaultExpression: normalizeSearchKeyDeparse(
+          searchKeyExpressionSql(segments, quoted),
+        ),
+      }) === canonicalize(actual)
+    );
+  };
+}
+
+type SearchKeySegment = NonNullable<
+  StorageEntityTarget['searchKey']
+>['segments'][number];
+
+/**
+ * The segments a search key `table.column` may be built from, given the text
+ * that was built (the key's expression or its vocabulary log trigger): every
+ * segment an applied root needs, plus the segments another accounted or
+ * never-live plan names that the built text carries. Undefined when no plan
+ * names the key. The column and its log triggers share this, so a key rebuilt
+ * for a later-refused plan is accepted with the triggers built beside it.
+ */
+function searchKeySegmentResolver(
+  roots: readonly AccountedRoot[],
+  neverLive: readonly StorageTargetPayloadV1[],
+): (key: string, built: string) => SearchKeySegment[] | undefined {
   type SearchKey = NonNullable<StorageEntityTarget['searchKey']>;
-  type Segment = SearchKey['segments'][number];
+  type Segment = SearchKeySegment;
   const needed = new Map<string, Map<string, Segment>>();
   const allowed = new Map<string, Map<string, Segment>>();
   const collect = (
@@ -7958,14 +8043,8 @@ function searchKeyAcceptance(
       );
     }
   }
-  const expectedByKey = new Map(
-    expected.map((column) => [`${column.tableName}.${column.name}`, column]),
-  );
-  return (key, actual) => {
-    const shape = expectedByKey.get(key);
-    const built = actual.defaultExpression;
-    if (!shape || built === null || !(needed.has(key) || allowed.has(key)))
-      return false;
+  return (key, built) => {
+    if (!(needed.has(key) || allowed.has(key))) return undefined;
     const segments = new Map(
       [...(allowed.get(key) ?? [])].filter(([column]) =>
         built.includes(column),
@@ -7973,14 +8052,7 @@ function searchKeyAcceptance(
     );
     for (const [column, segment] of needed.get(key) ?? [])
       segments.set(column, segment);
-    return (
-      canonicalize({
-        ...shape,
-        defaultExpression: normalizeSearchKeyDeparse(
-          searchKeyExpressionSql([...segments.values()], quoted),
-        ),
-      }) === canonicalize(actual)
-    );
+    return [...segments.values()];
   };
 }
 
@@ -9009,6 +9081,9 @@ async function rebuildSearchKey(
     built !== null &&
     normalizeSearchKeyDeparse(built) === normalizeSearchKeyDeparse(expression)
   ) {
+    await ensureSearchVocabularyTriggers(client, entity, key, {
+      replace: true,
+    });
     return;
   }
   const exceeds = await client.query<{ exceeds: boolean }>(
@@ -9026,6 +9101,95 @@ async function rebuildSearchKey(
        DROP COLUMN IF EXISTS ${quoted(key.physicalName)},
        ADD COLUMN ${quoted(key.physicalName)} text COLLATE "C"
          GENERATED ALWAYS AS (${expression}) STORED`,
+  );
+  await ensureSearchVocabularyTriggers(client, entity, key, { replace: true });
+}
+
+/**
+ * LIST-SEARCH-TYPO T1: the log triggers, generated next to the key for the
+ * same segments (the v1 vocabulary ones). Arguments: the table, the company
+ * column ('' for the nil company; the master's own id), then (column, tag)
+ * pairs. Insert: per statement with a transition table, so a bulk load logs
+ * each new word once. Update: per row, UPDATE OF the segment columns, so an
+ * update that does not set them (an archive, a move, a status or an amount
+ * change) never calls the function.
+ */
+function searchVocabularyTriggers(
+  entity: StorageEntityTarget,
+  key: NonNullable<StorageEntityTarget['searchKey']>,
+): Array<{ definition: string; name: string; tableName: string }> {
+  const segments = searchVocabularySegments(key.segments);
+  if (segments.length === 0) return [];
+  const company = entity.legalEntity
+    ? entity.legalEntity.column
+    : entity.legalEntityMaster
+      ? entity.recordIdentity.column
+      : '';
+  const argumentsSql = [
+    entity.physicalTableName,
+    company,
+    ...segments.flatMap((segment) => [segment.sourceColumn, segment.tag]),
+  ]
+    .map((value) => `'${value.replaceAll("'", "''")}'`)
+    .join(', ');
+  const columns = [...new Set(segments.map((segment) => segment.sourceColumn))]
+    .map((column) => quoted(column))
+    .join(', ');
+  return (['insert', 'update'] as const).map((event) => ({
+    definition:
+      event === 'insert'
+        ? `CREATE TRIGGER ${SEARCH_VOCABULARY_TRIGGER_PREFIX}insert AFTER INSERT ON north_star_module.${quoted(entity.physicalTableName)} REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log(${argumentsSql})`
+        : `CREATE TRIGGER ${SEARCH_VOCABULARY_TRIGGER_PREFIX}update AFTER UPDATE OF ${columns} ON north_star_module.${quoted(entity.physicalTableName)} FOR EACH ROW EXECUTE FUNCTION north_star_internal.search_vocab_log(${argumentsSql})`,
+    name: `${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event}`,
+    tableName: entity.physicalTableName,
+  }));
+}
+
+const SEARCH_VOCABULARY_TRIGGER_PREFIX = 'nsm_search_vocab_';
+
+async function ensureSearchVocabularyTriggers(
+  client: PoolClient,
+  entity: StorageEntityTarget,
+  key: NonNullable<StorageEntityTarget['searchKey']>,
+  options: { replace: boolean },
+): Promise<void> {
+  const table = `north_star_module.${quoted(entity.physicalTableName)}`;
+  const expected = searchVocabularyTriggers(entity, key);
+  const existing = await client.query<{ definition: string; name: string }>(
+    `SELECT tgname AS name, pg_get_triggerdef(oid, true) AS definition
+       FROM pg_trigger
+      WHERE tgrelid = $1::regclass AND starts_with(tgname, $2) AND NOT tgisinternal`,
+    [table, SEARCH_VOCABULARY_TRIGGER_PREFIX],
+  );
+  const wanted = new Map(
+    expected.map((trigger) => [
+      trigger.name,
+      normalizeSqlExpressionRequired(trigger.definition),
+    ]),
+  );
+  const stale = options.replace
+    ? existing.rows.filter(
+        (row) =>
+          wanted.get(row.name) !==
+          normalizeSqlExpressionRequired(row.definition),
+      )
+    : [];
+  const present = new Set(
+    existing.rows.filter((row) => !stale.includes(row)).map((row) => row.name),
+  );
+  const missing = expected.filter((trigger) => !present.has(trigger.name));
+  if (missing.length === 0 && stale.length === 0) return;
+  // STORAGE-DEADLOCK-1: the table is locked before TRIGGER is lent.
+  await withMaterializerGrant(
+    client,
+    'TRIGGER',
+    entity.physicalTableName,
+    [entity.physicalTableName],
+    async () => {
+      for (const row of stale)
+        await client.query(`DROP TRIGGER ${quoted(row.name)} ON ${table}`);
+      for (const trigger of missing) await client.query(trigger.definition);
+    },
   );
 }
 

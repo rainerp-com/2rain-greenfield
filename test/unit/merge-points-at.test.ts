@@ -167,10 +167,12 @@ const NO_RECORD = [
     module_storage_catalog_receipts module_storage_element_applications
     module_storage_elements module_storage_generations
     module_storage_reference_counts module_storage_root_membership
-    module_storage_tightening_debt schema_migrations
-    semantic_aggregate_anchor_discrepancies semantic_aggregate_anchors
-    semantic_aggregate_generations staff_change_admissions staff_role_narrowings
-    staff_store_mode staff_workflow_decision_openings
+    module_storage_tightening_debt schema_migrations search_vocab
+    search_vocab_live search_vocab_pending search_vocab_scopes
+    search_vocab_sweeps semantic_aggregate_anchor_discrepancies
+    semantic_aggregate_anchors semantic_aggregate_generations
+    staff_change_admissions staff_role_narrowings staff_store_mode
+    staff_workflow_decision_openings
     workflow_start_limits`,
     'north_star_internal',
   ),
