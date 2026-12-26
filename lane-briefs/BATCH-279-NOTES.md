@@ -21,3 +21,5 @@ Merges WITHOUT a conflict and is wrong:
 3. LINK-START-1 widens its one blocking point: `selfPricedBy` must also read the `next` places and links that fill themselves in.
 4. `time_running_for_records.seconds` leaves out forgotten clocks now: "has begun" of SHOP-PLAN-2 asks `clocks > 0`, and "not seen" comes before the running seconds are added.
 5. A later statement of the three time functions starts from this text. Remake pins, staff kinds, part pairs and the schema picture on the joined text; shards 675 and 676 are claimed several times.
+
+STAGE-BILLS-1 states `staff_member_closed_part` and `staff_part_waits` from 0347: at the join start from the LAST text on the tip (0352 or later), or rows of 277 are lost in silence.
