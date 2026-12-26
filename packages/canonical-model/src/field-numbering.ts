@@ -41,7 +41,12 @@ export function numberingMoves(
   revision: unknown,
   entityId: string,
   guardable: ReadonlySet<string>,
-): readonly { readonly transitionId: string; readonly label: string }[] {
+): readonly {
+  readonly transitionId: string;
+  /** The operations a person presses to make this move. */
+  readonly operationIds: readonly string[];
+  readonly label: string;
+}[] {
   const answered = new Set(
     rowsOf(revision, 'customerLinks').flatMap((link) => {
       const purpose = link.purpose as Row | undefined;
@@ -50,16 +55,14 @@ export function numberingMoves(
         : [];
     }),
   );
-  const pressed = new Set(
-    rowsOf(revision, 'operations').flatMap((op) => {
-      const effect = op.effect as Row | undefined;
-      return op.lifecycle !== 'retired' &&
-        effect?.kind === 'transitionStateEffect' &&
-        !answered.has(op.operationId)
-        ? [targetOf(effect.transition)]
-        : [];
-    }),
-  );
+  const pressed = rowsOf(revision, 'operations').flatMap((op) => {
+    const effect = op.effect as Row | undefined;
+    return op.lifecycle !== 'retired' &&
+      effect?.kind === 'transitionStateEffect' &&
+      !answered.has(op.operationId)
+      ? [{ move: targetOf(effect.transition), id: String(op.operationId) }]
+      : [];
+  });
   return rowsOf(revision, 'stateMachines')
     .filter(
       (machine) =>
@@ -68,11 +71,14 @@ export function numberingMoves(
         guardable.has(String(machine.machineId)),
     )
     .flatMap((machine) => rowsOf(machine, 'transitions'))
-    .filter((move) => pressed.has(String(move.transitionId)))
     .map((move) => ({
       transitionId: String(move.transitionId),
+      operationIds: pressed
+        .filter((one) => one.move === move.transitionId)
+        .map(({ id }) => id),
       label: String(move.label),
-    }));
+    }))
+    .filter(({ operationIds }) => operationIds.length > 0);
 }
 
 /** Why a declared number at an action cannot be given each time, or null. */

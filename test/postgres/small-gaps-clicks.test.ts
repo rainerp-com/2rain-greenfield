@@ -1,8 +1,8 @@
-// postgres-suite: postgres-700 (estimate 300 s)
+// postgres-suite: postgres-598 (estimate 300 s)
 /**
  * SMALL-GAPS-275 by clicking, in a real browser: an owner names the stages that
- * are ready to bill, gives a rental its contract number when it is agreed, and
- * lets a rental be only for the customer of its contract. Each preview says
+ * are ready to bill, gives a rental its contract number when it is agreed, lets
+ * it be only for the customer of its contract, and only while that one is active. Each preview says
  * what was chosen; live, the list, the number and the refusal are there.
  */
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ import { N } from '../helpers/proof-names.js';
 import { said, withRepairWorld } from '../helpers/proof2-repair-world.js';
 import { ORDER, TRADES } from '../helpers/ready-lines-fixture.js';
 
-test('an owner sets the three up by clicking', { timeout: 900_000 }, () =>
+test('an owner sets the four up by clicking', { timeout: 900_000 }, () =>
   withRepairWorld('small-gaps-clicks', [...TRADES, RENTALS], async (w) => {
     const birch = await w.party('Birch Dairy');
     const oak = await w.party('Oak Farm');
@@ -64,6 +64,8 @@ test('an owner sets the three up by clicking', { timeout: 900_000 }, () =>
       ]);
       assert.match(await o.text(), says);
       await o.press('Approve', 240_000);
+      const approved = await o.text();
+      assert.match(approved, /Activate now/u, approved.slice(0, 900));
       await o.press('Activate now', 300_000);
     };
     const tick = (form: ReturnType<typeof page.locator>, label: RegExp) =>
@@ -81,7 +83,7 @@ test('an owner sets the three up by clicking', { timeout: 900_000 }, () =>
         /every Orders record that is “Done” and of which “Bill the work” has not billed everything/u,
       );
       await ship(
-        'Rentals: the Customer of its Contract is its own Customer',
+        'Rentals: the Customer (Party) of its Contract (Contracts) is its own Customer',
         'input[name="compare"]',
         async (form) => {
           await form
@@ -98,12 +100,35 @@ test('an owner sets the three up by clicking', { timeout: 900_000 }, () =>
         async (form) => {
           await form.locator('input[name="prefix"]').fill('C');
           await form.locator('input[name="start"]').fill('0101');
-          await form.locator('input[name="label"]').fill('Contract number');
+          // A text it has already: this world's own clock table takes no
+          // change of the stored tables.
+          await form
+            .locator('select[name="numberField"]')
+            .selectOption({ label: 'Notes' });
           await tick(form, /^\s*Agree\s*$/u);
         },
         /./u,
-        /Contract number.*Agree/u,
+        /Notes.*Agree/u,
         { kind: 'declareNumbering', type: 'Rentals' },
+      );
+
+      await ship(
+        'Rentals: its Customer (Party) is still active',
+        'input[name="activeLink"]',
+        async (form) => {
+          await form
+            .locator('select[name="operationId"]')
+            .selectOption({ label: 'Agree (to Agreed)' });
+          for (const [label, answer] of [
+            ['Party role', 'Customer'],
+            ['Role status', 'Active'],
+          ] as const)
+            await form
+              .getByLabel(label, { exact: true })
+              .selectOption({ label: answer });
+        },
+        /^Add rule on an action$/u,
+        /Customer.*Active/u,
       );
 
       const order = await w.create(
@@ -148,8 +173,17 @@ test('an owner sets the three up by clicking', { timeout: 900_000 }, () =>
         { name: 'Pump' },
         { customer: birch, contract },
       );
+      assert.match(
+        await said(w.move(RENTAL, rental, 'agree')),
+        /Customer Birch Dairy has no Party role/u,
+      );
+      await w.create(
+        'party_role',
+        { kind: `${N}option.customer`, status: `${N}option.active` },
+        { party: birch },
+      );
       await w.move(RENTAL, rental, 'agree');
-      assert.equal(await w.value(RENTAL, rental, 'contract_number'), 'C-0101');
+      assert.equal(await w.value(RENTAL, rental, 'notes'), 'C-0101');
     } finally {
       await close();
     }

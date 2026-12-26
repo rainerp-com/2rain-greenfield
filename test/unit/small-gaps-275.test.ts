@@ -116,6 +116,24 @@ test('a number at an action: what is refused, and in which words', () => {
     );
   };
   assert.equal(at({}), 'applied');
+  // The assistant's list names the action by its operation: the same change.
+  const onMovesOf = (onMoves: string[]) =>
+    JSON.stringify(
+      (
+        composeSteps([
+          TYPES,
+          {
+            name: 'by operation',
+            draft: () =>
+              number({ label: 'Number', prefix: 'C', start: '1', onMoves }),
+          },
+        ]).authored.fields as { numbering?: { onMoves?: string[] } }[]
+      ).flatMap((one) => one.numbering?.onMoves ?? []),
+    );
+  assert.equal(
+    onMovesOf([`${N}operation.${HIRE}_action_agree`]),
+    onMovesOf([agree]),
+  );
   assert.match(at({ prefix: 'Q' }), /starts with Q already.*other letters/u);
   assert.match(at({ earlier: 'inOrder' }), /given only by that action/u);
   assert.match(at({ name: 'yes' }), /cannot be called by it/u);

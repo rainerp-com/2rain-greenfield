@@ -9,7 +9,7 @@ Branch `packet/SMALL-GAPS-275` from `packet/BATCH-274` 2d55460ef. PROOF-2 list: 
 Refused in words: an action the system or a customer's answer on a link makes, two numbers with the same letters, a field that must be filled in, and "get one in order" for old records.
 **2. Ready to bill (MAKE 29).** For a button that bills lines, whole or in shares, the owner ticks the stages that mean done. The list gets a page "Ready to bill": customer, the amount still to bill, done since when, the first one done on top. A draft invoice counts as billed. Billed in full or opened again: off the page.
 **Hours ahead of the plan** needed no new part: the forms for totals work out "percent of hours less percent of tasks", and a colour rule of the list carries the company's own share. One thing was missing and is added: a colour rule may read a total that the list shows. At 20 points: 40 % of the hours with 20 % of the tasks is not marked, 50 % is.
-**3. Two links agree (S5, S7).** A rule on an action: "the Customer of its Machine is its own Customer", and with one tick also at every save. A job for ourselves (no customer) and a job without a machine pass.
+**3. Two links agree (S5, S7).** A rule on an action: "the Customer (Party) of its Machine (Machines) is its own Customer", and with one tick also at every save. A job for ourselves (no customer) and a job without a machine pass.
 **4. The linked record is still active (S43).** A rule on an action, asked through the link: not archived and not merged away, and if the owner wants it a line with given answers (the customer still has an active Customer role).
 
 ## Doors of part 3
@@ -28,13 +28,14 @@ No stage is read by its place or mark. The number is given by the named actions,
 The linked record is read FOR SHARE after the record's own row. The series of a number is taken before any row, also for steps of other records (`step-locks.ts`), as ADR-0094 point 9 asks.
 
 ## Customer B
-CUSTOMER_B
+Release bytes unchanged. Four pins of the words moved; both texts compared line by line, and the untouched base gives the old pins. New, all offers: the actions a number can wait for, the link that can be asked about, "readyToBill", "linkedActive" and "linksAgree" for the assistant. One sentence went because it is no longer true: that a number cannot be given at a later stage.
 
 ## Gates
 GATES
 
 ## Not verified, and limits
 - The full CI.
+- The check of a new release fills every link of its made-up records with a record of its own, so the save rule is not asked of those, as a company's calculations are not. Found by clicking: without it no design with this rule could go live.
 - Part 3 at every save comes with a rule on an action, so a type without stages cannot have it. A rule that only warns cannot ask at a save.
 - An opened record's own first action takes its series after the row; two such at once could in rare cases be tried again by the database.
 - "Ready to bill" looks at 25 records a page and works each out; speed is not measured. Clocked time has no amount there and is not offered.
@@ -47,7 +48,7 @@ GATES
 ## Test it yourself
 1. Customize, "Number by itself" on a type with stages: letters C, first number 0001, a new field "Contract number", tick the action Agree. Agree a record: C-0001. Take it back and agree again: C-0002.
 2. Customize, "Ready to bill": tick Done. Finish a job with a priced line, open the list, press "Ready to bill": the job, its customer and the amount. Bill it: it is gone.
-3. Customize, rules on an action, "the Customer of its Machine is its own Customer", tick the save. Make a job for another customer with that machine: refused, nothing saved.
+3. Customize, rules on an action, "the Customer of its Machine is its own Customer", tick "Also refuse to save". Make a job for another customer with that machine: refused, nothing saved.
 4. The rule "its Customer is still active" with Customer and Active. Set the role to Inactive and press Agree: refused, with the reason.
 
 ## For the joiner

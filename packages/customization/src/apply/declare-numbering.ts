@@ -50,7 +50,25 @@ export function applyNumbering(
       (f) => f.lifecycle !== 'retired' && targetOf(f.entity) === patch.entity,
     );
   // SMALL-GAPS-275: one number at the first save, and one that actions give.
-  const onMoves = patch.onMoves?.length ? [...new Set(patch.onMoves)] : null;
+  // The assistant names an action by its operation, as its list does.
+  const able = patch.onMoves?.length
+    ? numberingMoves(
+        authored,
+        patch.entity,
+        guardableMachineIds(authored as never),
+      )
+    : [];
+  const onMoves = patch.onMoves?.length
+    ? [
+        ...new Set(
+          patch.onMoves.map(
+            (id) =>
+              able.find((one) => one.operationIds.includes(id))?.transitionId ??
+              id,
+          ),
+        ),
+      ]
+    : null;
   const owns = mine().filter((f) => ownNumbering(f));
   const numbered = patch.remove
     ? patch.numberField
@@ -79,11 +97,6 @@ export function applyNumbering(
       'Choose a field the number stands in or name a new one, not both.',
     );
   if (onMoves) {
-    const able = numberingMoves(
-      authored,
-      patch.entity,
-      guardableMachineIds(authored as never),
-    );
     if (onMoves.some((id) => !able.some((one) => one.transitionId === id)))
       return refuse(
         `Choose an action of ${type} that only a person makes. What the system does itself, or a customer’s answer on a link, would give no number.`,

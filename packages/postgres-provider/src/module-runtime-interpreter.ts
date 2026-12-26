@@ -2295,6 +2295,7 @@ export class PostgresModuleRuntimeInterpreter
               prepared.input,
               request.parentGuards,
               view.projections.operation.payload,
+              this.#documentNumbers,
             );
             generated.push(id);
             // TAKEN-LINE-1: a copied line is held as an added one is.
@@ -3748,6 +3749,7 @@ export class PostgresModuleRuntimeInterpreter
                     expanded,
                     request.readBackDefinition.selections,
                     this.#capabilityFactories,
+                    this.#documentNumbers,
                   );
                   await validateSelectionSources(
                     client,
@@ -3995,6 +3997,7 @@ export class PostgresModuleRuntimeInterpreter
                       expandDateTimeInputs(line, derivedSeed.input),
                       request.parentGuards,
                       request.view.projections.operation.payload,
+                      this.#documentNumbers,
                     );
                     await validateSelectionSources(
                       client,
@@ -5327,6 +5330,7 @@ export class PostgresModuleRuntimeInterpreter
           ),
           request.readBackDefinition.selections,
           this.#capabilityFactories,
+          this.#documentNumbers,
         );
         await validateSelectionSources(
           client,
@@ -12445,6 +12449,7 @@ async function executeMutationOnClient(
   input: MutationInput,
   readBackSelections: readonly { readonly fieldId: string }[],
   factories: readonly PostgresCapabilityOperationExecutorFactory[],
+  mode: DocumentNumberMode,
 ): Promise<SemanticRecordDto> {
   const definition = request.definition;
   // PART-FOR-JOB-1: an order's line that is for a line of a record. Nobody
@@ -12500,8 +12505,9 @@ async function executeMutationOnClient(
           { entityId: entity.entityId, recordId: input.recordId },
         );
   // SMALL-GAPS-275: two links that differ already do not lock the record.
-  const differing =
-    definition.effect.kind === 'createRecordEffect'
+  const differing = !linksJudged(mode)
+    ? null
+    : definition.effect.kind === 'createRecordEffect'
       ? []
       : await linksDiffering(
           client,
@@ -12527,6 +12533,7 @@ async function executeMutationOnClient(
         input,
         request.parentGuards,
         request.view.projections.operation.payload,
+        mode,
       );
       break;
     case 'updateRecordEffect':
@@ -13272,6 +13279,7 @@ async function insertRecord(
   input: MutationInput,
   parentGuards: readonly SemanticOperationParentGuard[],
   catalog: unknown,
+  mode: DocumentNumberMode,
 ): Promise<void> {
   const columns = ['tenant_id', 'environment_id', entity.recordIdentity.column];
   const values: unknown[] = [];
@@ -13382,7 +13390,16 @@ async function insertRecord(
      VALUES (${parameters.join(', ')})`,
     values,
   );
-  await requireStays(client, storage, catalog, entity.entityId, input.recordId);
+  await requireStays(
+    client,
+    storage,
+    catalog,
+    entity.entityId,
+    input.recordId,
+    undefined,
+    undefined,
+    linksJudged(mode) ? [] : null,
+  );
   if (entity.legalEntity) {
     // The company the row was written with, as stored by this insert.
     const slot = parameters[columns.indexOf(entity.legalEntity.column)];
@@ -13399,6 +13416,12 @@ async function insertRecord(
   }
 }
 
+/** SMALL-GAPS-275: release verification fills every link of its made-up records
+ * with a record of its own, so two of them never agree. As with a company's
+ * calculations, its rule is for real records and is not asked of these. */
+const linksJudged = (mode: DocumentNumberMode) =>
+  mode !== 'verificationSentinel';
+
 /** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,
  * whichever writer comes; the refusal rolls the write back. */
 async function requireStays(
@@ -13409,7 +13432,7 @@ async function requireStays(
   recordId: string,
   operationId?: string,
   before?: Awaited<ReturnType<typeof outsideBefore>>,
-  differing?: Awaited<ReturnType<typeof linksDiffering>>,
+  differing: Awaited<ReturnType<typeof linksDiffering>> | null = [],
 ): Promise<void> {
   const operations = parsePinnedOperationCatalog(catalog);
   const names = recordNames(client, storage, new Map(), new Set());
@@ -13423,13 +13446,14 @@ async function requireStays(
       before,
     )) ??
     // SMALL-GAPS-275: whichever writer comes, two links lead to one record.
-    (await linksBrought(
-      client,
-      storage,
-      operations,
-      { entityId, recordId },
-      differing,
-    ));
+    (differing &&
+      (await linksBrought(
+        client,
+        storage,
+        operations,
+        { entityId, recordId },
+        differing,
+      )));
   if (sentence)
     throw failure('MODULE_TRANSITION_GUARD_REFUSED', sentence, operationId);
 }
