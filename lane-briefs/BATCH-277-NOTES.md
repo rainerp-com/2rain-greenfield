@@ -63,3 +63,6 @@ Base: the head of packet/BATCH-276. Merge its later commits when they come; once
 3. The measured time of a save of 30 lines in the record, normal and refused.
 These go in together with whatever the join review of the whole batch (BATCH-277, still being read) asks for.
 - PICK-LIST-1: BUILT, record final: merge `1e29cfc5b` (record only since 239832c34). BATCH-276's newest head is `8f2afafe9` (one test waits a second longer): merge it.
+- LINK-START-1: BUILT, record final: merge `086ecf678` (record only since the join). KIND-COUNT-1 `4b22ffe78` is in; its record still owes GATES_NOTE.
+- `74280b5bd` on this branch is the orchestrator's: `rc-given-back-after-ahead` names the third test it turns red (found by the nightly controls of main).
+- As soon as batch 276 is on main (about 19:30Z): merge origin/main once, before the last quick checks.
