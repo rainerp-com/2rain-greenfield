@@ -93,7 +93,11 @@ test('what a button made is not made again while its lines stand elsewhere', (t)
               company: w.company,
             }),
           );
-          assert.equal(shown?.kind, 'refused');
+          assert.equal(
+            shown?.kind,
+            'refused',
+            'an undo left lines behind on another record',
+          );
           assert.match(
             shown.message,
             /Work order “Rail” has lines that are on Work order “Rail, painting” now\./u,

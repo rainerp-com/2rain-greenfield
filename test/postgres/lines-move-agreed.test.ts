@@ -74,10 +74,14 @@ test('what was agreed gives no line and takes none', (t) =>
         );
       });
       await t.test('no longer agreed, it goes', async () => {
-        await w.move(JOBS, agreed.job, 'back_to_quote');
+        const [from, to] = [
+          await section('From', false),
+          await section('Back', true),
+        ];
+        await w.move(JOBS, to.job, 'back_to_quote');
         assert.equal(
-          await move(open.id, { lines: [open.line], into: agreed.id }),
-          'Moved: 1 line to Agreed.',
+          await move(from.id, { lines: [from.line], into: to.id }),
+          'Moved: 1 line to Back.',
         );
       });
     },
