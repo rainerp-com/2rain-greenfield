@@ -55,6 +55,7 @@ const asks = {
   passkey:
     'To approve or decline today, open the link in your message again and confirm with your passkey.',
   // READ-LINK-90-1: a link that can still be read when its answer is over.
+  elsewhere: 'This has already been answered. You can still read it.',
   past: 'The time to answer this is over. You can still read it. Ask for a new one.',
   overtaken:
     'A newer one was sent after this, so this one can no longer be approved or declined. You can still read it. Ask for a new one if you did not get it.',
@@ -62,6 +63,8 @@ const asks = {
 /** What stands beside the task of such a link (platform.contact_task). */
 interface LinkBeside {
   readonly asks?: keyof typeof asks;
+  /** Both answers may be offered now. */
+  readonly open?: true;
   readonly until?: string;
   /** The rest only of a link that stays readable for days. */
   readonly sent?: string;
@@ -72,14 +75,14 @@ interface LinkBeside {
 }
 /** Whether such a page still has the two answers on it. */
 const answerable = ({ outcome, asks: why }: LinkBeside) =>
-  !outcome && why !== 'past' && why !== 'overtaken';
+  !outcome && why !== 'past' && why !== 'overtaken' && why !== 'elsewhere';
 /** What the page says of its link, above the button. */
 function besideWords(link: LinkBeside): string {
   if (!link.until) return '';
   const said = !link.sent
     ? [`Open until ${link.until}.`]
     : [
-        `Sent on ${link.sent}. You read it as it was sent, until ${link.until}.`,
+        `Sent on ${link.sent}. You read it as it was sent, until ${link.until} at the latest.`,
         ...(link.newer
           ? [`A newer one was sent to you on ${link.newer}.`]
           : []),
@@ -87,8 +90,8 @@ function besideWords(link: LinkBeside): string {
           ? [
               `You ${link.outcome === 'approve' ? 'approved' : 'declined'} this on ${link.answered ?? ''}.`,
             ]
-          : link.asks === 'overtaken'
-            ? [asks.overtaken]
+          : link.asks === 'overtaken' || link.asks === 'elsewhere'
+            ? [asks[link.asks]]
             : link.answerUntil
               ? [
                   link.asks === 'past'
@@ -550,20 +553,17 @@ export function contactHandler(
               digest(decline),
             ],
           );
-          const owed =
-            opened.rows[0]?.opened === true
-              ? (
-                  await taskOf([
-                    realm.tenantId,
-                    realm.environmentId,
-                    digest(handle),
-                    realm.generation,
-                    address[2],
-                  ])
-                ).link?.asks
-              : undefined;
-          if (owed) res.setHeader('x-decision-asks', owed);
-          else if (opened.rows[0]?.opened === true) {
+          // The two answers only when the record waits for this one, nothing
+          // else is owed and both proofs were really stored; else the paper alone.
+          const { link } = await taskOf([
+            realm.tenantId,
+            realm.environmentId,
+            digest(handle),
+            realm.generation,
+            address[2],
+          ]);
+          if (link?.asks) res.setHeader('x-decision-asks', link.asks);
+          else if (link?.open && opened.rows[0]?.opened === true) {
             res.setHeader('x-decision-approve', approve);
             res.setHeader('x-decision-decline', decline);
           }

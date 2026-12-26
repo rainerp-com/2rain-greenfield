@@ -25,7 +25,7 @@ import {
   partWaits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
-import { at, readLinkWorld } from '../helpers/read-link-world.js';
+import { at, id, readLinkWorld, TYPE } from '../helpers/read-link-world.js';
 
 const HOUR = 3_600_000;
 const SENT = at('06-01');
@@ -40,9 +40,11 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
         readableDays: 90,
       }),
       w.linkChoice('Look at quote', false, { readableDays: 90 }),
+      w.linkChoice('Answer today', true, { readableDays: 90 }),
     ].map((choice) => draftCustomerLink(targets, choice));
     await f.live({ kind: 'changeSet', patches: links });
-    const [ASK, LOOK] = links.map((link) => link.definitionId) as [
+    const [ASK, LOOK, TODAY] = links.map((link) => link.definitionId) as [
+      string,
       string,
       string,
     ];
@@ -118,6 +120,13 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
         /name="csrf" content="([^"]+)"/u.exec(front.body)![1]!,
       );
     };
+    const putBack = async (rows: readonly unknown[]) => {
+      for (const grant of rows)
+        await f.pool.query(
+          'INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_record(NULL::platform.current_policy_permission_grants,$1)',
+          [JSON.stringify(grant)],
+        );
+    };
     type Sent = Awaited<ReturnType<typeof w.send>>;
     /** Withdrawn or over: nothing tells it from a link nobody ever made. */
     const likeNever = async (name: string, sent: Sent, handle?: string) => {
@@ -154,6 +163,7 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
       );
       // The database stands in for the passkey's own ceremony, as elsewhere.
       await f.enroll(first.record, 'recover', company, ASK);
+      await f.enroll(f.other.recordId);
 
       await t.test(
         'answered until 15 June, readable on 20 June without an answer, like an address that never existed on 30 August',
@@ -202,7 +212,11 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
             /You could answer until Tuesday, June 15, 2027, 10:0\d \(America\/Toronto\)\. Ask for a new one\./u,
           );
           assert.match(shown.body, /Sent on Tuesday, June 1, 2027\./u);
-          assert.doesNotMatch(shown.body, /value="(?:approve|decline)"/u);
+          assert.doesNotMatch(
+            shown.body,
+            /value="(?:approve|decline)"|has changed/u,
+            'the record of today is told after the time to answer',
+          );
           assert.equal(await w.seen(late), paper, 'another paper is shown');
           for (const choice of ['approve', 'decline'] as const)
             assert.equal(
@@ -290,6 +304,95 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
       );
 
       await t.test(
+        'what the page says: an answer given through another link, and nothing to press when the office moved the record on',
+        async () => {
+          await w.clock(at('06-02'));
+          const q = await w.quote('Answered once');
+          const one = await w.send(q.record, q.version, ASK);
+          assert.ok(await w.answer(one, (await w.open(one))!));
+          await w.clock(at('06-04'));
+          // The same person, by a second link to the same paper.
+          const two = await w.send(q.record, q.version, ASK);
+          const same = await page(two.claims.grant, (await w.open(two))!);
+          assert.match(
+            same.body,
+            /You approved this on Wednesday, June 2, 2027\./u,
+          );
+          assert.doesNotMatch(same.body, /value="approve"/u);
+          // Another person hears that it was answered, not by whom or how.
+          await w.giveTo(q.record, f.taylor);
+          const third = await w.send(q.record, q.version, ASK);
+          const taylor = (await w.open(third, f.taylor))!;
+          const other = await page(third.claims.grant, taylor);
+          assert.match(other.body, /This has already been answered\./u);
+          assert.doesNotMatch(
+            other.body,
+            /You approved|Morgan|June 2|value="approve"/u,
+          );
+          assert.equal(await w.answer(third, taylor), false);
+
+          // Agreed by telephone: the paper alone, and no answer to press.
+          const phone = await w.quote('By telephone');
+          const sent = await w.send(phone.record, phone.version, ASK);
+          const handle = (await w.open(sent))!;
+          assert.equal((await w.beside(sent, handle))?.open, true);
+          await w.approve(phone);
+          assert.equal((await w.beside(sent, handle))?.open, undefined);
+          assert.equal(await w.answer(sent, handle), false);
+        },
+      );
+
+      await t.test(
+        'eight hours to answer and 90 days to read is a link of days',
+        async () => {
+          await w.clock(SENT);
+          const q = await w.quote('Answer today');
+          const sent = await w.send(q.record, q.version, TODAY);
+          assert.match(
+            (await page(sent.claims.grant, (await w.open(sent))!)).body,
+            /You can answer until Tuesday, June 1, 2027, 18:0\d/u,
+          );
+          await w.clock(SENT + 9 * HOUR);
+          const later = (await w.open(sent))!;
+          assert.ok(later, 'it opened only once');
+          assert.equal((await w.beside(sent, later))?.asks, 'past');
+          assert.equal(await w.answer(sent, later), false);
+          await w.clock(at('08-01'));
+          assert.ok(await w.seen((await w.open(sent))!));
+        },
+      );
+
+      await t.test(
+        'a paper with a line that is gone is still read, and never sent anew; a field that may no longer be shown closes it',
+        async () => {
+          await w.clock(SENT);
+          const q = await w.quote('Line gone');
+          const sent = await w.send(q.record, q.version, LOOK);
+          await w.removeLine(q);
+          const handle = (await w.open(sent))!;
+          assert.ok(await w.seen(handle));
+          const anew = await w
+            .send(q.record, q.version, LOOK)
+            .then(() => true)
+            .catch(() => false);
+          assert.equal(anew, false, 'it was sent anew');
+          const shown = await f.pool.query(
+            `DELETE FROM platform.current_policy_permission_grants WHERE tenant_id=$1 AND environment_id=$2
+              AND permission_id LIKE '%:permission.customer_disclose_custom_repair_quote_lines_amount' RETURNING *`,
+            w.scope,
+          );
+          assert.ok(shown.rows.length);
+          assert.equal(
+            await w.seen(handle),
+            null,
+            'an amount that may not be shown is read',
+          );
+          await putBack(shown.rows);
+          assert.ok(await w.seen(handle));
+        },
+      );
+
+      await t.test(
         'the old amount is refused while there is still time, whatever the frozen paper shows',
         async () => {
           for (const change of [
@@ -361,7 +464,6 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
           assert.equal((await w.beside(sent, one))?.answerUntil, undefined);
           const two = (await w.open(sent))!;
           assert.equal(await w.seen(one), null, 'two pages stayed open');
-          await f.enroll(f.other.recordId);
           assert.equal(
             await w.open(sent, f.taylor),
             null,
@@ -396,7 +498,45 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
             [review.terms.hours, review.terms.answerHours],
             [2160, 336],
           );
+          assert.equal(review.terms.earlier, undefined);
           const sent = await w.send(q.record, q.version, ASK);
+          // The next paper: the sender reads that the first stays open.
+          await w.clock(at('06-05'));
+          const right = await w.print(q.record);
+          const next = await scoped(f.identityPool, f.staff, (c) =>
+            f.identity.review(c, f.staffSession, {
+              action: 'issue',
+              company,
+              definition: ASK,
+              record: q.record,
+              version: right,
+              predecessor: null,
+            }),
+          );
+          assert.deepEqual(next.terms.earlier, [
+            { sent: 'Tuesday, June 1, 2027', until: 'Monday, August 30, 2027' },
+          ]);
+          await w.send(q.record, right, ASK);
+          const standing = (
+            await f.app.runtime.entry.run({}, (view) =>
+              f.app.runtime.documents!.contactAccess!(view, {
+                surfaceId: id(`surface.${TYPE}_detail`),
+                recordId: q.record,
+                companyId: company,
+              }),
+            )
+          ).commands
+            .find((command) => command.definitionId === ASK)!
+            .grants.map((grant) => grant.standing);
+          assert.match(
+            String(standing[0]),
+            /^sent on Tuesday, June 1, 2027, only to read, can be read until Monday, August 30, 2027/u,
+          );
+          assert.match(
+            String(standing[1]),
+            /^sent on Saturday, June 5, 2027, can be answered until Saturday, June 19, 2027/u,
+          );
+          await w.clock(SENT);
           const files = await f.issue();
           const copy = (from: Sent | typeof files, changes: object) =>
             f.pool.query<{ days: number | null; ends: boolean }>(
@@ -441,7 +581,8 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
       await t.test('the real sign-in keeps the days closed', async () => {
         for (const [patch, waits] of [
           [{ maximumLifetimeHours: 24 }, false],
-          [{ maximumLifetimeHours: 24, readableDays: 1 }, true],
+          [{ maximumLifetimeHours: 8 }, false],
+          [{ maximumLifetimeHours: 8, readableDays: 90 }, true],
           [{ maximumLifetimeHours: 336, readableDays: 90 }, true],
         ] as const) {
           const change = {
@@ -473,12 +614,36 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
             w.scope,
           );
           assert.equal(await w.seen(handle), null, 'read without the right');
-          for (const grant of right.rows as Record<string, unknown>[])
-            await f.pool.query(
-              'INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_record(NULL::platform.current_policy_permission_grants,$1)',
-              [JSON.stringify(grant)],
-            );
+          await putBack(right.rows);
           assert.ok(await w.seen(handle));
+          // Closed or archived it stops, and goes on when that is undone.
+          const staff = (status: string) =>
+            f.pool.query(
+              'UPDATE platform.staff_accounts SET status=$4 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)',
+              [...w.scope, f.principalId, status],
+            );
+          for (const [what, stop, undo] of [
+            [
+              'the sender is closed',
+              () => staff('inactive'),
+              () => staff('active'),
+            ],
+            [
+              'the record is archived',
+              () => w.archived(TYPE, q.record, true),
+              () => w.archived(TYPE, q.record, false),
+            ],
+            [
+              'the contact is archived',
+              () => w.archived('party', f.morgan, true),
+              () => w.archived('party', f.morgan, false),
+            ],
+          ] as const) {
+            await stop();
+            assert.equal(await w.seen(handle), null, 'read while ' + what);
+            await undo();
+            assert.ok(await w.seen(handle), 'not read again after ' + what);
+          }
           await f.enroll(q.record, 'recover', company, LOOK);
           assert.equal(
             await w.seen(handle),

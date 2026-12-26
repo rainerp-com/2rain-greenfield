@@ -39,24 +39,6 @@
       ]
     },
     {
-      "name": "read-link-past-not-listed",
-      "claim": "A link whose time to answer was over is not offered to be sent again: that would open the answer again.",
-      "file": "db/migrations/0353_read_links.sql",
-      "original": "\n      OR NOT platform.contact_grant_answers(g,observed)\n",
-      "replacement": "\n",
-      "test": {
-        "files": ["test/postgres/read-link-clicks.test.ts"],
-        "namePattern": "^READ-LINK-90-1 by clicking$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/read-link-clicks.test.ts",
-          "name": "a published change ends reading too: the approver reads how many, and the sender finds those to send again",
-          "expected": "a link past its answer is offered again"
-        }
-      ]
-    },
-    {
       "name": "read-link-closed-in-sql",
       "claim": "The real sign-in keeps the days to read closed in the database.",
       "file": "db/migrations/0353_read_links.sql",
@@ -107,6 +89,60 @@
           "file": "test/unit/customer-link-days.test.ts",
           "name": "a link that takes a signature or files gets no days to read",
           "expected": "it got days to read"
+        }
+      ]
+    },
+    {
+      "name": "read-link-line-gone-not-sent-anew",
+      "claim": "Only a link that is already sent may show a paper whose line is gone: it cannot be sent anew.",
+      "file": "db/migrations/0353_read_links.sql",
+      "original": "CASE WHEN g.grant_id IS NULL OR g.readable_days IS NULL THEN source",
+      "replacement": "CASE WHEN false THEN source",
+      "test": {
+        "files": ["test/postgres/read-link.test.ts"],
+        "namePattern": "^READ-LINK-90-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "a paper with a line that is gone is still read, and never sent anew; a field that may no longer be shown closes it",
+          "expected": "it was sent anew"
+        }
+      ]
+    },
+    {
+      "name": "read-link-field-still-asks-its-right",
+      "claim": "A readable paper asks, at every opening, for the right to show each of its fields to customers.",
+      "file": "db/migrations/0353_read_links.sql",
+      "original": "      WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId'))",
+      "replacement": "      WHERE false)",
+      "test": {
+        "files": ["test/postgres/read-link.test.ts"],
+        "namePattern": "^READ-LINK-90-1$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link.test.ts",
+          "name": "a paper with a line that is gone is still read, and never sent anew; a field that may no longer be shown closes it",
+          "expected": "an amount that may not be shown is read"
+        }
+      ]
+    },
+    {
+      "name": "read-link-count-asks-the-right",
+      "claim": "How many links have to be sent again is told only to who may send them.",
+      "file": "db/migrations/0353_read_links.sql",
+      "original": "\n      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')\n$$;",
+      "replacement": "\n$$;",
+      "test": {
+        "files": ["test/postgres/read-link-clicks.test.ts"],
+        "namePattern": "^READ-LINK-90-1 by clicking$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link-clicks.test.ts",
+          "name": "a published change ends reading too: the approver reads how many, and the sender finds those to send again",
+          "expected": "a person who may not send these links read how many there are"
         }
       ]
     }

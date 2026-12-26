@@ -230,7 +230,7 @@ form.addEventListener('submit',async event=>{
         reviewed=undefined;const result=await post('/contact-review',{choice});
         const terms=document.querySelector('#terms');terms.replaceChildren();
         for(const [label,value] of Object.entries({Action:result.terms.action,Company:result.terms.company,Recipient:[result.terms.recipientLabel,result.terms.recipient].filter(Boolean).join(' · '),
-          Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Requested:result.terms.request?.join(', '),Signature:result.terms.outcome,Reason:result.terms.receipt?.reason,Expires:new Date(result.deadline*1000).toISOString(),'Can be answered until':result.terms.answerHours==null?null:new Date((result.deadline-(result.terms.hours-result.terms.answerHours)*3600)*1000).toISOString()})){
+          Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Requested:result.terms.request?.join(', '),Signature:result.terms.outcome,Reason:result.terms.receipt?.reason,Expires:new Date(result.deadline*1000).toISOString(),'Still open':result.terms.earlier?.map(e=>'The one sent on '+e.sent+' can still be read until '+e.until+'. Withdraw it if it should not be read.').join(' '),'Can be answered until':result.terms.answerHours==null?null:new Date((result.deadline-(result.terms.hours-result.terms.answerHours)*3600)*1000).toISOString()})){
           if(value==null)continue;const p=document.createElement('p');p.textContent=label+' · '+value;terms.append(p);
         }
         const consent=result.terms.consent;

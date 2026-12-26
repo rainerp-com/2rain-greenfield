@@ -6,8 +6,8 @@
       "name": "link-days-elapsed-hours",
       "claim": "The limit is 336 elapsed hours: with calendar days a link of 14 days could not be sent before the clock change of spring.",
       "file": "db/migrations/0353_read_links.sql",
-      "original": "make_interval(hours=>greatest(336,coalesce(readable_days,0)*24))",
-      "replacement": "make_interval(days=>greatest(14,coalesce(readable_days,0)))",
+      "original": "make_interval(hours=>coalesce(readable_days*24,336))",
+      "replacement": "make_interval(days=>coalesce(readable_days,14))",
       "test": {
         "files": ["test/postgres/customer-link-days.test.ts"],
         "namePattern": "^LINK-DAYS-1$"

@@ -481,7 +481,9 @@ const linkReadWords = (link: {
         ]
       : []),
     `When a newer document is sent to the same person, the earlier one says so${decides ? ', takes no answer any more' : ''} and stays readable.`,
-    'It ends early when the company withdraws it, which it can do at any time, when the same document is sent again, when the record is archived or gets another customer, when the customer gets a new passkey, when the person who sent it may no longer send it, and with every change published in Customize: the list of these records then shows “Links to send again”, and nothing is sent by itself.',
+    'It ends for good when the company withdraws it, which it can do at any time, when the same document is sent again, when the customer on the record is changed, when that contact gets a new passkey, and with every change published in Customize or rolled back: the list of these records then shows “Links to send again”, and nothing is sent by itself.',
+    'It stops, and works again when that is undone within its days, when the record or the contact is archived, and when the person who sent it is closed or may no longer send it.',
+    'Whoever holds the passkey of that contact can read it to the last day, also after they have left the customer; a new passkey for the contact, or archiving the contact, ends that.',
   ].join(' ');
 };
 const counted = (n: number, unit: string) =>

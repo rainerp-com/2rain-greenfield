@@ -148,7 +148,7 @@ test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
             );
             assert.match(
               review,
-              /It ends early when the company withdraws it, .* and with every change published in Customize/u,
+              /It ends for good when the company withdraws it, .* and with every change published in Customize or rolled back.* Whoever holds the passkey of that contact can read it to the last day/u,
             );
             for (const step of ['Approve', 'Activate now']) {
               await page
@@ -229,7 +229,7 @@ test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
             const first = await open(one.url);
             assert.match(
               first,
-              /Sent on Tuesday, June 1, 2027\. You read it as it was sent, until Monday, August 30, 2027, 10:0\d \(America\/Toronto\)\. You can answer until Tuesday, June 15, 2027, 10:0\d/u,
+              /Sent on Tuesday, June 1, 2027\. You read it as it was sent, until Monday, August 30, 2027, 10:0\d \(America\/Toronto\) at the latest\. You can answer until Tuesday, June 15, 2027, 10:0\d/u,
             );
 
             await w.clock(at('06-03'));
@@ -308,9 +308,18 @@ test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
                   entityId: id('entity.' + TYPE),
                 }),
               );
+            const count = () =>
+              f.app.runtime.entry.run({}, (view) =>
+                f.app.runtime.documents!.contactLinksEndedCount!(view, {
+                  companyId: company,
+                  entityId: id('entity.' + TYPE),
+                }),
+              );
             let listed = await list();
+            assert.equal(listed.next, null);
+            assert.equal(await count(), listed.links.length);
             const of = (record: string) =>
-              listed.filter((row) => row.recordId === record);
+              listed.links.filter((row) => row.recordId === record);
             assert.equal(of(unanswered.record).length, 1);
             assert.deepEqual(
               of(q.record).map((row) => row.versionId),
@@ -326,12 +335,27 @@ test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
             await w.clock(Date.now() + 20 * 86_400_000);
             listed = await list();
             assert.equal(of(q.record).length, 1);
-            assert.deepEqual(
-              of(unanswered.record),
-              [],
-              'a link past its answer is offered again',
+            const [late] = of(unanswered.record);
+            assert.ok(
+              late?.lapsed && late.again,
+              'nobody reads that sending it again opens the answer again',
             );
+            assert.equal(of(q.record)[0]!.lapsed, null);
             await w.clock(Date.now());
+            const right = await f.pool.query(
+              `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
+              w.scope,
+            );
+            assert.equal(
+              await count(),
+              0,
+              'a person who may not send these links read how many there are',
+            );
+            for (const grant of right.rows as Record<string, unknown>[])
+              await f.pool.query(
+                'INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_record(NULL::platform.current_policy_permission_grants,$1)',
+                [JSON.stringify(grant)],
+              );
             const again = await w.send(q.record, q.version, look.definitionId);
             assert.ok(await w.seen((await w.open(again))!));
           },

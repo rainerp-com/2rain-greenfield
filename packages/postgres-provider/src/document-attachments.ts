@@ -22,6 +22,7 @@ import {
   type DocumentGateway,
   type ContactRecordAccess,
   type EndedCustomerLink,
+  type EndedCustomerLinks,
   type RecordSignatures,
   type DocumentDeadline,
   DOCUMENT_PAGE_SIZE,
@@ -257,6 +258,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
             recipient: string;
             publication: string;
             version: string;
+            standing: string | null;
           }>('SELECT * FROM platform.contact_outstanding_grants($1,$2,$3,$4)', [
             ...scope,
             link.definitionId,
@@ -316,32 +318,58 @@ export class PostgresDocumentGateway implements DocumentGateway {
   }
 
   /**
-   * LINK-DAYS-1: asked only where the live design has such a link. The
-   * function itself asks, for each record, whether this person may send it.
+   * LINK-DAYS-1, READ-LINK-90-1: asked only where the live design has such a
+   * link. The function itself asks, for each record, whether this person may
+   * send it; the count asks that once and judges no record.
    */
   async contactLinksEnded(
     view: RequestRuntimeView,
-    { companyId, entityId }: { companyId: string; entityId: string },
-  ): Promise<readonly EndedCustomerLink[]> {
+    target: { companyId: string; entityId: string; after?: string | undefined },
+  ): Promise<EndedCustomerLinks> {
+    const { companyId, entityId, after } = target;
     if (
-      !uuid.test(companyId) ||
-      !documentDefinition(view)?.customerLinks?.some(
-        (link) =>
-          link.entityId === entityId &&
-          (staysOpenForDays(link) || staysReadableForDays(link)),
-      )
+      !sendsLinksOfDays(view, target) ||
+      (after !== undefined && !uuid.test(after))
     )
-      return [];
+      return { links: [], next: null };
+    return withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (c) => {
+        const { rows } = await c.query<
+          Omit<EndedCustomerLink, 'recordId'> & {
+            place: string;
+            recordId: string | null;
+          }
+        >(
+          'SELECT grant_id AS place,record_id AS "recordId",record_label AS record,recipient,definition_id AS "definitionId",label,version_id AS "versionId",lapsed,again FROM platform.contact_links_ended($1,$2,$3)',
+          [companyId, entityId, after ?? null],
+        );
+        return {
+          links: rows.flatMap(({ recordId, ...link }) =>
+            recordId === null ? [] : [{ ...link, recordId }],
+          ),
+          next: rows.length === 50 ? rows[49]!.place : null,
+        };
+      },
+    );
+  }
+
+  async contactLinksEndedCount(
+    view: RequestRuntimeView,
+    target: { companyId: string; entityId: string },
+  ): Promise<number> {
+    if (!sendsLinksOfDays(view, target)) return 0;
     return withTrustedRequestTransaction(
       this.pool,
       trustedContextForRequestRuntimeView(view),
       async (c) =>
         (
-          await c.query<EndedCustomerLink>(
-            'SELECT record_id AS "recordId",record_label AS record,recipient,definition_id AS "definitionId",label,version_id AS "versionId" FROM platform.contact_links_ended($1,$2) ORDER BY record_label,label',
-            [companyId, entityId],
+          await c.query<{ count: number }>(
+            'SELECT platform.contact_links_ended_count($1,$2) AS count',
+            [target.companyId, target.entityId],
           )
-        ).rows,
+        ).rows[0]?.count ?? 0,
     );
   }
 
@@ -1890,6 +1918,18 @@ function scopedUploadId(view: RequestRuntimeView, retryKey: string): string {
   const hex = bytes.subarray(0, 16).toString('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+/** Whether the live design has a link that outlasts its first day. */
+const sendsLinksOfDays = (
+  view: RequestRuntimeView,
+  { companyId, entityId }: { companyId: string; entityId: string },
+): boolean =>
+  uuid.test(companyId) &&
+  documentDefinition(view)?.customerLinks?.some(
+    (link) =>
+      link.entityId === entityId &&
+      (staysOpenForDays(link) || staysReadableForDays(link)),
+  ) === true;
 
 function documentDefinition(view: RequestRuntimeView) {
   const projection = view.projections.documents;

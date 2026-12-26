@@ -312,8 +312,8 @@ test('the approver reads how long a link can be read, what is risked and what en
   const look = said({ readableDays: 90 });
   assert.match(look, /for up to 90 days\./u);
   assert.match(look, /always the document as it was sent/u);
-  assert.match(look, /It ends early when the company withdraws it/u);
-  assert.doesNotMatch(look, /What the company risks|approved or declined/u);
+  assert.match(look, /It ends for good when the company withdraws it/u);
+  assert.doesNotMatch(look, /What the company risks|can accept/u);
   const both = said({ ...moves, maximumLifetimeDays: 14, readableDays: 90 });
   assert.match(both, /as it was sent for 14 days from the sending\./u);
   assert.match(both, /until 90 days from the sending\./u);

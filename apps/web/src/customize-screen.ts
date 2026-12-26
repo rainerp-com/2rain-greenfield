@@ -3217,7 +3217,7 @@ function overviewGroups(
               : ''
           }
           <label>Keep it readable for days (1 to 90) <input name="readableDays" type="number" min="1" max="${String(CUSTOMER_LINK_READ_DAYS)}" aria-describedby="read-days-${String(index)}"></label>
-          <p id="read-days-${String(index)}">Leave it empty and the link closes when its time above is over. With days, the recipient can still read the document as it was sent, counted from the day it is sent${target.moves?.length ? '; the time to approve or decline stays as above' : ''}. Not for a link that asks for a signature.</p>
+          <p id="read-days-${String(index)}">Leave it empty and the link closes when its time above is over. With days, the recipient can still read the document as it was sent, counted from the day it is sent${target.moves?.length ? '; the time to approve or decline stays as above' : ''}. A change you publish ends it earlier; you can send it again. Not for a link that asks for a signature.</p>
           ${
             target.signatureSlots?.length
               ? `<label>Ask the recipient to sign <select name="signatureFieldId"><option value="">Do not ask for a signature</option>${options(target.signatureSlots.map((s) => [s.fieldId, s.label]))}</select></label>`

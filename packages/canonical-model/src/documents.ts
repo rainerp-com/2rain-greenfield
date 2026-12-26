@@ -41,7 +41,7 @@ export const customerLinksEndSentence = (
         : `${String(open.links)} open links to customers end`;
   return `${ends} when this goes live. Nothing is sent by itself.${
     open?.ofDays
-      ? ' Those that were open for days then stand under “Links to send again” on their list.'
+      ? ' Those that were open for days and wait for an answer, or are only to read, then stand under “Links to send again” on their list.'
       : ''
   }`;
 };

@@ -6,7 +6,7 @@ ALTER TABLE platform.contact_grants ADD COLUMN readable_days integer CHECK(reada
   ADD COLUMN answers_until timestamptz, ADD COLUMN overtaken_at timestamptz;
 ALTER TABLE platform.contact_grants DROP CONSTRAINT contact_grants_check;
 ALTER TABLE platform.contact_grants ADD CONSTRAINT contact_grants_check CHECK(expires_at>issued_at
-  AND expires_at<=issued_at+make_interval(hours=>greatest(336,coalesce(readable_days,0)*24))
+  AND expires_at<=issued_at+make_interval(hours=>coalesce(readable_days*24,336))
   AND ((expires_at<=issued_at+interval '24 hours' AND readable_days IS NULL) OR (obligation_id IS NULL AND version_id IS NOT NULL)));
 ALTER TABLE platform.contact_grants ADD CONSTRAINT contact_grants_answers CHECK(answers_until IS NULL
   OR (readable_days IS NOT NULL AND answers_until<=expires_at AND answers_until<=issued_at+interval '336 hours'));
@@ -99,11 +99,13 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
     THEN RETURN NULL; END IF;
   RETURN NEW; END $$;
 
--- The paper stands on its own bytes: for a readable link its own lines are not looked up again, so
--- one that was removed since does not close it. An answer still asks for every one (contact_decide).
+-- The paper stands on its own bytes: for a readable link that is already SENT the rows of the
+-- record's own lines are not looked up again, so one that was removed since does not close it.
+-- Everything else is asked as before: the design, the header record, every query and field with its
+-- right to be shown. Sending a paper, signing it and answering it still ask for every line.
 CREATE FUNCTION platform.contact_frozen_source(g platform.contact_grants,source jsonb) RETURNS jsonb
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT CASE WHEN g.readable_days IS NULL THEN source ELSE jsonb_set(source,'{queries}',
+  SELECT CASE WHEN g.grant_id IS NULL OR g.readable_days IS NULL THEN source ELSE jsonb_set(source,'{queries}',
     (SELECT jsonb_agg(CASE WHEN q->>'parentRelationId' IS NOT NULL AND NOT q ? 'path' THEN jsonb_set(q,'{rows}','[]') ELSE q END ORDER BY n)
       FROM jsonb_array_elements(source->'queries') WITH ORDINALITY x(q,n))) END
 $$;
@@ -154,12 +156,14 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       AND newer.generated_source->>'templateId'=shown.generated_source->>'templateId'
 $$;
 
--- 0295's page of one link. Beside a readable one: until when it can be read and answered, the day it
--- was sent, whether a newer one was, and the answer that was given with its day.
+-- 0295's page of one link. For a readable one the first that fits is said: this person's own answer
+-- (also through another link to the same paper), that somebody else answered, that a newer one was
+-- sent, that the time to answer is over. For these the record of today is not looked at. `open` says
+-- that both answers may be offered now.
 CREATE OR REPLACE FUNCTION platform.contact_task(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid) RETURNS TABLE(task jsonb)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; decides boolean; stands text; zone text;
-  beside jsonb; given platform.contact_decisions; BEGIN
+  beside jsonb; given platform.contact_decisions; asks text; BEGIN
   SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);
   IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;
   g:=platform.contact_live_grant(s.grant_id,epoch);
@@ -169,21 +173,26 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; observed timesta
     WHERE l->>'definitionId'=g.definition_id AND l #>> '{purpose,kind}'='decide');
   IF decides OR g.readable_days IS NOT NULL THEN
     zone:=platform.contact_zone(g);
-    IF g.readable_days IS NOT NULL THEN
+    IF decides AND g.readable_days IS NOT NULL THEN
       SELECT * INTO given FROM platform.contact_decisions d WHERE
-        (d.tenant_id,d.environment_id,d.company_id,d.grant_id)=(g.tenant_id,g.environment_id,g.company_id,g.grant_id); END IF;
-    IF decides AND given.decision_id IS NULL AND platform.contact_grant_answers(g,observed) THEN stands:=platform.contact_version_stands(g); END IF;
-    beside:=jsonb_strip_nulls(jsonb_build_object('asks',CASE WHEN NOT decides OR given.decision_id IS NOT NULL THEN NULL
-        WHEN g.overtaken_at IS NOT NULL THEN 'overtaken'
-        WHEN NOT platform.contact_grant_answers(g,observed) THEN 'past'
-        WHEN stands='changed' THEN 'changed'
-        WHEN stands='waiting' AND NOT platform.contact_passkey_today(g,s.authenticated_at) THEN 'passkey' END,
+        (d.tenant_id,d.environment_id,d.company_id,d.definition_id,d.entity_id,d.record_id,d.version_id)=
+        (g.tenant_id,g.environment_id,g.company_id,g.definition_id,g.entity_id,g.record_id,g.version_id); END IF;
+    IF NOT decides OR given.account_id=g.account_id THEN asks:=NULL;
+    ELSIF given.decision_id IS NOT NULL THEN asks:='elsewhere';
+    ELSIF g.overtaken_at IS NOT NULL THEN asks:='overtaken';
+    ELSIF NOT platform.contact_grant_answers(g,observed) THEN asks:='past';
+    ELSE
+      stands:=platform.contact_version_stands(g);
+      asks:=CASE WHEN stands='changed' THEN 'changed'
+        WHEN stands='waiting' AND NOT platform.contact_passkey_today(g,s.authenticated_at) THEN 'passkey' END; END IF;
+    beside:=jsonb_strip_nulls(jsonb_build_object('asks',asks,'open',CASE WHEN stands='waiting' AND asks IS NULL THEN true END,
       'until',CASE WHEN platform.contact_grant_of_days(g) THEN platform.contact_moment(g.expires_at,zone) END));
     IF g.readable_days IS NOT NULL THEN
       beside:=beside||jsonb_strip_nulls(jsonb_build_object('sent',platform.contact_day(g.issued_at,zone),
         'answerUntil',platform.contact_moment(g.answers_until,zone),
-        'newer',platform.contact_day(platform.contact_newer_sent(g),zone),
-        'outcome',given.outcome,'answered',platform.contact_day(given.decided_at,zone))); END IF; END IF;
+        'newer',platform.contact_day(platform.contact_newer_sent(g),zone)));
+      IF given.account_id=g.account_id THEN
+        beside:=beside||jsonb_build_object('outcome',given.outcome,'answered',platform.contact_day(given.decided_at,zone)); END IF; END IF; END IF;
   RETURN QUERY SELECT value||CASE WHEN beside IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('link',beside) END FROM platform.tenant_release_projection_links p
     JOIN platform.tenant_release_chunk_links c USING(tenant_id,environment_id,release_id,projection_instance_id)
     JOIN platform.release_artifact_blobs b ON b.content_hash=c.chunk_hash AND b.artifact_kind='projectionChunk',
@@ -191,12 +200,34 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; observed timesta
     WHERE (p.tenant_id,p.environment_id,p.release_id)=(g.tenant_id,g.environment_id,g.release_id)
       AND p.projection_family_id='northstar.compiler:projection-family.documents' AND value->>'definitionId'=g.definition_id; END $$;
 
+-- 0127's opening of an answer: true only when both proofs were really stored.
+CREATE OR REPLACE FUNCTION platform.contact_decision_open(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid,
+  approve_proof bytea,decline_proof bytea)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; stored integer; BEGIN
+  IF approve_proof IS NULL OR decline_proof IS NULL OR approve_proof=decline_proof THEN RETURN false; END IF;
+  SELECT * INTO s FROM platform.contact_sessions x WHERE (x.tenant_id,x.environment_id,x.handle_digest)=(t,e,handle);
+  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN false; END IF;
+  g:=platform.contact_live_grant(s.grant_id,epoch);
+  observed:=platform.staff_observed_time();
+  IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at
+    OR NOT EXISTS(SELECT FROM jsonb_array_elements(platform.document_app(t,e,g.release_id)->'customerLinks') l
+      WHERE l->>'definitionId'=g.definition_id AND l #>> '{purpose,kind}'='decide')
+    OR EXISTS(SELECT FROM platform.contact_decisions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.definition_id,x.entity_id,x.record_id,x.version_id)=
+      (t,e,g.company_id,g.definition_id,g.entity_id,g.record_id,g.version_id)) THEN RETURN false; END IF;
+  INSERT INTO platform.contact_decision_challenges(tenant_id,environment_id,company_id,proof_digest,handle_digest,grant_id,
+    version_id,digest,answer,issued_at,expires_at)
+    SELECT t,e,g.company_id,p.proof,handle,g.grant_id,g.version_id,g.digest,p.answer,observed,least(s.expires_at,observed+interval '15 minutes')
+      FROM (VALUES (approve_proof,'approve'),(decline_proof,'decline')) p(proof,answer);
+  GET DIAGNOSTICS stored=ROW_COUNT;
+  RETURN stored=2; END $$;
+
 -- 0295's count: a readable link that was answered ends too. `of_days` are those the list below names.
 CREATE OR REPLACE FUNCTION platform.open_customer_link_count() RETURNS TABLE(links integer,of_days integer)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT CASE WHEN clock.at IS NOT NULL THEN count(g.*)::integer END,
     CASE WHEN clock.at IS NOT NULL THEN (count(g.*) FILTER (WHERE platform.contact_grant_of_days(g)
-      AND NOT platform.contact_grant_answered(g) AND platform.contact_grant_answers(g,clock.at)))::integer END
+      AND NOT platform.contact_grant_answered(g) AND g.overtaken_at IS NULL))::integer END
     FROM (SELECT platform.staff_observed_time() AS at) clock CROSS JOIN platform.document_identity() i
     LEFT JOIN (platform.contact_grants g
         JOIN platform.active_release_pointers p USING(tenant_id,environment_id,release_id,fence)
@@ -207,46 +238,101 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     GROUP BY clock.at
 $$;
 
--- 0295's list, and the links only to look that a newer release ended within their days. One whose
--- time to answer was over is not listed: sent again it would take an answer again.
-CREATE OR REPLACE FUNCTION platform.contact_links_ended(co uuid,entity text)
-RETURNS TABLE(record_id uuid,record_label text,recipient text,definition_id text,label text,version_id uuid)
+CREATE INDEX contact_grants_of_record ON platform.contact_grants(tenant_id,environment_id,company_id,record_id,definition_id,issued_at);
+-- The links of days a newer release ended, still within their days and not answered: the newest of
+-- each record and kind of link. Reads only the links, so it takes no lock.
+CREATE FUNCTION platform.contact_grants_ended(co uuid,entity text,at timestamptz) RETURNS SETOF platform.contact_grants
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT g.* FROM platform.document_identity() i
+    JOIN platform.active_release_pointers p USING(tenant_id,environment_id)
+    JOIN platform.contact_grants g USING(tenant_id,environment_id)
+    WHERE (g.company_id,g.entity_id)=(co,entity) AND g.issued_at>at-interval '2160 hours' AND g.expires_at>at
+      AND g.revoked_at IS NULL AND (g.release_id,g.fence) IS DISTINCT FROM (p.release_id,p.fence)
+      AND platform.contact_grant_of_days(g) AND NOT platform.contact_grant_answered(g)
+      AND NOT EXISTS(SELECT FROM platform.contact_grants n WHERE (n.tenant_id,n.environment_id,n.company_id,n.record_id,n.definition_id,n.entity_id)=
+        (g.tenant_id,g.environment_id,g.company_id,g.record_id,g.definition_id,g.entity_id) AND (n.issued_at,n.grant_id)>(g.issued_at,g.grant_id))
+      AND platform.document_fields(co::text,entity,'view') IS NOT NULL
+      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')
+$$;
+-- How many, for the list of these records; asked at every opening of it, so it judges no record.
+CREATE FUNCTION platform.contact_links_ended_count(co uuid,entity text) RETURNS integer
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT count(*)::integer FROM platform.contact_grants_ended(co,entity,clock_timestamp())
+$$;
+
+-- 0295's list on its own page, fifty links at a time, the newest first, after the link `after`. A row
+-- without a record has been settled since and only moves the page on. A link only to look at is never
+-- judged by where its record stands. `lapsed` is the day its time to answer was over, `again` the day
+-- a new link would take an answer until.
+DROP FUNCTION platform.contact_links_ended(uuid,text);
+CREATE FUNCTION platform.contact_links_ended(co uuid,entity text,after uuid)
+RETURNS TABLE(grant_id uuid,record_id uuid,record_label text,recipient text,definition_id text,label text,version_id uuid,lapsed text,again text)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE i record; p platform.active_release_pointers; g platform.contact_grants; a platform.contact_accounts; link jsonb;
+DECLARE p platform.active_release_pointers; g platform.contact_grants; a platform.contact_accounts; link jsonb; zone text;
   stands text; observed timestamptz:=platform.staff_observed_time(); BEGIN
-  SELECT * INTO i FROM platform.document_identity();
-  SELECT * INTO p FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(i.tenant_id,i.environment_id);
-  FOR g IN SELECT DISTINCT ON (x.record_id,x.definition_id) x.* FROM platform.contact_grants x
-    WHERE (x.tenant_id,x.environment_id,x.company_id,x.entity_id)=(i.tenant_id,i.environment_id,co,entity)
-      AND x.issued_at>observed-interval '2160 hours' -- an older one has ended, and every newer one is here
-    ORDER BY x.record_id,x.definition_id,x.issued_at DESC,x.grant_id LOOP
-    CONTINUE WHEN g.revoked_at IS NOT NULL OR (g.expires_at>observed) IS NOT TRUE OR NOT platform.contact_grant_of_days(g)
-      OR (g.release_id,g.fence)=(p.release_id,p.fence) OR platform.contact_grant_answered(g)
-      OR NOT platform.contact_grant_answers(g,observed)
-      OR NOT coalesce((SELECT can_issue FROM platform.contact_command_authority(co,entity,g.record_id)),false);
+  SELECT x.* INTO p FROM platform.document_identity() i JOIN platform.active_release_pointers x USING(tenant_id,environment_id);
+  FOR g IN SELECT x.* FROM platform.contact_grants_ended(co,entity,observed) x
+    WHERE after IS NULL OR (x.issued_at,x.grant_id)<(SELECT y.issued_at,y.grant_id FROM platform.contact_grants y
+      WHERE (y.tenant_id,y.environment_id,y.company_id,y.entity_id,y.grant_id)=(p.tenant_id,p.environment_id,co,entity,after))
+    ORDER BY x.issued_at DESC,x.grant_id DESC LIMIT 50 LOOP
+    grant_id:=g.grant_id; record_id:=NULL; record_label:=NULL; recipient:=NULL; definition_id:=NULL; label:=NULL; version_id:=NULL; lapsed:=NULL; again:=NULL;
+    stands:=NULL;
     SELECT value INTO link FROM jsonb_array_elements(platform.document_app(g.tenant_id,g.environment_id,p.release_id)->'customerLinks')
       WHERE value->>'definitionId'=g.definition_id AND value->>'entityId'=entity;
-    CONTINUE WHEN link IS NULL;
-    g.release_id:=p.release_id;
-    g.readable_days:=NULL; -- to be sent again a paper needs every line it shows, as at any sending
-    stands:=CASE WHEN link #>> '{purpose,kind}'='decide' THEN platform.contact_version_stands(g)
-      WHEN platform.contact_version_allowed(g,link) THEN 'waiting' ELSE 'changed' END;
-    CONTINUE WHEN stands IS NULL;
-    SELECT * INTO a FROM platform.contact_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=
-      (g.tenant_id,g.environment_id,g.company_id,g.account_id);
-    record_id:=g.record_id; definition_id:=g.definition_id; label:=link->>'label';
-    record_label:=coalesce(platform.contact_record_caption(g.tenant_id,g.environment_id,co,entity,g.record_id,p.release_id),g.record_id::text);
-    recipient:=coalesce(platform.contact_record_caption(g.tenant_id,g.environment_id,co,a.contact_type,a.contact_id,p.release_id),a.contact_id::text);
-    version_id:=CASE stands WHEN 'waiting' THEN g.version_id END;
+    IF link IS NOT NULL
+      AND coalesce((SELECT can_issue FROM platform.contact_command_authority(co,entity,g.record_id)),false) THEN
+      zone:=platform.contact_zone(g);
+      IF link #>> '{purpose,kind}'='decide' AND NOT platform.contact_grant_answers(g,observed) THEN
+        lapsed:=platform.contact_day(g.answers_until,zone);
+        again:=platform.contact_day(observed+make_interval(hours=>(link->>'maximumLifetimeHours')::int),zone); END IF;
+      g.release_id:=p.release_id;
+      stands:=CASE WHEN link #>> '{purpose,kind}'='decide' THEN platform.contact_version_stands(g) ELSE 'waiting' END;
+      -- Sent again, a paper needs every line it shows: asked as contact_staff_terms asks it.
+      g.grant_id:=NULL;
+      IF stands='waiting' AND platform.contact_version_allowed(g,link) IS NOT TRUE THEN stands:='changed'; END IF; END IF;
+    IF stands IS NOT NULL THEN
+      SELECT * INTO a FROM platform.contact_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=
+        (g.tenant_id,g.environment_id,g.company_id,g.account_id);
+      record_id:=g.record_id; definition_id:=g.definition_id; label:=link->>'label';
+      record_label:=coalesce(platform.contact_record_caption(g.tenant_id,g.environment_id,co,entity,g.record_id,p.release_id),g.record_id::text);
+      recipient:=coalesce(platform.contact_record_caption(g.tenant_id,g.environment_id,co,a.contact_type,a.contact_id,p.release_id),a.contact_id::text);
+      version_id:=CASE stands WHEN 'waiting' THEN g.version_id END;
+    ELSE lapsed:=NULL; again:=NULL; END IF;
     RETURN NEXT; END LOOP; END $$;
 
+-- 0128's open invitations of one record, for whoever may withdraw them. A readable one says the day
+-- it was sent and whether it can still be answered; overtaken, answered and lapsed ones stand here.
+DROP FUNCTION platform.contact_outstanding_grants(uuid,text,uuid,text);
+CREATE FUNCTION platform.contact_outstanding_grants(co uuid,entity text,record_key uuid,definition text)
+RETURNS TABLE(id uuid,recipient text,publication text,version uuid,standing text)
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT g.grant_id,coalesce(platform.contact_record_caption(g.tenant_id,g.environment_id,co,a.contact_type,a.contact_id,p.release_id),a.contact_id::text),
+    CASE WHEN g.version_id IS NULL THEN 'File request'
+      WHEN platform.document_generated_allowed(v.generated_source,v.release_id,co::text,entity,record_key,false)
+      THEN v.file_name ELSE g.version_id::text END,g.version_id,
+    CASE WHEN g.readable_days IS NOT NULL THEN 'sent on '||platform.contact_day(g.issued_at,platform.contact_zone(g))||
+      CASE WHEN g.answers_until IS NOT NULL AND platform.contact_grant_answers(g,platform.staff_observed_time()) AND NOT platform.contact_grant_answered(g)
+        THEN ', can be answered until '||platform.contact_moment(g.answers_until,platform.contact_zone(g)) ELSE ', only to read' END||
+      ', can be read until '||platform.contact_moment(g.expires_at,platform.contact_zone(g)) END FROM platform.document_identity() i
+    JOIN platform.active_release_pointers p USING(tenant_id,environment_id)
+    JOIN platform.contact_grants g USING(tenant_id,environment_id,release_id,fence)
+    JOIN platform.contact_realms r USING(tenant_id,environment_id,restore_generation)
+    JOIN platform.contact_accounts a USING(tenant_id,environment_id,company_id,account_id,generation)
+    LEFT JOIN platform.document_versions v ON (v.tenant_id,v.environment_id,v.owner_scope,v.version_id)=(g.tenant_id,g.environment_id,co::text,g.version_id)
+    WHERE (g.company_id,g.entity_id,g.record_id,g.definition_id)=(co,entity,record_key,definition)
+      AND (g.version_id IS NULL OR v.version_id IS NOT NULL)
+      AND g.revoked_at IS NULL AND g.expires_at>platform.staff_observed_time()
+      AND (SELECT can_issue FROM platform.contact_command_authority(co,entity,record_key))
+    ORDER BY g.issued_at,g.grant_id
+$$;
+
 -- 0130's terms of one link, with how long it can be read (`hours`) and, where that is longer than the
--- time to answer, that time too.
+-- time to answer, that time too; and which earlier papers stay readable, for the sender to read.
 CREATE OR REPLACE FUNCTION platform.contact_staff_terms(t uuid,e uuid,staff bytea,co uuid,definition text,
   record_key uuid,version_key uuid,action text,prior uuid,epoch uuid,request_key uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.contact_grants; previous platform.contact_grants; replay platform.contact_grants;
-  observed timestamptz; caption_release uuid; publication platform.document_versions; request jsonb; BEGIN
+  observed timestamptz; caption_release uuid; publication platform.document_versions; request jsonb; earlier jsonb; BEGIN
   observed:=platform.staff_observed_time();
   SELECT s.principal_id INTO actor FROM platform.staff_sessions s JOIN platform.staff_accounts acc
     USING(tenant_id,environment_id,principal_id) WHERE (s.tenant_id,s.environment_id,s.identity_digest)=(t,e,staff)
@@ -324,7 +410,13 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
         (t,e,co::text,binding.entity,record_key,version_key);
       IF NOT FOUND THEN RETURN NULL; END IF;
       g.version_id:=version_key; g.digest:=publication.digest;
-      IF NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF; END IF; END IF;
+      IF NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF;
+      -- Other papers of this record that the same person can still read once this one is sent.
+      SELECT jsonb_agg(jsonb_build_object('sent',platform.contact_day(x.issued_at,platform.contact_zone(x)),
+        'until',platform.contact_day(x.expires_at,platform.contact_zone(x))) ORDER BY x.issued_at,x.grant_id) INTO earlier FROM platform.contact_grants x
+        WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id,x.entity_id,x.record_id)=(t,e,co,a.account_id,binding.entity,record_key)
+          AND x.readable_days IS NOT NULL AND x.version_id<>version_key AND x.grant_id<>request_key AND x.grant_id IS DISTINCT FROM prior
+          AND x.revoked_at IS NULL AND x.expires_at>observed AND (x.release_id,x.fence)=(binding.release_id,binding.fence); END IF; END IF;
   RETURN jsonb_build_object('action',action,'issuer',actor,'company',co,'contactType',binding.contact_type,
     'recipient',binding.contact_id,'recipientLabel',platform.contact_record_caption(t,e,co,binding.contact_type,binding.contact_id,binding.release_id),
     'recordLabel',platform.contact_record_caption(t,e,co,binding.entity,record_key,binding.release_id),'account',a.account_id,'generation',a.generation,'label',binding.link->>'label',
@@ -333,11 +425,17 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
     'hours',coalesce((binding.link->>'readableDays')::integer*24,(binding.link->>'maximumLifetimeHours')::integer),'restore',epoch)
     || CASE WHEN binding.link ? 'readableDays' AND binding.link #>> '{purpose,kind}'='decide'
       THEN jsonb_build_object('answerHours',(binding.link->>'maximumLifetimeHours')::integer) ELSE '{}'::jsonb END
+    || CASE WHEN earlier IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('earlier',earlier) END
     || CASE WHEN request IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('request',request) END; END $$;
 
 REVOKE ALL ON FUNCTION platform.contact_grant_readable(),platform.contact_grant_answers(platform.contact_grants,timestamptz),
   platform.contact_frozen_source(platform.contact_grants,jsonb),platform.contact_moment(timestamptz,text),
-  platform.contact_day(timestamptz,text),platform.contact_newer_sent(platform.contact_grants) FROM PUBLIC;
+  platform.contact_day(timestamptz,text),platform.contact_newer_sent(platform.contact_grants),
+  platform.contact_grants_ended(uuid,text,timestamptz),platform.contact_links_ended_count(uuid,text),
+  platform.contact_links_ended(uuid,text,uuid),platform.contact_outstanding_grants(uuid,text,uuid,text) FROM PUBLIC;
+-- Three reads for the service login that had them in their earlier shape. No right of a person changes.
+GRANT EXECUTE ON FUNCTION platform.contact_links_ended_count(uuid,text),platform.contact_links_ended(uuid,text,uuid),
+  platform.contact_outstanding_grants(uuid,text,uuid,text) TO north_star_runtime;
 
 -- 0352's body, and a link that stays readable for days waits in the real sign-in too (onNoForm holds
 -- the same). No name opens it. CREATE OR REPLACE keeps the grants.

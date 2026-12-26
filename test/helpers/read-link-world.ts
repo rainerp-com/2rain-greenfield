@@ -218,12 +218,49 @@ export async function readLinkWorld(f: Fixture) {
     });
     assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
   };
+  const approve = async (q: Quote) => {
+    const done = await f.world.invoke(TYPE + '_action_approve', {
+      recordId: q.record,
+      expectedRevision: await revisionOf(TYPE, q.record),
+    });
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  };
   const removeLine = async (q: Quote) => {
     const done = await f.world.invoke(LINES + '_archive', {
       recordId: q.lines[1]!,
       expectedRevision: await revisionOf(LINES, q.lines[1]!),
     });
     assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  };
+
+  /** The stored column of one link or of the archive mark, for what no form does. */
+  const columnOf = async (path: string) =>
+    (
+      await f.pool.query<{ tab: string; col: string }>(
+        `SELECT ent->>'physicalTableName' AS tab, coalesce(ent #>> '{archive,archivedAtColumn}','') AS col
+        FROM platform.document_storage($1,$2) storage, jsonb_array_elements(storage->'entities') ent WHERE ent->>'entityId'=$3`,
+        [...scope, id('entity.' + path)],
+      )
+    ).rows[0]!;
+  const archived = async (type: string, record: string, away: boolean) => {
+    const { tab, col } = await columnOf(type);
+    await f.pool.query(
+      `UPDATE north_star_module."${tab}" SET "${col}"=CASE WHEN $2 THEN now() END WHERE record_id=$1`,
+      [record, away],
+    );
+  };
+  /** Another customer on a saved record, as LINK-SET-LATER will do it. */
+  const giveTo = async (record: string, person: string) => {
+    const { rows } = await f.pool.query<{ tab: string; col: string }>(
+      `SELECT ent->>'physicalTableName' AS tab, rel #>> '{relationColumn,physicalName}' AS col
+      FROM platform.document_storage($1,$2) storage, jsonb_array_elements(storage->'entities') ent, jsonb_array_elements(storage->'relations') rel
+      WHERE ent->>'entityId'=$3 AND rel->>'relationId'=$4`,
+      [...scope, id('entity.' + TYPE), id(`relation.${TYPE}_approver`)],
+    );
+    await f.pool.query(
+      `UPDATE north_star_module."${rows[0]!.tab}" SET "${rows[0]!.col}"=$2 WHERE record_id=$1`,
+      [record, person],
+    );
   };
 
   const send = async (record: string, version: string, definition: string) => {
@@ -344,7 +381,10 @@ export async function readLinkWorld(f: Fixture) {
     quote,
     print,
     reprice,
+    approve,
     removeLine,
+    archived,
+    giveTo,
     send,
     withdraw,
     open,

@@ -1123,7 +1123,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                       entityId: id('entity.' + TYPE),
                     }),
                   )
-                  .then((links) => links.map((link) => link.record));
+                  .then(({ links }) => links.map((link) => link.record));
               assert.ok((await listed()).includes('Still waiting'));
               assert.deepEqual(await listed(randomUUID()), []);
               const right = await f.pool.query(

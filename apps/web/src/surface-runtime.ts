@@ -2956,7 +2956,10 @@ async function renderSurfaceRuntimeWithDataInContext(
         surfaces,
         navigation,
         selected,
-        renderLinksToSend(links.ended, {
+        renderLinksToSend(links.ended.links, {
+          next: links.ended.next
+            ? `${surfaceHref(selected, undefined, false, context)}&${LINKS_TO_SEND}=1&after=${links.ended.next}`
+            : null,
           record: (recordId) =>
             detail
               ? surfaceHref(detail, recordId, false, context)
@@ -3217,13 +3220,19 @@ async function renderSurfaceRuntimeWithDataInContext(
         data.status === 'READY' &&
         selection.selected.surfaceRole === 'list'
       ) {
-        const links = await linksToSend(view, gateways, binding, url);
-        if (links?.ended.length)
+        const at = linksToSendAt(gateways, binding, url);
+        const count = at
+          ? ((await gateways.documents?.contactLinksEndedCount?.(view, {
+              companyId: at.company,
+              entityId: binding.query.sourceEntityId,
+            })) ?? 0)
+          : 0;
+        if (at && count)
           data = {
             ...data,
             linksToSend: {
-              count: links.ended.length,
-              href: `${surfaceHref(selection.selected, undefined, false, { view, legalEntitySelection: [links.company] })}&${LINKS_TO_SEND}=1`,
+              count,
+              href: `${surfaceHref(selection.selected, undefined, false, { view, legalEntitySelection: [at.company] })}&${LINKS_TO_SEND}=1`,
             },
           };
       }
@@ -7569,24 +7578,29 @@ function renderLinksToSend(
     readonly record: (recordId: string) => string;
     readonly send: (link: EndedCustomerLink & { versionId: string }) => string;
     readonly list: { readonly href: string; readonly label: string };
+    readonly next: string | null;
   },
 ): string {
+  // READ-LINK-90-1: sent again it takes an answer again; the sender reads that.
+  const lapsed = (link: EndedCustomerLink) =>
+    link.lapsed && link.again
+      ? `The time to answer was over on ${link.lapsed}; sending it again lets the customer answer until ${link.again}. `
+      : '';
   const row = (link: EndedCustomerLink) =>
     `<li><a href="${escapeHtml(at.record(link.recordId))}">${escapeHtml(link.record)}</a> · ${escapeHtml(link.recipient)} · ${escapeHtml(link.label)} ${
       link.versionId
-        ? `<a class="secondary-action" href="${escapeHtml(at.send({ ...link, versionId: link.versionId }))}">Send a new link</a>`
+        ? `${escapeHtml(lapsed(link))}<a class="secondary-action" href="${escapeHtml(at.send({ ...link, versionId: link.versionId }))}">Send a new link</a>`
         : 'It has changed since. Open it, make the document again, then send that.'
     }</li>`;
   return `<section class="panel"><h1>${LINKS_TO_SEND_TITLE}</h1>${
     links.length
-      ? `<p>A change that went live ended these links before the customer answered. The customer gets nothing until you hand over the new link.</p><ul>${links.map(row).join('')}</ul>`
-      : '<p>No link has to be sent again.</p>'
-  }<p><a href="${escapeHtml(at.list.href)}">Back to ${escapeHtml(at.list.label)}</a></p></section>`;
+      ? `<p>A change that went live ended these links before the customer answered, or while the customer could still read. The customer gets nothing until you hand over the new link.</p><ul>${links.map(row).join('')}</ul>`
+      : `<p>${at.next ? 'What stood here is settled.' : 'No link has to be sent again.'}</p>`
+  }${at.next ? `<p><a href="${escapeHtml(at.next)}">Show older links</a></p>` : ''}<p><a href="${escapeHtml(at.list.href)}">Back to ${escapeHtml(at.list.label)}</a></p></section>`;
 }
 
 /** LINK-DAYS-1: null where this list, company or installation has none. */
-async function linksToSend(
-  view: RuntimeViewContract.RequestRuntimeView,
+function linksToSendAt(
   gateways: SurfaceRuntimeGateways,
   binding: CompiledSurfaceDataBinding,
   url: URL,
@@ -7599,15 +7613,25 @@ async function linksToSend(
     !gateways.documents?.contactLinksEnded
   )
     return null;
-  const company = companies[0]!;
-  return {
-    company,
-    staffOrigin,
-    ended: await gateways.documents.contactLinksEnded(view, {
-      companyId: company,
-      entityId: binding.query.sourceEntityId,
-    }),
-  };
+  return { company: companies[0]!, staffOrigin };
+}
+async function linksToSend(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+) {
+  const at = linksToSendAt(gateways, binding, url);
+  return at
+    ? {
+        ...at,
+        ended: await gateways.documents!.contactLinksEnded!(view, {
+          companyId: at.company,
+          entityId: binding.query.sourceEntityId,
+          after: url.searchParams.get('after') ?? undefined,
+        }),
+      }
+    : null;
 }
 
 /** SMALL-GAPS-275: the buttons whose owner said what is ready to bill. */
@@ -24471,9 +24495,12 @@ export function contactCommandButtons(
       button(command.label + ' · ' + v.label, href(create, v.id)),
     ),
     ...command.grants.flatMap((grant) => {
-      const handoff = [grant.recipient, grant.publication, grant.version].join(
-        ' · ',
-      );
+      const handoff = [
+        grant.recipient,
+        grant.publication,
+        grant.version,
+        ...(grant.standing ? [grant.standing] : []),
+      ].join(' · ');
       return [
         button(
           'Revoke invitation · ' + handoff,
