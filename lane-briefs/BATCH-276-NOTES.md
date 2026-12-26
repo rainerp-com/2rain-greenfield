@@ -29,3 +29,4 @@ OPENED-FILLS-1, EXCHANGE-ASKS-1, MOVE-IN-BOOKS-1, CREDIT-LINE-ACCOUNT-1, START-U
 - CHARGE-FAST-1 is BUILT at `4bbeda804`: take that head (only its record moved since the accepted code).
 - BUILT now, take these heads: APP-SIZE-1 `f2119b52e` (its session finished the wide suites and the compile budget itself: not owed any more), OPENED-FILLS-1 `0d3b25841`.
 - LOST-UNIT-2 (in repair) at the join: with 275 `billing/quote.ts` merges WITHOUT a conflict but broken (`floorOf` declared twice, one copy with a name out of scope): mend by hand, types show it. EXCHANGE-ASKS-1 restates three booking functions: the later text holds both. One combined last text of `staff_member_closed_part`. Lists per branch in origin/claude/review-LOST-UNIT-2.
+- ORDERED-PARTS-1: ACCEPT at `543bf84ba` (replaces "in repair"); take the head when its last suites are written down as green. MARKUP-1's `cheaperShop` figures, pins and shards are made again.
