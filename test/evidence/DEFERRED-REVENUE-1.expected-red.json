@@ -428,6 +428,11 @@
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "a confirmation runs exactly the reviewed moves, or is refused",
           "expected": "a review of one company read another company"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "a credit note is for the same company and customer as the invoice it names",
+          "expected": "a review of one company read another company"
         }
       ]
     },
