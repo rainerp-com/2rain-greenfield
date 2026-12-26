@@ -23,7 +23,7 @@ Branch `packet/BATCH-276` from `packet/BATCH-275` `b2635504e`, with 275 merged u
 | ASSET-VOID-GUARD-1 | `e78757cb8` | 0344, none | The bill of a machine that was sold or scrapped can no longer be voided, so its cost cannot leave the books twice. The page says how to put it right. |
 | PRICES-HOME-1 | `4fa16250d` | none | The price finder, the customer's page and what a customer owes work without the ready-made orders. |
 | MOVE-IN-BOOKS-1 | `cdf2db538` | 0346, operation 253 | A transfer by hand works in a company with stock in its books, and moves no value. “Kept at” can be put right on a saved record, after its stock has moved. |
-| LOST-UNIT-2 | `2fc698bc8` | 0347, operations 254 and 255 | “Report lost” ends the rental, takes the unit out of stock at cost and bills it in one yes, also for one unit of several. One more yes takes all of it back. |
+| LOST-UNIT-2 | `b7f5b1c13` | 0347, operations 254 and 255 | “Report lost” ends the rental, takes the unit out of stock at cost and bills it in one yes, also for one unit of several. One more yes takes all of it back. |
 
 ## Where they meet
 1. **The parts closed in the sign-in.** `staff_member_closed_part` was stated by JOB-GAPS-276, START-UNDO-1, SELL-HOME-1 and EXCHANGE-ASKS-1, `staff_part_waits` by START-UNDO-1 and EXCHANGE-ASKS-1: each starts from the last text before it (0334, 0332), so every row of 275 and of the pieces stands. Last text of both: 0346 (MOVE-IN-BOOKS-1's `placeChanges`; the ruling's `eachAccount` in 0345). The worker's own list missed EXCHANGE-ASKS-1's `asks`; added here, with its test.
@@ -64,4 +64,6 @@ No, for all seventeen. Each new refusal needs the piece's own new choice; APP-SI
 ## Older controls
 95 controls in money, stock, bookings and rights only name a later file now, because their function is stated again: `BATCH-276-older-controls.md`, for the orchestrator to run on GitHub.
 
-@@GATES@@
+## Gates on the joined tree (still running; counts as they end)
+- Types; production build; eslint and prettier on touched files; `regen-shared --check`; boundaries (1,830 files); app and demo release; expected-red validate (7,962 entries): green.
+- Node 22.22.2: integration 483 (2 skipped), agent 110, compiler 241 (1 skipped), walkthroughs 511, `test:contracts` 93; 0 failed.
