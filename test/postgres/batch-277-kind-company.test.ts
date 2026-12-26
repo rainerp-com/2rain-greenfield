@@ -233,6 +233,7 @@ test(
         );
       };
       /** One piece of South's stock leaves its depot. */
+      let refusedFor: string | undefined;
       const goes = () =>
         outcome(
           (async () => {
@@ -266,13 +267,18 @@ test(
               },
               { transaction: recordId },
             );
-            return south.invoke('inventory_transaction_post', {
-              recordId,
-              expectedRevision: await w.revision(
-                'inventory_transaction',
+            return south
+              .invoke('inventory_transaction_post', {
                 recordId,
-              ),
-            } as never);
+                expectedRevision: await w.revision(
+                  'inventory_transaction',
+                  recordId,
+                ),
+              } as never)
+              .catch((error: { details?: { asked?: string } }) => {
+                refusedFor = error.details?.asked;
+                throw error;
+              });
           })(),
         );
       const [plain] = (await goods()) as [string[]];
@@ -307,6 +313,8 @@ test(
             await goes(),
             /asks for things of this kind without saying which ones/u,
           );
+          // Two of its own, and not the one that North asks for as well.
+          assert.equal(refusedFor, '2');
           assert.equal(await s.pieces(), '2/1');
           assert.equal(await alder.cancel(), 'succeeded');
           assert.equal((await goods())[0]![0], plain[0]);
