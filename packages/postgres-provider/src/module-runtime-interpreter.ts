@@ -524,6 +524,13 @@ import {
 } from './credit-limit-fact.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
 import { hasOwnRecords, ownRecordsFor } from '../../runtime/src/role-reads.js';
+import {
+  RULE_READ_REFUSED,
+  RULE_READ_UNSURE,
+  ruleReadNotSeen,
+} from '../../runtime/src/refusal-sentences.js';
+import { LINKED_RULE_READ_POLICY_INPUT_KIND } from '../../canonical-model/src/formula-validation.js';
+import { sharedRecordFieldIds } from '../../canonical-model/src/role-choices.js';
 import { countsOthersRecords, creditLimitRules } from './credit-exposure.js';
 import { requireAgreedWithinLimit } from './credit-limit-kept.js';
 import {
@@ -564,6 +571,14 @@ import {
 const appliedChangeHeaders = new WeakMap<object, string>();
 // LINKED-STEP S1 (A3): the company a move's UPDATE returned, per request.
 const movedCompanies = new WeakMap<object, string | null>();
+/** ROLE-LINE-1: a write that has not asked yet which linked fields its rules
+ * may read. It is asked where the write is prepared, on its own connection. */
+const ASK_RULE_READS: ReadonlySet<string> = Object.freeze(new Set<string>());
+/** What a person may see changed while a write asked, or could not be asked. */
+const RULE_READS_UNSURE = 'ruleReadsUnsure';
+/** One field that a rule reads through a link, as a person may read it. */
+const ruleField = (path: BoundValidationPath) =>
+  `${path.readQueryId} ${path.fieldId}`;
 /** BOOKING-EDGES-1: the holders' reads this person was granted for a write. */
 const holderReads = new WeakMap<object, ReadonlySet<string>>();
 /** SELL-HOME-1: of a linked step's own request, the record that is pressed. */
@@ -4024,30 +4039,6 @@ export class PostgresModuleRuntimeInterpreter
             ? parsedInput.systemInput.value
             : null,
         );
-    // MAKE-STOCK-1: a rule of a raised line that reads a record the line links
-    // to is decided as when a person adds the line: with that person's own
-    // reads, in the record's company, at this write's policy.
-    const raisedLineCreate = raised?.lines?.readsLinks
-      ? parsePinnedOperationCatalog(
-          request.view.projections.operation.payload,
-        ).find(
-          (op) =>
-            op.effect.kind === 'createRecordEffect' &&
-            op.effect.entity.targetId === raised.lines!.lineEntityId,
-        )
-      : undefined;
-    const raisedLineReads = raisedLineCreate
-      ? await this.#authorizeValidationReads(
-          {
-            ...request,
-            definition: raisedLineCreate as RegisteredRecordOperationDefinition,
-          },
-          parsedInput,
-          typeof parsedInput.systemInput?.value === 'string'
-            ? parsedInput.systemInput.value
-            : null,
-        )
-      : new Set<string>();
     const actor = await this.actorIssuer.issue(request.context);
     const creating =
       request.definition.effect.kind === 'createRecordEffect' &&
@@ -4071,10 +4062,35 @@ export class PostgresModuleRuntimeInterpreter
             'inputContract' in op &&
             Boolean(op.inputContract?.quantityEntries?.length),
         ));
-    const prepareMutation = prepareMutationOnClient.bind(
-      null,
-      this.#quantityGrant(request.context, request.view, policyVersion),
+    const quantities = this.#quantityGrant(
+      request.context,
+      request.view,
+      policyVersion,
     );
+    const askedReads = new Map<string, Promise<ReadonlySet<string>>>();
+    const prepareMutation: PrepareMutation = async (
+      client,
+      written,
+      storage,
+      entity,
+      input,
+      verifying,
+      reads,
+      ...rest
+    ) =>
+      prepareMutationOnClient(
+        quantities,
+        client,
+        written,
+        storage,
+        entity,
+        input,
+        verifying,
+        reads === ASK_RULE_READS
+          ? await this.#askRuleReads(client, written, input, askedReads)
+          : reads,
+        ...rest,
+      );
     const startReads = this.#startReads(request);
     const args = [
       request.view.release.releaseId,
@@ -4175,13 +4191,13 @@ export class PostgresModuleRuntimeInterpreter
               this.#workflowRunId,
             );
           if (
-            (authorizedValidationReads.size || raisedLineReads.size) &&
+            authorizedValidationReads.size &&
             this.#documentNumbers !== 'verificationSentinel' &&
             (await lockedPolicyVersion(client, request)) !==
               request.policyVersion
           ) {
             authorizedValidationReads.clear();
-            raisedLineReads.clear();
+            authorizedValidationReads.add(RULE_READS_UNSURE);
           }
           if (readsAggregates)
             aggregatePolicyCurrent =
@@ -4724,7 +4740,10 @@ export class PostgresModuleRuntimeInterpreter
                       line,
                       derivedLine.input,
                       verifier,
-                      raisedLineReads,
+                      // MAKE-STOCK-1, ROLE-LINE-1: a rule of a line that a
+                      // button or a template makes is decided as when the
+                      // person adds the line, with that person's own reads.
+                      ASK_RULE_READS,
                       this.#boundWriteInvariants(currentStorage),
                     );
                     refuseDerivedOverflow(
@@ -6509,18 +6528,145 @@ export class PostgresModuleRuntimeInterpreter
     }
     if (reads.size) holderReads.set(request, authorized);
     if (!projection && !reads.size) return authorized;
-    for (const binding of projection
-      ? validationBindingsFor(request, input)
-      : [])
-      for (const path of binding.paths ?? [])
-        reads.set(path.readQueryId, path.readPermissionId);
-    return this.#grantedReads(
+    const paths = projection
+      ? validationBindingsFor(request, input).flatMap(
+          (binding) => binding.paths ?? [],
+        )
+      : [];
+    for (const path of paths) reads.set(path.readQueryId, path.readPermissionId);
+    await this.#grantedReads(
       view,
       reads,
       company,
       request.policyVersion,
       authorized,
     );
+    for (const field of await this.#ruleFieldsRead(
+      view,
+      paths,
+      company,
+      request.policyVersion,
+      authorized,
+    ))
+      authorized.add(field);
+    return authorized;
+  }
+
+  /** ROLE-LINE-1: the same for a write that a write makes: a line of a button,
+   * a line that follows its record. One press asks once for the same reads. */
+  async #askRuleReads(
+    client: PoolClient,
+    written: SemanticOperationExecutionRequest,
+    input: MutationInput,
+    asked: Map<string, Promise<ReadonlySet<string>>>,
+  ): Promise<ReadonlySet<string>> {
+    const paths = validationBindingsFor(written, input).flatMap(
+      (binding) => binding.paths ?? [],
+    );
+    if (!paths.length) return new Set();
+    const company =
+      input.editCompany ??
+      (typeof input.systemInput?.value === 'string'
+        ? input.systemInput.value
+        : null);
+    const key = JSON.stringify([company, paths.map(ruleField).sort()]);
+    const { view, policyVersion } = written;
+    const reads =
+      asked.get(key) ??
+      this.#decideOnWrite(client, written.context, async () =>
+        this.#ruleFieldsRead(
+          view,
+          paths,
+          company,
+          policyVersion,
+          await this.#grantedReads(
+            view,
+            new Map(
+              paths.map((path) => [path.readQueryId, path.readPermissionId]),
+            ),
+            company,
+            policyVersion,
+            new Set(),
+          ),
+        ),
+      );
+    asked.set(key, reads);
+    return reads;
+  }
+
+  /**
+   * ROLE-LINE-1: which fields the rules of a write may read through its links:
+   * of a record type this person reads (`whole`), or of a shared one that a
+   * tick of their role shows (ROLE-CHOICES-1), held in the company of the
+   * record that is written and only for a field the tick shows. Never a field
+   * that is withheld from them. It opens nothing but the linked record.
+   */
+  async #ruleFieldsRead(
+    view: SemanticOperationExecutionRequest['view'],
+    paths: readonly BoundValidationPath[],
+    company: string | null,
+    policyVersion: string | null,
+    whole: ReadonlySet<string>,
+  ): Promise<ReadonlySet<string>> {
+    if (this.#documentNumbers === 'verificationSentinel')
+      return new Set(paths.map(ruleField));
+    const read = new Set<string>();
+    if (!paths.length || !this.#validationReadPolicy) return read;
+    try {
+      const policy = await this.#validationReadPolicy(view.release.releaseId);
+      const ticks = new Map<string, boolean>();
+      const byTick = async (path: BoundValidationPath) => {
+        const known = ticks.get(path.readQueryId);
+        if (known !== undefined) return known;
+        const ask = (permissionId: string, kind: string) =>
+          authorizeCurrentPolicy(policy, view, permissionId, {
+            kind,
+            queryId: path.readQueryId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            requestId: view.requestId,
+            arguments: company === null ? {} : { legalEntityId: company },
+          });
+        const boundary = await ask(
+          QUERY_BOUNDARY_PERMISSION_ID,
+          'semanticQueryPolicyInput',
+        );
+        const tick = await ask(
+          path.readPermissionId,
+          LINKED_RULE_READ_POLICY_INPUT_KIND,
+        );
+        if (policyVersion !== null && tick.policyVersion !== policyVersion)
+          read.add(RULE_READS_UNSURE);
+        const shown =
+          boundary.decision === 'ALLOW' &&
+          tick.sharedRecord === true &&
+          (policyVersion === null || tick.policyVersion === policyVersion);
+        ticks.set(path.readQueryId, shown);
+        return shown;
+      };
+      const readable: BoundValidationPath[] = [];
+      for (const path of paths)
+        if (
+          whole.has(path.readQueryId) ||
+          (sharedRecordFieldIds(path.targetEntityId).has(path.fieldId) &&
+            (await byTick(path)))
+        )
+          readable.push(path);
+      if (!readable.length) return read;
+      const hidden = await fieldsWithheldFrom(
+        policy,
+        view,
+        readable.map(({ fieldId }) => fieldId),
+        undefined,
+        company === null ? [] : [company],
+      );
+      for (const path of readable)
+        if (!hidden.has(path.fieldId)) read.add(ruleField(path));
+      return read;
+    } catch (error) {
+      // The session's own refusal is never read as a missing permission.
+      if (isStaffSessionRefusal(error)) throw error;
+      return new Set([RULE_READS_UNSURE]);
+    }
   }
 
   /** The reads of `reads` this person holds in `company`, at `policyVersion`
@@ -9305,7 +9451,7 @@ async function refillRecord(
     verifying,
     derived.input.startedLinks
       ? await rulesRead(update, derived.input)
-      : new Set(),
+      : ASK_RULE_READS,
     writeInvariants,
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
@@ -10676,7 +10822,7 @@ async function refreshStoredTotals(
       totalsOnly: true,
     },
     verifying,
-    new Set(),
+    ASK_RULE_READS,
     writeInvariants,
   );
   // CALCULATIONS-JOINT-1 (M5): the record's approved calculations ran on the
@@ -11680,16 +11826,19 @@ export function progressEditTouchesHeaderRead(
   );
 }
 
+/** `prepareMutationOnClient` as one write lends it to the writes it makes. */
+type PrepareMutation = typeof prepareMutationOnClient extends (
+  grant: never,
+  ...rest: infer R
+) => infer T
+  ? (...rest: R) => T
+  : never;
+
 async function rederiveHeaderLines(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   request: SemanticOperationExecutionRequest,
-  prepare: typeof prepareMutationOnClient extends (
-    grant: never,
-    ...rest: infer R
-  ) => infer T
-    ? (...rest: R) => T
-    : never,
+  prepare: PrepareMutation,
   header: StorageEntity,
   headerRecordId: string,
   patch: Readonly<Record<string, ImmutableJsonValue>>,
@@ -11920,7 +12069,7 @@ async function rederiveLine(
       { view: request.view, verifying },
     ),
     verifying,
-    new Set(),
+    ASK_RULE_READS,
     writeInvariants,
   );
   const keepPartsOut = await partsOutKept(
@@ -13547,21 +13696,22 @@ async function requireFormulaValidation(
           },
         },
   );
+  const { unseen, ...linked } = await loadFormulaPaths(
+    client,
+    storage,
+    entity,
+    input,
+    bindings,
+    authorizedValidationReads,
+    keptAfterArchive(request.view.projections.operation.payload),
+    prior,
+  );
   const first = observeValidationRefusals(applicable, {
     operationId: request.definition.operationId,
     businessDate,
     values,
     evidence,
-    ...(await loadFormulaPaths(
-      client,
-      storage,
-      entity,
-      input,
-      bindings,
-      authorizedValidationReads,
-      keptAfterArchive(request.view.projections.operation.payload),
-      prior,
-    )),
+    ...linked,
     // X3: a guard is decided on the stored row every time, never skipped as
     // "nothing watched changed".
     ...(previousValues && !transitionGuard
@@ -13594,15 +13744,31 @@ async function requireFormulaValidation(
             authorizedValidationReads,
           )
         : null;
+    // ROLE-LINE-1: what this person may not see is no fault of what they typed.
+    const kept =
+      first.code === 'MODULE_VALIDATION_OPERAND_UNREADABLE'
+        ? bindings
+            .find(({ rule }) => rule.ruleId === first.ruleId)
+            ?.paths?.find((path) => unseen.has(ruleField(path)))
+        : undefined;
+    const notSeen =
+      kept &&
+      (authorizedValidationReads.has(RULE_READS_UNSURE)
+        ? RULE_READ_UNSURE
+        : ruleReadNotSeen(
+            frozenFieldLabel(storage, kept.fieldId),
+            frozenFieldLabel(storage, kept.relationId),
+          ));
     throw failure(
       // X3: false, unknown, unreadable and malformed all refuse the move
       // with one code, so an unreadable linked operand never passes and the
       // refusal tells nothing about another company's row.
       transitionGuard ? 'MODULE_TRANSITION_GUARD_REFUSED' : first.code,
-      named?.message ?? first.message,
+      named?.message ?? notSeen ?? first.message,
       first.ruleId,
       {
         fieldAnchors: JSON.stringify(first.fieldAnchors),
+        ...(notSeen ? { [RULE_READ_REFUSED]: 'true' } : {}),
         ...(named?.blocking
           ? { blocking: JSON.stringify(named.blocking) }
           : {}),
@@ -13996,7 +14162,9 @@ async function loadFormulaPaths(
     priorPaths.push(path);
     pathsByRelation.set(path.relationId, priorPaths);
   }
-  if (!pathsByRelation.size) return {};
+  /** The fields this person may not read, whatever the link holds. */
+  const unseen = new Set<string>();
+  if (!pathsByRelation.size) return { unseen };
   const relations = storage.relations.filter(
     ({ relationId, sourceEntityId }) =>
       sourceEntityId === source.entityId && pathsByRelation.has(relationId),
@@ -14056,11 +14224,13 @@ async function loadFormulaPaths(
     // is unreadable exactly as a populated unreadable link, so an empty link
     // tells a denied writer nothing.
     const relationPaths = pathsByRelation.get(relationId) ?? [];
+    for (const path of relationPaths)
+      if (!authorizedQueries.has(ruleField(path))) unseen.add(ruleField(path));
     if (
       relationPaths.some(
         (path) =>
           path.targetEntityId !== target.entityId ||
-          !authorizedQueries.has(path.readQueryId) ||
+          unseen.has(ruleField(path)) ||
           !target.columns.some(
             ({ canonicalFieldId }) => canonicalFieldId === path.fieldId,
           ),
@@ -14075,7 +14245,7 @@ async function loadFormulaPaths(
     for (const path of pathsByRelation.get(relationId) ?? []) {
       if (
         path.targetEntityId !== target.entityId ||
-        !authorizedQueries.has(path.readQueryId)
+        unseen.has(ruleField(path))
       )
         continue;
       const column = target.columns.find(
@@ -14118,7 +14288,7 @@ async function loadFormulaPaths(
         ),
       );
   }
-  return { pathValues, previousRelationKeys, relationKeys };
+  return { pathValues, previousRelationKeys, relationKeys, unseen };
 }
 
 /**
