@@ -155,8 +155,17 @@ test(
         };
         await south(p2);
         assert.equal(await y.short(y.kind), null);
-        // A second one, which the hire needs: made, and the hire is named.
-        await south(p1);
+        // A second one, which the hire needs. Its stock stays: refused for it.
+        assert.match(
+          await y.slip('1'),
+          /asks for things of this kind without saying which ones/u,
+        );
+        assert.match(
+          await keptElsewhere(w, p1, yard),
+          /Its stock still stands at the old place/u,
+        );
+        // Its shop alone is a word on its record: made, and the hire is named.
+        await w.edit(PUMP, p1, { shop: 'South' });
         assert.deepEqual(
           (await y.short(y.kind))?.lines.map((one) => [
             one.by.recordId,
