@@ -27,6 +27,8 @@ export class StepActionRefusal extends Error {
   override readonly name = 'LinkedStepRefusalError';
   readonly code = 'MODULE_LINKED_STEP_REFUSED' as const;
   readonly details: Readonly<Record<string, string>>;
+  /** LOST-UNIT-2: every action an undo would do, once they are known. */
+  needs?: readonly string[];
   constructor(
     readonly reason: LinkedStepRefusal,
     step: Pick<CompiledLinkedStep, 'stepId' | 'operationId'>,

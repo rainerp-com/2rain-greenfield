@@ -254,6 +254,7 @@ export async function createPilotApplication(options: {
       stepLate,
       heldRoles,
       recordChanges,
+      pressTold,
       recordMerges,
       recordNumbers,
     } = composeServingGateways(
@@ -509,6 +510,7 @@ export async function createPilotApplication(options: {
         stepLate: stepLate as never,
         heldRoles: heldRoles as never,
         recordChanges: recordChanges as never,
+        pressTold,
         recordMerges: recordMerges as never,
         recordNumbers: recordNumbers as never,
         ...(hosted

@@ -2,6 +2,7 @@ import type {
   OperationDiagnosticCode,
   QueryDiagnosticCode,
 } from './message-catalog.js';
+import { recordMovedOn } from './press-told.js';
 
 /**
  * ADR-0048 §2's asymmetry: `keyof typeof` closes *raised but not registered*
@@ -93,6 +94,7 @@ export type OperationMessageRef =
         OperationDiagnosticCode,
         | 'OPERATION_COST_RECORD_UNAVAILABLE'
         | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+        | 'OPERATION_RECORD_CHANGED'
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
         | 'OPERATION_STOCK_NOT_PREPARED'
@@ -105,6 +107,7 @@ export type OperationMessageRef =
       readonly code:
         | 'OPERATION_COST_RECORD_UNAVAILABLE'
         | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+        | 'OPERATION_RECORD_CHANGED'
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
         | 'OPERATION_STOCK_NOT_PREPARED'
@@ -117,6 +120,7 @@ type SubjectlessOperationDiagnosticCode = Exclude<
   OperationDiagnosticCode,
   | 'OPERATION_COST_RECORD_UNAVAILABLE'
   | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+  | 'OPERATION_RECORD_CHANGED'
   | 'OPERATION_REFUSED'
   | 'OPERATION_SLIP_WAITING'
   | 'OPERATION_STOCK_NOT_PREPARED'
@@ -204,6 +208,9 @@ export function operationMessageRef(error: unknown): OperationMessageRef {
       return { code: 'OPERATION_RELEASE_MOVED' };
     if (error.code === 'MODULE_ARCHIVE_RESTRICTED')
       return { code: 'OPERATION_ARCHIVE_HAS_DEPENDENTS' };
+    // LOST-UNIT-2: the second of two people, or a page left open too long.
+    if (recordMovedOn(error))
+      return { code: 'OPERATION_RECORD_CHANGED', subject: error.code };
     // PARTS-FROM-STOCK: plain words for the stock refusals a slip meets.
     // The refusal code stays the message's subject, as for any refusal.
     if (error.code === 'INVENTORY_STOCK_NEGATIVE')

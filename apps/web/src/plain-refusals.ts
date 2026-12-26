@@ -104,6 +104,13 @@ export const STOCK_HELD =
 const STOCK_HELD_MESSAGE =
   'Stock-reducing posting would consume inventory held by live reservations';
 
+/** LOST-UNIT-2: to somebody who may take goods and may not see what they cost.
+ * It says that costs are the reason, and nothing of them. */
+export const COSTS_NOT_SEEN =
+  'Goods that move are also booked at what they cost, and you may not see costs, so you cannot confirm this. Nothing was changed.';
+const stockClosedSentence = (through: unknown) =>
+  `Stock is closed${typeof through === 'string' ? ` through ${through.slice(0, 10)} ${through.slice(11, 16)} UTC` : ' for that day'}, and this would move goods in the closed time. Nothing was changed. Give a later day where one is asked, or ask whoever closes stock periods to open it.`;
+
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
 const MAXIMUM_SENTENCE = 600;
 
@@ -187,6 +194,15 @@ export function plainRefusalSentence(error: unknown): string | null {
     typeof error.sentence === 'string'
   )
     return error.sentence;
+  // LOST-UNIT-2: these two are raised without words of their own.
+  const { details } = error as {
+    readonly details?: Readonly<Record<string, unknown>>;
+  };
+  if (error.name === 'InventoryPostingError') {
+    if (details?.missing === 'stockCost') return COSTS_NOT_SEEN;
+    if (error.code === 'INVENTORY_PERIOD_CLOSED')
+      return stockClosedSentence(details?.closedThrough);
+  }
   // A stock posting refusal's message is "CODE: sentence".
   const code = error.code;
   const message = (

@@ -7,6 +7,7 @@
 import test, { after } from 'node:test';
 
 import { LOST_BARE_CASES } from '../helpers/lost-unit-cases.js';
+import { UNNUMBERED_CASES } from '../helpers/lost-unit-told-cases.js';
 import { lostWorld, type LostWorld } from '../helpers/lost-unit-world.js';
 
 let opened: Promise<LostWorld> | undefined;
@@ -20,5 +21,5 @@ after(async () => {
   await (await opened)?.admin.end();
 });
 
-for (const { name, run } of LOST_BARE_CASES)
+for (const { name, run } of [...LOST_BARE_CASES, ...UNNUMBERED_CASES])
   test(name, async () => run(await world()));

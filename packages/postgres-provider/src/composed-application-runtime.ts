@@ -19,6 +19,7 @@ import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
 import type { StepLateGateway } from './step-late-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
+import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { RecordNumberingGateway } from './give-numbers.js';
@@ -344,6 +345,8 @@ export interface ComposedApplicationRuntime {
   readonly heldRoles: HeldRolesGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
+  /** LOST-UNIT-2: who was faster, and which roles may. */
+  readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
   readonly recordNumbers: RecordNumberingGateway;
@@ -663,6 +666,7 @@ export async function createComposedApplicationRuntime(
       stepLate,
       heldRoles,
       recordChanges,
+      pressTold,
       recordMerges,
       recordNumbers,
     } = composeServingGateways(
@@ -727,6 +731,7 @@ export async function createComposedApplicationRuntime(
       stepLate,
       heldRoles,
       recordChanges,
+      pressTold,
       recordMerges,
       recordNumbers,
       taskInputReview: composedTaskInputReview(

@@ -1,7 +1,7 @@
 -- LOST-UNIT-1B: the booked one is lost: its use ends on the day it was lost, nothing comes back,
 -- and what stock says of it leaves by an issue of its own. And that is taken back.
 --
--- No new command, state, permission, role, table or grant. The booking engine's own `return` and
+-- No new command, state, permission, role or table. The booking engine's own `return` and
 -- `correctActuals` do both, on operations of a role whose binding says `records: losses`:
 --   return          the use ends on a stated moment, as far back as its hand-over. The unit does not
 --                   come back, so no transfer is asked for; where it had left as stock, one of its
@@ -929,6 +929,29 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.pressed_steps(uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.pressed_steps(uuid,text) TO north_star_runtime;
+
+-- LOST-UNIT-2: the names of the roles that hold all of these rights, and the reads of the cost or the
+-- tick that stands for them (0301), and that somebody has in this company, for a person who may press but not do all of it. It tells no right, no person and nothing
+-- of what a role may see; and nothing at all to who has not got the first of them, the press's own.
+CREATE FUNCTION platform.roles_holding(company uuid,rights text[],costs text[]) RETURNS TABLE (role_key text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  WITH mine AS (SELECT north_star_internal.trusted_tenant_id() t,north_star_internal.trusted_environment_id() e,
+      nullif(current_setting('north_star.principal_id',true),'')::uuid p),
+  held AS (SELECT m.principal_id,r.role_id,r.role_key,g.permission_id FROM mine
+    JOIN platform.current_policy_memberships m ON (m.tenant_id,m.environment_id)=(mine.t,mine.e)
+    JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+    JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+    WHERE m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+      AND (m.legal_entity_id IS NULL OR m.legal_entity_id=company) AND g.permission_id=ANY(rights||costs||'northstar.roles:permission.stock_cost_unseen'::text))
+  SELECT held.role_key FROM held WHERE cardinality(rights)>0
+    AND EXISTS (SELECT FROM held own,mine WHERE (own.principal_id,own.permission_id)=(mine.p,rights[1]))
+  GROUP BY held.role_id,held.role_key
+  HAVING count(DISTINCT held.permission_id) FILTER (WHERE held.permission_id=ANY(rights))=(SELECT count(DISTINCT r) FROM unnest(rights) r)
+    AND (bool_or(held.permission_id='northstar.roles:permission.stock_cost_unseen')
+      OR count(DISTINCT held.permission_id) FILTER (WHERE held.permission_id=ANY(costs))=(SELECT count(DISTINCT r) FROM unnest(costs) r)) ORDER BY 1
+$$;
+REVOKE ALL ON FUNCTION platform.roles_holding(uuid,text[],text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.roles_holding(uuid,text[],text[]) TO north_star_runtime;
 
 REVOKE ALL ON FUNCTION north_star_internal.booking_records_losses(uuid,uuid,uuid,text),
   north_star_internal.booking_loss_event(platform.booking_history),

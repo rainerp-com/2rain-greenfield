@@ -637,6 +637,7 @@ import {
 import {
   dependentEntity,
   dependentsSentence,
+  COSTS_NOT_SEEN,
   plainRefusalSentence,
 } from './plain-refusals.js';
 import type {
@@ -647,6 +648,12 @@ import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-step.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
 import { setFieldNames, stepActionLine } from './step-actions.js';
+import {
+  meanwhileWords,
+  recordMovedOn,
+  rolesWords,
+  type PressToldGateway,
+} from './press-told.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -1638,6 +1645,8 @@ export interface SurfaceRuntimeGateways {
   readonly heldRoles?: HeldRolesPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
+  /** LOST-UNIT-2: who was faster, and which roles may. */
+  readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
   /** NUMBER-OWN-1: numbers for records from before their type had them. */
@@ -11880,6 +11889,74 @@ async function submitSurfaceRuntimeIntentInContext(
       told,
     );
   };
+  /**
+   * LOST-UNIT-2: somebody did this, or something else, between the page the
+   * person had and their press. Null: nothing is known of it.
+   */
+  const changedMeanwhile = async (
+    revision: unknown,
+    /** Only where it was this very action. */
+    same = false,
+    reference?: string,
+  ): Promise<SurfaceRuntimeResponse | null> => {
+    // An issue's yes sends back only what was reviewed, with its revision.
+    const read = Number(
+      revision ??
+        submission.expectedRevision ??
+        (input as SurfaceOperationInput | undefined)?.expectedRevision,
+    );
+    if (!submission.recordId || !Number.isSafeInteger(read) || read < 1)
+      return null;
+    const since = await gateways.pressTold
+      ?.changedSince(
+        view,
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0] ?? null,
+        {
+          entityId: binding.query.sourceEntityId,
+          recordId: submission.recordId,
+        },
+        operation.operationId,
+        read,
+      )
+      .catch(() => null);
+    return since && (since.same || !same)
+      ? {
+          statusCode: 409,
+          html: plainRefusalPage(
+            `${operation.label}: ${since.same ? 'done already' : 'not done'}`,
+            meanwhileWords(since),
+            backHere(requestUrl),
+            reference,
+          ),
+        }
+      : null;
+  };
+  /** A review that could not be drawn: why. That access is denied is said for a
+   * missing right alone. */
+  const reviewRefused = async (
+    error: unknown,
+  ): Promise<SurfaceRuntimeResponse> => {
+    const ref = operationMessageRef(error);
+    if (ref.code === 'OPERATION_PERMISSION_DENIED')
+      return operationDiagnostic(ref.code, 403);
+    const plain = plainRefusalSentence(error);
+    if (plain)
+      return {
+        statusCode: 422,
+        html: plainRefusalPage(
+          `${operation.label}: not done`,
+          plain,
+          backHere(requestUrl),
+        ),
+      };
+    return (
+      (await changedMeanwhile(undefined)) ??
+      renderApplicationDiagnostic(422, ref)
+    );
+  };
   const showIssue = async (changed = false, rechoose?: string) => {
     // PREPAID-SPREAD-1: a company's own page names no company beside it; the
     // months of a company are reviewed on its record, so the record is it.
@@ -12121,15 +12198,17 @@ async function submitSurfaceRuntimeIntentInContext(
         error instanceof Error &&
         error.message === 'openItem.unavailable'
       )
-        return {
-          statusCode: 422,
-          html: plainRefusalPage(
-            `${operation.label}: not done`,
-            'This changed while you confirmed it, so nothing was done here. Somebody else may have issued it just now. Open it again to see how it stands; if it is still a draft, try again.',
-            backHere(requestUrl),
-          ),
-        };
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+        return (
+          (await changedMeanwhile(undefined)) ?? {
+            statusCode: 422,
+            html: plainRefusalPage(
+              `${operation.label}: not done`,
+              'This changed while you confirmed it, so nothing was done here. Somebody else may have issued it just now. Open it again to see how it stands; if it is still a draft, try again.',
+              backHere(requestUrl),
+            ),
+          }
+        );
+      return reviewRefused(error);
     }
   };
   // LINKED-STEP S1 (A6): a move that also does a linked step is reviewed by
@@ -12718,7 +12797,45 @@ async function submitSurfaceRuntimeIntentInContext(
                   line.targetRecordId,
                   company ?? '',
                 );
-          return stepActionLine(await withNames(line), {
+          // LOST-UNIT-2: which button of an undo was refused, and who may do
+          // the whole of it, by role.
+          const refusedId =
+            line.refusal instanceof Error &&
+            line.refusal.name === 'SemanticOperationPolicyDeniedError'
+              ? String(
+                  (line.refusal as Error & { operationId?: unknown })
+                    .operationId,
+                )
+              : null;
+          const refused =
+            line.needs && refusedId
+              ? catalog.find((op) => op.operationId === refusedId)
+              : undefined;
+          const refusedOn =
+            refused?.readBackQueryId &&
+            registeredSemanticQueryFromPinnedView(view, refused.readBackQueryId)
+              ?.sourceEntityId;
+          const forRight =
+            line.outcome === 'permission' ||
+            plainRefusalSentence(line.refusal) === COSTS_NOT_SEEN;
+          const roles =
+            forRight && company
+              ? await gateways.pressTold
+                  ?.rolesFor(view, company, [
+                    operation.operationId,
+                    ...ownSteps.flatMap(({ acts, operationId }) =>
+                      acts === 'takeBack' ? [] : [operationId],
+                    ),
+                    ...(line.needs ?? []),
+                  ])
+                  .catch(() => undefined)
+              : undefined;
+          const said = stepActionLine(await withNames(line), {
+            ...(refused
+              ? {
+                  denied: `“${refused.label ?? 'a button'}”${refusedOn ? ` on ${targetLabel(refusedOn).toLowerCase()}` : ''}`,
+                }
+              : {}),
             kind: kind ?? 'makeRecord',
             step: step?.label ?? 'A step',
             target: own
@@ -12788,6 +12905,7 @@ async function submitSurfaceRuntimeIntentInContext(
               ? { sets: setFieldNames(line, catalog, stepFieldLabels(view)) }
               : {}),
           });
+          return roles ? `${said} ${rolesWords(roles, operation.label)}` : said;
         }),
       );
       const summary = linkedStepSummary(
@@ -12873,10 +12991,12 @@ async function submitSurfaceRuntimeIntentInContext(
         );
       }
       if (!prepared.grant || !summary.confirmable)
-        return {
-          statusCode: 422,
-          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p>${whenForm}${questions()}</main>`,
-        };
+        return (
+          (await changedMeanwhile(undefined, true)) ?? {
+            statusCode: 422,
+            html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p>${whenForm}${questions()}</main>`,
+          }
+        );
       // A time that cannot be used is put right before there is a yes.
       if (when?.problem)
         return {
@@ -12918,8 +13038,8 @@ async function submitSurfaceRuntimeIntentInContext(
           (await stillToComeFields(operation.operationId)) +
           (follows ? followsFields(follows.sentences, follows.digest) : ''),
       );
-    } catch {
-      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    } catch (error) {
+      return reviewRefused(error);
     }
   };
   let input: SurfaceOperationInput;
@@ -13205,6 +13325,23 @@ async function submitSurfaceRuntimeIntentInContext(
   }
 
   let result;
+  const invokeReviewed = () =>
+    gateways.operationGateway.invoke(
+      view,
+      semanticOperationRequestFor(
+        operation,
+        input,
+        submission.confirmationGrant ?? null,
+        submission.idempotencyKey ?? '',
+      ),
+      gateways.operationMediation.issueInvocation(
+        view,
+        'UI',
+        undefined,
+        undefined,
+        followsReadOf(submission),
+      ),
+    );
   try {
     const used =
       issue && submission.creditApplyGrant
@@ -13228,22 +13365,20 @@ async function submitSurfaceRuntimeIntentInContext(
             gateways.operationMediation.issueInvocation(view, 'UI'),
           )
         )[0]!
-      : await gateways.operationGateway.invoke(
-          view,
-          semanticOperationRequestFor(
-            operation,
-            input,
-            submission.confirmationGrant ?? null,
-            submission.idempotencyKey ?? '',
-          ),
-          gateways.operationMediation.issueInvocation(
-            view,
-            'UI',
-            undefined,
-            undefined,
-            followsReadOf(submission),
-          ),
-        );
+      : await invokeReviewed().catch((error: unknown) => {
+          // LOST-UNIT-2: the other half of a double click was faster. The same
+          // request again reads the answer of the first; any other press is
+          // refused as before.
+          if (
+            submission.idempotencyKey &&
+            (recordMovedOn(error) ||
+              ['stale', 'tryAgain'].includes(
+                linkedStepRefusalReason(error) ?? '',
+              ))
+          )
+            return invokeReviewed();
+          throw error;
+        });
   } catch (error) {
     // RECORD-FOLLOWS-1: nothing is saved until the person read all of it. A
     // board has no form to come back to: its card says where to do it.
@@ -13491,6 +13626,18 @@ async function submitSurfaceRuntimeIntentInContext(
           ),
         };
     }
+    // LOST-UNIT-2: who did it already, or what they did meanwhile.
+    const meanwhile = [
+      'OPERATION_RECORD_CHANGED',
+      'OPERATION_REFUSED',
+    ].includes(ref.code)
+      ? await changedMeanwhile(
+          input.expectedRevision,
+          false,
+          ref.code === 'OPERATION_RECORD_CHANGED' ? ref.subject : undefined,
+        )
+      : null;
+    if (meanwhile) return meanwhile;
     return renderApplicationDiagnostic(
       ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
       ref,
@@ -15468,6 +15615,7 @@ function operationDiagnostic(
     OperationDiagnosticCode,
     | 'OPERATION_COST_RECORD_UNAVAILABLE'
     | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+    | 'OPERATION_RECORD_CHANGED'
     | 'OPERATION_REFUSED'
     | 'OPERATION_SLIP_WAITING'
     | 'OPERATION_STOCK_NOT_PREPARED'
@@ -18910,8 +19058,10 @@ function plainRefusalPage(
   title: string,
   sentence: string,
   back?: string,
+  /** LOST-UNIT-2: the refusal's own code, for whoever looks into it. */
+  reference?: string,
 ): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p>${back === undefined ? '' : `<a class="secondary-action" href="${escapeHtml(back)}">Back</a>`}</main></div></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><div class="standalone__card"><main role="alert" data-plain-refusal><h1>${escapeHtml(title)}</h1><p>${escapeHtml(sentence)}</p>${reference ? `<p class="reference">Reference: <code>${escapeHtml(reference)}</code></p>` : ''}${back === undefined ? '' : `<a class="secondary-action" href="${escapeHtml(back)}">Back</a>`}</main></div></body></html>`;
 }
 
 export function renderApplicationDiagnostic(

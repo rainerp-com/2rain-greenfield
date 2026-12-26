@@ -367,23 +367,6 @@
       ]
     },
     {
-      "name": "loser-at-the-invoice",
-      "claim": "Who loses against a list at the same draft reads that nothing was done and that he may try again, not that he has no right.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "        error.message === 'openItem.unavailable'\n      )\n        return {",
-      "replacement": "        error.message === 'openItem.gone'\n      )\n        return {",
-      "test": {
-        "files": ["test/postgres/step-posting-locks.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/step-posting-locks.test.ts",
-          "name": "B5: Issue by hand of the very draft that the list bills onto, and the list comes first: he is done, the other one reads that it changed and does nothing, and the database ends nobody",
-          "expected": "Access denied"
-        }
-      ]
-    },
-    {
       "name": "plan-series-key-beside-issue",
       "claim": "Issue by hand holds the number series and then wants the books. The mutant’s plan takes another key, holds the books and then wants the series.",
       "file": "db/migrations/0272_ledger_entry_plans.sql",

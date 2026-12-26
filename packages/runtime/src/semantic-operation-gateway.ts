@@ -1279,6 +1279,9 @@ export interface LinkedActionReviewLine {
   readonly notes?: readonly string[];
   /** The action's own refusal, for the page to put in words. */
   readonly refusal?: unknown;
+  /** LOST-UNIT-2: every action that was to be done here, of an undo that a
+   * part refused. */
+  readonly needs?: readonly string[];
 }
 
 /** STEPS-1 (c): a draft an action step made, read while the list runs. */
@@ -4887,11 +4890,16 @@ export class SemanticOperationGateway {
               return;
             }
             if (kind === 'takeBack') {
+              const needs: string[] = [];
               const taken = await this.#takeBack(view, invocation, {
                 definition,
                 request,
                 step,
                 recordId: told.targetRecordId,
+                needs,
+              }).catch((error: unknown) => {
+                if (error instanceof StepActionRefusal) error.needs = needs;
+                throw error;
               });
               if (!taken) return;
               if (rehearse)
@@ -5316,6 +5324,8 @@ export class SemanticOperationGateway {
       readonly request: SemanticOperationRequestEnvelope;
       readonly step: CompiledLinkedStep;
       readonly recordId: string;
+      /** Filled with every action the plan does. */
+      readonly needs: string[];
     },
   ): Promise<{
     readonly draft: StepDraft;
@@ -5343,6 +5353,18 @@ export class SemanticOperationGateway {
       executor.takeBackRefusal?.bind(executor),
     );
     if (!plan) return null;
+    list.needs.push(
+      ...[
+        ...plan.invoices,
+        ...plan.moves,
+        ...plan.removes,
+        ...(plan.loss ? [plan.loss] : []),
+      ].map(({ operationId }) => operationId),
+      ...plan.slips.flatMap((slip) => [
+        slip.draftOperationId,
+        slip.confirmOperationId,
+      ]),
+    );
     const catalog = readPinnedOperationCatalog(view);
     const asksPerson = (operationId: string) =>
       catalog.find((op) => op.operationId === operationId)?.confirmation ===
@@ -5984,6 +6006,9 @@ export class SemanticOperationGateway {
                 ...line,
                 outcome,
                 refusal: (error as { cause?: unknown }).cause,
+                ...(error instanceof StepActionRefusal && error.needs
+                  ? { needs: error.needs }
+                  : {}),
               }
             : line,
         ),
