@@ -62,3 +62,4 @@ Base: the head of packet/BATCH-276. Merge its later commits when they come; once
 2. Two controls (money): the followed customer, and the order of the rules.
 3. The measured time of a save of 30 lines in the record, normal and refused.
 These go in together with whatever the join review of the whole batch (BATCH-277, still being read) asks for.
+- PICK-LIST-1: BUILT, record final: merge `1e29cfc5b` (record only since 239832c34). BATCH-276's newest head is `8f2afafe9` (one test waits a second longer): merge it.
