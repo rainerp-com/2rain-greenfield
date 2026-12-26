@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { sharedRecordPermissionId } from '../../packages/canonical-model/src/role-choices.js';
 import {
   SHARED_NAMES_PERMISSION_ID,
   SHARED_NAMES_RESOURCE_ID,
@@ -220,7 +221,7 @@ test(
           { name: 'Order 7' },
           { client: farm },
         );
-        const asked = await add(
+        const askedLine = await add(
           'request_lines',
           { line_number: '1', quantity: '6' },
           { parent: order, part: filter },
@@ -233,7 +234,7 @@ test(
         await add(
           'slip_lines',
           { line_number: '1', quantity: '3' },
-          { parent: slip, part: filter, asked_line: asked },
+          { parent: slip, part: filter, asked_line: askedLine },
         );
         let first: Awaited<ReturnType<typeof made>>;
         let original: Buffer;
@@ -690,6 +691,178 @@ test(
             });
             inOrder(named.text, ['3', 'Filter 10 inch', 'F-10', 'F-10']);
             assert.equal((await first.open({ as: 'buyer' })).status, 200);
+          },
+        );
+
+        const buyerId = () =>
+          app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=buyer' } },
+            (view) => view.principalId,
+          );
+        const asked = async (...args: Parameters<typeof press>) => {
+          const response = await press(...args);
+          const answer = (await response.json()) as {
+            message: string;
+            without: string;
+          };
+          return { status: response.status, ...answer };
+        };
+        await t.test(
+          'a tick of the role that shows items serves too, without the right to read them',
+          async (one) => {
+            const at = [tenantId, environmentId, await buyerId()];
+            const roles = (
+              await pool.query<{ role: string }>(
+                `SELECT role_id::text AS role FROM platform.current_policy_memberships
+                  WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND legal_entity_id IS NOT NULL AND revoked_at IS NULL`,
+                at,
+              )
+            ).rows.map(({ role }) => role);
+            const taken = (when: string) =>
+              pool.query(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at=${when} WHERE role_id=ANY($1::uuid[]) AND permission_id=$2`,
+                [roles, `${NS}permission.item_read`],
+              );
+            assert.ok((await taken('clock_timestamp()')).rowCount);
+            one.after(() => taken('NULL'));
+            const mark = sharedRecordPermissionId(`${NS}entity.item`)!;
+            await pool.query(
+              `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+               SELECT $1,$2,id,$4,$5 FROM unnest($3::uuid[]) id`,
+              [tenantId, environmentId, roles, mark, `${NS}entity.item`],
+            );
+            const { text } = await made('slip', slip, papers.slip.templateId, {
+              as: 'buyer',
+            });
+            inOrder(text, ['3', 'Filter 10 inch', 'F-10', 'F-10']);
+            assert.equal((await first.open({ as: 'buyer' })).status, 200);
+            await pool.query(
+              'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE permission_id=$1',
+              [mark],
+            );
+            assert.equal((await first.open({ as: 'buyer' })).status, 404);
+          },
+        );
+
+        await t.test(
+          'the record between may not be read: what stands behind it is not told',
+          async (one) => {
+            const back = await withdraw(`${NS}permission.custom_request_read`);
+            one.after(back);
+            const question = await asked('slip', slip, papers.slip.templateId);
+            assert.equal(question.status, 409, question.message);
+            assert.match(
+              question.message,
+              /may not see: “Request · Name”, “Request · Client · Name”/u,
+            );
+            // Another right goes before the second press: it is asked anew.
+            const items = await withdraw(`${NS}permission.item_read`);
+            one.after(items);
+            const second = await press(
+              'slip',
+              slip,
+              papers.slip.templateId,
+              undefined,
+              question.without,
+            );
+            assert.equal(second.status, 409, 'a yes to a shorter list');
+          },
+        );
+
+        await t.test(
+          'a letter the paper cannot show is named by its place',
+          async () => {
+            const client = await add('client', { name: 'Łukasz' });
+            const record = await add('slip', { name: 'Slip L' }, { client });
+            const refused = await asked('slip', record, papers.slip.templateId);
+            assert.equal(refused.status, 422);
+            assert.equal(
+              refused.message,
+              '“Client · Name” holds the character “Ł”, which the printed document cannot show. Nothing was made.',
+            );
+            await rename('client', client, { name: 'Lukas' });
+            await add(
+              'slip_lines',
+              { line_number: '1', quantity: '1' },
+              { parent: record, part: await item('Ωμέγα', 'O-1') },
+            );
+            const again = await asked('slip', record, papers.slip.templateId);
+            assert.equal(again.status, 422);
+            assert.match(
+              again.message,
+              /^“Part · Item name” in “In the box”, line 1, holds the character “Ω”/u,
+            );
+          },
+        );
+
+        await t.test(
+          'an old paper opens after the list of linked records was taken away',
+          async () => {
+            const { rows } = await pool.query<{ ok: boolean[] }>(
+              `WITH who AS MATERIALIZED (SELECT set_config('north_star.tenant_id',$1,true) AS t, set_config('north_star.environment_id',$2,true) AS e,
+                  set_config('north_star.principal_id',$3,true) AS p),
+                kept AS MATERIALIZED (SELECT platform.document_app(who.t::uuid,who.e::uuid,v.release_id) AS made, one FROM who,
+                  platform.document_versions v, jsonb_array_elements(v.generated_source->'linkedNames') one
+                  WHERE who.p IS NOT NULL AND v.version_id=$4 AND one->>'queryId'=$5 LIMIT 1),
+                gone AS (SELECT made, one, jsonb_set(made,'{queries}',(SELECT jsonb_agg(q) FROM jsonb_array_elements(made->'queries') q
+                  WHERE q->>'queryId'<>$5)) AS today FROM kept)
+              SELECT ARRAY[platform.document_names_allowed(today,made,one,$6,false),
+                platform.document_names_allowed(today,made,one,$6,true),
+                platform.document_names_allowed(today,made || jsonb_build_object('roleReads',jsonb_build_array(jsonb_build_object('entityId',one->'entityId'))),one,$6,false),
+                platform.document_names_allowed(made,made,one,$6,true),
+                platform.document_names_allowed(made,made,jsonb_set(one,'{companyId}',to_jsonb($1::text)),$6,false)] AS ok FROM gone`,
+              [
+                tenantId,
+                environmentId,
+                await app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) => view.principalId,
+                ),
+                first.versionId,
+                query('client_list'),
+                COMPANY,
+              ],
+            );
+            assert.deepEqual(
+              rows[0]!.ok,
+              // Opened later, yes; made anew, no; not where some role saw only a
+              // part of those records, which nothing tells apart any more; made
+              // with the list, yes; a record of another company, never.
+              [true, false, false, true, false],
+              'who opens a paper by the design it was made with',
+            );
+          },
+        );
+
+        await t.test(
+          'two hundred lines of its own are printed, three hundred and one are refused',
+          async () => {
+            const record = await add('slip', { name: 'Slip 200' });
+            const lines = (from: number, to: number) =>
+              Promise.all(
+                [0, 1, 2, 3].map(async (lane) => {
+                  for (let n = from + lane; n < to; n += 4)
+                    await add(
+                      'slip_lines',
+                      { line_number: String(n + 1), quantity: String(n + 1) },
+                      { parent: record, part: n % 2 ? belt : filter },
+                    );
+                }),
+              );
+            await lines(0, 200);
+            const whole = await made('slip', record, papers.slip.templateId);
+            const box = whole.text.slice(whole.text.indexOf('In the box'));
+            assert.equal(box.split('B-2').length - 1, 100);
+            assert.equal(box.split('Filter 10 inch').length - 1, 100);
+            for (const n of [1, 100, 101, 200])
+              assert.match(box, new RegExp(`(^|\\D)${String(n)}(\\D|$)`, 'u'));
+            await lines(200, 301);
+            const refused = await asked('slip', record, papers.slip.templateId);
+            assert.equal(refused.status, 422);
+            assert.match(
+              refused.message,
+              /has 301 lines and a paper prints at most 300/u,
+            );
           },
         );
 

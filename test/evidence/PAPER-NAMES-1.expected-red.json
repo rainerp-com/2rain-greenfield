@@ -3,6 +3,40 @@
   "packet": "PAPER-NAMES-1",
   "entries": [
     {
+      "name": "paper-names-signature-told",
+      "claim": "Who may not read a linked record printed on a signed paper is told neither the paper's name nor who signed it, and gets no bundle.",
+      "file": "db/migrations/0346_paper_names.sql",
+      "original": "      WHERE NOT platform.document_names_right(made.app,one->>'queryId',co::text)))",
+      "replacement": "      WHERE made.app IS NULL AND NOT platform.document_names_right(made.app,one->>'queryId',co::text)))",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the total has its own permission, then the customer reads and signs it",
+          "expected": "the signatures of a paper with an unseen name"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-other-company",
+      "claim": "The database opens no paper with a linked record of another company than the paper's.",
+      "file": "db/migrations/0346_paper_names.sql",
+      "original": "    OR (one->>'companyId' IS NOT NULL AND one->>'companyId' IS DISTINCT FROM scope)\n    OR (making",
+      "replacement": "    OR (making",
+      "test": {
+        "files": ["test/postgres/paper-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-names.test.ts",
+          "name": "an old paper opens after the list of linked records was taken away",
+          "expected": "who opens a paper by the design it was made with"
+        }
+      ]
+    },
+    {
       "name": "paper-names-place-unsaid",
       "claim": "A place of a linked record that the maker may not see is named to them before the paper is made.",
       "file": "packages/postgres-provider/src/document-linked-names.ts",

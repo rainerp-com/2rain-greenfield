@@ -57,6 +57,7 @@ export const printsLinkedNames = (
 /** What says who or what a record is. A number with decimals may be money. */
 const PRINTED_KINDS: ReadonlySet<string> = new Set([
   'textFieldType',
+  'addressFieldType',
   'integerFieldType',
   'enumFieldType',
   'booleanFieldType',
@@ -68,14 +69,25 @@ const numbersOf = new WeakMap<object, ReadonlySet<string>>();
 /**
  * The text fields that hold another record's own number, as the pages say it:
  * each stands there with the list its name is read from (`reference`). Printed,
- * such a field would say 36 signs that mean nothing to anybody.
+ * such a field would say 36 signs that mean nothing to anybody. The shipped
+ * types hold some that no page names (an item's preferred supplier, who counted
+ * the stock): there every text field called `..._id` is one, a unit's code apart.
+ * A field an owner added is `custom_...` and is never taken for one by its name.
  */
 export function recordNumberFieldIds(
-  definition: Pick<PaperDefinition, 'surfaces'>,
+  definition: Pick<PaperDefinition, 'surfaces' | 'fields'>,
 ): ReadonlySet<string> {
   const known = numbersOf.get(definition);
   if (known) return known;
-  const found = new Set<string>();
+  const found = new Set<string>(
+    definition.fields
+      .filter(
+        ({ fieldId, fieldType }) =>
+          fieldType.kind === 'textFieldType' &&
+          /:field\.(?!custom_)[a-z0-9_]+(?<!_unit)_id$/u.test(fieldId),
+      )
+      .map(({ fieldId }) => fieldId),
+  );
   const walk = (node: unknown): void => {
     if (Array.isArray(node)) return node.forEach(walk);
     if (typeof node !== 'object' || node === null) return;

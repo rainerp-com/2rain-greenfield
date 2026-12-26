@@ -254,7 +254,7 @@
     {
       "name": "generated-pdf-child-set-completeness",
       "claim": "Publication verifies the live child set even when the render captured no rows.",
-      "file": "db/migrations/0324_papers_linked.sql",
+      "file": "db/migrations/0346_paper_names.sql",
       "original": "  IF verify_revision AND relation IS NOT NULL THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -272,7 +272,7 @@
     {
       "name": "generated-pdf-retained-field-classification",
       "claim": "A selected same-record confidential field is denied by SQL.",
-      "file": "db/migrations/0324_papers_linked.sql",
+      "file": "db/migrations/0346_paper_names.sql",
       "original": "        AND f->>'classification' IN ('public','internal')\n",
       "replacement": "",
       "test": {

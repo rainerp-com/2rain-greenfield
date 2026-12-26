@@ -38,6 +38,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { hasAddress } from './address-storage.js';
 import {
   documentQueryDigest,
   documentSourceField,
@@ -85,6 +86,24 @@ const batches = <T>(all: readonly T[], size: number): readonly T[][] =>
   Array.from({ length: Math.ceil(all.length / size) }, (_, index) =>
     all.slice(index * size, (index + 1) * size),
   );
+
+/** A field of a list, as `documentSourceField` finds it; an address too, whose
+ * column holds the text of it. */
+const sourceField: typeof documentSourceField = (
+  context,
+  query,
+  entity,
+  fieldId,
+) => {
+  const field = context.fields.get(fieldId);
+  return field?.fieldKind === 'addressFieldType' &&
+    hasAddress(entity, fieldId) &&
+    (field.classification === 'public' ||
+      field.classification === 'internal') &&
+    query.selections.some((selection) => selection.fieldId === fieldId)
+    ? { ...field, fieldId }
+    : documentSourceField(context, query, entity, fieldId);
+};
 
 /** What of one list the person may be told: null when nothing at all. */
 interface Access {
@@ -466,7 +485,7 @@ export function linkedNamesReader({
         {
           values: {
             // An address is stored in parts and said by its whole text.
-            [fieldId]: (authority.fieldKind === 'textFieldType' &&
+            [fieldId]: (authority.fieldKind === 'addressFieldType' &&
             typeof value === 'object' &&
             'text' in value
               ? value.text
@@ -586,7 +605,7 @@ export function linkedNamesReader({
         entityId: query.sourceEntityId,
         companyId,
         fields: [...new Set(fieldIds)].map((fieldId) =>
-          documentSourceField(context, query, entity, fieldId),
+          sourceField(context, query, entity, fieldId),
         ),
         recordIds: [...recordIds].sort(),
       });
@@ -633,7 +652,7 @@ export function linkedNamesReader({
       const entity = context.storage.entities.find(
         ({ entityId }) => entityId === seen.query.sourceEntityId,
       )!;
-      const authority = documentSourceField(
+      const authority = sourceField(
         context,
         seen.query,
         entity,

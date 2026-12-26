@@ -50,6 +50,7 @@ export const SLIP_TYPES = [
       required: false,
     },
   ]),
+  link('client', 'Rep', '=party'),
   type('Request', [text('Name', true)]),
   link('request', 'Client', 'client'),
   {

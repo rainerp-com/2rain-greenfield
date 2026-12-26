@@ -9,7 +9,9 @@ import test from 'node:test';
 
 import {
   LINKED_NAME_SURFACE_READER,
+  linkedLabelOf,
   placeToken,
+  recordNumberFieldIds,
 } from '../../packages/canonical-model/src/linked-names.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import {
@@ -17,6 +19,7 @@ import {
   parseCustomizationPatch,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { catalogDefinition } from '../../packages/customization/src/catalog-definition.js';
 import { documentTemplatePromptLines } from '../../packages/customization/src/ai-draft.js';
 import {
   canReviseTemplateInForm,
@@ -105,9 +108,47 @@ test('the fields of linked records are offered in the words of the lists, one an
   assert.deepEqual(
     all.filter(
       ({ label, kind }) =>
-        /pay|credit|cost|price/iu.test(label) || /Decimal|money/u.test(kind),
+        /hourly pay|· credit$|cost|price/iu.test(label) ||
+        /Decimal|money|quantity/u.test(kind),
     ),
     [],
+  );
+});
+
+test('no choice of any type prints another record’s number, and an import of one is refused', () => {
+  const numbers = recordNumberFieldIds(catalogDefinition(authored) as never);
+  const stored = [
+    'shipment_line_item_id',
+    'sales_order_line_item_id',
+    'sales_order_customer_party_id',
+    'customer_invoice_customer_party_id',
+    'party_default_salesperson_party_id',
+    'item_preferred_supplier_id',
+  ];
+  for (const one of stored)
+    assert.ok(numbers.has(`northstar.app:field.${one}`), one);
+  for (const type of paperTargets(authored))
+    for (const source of [
+      ...type.queries,
+      ...type.tables,
+      ...(type.linked ?? []),
+      ...(type.linked ?? []).flatMap(({ lines }) => lines),
+    ])
+      for (const { label, fieldId } of [
+        ...source.fields,
+        ...(source.names ?? []),
+      ])
+        assert.ok(
+          !numbers.has(fieldId.split('>').at(-1)!),
+          `${type.label}: ${label}`,
+        );
+  const copy = structuredClone(paper(authored, 'slip'));
+  const table = copy.layout.find((block) => block.kind === 'table')!;
+  table.columns.at(-1)!.fieldId =
+    'northstar.app:field.item_preferred_location_id';
+  assert.throws(
+    () => release(copy),
+    /it holds the number of another record, not its name/u,
   );
 });
 
@@ -234,6 +275,38 @@ test('an import is refused what the form does not offer', () => {
   );
 });
 
+test('what a role does not see, a field or the records of others, is on no paper: the two are refused together', () => {
+  const hides = (restriction: object) => [
+    {
+      kind: 'saveStaffRole',
+      role: {
+        roleKey: 'rep',
+        label: 'Rep',
+        applicationPermissions: ['northstar.app:permission.custom_client_read'],
+      },
+    },
+    {
+      kind: 'declareRoleReads',
+      roleKey: 'rep',
+      entity: entity('client'),
+      hiddenFields: [],
+      ...restriction,
+    },
+  ];
+  const address = hides({ hiddenFields: [field('client_address')] });
+  const others = hides({ ownBy: relation('client_rep') });
+  assert.throws(
+    () => release(paper(authored, 'slip'), ...address),
+    /a printed paper \(“Packing slip”\) would still show it/u,
+  );
+  assert.throws(() => release(...address, paper(authored, 'slip')), /Address/u);
+  for (const both of [
+    [paper(authored, 'slip'), ...others],
+    [...others, paper(authored, 'slip')],
+  ])
+    assert.throws(() => release(...both), /own records of Client/u);
+});
+
 test('the approver reads whose field it is, and what a paper keeps', () => {
   const drafted = paper(authored, 'slip');
   const words = renderReleaseDiff({
@@ -295,6 +368,14 @@ test('a long name stands on more lines of its own column', async () => {
   const text = documentPdfText(pdf).replace(/\s+/gu, ' ');
   assert.ok(text.includes(long), text);
   assert.ok(text.indexOf('Belt') > text.indexOf('northern plant'));
+});
+
+test('a field printed as its own and through a link is named both ways', () => {
+  const via = [{ relationId: 'a:r.parent', queryId: 'a:q.list' }];
+  const own = { kind: 'field' as const, fieldId: 'a:f.name', label: 'Name' };
+  const layout = [own, { ...own, label: 'Parent · Name', via }];
+  assert.equal(linkedLabelOf({ layout }, 'a:f.name'), 'Name, Parent · Name');
+  assert.equal(linkedLabelOf({ layout: [own] }, 'a:f.name'), undefined);
 });
 
 test('one place is called by its links and its field', () => {

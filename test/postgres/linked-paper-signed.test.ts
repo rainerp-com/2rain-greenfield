@@ -27,6 +27,7 @@ import { HIRE, JOB, stageField } from '../helpers/linked-paper-design.js';
 import { signerOf } from '../helpers/signed-record.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
+const PARTY_NAME = id('field.party_name');
 const WAITS =
   /Agree waits for the customer's signature on this version\. If it was signed before the last change or move, void that signature, make a new PDF and ask again\./u;
 
@@ -48,7 +49,11 @@ test(
         true,
       );
       assert.ok(applied.status === 'applied', JSON.stringify(applied));
-      const signed = JOB.paper(applied.authored);
+      // PAPER-NAMES-1: and the name of the customer, through the link.
+      const signed = JOB.paper(applied.authored, {
+        ...JOB.edit,
+        fields: [...JOB.edit.fields, `${JOB.customer}>${PARTY_NAME}`],
+      });
       const answered = HIRE.paper(applied.authored);
       // The owner names no stage to leave out, so each stands on the paper.
       const staged = HIRE.paper(applied.authored, {
@@ -269,6 +274,16 @@ test(
           ])
             assert.ok(text.includes(words), `${words} in\n${text}`);
           assert.match(await agree(job.local, job.record), WAITS);
+          // Renamed while the link is open: the same paper, still to be signed.
+          const customer = await f.world.read('party', f.morgan);
+          const was = String(customer.values[PARTY_NAME]);
+          assert.ok(text.includes(`Customer · Name: ${was}`), text);
+          await update('party', f.morgan, { name: 'Maple Farm' });
+          assert.ok(
+            Buffer.from((await f.read(invite.handle)).rows[0]!.bytes).equals(
+              bytes,
+            ),
+          );
           await sign(invite);
 
           // A section changed after the signature: the signed copy is as it
@@ -319,6 +334,36 @@ test(
               `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
               [id(`permission.${job.part}_read`)],
             );
+          // Who may not read the customer is told neither the paper's name nor
+          // who signed it, and the database gives no bundle.
+          const client = (at: string) =>
+            f.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
+              [id('permission.party_read')],
+            );
+          const lines = async () =>
+            (
+              await f.app.runtime.entry.run({}, (view) =>
+                f.app.runtime.documents!.signatures!(
+                  view,
+                  {
+                    surfaceId: id(`surface.${job.local}_detail`),
+                    recordId: job.record,
+                    companyId: company,
+                  },
+                  [],
+                ),
+              )
+            ).lines;
+          await client('clock_timestamp()');
+          assert.deepEqual(
+            await lines(),
+            [],
+            'the signatures of a paper with an unseen name',
+          );
+          await assert.rejects(bundle(), /record is unavailable/u);
+          await client('NULL');
+          assert.equal((await lines()).length, 1);
           // Without the list itself the database does not give the signature.
           await read('clock_timestamp()');
           await assert.rejects(bundle(), /record is unavailable/u);
