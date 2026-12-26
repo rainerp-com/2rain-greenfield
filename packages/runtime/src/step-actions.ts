@@ -18,7 +18,7 @@ import {
   linkableAction,
 } from '../../canonical-model/src/linked-step.js';
 import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
-import { storedPressNotes, type PressSentence } from './press-notes.js';
+import { sayFor, storedPressNotes, type PressSentence } from './press-notes.js';
 import {
   operationFaultOf,
   passingCauseOf,
@@ -234,6 +234,35 @@ const sentencesOf = (
       : [],
   );
 };
+
+/** LOST-SAYS-1: the record types that stored notes tell about, and those notes
+ * as one who may read these types reads them; anybody else reads the plain ones. */
+export const notesAbout = (result: ImmutableJsonValue | undefined) =>
+  sentencesOf(result).flatMap(({ about }) => about);
+export const notesFor = (
+  result: ImmutableJsonValue,
+  readable: ReadonlySet<string>,
+): ImmutableJsonValue =>
+  isRecord(result) && notesAbout(result).length
+    ? ({
+        ...result,
+        ...storedPressNotes(sayFor(sentencesOf(result), readable)),
+      } as unknown as ImmutableJsonValue)
+    : result;
+/** A press that was sent again and no longer stands: that is said first. */
+export const withTakenBack = (
+  result: ImmutableJsonValue,
+  takenBack: string | undefined,
+): ImmutableJsonValue =>
+  takenBack === undefined
+    ? result
+    : ({
+        ...storedPressNotes([
+          { text: takenBack, plain: takenBack, about: [] },
+          ...sentencesOf(result),
+        ]),
+        takenBack: true,
+      } as unknown as ImmutableJsonValue);
 
 /** What the page says after the list: each action by name, then its notes. */
 export function joinedStepNotes(

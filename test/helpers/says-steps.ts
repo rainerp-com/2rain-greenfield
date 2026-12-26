@@ -1,0 +1,35 @@
+/**
+ * LOST-SAYS-1: the hire company of `LOST_TOLD_STEPS` whose repair shop finishes
+ * a job with a list of its own: the machine goes back into service, the parts
+ * leave stock and are billed, and the invoice is issued. No step of it is one
+ * of a hire, so what holds for both holds for any list.
+ */
+import { doesOn, LOST_TOLD_STEPS } from './lost-unit-design.js';
+import { entity, set, TYPES, type Step } from './three-in-one-setup.js';
+
+const job = entity(TYPES.job);
+const finishes = doesOn(job);
+export const FINISH = 'Finish job';
+export const SAYS_STEPS: readonly Step[] = [
+  ...LOST_TOLD_STEPS,
+  {
+    name: 'A job is finished in one press, and that can be taken back',
+    draft: () =>
+      set([
+        {
+          kind: 'extendLifecycle',
+          entity: job,
+          states: [{ label: 'Finished', role: 'success' }],
+          transitions: [
+            { label: FINISH, from: 'Unit in repair', to: 'Finished' },
+          ],
+        },
+        { kind: 'declareChangeHistory', entity: job, show: true },
+      ]),
+  },
+  finishes(FINISH, 'Back in service'),
+  finishes(FINISH, 'Take work lines from stock', { whenNothing: 'goOn' }),
+  finishes(FINISH, 'Take from stock'),
+  finishes(FINISH, 'Bill lines', { whenNothing: 'goOn' }),
+  finishes(FINISH, 'Issue', {}, 'Bill lines'),
+];

@@ -190,6 +190,7 @@ import { documentEmailOperations } from './document-email-operations.js';
 import { billAgainOperations } from './bill-again-operations.js';
 import { documentSendOperations } from './document-send-operations.js';
 import { carryFault } from './operation-fault.js';
+import { stepName } from './step-names.js';
 import type { PassingCause } from './operation-fault.js';
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
@@ -222,7 +223,10 @@ import {
   attemptIdOf,
   figuresDigest,
   isPassingFault,
+  notesAbout,
+  notesFor,
   refusedPassing,
+  withTakenBack,
   type IssuedInvoice,
   issuedParts,
   issuedPartsMoved,
@@ -975,6 +979,15 @@ export interface SemanticOperationExecutor {
     /** The moment the person read (`PressStepAnswer.moment`). */
     readonly moment?: string;
   }): Promise<PressStepAnswer | null>;
+  /** LOST-SAYS-1: what this very press did when it was carried out before;
+   * null when it was not. */
+  carriedOut?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly steps: readonly CompiledLinkedStep[];
+    readonly recordId: string;
+    readonly press: { readonly key: string; readonly operationId: string };
+  }): Promise<(PressCarriedOut & { readonly company: string | null }) | null>;
   /** LOST-UNIT-1B: all that the last press of an action did and that stands. */
   takeBackPlan?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -1368,6 +1381,16 @@ export interface StepDraft {
 }
 
 /** LOST-UNIT-1B: the input of a step, and what the person reads of it. */
+/** LOST-SAYS-1: what a press did that was carried out before. */
+export interface PressCarriedOut {
+  /** The steps that did something, in their order, with what each said. */
+  readonly done: readonly {
+    readonly stepId: string;
+    readonly result: ImmutableJsonValue;
+  }[];
+  /** When and by which action it was taken back since, in words. */
+  readonly takenBack?: string;
+}
 export interface PressStepAnswer {
   readonly input: Record<string, ImmutableJsonValue>;
   /** Of what the person read; the yes binds it. */
@@ -5587,6 +5610,7 @@ export class SemanticOperationGateway {
     const context = trustedContextForRequestRuntimeView(view);
     const catalog = readPinnedOperationCatalog(view);
     const steps = actionSteps(definition.effect.linkedSteps);
+    const nameOf = (step: CompiledLinkedStep) => stepName(view, step);
     // Bound by the reviewed token, which the action's own door verifies first.
     const reviewed = ReviewedLinkedSteps.safeParse(
       isRecord(request.input) ? request.input.linkedSteps : undefined,
@@ -5668,7 +5692,7 @@ export class SemanticOperationGateway {
               if (figures && steps.some(({ addLine }) => addLine))
                 refuseUnknownCost(step, figures);
               done.push({
-                label: operation.label ?? 'A step',
+                label: nameOf(step),
                 result: made?.capabilityResult,
               });
               if (!made || !draft) return;
@@ -5678,7 +5702,7 @@ export class SemanticOperationGateway {
                   'stale',
                   step,
                   new StepOutcomeChanged(
-                    operation.label ?? 'A step',
+                    nameOf(step),
                     figures,
                     issuedPartsMoved(told.parts, figures),
                   ),
@@ -5851,10 +5875,10 @@ export class SemanticOperationGateway {
               throw new StepActionRefusal(
                 'stale',
                 step,
-                new StepOutcomeChanged(operation.label ?? 'A step'),
+                new StepOutcomeChanged(nameOf(step)),
               );
             done.push({
-              label: operation.label ?? 'A step',
+              label: nameOf(step),
               result: made.capabilityResult,
             });
           };
@@ -5871,19 +5895,39 @@ export class SemanticOperationGateway {
               request,
               reviewed.data,
             );
-            for (const step of first)
-              if (opened === 'new') await run(step);
-              else
-                done.push({
-                  label:
-                    catalog.find((op) => op.operationId === step.operationId)
-                      ?.label ?? 'A step',
-                  result: undefined,
-                });
+            for (const step of first) if (opened === 'new') await run(step);
           }
           const result = await this.#invokeOne(view, request, invocation);
           if (result.outcome !== 'succeeded')
             throw new SemanticOperationExecutionFailedError();
+          // LOST-SAYS-1: sent again, it does nothing: what it did is told as it
+          // was told then, from its own receipts.
+          const before = rehearse
+            ? null
+            : await this.#saidBefore(view, context, {
+                operationId: definition.operationId,
+                key: request.idempotencyKey,
+                recordId: isRecord(request.input)
+                  ? String(request.input.recordId)
+                  : '',
+                steps,
+              });
+          if (before)
+            return Object.freeze({
+              ...result,
+              capabilityResult: withTakenBack(
+                joinedStepNotes(
+                  result.capabilityResult,
+                  before.done.map(({ stepId, result: said }) => ({
+                    label: nameOf(
+                      steps.find((step) => step.stepId === stepId)!,
+                    ),
+                    result: said,
+                  })),
+                ),
+                before.takenBack,
+              ),
+            });
           for (const step of steps) if (!first.includes(step)) await run(step);
           return Object.freeze({
             ...result,
@@ -5917,6 +5961,41 @@ export class SemanticOperationGateway {
       );
       throw typedOperationFailure(failure);
     }
+  }
+
+  /** LOST-SAYS-1: the steps of a press that was carried out before, each with
+   * what it said, as this person may read it now. */
+  async #saidBefore(
+    view: IssuedRequestRuntimeView,
+    context: TrustedRequestContext,
+    press: {
+      readonly operationId: string;
+      readonly key: string;
+      readonly recordId: string;
+      readonly steps: readonly CompiledLinkedStep[];
+    },
+  ): Promise<PressCarriedOut | null> {
+    const found = await this.executor?.carriedOut?.({
+      view,
+      context,
+      steps: press.steps,
+      recordId: press.recordId,
+      press: { key: press.key, operationId: press.operationId },
+    });
+    if (!found) return null;
+    const { company } = found;
+    const readable = new Set<string>();
+    const about = found.done.flatMap(({ result }) => notesAbout(result));
+    for (const type of new Set(about))
+      if (company && (await this.#mayReadType(view, type, company)))
+        readable.add(type);
+    return {
+      ...found,
+      done: found.done.map(({ stepId, result }) => ({
+        stepId,
+        result: notesFor(result, readable),
+      })),
+    };
   }
 
   /**

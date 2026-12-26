@@ -14,6 +14,8 @@ export interface PressNotes {
   readonly notes: readonly string[];
   /** The engine counts what it drafts, and this press drafted nothing. */
   readonly nothingDrafted: boolean;
+  /** LOST-SAYS-1: an old press sent again, which was taken back since. */
+  readonly takenBack?: true;
 }
 
 const NONE: PressNotes = Object.freeze({ notes: [], nothingDrafted: false });
@@ -23,7 +25,7 @@ export function pressNotes(
 ): PressNotes {
   if (!result || typeof result !== 'object' || Array.isArray(result))
     return NONE;
-  const { notes, drafted } = result as Readonly<
+  const { notes, drafted, takenBack } = result as Readonly<
     Record<string, ImmutableJsonValue>
   >;
   return {
@@ -31,6 +33,7 @@ export function pressNotes(
       ? notes.filter((note): note is string => typeof note === 'string')
       : [],
     nothingDrafted: drafted === 0,
+    ...(takenBack === true ? { takenBack: true as const } : {}),
   };
 }
 
@@ -45,11 +48,13 @@ export const joinedPressNotes = (presses: readonly PressNotes[]): PressNotes =>
 
 /** What stands after the Task's name: never "done" when nothing was drafted. */
 export const pressOutcomeWords = (press: PressNotes): string =>
-  press.nothingDrafted
-    ? 'nothing new was drafted'
-    : press.notes.length
-      ? 'done, with notes'
-      : 'done';
+  press.takenBack
+    ? 'done before, and taken back since'
+    : press.nothingDrafted
+      ? 'nothing new was drafted'
+      : press.notes.length
+        ? 'done, with notes'
+        : 'done';
 
 /** The notes as a list; empty when the press said nothing. */
 export const pressNotesHtml = (press: PressNotes): string =>

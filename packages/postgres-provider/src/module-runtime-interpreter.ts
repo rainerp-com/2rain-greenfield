@@ -753,6 +753,7 @@ import {
   bookedByList,
   planTakeBack,
   pressedBefore,
+  carriedOut,
   pressStep,
   keysOfTakeBack,
   takeBackPlan,
@@ -1552,13 +1553,7 @@ export class PostgresModuleRuntimeInterpreter
     work: () => Promise<T>,
     patient = false,
   ): Promise<T> {
-    return rehearseConfirmedSteps(
-      this.pool,
-      context,
-      attemptId,
-      work,
-      patient,
-    );
+    return rehearseConfirmedSteps(this.pool, context, attemptId, work, patient);
   }
 
   /** STEPS-1: one engine action of the list, under a request of its own. */
@@ -1674,6 +1669,37 @@ export class PostgresModuleRuntimeInterpreter
       if (answer.takes) letActionTakeNumber(line, answer.takes);
     }
     return answer;
+  }
+  /** LOST-SAYS-1: `carriedOut`, read in the list's own transaction. */
+  async carriedOut(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['carriedOut']>
+    >[0],
+  ): ReturnType<NonNullable<SemanticOperationExecutor['carriedOut']>> {
+    const { press, recordId, steps, view } = request;
+    return this.#pressRead(request, async (read) => {
+      if (!(await pressedBefore(read, press))) return null;
+      const entityId = this.#pressedType(view, press.operationId);
+      const company =
+        (
+          await read.under(() =>
+            readActionTarget(
+              read.client,
+              read.storage,
+              { stepId: press.operationId, targetEntityId: entityId },
+              recordId,
+            ),
+          )
+        )?.company ?? null;
+      const found = await carriedOut(
+        read,
+        press,
+        steps,
+        { entityId, recordId },
+        company,
+      );
+      return found && { ...found, company };
+    });
   }
   async takeBackPlan(
     request: Parameters<

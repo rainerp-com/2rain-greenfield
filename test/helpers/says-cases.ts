@@ -3,13 +3,16 @@
  * over HTTP as a browser sends it, one slow step or one held lock at a time.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
+import { NS } from '../agent/agent-world.js';
 import type { LostCase } from './lost-unit-cases.js';
 import { pages } from './lost-unit-page-cases.js';
-import type { LostWorld } from './lost-unit-world.js';
+import { REPORT, type LostWorld } from './lost-unit-world.js';
 import { TYPES } from './three-in-one-setup.js';
 
-const RENTAL = TYPES.rental;
+const { job: JOB, rental: RENTAL } = TYPES;
+export const FINISH_JOB = `${NS}:operation.${JOB}_action_finish_job`;
 const LONG = /This took too long, so nothing was done; try again\./u;
 const CHANGED = /Something changed|changed since|changed; check/u;
 
@@ -72,6 +75,126 @@ export const REASON_CASES: readonly LostCase[] = [
         assert.equal((await w.bills()).length, known);
         assert.equal(await w.state(RENTAL, rental), 'agreed');
       });
+    },
+  },
+];
+
+/** A job on a machine of our own that is in repair, with one part of 250.00. */
+export async function jobInRepair(w: LostWorld, name: string) {
+  const unit = await w.unit(`Truck ${name}`);
+  const { recordId: job } = await w.world.create(
+    JOB,
+    { name, currency: 'CAD' },
+    { customer: w.make.customer, location: w.make.kept, fleet_unit: unit },
+  );
+  await w.world.create(
+    `${JOB}_lines`,
+    { line_number: '1', description: 'Pump', quantity: '1', charge: '250' },
+    { parent: job, product: w.make.item },
+  );
+  await w.world.invoke(`${JOB}_action_open`, {
+    recordId: job,
+    expectedRevision: await w.revision(JOB, job),
+  });
+  const taken = `${NS}:operation.${JOB}_action_take_unit_in`;
+  await w.confirm(taken, await w.review(taken, job));
+  return { job, unit };
+}
+const notesOf = (done: { readonly capabilityResult?: unknown }) =>
+  (done.capabilityResult as { readonly notes?: readonly string[] } | undefined)
+    ?.notes ?? [];
+
+export const REPEAT_CASES: readonly LostCase[] = [
+  {
+    name: 'a press sent twice says the same steps by the same names, for a loss and for a job of the repair shop',
+    async run(w) {
+      const rental = await w.out('Twice', await w.unit('Loader T1'), 10);
+      const { job } = await jobInRepair(w, 'T1');
+      const known = new Set((await w.bills()).map(({ id }) => id));
+      for (const [action, record, given, steps] of [
+        [
+          REPORT,
+          rental,
+          w.lostOn(w.day(-3)),
+          [
+            'Fleet unit is lost',
+            'Write off',
+            'Add a line to Losses',
+            'Take losses from stock',
+            'Take from stock',
+            'Generate charges',
+            'Bill losses',
+            'Set Document date on Customer invoices',
+            'Issue',
+          ],
+        ],
+        [
+          FINISH_JOB,
+          job,
+          undefined,
+          [
+            'Take work lines from stock',
+            'Take from stock',
+            'Bill lines',
+            'Set Document date on Customer invoices',
+            'Issue',
+          ],
+        ],
+      ] as const) {
+        const reviewed = await w.review(action, record, given);
+        assert.ok(reviewed.grant, w.said(reviewed));
+        const key = randomUUID();
+        const first = notesOf(await w.confirm(action, reviewed, key));
+        const stock = await w.stock();
+        const journal = await w.journal();
+        assert.deepEqual(
+          first.flatMap(
+            (note) => /^“(.+)” was done with it/u.exec(note)?.[1] ?? [],
+          ),
+          steps,
+        );
+        assert.deepEqual(
+          notesOf(await w.confirm(action, reviewed, key)),
+          first,
+        );
+        assert.deepEqual(await w.stock(), stock);
+        assert.deepEqual(await w.journal(), journal);
+      }
+      assert.equal((await w.bills(known)).length, 2);
+    },
+  },
+  {
+    name: 'an old press sent again after its undo says that it was taken back since, and does nothing',
+    async run(w) {
+      const rental = await w.out('Old', await w.unit('Loader T2'), 10);
+      const reviewed = await w.review(REPORT, rental, w.lostOn(w.day(-3)));
+      const key = randomUUID();
+      await w.confirm(REPORT, reviewed, key);
+      await w.undo(rental);
+      const [stock, journal, bills] = [
+        await w.stock(),
+        await w.journal(),
+        await w.bills(),
+      ];
+      const [said] = notesOf(await w.confirm(REPORT, reviewed, key));
+      assert.match(
+        said!,
+        /^It was taken back since with “Undo report lost”, on \d{1,2} \w+ \d{4}, \d\d:\d\d\. This press was sent again and did nothing now\.$/u,
+      );
+      assert.equal(await w.state(RENTAL, rental), 'agreed');
+      assert.deepEqual(await w.stock(), stock);
+      assert.deepEqual(await w.journal(), journal);
+      assert.deepEqual(await w.bills(), bills);
+      // Reported a second time, the new press says nothing of the old undo.
+      const again = await w.review(REPORT, rental, w.lostOn(w.day(-3)));
+      const next = randomUUID();
+      const first = notesOf(await w.confirm(REPORT, again, next));
+      assert.deepEqual(notesOf(await w.confirm(REPORT, again, next)), first);
+      assert.doesNotMatch(first.join(' '), /taken back/u);
+      assert.match(
+        notesOf(await w.confirm(REPORT, reviewed, key))[0]!,
+        /^It was taken back since/u,
+      );
     },
   },
 ];

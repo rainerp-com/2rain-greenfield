@@ -24,6 +24,7 @@ import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
+  type PressCarriedOut,
   type PressStepAnswer,
   type RegisteredOperationDefinition,
   type TakeBackPlan,
@@ -32,6 +33,8 @@ import {
   StepNothingToPost,
   stepRequestKey,
 } from '../../runtime/src/step-actions.js';
+import { companyMomentWords } from '../../runtime/src/company-time.js';
+import { companyAccountHorizon } from './open-item-detail.js';
 import { centsText } from '../../canonical-model/src/taken-billing-words.js';
 import { periodInWords } from './billing-members.js';
 import { billingPlansIn } from './billing-quote.js';
@@ -234,6 +237,138 @@ export async function pressedBefore(
   return rows[0]!.done;
 }
 
+/** LOST-SAYS-1: a press that was carried out before, as its own receipts and
+ * the record's changes tell it: which steps it did, in their order, with what
+ * each said, and what took it back since. Null: it was not. It decides and
+ * writes nothing. */
+export async function carriedOut(
+  { client, view }: Pick<PressStepRead, 'client' | 'view'>,
+  press: { readonly key: string; readonly operationId: string },
+  steps: readonly CompiledLinkedStep[],
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string | null,
+): Promise<PressCarriedOut | null> {
+  const catalog = catalogOf(view);
+  const own = (
+    await client.query<{ at: string }>(
+      `SELECT d.stored_order::text AS at
+         FROM platform.semantic_operation_receipts r
+         JOIN platform.trust_business_change_documents d
+           ON (d.tenant_id,d.environment_id,d.change_document_id)=(r.tenant_id,r.environment_id,r.change_document_id)
+        WHERE (r.tenant_id,r.environment_id,r.idempotency_key,r.action_id,r.principal_id)=($1,$2,$3,$4,$5)
+          AND r.xmin<>pg_current_xact_id()::xid`,
+      [
+        view.tenantId,
+        view.environmentId,
+        press.key,
+        press.operationId,
+        view.principalId,
+      ],
+    )
+  ).rows[0];
+  if (!own) return null;
+  const keys = steps.map(({ stepId }) => stepRequestKey(press.key, stepId));
+  const { rows } = await client.query<{
+    action: string;
+    key: string;
+    result: ImmutableJsonValue;
+  }>(
+    `SELECT action_id AS action,idempotency_key::text AS key,mutation_result AS result
+       FROM platform.semantic_operation_receipts
+      WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND idempotency_key=ANY($4::uuid[])`,
+    [view.tenantId, view.environmentId, view.principalId, keys],
+  );
+  const done: { stepId: string; result: ImmutableJsonValue }[] = [];
+  for (const [at, step] of steps.entries()) {
+    const receipt = rows.find(
+      ({ action, key }) => key === keys[at] && action === step.operationId,
+    );
+    if (!receipt) continue;
+    const { loss } =
+      step.acts === 'endLost'
+        ? await lossFacts(client, view, step.operationId, record.recordId)
+        : { loss: null };
+    done.push({
+      stepId: step.stepId,
+      result:
+        loss?.lost && loss.until
+          ? { notes: [...needAnother(bookedAfter(loss, loss.until))] }
+          : receipt.result,
+    });
+  }
+  const pressed = catalog.find(
+    ({ operationId }) => operationId === press.operationId,
+  );
+  const transition =
+    pressed?.effect.kind === 'transitionStateEffect'
+      ? pressed.effect.transition.targetId
+      : undefined;
+  const { documentGenerations } = view.projections.surface.payload as {
+    readonly documentGenerations?: readonly {
+      readonly operationId: string;
+      readonly target: {
+        readonly kind: string;
+        readonly pressOperationId?: string;
+      };
+    }[];
+  };
+  const undoing = [
+    ...catalog.flatMap(({ operationId, effect }) =>
+      effect.kind === 'transitionStateEffect' &&
+      effect.linkedSteps?.some(({ undoes }) => undoes && undoes === transition)
+        ? [operationId]
+        : [],
+    ),
+    ...(documentGenerations ?? []).flatMap(({ operationId, target }) =>
+      target.kind === 'takeBack' &&
+      target.pressOperationId === press.operationId
+        ? [operationId]
+        : [],
+    ),
+  ];
+  const back = undoing.length
+    ? (
+        await client.query<{ action: string; at: Date }>(
+          `SELECT action_id AS action,recorded_at AS at FROM platform.trust_business_change_documents
+            WHERE (tenant_id,environment_id,record_type,record_id)=($1,$2,$3,$4)
+              AND invocation_outcome='SUCCEEDED' AND action_id=ANY($5::text[]) AND stored_order>$6::bigint
+            ORDER BY stored_order LIMIT 1`,
+          [
+            view.tenantId,
+            view.environmentId,
+            record.entityId,
+            record.recordId,
+            undoing,
+            own.at,
+          ],
+        )
+      ).rows[0]
+    : undefined;
+  if (!back) return { done };
+  const label = catalog.find(
+    ({ operationId }) => operationId === back.action,
+  )?.label;
+  const zone = company
+    ? (await companyAccountHorizon(client, company)).zone
+    : null;
+  return {
+    done,
+    takenBack: `It was taken back since${label ? ` with “${label}”` : ''}, on ${companyMomentWords(back.at.toISOString(), zone)}. This press was sent again and did nothing now.`,
+  };
+}
+
+/** The later bookings of a lost one that were not over by then. */
+const bookedAfter = (
+  { later }: Pick<NonNullable<LossFacts['loss']>, 'later'>,
+  at: string,
+) => later.filter(({ end }) => Date.parse(end) > Date.parse(at));
+const needAnother = (later: readonly unknown[]): readonly string[] =>
+  later.length
+    ? [
+        `${String(later.length)} later ${later.length === 1 ? 'booking needs' : 'bookings need'} another one.`,
+      ]
+    : [];
+
 async function endLost(
   { client, view }: PressStepRead,
   step: CompiledLinkedStep,
@@ -279,9 +414,7 @@ async function endLost(
       ? moment!
       : latest;
   // One that was over by then took nothing from it.
-  const bookedLater = loss.later.filter(
-    ({ end }) => Date.parse(end) > Date.parse(at),
-  );
+  const bookedLater = bookedAfter(loss, at);
   const later = bookedLater.map(
     ({ by, start, end }) =>
       `${by ? namedRecord(by) : 'A booking that is not shown to you'}, ${civil(start, loss.zone)} to ${civil(end, loss.zone)}`,
@@ -327,11 +460,7 @@ async function endLost(
           ]
         : []),
     ],
-    done: later.length
-      ? [
-          `${String(later.length)} later ${later.length === 1 ? 'booking needs' : 'bookings need'} another one.`,
-        ]
-      : [],
+    done: needAnother(later),
   };
 }
 
