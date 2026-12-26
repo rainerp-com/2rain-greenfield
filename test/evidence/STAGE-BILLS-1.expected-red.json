@@ -273,12 +273,12 @@
         {
           "file": "test/postgres/stage-bills-limits.test.ts",
           "name": "a line of somebody else stays on the draft",
-          "expected": "Expected values|deep-equal"
+          "expected": "record has active dependent records"
         },
         {
           "file": "test/postgres/stage-bills-limits.test.ts",
           "name": "drafted anew by a button since: said, and stays",
-          "expected": "Expected values|deep-equal"
+          "expected": "record has active dependent records"
         }
       ]
     },
