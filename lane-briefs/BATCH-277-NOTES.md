@@ -68,3 +68,4 @@ These go in together with whatever the join review of the whole batch (BATCH-277
 - As soon as batch 276 is on main (about 19:30Z): merge origin/main once, before the last quick checks.
 - KIND-COUNT-1: BUILT, record final: merge `b05efd986`. PRICE-LIST-ANY-1 `9626e5a52` is in.
 - PRICE-LIST-ANY-1: BUILT, record final: merge `6f22f211a`.
+- PAPER-NAMES-1: BUILT, record final: merge `d8a4cc401`. Main holds 276 since 19:29Z (`135f330ca`): merge main.
