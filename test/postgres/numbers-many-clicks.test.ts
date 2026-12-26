@@ -136,6 +136,13 @@ test(
           await t.test(
             'five numbers are seen, and saved as lines',
             async () => {
+              assert.match(
+                await series('F-001', '4'),
+                /add up to 4, and the quantity is 5/u,
+              );
+              // Only the number that was wrong is typed again.
+              const again = page.getByLabel('Line 1 numbers, first number');
+              assert.equal(await again.inputValue(), 'F-001');
               const listed = await series('F-001', '5');
               assert.match(
                 listed,

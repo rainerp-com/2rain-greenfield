@@ -52,6 +52,9 @@ test(
           '+count': '4',
         });
         assert.match(wrong.review, /add up to 4, and the quantity is 5/u);
+        // What was typed is still in its boxes, and not in the list as well.
+        assert.match(wrong.review, /numbers@[^"]*\+first" value="S-1"/u);
+        assert.doesNotMatch(wrong.review, />S-1\nS-2/u);
         const guess = await receive(five, '5', {
           '+first': 'S',
           '+count': '5',

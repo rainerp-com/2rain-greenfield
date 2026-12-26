@@ -8854,7 +8854,7 @@ async function submitTaskStage(
                   mode: 'none' as const,
                   onHand: null,
                 };
-                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (current.rowInputs[rowId]?.[input.inputId] ?? '') || (startingLots.get(rowId) ?? ''), attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
+                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (onHand === null ? submission[key] : undefined) ?? ((current.rowInputs[rowId]?.[input.inputId] ?? '') || (startingLots.get(rowId) ?? '')), sent: submission, attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
               }
               const numeric = numericRowInput(input);
               return `<td data-cell-role="input" data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;
@@ -9712,14 +9712,16 @@ export function renderNumbers(options: {
   /** Null when the numbers are typed; the place's stock when they are chosen. */
   readonly onHand: StockNumbersAtPlace | 'withheld' | null;
   readonly value: string;
+  /** What this very request sent, so a refused series stays in its boxes. */
+  readonly sent?: Readonly<Record<string, string>>;
   readonly attributes: string;
 }): string {
-  const { key, label, mode, onHand, value, attributes } = options;
+  const { key, label, mode, onHand, value, attributes, sent } = options;
   if (mode === 'none')
     return '<span class="muted" data-stock-numbers="none">Not tracked</span>';
   const example = mode === 'unit' ? 'One serial to a line' : 'L-17 = 12';
   if (onHand === null)
-    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${example}"${attributes}>${h(value)}</textarea>${mode === 'unit' ? renderSeries(key, label) : ''}`;
+    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${example}"${attributes}>${h(value)}</textarea>${mode === 'unit' ? renderSeries(key, label, '', sent) : ''}`;
   if (onHand === 'withheld')
     return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
   const rows = onHand.rows.filter((row) => row.free !== '0');

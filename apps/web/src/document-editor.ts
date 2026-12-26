@@ -4189,8 +4189,8 @@ async function editorResponse(
       const own = line.values[numbered.number];
       const name = numbersName(line);
       const label = `Line ${String(number)} numbers`;
-      const typed = submission?.[name] ?? '';
-      return `<details class="draft-line-more" data-several-numbers${problem ? ' open' : ''}><summary aria-label="${h(`Several numbers for line ${String(number)}`)}">Several numbers</summary><textarea form="draft-editor-form" name="${h(name)}" rows="3" aria-label="${h(label)}" placeholder="${mode === 'batch' ? 'L-17 = 12' : 'One number to a line'}">${h(problem ? typed : typeof own === 'string' ? own : '')}</textarea>${mode === 'batch' ? '' : renderSeries(name, label, ' form="draft-editor-form"')}${said}<button form="draft-editor-form" class="secondary-action" name="draftAction" value="${h(LIST_NUMBERS + line.id)}" formnovalidate aria-label="List the numbers of line ${number}">List the numbers</button></details>`;
+      const sent = problem ? (submission ?? {}) : {};
+      return `<details class="draft-line-more" data-several-numbers${problem ? ' open' : ''}><summary aria-label="${h(`Several numbers for line ${String(number)}`)}">Several numbers</summary><textarea form="draft-editor-form" name="${h(name)}" rows="3" aria-label="${h(label)}" placeholder="${mode === 'batch' ? 'L-17 = 12' : 'One number to a line'}">${h(problem ? (sent[name] ?? '') : typeof own === 'string' ? own : '')}</textarea>${mode === 'batch' ? '' : renderSeries(name, label, ' form="draft-editor-form"', sent)}${said}<button form="draft-editor-form" class="secondary-action" name="draftAction" value="${h(LIST_NUMBERS + line.id)}" formnovalidate aria-label="List the numbers of line ${number}">List the numbers</button></details>`;
     };
     const lineRows = await Promise.all(
       buffer.lines.map(async (line, index) => {
