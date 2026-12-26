@@ -41,7 +41,7 @@
       "claim": "A page of bookings is answered only to a person with the bookings permission (silent harm: a wider grant).",
       "file": "db/migrations/0327_booking_owner_page.sql",
       "original": "    PERFORM north_star_internal.booking_require_permission(t,e,principal,company,usage_query->>'permissionId',owner_query->>'sourceEntityId'); END IF;",
-      "replacement": "    END IF;",
+      "replacement": "    NULL; END IF;",
       "test": {
         "files": ["test/postgres/charge-fast.test.ts"]
       },

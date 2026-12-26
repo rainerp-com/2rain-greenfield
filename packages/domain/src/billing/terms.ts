@@ -35,7 +35,7 @@ const settled = new WeakMap<
   object,
   { compiled?: CompiledRatePlan; pricing?: string }
 >();
-interface CompiledRatePlan {
+export interface CompiledRatePlan {
   readonly plan: BillingPlan;
   readonly digest: string;
 }
