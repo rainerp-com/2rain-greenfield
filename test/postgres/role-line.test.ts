@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 120 s)
+// postgres-suite: postgres-729 (estimate 120 s)
 /**
  * ROLE-LINE-1 on PostgreSQL: a rule that compares a line with a field of the
  * shared record it links to is decided for a person whose role counts in one

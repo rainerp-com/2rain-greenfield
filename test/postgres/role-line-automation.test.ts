@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 200 s)
+// postgres-suite: postgres-731 (estimate 200 s)
 /**
  * ROLE-LINE-1: an automation that writes a record whose rule reads a shared
  * record is held to its own role: the tick of the list lets the rule read, no

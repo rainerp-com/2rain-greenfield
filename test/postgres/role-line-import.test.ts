@@ -1,4 +1,4 @@
-// postgres-suite: postgres-903 (estimate 80 s)
+// postgres-suite: postgres-732 (estimate 80 s)
 /**
  * ROLE-LINE-1: an imported row is judged as a typed record is. The rule reads
  * the name of the linked item: by the tick of the person's role the rows are
