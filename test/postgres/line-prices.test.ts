@@ -15,7 +15,9 @@ import { COMPANY } from '../agent/agent-world.js';
 import {
   BUY_LINES,
   BUYS,
+  entity,
   field,
+  ORDERS,
   PARTS,
   PRICE_RULES,
   PRICE_SETUP,
@@ -24,6 +26,9 @@ import {
   REPAIRS,
 } from '../helpers/line-prices-fixture.js';
 import { withProofWorld } from '../helpers/proof-world.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { customizationTargets } from '../../packages/customization/src/targets.js';
+import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 
 test('lines that are there start from a price', { timeout: 900_000 }, (t) =>
   withProofWorld('line-prices', PRICE_SETUP, async (w) => {
@@ -309,5 +314,59 @@ test('lines that are there start from a price', { timeout: 900_000 }, (t) =>
         assert.doesNotMatch(JSON.stringify(said), /5\.11|6\.22/u);
       },
     );
+
+    await t.test(
+      'a check refuses the new price: the old one stays and says so',
+      async () => {
+        const job = await w.create(
+          REPAIRS,
+          { name: 'Pump' },
+          { customer: plain },
+        );
+        const part = await p.line(job, bolt, '12', {}, PARTS);
+        await w.ship([
+          {
+            name: 'A part comes to 75.00 at most',
+            draft: (authored) =>
+              literalValidationDraft(
+                customizationTargets(
+                  normalizeApplicationPackage(
+                    structuredClone(authored) as never,
+                  ) as never,
+                ).validationTargets!.find(
+                  ({ entityId }) => entityId === entity(PARTS),
+                )!,
+                {
+                  fieldId: field(`${PARTS}_amount`),
+                  check: 'lessThanOrEqual',
+                  limit: '75',
+                  message: 'A part comes to 75.00 at most.',
+                },
+              ),
+          },
+        ]);
+        // 8 at 10.00 are 80.00, too much; 8 at 9.00 are 72.00.
+        await p.edit(part, { quantity: '8' }, PARTS);
+        const [price, amount, note] = await p.shown(part, PARTS);
+        assert.deepEqual([price, amount], ['9.00', '72.00']);
+        assert.match(
+          String(note),
+          /Since then: Price list “A”, which makes 10\.00, 1\.00 more than here/u,
+        );
+      },
+    );
+
+    await t.test('the page of an order with 100 lines', async () => {
+      const order = await p.order(plain, '2026-07-02');
+      for (let at = 0; at < 100; at += 1) await p.line(order, bolt, '2');
+      const started = performance.now();
+      const page = await w.page(ORDERS, order);
+      const took = performance.now() - started;
+      assert.match(page, /20\.00/u);
+      assert.ok(took < 10_000, `the page took ${took.toFixed(0)} ms`);
+      console.log(
+        `# the page of an order with 100 lines: ${took.toFixed(0)} ms`,
+      );
+    });
   }),
 );

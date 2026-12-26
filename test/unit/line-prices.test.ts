@@ -138,7 +138,8 @@ test('a field that keeps every place of a price is offered and made', () => {
   const priced = changed(orders, { ...orderPrice, places: 'all' });
   const exact = field(`${LINES}_price_exact`);
   assert.equal(
-    startingValues(priced.resolvedValues as never)[0]!.fieldId,
+    (startingValues(priced.resolvedValues as never) as unknown as Json[])[0]!
+      .fieldId,
     exact,
   );
   // The typed price stays what it was, and the amount is made of the exact one.

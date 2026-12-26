@@ -14,7 +14,7 @@ import { CHARGE } from '../helpers/billed-charge-fixture.js';
 import { entity, field, relation } from '../helpers/line-prices-fixture.js';
 import { pricesWorld } from '../helpers/line-prices-fixture.js';
 import { withProofWorld } from '../helpers/proof-world.js';
-import { CEILING, LINES, SETUP } from '../helpers/starting-billed-steps.js';
+import { LINES, SETUP } from '../helpers/starting-billed-steps.js';
 
 const PRICE = `${LINES}_piece_price`;
 const link = (label: string, target: string) => ({
@@ -146,29 +146,7 @@ test('a billed line keeps its price', { timeout: 900_000 }, (t) =>
       }
     });
 
-    // The owner's own check: a piece never costs more than its highest rate.
     await w.ship([
-      {
-        name: CEILING.name,
-        draft: () => {
-          const { rule, ...patch } = (
-            CEILING.draft as unknown as () => {
-              rule: { predicate: Record<string, object> };
-            }
-          )();
-          return {
-            ...patch,
-            rule: {
-              ...rule,
-              fieldAnchors: [field(PRICE)],
-              predicate: {
-                ...rule.predicate,
-                left: { ...rule.predicate.left, fieldId: field(PRICE) },
-              },
-            },
-          };
-        },
-      },
       {
         name: 'What the pieces come to',
         draft: () => ({
@@ -195,18 +173,6 @@ test('a billed line keeps its price', { timeout: 900_000 }, (t) =>
       const value = values[field(`${LINES}_amount`)];
       return value === null || value === undefined ? null : Number(value);
     };
-    await t.test(
-      'a refused new price: the old one stays and says so',
-      async () => {
-        assert.equal(await amount(free), 150);
-        const id = await line({ highest_rate: '9.5' });
-        assert.deepEqual([(await shown(id))[0], await amount(id)], [9, 108]);
-        await w.edit(LINES, id, { pieces: '8' });
-        const [price, note] = await shown(id);
-        assert.deepEqual([price, await amount(id)], [9, 72]);
-        assert.match(note, /Since then: Price list “A”, which makes 10\.00/u);
-      },
-    );
     await t.test(
       'an amount left empty is never left off a bill quietly',
       async () => {
