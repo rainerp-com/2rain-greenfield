@@ -8,6 +8,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import type pg from 'pg';
+
+import type { FileChanges } from '../../packages/runtime/src/document-gateway.js';
 import { clickedPages, closedPage } from '../helpers/file-off-pages.js';
 import {
   COMPANY as company,
@@ -283,7 +286,56 @@ test(
           ['another business', () => turn(company, owner.id, randomUUID())],
         ] as const)
           await assert.rejects(work(), { code: 'D0404' }, name);
+        const changes = (client: pg.PoolClient, who: string) =>
+          client
+            .query("SELECT set_config('north_star.principal_id',$1,true)", [
+              who,
+            ])
+            .then(() =>
+              client.query<{ changes: FileChanges | null }>(
+                'SELECT platform.document_link_changes($1,$2,$3) AS changes',
+                [company, w.entityOf('Repairs'), at.recordId],
+              ),
+            )
+            .then(({ rows }) => rows[0]!.changes);
+        assert.equal(
+          await w.session((client) => changes(client, ilse.id)),
+          null,
+          'what was taken off is told to another company',
+        );
         await w.hold(['addFiles', 'openFiles']);
+        // A press of somebody who works for another company only, as on a
+        // record that companies share: it is told, and the name is not.
+        const told = await w.session(async (client) => {
+          const stranger = randomUUID();
+          await client.query("SET LOCAL session_replication_role = 'replica'");
+          await client.query(
+            `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+             VALUES($1,$2,$3,sha256('stranger'),'Somebody Else','attended','active')`,
+            [w.tenantId, w.environmentId, stranger],
+          );
+          await client.query(
+            `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+             SELECT tenant_id,environment_id,gen_random_uuid(),$1,role_id,gen_random_uuid() FROM platform.current_policy_memberships
+              WHERE principal_id=$2 AND revoked_at IS NULL`,
+            [stranger, ilse.id],
+          );
+          await client.query(
+            `INSERT INTO platform.document_link_events(tenant_id,environment_id,link_id,event_no,taken_off,reason,actor_id,record_revision,release_id)
+             SELECT tenant_id,environment_id,link_id,1,true,'theirs',$2,1,release_id FROM platform.document_versions WHERE link_id=$1`,
+            [linkId, stranger],
+          );
+          return changes(client, ilse.id);
+        });
+        assert.deepEqual(
+          told!.files[0]!.turns.map(({ by, elsewhere, reason }) => ({
+            by,
+            elsewhere,
+            reason,
+          })),
+          [{ by: null, elsewhere: true, reason: 'theirs' }],
+          'a person of another company is named',
+        );
         // The address of a file on another record opens nothing there.
         const elsewhere = await w.record('Repairs');
         await refusedWith(

@@ -17,6 +17,7 @@ import { createServer, request, type Server } from 'node:http';
 import { crc32, deflateSync } from 'node:zlib';
 import test from 'node:test';
 import type { Pool } from 'pg';
+import { openStockDifferences } from '../helpers/count-books-world.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { contactHandler } from '../../apps/api/src/contact-http.js';
 import { contactUploads } from '../../apps/api/src/contact-upload-http.js';
@@ -811,6 +812,51 @@ test(
           'a filled slot kept a stage',
         );
       });
+
+      await verify(
+        'FILE-OFF-1: a file that is taken off gives the customer its place; the customer keeps the receipt',
+        async () => {
+          await openStockDifferences(f.pool as never, true, 'takeOffFiles');
+          const target = await createStop(f.morgan);
+          const at = {
+            surfaceId: id('surface.' + local + '_detail'),
+            recordId: target.recordId,
+            companyId: company,
+          };
+          const off = (linkId: string) =>
+            f.app.runtime.entry.run({}, (view) =>
+              f.app.runtime.documents!.turnFile!(view, at, {
+                linkId,
+                off: true,
+                reason: 'wrong stop',
+                seen: 0,
+              }),
+            );
+          const [one] = [
+            await staffUpload(target),
+            await staffUpload(target),
+            await staffUpload(target),
+            await staffUpload(target),
+          ];
+          const s = await open(target);
+          assert.equal((await submit(s, photo)).receipt, null, 'a fifth of 4');
+          await off(one.linkId);
+          const sent = (await submit(s, photo)).receipt;
+          assert.ok(sent, 'the freed place is not given to the customer');
+          // Nobody of the company added it, so who holds all rights takes it off.
+          const { rows } = await f.pool.query<{ link: string }>(
+            'SELECT link_id::text AS link FROM platform.document_versions WHERE version_id=$1',
+            [sent.version],
+          );
+          await off(rows[0]!.link);
+          assert.equal(
+            (await status(s)).find(({ category: slot }) => slot === photo)
+              ?.receipt?.version,
+            sent.version,
+            'the customer lost the receipt of what was sent',
+          );
+        },
+      );
 
       await verify(
         'a contact’s repeated rejected uploads never block a staff upload',
