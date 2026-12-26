@@ -4,7 +4,6 @@
  * a move that takes a thing away, or brings it back, asks for.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -33,6 +32,7 @@ import {
   everyKindOpened,
   openedKinds,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { lastFunctionText } from '../helpers/last-function-text.js';
 import { JOB, PUMP } from '../helpers/proof-hire-stock-steps.js';
 import { entity, type Json } from '../helpers/proof-names.js';
 import { free, RULES, SELL_STEPS } from '../helpers/sell-home-steps.js';
@@ -356,7 +356,7 @@ test('closed in the real sign-in, in the worker and in the database', () => {
   const opened = openedKinds(['guardMove']);
   assert.equal(everyKindOpened(booked('Sell') as never, opened), true);
   assert.equal(everyKindOpened(free('Sell') as never, opened), false);
-  const sql = readFileSync('db/migrations/0341_sell_home.sql', 'utf8');
+  const sql = lastFunctionText('north_star_internal.staff_member_closed_part');
   for (const part of ['nobodyHas', 'stockLeaves'])
     assert.ok(sql.includes(`('guardMove','$.**.${part}')`), part);
 });

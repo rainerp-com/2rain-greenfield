@@ -210,7 +210,7 @@ test(
         const reviewed = await w.review(UNDO, order);
         assert.ok(reviewed.grant, w.said(reviewed));
         await w.undo(order);
-        assert.deepEqual(await stock(), [7, 3, 10]);
+        assert.deepEqual(await stock(), [7, 3, 10], 'all three units are out');
         await w.moveUnit(order, 'return');
         assert.deepEqual(await stock(), [8, 2, 10]);
         assert.ok(REPORT);

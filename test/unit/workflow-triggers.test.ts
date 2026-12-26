@@ -75,6 +75,7 @@ import {
   compileOpenItems,
   openItemAuthored,
 } from '../helpers/open-item-fixture.js';
+import { lastFunctionText } from '../helpers/last-function-text.js';
 import {
   BUILD_CASES,
   RECORD_TEMPLATE_CASES,
@@ -1035,12 +1036,11 @@ test("Booking's SQL emit maps exactly the seven stored states to the declared va
     .map((s) => s.trim().replaceAll("'", ''))
     .sort();
   assert.deepEqual(states, Object.keys(value).sort());
-  const emit = readFileSync(
-    'db/migrations/0078_booking_engine_facts.sql',
-    'utf8',
-  );
+  const emit = lastFunctionText('north_star_internal.booking_emit_state_fact');
   const mapping =
-    /'northstar\.booking:value\.' \|\| CASE state ([^]*?) END/u.exec(emit)![1]!;
+    /'northstar\.booking:value\.' \|\| CASE state ([^]*?) END/u.exec(
+      lastFunctionText('north_star_internal.booking_state_value'),
+    )![1]!;
   const mapped = (state: string) => {
     const hit = new RegExp(`WHEN '${state}' THEN '([a-z-]+)'`, 'u').exec(
       mapping,

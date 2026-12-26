@@ -171,13 +171,13 @@
       "original": "(maker && (await made(maker))) ?? own;",
       "replacement": "(maker && (await made(maker))) ?? null;",
       "test": {
-        "files": ["test/postgres/lost-unit.test.ts"],
-        "namePattern": "^(?:no replacement price is refused with what to fill in; 0\\.00 is a price)$"
+        "files": ["test/postgres/batch-276-lost-free.test.ts"],
+        "namePattern": "^a loss that is not charged bills the rent alone, once, and its undo voids that invoice$"
       },
       "kills": [
         {
-          "file": "test/postgres/lost-unit.test.ts",
-          "name": "no replacement price is refused with what to fill in; 0.00 is a price",
+          "file": "test/postgres/batch-276-lost-free.test.ts",
+          "name": "a loss that is not charged bills the rent alone, once, and its undo voids that invoice",
           "expected": "cannot be found"
         }
       ]
@@ -567,13 +567,13 @@
       "original": "                    ? { before: true }\n                    : {}),\n                };",
       "replacement": "                    ? {}\n                    : {}),\n                };",
       "test": {
-        "files": ["test/postgres/lost-unit.test.ts"],
-        "namePattern": "^(?:no replacement price is refused with what to fill in; 0\\.00 is a price)$"
+        "files": ["test/postgres/batch-276-lost-free.test.ts"],
+        "namePattern": "^a loss that is not charged bills the rent alone, once, and its undo voids that invoice$"
       },
       "kills": [
         {
-          "file": "test/postgres/lost-unit.test.ts",
-          "name": "no replacement price is refused with what to fill in; 0.00 is a price",
+          "file": "test/postgres/batch-276-lost-free.test.ts",
+          "name": "a loss that is not charged bills the rent alone, once, and its undo voids that invoice",
           "expected": "stale"
         }
       ]
