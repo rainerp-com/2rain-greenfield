@@ -24,7 +24,7 @@ import {
   type BilledTimeTerms,
 } from '../../canonical-model/src/time-corrected.js';
 import { countsAsCredit } from '../../canonical-model/src/open-item.js';
-import { hasBillingUnusedTimeCredit } from '../../canonical-model/src/billing.js';
+import { mayGiveTimeBack } from '../../canonical-model/src/billing.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import { sayFor, type PressSentence } from '../../runtime/src/press-notes.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -220,7 +220,7 @@ export async function planUnusedTime(
   const quoted = plans.find(
     (plan) =>
       plan.bindings?.drafts?.documentEntityId === invoice.entityId &&
-      hasBillingUnusedTimeCredit(plan) &&
+      mayGiveTimeBack(plan) &&
       registeredSemanticQueryFromPinnedView(view, plan.bindings.quoteQueryId)
         ?.sourceEntityId === source,
   )?.bindings;
@@ -340,7 +340,7 @@ export async function planUnusedTime(
     );
     await readsOnHeldConnection(ctx.pool, context, client, async () => {
       for (const one of quoteBindings(view, group, recordId, company))
-        if (hasBillingUnusedTimeCredit(one.plan)) {
+        if (mayGiveTimeBack(one.plan)) {
           const row = held.get(one.plan.id)!;
           reviews.push(await reviewChargeBinding(reads, one, row, row.state));
         }

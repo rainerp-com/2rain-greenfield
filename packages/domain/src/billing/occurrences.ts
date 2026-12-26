@@ -89,22 +89,35 @@ export function occurrences(
         ]
       : [];
   let wall = calendar.wallAnchor;
+  const closingDay =
+    schedule.kind === 'calendarMonth' ? schedule.closingDay : undefined;
   if (schedule.kind === 'calendarMonth') {
     const date = new Date(wall);
     date.setUTCDate(1);
     date.setUTCHours(0, schedule.boundaryMinutes, 0, 0);
     wall = date.valueOf();
     if (calendar.resolve(wall) > start) wall = monthShift(wall, -1);
+    // The period that holds the start may have begun a month earlier.
+    if (closingDay !== undefined && closesAfter(wall, closingDay) > start)
+      wall = monthShift(wall, -1);
+  }
+  /** The moment after the last day billed in a month, which its first moment
+   * names; a shorter month ends with its own last day. */
+  function closesAfter(first: number, day: number) {
+    const days = (monthShift(first, 1) - first) / (24 * hourMs);
+    return calendar.resolve(first + Math.min(day, days) * 24 * hourMs);
   }
   const boundary = (i: number) =>
     schedule.kind === 'fixedDays'
       ? calendar.day(i * schedule.days)
-      : calendar.resolve(
-          monthShift(
-            wall,
-            i * (schedule.kind === 'anniversary' ? schedule.months : 1),
-          ),
-        );
+      : closingDay !== undefined
+        ? closesAfter(monthShift(wall, i), closingDay)
+        : calendar.resolve(
+            monthShift(
+              wall,
+              i * (schedule.kind === 'anniversary' ? schedule.months : 1),
+            ),
+          );
   const out: Occurrence[] = [];
   for (let i = 0, fullStart = boundary(0); fullStart < through; i++) {
     if (i >= 3660 || through - start > 3660 * 24 * hourMs)

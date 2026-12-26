@@ -18,6 +18,8 @@ At the join of batch 273 seven rows changed, each marked in its row; the counts 
 
 RECORD-FOLLOWS-2 cures the job by hand in HIRE S19, the job of S25 where the day is the end of the booking, and the jobs of S27, each marked in its row; the counts above are from before it.
 
+With RHYTHM-CUSTOMER-1 one row moved up: HIRE S5; the counts above are from before it.
+
 At the join of batch 270 eight rows moved up, because its pieces cure them: HIRE S34, MAKE 35, REPAIR S2, S8, S15, S21, S22 and S24. What cures them is a choice in Customize that stays closed in the real sign-in until its own opening.
 
 "Whole": the program itself does it, and no part is known that differs or was not run. "With a gap": a part is different, is done or typed by hand, or was not run; its row says which. "Wrong today" wins over the others. The line between whole and gap is a judgement.
@@ -32,7 +34,7 @@ A row's "passes" means: run on PostgreSQL, set up only by the drafts of Customiz
 | S2 when a day starts | passes | also both nights the clocks change. Back at 09:05: 180.00. `proof-hire-price` |
 | S3 bills along the way | passes | 840.00, 840.00, 330.00 and 330.00, 330.00, 180.00; pressed twice, two at once, void and again. `proof-hire-price` |
 | S4 calendar month | passes | 660.00 and 180.00, void and again. `proof-hire-price` |
-| S5 each customer's rhythm | part | the amounts pass with a record type for each rhythm: 840.00, 840.00, 330.00 and 1,020.00, 990.00, each 2,010.00 (`proof2-hire-rhythm`). A rhythm that follows the customer cannot be set up: "a second time charge would bill the same days twice. Put both rates in one plan." (`proof-refusals`). **30 and 14 days to pay pass since CUSTOMER-TERMS-1:** 1 July is due 31 July by the company's 30 days, 5 July is due 19 July by the customer's 14 (`proof3-cured`) |
+| S5 each customer's rhythm | passes since RHYTHM-CUSTOMER-1 and CUSTOMER-TERMS-1 | one kind of hire for both: Birch, every month through its last day, 1,020.00 and 990.00; Cedar, each 28 days, 840.00, 840.00 and 330.00; each 2,010.00. A customer who changes later changes no running hire; typed on the hire itself the rest follows, no day twice: 840.00, 180.00, 990.00 and 1,020.00, 660.00, 330.00 (`billing-rhythm`). 30 and 14 days to pay: 1 July is due 31 July by the company's 30 days, 5 July is due 19 July by the customer's 14 (`customer-terms`, `proof3-cured`). The choice stays closed in the real sign-in until its own opening. Before, each rhythm needed a record type of its own (`proof2-hire-rhythm`) |
 | S6 kept past the end | passes, but for the word "late" | 420.00; stock 2/1, then 3/0. That the hire is shown as late was not looked at. `proof-hire-price`, `proof-hire-stock` |
 | S7 a price for each kind | passes since PRICE-KIND-1, but for the name of the missing price | 600.00, 920.00, 700.00; 3 days of a barge 700.00, never 0.00; Birk's own 360.00, Alder 420.00; a kind without a price makes no bill; expected that the page says which price is missing, got "no price is published for it yet", which names the price rule and not the kind. `proof2-hire-money`. That a customer's own price ends: `proof-hire-plans`, on a price that is not by kind (day 80.00 against 90.00) |
 | S8 later price change | passes | 840.00 and 270.00 stay, new hire 300.00, back to 270.00. `proof-hire-price` |

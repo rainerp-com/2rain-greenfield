@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { SERVICE_USE_PROTOCOL } from './service-evidence.js';
 import { canonicalize } from './canonicalize.js';
+import {
+  rhythmFieldsSchema,
+  rhythmRefusals,
+  type RhythmSay,
+} from './billing-rhythm.js';
 
 export const BILLING_CALCULATION_VERSION = 'northstar.billing-calculation/v2';
 export const BILLING_SURFACE_READER = 30;
@@ -112,6 +117,11 @@ export const BILLING_PREPARED_SURFACE_READER = 204;
  * reader strict-parses `drafts` and would refuse the release unnamed.
  * Provisional: renumbered at merge. */
 export const BILLING_WITHIN_SURFACE_READER = 227;
+/** RHYTHM-CUSTOMER-1: how often a plan is billed follows the record, then the
+ * customer (`bindings.rhythm`), and a month may end with another day than its
+ * last (`schedule.closingDay`). An older reader would bill by the plan's own
+ * schedule alone. Provisional: renumbered at merge. */
+export const BILLING_RHYTHM_SURFACE_READER = 240;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -165,12 +175,11 @@ const common = { id, taxClassification: id };
 // refunded. prorateAndRefund (CREDIT-AHEAD-1, time only): once the service has
 // ended, an opened cycle is no floor any more, and the part of it that is
 // billed and not used is given back by a credit note a person issues.
-const timing = z
-  .strictObject({
-    when: z.enum(['advance', 'arrears']),
-    earlyEnd: z.enum(['keepPaidPeriod', 'prorateAndRefund']).optional(),
-  })
-  .optional();
+const timed = z.strictObject({
+  when: z.enum(['advance', 'arrears']),
+  earlyEnd: z.enum(['keepPaidPeriod', 'prorateAndRefund']).optional(),
+});
+const timing = timed.optional();
 const cadence = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('anniversary'),
@@ -192,7 +201,12 @@ const [anniversary, fixedDays, calendarMonth] = cadence.options;
 const schedule = z.discriminatedUnion('kind', [
   anniversary.extend({ orWhen }),
   fixedDays.extend({ orWhen }),
-  calendarMonth.extend({ orWhen }),
+  calendarMonth.extend({
+    orWhen,
+    // RHYTHM-CUSTOMER-1: the last day billed in each month; in a shorter month
+    // its last one. Absent: the last day of every month.
+    closingDay: z.int().min(1).max(30).optional(),
+  }),
   z.strictObject({ kind: z.literal('onServiceEnd') }),
 ]);
 const component = z.discriminatedUnion('kind', [
@@ -489,6 +503,23 @@ export const BillingPlanSchema = z
         // a link of the record. `group`: a link of that item, or of the record
         // itself. Absent: one set of prices for everything, as before.
         pricedBy: PricedBySchema.optional(),
+        // RHYTHM-CUSTOMER-1: whose own answer to "how often is it billed" comes
+        // before the schedule of this plan: the billed record, then the one it
+        // belongs to, then the customer.
+        rhythm: z
+          .strictObject({
+            records: z.array(rhythmFieldsSchema(id)).min(1).max(2),
+            customer: rhythmFieldsSchema(id),
+            /** Only on a plan an answer was put on, never declared: what the
+             * plan says itself, so its identity stays what it was. */
+            company: z
+              .strictObject({
+                schedule,
+                timing: z.record(id, timed),
+              })
+              .optional(),
+          })
+          .optional(),
         publishOperationId: id,
         overrideOperationId: id,
         assignmentOperationId: id,
@@ -614,6 +645,8 @@ export const BillingPlanSchema = z
     if (used.size !== slots.size) issue('Unused or unknown billing slots');
     if (hasBillingPriceReached(plan))
       for (const reason of priceReachedRefusals(plan)) issue(reason);
+    if (plan.bindings?.rhythm)
+      for (const reason of rhythmRefusals(plan)) issue(reason);
     // BILLING-G8: every declared reading stream is one meter's stream and
     // unit, and every meter beside readings has its stream declared.
     const readings = plan.bindings?.meterReadings;
@@ -907,6 +940,89 @@ export const BillingListAssignmentSchema = z
     'Invalid list assignment interval',
   );
 
+/**
+ * RHYTHM-CUSTOMER-1: the plan as it is billed for one record, whose own answer,
+ * or its customer's, is `answer`. Only when time is billed changes: the
+ * schedule, and whether its time is billed ahead. What the plan says itself is
+ * kept beside it, so prices, charges and pins of the plan stay its own.
+ */
+export function withRhythm<P extends AuthoredBillingPlan>(
+  plan: P,
+  answer: RhythmSay,
+): P {
+  const rhythm = plan.bindings?.rhythm;
+  if (!rhythm) return plan;
+  // Where nobody is asked whether ahead, the plan's own terms stay; asked and
+  // left empty is not ahead. What is done at the end is never ahead.
+  const ahead =
+    answer.kind !== 'done' &&
+    (rhythm.customer.aheadFieldId === undefined ? undefined : answer.ahead);
+  const own = plan.schedule;
+  const schedule: BillingSchedule =
+    answer.kind === 'done'
+      ? { kind: 'onServiceEnd' }
+      : answer.kind === 'month'
+        ? {
+            kind: 'calendarMonth',
+            boundaryMinutes: 0,
+            ...(answer.day <= 30 && { closingDay: answer.day }),
+          }
+        : // The plan's own number of days is the plan's own rule, whole: also
+          // "or as soon as its price is reached".
+          own.kind === 'fixedDays' && own.days === answer.days && !ahead
+          ? own
+          : { kind: 'fixedDays', days: answer.days };
+  const timing: Record<string, z.infer<typeof timed>> = {};
+  const components = plan.components.map((c) => {
+    if (c.kind !== 'time') return c;
+    if (c.timing) timing[c.id] = c.timing;
+    if (ahead === undefined || (!ahead && !c.timing)) return c;
+    return {
+      ...c,
+      timing: !ahead
+        ? { when: 'arrears' as const }
+        : c.timing?.when === 'advance'
+          ? c.timing
+          : {
+              when: 'advance' as const,
+              earlyEnd: 'prorateAndRefund' as const,
+            },
+    };
+  });
+  return {
+    ...plan,
+    schedule,
+    components,
+    bindings: {
+      ...plan.bindings,
+      rhythm: { ...rhythm, company: { schedule: plan.schedule, timing } },
+    },
+  };
+}
+
+/** Why a plan could not be billed under every answer it lets a record or a
+ * customer give, in the plan's own words; null: it can. Asked when it is
+ * designed, so no answer typed later is refused by the calculation. */
+export function rhythmProblem(plan: AuthoredBillingPlan): string | null {
+  const rhythm = plan.bindings?.rhythm;
+  if (!rhythm) return null;
+  if (rhythm.company) return 'What the plan says itself is never declared';
+  const ahead = rhythm.customer.aheadFieldId !== undefined;
+  if (rhythm.records.some((one) => (one.aheadFieldId !== undefined) !== ahead))
+    return 'Everybody asked how often it is billed can say the same things';
+  for (const answer of [
+    { kind: 'days', days: 28, ahead: false },
+    { kind: 'month', day: 15, ahead: false },
+    { kind: 'done', ahead: false },
+    ...(ahead ? [{ kind: 'days', days: 28, ahead: true } as const] : []),
+  ] as const) {
+    const read = BillingPlanSchema.safeParse(withRhythm(plan, answer));
+    if (!read.success)
+      return read.error.issues[0]?.message ?? 'A plan that cannot be billed';
+  }
+  return null;
+}
+
 type ArrearsSource = NonNullable<
   NonNullable<AuthoredBillingPlan['bindings']>['arrearsSource']
 >;
@@ -1088,6 +1204,32 @@ export function hasBillingWithin(plan: unknown): boolean {
   );
 }
 
+/** Whether how often a plan is billed may be said elsewhere, or its months end
+ * with a day of their own (the rhythm reader). It reads the stored JSON shape. */
+export function hasBillingRhythm(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    ((isRecord(plan.bindings) && plan.bindings.rhythm !== undefined) ||
+      (isRecord(plan.schedule) && plan.schedule.closingDay !== undefined))
+  );
+}
+
+/** Whether a customer or a record may ask to be billed ahead under a plan. It
+ * reads the stored JSON shape. */
+const rhythmAhead = (plan: unknown): boolean =>
+  isRecord(plan) &&
+  isRecord(plan.bindings) &&
+  isRecord(plan.bindings.rhythm) &&
+  isRecord(plan.bindings.rhythm.customer) &&
+  plan.bindings.rhythm.customer.aheadFieldId !== undefined;
+
+/** Whether time under a plan can be billed ahead for one record or another, so
+ * that what is not used has to be given back: its own terms say so, or whoever
+ * says how often it is billed may. `hasBillingUnusedTimeCredit` says it of the
+ * terms that apply to one record. */
+export const mayGiveTimeBack = (plan: unknown): boolean =>
+  hasBillingUnusedTimeCredit(plan) || rhythmAhead(plan);
+
 /** The Generate charges operations of a release whose drafts may be prepared:
  * one price rule that says so is enough, because one press drafts them all. */
 export function preparedGenerates(surface: unknown): readonly string[] {
@@ -1231,9 +1373,8 @@ export function billingReleaseTerms(
       list.some(hasBillingPrepared) ? BILLING_PREPARED_SURFACE_READER : 0,
       list.some(hasBillingWithin) ? BILLING_WITHIN_SURFACE_READER : 0,
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
-      list.some(hasBillingUnusedTimeCredit)
-        ? BILLING_UNUSED_TIME_SURFACE_READER
-        : 0,
+      list.some(hasBillingRhythm) ? BILLING_RHYTHM_SURFACE_READER : 0,
+      list.some(mayGiveTimeBack) ? BILLING_UNUSED_TIME_SURFACE_READER : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
         : list.some(hasBillingDrafts)
@@ -1334,6 +1475,7 @@ export function billingReleaseMismatch(
         BILLING_UNUSED_TIME_SURFACE_READER,
         BILLING_PREPARED_SURFACE_READER,
         BILLING_WITHIN_SURFACE_READER,
+        BILLING_RHYTHM_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

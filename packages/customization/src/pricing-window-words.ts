@@ -58,6 +58,8 @@ interface TimePlan {
   readonly schedule: {
     readonly kind: string;
     readonly boundaryMinutes?: number | undefined;
+    /** Its months end with this day; the words for whole months are not true. */
+    readonly closingDay?: number | undefined;
     readonly orWhen?: string | undefined;
   };
   readonly pricingWindow?: string | undefined;
@@ -86,11 +88,19 @@ const chargesShare = (time: TimeTerms, period: string) =>
         period ===
           LONGEST_FIRST.filter((one) => one in (time.rates ?? {})).at(-1));
 
+/** RHYTHM-CUSTOMER-1: a month that ends with a day of its own. */
+export const closingDayWords = (day: number): string =>
+  `every month through day ${String(day)}, or its last day in a shorter month`;
+
 /** What is true of this plan's time when it is billed by calendar month;
  * nothing for a plan billed another way. */
 export function calendarMonthWords(plan: TimePlan, time: TimeTerms): string[] {
   const { schedule, pricingWindow: window = 'month' } = plan;
-  if (schedule.kind !== 'calendarMonth' || schedule.boundaryMinutes !== 0)
+  if (
+    schedule.kind !== 'calendarMonth' ||
+    schedule.boundaryMinutes !== 0 ||
+    schedule.closingDay !== undefined
+  )
     return [];
   const words = CALENDAR_MONTH_WORDS;
   const rule = time.combination?.rule ?? 'bestPrice';
@@ -141,6 +151,7 @@ export function monthCountWords(
     ...(window === 'serviceTerm' ? [MONTH_COUNT_WORDS.stopped] : []),
     ...(schedule.kind === 'calendarMonth' &&
     schedule.boundaryMinutes === 0 &&
+    schedule.closingDay === undefined &&
     !schedule.orWhen &&
     Object.keys(time.rates!).length === 1 &&
     chargesShare(time, 'month') &&

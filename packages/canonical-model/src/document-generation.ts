@@ -6,7 +6,7 @@ import type {
 import { SHARE_TEXT_LENGTH } from './bill-share.js';
 import { createHash } from 'node:crypto';
 
-import { hasBillingUnusedTimeCredit } from './billing.js';
+import { mayGiveTimeBack } from './billing.js';
 
 import { givesTimeBack } from './document-generation-schema.js';
 import type {
@@ -2049,7 +2049,7 @@ export function unusedTimeInvoices(
 ): ReadonlySet<string> {
   return new Set(
     plans.flatMap((plan) =>
-      hasBillingUnusedTimeCredit(plan) &&
+      mayGiveTimeBack(plan) &&
       plan.bindings?.drafts &&
       sourceOf(plan.bindings.evidenceQueryId) === entityId
         ? [plan.bindings.drafts.documentEntityId]

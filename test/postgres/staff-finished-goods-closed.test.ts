@@ -148,6 +148,14 @@ test('finished goods are refused in words until the installer opens them by name
         // SEVERAL-UNITS-1: a price on a line, and a later version of it.
         { kind: 'bindRatePlan', within: { record: 'r' } },
         { kind: 'addRatePlanVersion', ratePlan: { drafts: { within: {} } } },
+        // RHYTHM-CUSTOMER-1: how often is billed as a customer or a record says,
+        // and a month that ends with a day of its own.
+        { kind: 'bindRatePlan', rhythm: {} },
+        { kind: 'addRatePlanVersion', ratePlan: { bindings: { rhythm: {} } } },
+        {
+          kind: 'addRatePlanVersion',
+          ratePlan: { schedule: { closingDay: 5 } },
+        },
         // CLOCK-FIX-1
         {
           kind: 'declareDocumentGeneration',

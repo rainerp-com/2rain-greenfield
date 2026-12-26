@@ -631,6 +631,10 @@ import {
   PRICED_BY_ORDER,
   pricedByOf,
 } from '../../../packages/customization/src/priced-by-words.js';
+import {
+  RHYTHM_AHEAD_CHOICE,
+  RHYTHM_CHOICE,
+} from '../../../packages/customization/src/rhythm-words.js';
 import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
 import {
   logicBlockFromForm,
@@ -8070,7 +8074,7 @@ function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
   return targets.billedTypes
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label>${t.pricedBy ? `<label>Its prices are <select name="pricedBy"><option value="">The same for everything</option>${options(t.pricedBy.map((o) => [o.id, `Can differ for ${o.label}`]))}</select></label><label><input type="checkbox" name="fillGaps" value="1">When a price is left out, use the price for everyone</label><p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>` : ''}<label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option>${targets.invoices.some((i) => i.credit) ? '<option value="advanceUnusedBack">In advance; after an early end, time that was not used is given back</option>' : ''}<option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
+        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label>${t.pricedBy ? `<label>Its prices are <select name="pricedBy"><option value="">The same for everything</option>${options(t.pricedBy.map((o) => [o.id, `Can differ for ${o.label}`]))}</select></label><label><input type="checkbox" name="fillGaps" value="1">When a price is left out, use the price for everyone</label><p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>` : ''}<label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option>${targets.invoices.some((i) => i.credit) ? '<option value="advanceUnusedBack">In advance; after an early end, time that was not used is given back</option>' : ''}<option value="arrears">In arrears</option></select></label><label>How often it is billed <select name="rhythm"><option value="">As the plan says, for everybody</option><option value="follows">${escapeHtml(RHYTHM_CHOICE)}</option>${targets.invoices.some((i) => i.credit) ? `<option value="ahead">${escapeHtml(`${RHYTHM_CHOICE}. ${RHYTHM_AHEAD_CHOICE}`)}</option>` : ''}</select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
           targets.invoices.some((i) => i.taxed)
             ? `<label>Tax code for every charge (taxed invoices: ${escapeHtml(
                 targets.invoices
@@ -8154,7 +8158,9 @@ function ratePlanSubmission(
           slotId: value('source'),
           // Time ahead asks what an early return is billed to; giving back
           // what was not used bills to the return.
-          ...(unusedBack && { earlyReturn: { bill: 'actualEnd' } }),
+          ...((unusedBack || value('rhythm') === 'ahead') && {
+            earlyReturn: { bill: 'actualEnd' },
+          }),
         }
       : { kind: 'agreedInterval' },
     ...(pricedBy && {
@@ -8162,6 +8168,9 @@ function ratePlanSubmission(
         ...pricedBy,
         ...(value('fillGaps') && { gaps: 'fromList' }),
       },
+    }),
+    ...(value('rhythm') && {
+      rhythm: value('rhythm') === 'ahead' ? { ahead: true } : {},
     }),
     ...(timing && {
       timing: Object.fromEntries(

@@ -23,6 +23,7 @@ import {
   RECORD_FOLLOWER_OPERATION_READER,
   RECORDS_APART_OPERATION_READER,
 } from '../../packages/canonical-model/src/record-follower.js';
+import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
@@ -302,6 +303,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     RECORD_FOLLOWER_OPERATION_READER,
     RESULT_MARK_OPERATION_READER,
     RECORDS_APART_OPERATION_READER,
+    // RHYTHM-CUSTOMER-1.
+    BILLING_RHYTHM_SURFACE_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

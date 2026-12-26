@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "packet": "RHYTHM-CUSTOMER-1",
+  "entries": [
+    {
+      "name": "rc-as-it-was-agreed",
+      "claim": "A customer who changes how often they are billed changes no hire that runs. The mutant reads the customer as they stand now: a running hire is billed by the new rhythm without a word.",
+      "file": "db/migrations/0329_billing_rhythm.sql",
+      "original": "CASE WHEN (asked->>'payer')::boolean THEN agreed_at END) END)",
+      "replacement": "CASE WHEN (asked->>'payer')::boolean AND agreed_at IS NULL THEN agreed_at END) END)",
+      "test": {
+        "files": ["test/postgres/billing-rhythm.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rhythm.test.ts",
+          "name": "a customer who changes: a running hire keeps what was agreed",
+          "expected": "'840.00'"
+        },
+        {
+          "file": "test/postgres/billing-rhythm.test.ts",
+          "name": "an agreement without a booking keeps what counted when it was made",
+          "expected": "'840.00'"
+        }
+      ]
+    },
+    {
+      "name": "rc-two-answers-refused",
+      "claim": "Two answers on one record are refused by its name. The mutant takes one of them, and bills on days nobody chose.",
+      "file": "packages/canonical-model/src/billing-rhythm.ts",
+      "original": "if (said > 1)",
+      "replacement": "if (said > 3)",
+      "test": {
+        "files": ["test/unit/billing-rhythm.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rhythm.test.ts",
+          "name": "one record gives one whole answer, and empty is none",
+          "expected": "'said'"
+        },
+        {
+          "file": "test/unit/billing-rhythm.test.ts",
+          "name": "the record is asked first, then the customer, then the company",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "rc-record-before-customer",
+      "claim": "What was typed on the hire counts before its customer. The mutant asks the customer first.",
+      "file": "packages/postgres-provider/src/billing-rhythm.ts",
+      "original": "  for (const [at, by] of asked.entries()) {",
+      "replacement": "  for (const [at, by] of [...asked.entries()].reverse()) {",
+      "test": {
+        "files": ["test/unit/billing-rhythm.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rhythm.test.ts",
+          "name": "the record is asked first, then the customer, then the company",
+          "expected": "day"
+        }
+      ]
+    },
+    {
+      "name": "rc-short-month-ends",
+      "claim": "A month that ends with the 30th ends with its own last day when it is shorter. The mutant ends February in March, and every later bill with it.",
+      "file": "packages/domain/src/billing/occurrences.ts",
+      "original": "first + Math.min(day, days) * 24 * hourMs",
+      "replacement": "first + day * 24 * hourMs",
+      "test": {
+        "files": ["test/unit/billing-rhythm.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rhythm.test.ts",
+          "name": "a month that ends with a day of its own, in short months and across the clock change",
+          "expected": "2027-03-0"
+        }
+      ]
+    },
+    {
+      "name": "rc-given-back-after-ahead",
+      "claim": "Time billed ahead and not used is given back although the hire is not billed ahead any more. The mutant leaves it billed.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "const givesBack = mayGiveTimeBack(plan);",
+      "replacement": "const givesBack = first.rhythm?.answer.ahead === true;",
+      "test": {
+        "files": ["test/postgres/billing-rhythm-ahead.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rhythm-ahead.test.ts",
+          "name": "written down late: 90.00 back, also when it is not billed ahead now",
+          "expected": "that needs a credit"
+        },
+        {
+          "file": "test/postgres/billing-rhythm-ahead.test.ts",
+          "name": "back after 10 days: 240.00 given back, whatever is said since",
+          "expected": "that needs a credit"
+        }
+      ]
+    },
+    {
+      "name": "rc-closed-in-sign-in",
+      "claim": "A rhythm a customer says is not taken from a signed-in owner before its own review, by the worker.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "carries(one, 'rhythm')",
+      "replacement": "carries(one, 'rhythm!')",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "rc-closed-in-sql",
+      "claim": "Nor by the database, through a worker that does not ask.",
+      "file": "db/migrations/0329_billing_rhythm.sql",
+      "original": "@.kind == \"addRatePlanVersion\").**.rhythm')",
+      "replacement": "@.kind == \"addRatePlanVersion\").**.rhythm_')",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "\"bindRatePlan\",\"rhythm\""
+        }
+      ]
+    }
+  ]
+}

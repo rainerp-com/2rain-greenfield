@@ -1,4 +1,4 @@
-// postgres-suite: postgres-596 (estimate 150 s)
+// postgres-suite: postgres-599 (estimate 150 s)
 /**
  * RECORD-FOLLOWS-2 on a database: the end of a booking is the date that is
  * followed. "Change dates" moves the booking, the order's own dates and the job

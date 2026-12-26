@@ -143,6 +143,10 @@ test('prices that differ wait for a name of their own in a price rule set, and w
   // SEVERAL-UNITS-1: a line billed with its record, whatever else is open.
   assert.equal(waits(rule({ within: { record: 'r' } }), ...all), true);
   assert.equal(waits(rule({}, { drafts: { within: {} } }), ...all), true);
+  // RHYTHM-CUSTOMER-1: how often is billed as a customer or a record says.
+  assert.equal(waits(rule({ rhythm: {} }), ...all), true);
+  assert.equal(waits(rule({}, { bindings: { rhythm: {} } }), ...all), true);
+  assert.equal(waits(rule({}, { schedule: { closingDay: 5 } }), ...all), true);
   // CLOCK-FIX-1: only "Correct time" writes the credit button of its time.
   assert.equal(
     waits(

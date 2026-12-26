@@ -69,7 +69,10 @@ import {
   canonicalize,
   canonicalizeAndHash,
 } from '../../canonical-model/src/canonicalize.js';
-import { billingPricingPlan } from '../../canonical-model/src/billing-normalization.js';
+import {
+  billingPricingPlan,
+  declaredPlan,
+} from '../../canonical-model/src/billing-normalization.js';
 import { compileRatePlan } from '../../domain/src/billing/terms.js';
 import {
   type ImmutableJsonValue,
@@ -91,6 +94,7 @@ import {
   withTrustedRequestRead,
 } from './request-context.js';
 import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
+import { planByRhythm, type RhythmSaid } from './billing-rhythm.js';
 import type { WaivedAsk } from '../../canonical-model/src/let-go.js';
 import { letGoLines, type LetGoLines } from './let-go.js';
 
@@ -142,7 +146,8 @@ export function billingPlansIn(payload: unknown) {
 }
 /** A plan's compiled digest (s3b: a charge set records it). */
 export function billingPlanDigest(plan: BillingPlansItem) {
-  const compiled = compileRatePlan(plan).plan;
+  // RHYTHM-CUSTOMER-1: whatever answer was put on it, it is one plan.
+  const compiled = declaredPlan(compileRatePlan(plan).plan);
   if (!compiled.bindings?.drafts?.prepared)
     return canonicalizeAndHash(compiled).contentHash;
   // REPEAT-BILL-1: the same plan, whoever presses Generate charges.
@@ -243,7 +248,10 @@ type ReadModelResult = ReadModelRequest['result'];
 export type BillingServiceReview =
   | {
       readonly kind: 'review';
+      /** RHYTHM-CUSTOMER-1: as this record is billed under it. */
       readonly plan: BillingPlansItem;
+      /** Who said how often, when it is not the company. */
+      readonly rhythm?: RhythmSaid;
       readonly review: Awaited<ReturnType<typeof readArrearsCycle>>;
       readonly evidence: BillingQuoteEvidence;
       readonly use: ReviewSide['use'];
@@ -551,11 +559,20 @@ async function reviewService(
         'Billing source identity, currency or interval disagrees',
       );
     if (!EXACT_QUANTITY.test(quantity)) throw new Error(QUANTITY_INVALID);
-    const { plan } = compileRatePlan(p);
+    const declared = compileRatePlan(p).plan;
     // RUNNING-CHARGE-2: on a page the terms of every row are read in one call
     // (the plan and grant check is the page's, each row's own part is its
     // customer's); a single quote and Generate read alone, as before.
-    const pricing = canonicalize(billingPricingPlan(plan));
+    const pricing = canonicalize(billingPricingPlan(declared));
+    // RHYTHM-CUSTOMER-1: from here on the plan is the one this record is billed
+    // by: its own answer, or its customer's, on how often and whether ahead.
+    const { plan, said: rhythm } = await planByRhythm(
+      pool,
+      view,
+      declared,
+      pricing,
+      { company, recordId: base.recordId, customerId },
+    );
     const termsScope = `billing-quote-terms:${view.requestId}:${view.release.releaseId}:${company}:${pricing}`;
     // PRICE-KIND-1: such a plan's prices are the record's own, too.
     const asked: PricedRead = {
@@ -857,7 +874,8 @@ async function reviewService(
       });
       return {
         kind: 'review' as const,
-        plan: p,
+        plan: b.rhythm ? plan : p,
+        ...(rhythm && { rhythm }),
         review,
         evidence,
         use: side.use,

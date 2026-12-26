@@ -80,6 +80,8 @@ const suiteDefinitions = [
       'test/unit/billing-dates-orders.test.ts',
       'test/unit/billing-followups.test.ts',
       'test/unit/billing-many-bindings.test.ts',
+      'test/unit/billing-rhythm-forms.test.ts',
+      'test/unit/billing-rhythm.test.ts',
       'test/unit/booked-record-draft.test.ts',
       'test/unit/booked-stock.test.ts',
       'test/unit/booking-edges-order.test.ts',
