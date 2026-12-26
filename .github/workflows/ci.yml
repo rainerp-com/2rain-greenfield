@@ -47,6 +47,32 @@ env:
   # in all. Without a limit some took 11 to 24 minutes, their job's own time.
   GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '60'
+  # CI-CHECKOUT-1: actions/checkout tries a download three times, 10 to 20
+  # seconds apart. When all three fail, the step behind each checkout runs this
+  # text for tries 4 and 5, after 30 and then 45 seconds. Argument 1: `one` commit
+  # or the `whole` history. The same commit, the same remote, no other source.
+  CI_COMMIT: ${{ inputs.merge_sha || github.sha }}
+  CHECKOUT_AGAIN: |
+    set -uo pipefail
+    [ -d .git ] || git init -q .
+    git remote get-url origin >/dev/null 2>&1 ||
+      git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+    want=(--no-tags --depth=1 origin "$CI_COMMIT")
+    if [ "$1" = whole ]; then
+      want=(--prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' "$CI_COMMIT")
+    fi
+    try=4
+    for pause in 30 45; do
+      echo "The download of $CI_COMMIT failed; try $try of 5 starts in $pause seconds."
+      sleep "$pause"
+      if git fetch --no-recurse-submodules "${want[@]}"; then
+        git checkout --force --detach "$CI_COMMIT"
+        exit
+      fi
+      try=$((try + 1))
+    done
+    echo "::error::The download of $CI_COMMIT failed five times: GitHub did not deliver it. Run the failed job again."
+    exit 1
   # Downloads from a retried run can see artifacts from earlier attempts.
   # Scope the artifact names as well as the run ID inside each report.
   REACHABILITY_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -72,12 +98,19 @@ jobs:
       browser: ${{ steps.reuse.outputs.browser || steps.records_reuse.outputs.browser || steps.select.outputs.browser }}
       reused_run: ${{ steps.reuse.outputs.reused_run || steps.records_reuse.outputs.reused_run }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: checkout
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Promotion inputs may select a PR merge. Queue selection always runs from the queue commit.
           ref: ${{ (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/')) && github.sha || inputs.merge_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        env:
+          CI_COMMIT: ${{ (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/')) && github.sha || inputs.merge_sha || github.sha }}
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again whole
       - id: select
         run: node .github/scripts/ci-selection.mjs
       # MAIN-PUSH-1: a push to main whose exact SHA already passed a full
@@ -163,9 +196,14 @@ jobs:
       replay: ${{ steps.replay.outcome }}
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -193,9 +231,14 @@ jobs:
       replay: ${{ steps.replay.outcome }}
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -223,9 +266,14 @@ jobs:
       replay: ${{ steps.replay.outcome }}
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -258,10 +306,15 @@ jobs:
       broken: ${{ steps.typecheck.outcome == 'failure' || steps.build.outcome == 'failure' }}
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
           fetch-depth: 0
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again whole
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -357,10 +410,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -373,6 +431,8 @@ jobs:
         run: corepack pnpm build
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts unit-${{ matrix.part }}
       - name: Run unit tests part ${{ matrix.part }}
         run: corepack pnpm test:unit:core:${{ matrix.part }}
       - name: Retain unit executed-file evidence
@@ -405,10 +465,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -421,6 +486,8 @@ jobs:
         run: corepack pnpm build
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts unit-compile-perf unit-walkthroughs
       # COMPILE-PERF-3 times one cold isolated compile of the combined
       # application against the worker's unchanged 90 s wall clock. Run beside
       # the walkthrough files (node runs three at a time here) it took 84.4 s
@@ -458,10 +525,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -474,6 +546,10 @@ jobs:
         run: corepack pnpm build
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        env:
+          CI_FILES: ${{ needs.select.outputs.files }}
+        run: node --import tsx test/helpers/older-commits.ts compiler integration agent contracts quick
       - name: Run compiler tests
         run: corepack pnpm test:compiler
       - name: Run integration tests
@@ -535,9 +611,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -592,10 +673,15 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
           fetch-depth: 0
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again whole
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -651,9 +737,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -900,10 +991,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -914,6 +1010,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
       - name: Check schema drift
         if: matrix.shard == 1
         run: corepack pnpm check:schema
@@ -1164,10 +1262,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1178,6 +1281,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
       - name: Check schema drift
         if: matrix.shard == 1
         run: corepack pnpm check:schema
@@ -1424,10 +1529,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1438,6 +1548,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts postgres-${{ matrix.shard }}
       - name: Check schema drift
         if: matrix.shard == 1
         run: corepack pnpm check:schema
@@ -1472,9 +1584,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1503,9 +1620,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1536,9 +1658,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1570,9 +1697,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1601,9 +1733,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1634,9 +1771,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1665,9 +1807,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1696,9 +1843,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1709,6 +1861,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run browser tests
@@ -1743,9 +1897,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1779,9 +1938,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1815,9 +1979,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1849,9 +2018,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1884,9 +2058,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1897,6 +2076,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser-surfaces
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run surfaces browser tests
@@ -1918,9 +2099,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1964,9 +2150,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1977,6 +2168,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser-customization
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run customization browser tests
@@ -1999,9 +2192,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -2034,9 +2232,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -2068,10 +2271,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -2082,6 +2290,8 @@ jobs:
         run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts browser-rules
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
       - name: Run customization rules browser tests
@@ -2106,10 +2316,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
           fetch-depth: 0
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again whole
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -2140,9 +2355,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -2222,9 +2442,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -2505,10 +2730,17 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: checkout
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Check out again after a failed download
+        if: steps.checkout.outcome == 'failure'
+        env:
+          CI_COMMIT: ${{ github.sha }}
+        run: bash -c "$CHECKOUT_AGAIN" checkout-again one
       - env:
           CI_JOB_RESULTS: ${{ toJSON(needs) }}
         run: node .github/scripts/ci-gate.mjs

@@ -659,6 +659,7 @@ const suiteDefinitions = [
       'test/architecture/built-in-orders-exit.test.ts',
       'test/architecture/business-calendar.test.ts',
       'test/architecture/canonical-contracts-purity.test.ts',
+      'test/architecture/ci-checkout.test.ts',
       'test/architecture/ci-main-push.test.ts',
       'test/architecture/ci-tiers.test.ts',
       'test/architecture/compiler-hermeticity.test.ts',
