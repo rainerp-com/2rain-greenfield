@@ -39,17 +39,17 @@ Its "stopped" and "collected" change where a hire's time ends. Here the end is r
 ## Tests and controls
 - New: `facts-of-dates-count`, `facts-of-dates-design`, `when-then-design` (unit); `facts-of-dates`, `when-then`, `when-then-rule` (PostgreSQL). Two trades each: a generator hire and a workshop's visits for the dates; quotes for a customer or for ourselves, a workshop's visits for a job, and a hire's company rule for the links.
 - Controls, all eight red and restored: `fod-started-day`, `fod-press-for-many-asks-too` (money), `fod-bookings-right`, `fod-links-closed-in-sign-in`, `fod-condition-waits` (permissions), `fod-other-company` (company separation), `fod-still-out` (bookings), `fod-button-asks-again` (money and stock).
-- Older controls: 22 of the sign-in point at 0349, the one last text. Four repaired because their text moved: `ext-link-loses-currency`, `mt-open-in-worker`, `x7-absent-withheld`, `x7-mixed-type-refused`. Run red and restored: these four and 12 of the 22. The other 10 have PostgreSQL tests and were only validated: `clock-fix-credit-waits-in-sql`, `su-closed-in-sql`, `batch-268-price-kind-open-in-sql`, `aba-closed-database`, `link-days-closed-in-sql`, `rc-closed-in-sql`, `sg275-ready-list-open-in-sql`, `role-choices-wait-in-sql`, `b272-income-months-open-in-sql`, `prepaid-open-in-sql`. None deleted.
+- Older controls: 22 of the sign-in point at 0349, the one last text. Four repaired because their text moved: `ext-link-loses-currency`, `mt-open-in-worker`, `x7-absent-withheld`, `x7-mixed-type-refused`. All 26 run red and restored. None deleted.
 - Pins that changed on purpose: the words a design without the part reads (`company-rule-pins.json`; its release is the same byte for byte), the reader rungs, the closed parts, the block pairs "rule and button" and "booking and calculation" (silent before, now together).
 
 ## Gates
-- Types, ESLint and Prettier on every touched file, `regen-shared --check`, `expected-red validate`: clean.
-- Unit: all 525 files, 7,254 tests. They ran over several of the last commits; what a later commit touched ran again after it.
+- Types (the build's own too), ESLint and Prettier on every touched file, `regen-shared --check`, `expected-red validate`: clean.
+- Unit: all 525 files, 7,254 tests. They ran over several of the last commits; what a later commit touched ran again after it, 88 files after the review's cures.
 - Compiler and integration: 51 of 51 files; the speed budget alone on an idle machine, 1.3 s and 0.8 s of 5 s.
-- Architecture: 44 of 47 files whole. Five tests cannot pass in this sandbox: `dependency-boundaries` 17, 18 and 19 and `repository-hygiene` 9 (a real Docker), and `test-lock-observability` 8 (a user who is not root).
-- PostgreSQL: 24 files, 186 tests: the three new ones and 21 neighbours (validation, guarded moves, links set later, company rules, buttons that raise and bill, totals of time and of what was made, linked reads, import, formulas, sign-in). The three new ones again on the last code.
+- Architecture: 44 of 47 files whole. Six tests cannot pass in this sandbox: `dependency-boundaries` 17, 18 and 19 and `repository-hygiene` 9 (a real Docker), and `test-lock-observability` 8 and 20 (a user who is not root).
+- PostgreSQL: 36 files, 293 tests: the three new ones and 33 neighbours (validation, guarded moves, links set later, company rules, buttons that raise, bill and make many, a contract with sections, totals of time and of what was made, linked reads, import, formulas, sign-in). After the review: the button files and the two of the links again.
 - Database snapshot: right for 349 migrations on a `C.utf8` cluster; this sandbox's own en_US puts six `attest_booking_approval` rows elsewhere, as in batch 276.
-- Not run: the other PostgreSQL files, the browser specs, the production build, language coverage (it reads the evidence of a full run; the decision file is there).
+- Not run: the other PostgreSQL files, the browser specs, language coverage (it reads the evidence of a full run; the decision file is there).
 
 ## Review of 3b8c2ea82: REVISE, both points cured
 - **B1, money.** A press that makes one for every linked record now asks the condition of that record's own button too, in the press and in its preview, by the one reading `conditionHolds` that the button itself asks. Three sections of 450.00, 450.00 and 1,200.00, the third waiting for something: two are made, the third is left out by name with the owner's sentence. Test in `sections-one-bill-rules`, control `fod-press-for-many-asks-too`.
