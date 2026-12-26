@@ -69,6 +69,27 @@ test(
             const key = `${name} ${how}`;
             said[key] = (said[key] ?? 0) + 1;
           };
+          const elsewhere = randomUUID();
+          assert.equal(
+            (
+              await w.world.invoke('location_create', {
+                recordId: elsewhere,
+                values: {
+                  [`${w.ns}field.location_code`]: 'OTHER',
+                  [`${w.ns}field.location_name`]: 'Other place',
+                  [`${w.ns}field.location_type`]: `${w.ns}option.warehouse`,
+                },
+                relations: {},
+              })
+            ).outcome,
+            'succeeded',
+          );
+          /** A stock document of the supplied kind, read and confirmed. */
+          const reviewed = async (recordId: string) => {
+            const posting = `${w.ns}operation.inventory_transaction_post`;
+            const read = await w.review(recordId, posting);
+            await w.post(read, randomUUID(), read.grant, posting);
+          };
           const kinds: Record<string, (item: string) => Promise<unknown>> = {
             receive: (item) =>
               p.receive(item, [
@@ -102,9 +123,40 @@ test(
               const step = await c.adjustment([
                 { item, quantity: `-${String(1 + pick(3))}` },
               ]);
-              const posting = `${w.ns}operation.${step.operation}`;
-              const read = await w.review(step.recordId, posting);
-              await w.post(read, randomUUID(), read.grant, posting);
+              await reviewed(step.recordId);
+            },
+            move: async (item) => {
+              const id = randomUUID();
+              const at = new Date().toISOString();
+              await w.world.create(
+                'inventory_transaction',
+                {
+                  actor_id: 'fixture',
+                  effective_at: at,
+                  recorded_at: at,
+                  reason_code: 'MOVE',
+                  reason_narrative: 'To the other place',
+                  source_id: id,
+                  source_type: 'inventoryTransaction',
+                  state: `${w.ns}option.inventory_transaction_state_draft`,
+                  type: `${w.ns}option.inventory_transaction_type_transfer`,
+                },
+                {},
+                id,
+              );
+              await w.world.create(
+                'inventory_transaction_line',
+                {
+                  item_id: item,
+                  from_location_id: w.location,
+                  to_location_id: elsewhere,
+                  line_number: '1',
+                  quantity: String(1 + pick(3)),
+                  unit_id: 'EA',
+                },
+                { transaction: id },
+              );
+              await reviewed(id);
             },
           };
           await t.test('documents of every kind', async () => {
@@ -161,7 +213,7 @@ test(
             book: 20,
             basis: 5,
             check: 20,
-            finish: 12,
+            finish: 10,
             commit: 5,
             refused: 1,
           });

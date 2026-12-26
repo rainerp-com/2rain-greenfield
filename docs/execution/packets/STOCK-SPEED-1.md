@@ -1,11 +1,11 @@
 # STOCK-SPEED-1 — every stock step fast: why it was slow, repaired at the cause
 
-Status: BUILDING (findings first; the repair follows)
+Status: BUILDING (code complete; the last test files are running)
 CI tier: pending full
-Branch `packet/STOCK-SPEED-1` from `2d55460ef` (batch 274), `packet/BATCH-272` `ae2f49e2e` merged first.
+Branch `packet/STOCK-SPEED-1` from `2d55460ef` (batch 274), `packet/BATCH-272` merged first, now at `35006ded9`. Migration 0327, shards 595 to 597 (provisional). No reader rung, no grant, no new right.
 
-## What was found (measured, before any change)
-Sandbox, PostgreSQL 16 in the project's own image; five presses each of the direct delivery of `batch-272-direct`. Small: that design (57 record types, 1,266 rights in the store). Large: the same steps on the hire proof company (`RULE_STEPS`, 66 record types, 1,565 rights). Nested statements by `pg_stat_statements.track=all`, functions by `track_functions=all`, one call by nested `auto_explain`.
+## What was found (measured before any change)
+Sandbox, the project's own PostgreSQL image; five presses each of the direct delivery of `batch-272-direct`. Small: that design (57 record types, 1,266 rights in the store). Large: the same steps on the hire proof company (`RULE_STEPS`, 66 record types, 1,565 rights). Nested statements by `pg_stat_statements`, functions by `track_functions`, plans by nested `auto_explain`.
 
 | Statement | Small | Large | of which rights | of which reading the design |
 |---|---|---|---|---|
@@ -14,7 +14,57 @@ Sandbox, PostgreSQL 16 in the project's own image; five presses each of the dire
 | `inventory_finish_document` | 283 ms | 418 ms | in 3 of 4 calls 251 / 390 ms | 24 ms, twice |
 | the read over `inventory_return_basis` | 315 ms | 394 ms | 267 / 360 ms | 25 / 27 ms |
 
-1. **The cause: a guard that works once for each right in the store.** `stock_read_held` (0301) asks whether the person may read one record type the action needs. It compares every live right with `staff_record_mark(...)`, and that function was called again FOR EACH RIGHT, though its answer hangs only on the question. It is not inlined (it carries a `search_path`), it calls a second function, and each is planned anew. 20 presses: 2,980 questions, 3,027,688 calls (large 4,459,024), 20.6 ms a question (large 30.1), 61 of about 107 seconds. An action asks 12 to 15 such questions. It grows with rights times needs, so with the design twice over.
-2. **The design is unpacked twice for each reading.** `inventory_stock_plan` turns 1.06 MB of text into JSON once to see whether it is the right piece and once to answer: 23 to 26 ms, 34 times a press, about 0.8 s. One unpacking is 8.6 ms.
-3. **Not the cause:** a missing index (the rights are read whole in 0.1 ms), a bad plan on a new table, the movement guards (0.2 ms each).
-4. **Beside them:** the program asks its policy question about 200 times a press, 2.1 ms each, 1.0 of it planning (0.4 s a press). `labour_cost_for_record` with the finish and the plan of a job's page: 46 ms.
+1. **A guard that worked once for each right in the store.** `stock_read_held` (0301) called `staff_record_mark` again for every right, though it hangs only on the question: 3,027,688 calls in 20 presses (large 4,459,024), 20.6 ms a question, 12 to 15 questions an action. BATCH-272 repaired it in 0311 while this lane measured; that text stands. Mine, by key, would save about 60 ms a press more: not restated, as told.
+2. **The design was unpacked twice for each reading:** `inventory_stock_plan` turned 1.06 MB of text into JSON once to see which piece it is and once to answer, 24 ms, 34 times a press.
+3. **Plans that are bad because a table is new.** Until PostgreSQL has counted the tables it takes them for empty and joins everything with everything, so the time GREW with each delivery. `stock_ship_relief` (0311): 1,151 ms for ten lines after 160 movements, 1 ms once counted. The same in `ledger_mark_copied` (0326; 117 ms) and in the program's read of the lines an arrival is for (2 ms, then 62). This is why two installs differed, and most likely how a slow machine reached 15 s.
+4. **The stock book put the frozen cost of every movement the company ever made together twice,** in functions called for each row: 0.3 ms a movement, four times a press.
+5. **A guard that runs for each movement** (`stock_movement_complete`) unpacked the design twice each time.
+6. Not a cause: the time limit, the locks. One index was missing: a document's yes by its transaction.
+
+## What was built (0327, and one statement in `line-stock-hold.ts`)
+| | Change |
+|---|---|
+| `inventory_stock_plan` | unpacked once |
+| `inventory_stock_operations` (new, nobody may call it) | only the stock actions, a fiftieth of the design; read by `inventory_press_route`, `inventory_valued_route`, `inventory_return_basis` |
+| `stock_ship_relief`, `ledger_mark_copied`, the arrival's lines in the program | each row finds the next by its key, in a fixed order, counted tables or not |
+| `inventory_book_history_movements` | each movement's cost is put together once, in the statement |
+| `stock_movement_complete` | the same three excuses, the document's own evidence first |
+| index `inventory_document_grants_transaction` | (company, transaction) |
+
+No copy is kept, no limit moved, no check removed. The lines that lock, and those that refuse, are the old ones in the old order.
+
+## Before and after, ms, five presses, each on a fresh company
+| Press | Small before | Small after | Large before | Large after |
+|---|---|---|---|---|
+| receive, preview | 4460 4016 4234 3818 4534 | 2051 1878 1722 1735 1759 | 8125 9247 5302 4475 4317 | 2212 2018 1820 1939 1709 |
+| receive, yes | 3943 3946 4308 4580 4152 | 1961 1587 1563 1739 1600 | 8202 7362 4546 4072 4185 | 1992 1836 1854 1814 1643 |
+| take back, preview | 7550 6835 6574 6779 6890 | 2166 2336 2220 2450 2360 | 8679 7938 7910 7762 8021 | 2190 2575 2520 2431 2407 |
+| take back, yes | 6654 6405 6415 6578 7015 | 2062 2357 2226 2491 2276 | 8232 8220 8105 7263 8788 | 2503 2294 2597 2282 2511 |
+
+The machine was about a quarter slower at the "after" runs (a bare `SELECT current_user` too), so the gain is a little larger. The slowest single statement of these presses: 648 and 1,216 ms before, 154 and 136 ms after. No press was free of a statement over 100 ms before; 30 of 40 are now, the others have one.
+
+Ten lines in one delivery, small company: preview 5,078 ms with the old text, 2,984 after; the finish of the slip 1,349 ms, then 87. After 250 more movements the times are the same: they no longer grow.
+
+**The aim, honestly.** The preview of Receive is under 2 s (small 1.7 to 2.1, large 1.7 to 2.2). The preview of taking back is not: 2.2 to 2.5 s, from 7. One statement is still over 100 ms when a document has many lines: `SET CONSTRAINTS ... stock_movement_complete`, about 16 ms a movement, 325 ms for ten lines delivered straight (20 movements).
+
+## Still open, with what each would give
+- The program asks its policy about 220 times a press, each answer read live on purpose: 0.4 to 0.5 s, half of it planning. A named statement would save the planning; it is the permission reader, so not touched here.
+- Per movement, `stock_movement_complete` reads the design once more for the names of four columns. Only a copy kept in the transaction would avoid it, and the brief allows none.
+- The program's side (item 2 of the brief): the stock book and the basis are read again after the locks are taken. That is what makes the yes safe; I could not prove any of them needless, so all stay.
+- The stock book reads every movement of the company for one press: now about 0.1 ms each, so 10,000 movements cost about a second. A book of the pressed items alone is a new design.
+
+## Proof
+- `stock-speed-answers`, `stock-speed-direct`, `stock-speed-plain` (new), and inside `stock-tracking-take` (serials, a lot) and `stock-dimensions-selling-unit` (cases and pieces): each stock statement of a press is answered twice in the same transaction, by the old text (`test/helpers/stock-speed-before.ts`) and the live one. Compared: rows or refusal word for word; for a statement that writes also all stock facts, costs, outcomes, journal lines with their marks, and the locks held. Receive, ship, put back, send back, count, scrap, paired deliveries, with and without stock books; then 32 random sets of rights over every route.
+- The comparison itself was tried: one word more in the book's answer turns it red.
+- A cost nobody knows is refused by these companies before the database is asked; `count-books` covers a held one, compared too.
+
+## Controls
+None new: no new rule. Fifteen? moved to the live text.
+
+## Gates
+TODO
+
+## Test it yourself
+1. Open a company whose supplier delivers to the customer, and an arrival marked for a job's line.
+2. Press Receive: the review stands there in about two seconds instead of four or more. Confirm it.
+3. Send the goods back: the review took seven seconds, now a little over two. The amounts and words are the ones you know.
