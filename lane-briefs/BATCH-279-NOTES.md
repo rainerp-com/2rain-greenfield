@@ -14,11 +14,11 @@ Merges WITHOUT a conflict and is wrong:
 4. RENT-STOPS-1: "booking time" stays "out to back" unless its text is changed on purpose; say which in the record.
 5. 278 lets more links be set later: run the customer / ourselves test that way too.
 
-## CLOCKS-1 (REVISE at 27546b599, one point about named work and its price)
+## CLOCKS-1 (ACCEPTED at 9c6f98df5)
 Merges WITHOUT a conflict and is wrong:
 1. Migration 0348 (277, 278, FACTS-OF-DATES-1, LINES-MOVE-1 and STAGE-BILLS-1 have it too): next free number; the controls that point at its text move with it.
 2. Operation reader 256: the next one above the tip.
-3. LINK-START-1 widens its one blocking point: `selfPricedBy` must also read the `next` places and links that fill themselves in.
+3. MONEY, silent: with LINK-START-1 (277) `selfPricedBy` needs three steps or named work is charged with nobody pricing it: (a) in `starts`, ask each place in the rule's `next` as `otherwise` is asked; (b) in the loop, a rule that fills a link adds it to `links` too, not only to `given`; (c) skip rules with `suggest: true`. Four tests: the item from the job, then the price from the item; the same with a price list; an item only suggested (allowed); a price whose second place is the job.
 4. `time_running_for_records.seconds` leaves out forgotten clocks now: "has begun" of SHOP-PLAN-2 asks `clocks > 0`, and "not seen" comes before the running seconds are added.
 5. A later statement of the three time functions starts from this text. Remake pins, staff kinds, part pairs and the schema picture on the joined text; shards 675 and 676 are claimed several times.
 
