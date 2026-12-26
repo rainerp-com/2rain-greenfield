@@ -404,7 +404,11 @@ export function linkedNamesReader({
   let moment: Promise<AsIssued | null> | undefined;
   const then = () => (moment ??= asIssued());
 
-  const say = (fieldId: string, authority: DocumentFieldAuthority, value: unknown) => {
+  const say = (
+    fieldId: string,
+    authority: DocumentFieldAuthority,
+    value: unknown,
+  ) => {
     if (value === undefined) throw unavailableBinding();
     if (value === null || value === '') return EMPTY;
     const type = fieldsById.get(fieldId)?.fieldType;
@@ -656,7 +660,8 @@ export function linkedNamesReader({
     for (const column of columns)
       if (unseen.has(placeToken(column))) leftOut.push(name(column));
     // Part of a column that was not all theirs to see is still told as read.
-    return (rowId, column) => texts.get(`${rowId} ${placeToken(column)}`) ?? EMPTY;
+    return (rowId, column) =>
+      texts.get(`${rowId} ${placeToken(column)}`) ?? EMPTY;
   };
 
   return {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-998 (estimate 200 s)
+// postgres-suite: postgres-656 (estimate 200 s)
 /**
  * PAPER-NAMES-1 on PostgreSQL, an issued invoice: printed after the customer
  * was renamed it says the name of the day it was issued, by the change
@@ -198,8 +198,14 @@ test(
               link.definitionId,
             );
           // Showing the name to a customer is a right of its own.
+          const may = (revoked: string) =>
+            f.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${revoked} WHERE permission_id=$1`,
+              [customerDisclosePermission(NAME)],
+            );
+          assert.ok((await may('clock_timestamp()')).rowCount);
           await assert.rejects(send());
-          await grant(NAME);
+          await may('NULL');
           const invitation = await send();
           const token = new URLSearchParams(
             new URL(invitation.contactInvitation!).hash.slice(1),

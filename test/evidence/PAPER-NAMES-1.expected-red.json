@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "packet": "PAPER-NAMES-1",
+  "entries": [
+    {
+      "name": "paper-names-place-unsaid",
+      "claim": "A place of a linked record that the maker may not see is named to them before the paper is made.",
+      "file": "packages/postgres-provider/src/document-linked-names.ts",
+      "original": "      if (unseen.has(placeToken(column))) leftOut.push(name(column));",
+      "replacement": "      if (unseen.has('')) leftOut.push(name(column));",
+      "test": {
+        "files": ["test/postgres/paper-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-names.test.ts",
+          "name": "without the right to clients the places are named, stay empty, and the older paper is closed",
+          "expected": "404 !== 409"
+        },
+        {
+          "file": "test/postgres/paper-names.test.ts",
+          "name": "a role of one company prints a shared part only by the tick that shows names",
+          "expected": "404 !== 409"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-opened-unasked",
+      "claim": "A kept paper opens only for a person who may read every record and field of a link that stands on it.",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "      names.length &&\n      !(await mayReadLinkedNames(",
+      "replacement": "      names.length < 0 &&\n      !(await mayReadLinkedNames(",
+      "test": {
+        "files": ["test/postgres/paper-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-names.test.ts",
+          "name": "without the right to clients the places are named, stay empty, and the older paper is closed",
+          "expected": "shows something you may not see"
+        },
+        {
+          "file": "test/postgres/paper-names.test.ts",
+          "name": "a role of one company prints a shared part only by the tick that shows names",
+          "expected": "200 !== 404"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-whole-shared-record",
+      "claim": "A paper never reads a record every company shares by a list about one company, which tells a role of that company the whole of it.",
+      "file": "packages/canonical-model/src/linked-names.ts",
+      "original": "  return shared.length ? shared : lists;",
+      "replacement": "  return lists;",
+      "test": {
+        "files": ["test/unit/paper-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-names.test.ts",
+          "name": "an import is refused what the form does not offer",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-amounts-printed",
+      "claim": "No cost, price or pay of a linked record gets onto a paper through a link.",
+      "file": "packages/canonical-model/src/linked-names.ts",
+      "original": "  return PRINTED_KINDS.has(field.fieldType.kind)\n",
+      "replacement": "  return PRINTED_KINDS.size > 0\n",
+      "test": {
+        "files": ["test/unit/paper-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-names.test.ts",
+          "name": "the fields of linked records are offered in the words of the lists, one and two links away",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/paper-names.test.ts",
+          "name": "an import is refused what the form does not offer",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-unaccounted",
+      "claim": "The database stores no paper whose design prints a field of a linked record that its source does not account for.",
+      "file": "db/migrations/0346_paper_names.sql",
+      "original": "          OR one->'fields' @> jsonb_build_array(jsonb_build_object('fieldId', place->'fieldId')))))",
+      "replacement": "          OR true)))",
+      "test": {
+        "files": ["test/postgres/paper-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-names.test.ts",
+          "name": "the database refuses a paper that hides what it leaves out",
+          "expected": "a field nobody would ask for"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-undisclosed",
+      "claim": "A customer's link shows the name of a linked record only with the right to show that field to a customer.",
+      "file": "db/migrations/0346_paper_names.sql",
+      "original": "      coalesce(v.generated_source->'linkedNames','[]') || jsonb_build_array(",
+      "replacement": "      jsonb_build_array(",
+      "test": {
+        "files": ["test/postgres/paper-names-issued.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-names-issued.test.ts",
+          "name": "the customer reads the same through their link",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-closed-for-staff",
+      "claim": "A signed-in owner cannot open fields of linked records on a paper before their own review.",
+      "file": "db/migrations/0346_paper_names.sql",
+      "original": "      ('addDocumentTemplateRevision','$.**.via'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^the worker and SQL close the same parts, at any depth and for every one of them$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addDocumentTemplateRevision"
+        }
+      ]
+    }
+  ]
+}

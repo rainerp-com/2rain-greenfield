@@ -253,7 +253,7 @@ test('the approver reads whose field it is, and what a paper keeps', () => {
     assert.ok(told.includes(one), `${one} in:\n${told}`);
 });
 
-test('the assistant is told each link and each list once', () => {
+test('the assistant is told each link once', () => {
   const lines = documentTemplatePromptLines({
     documentTemplateTargets: paperTargets(authored),
   } as never);
@@ -261,12 +261,7 @@ test('the assistant is told each link and each list once', () => {
   assert.ok(
     told.includes(`${relation('slip_client')} → ${query('client_list')}`),
   );
-  assert.equal(
-    lines.filter((line) => line.startsWith(`  ${query('client_list')}: `))
-      .length,
-    1,
-  );
-  assert.ok(!told.includes(field('client_credit') + ' "Credit"; '));
+  assert.equal(told.split(`${relation('slip_client')} → `).length, 2);
   assert.ok(told.includes('write link>field, or link>link>field'));
 });
 

@@ -77,7 +77,7 @@
     {
       "name": "generated-pdf-company-brand-source-revocation",
       "claim": "Company-brand source revocation withholds the previously issued PDF.",
-      "file": "db/migrations/0324_papers_linked.sql",
+      "file": "db/migrations/0346_paper_names.sql",
       "original": "    AND platform.document_source_allowed(app, issued_app, storage, brand, 'shared',\n      'northstar.app:entity.legal_entity', scope::uuid, verify_revision)",
       "replacement": "",
       "test": {

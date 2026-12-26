@@ -933,6 +933,16 @@ export function documentOffers(
   );
   // PAPER-NAMES-1: fields of the records a record of this type links to.
   const placesOf = new Map<string, readonly DocumentTemplateLinkedChoice[]>();
+  const linkNames = new Map<string, string>();
+  const linkName = (relationId: string) => {
+    let name = linkNames.get(relationId);
+    if (name === undefined)
+      linkNames.set(
+        relationId,
+        (name = relationLinkLabel(definition, relationId)),
+      );
+    return name;
+  };
   const names = (
     query: Json,
     company: boolean,
@@ -947,7 +957,7 @@ export function documentOffers(
           definition as unknown as PaperDefinition,
           entityId,
           company,
-          (relationId) => relationLinkLabel(definition, relationId),
+          linkName,
         ).map((one) => ({
           fieldId: placeToken(one),
           label: one.label,

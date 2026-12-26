@@ -345,6 +345,7 @@ const suiteDefinitions = [
       'test/unit/own-credit-read.test.ts',
       'test/unit/pack-postgres-shards.test.ts',
       'test/unit/pairs-fix.test.ts',
+      'test/unit/paper-names.test.ts',
       'test/unit/part-for-record.test.ts',
       'test/unit/part-pairs-1.test.ts',
       'test/unit/part-pairs-2.test.ts',

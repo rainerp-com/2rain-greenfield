@@ -102,6 +102,25 @@ export function linkedList(
     : undefined;
 }
 
+/**
+ * The lists of one record type that a paper may read it by. A type that every
+ * company shares may also have lists about one company (stock by item): those
+ * answer a role of that company with the whole record, so none of them serves
+ * here. The type's own right decides, or the names a role may see.
+ */
+function listsOfType(
+  definition: PaperDefinition,
+  entityId: string,
+): readonly PaperListQuery[] {
+  const lists = definition.queries.flatMap(({ queryId, sourceEntity }) =>
+    sourceEntity.targetId === entityId
+      ? (linkedList(definition, queryId) ?? [])
+      : [],
+  );
+  const shared = lists.filter((query) => !query.legalEntityScope);
+  return shared.length ? shared : lists;
+}
+
 /** The links a paper can follow from a record type: the first a plain link,
  * the second also the one from a line to its own record. */
 export const linksFrom = (
@@ -131,13 +150,12 @@ export function linkedPlaceRefusal(
     const relation = linksFrom(definition, at, hop).find(
       (one) => one.relationId === relationId,
     );
-    const query = linkedList(definition, queryId);
-    if (
-      !relation ||
-      !query ||
-      query.sourceEntity.targetId !== relation.targetEntity.targetId ||
-      (query.legalEntityScope && !company)
-    )
+    const query =
+      relation &&
+      listsOfType(definition, relation.targetEntity.targetId).find(
+        (one) => one.queryId === queryId,
+      );
+    if (!query || (query.legalEntityScope && !company))
       return 'choose a link of this record and the list that shows the linked records.';
     at = relation.targetEntity.targetId;
     shows = new Set(query.selections.map(({ field }) => field.targetId));
@@ -170,11 +188,15 @@ export function linkedChoices(
   company: boolean,
   linkLabel: (relationId: string) => string,
 ): readonly LinkedChoice[] {
-  const lists = definition.queries
-    .flatMap(({ queryId }) => linkedList(definition, queryId) ?? [])
-    .filter((query) => company || !query.legalEntityScope)
-    // The list that shows most of its records is asked for all of them.
-    .sort((a, b) => b.selections.length - a.selections.length);
+  // The type's own list, else the one that shows most of its records.
+  const listFor = (target: string) => {
+    const own = `${target.replace(':entity.', ':query.')}_list`;
+    const rank = (query: PaperListQuery) =>
+      query.queryId === own ? Infinity : query.selections.length;
+    return [...listsOfType(definition, target)]
+      .filter((query) => company || !query.legalEntityScope)
+      .sort((a, b) => (rank(b) > rank(a) ? 1 : rank(b) < rank(a) ? -1 : 0))[0];
+  };
   const fields = new Map(definition.fields.map((one) => [one.fieldId, one]));
   const from = (
     source: string,
@@ -183,7 +205,7 @@ export function linkedChoices(
   ): readonly LinkedChoice[] =>
     linksFrom(definition, source, via.length).flatMap((relation) => {
       const target = relation.targetEntity.targetId;
-      const list = lists.find((one) => one.sourceEntity.targetId === target);
+      const list = listFor(target);
       if (!list) return [];
       const here = [
         ...via,
