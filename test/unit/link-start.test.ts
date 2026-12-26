@@ -32,6 +32,7 @@ import {
   staysFilled,
   staysUntold,
 } from '../../packages/canonical-model/src/starting-value.js';
+import { recordWithoutFields } from '../../packages/runtime/src/item-costs.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
   changeKindFormInput,
@@ -747,4 +748,28 @@ test('a value that could not follow, or has to be filled in, says that it stays'
   for (const one of [refused, required, amount])
     assert.deepEqual([saysStays(one), saysChosen(one)], [true, false]);
   assert.ok(couldNotFollow('x'.repeat(300), ['x'.repeat(300)]).length <= 240);
+});
+
+test('who may not see the amount reads that it stays and why, and nothing else', () => {
+  const [price, words] = ['day_price', 'day_price_comes_from'].map(
+    (local) => `northstar.app:field.custom_contracts_${local}`,
+  );
+  const record = (said: string) =>
+    recordWithoutFields(
+      { values: { [price!]: '85.00', [words!]: said } } as never,
+      new Set([price!, words!]),
+    );
+  const stays = record(
+    'Stays at 85.00: it must be filled in. Nothing in “Day price of Site”',
+  );
+  assert.doesNotMatch(JSON.stringify(stays), /85/u);
+  assert.deepEqual(stays.values, {
+    [words!]:
+      'Stays as it was: it must be filled in. Nothing in “Day price of Site”',
+  });
+  assert.deepEqual(stays.withheldFieldIds, [price]);
+  // Where it came from is hidden with the amount, as before.
+  const from = record('Cost of Item 20.00 plus 60 %');
+  assert.deepEqual(from.values, {});
+  assert.deepEqual(from.withheldFieldIds, [price, words]);
 });

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-618 (estimate 200 s)
+// postgres-suite: postgres-618 (estimate 230 s)
 /**
  * LINK-START-1 clicked in a real browser, for two trades. A hire contract gets
  * the salesperson of its customer: the owner says so in Customize, reads what
@@ -17,6 +17,7 @@ import test from 'node:test';
 import { chromium } from '@playwright/test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import type { SemanticRecordDto } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {
@@ -244,6 +245,90 @@ test(
               const shown = await newest(JOBS, 'Pump');
               assert.match(shown, /Ida North/u);
               assert.match(shown, /Lead comes from Chosen by a person/u);
+            },
+          );
+
+          // Ida is read, but not in the list the form offers.
+          const { queryGateway } = app.runtime;
+          const asked = queryGateway.invoke.bind(queryGateway);
+          /** Lists leave Ida out; a read of her own record gives `one`. */
+          const without = (
+            one: (record: SemanticRecordDto) => SemanticRecordDto,
+          ) => {
+            queryGateway.invoke = (async (
+              ...args: Parameters<typeof asked>
+            ) => {
+              const result = await asked(...args);
+              const { queryId } = args[1] as { readonly queryId: string };
+              if (!result.records.some(({ recordId }) => recordId === ida))
+                return result;
+              const { listCoverage } = result;
+              return queryId.endsWith('_list')
+                ? {
+                    ...result,
+                    records: result.records.filter(
+                      ({ recordId }) => recordId !== ida,
+                    ),
+                    ...(listCoverage && {
+                      listCoverage: {
+                        ...listCoverage,
+                        returnedCount: listCoverage.returnedCount - 1,
+                        totalCount: listCoverage.totalCount - 1,
+                      },
+                    }),
+                  }
+                : { ...result, records: result.records.map(one) };
+            }) as typeof queryGateway.invoke;
+          };
+          const job = async (name: string) => {
+            await start(JOBS);
+            await page
+              .locator(`[name="value:${field(`${JOBS}_name`)}"]`)
+              .fill(name);
+            await pick(JOBS, 'customer').selectOption({ label: 'Agreed' });
+            assert.doesNotMatch(
+              await pick(JOBS, 'lead').innerText(),
+              /Ida/u,
+              'the list offers Ida all the same',
+            );
+            await save();
+          };
+          await t.test(
+            'a suggested person the list lacks is added to it, chosen',
+            async () => {
+              without((one) => one);
+              await job('Outside');
+              assert.match(await said(), /Nothing was saved yet\./u);
+              const lead = pick(JOBS, 'lead');
+              assert.equal(await lead.inputValue(), ida);
+              assert.match(await lead.innerText(), /Ida North/u);
+              await save();
+              queryGateway.invoke = asked;
+              const shown = await newest(JOBS, 'Outside');
+              assert.match(shown, /Ida North/u);
+              assert.match(shown, /Lead comes from Chosen by a person/u);
+            },
+          );
+          await t.test(
+            'one whose name this person may not see is not suggested',
+            async () => {
+              without((one) => ({
+                ...one,
+                values: {},
+                displayValues: {},
+                namesOnly: true,
+              }));
+              await job('Nameless');
+              const answer = await said();
+              queryGateway.invoke = asked;
+              assert.doesNotMatch(answer, /Nothing was saved yet|Suggested/u);
+              assert.ok(
+                !(await page.content()).includes(ida),
+                'told by its ID',
+              );
+              const shown = await newest(JOBS, 'Nameless');
+              assert.doesNotMatch(shown, /Ida/u);
+              assert.match(shown, /a person chooses this on the form/u);
             },
           );
         } finally {

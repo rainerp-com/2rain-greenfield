@@ -247,6 +247,45 @@
           "expected": "Otherham"
         }
       ]
+    },
+    {
+      "name": "link-start-order-of-the-rules",
+      "claim": "An amount that must be filled in stays and says so where the new record has none; the order of the rules never changes what the others do.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      if (old && (moved || otherwiseMoved)) {\n        filledIn(fill, fieldId);\n        patch[basisFieldId] = staysFilled(",
+      "replacement": "      if (old && relinked === '') {\n        filledIn(fill, fieldId);\n        patch[basisFieldId] = staysFilled(",
+      "test": {
+        "files": ["test/postgres/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-start.test.ts",
+          "name": "a price that must be filled in stays at 85.00 where the new site has none, and the note follows, in either order of the rules",
+          "expected": "this field must be filled\\. Type the value yourself"
+        }
+      ]
+    },
+    {
+      "name": "link-start-tells-the-amount",
+      "claim": "Who may not see an amount reads that it stays, without the amount.",
+      "file": "packages/canonical-model/src/starting-value.ts",
+      "original": "    ? basis.replace(/^Stays at [^:]*/u, STAYS)",
+      "replacement": "    ? basis",
+      "test": {
+        "files": ["test/unit/link-start.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-start.test.ts",
+          "name": "who may not see the amount reads that it stays and why, and nothing else",
+          "expected": "The input was expected to not match"
+        },
+        {
+          "file": "test/unit/link-start.test.ts",
+          "name": "a value that could not follow, or has to be filled in, says that it stays",
+          "expected": "Stays at 85"
+        }
+      ]
     }
   ]
 }
