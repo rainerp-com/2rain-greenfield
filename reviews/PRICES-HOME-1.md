@@ -1,4 +1,33 @@
 Verdict: ACCEPT
+2f4465d0dfb9f05eb7e2bfdcaaf8db79bb7faab6
+# PRICES-HOME-1: third code review (`git diff 8f5327edc 2f4465d0d`; read only, nothing was run)
+The false 0.00 is gone. Without a "Credit limit" rule, a company that has invoices of its own reads its limit, three blanks and "Not worked out: your own invoices are not counted here". No blocking point. The changed test still has to be seen green.
+
+## What was asked
+- **The old guard on `queries.companies` is gone: safe.** The new one asks whether the page states a credit status. Two reads do: the customer's page and the built-in order's page, and both declare the list of companies whenever they declare the status. A purchase order, a line and every other read state none and leave at once. The order's page is now cured too: it told the same untrue 0.00. The path that adds up the rule's figures still starts only on the type the rule is about.
+- **Limit and hold.** The limit is not touched. "On hold" stays, on both pages; only the other words are replaced.
+- **Who may not read the figures learns nothing new.** The sentence depends on the design alone, never on a record or an amount: it is the same for every customer and every reader. It tells that the company has invoices of its own, nothing else.
+- **Built-in orders only:** no type with an open amount that a customer owes, so nothing changes; the shipped application has none. **With the rule:** this branch is passed over and the figures and rights are those of the second read.
+- **Suppliers and others.** A supplier's own bill is `payable` and does not count, nor does an open amount that names another type. The unit test holds both. (The page of a supplier, see Filed 2.)
+- **The definition is parsed once** for each release a process serves, at the first need, and kept: it is the same object the open accounts already used. For each request there is only a short look through its lists.
+- **Who else uses the status?** No product code decides by it. It is a text on those two pages; no rule, list column, export or total names it. The assistant reads the same text, and the sentence tells it the truth. What decides about a hold or a limit (the built-in Confirm, the rule) reads the stored fields.
+- **Red without the code:** 90.00 is owed on an own invoice and the limit is 100.00; before, the page said 0.00 open and 100.00 available.
+- **Bytes and the rest:** no definition is touched; no other product file changed.
+
+## Filed (no round)
+1. A customer without a limit read "No limit", which is still true; it now reads "Not worked out". Keeping "No limit", as "On hold" is kept, would be better.
+2. The same page serves a party that is only a supplier: it reads the sentence there where it read "No limit" and 0.00. Harmless; the cure of 1 mends it for most.
+3. In a company with the rule, `release().storage` parses the definition as well, although only the storage is wanted. Once for each release; two getters would spare it.
+4. The order's page has no test of its own for the sentence.
+5. The record still says nothing of B1, the older gap, the two controls, this change or the verdicts, and "Filed" says "Nothing". The first line under Limits needs the sentence too. To do before Status BUILT.
+
+## At the join, beside what stands below
+- `serving-gateways.ts`: keep `openAccounts` above the query gateway, used by both `withOwnCredit` and `openItems`. COST-HOME-1 changes only the import and the inner reader; BATCH-275 adds a gateway elsewhere in the file.
+- Any test of BATCH-275 that reads built-in credit figures in a company with its own invoices and no rule now reads blanks: right, not a fault. Run `bill-taken-credits` and `customer-credit` there.
+
+---
+# Below: the second code review, as it stood
+Code verdict then: ACCEPT
 8f5327edcce1818da57d007aa479d18036106f1d
 # PRICES-HOME-1: second code review (`git diff ebc7c0faa 8f5327edc`; read only, nothing was run)
 B1 is cured, on the customer's page and in the rule's sentence. No blocking point is left. One request of the lane's note is neither built nor answered in the record (the false 0.00, below); it is older than this packet and not in this diff. The new test and the two new controls still have to be seen green, and red.
