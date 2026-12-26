@@ -1,7 +1,7 @@
 {
   "packet": "PRICE-LIST-ANY-1",
   "rationale": {
-    "unobserved": "PRICE-LIST-ANY-1 lets a field of a line start from a price: the price lists, or what a supplier asks, else the last price paid; and lets a formula or a currency begin over saved records that keep what was typed. No corpus package declares one. test/unit/line-prices.test.ts covers the Customize member, its refusals, the binder and the words; test/postgres/line-prices.test.ts, line-prices-buying.test.ts, line-prices-people.test.ts, line-prices-roles.test.ts, line-prices-clicks.test.ts, line-prices-billed.test.ts and line-prices-copies.test.ts run every option on PostgreSQL."
+    "unobserved": "PRICE-LIST-ANY-1 lets a field of a line start from a price: the price lists, or what a supplier asks, else the last price paid; and lets a formula or a currency begin over saved records that keep what was typed. No corpus package declares one. test/unit/line-prices.test.ts covers the Customize member, its refusals, the binder and the words; test/postgres/line-prices.test.ts, line-prices-buying.test.ts, line-prices-people.test.ts, line-prices-roles.test.ts, line-prices-exact.test.ts, line-prices-clicks.test.ts, line-prices-billed.test.ts and line-prices-copies.test.ts run every option on PostgreSQL."
   },
   "obligationKinds": [
     "authoredLanguage:$.createOnlyFields[].keepsSaved",

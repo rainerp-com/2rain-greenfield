@@ -1,4 +1,4 @@
-// postgres-suite: postgres-712 (estimate 200 s)
+// postgres-suite: postgres-712 (estimate 420 s)
 /**
  * BATCH-277: EXCHANGE-ASKS-1 and KIND-COUNT-1. An exchange takes another one of
  * the kind while nobody asked for it. The last one, which somebody did ask for,

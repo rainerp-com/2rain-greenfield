@@ -58,7 +58,7 @@ No, for all seven; each new refusal needs a choice that is new with its piece.
 **A save of 30 lines** (sandbox, busy): another place on an order of 30 lines 481 ms (509 the first time); 31 parts with one refused by the owner's check 722 ms (1,273); one line 52 to 86 ms.
 
 ## Migrations, readers, shards
-0348 to 0352; operation readers 256, 258, 259 and 260, page reader 257. The schema picture is made on a `C.utf8` cluster, the overload with `released uuid` first. Shards 675 to 728, each new file its own; three jobs of 243 or fewer.
+0348 to 0352; operation readers 256, 258, 259 and 260, page reader 257. The schema picture is made on a `C.utf8` cluster, the overload with `released uuid` first. Shards 675 to 729, each new file its own; three jobs of 243 or fewer.
 
 ## Controls to run on GitHub
 The 106 of the seven pieces (in their records), the seven of this record's own (`BATCH-277.expected-red.json`, each run red here and restored), and the 144 older ones in `BATCH-277-older-controls.md`: 117 only name another file, 27 have another text or test.

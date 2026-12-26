@@ -1,4 +1,4 @@
-// postgres-suite: postgres-714 (estimate 200 s)
+// postgres-suite: postgres-714 (estimate 400 s)
 /**
  * BATCH-277: KIND-COUNT-1 beside LOST-UNIT-2 and MOVE-IN-BOOKS-1. One of the
  * kind that was reported lost is not free, whatever days are asked, and is

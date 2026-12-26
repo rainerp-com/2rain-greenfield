@@ -1,4 +1,4 @@
-// postgres-suite: postgres-716 (estimate 200 s)
+// postgres-suite: postgres-716 (estimate 340 s)
 /**
  * BATCH-277: KIND-COUNT-1 beside LOST-UNIT-2, the one order of locks. A list of
  * steps that ends or takes back the use of one machine takes the row of its
