@@ -46,7 +46,14 @@ test(
   async (t) => {
     await withBillingDraftsWorld(
       'price-days-before',
-      { member: true, posting: true, terms: BEFORE },
+      {
+        member: true,
+        posting: true,
+        lines: [
+          { componentId: 'time', roleId: 'northstar.ledger:role.revenue' },
+        ],
+        terms: BEFORE,
+      },
       { daily: '930' },
       async (w: BillingDraftsWorld) => {
         /** 11 June to 1 August 2026, over by now. */

@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { publishedEarlier } from '../helpers/hire-invoices.js';
+import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
 import {
   controls,
   databaseSize,
@@ -52,7 +52,7 @@ test(
       'price-days',
       TYPES,
       false,
-      async ({ pool, hire, review }: Hires) => {
+      async ({ app, pool, world, hire, review, customer }: Hires) => {
         type Hire = Awaited<ReturnType<typeof hire>>;
         for (const type of TYPES) {
           const on = await hire(type, '2026-05-04T10:00', 2);
@@ -61,8 +61,18 @@ test(
           assert.equal(done.status, 303, words(done.html));
         }
         await publishedEarlier({ pool }, '2024-01-01');
+        const books = await hireInvoices({ app, pool, world });
+        /** Its bills that stand, in order: not a draft that was made anew. */
         const cents = async (on: Hire) =>
-          (await on.lines()).map((line) => Number(line.cents));
+          (
+            await pool.query<{ cents: string }>(
+              `SELECT l.cents::text AS cents FROM platform.billing_charge_lines l
+                 JOIN platform.billing_charge_sets s USING (tenant_id,environment_id,charge_set_id)
+                 JOIN platform.open_item_supplied_lines i USING (tenant_id,environment_id,line_id)
+                WHERE s.service_record=$1 AND i.released_at IS NULL ORDER BY l.period_start`,
+              [on.recordId],
+            )
+          ).rows.map((line) => Number(line.cents));
         const all = (bills: readonly number[]) =>
           bills.reduce((sum, bill) => sum + bill, 0);
         /** Every bill of a hire that is back, each issued before the next. */
@@ -159,29 +169,44 @@ test(
             await on.correct({ end: -2 * DAY });
             await on.elapsed(40 * DAY);
             await on.generate();
-            const again = await cents(on);
-            assert.equal(again[0], 62000);
-            assert.equal(again.at(-1), 33000, JSON.stringify(again));
-            // Issued already: the bill stays, and what is too much is said.
-            const issued = await hire(END, '2026-06-11T00:00', 60);
-            await issued.out(33 * DAY);
-            await issued.elapsed(40 * DAY);
-            await issued.generate();
-            await issued.issue();
+            assert.deepEqual(await cents(on), [62000, 33000]);
+            // Issued already: the bill stays, and the record asks for a credit.
+            const tooMuch = async () => {
+              const party = await customer('Billed too much');
+              const issued = await hire(END, '2026-06-11T00:00', 60, party);
+              await issued.out(33 * DAY);
+              await issued.elapsed(40 * DAY);
+              await issued.generate();
+              await issued.issue();
+              assert.deepEqual(await cents(issued), [101000]);
+              await issued.correct({ end: -2 * DAY });
+              await issued.elapsed(40 * DAY);
+              const page = words(await issued.get());
+              assert.match(
+                page,
+                /issued more than the record now owes; that needs a credit/u,
+              );
+              return { issued, party, line: (await issued.lines())[0]! };
+            };
+            const { issued, party, line } = await tooMuch();
+            const { values } = await world.read(
+              'custom_hire_invoice',
+              line.invoice,
+            );
+            const day = String(
+              values['northstar.app:field.custom_hire_invoice_document_date'],
+            );
+            await (await books.credit(party, line, '60', day)).issue();
             assert.deepEqual(await cents(issued), [101000]);
-            await issued.correct({ end: -2 * DAY });
-            await issued.elapsed(40 * DAY);
-            const page = words(await issued.get());
-            assert.match(page, /60\.00/u, page.slice(-2500));
-            assert.deepEqual(await cents(issued), [101000]);
-            await issued.voidInvoice();
-            await issued.generate();
-            assert.equal((await cents(issued)).at(-1), 95000);
+            const again = (await tooMuch()).issued;
+            await again.voidInvoice();
+            await again.generate();
+            assert.deepEqual(await cents(again), [95000]);
           },
         );
         t.diagnostic(await databaseSize(pool));
       },
-      { onTestClock: true },
+      { onTestClock: true, credits: true },
     );
   },
 );

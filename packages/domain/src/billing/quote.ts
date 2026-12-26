@@ -738,6 +738,12 @@ function calculate(
           pinned && { ...pinned, boundaries: pinned.pricing ?? [] },
         )
       : null;
+  const windowsThrough = (end: number) =>
+    plan.pricingWindow !== 'serviceTerm'
+      ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)
+      : term
+        ? continuousWindow(term, end, serviceEnd)
+        : [];
   // PRICE-DAYS-1: under the calendar month a day begins at the clock time of
   // the first charged moment of its own unit, so each such moment has its own
   // calendar, and a late hand-over counts no day twice.
@@ -785,12 +791,6 @@ function calculate(
       values,
       budget,
     );
-  const windowsThrough = (end: number) =>
-    plan.pricingWindow !== 'serviceTerm'
-      ? pricingWindows(calendar, plan.pricingWindow, end, serviceEnd)
-      : term
-        ? continuousWindow(term, end, serviceEnd)
-        : [];
   const thing = pricedThing(plan, e);
   if (e.priced && !thing)
     throw new Error('Only a plan priced by something names what it prices');
