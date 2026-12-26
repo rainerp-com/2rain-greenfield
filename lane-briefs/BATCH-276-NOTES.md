@@ -52,3 +52,9 @@ Base: packet/BATCH-275 at `3042aa2e4` (main 0f43a8347 in it; its last read is AC
 - SCAN-CLEAN-2: ACCEPT, take `6b38cb614` (four later one-line trims read by the orchestrator, 08:25Z).
 - COST-HOME-1: BUILT, its record is final: take `eaba82a15`.
 - ASSET-VOID-GUARD-1: BUILT, take `cfced2b8a`.
+
+## Join review of the first 14 pieces: ACCEPT at `cbb12a54e` (origin/claude/review-BATCH-276, 08:55Z)
+- **Ruling, real sign-in:** "New credit note" is open there and would now also credit a supplier's bill line by line, and invoices whose lines choose their account. Both are new money parts, so they stay CLOSED in the real sign-in until a ruling names them: what the form could do on main it goes on doing, the two new cases are refused there in one sentence, at the page, at the press and in SQL if the others are guarded there too. One test for each, one control (permissions). Add them to the list "after its own review".
+- **Tests the join owes** (side by side, on PostgreSQL): exchange with a customer's own rhythm; credit by account under a changed rhythm; undo with an order of parts; undo with two buttons told apart by a choice; undo of a finished unit after an arrival type was rolled back; write-off after an exchange, then exchange back. Give each its figures.
+- **Older controls that were only pointed at 0335 to 0344** in money, bookings and rights: list their names in `docs/execution/packets/BATCH-276.md` or a file beside it; the orchestrator runs them on GitHub.
+- **The three pieces to come:** start `staff_member_closed_part`, `staff_part_waits` and `booking_fulfil` from 0343, `booking_move_open` from 0341; do not state `ledger_mark_copied` again. LOST-UNIT-2's added line on the pressed record must stop START-UNDO-1's undo: a test. Measure the design limit again with all 17 in.
