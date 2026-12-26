@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "LOST-SAYS-1",
+  "entries": [
+    {
+      "name": "ls1-the-diary-before-the-unit",
+      "claim": "Bookings: an undo takes the diary of its unit before a row of it, so a later booking that is cancelled at that moment is not ended.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        [...booked.map(({ unit }) => unit), ...undone.units].map((unit) => [",
+      "replacement": "        [...booked.map(({ unit }) => unit)].map((unit) => [",
+      "test": {
+        "files": ["test/postgres/lost-says-locks.test.ts"],
+        "namePattern": "^(?:an undo takes the diary of the unit before the unit: beside a later booking that is cancelled nobody is ended)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says-locks.test.ts",
+          "name": "an undo takes the diary of the unit before the unit: beside a later booking that is cancelled nobody is ended",
+          "expected": "done \\|"
+        }
+      ]
+    },
+    {
+      "name": "ls1-charged-drafts-first",
+      "claim": "Money: a report takes the open draft that its charges stand on before the rows of the hire, as Issue does.",
+      "file": "packages/postgres-provider/src/step-charges-lock.ts",
+      "original": "    for (const { plan, draft } of rows)\n",
+      "replacement": "    for (const { plan, draft } of rows.slice(rows.length))\n",
+      "test": {
+        "files": ["test/postgres/lost-says-locks.test.ts"],
+        "namePattern": "^(?:report beside issue on one hire: nobody is ended, and each is done once)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says-locks.test.ts",
+          "name": "report beside issue on one hire: nobody is ended, and each is done once",
+          "expected": "done \\|"
+        }
+      ]
+    },
+    {
+      "name": "ls1-charges-before-diaries",
+      "claim": "Bookings: a list with followers takes the coverage of the charges before the first diary, as every other list.",
+      "file": "packages/postgres-provider/src/record-follows-host.ts",
+      "original": "    await lockCharges?.();\n    const booked = [\n      ...listed\n        .filter(({ compiled }) => stepFamily(compiled) === 'booking')\n        .map(({ compiled, reviewed }) => [\n          compiled.targetEntityId,\n          reviewed.targetRecordId,\n        ]),\n      ...made.map(({ entityId, recordId }) => [entityId, recordId]),\n    ].sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));\n    for (const owner of booked)\n      await client.query(\n        'SELECT platform.lock_record_allocations($1,$2)',\n        owner,\n      );\n",
+      "replacement": "    const booked = [\n      ...listed\n        .filter(({ compiled }) => stepFamily(compiled) === 'booking')\n        .map(({ compiled, reviewed }) => [\n          compiled.targetEntityId,\n          reviewed.targetRecordId,\n        ]),\n      ...made.map(({ entityId, recordId }) => [entityId, recordId]),\n    ].sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));\n    for (const owner of booked)\n      await client.query(\n        'SELECT platform.lock_record_allocations($1,$2)',\n        owner,\n      );\n    await lockCharges?.();\n",
+      "test": {
+        "files": ["test/postgres/lost-says-locks.test.ts"],
+        "namePattern": "^(?:a list with followers and one without take the charges before the diaries: at once, and nobody is ended)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says-locks.test.ts",
+          "name": "a list with followers and one without take the charges before the diaries: at once, and nobody is ended",
+          "expected": "deadlock"
+        }
+      ]
+    },
+    {
+      "name": "ls1-stored-notes-for-their-readers",
+      "claim": "Permissions: a note that was stored is told again only to who may read what it is about.",
+      "file": "packages/runtime/src/step-actions.ts",
+      "original": "        ...storedPressNotes(sayFor(sentencesOf(result), readable)),",
+      "replacement": "        ...storedPressNotes(sentencesOf(result)),",
+      "test": {
+        "files": ["test/unit/passing-cause.test.ts"],
+        "namePattern": "^(?:a note that was stored is read again only by who may read what it tells about; the others read its plain words)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/passing-cause.test.ts",
+          "name": "a note that was stored is read again only by who may read what it tells about; the others read its plain words",
+          "expected": "There is a first bill"
+        }
+      ]
+    }
+  ]
+}

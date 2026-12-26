@@ -562,19 +562,19 @@
     },
     {
       "name": "lu1b-repeated-press-called-changed",
-      "claim": "The same request again, where no line of the loss was billed, is answered as it was.",
+      "claim": "Money: the same request again is answered as it was, and bills nothing that it did not bill the first time.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "                    ? { before: true }\n                    : {}),\n                };",
-      "replacement": "                    ? {}\n                    : {}),\n                };",
+      "original": "          if (before)\n            return Object.freeze({",
+      "replacement": "          if (before && !steps.length)\n            return Object.freeze({",
       "test": {
-        "files": ["test/postgres/lost-unit.test.ts"],
-        "namePattern": "^(?:no replacement price is refused with what to fill in; 0\\.00 is a price)$"
+        "files": ["test/postgres/lost-says.test.ts"],
+        "namePattern": "^(?:a press that found nothing to bill bills nothing when it is sent again, though there is something by then)$"
       },
       "kills": [
         {
-          "file": "test/postgres/lost-unit.test.ts",
-          "name": "no replacement price is refused with what to fill in; 0.00 is a price",
-          "expected": "stale"
+          "file": "test/postgres/lost-says.test.ts",
+          "name": "a press that found nothing to bill bills nothing when it is sent again, though there is something by then",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },

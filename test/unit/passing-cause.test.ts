@@ -7,9 +7,11 @@ import {
   passingCauseOf,
 } from '../../packages/runtime/src/operation-fault.js';
 import {
+  notesFor,
   passingWords,
   refusedPassing,
   StepActionRefusal,
+  withTakenBack,
 } from '../../packages/runtime/src/step-actions.js';
 
 const failed = (code: string, more: object = {}) =>
@@ -67,4 +69,25 @@ test('a list says the true reason, and keeps the words of a change', () => {
     refusedPassing(new StepActionRefusal('stale', step, failed('57014'))),
     null,
   );
+});
+
+test('a note that was stored is read again only by who may read what it tells about; the others read its plain words', () => {
+  const stored = {
+    notes: ['The first bill is INV-7.', 'Done.'],
+    noteReads: [
+      { plain: 'There is a first bill.', about: ['x:entity.bill'] },
+      { plain: 'Done.', about: [] },
+    ],
+  };
+  const read = (types: readonly string[]) =>
+    (notesFor(stored, new Set(types)) as { notes: readonly string[] }).notes;
+  assert.deepEqual(read(['x:entity.bill']), stored.notes);
+  assert.deepEqual(read([]), ['There is a first bill.', 'Done.']);
+  // That it was taken back since is said before all of it.
+  const back = withTakenBack(stored, 'It was taken back since.');
+  assert.deepEqual((back as { notes: readonly string[] }).notes, [
+    'It was taken back since.',
+    ...stored.notes,
+  ]);
+  assert.equal(withTakenBack(stored, undefined), stored);
 });

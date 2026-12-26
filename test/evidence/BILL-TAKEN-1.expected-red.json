@@ -328,8 +328,8 @@
       "name": "taken-notes-in-refusal",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
       "claim": "A press with nothing new to bill keeps its warnings: they go into the refusal, because no result page follows.",
-      "original": "          ...notes,\n          ofRecord(",
-      "replacement": "          ofRecord(",
+      "original": "            ...notes,\n            ofRecord(",
+      "replacement": "            ofRecord(",
       "test": {
         "files": ["test/postgres/bill-taken.test.ts"]
       },
