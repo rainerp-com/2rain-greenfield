@@ -211,12 +211,9 @@ test('a date by which money, a booking or another rule goes is held; one that is
     assert.ok(datesHeldElsewhere(rule).has(end), what);
   const shown: Row = {
     fields: [{ fieldId: end }],
-    queries: [
-      {
-        selections: [{ field: { targetId: end } }],
-        groupedReports: [{ groupBy: [{ fieldId: end }] }],
-      },
-    ],
+    queries: [{ selections: [{ field: { targetId: end } }] }],
+    // As it is served: beside the queries, not in one of them.
+    groupedReports: [{ revision: { columns: [{ fieldId: end }] } }],
     surfaces: [
       {
         form: { fields: [{ fieldId: end }] },

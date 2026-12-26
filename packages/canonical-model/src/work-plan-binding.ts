@@ -44,11 +44,11 @@ export const plansByTime = (source: PlannedWorkSource): boolean =>
  * it on where a person reads that before the yes; as written and as served. */
 const ONLY_SHOWN = [
   'fields',
+  'groupedReports',
   'storageMappings',
   'impactAnalyses',
   'queries.fieldIds',
   'queries.filter',
-  'queries.groupedReports',
   'queries.selections',
   'surfaces.board',
   'surfaces.calendar',

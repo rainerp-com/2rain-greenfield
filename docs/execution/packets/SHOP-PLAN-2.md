@@ -1,6 +1,6 @@
 # SHOP-PLAN-2 — Several machines and people at once, wait or stretch, and "Use these dates"
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/SHOP-PLAN-2` from `packet/BATCH-276` 0b441ccf4. Second slice of SHOP-PLAN-1. Critical by content: bookings, rights. No migration, role, permission, ledger role, account or tax rule; no STOP, no question for the owner. Page reader 248 (provisional), PostgreSQL shards 675 and 676 (provisional). Two trades: a fabrication shop (a booth, two welders, a helper) and a repair shop (a technician and one of its lifts).
 
@@ -41,6 +41,7 @@ A shop with SHOP-PLAN-1's plan, and one with "starts together": the authored des
 - **Of its Filed list, done too:** no first candidate named where nobody is chosen; no record named where the locks refuse; "agreed work goes before a quote" only for full days. Found by the wider unit run: the history is asked whether it left a date and hands out no value.
 
 - **Second read (REVISE at 350d99eac), answered:** "not seen" is asked before the stage; a date is held along the follow rules; automations are read at the press; a report, an import and a colour rule only show a date. Filed by the reviewer: the page of the dates does not repeat that hidden hours were planned in full; 50 repairs take some 4 s and nothing on the page says that it works.
+- **Third read: ACCEPT at bb4f54d79.** Its one line is done: the reports are served beside the queries, so a report no longer holds a date at the press either.
 
 ## Controls (`test/evidence/SHOP-PLAN-2.expected-red.json`, 9)
 `sp2-crew-held`, `sp2-booking-holds-crew`, `sp2-further-booking-once`, `sp2-behind-booking-all-places` (bookings); `sp2-people-need-their-right`, `sp2-elsewhere-unnamed`, `sp2-unseen-first` (permissions); `sp2-money-date-held`, `sp2-fee-behind-follower` (money). All red for the declared reason and restored.
