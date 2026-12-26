@@ -24,7 +24,7 @@ import {
   stocked,
 } from './proof-hire-stock.js';
 import { BILL as JOB_BILL, JOB, PART_LINE, RATE } from './proof-jobs.js';
-import { N, field, relation, type Json } from './proof-world.js';
+import { N, field, type Json } from './proof-world.js';
 import { DEAL, PRICE } from './proof2-make-contract.js';
 import { day, workshop, type Workshop } from './proof2-repair-shop.js';
 import {
