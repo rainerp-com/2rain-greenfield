@@ -1,3 +1,27 @@
+Verdict: ACCEPT
+67ae239b8599eacecec6590d3f4326b854036040
+
+# SELL-HOME-1, second read
+Read: `git diff 3b457823f 67ae239b8` whole, with every caller of what it changes. By reading only: nothing was run. B1, B2 and B3 are all answered and cured. Nothing blocks. The gates still open in the record are not judged here.
+
+- **B1 cured** (`stock-beside-move.ts`). A step out of a stage a ruled action leads to now says: changes no stock; only if the thing itself comes back, and a slip took it out, reverse it; if it stays away, leave the stock. True for "Collected" and for a real way back. "Leaves" asks for a slip of any kind, so Sold then Written off, and later "Report lost", ask for no second one. The lane did not take "only where the design says it is a way back" from the note: no design says that, and the condition in the words is the honest cure. Page, Task, approval list and assistant all read this one text.
+- **B2 cured** (`recordNames`, `module-runtime-interpreter.ts:14225-14253`). The title of another record is read in the company its rights were decided in; a company's record without a known company has no name. The argument is required and all eight callers pass it: rule and warning (preview and press), "still held", what is left behind, the opened record, the credit limit. At the press it is the company stored on the row, under its lock. No name means no type, day, count or value either, in the new and in the older sentence. The other ways were looked at: the page of who has it and the list of free ones ask the gateway for each record; `linkedHereIn` and the credit limit go silent for another company's records. No way left was found by which a holder or a booking of another company is told.
+- **B3 cured** (`record-facts.ts:52-67`). Without a company the business's own zone is asked (`hasNow`), else the hour says "UTC". No new lock; the same read the rule makes under the row's lock. It serves the review, the press and the list of free ones.
+- **Tests, red without the cure:** B1 by its words (unit and database); B2 by `sh-other-company-named`, which takes out the company condition and lets "Secret trip" through, with the counter-proof that its own company is told; B3 because the calendar read raises `calendar.readUnavailable` in both cases.
+- **Nothing else changed:** no migration, right, reader or compiled byte; one test file and shard 595.
+
+## Filed
+- The record still quotes the old words of the note (point 2 of the design read) and does not name the code review, the new test or the eighth control.
+- The time out of service in the test is a booking row changed by hand; the lane says that Customize records none yet.
+- Who has rights in both companies is told "not shown to you" of the other one's record: too little, never too much.
+
+## At the join, added to the list below
+- Run `sell-home-shared` and `sh-other-company-named` too. Shard 595 is taken in all four packets as well.
+- **BATCH-275:** one more code conflict, in `requireStays`: keep its two questions and give `recordNames` the `null` as last argument. In every packet a call of `recordNames` without a company is a type error: give it the company its reads were decided in, never `null` to make it pass where a name is wanted.
+
+---
+
+# The first code review, kept (REVISE at 3b457823f8)
 Verdict: REVISE
 3b457823f8e3da3317b05a5d2daab156cf112256
 
