@@ -10,7 +10,6 @@
  */
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
-import { NS } from '../agent/agent-world.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import {
   BILLABLE,
@@ -20,6 +19,8 @@ import {
 import { firstPartyAuthored } from './customization-fixture.js';
 import { changed } from './part-for-record-designs.js';
 
+/** Written here: the unit test reads this file and stands up no database. */
+const NS = 'northstar.app';
 export const entity = (local: string) => `${NS}:entity.${local}`;
 export const field = (local: string) => `${NS}:field.${local}`;
 export const relation = (local: string) => `${NS}:relation.${local}`;
