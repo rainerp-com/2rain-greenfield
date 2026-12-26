@@ -529,6 +529,7 @@ import {
   type TypedBills,
 } from './opening-bills.js';
 import {
+  askedFor,
   basisOf,
   BUY_KEY,
   BUY_STEP,
@@ -546,6 +547,7 @@ import {
   orderProblems,
   ordersToMake,
   pickedItems,
+  priceToAsk,
   LINE_FIELD,
   ORDER_FIELD,
   orderTotal,
@@ -7843,10 +7845,10 @@ function renderReview(
           'Unit',
           ...(into.priced ? ['Price of one', 'Where from', 'Amount'] : []),
         ],
-        lines.map(({ row, quantity, price, priceNote }) => {
+        lines.map(({ row, quantity, price, priceNote, asked }) => {
           const own = `${LINE_FIELD}${row.itemId}`;
           const amount = typedAmount(quantity, price);
-          return `<tr>${readyCell('Item', `${buyingHidden(`${own}_supplier`, supplier.recordId)}${buyingHidden(`${own}_basis`, basisOf(row))}${buyingItemCell(row)}`)}${readyCell('Quantity', input(`${own}_quantity`, quantity, `Quantity of ${row.name}`, decimal))}${readyCell('Unit', escapeHtml(row.unit))}${
+          return `<tr>${readyCell('Item', `${buyingHidden(`${own}_supplier`, supplier.recordId)}${buyingHidden(`${own}_basis`, basisOf(row))}${asked === undefined ? '' : buyingHidden(`${own}_asked`, asked)}${buyingItemCell(row)}`)}${readyCell('Quantity', input(`${own}_quantity`, quantity, `Quantity of ${row.name}`, decimal))}${readyCell('Unit', escapeHtml(row.unit))}${
             into.priced
               ? readyCell(
                   'Price of one',
@@ -8727,6 +8729,46 @@ async function orderFromList(
       : { price: last.price, note: `Last ${said}` };
   };
 
+  /** PRICE-LIST-ANY-1: what the supplier asks for so many, where the order's
+   * price starts from that; the last order's price otherwise, as before. */
+  const askPrices = async (
+    asks: readonly {
+      readonly row: BuyingRow;
+      readonly supplierId: string;
+      readonly currency: string;
+      readonly quantity: string;
+    }[],
+  ): Promise<
+    readonly {
+      readonly price: string;
+      readonly note: string;
+      readonly currency: string;
+      readonly asked?: string;
+    }[]
+  > => {
+    const readable = asks.flatMap(
+      ({ row, supplierId, currency, quantity }) =>
+        /^\d{1,20}(?:\.\d{1,9})?$/u.test(quantity)
+          ? [{ itemId: row.itemId, supplierId, currency, quantity }]
+          : [],
+    );
+    const found =
+      readable.length === asks.length && gateway.asked
+        ? await gateway.asked(view, company, readable)
+        : null;
+    return asks.map(({ row, supplierId, currency, quantity }, index) => {
+      const one = found?.[index];
+      return one
+        ? {
+            price: one.price ?? '',
+            note: one.note,
+            currency: one.currency,
+            asked: askedFor(quantity, one.price ?? ''),
+          }
+        : { ...priced(row, supplierId, currency), currency };
+    });
+  };
+
   if (step === 'review') {
     const problems = [
       ...(picks.length ? [] : ['Tick what to order first.']),
@@ -8779,10 +8821,11 @@ async function orderFromList(
       picks.filter((p) => !isMade(p.itemId)),
       (p) => p.supplierId,
     );
-    const orders = [...grouped].map(([supplierId, chosen]): ReviewedOrder => {
+    const orders: ReviewedOrder[] = [];
+    for (const [supplierId, chosen] of grouped) {
       const own = chosen.map((p) => rows.get(p.itemId)!);
       const bought = own.flatMap((row) => currencyOf(row, supplierId) ?? []);
-      const currency = bought.find((b) => b.currency)?.currency ?? '';
+      const known = bought.find((b) => b.currency)?.currency ?? '';
       const lead = own.map((row) => row.facts.leadTimeDays);
       // Known only when it is known of every line: the slowest one counts.
       const expected = lead.every((days) => days !== null)
@@ -8794,7 +8837,16 @@ async function orderFromList(
         (b) => b.placeId && places.some((p) => p.recordId === b.placeId),
       )?.placeId;
       const name = names.get(supplierId)!;
-      return {
+      const prices = await askPrices(
+        own.map((row) => ({
+          row,
+          supplierId,
+          currency: known,
+          quantity: row.proposed,
+        })),
+      );
+      const currency = known || (prices.find((p) => p.currency)?.currency ?? '');
+      orders.push({
         supplier: { recordId: supplierId, name },
         head: {
           supplierId,
@@ -8803,12 +8855,18 @@ async function orderFromList(
           placeId: placed ?? (places.length === 1 ? places[0]!.recordId : ''),
           expected,
         },
-        lines: own.map((row) => {
-          const { price, note } = priced(row, supplierId, currency);
-          return { row, quantity: row.proposed, price, priceNote: note };
+        lines: own.map((row, index) => {
+          const { price, note, asked } = prices[index]!;
+          return {
+            row,
+            quantity: row.proposed,
+            price,
+            priceNote: note,
+            ...(asked !== undefined && { asked }),
+          };
         }),
-      };
-    });
+      });
+    }
     return shell(
       renderReview(orders, into, places, randomUUID(), {
         orderLabel,
@@ -8851,6 +8909,28 @@ async function orderFromList(
       },
     ];
   });
+  // PRICE-LIST-ANY-1: for another quantity the supplier may ask another price.
+  // A proposed price nobody typed over follows, and is read before the press.
+  const toAsk = typed.lines.flatMap((l) => {
+    const row = rows.get(l.itemId);
+    const head = typed.orders.find((o) => o.supplierId === l.supplierId);
+    if (!row || !head) return [];
+    const quantity = stale.includes(l) ? row.proposed : l.quantity;
+    return [
+      { line: l, row, supplierId: l.supplierId, currency: head.currency, quantity },
+    ];
+  });
+  const answers = new Map(
+    (await askPrices(toAsk)).map((one, at) => [toAsk[at]!.line, one] as const),
+  );
+  const follows = new Map(
+    toAsk.flatMap(({ line, quantity }) => {
+      const one = answers.get(line);
+      return one?.asked !== undefined && priceToAsk({ ...line, quantity })
+        ? [[line, one] as const]
+        : [];
+    }),
+  );
   const review = (): ReviewedOrder[] =>
     typed.orders.flatMap((head) => {
       const lines = typed.lines.flatMap((l) => {
@@ -8862,8 +8942,13 @@ async function orderFromList(
                 // Read before something changed: what is still missing now,
                 // so that a second Confirm never orders the old need.
                 quantity: stale.includes(l) ? row.proposed : l.quantity,
-                price: l.price,
-                priceNote: priced(row, head.supplierId, head.currency).note,
+                price: follows.get(l)?.price ?? l.price,
+                priceNote:
+                  answers.get(l)?.note ??
+                  priced(row, head.supplierId, head.currency).note,
+                ...(answers.get(l)?.asked !== undefined && {
+                  asked: answers.get(l)!.asked!,
+                }),
               },
             ]
           : [];
@@ -8967,6 +9052,20 @@ async function orderFromList(
       : []),
   ];
   if (problems.length || step === 'again') return reviewed(problems);
+  // What a person confirms is what they read.
+  const otherPrice = [...follows].filter(
+    ([line, { price }]) => price !== line.price,
+  );
+  if (otherPrice.length)
+    return reviewed(
+      otherPrice.map(([line, { price }]) => {
+        const { name } = rows.get(line.itemId)!;
+        return price
+          ? `${name}: for ${line.quantity} the price of one is ${moneyText(price)}, not ${line.price ? moneyText(line.price) : 'unknown'}. Read the amounts and confirm again.`
+          : `${name}: there is no price for ${line.quantity}. Type the price of one.`;
+      }),
+      'The price is another one for this quantity. Nothing was made',
+    );
   try {
     const pressed = await gateway.make(
       view,

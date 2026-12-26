@@ -9,8 +9,10 @@ import {
 } from './monthly-books.js';
 import {
   declaresMarkedUpValues,
+  declaresPricedStarts,
   declaresStartingValues,
   MARKED_UP_OPERATION_READER,
+  PRICED_START_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
 } from './starting-value-schema.js';
 import {
@@ -463,6 +465,9 @@ export function postingOperationReaderFloors(
   // percentage out, and compares no currencies.
   if (declaresMarkedUpValues(revision))
     declared.push(MARKED_UP_OPERATION_READER);
+  // PRICE-LIST-ANY-1: a lower runtime would find no price and say nothing.
+  if (declaresPricedStarts(revision))
+    declared.push(PRICED_START_OPERATION_READER);
   // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
   // or archive what was agreed.
   if (declaresPartsSettled(revision))

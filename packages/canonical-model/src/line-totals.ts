@@ -1,11 +1,15 @@
 import { canonicalize } from './canonicalize.js';
-import { itemAmountCurrency } from './item-costs.js';
+import { isItemEntity, itemAmountCurrency } from './item-costs.js';
+import { itemFlowsOf } from './item-flow.js';
+import { roleReadsOf } from './role-reads.js';
 import {
   pricedValues,
   startingValueFields,
   type StartingCurrency,
   startingValues,
   type CompiledStartingValue,
+  type DeclaredPrices,
+  type StartingPrices,
   type StartingValueDeclaration,
 } from './starting-value-schema.js';
 import { givesTimeBack } from './document-generation-schema.js';
@@ -3416,6 +3420,223 @@ export function bindLineTotals(
     );
   };
   /**
+   * PRICE-LIST-ANY-1: a price looked up in the price lists or in a supplier's
+   * prices, bound to its fields, or why not. `shown` are the field and its
+   * evidence: every role that reads them reads what they were made of.
+   */
+  const priceBinding = (
+    start: StartingValueDeclaration,
+    prices: DeclaredPrices,
+    target: Field,
+    shown: readonly Field[],
+  ):
+    | string
+    | {
+        readonly compiled: StartingPrices;
+        readonly shows: ReadonlyMap<string, string>;
+      } => {
+    const { entityId } = start;
+    const { source } = prices;
+    const name = String(target.label);
+    const amount = decimalTypeOf(v6, target);
+    if (!amount || amount.unit !== null)
+      return `${name} holds no amount, so it cannot start from a price.`;
+    if (
+      start.otherwise ||
+      start.bands ||
+      start.percent !== undefined ||
+      start.atLeastFieldId !== undefined
+    )
+      return 'A price from a list is taken as it is: no mark-up, no lowest value and no other source beside it.';
+    const linkOf = (id: string | undefined) =>
+      v6.relations.find(
+        (one) => one.relationId === id && one.lifecycle === 'active',
+      );
+    const reference = (id: string | undefined, from: string) => {
+      const link = linkOf(id);
+      return link?.ownership === 'reference' &&
+        link.cardinality === 'manyToOne' &&
+        link.sourceEntity.targetId === from
+        ? link.targetEntity.targetId
+        : null;
+    };
+    const itemId = reference(start.relationId, entityId);
+    if (!itemId || !isItemEntity(itemId))
+      return `${name} starts from the price of an item, so choose a link to an item.`;
+    /** The record itself, or the one its lines belong to. */
+    const standsOn = (via: readonly string[]): string | null => {
+      if (!via.length) return entityId;
+      const parent = linkOf(via[0]);
+      return parent?.ownership === 'parentScopedChild' &&
+        parent.required &&
+        parent.sourceEntity.targetId === entityId
+        ? parent.targetEntity.targetId
+        : null;
+    };
+    const type = (owner: string | null, id: string | undefined) =>
+      owner && id ? fieldOf(owner, id)?.fieldType.kind : undefined;
+    const holder = standsOn(prices.party.via);
+    const partyId = holder && reference(prices.party.relationId, holder);
+    if (!partyId || !/:entity\.party$/u.test(partyId))
+      return `Choose whose price it is: a link to a customer or supplier.`;
+    if (
+      prices.day &&
+      type(standsOn(prices.day.via), prices.day.fieldId) !== 'dateFieldType'
+    )
+      return 'The day that counts is a date of the record or of the one its lines belong to.';
+    const quantity = fieldOf(entityId, prices.quantityFieldId);
+    const count = quantity && decimalTypeOf(v6, quantity);
+    if (
+      !quantity ||
+      (quantity.fieldType.kind !== 'integerFieldType' &&
+        (!count || count.currency !== null))
+    )
+      return 'The quantity is a number of the same record.';
+    if (worksOutFrom(quantity.fieldId, new Set(startingValueFields(start))))
+      return `${String(quantity.label)} is worked out from ${name}, so the price cannot ask for it.`;
+    if (
+      prices.unitFieldId !== undefined &&
+      type(entityId, prices.unitFieldId) !== 'textFieldType'
+    )
+      return 'The unit is a text of the same record.';
+    // The currency: the one of the money, or for a plain number a named one.
+    const stored = storedBindingField(amount.binding);
+    if (amount.currency !== null && prices.currency)
+      return `${name} names its currency itself.`;
+    const where = stored ?? prices.currency;
+    if (amount.currency === null && !prices.currency)
+      return `${name} is a plain number, so say which field names its currency.`;
+    if (where) {
+      const owner = where.via.length > 1 ? null : standsOn(where.via);
+      const field = owner ? fieldOf(owner, where.fieldId) : undefined;
+      if (field?.fieldType.kind !== 'textFieldType')
+        return `${name} needs a currency on the record or on the one its lines belong to.`;
+      if (!createOnlyIds.has(field.fieldId) || field.presence !== 'required')
+        return 'The currency field this value reads must be declared create-only and required.';
+    }
+    const currency: StartingCurrency = where
+      ? { via: [...where.via], fieldId: where.fieldId }
+      : { code: amount.currency!.slice('fixed:'.length) };
+
+    const shows = new Map<string, string>();
+    const priceField = fields.get(start.sourceFieldId);
+    const rowId = priceField?.entity.targetId;
+    const child = (id: string, from: string | undefined, to?: string) => {
+      const link = linkOf(id);
+      return (
+        !!link &&
+        link.sourceEntity.targetId === from &&
+        (to === undefined || link.targetEntity.targetId === to)
+      );
+    };
+    const isDecimal = (owner: string, id: string) =>
+      type(owner, id) === 'exactDecimalFieldType';
+    const isRange = (
+      owner: string,
+      range: { readonly fromFieldId: string; readonly toFieldId: string },
+    ) =>
+      range.fromFieldId !== range.toFieldId &&
+      [range.fromFieldId, range.toFieldId].every(
+        (id) => type(owner, id) === 'dateFieldType',
+      );
+    const broken = 'The prices it names are not complete in this design.';
+    if (!priceField || !rowId || !activeEntity(rowId)) return broken;
+    if (
+      !isDecimal(rowId, start.sourceFieldId) ||
+      !isDecimal(rowId, source.minimumFieldId) ||
+      !isRange(rowId, source.range)
+    )
+      return broken;
+    const reads: [string, string][] = [[rowId, start.sourceFieldId]];
+    if (source.kind === 'lists') {
+      const listId = linkOf(source.relationId)?.targetEntity.targetId;
+      const assigned = linkOf(source.assignment.relationId)?.sourceEntity
+        .targetId;
+      if (
+        !listId ||
+        !assigned ||
+        !child(source.relationId, rowId, listId) ||
+        !child(source.assignment.relationId, assigned, listId) ||
+        type(rowId, source.itemFieldId) !== 'textFieldType' ||
+        type(listId, source.currencyFieldId) !== 'textFieldType' ||
+        type(listId, source.nameFieldId) !== 'textFieldType' ||
+        !fieldOf(listId, source.rankFieldId) ||
+        !source.match.every(({ fieldId }) => fieldOf(listId, fieldId)) ||
+        type(assigned, source.assignment.partyFieldId) !== 'textFieldType' ||
+        !isRange(assigned, source.assignment.range) ||
+        !source.own.every(({ fieldId }) => isDecimal(itemId, fieldId)) ||
+        type(source.onlyLists.entityId, source.onlyLists.fieldId) !==
+          'booleanFieldType'
+      )
+        return broken;
+      reads.push(
+        [listId, source.nameFieldId],
+        [assigned, source.assignment.partyFieldId],
+        ...source.own.map(({ fieldId }): [string, string] => [itemId, fieldId]),
+      );
+    } else {
+      if (
+        reference(source.itemRelationId, rowId) !== itemId ||
+        reference(source.partyRelationId, rowId) !== partyId ||
+        type(rowId, source.currencyFieldId) !== 'textFieldType' ||
+        type(rowId, source.numberFieldId) !== 'textFieldType' ||
+        type(rowId, source.daysFieldId) !== 'integerFieldType'
+      )
+        return broken;
+      const company = (id: string) =>
+        (entities.get(id) as { companyOwnership?: string } | undefined)
+          ?.companyOwnership;
+      if (
+        company(rowId) === 'entityOwned' &&
+        company(entityId) !== 'entityOwned'
+      )
+        return `${String(entities.get(rowId)!.label)} belong to one company, and ${String(entities.get(entityId)!.label)} are shared by all of them.`;
+      if (source.lastPaid) {
+        const lines = itemFlowsOf(v6).some(
+          (flow) =>
+            flow.direction === 'supply' &&
+            linkOf(flow.parentRelationId)?.sourceEntity.targetId === entityId,
+        );
+        if (!lines || !prices.party.via.length)
+          return `The last price paid is known only where the lines of ${String(entities.get(entityId)!.label)} count as on order.`;
+        // Somebody else's order would tell its price here.
+        const own = roleReadsOf(v6).find(
+          (one) =>
+            one.ownRelationId !== undefined &&
+            (one.entityId === entityId || one.entityId === holder),
+        );
+        if (own)
+          return `A role sees only its own ${String(entities.get(holder)!.label)}, and the last price paid would tell it somebody else’s. Leave the last price out.`;
+      }
+      reads.push([rowId, source.numberFieldId], [rowId, source.daysFieldId]);
+    }
+    for (const [ownerId, fieldId] of reads) {
+      for (const one of shown) {
+        const problem = exposureRefusal(
+          entityId,
+          one,
+          fields.get(fieldId)!,
+          entities.get(ownerId)!,
+        );
+        if (problem) return problem;
+      }
+      shows.set(fieldId, ownerId);
+    }
+    return {
+      shows,
+      compiled: {
+        source,
+        quantityFieldId: prices.quantityFieldId,
+        ...(prices.unitFieldId === undefined
+          ? {}
+          : { unitFieldId: prices.unitFieldId }),
+        party: prices.party,
+        day: prices.day,
+        currency,
+      },
+    };
+  };
+  /**
    * LOOKUP-KEEP-1: one starting value, bound to its fields, or why not. Every
    * amount is in the currency (and unit) of the target, on every record; every
    * role that reads the target reads each field it is made of.
@@ -3549,6 +3770,28 @@ export function bindLineTotals(
       shows.set(source.fieldId, from.entityId);
       return null;
     };
+    if (start.prices) {
+      const prices = priceBinding(start, start.prices, target, [
+        target,
+        basis,
+        kept,
+      ]);
+      if (typeof prices === 'string') return prices;
+      return {
+        shows: prices.shows,
+        compiled: {
+          kind: start.kind,
+          fieldId: start.fieldId,
+          relationId: start.relationId!,
+          sourceFieldId: start.sourceFieldId,
+          basisFieldId: start.basisFieldId,
+          referenceValueFieldId: start.referenceValueFieldId,
+          names: start.names,
+          prices: prices.compiled,
+          decimal: { precision: amount!.precision, scale: amount!.scale },
+        },
+      };
+    }
     const { otherwise, bands, percent, relationId } = start;
     /** MARKUP-1: a cost on the record itself, typed or worked out from what
      * is typed, or itself looked up through a link. */

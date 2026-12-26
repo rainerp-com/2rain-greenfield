@@ -5,6 +5,7 @@ import type { StartingValueDeclaration } from '../../../canonical-model/src/star
 import type { CustomField, SingleCustomizationPatch } from '../patch.js';
 import { relationLabels } from '../relation-labels.js';
 import { startingKindOf, THIS_RECORD } from '../starting-value-offers.js';
+import { startingPrice, startsFromPrice } from './starting-price.js';
 import {
   type Json,
   type Outcome,
@@ -35,6 +36,8 @@ export function applyStartingValue(
     entity: string,
     field: CustomField,
   ) => Outcome | null,
+  /** Other changes of Customize, for the same reason. */
+  make: Parameters<typeof startingPrice>[4],
 ): Outcome | null {
   const fail = (sentence: string) =>
     refusal('CUSTOMIZE_STARTING_VALUE_INVALID', sentence);
@@ -91,7 +94,23 @@ export function applyStartingValue(
           : `${labelOf('fields', fieldId)} of ${nameOfLink(relationId)}`,
     };
   };
-  const from = pair(patch.from);
+  const price = startsFromPrice(patch.from)
+    ? startingPrice(authored, patch, field, nameOfLink, make)
+    : null;
+  if (typeof price === 'string') return fail(price);
+  if (price && !('prices' in price)) return price;
+  if (
+    !price &&
+    [patch.quantityField, patch.whose, patch.day, patch.lastPrice].some(
+      (one) => one !== undefined,
+    )
+  )
+    return fail(
+      'The quantity, whose price it is, the day and the last price paid belong to a price. Choose the price lists or the supplier prices to start from, or leave them empty.',
+    );
+  const from = price
+    ? { relationId: '', fieldId: '', name: '' }
+    : pair(patch.from);
   const atLeast = patch.atLeast === undefined ? null : pair(patch.atLeast);
   if (atLeast && atLeast.relationId !== from.relationId)
     return fail(
@@ -175,6 +194,7 @@ export function applyStartingValue(
         : {}),
       ...(atLeast ? { atLeast: atLeast.name } : {}),
     },
+    ...(price ?? {}),
   };
   if (known >= 0 && JSON.stringify(all[known]) === JSON.stringify(rule))
     return fail(`“${label}” already starts as this.`);
@@ -190,13 +210,19 @@ export function applyStartingValue(
   return after.status === 'refused' &&
     (after.subjectId === patch.fieldId || before.status === 'bound')
     ? fail(
-        `${after.message}${fixFirst(authored, patch.fieldId, after.message)}`,
+        `${after.message}${fixFirst(authored, patch.fieldId, after.message, rule.prices?.currency?.fieldId)}`,
       )
     : null;
 }
 
 /** Names the currency that must be fixed first, and how. */
-function fixFirst(authored: Json, fieldId: string, message: string): string {
+function fixFirst(
+  authored: Json,
+  fieldId: string,
+  message: string,
+  /** Of a plain number that starts from a price. */
+  stored?: string,
+): string {
   if (!message.includes('declared create-only and required')) return '';
   const named = list(authored, 'entities')
     .flatMap(
@@ -205,7 +231,7 @@ function fixFirst(authored: Json, fieldId: string, message: string): string {
     )
     .find((amount) => amount.fieldId === fieldId)?.currency as Json | undefined;
   const currency = list(authored, 'fields').find(
-    (row) => row.fieldId === named?.fieldId,
+    (row) => row.fieldId === (named?.fieldId ?? stored),
   );
   if (!currency) return '';
   const owner = list(authored, 'entities').find(

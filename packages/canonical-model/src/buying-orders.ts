@@ -160,6 +160,21 @@ export interface PastSupplier {
   readonly currency: string | null;
   readonly placeId: string | null;
 }
+/** PRICE-LIST-ANY-1: a price asked for one line of an order. */
+export interface AskedPrice {
+  readonly itemId: string;
+  readonly supplierId: string;
+  /** '': not known yet; the one the supplier asks in, where it is one. */
+  readonly currency: string;
+  /** In the item's own unit. */
+  readonly quantity: string;
+}
+/** What the line would start from. */
+export interface AnsweredPrice {
+  readonly price: string | null;
+  readonly note: string;
+  readonly currency: string;
+}
 export interface BuyingFacts {
   /** On orders that do not count as on order yet, in the item's own unit. */
   readonly drafted: string;

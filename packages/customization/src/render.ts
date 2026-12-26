@@ -2299,6 +2299,21 @@ export function renderReleaseDiff(input: {
     ].filter((rule): rule is string => rule !== null);
     return `Prices “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} on every save: ${formula(entry.expression as Json, true)}, ${rules.join(', then ')}, rounded once half to even to the currency's minor unit; nobody types it in. A blank rule field applies no discount; a credit line (a negative amount) keeps its sign. A percent outside 0 to 100, a negative amount off or a discount larger than the line is refused when the line is saved. Rules apply to lines saved after they go live: they cannot be added or changed while lines of this type exist, so every document already saved, issued or posted keeps its amounts.${defaults(entry)}`;
   };
+  // PRICE-LIST-ANY-1: what was typed there until now, said beforehand. The
+  // engine works a value out again only when something it is made of changes.
+  const savedAmounts = (entry: Json): string => {
+    const field = from.fields.find(({ fieldId }) => fieldId === entry.fieldId);
+    const before = (from.derivedDecimals ?? []).some(
+      (old) => old.fieldId === entry.fieldId,
+    );
+    if (!field || before) return '';
+    const label = `“${valueLabel(String(entry.fieldId))}”`;
+    return ` Saved records keep the ${label} they have until something it is made of is changed on them; then it is worked out, and what was typed is gone.${
+      field.presence === 'required'
+        ? ` ${label} had to be filled in until now; it is empty while something it is made of is empty.`
+        : ''
+    }`;
+  };
   const computedLines: [keyof DiffDefinition, (entry: Json) => string][] = [
     [
       'derivedDecimals',
@@ -2310,7 +2325,7 @@ export function renderReleaseDiff(input: {
               (entry.expression as Json).kind === 'shift'
                 ? 'a missing date or time leaves it blank'
                 : 'rounded half away from zero to its decimal places'
-            }; nobody types it in.${defaults(entry)}`,
+            }; nobody types it in.${savedAmounts(entry)}${defaults(entry)}`,
     ],
     [
       'rollups',

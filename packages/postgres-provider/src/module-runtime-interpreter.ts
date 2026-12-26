@@ -20,6 +20,7 @@ import {
   startingValueFields,
   startingValues,
   type CompiledStartingValue,
+  type StartingPrices,
   type StartingCurrency,
 } from '../../canonical-model/src/starting-value-schema.js';
 import {
@@ -171,6 +172,12 @@ import {
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
+import {
+  findStartingPrice,
+  rankedPriceSql,
+  startingPriceOf,
+} from './starting-prices.js';
+import { baseUnitOf, lastPaidPrice } from './last-paid-price.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
@@ -7045,13 +7052,6 @@ export async function readResolvedValue(
     ' END';
   const policy = rule.selectionPolicy;
   const asOf = policy && headerValue(policy.frozenDateFieldId);
-  const inRange = (
-    entity: StorageEntity,
-    alias: string,
-    range: NonNullable<typeof policy>['rowRange'],
-  ) =>
-    `AND ${asOf} BETWEEN COALESCE(${alias}.${column(entity, range.fromFieldId)},'-infinity'::date)
-      AND COALESCE(${alias}.${column(entity, range.toFieldId)},'infinity'::date)`;
   const owner = policy && requiredEntity(storage, policy.companyEntityId);
   if (owner && !owner.legalEntityMaster) throw unreadable();
   const ownerJoin =
@@ -7062,9 +7062,6 @@ export async function readResolvedValue(
     policy && owner
       ? 'c.' + column(owner, policy.restrictFallbackFieldId) + ' IS TRUE'
       : 'false';
-  const ordering = policy
-    ? `t.${column(table, rule.tables.rankFieldId)} DESC, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, policy.rowRange.fromFieldId)} DESC NULLS LAST FETCH FIRST 1 ROW WITH TIES`
-    : `t.${column(table, rule.tables.rankFieldId)} DESC, t.${pk(table)}, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, rule.rows.valueFieldId)}, r.${pk(rows)} LIMIT 1`;
   // Re-check at price resolution, even for an existing header. The
   // customer may have lost the qualifying role since the last save.
   const customer = pricedCustomer(rule, pinnedSurface);
@@ -7085,18 +7082,27 @@ export async function readResolvedValue(
       FROM h JOIN ${from(ref)} f ON ${live(ref, 'f')} AND f.${pk(ref)}::text = ${bind(selector)}
       ${ownerJoin}
       LEFT JOIN LATERAL (
-        SELECT r.${column(rows, rule.rows.valueFieldId)} AS value, r.${pk(rows)} AS source_id, r.${quoted(rows.optimisticRevision.column)}::text AS source_revision, t.${pk(table)} AS table_id
-          FROM ${from(table)} t JOIN ${from(rows)} r ON r.${fk(rule.rows.relationId)} = t.${pk(table)}
-         WHERE ${live(table, 't')} AND ${live(rows, 'r')}
-           ${matches.map((m) => 'AND ' + m).join(' ')}
-           AND r.${column(rows, rule.rows.referenceFieldId)} = f.${pk(ref)}::text
-           AND r.${column(rows, rule.rows.minimumFieldId)} <= ${bind(quantity)}::numeric
-           ${policy ? inRange(rows, 'r', policy.rowRange) : ''}
-           AND EXISTS (SELECT 1 FROM ${from(assigned)} a WHERE ${live(assigned, 'a')}
-                 ${policy ? inRange(assigned, 'a', policy.assignmentRange) : ''}
-                 AND a.${fk(rule.tables.assignment.relationId)} = t.${pk(table)}
-                 AND a.${column(assigned, rule.tables.assignment.fieldId)} = ${headerValue(rule.tables.assignment.headerFieldId)})
-         ORDER BY ${ordering}
+        ${rankedPriceSql({
+          sql: { live, column, table: from, key: pk, link: fk },
+          rows,
+          valueFieldId: rule.rows.valueFieldId,
+          minimumFieldId: rule.rows.minimumFieldId,
+          isItem: `r.${column(rows, rule.rows.referenceFieldId)} = f.${pk(ref)}::text`,
+          quantity: `${bind(quantity)}::numeric`,
+          ...(policy && {
+            dated: { asOf: asOf!, range: policy.rowRange },
+          }),
+          list: {
+            entity: table,
+            relationId: rule.rows.relationId,
+            rankFieldId: rule.tables.rankFieldId,
+            matches,
+            assigned,
+            assignedRelationId: rule.tables.assignment.relationId,
+            isAssigned: `a.${column(assigned, rule.tables.assignment.fieldId)} = ${headerValue(rule.tables.assignment.headerFieldId)}`,
+            ...(policy && { assignedRange: policy.assignmentRange }),
+          },
+        })}
       ) candidate ON true`;
   let found: QueryResultRow[];
   try {
@@ -7241,7 +7247,12 @@ async function fillingWhatMayChange<T>(
   if (
     (effect.kind !== 'updateRecordEffect' &&
       effect.kind !== 'setRelationEffect') ||
-    !startingUpdateOf(request, effect.entity.targetId)
+    (!startingUpdateOf(request, effect.entity.targetId) &&
+      !(
+        effect.kind === 'setRelationEffect' &&
+        effect.relationId !== undefined &&
+        linesPricedBy(request, effect.relationId).length
+      ))
   )
     return accept();
   // Review B3: a decided change is written as it was read and approved, and
@@ -7287,6 +7298,43 @@ function startingUpdateOf(
   );
 }
 
+/** PRICE-LIST-ANY-1: the edits of the lines whose price is the one of the
+ * customer this link of their record names. */
+function linesPricedBy(
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  relationId: string,
+): readonly {
+  readonly update: RegisteredRecordOperationDefinition;
+  readonly parentRelationId: string;
+}[] {
+  return parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).flatMap((op) => {
+    if (op.lifecycle !== 'active' || op.effect.kind !== 'updateRecordEffect')
+      return [];
+    const update = op as RegisteredRecordOperationDefinition;
+    const parents = new Set(
+      startingValues(update.inputContract?.resolvedValues).flatMap(
+        ({ prices }) =>
+          prices?.party.relationId === relationId ? prices.party.via : [],
+      ),
+    );
+    return [...parents].map((parentRelationId) => ({
+      update,
+      parentRelationId,
+    }));
+  });
+}
+
+/** What a price is asked for that stands on the record itself. */
+const askedOf = ({ prices }: CompiledStartingValue): readonly string[] =>
+  prices
+    ? [
+        prices.quantityFieldId,
+        ...(prices.unitFieldId === undefined ? [] : [prices.unitFieldId]),
+      ]
+    : [];
+
 /** A read of more rows than this is no mark-up table. */
 const MAXIMUM_MARK_UP_ROWS = 1_000;
 
@@ -7319,9 +7367,12 @@ async function resolveStartingValues(
   input: MutationInput,
   {
     relinked = null,
+    otherParty = false,
     fill,
   }: {
     readonly relinked?: string | null;
+    /** The record these lines belong to has another customer. */
+    readonly otherParty?: boolean;
     readonly fill?: StartingFill | undefined;
   } = {},
 ): Promise<MutationInput> {
@@ -7382,6 +7433,16 @@ async function resolveStartingValues(
             ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
           ])
         : null;
+    // PRICE-LIST-ANY-1: a price is asked again for another quantity.
+    const { prices } = rule;
+    const asked = prices ? await image(askedOf(rule)) : null;
+    const askedAgain =
+      !!old &&
+      !!asked &&
+      (askedOf(rule).some(
+        (id) => !sameStartingValue(asked[id] ?? null, old[id] ?? null),
+      ) ||
+        (otherParty && !!prices?.party.via.length));
     const wanted = Object.hasOwn(patch, fieldId)
       ? patch[fieldId]
       : (old?.[fieldId] ?? null);
@@ -7395,7 +7456,12 @@ async function resolveStartingValues(
       rule.otherwise?.kind === 'linked' &&
       rule.otherwise.relationId === relinked &&
       notTypedOver(old?.[basisFieldId]) === rule.names.otherwise;
-    const moved = relinked !== null && rule.relationId === relinked;
+    const moved =
+      askedAgain ||
+      (relinked !== null &&
+        (rule.relationId === relinked ||
+          (prices?.party.via.length === 0 &&
+            prices.party.relationId === relinked)));
     if (old && !moved && !otherwiseMoved && current !== null) {
       // Nothing is looked up again: only what the evidence says can change.
       // It is also put right where it was left behind: the value was edited
@@ -7427,6 +7493,7 @@ async function resolveStartingValues(
             basis,
             current,
             fill?.staged === true,
+            view,
           );
           if (
             !sameStartingValue(
@@ -7469,6 +7536,26 @@ async function resolveStartingValues(
         patch[basisFieldId] = null;
         patch[referenceValueFieldId] = null;
       }
+      // It stays at what a bill or an approval says of it; the note tells
+      // what it would be for the new quantity.
+      else if (prices && moved && (fill?.allowed !== false || fill.staged)) {
+        if (fill) fill.made = true;
+        Object.assign(
+          patch,
+          await sinceSaid(
+            client,
+            storage,
+            entity,
+            rule,
+            input,
+            asked,
+            basisOfTyped(rule, old!, current),
+            current,
+            fill?.staged === true,
+            view,
+          ),
+        );
+      }
       continue;
     }
     let found: {
@@ -7484,7 +7571,8 @@ async function resolveStartingValues(
         input,
         update,
         otherwiseMoved,
-        own,
+        own ?? asked,
+        view,
       );
     } catch (error) {
       if (!(error instanceof StartingValueRefusal)) throw error;
@@ -7554,10 +7642,11 @@ async function sinceSaid(
   entity: StorageEntity,
   rule: CompiledStartingValue,
   input: MutationInput,
-  own: Readonly<Record<string, ImmutableJsonValue>>,
+  own: Readonly<Record<string, ImmutableJsonValue>> | null,
   basis: string | null,
   current: ImmutableJsonValue,
   staged: boolean,
+  view: SemanticOperationExecutionRequest['view'],
 ): Promise<Readonly<Record<string, ImmutableJsonValue>>> {
   const now = await readStartingValue(
     client,
@@ -7568,6 +7657,7 @@ async function sinceSaid(
     true,
     false,
     own,
+    view,
   ).catch((error: unknown): StartingValue => {
     if (error instanceof StartingValueRefusal)
       return { value: null, basis: error.message };
@@ -7604,6 +7694,7 @@ async function withSinceSaid(
   update: RegisteredRecordOperationDefinition,
   input: MutationInput,
   prior: RawRecord,
+  view: SemanticOperationExecutionRequest['view'],
 ): Promise<MutationInput> {
   const patch = { ...input.patch };
   const own = { ...prior.values, ...input.patch };
@@ -7611,8 +7702,8 @@ async function withSinceSaid(
     const { fieldId, basisFieldId, sourceFieldId, atLeastFieldId } = rule;
     const kept = prior.values[basisFieldId] ?? null;
     if (
-      rule.relationId !== undefined ||
-      ![sourceFieldId, atLeastFieldId].some(
+      (rule.relationId !== undefined && !rule.prices) ||
+      !(rule.prices ? askedOf(rule) : [sourceFieldId, atLeastFieldId]).some(
         (id) =>
           id !== undefined &&
           !sameStartingValue(own[id] ?? null, prior.values[id] ?? null),
@@ -7634,6 +7725,7 @@ async function withSinceSaid(
         : basisOfTyped(rule, prior.values, current),
       current,
       false,
+      view,
     );
     if (!sameStartingValue(said[basisFieldId] ?? null, kept))
       Object.assign(patch, said);
@@ -7737,8 +7829,148 @@ async function refillAfterLinkSet(
   readonly changes: readonly BusinessFieldChangeInput[];
 } | null> {
   const update = startingUpdateOf(request, entity.entityId);
-  if (!update) return null;
   const { recordId, editCompany } = written;
+  const relinked = written.linkSet!.relationId;
+  const again = (
+    of: StorageEntity,
+    definition: RegisteredRecordOperationDefinition,
+    id: string,
+    company: string | null | undefined,
+    how: { readonly relinked?: string; readonly otherParty?: true },
+  ) =>
+    refillRecord(
+      client,
+      storage,
+      request,
+      prepare,
+      of,
+      definition,
+      id,
+      company,
+      how,
+      verifying,
+      writeInvariants,
+      fill,
+    );
+  const prepared = update
+    ? await again(entity, update, recordId, editCompany, { relinked })
+    : null;
+  const lines = prepared
+    ? await rederiveHeaderLines(
+        client,
+        storage,
+        prepared.asEdit,
+        prepare,
+        entity,
+        recordId,
+        prepared.patch,
+        verifying,
+        writeInvariants,
+      )
+    : [];
+  // PRICE-LIST-ANY-1: another customer has other prices. The lines are taken
+  // as a change of the record takes them: held without waiting, in one order.
+  const repriced: BusinessFieldChangeInput[] = [];
+  for (const { update: edit, parentRelationId } of linesPricedBy(
+    request,
+    relinked,
+  )) {
+    const line = requiredEntity(storage, edit.effect.entity.targetId);
+    const company = line.legalEntity
+      ? (editCompany ?? (await readRecordCompany(client, entity, recordId)))
+      : null;
+    for (const id of await heldLines(
+      client,
+      line,
+      resolvedRelation(storage, parentRelationId),
+      recordId,
+      company,
+    )) {
+      const done = await again(line, edit, id, company, { otherParty: true });
+      if (done)
+        repriced.push(
+          ...done.changes.map((change) =>
+            Object.freeze({
+              ...change,
+              fieldId: auditFieldId(`line.${id}.${change.fieldId}`),
+            }),
+          ),
+        );
+    }
+  }
+  if (!prepared && !repriced.length) return null;
+  const own =
+    lines.length || repriced.length
+      ? await refreshOwnTotals(
+          client,
+          storage,
+          prepared?.asEdit ?? request,
+          prepare,
+          entity,
+          written,
+          verifying,
+          writeInvariants,
+        )
+      : [];
+  return {
+    changes: [
+      ...mergeFieldChanges(prepared?.changes ?? [], own),
+      ...lines,
+      ...repriced,
+    ],
+  };
+}
+
+/** The live lines of a record, held for this write without waiting: a line
+ * somebody else is saving refuses it by name. */
+async function heldLines(
+  client: PoolClient,
+  line: StorageEntity,
+  relation: StorageTargetPayloadV1['relations'][number],
+  headerRecordId: string,
+  company: string | null,
+): Promise<readonly string[]> {
+  const values: unknown[] = [headerRecordId];
+  try {
+    const rows = await client.query<{ id: string }>(
+      `SELECT ${quoted(line.recordIdentity.column)}::text AS id
+           FROM north_star_module.${quoted(line.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(relation.relationColumn.physicalName)} = $1${approvalCompanyPredicate(line, company, values)}
+            AND ${quoted(line.archive.archivedAtColumn)} IS NULL
+          ORDER BY ${quoted(line.recordIdentity.column)}
+          FOR UPDATE NOWAIT`,
+      values,
+    );
+    return rows.rows.map((row) => row.id);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === '55P03')
+      throw failure(
+        HEADER_LINES_BUSY,
+        'A line of this record is being changed by someone else. Try again.',
+        line.entityId,
+      );
+    throw error;
+  }
+}
+
+/** One record whose link, or whose customer, was changed: its values follow as
+ * its own edit would write them. Null: nothing follows. */
+async function refillRecord(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  prepare: Parameters<typeof rederiveHeaderLines>[3],
+  entity: StorageEntity,
+  update: RegisteredRecordOperationDefinition,
+  recordId: string,
+  editCompany: string | null | undefined,
+  how: { readonly relinked?: string; readonly otherParty?: true },
+  verifying: boolean,
+  writeInvariants: BoundWriteInvariants,
+  fill: StartingFill | undefined,
+) {
   const prior = await loadRawRecord(
     client,
     entity,
@@ -7764,7 +7996,7 @@ async function refillAfterLinkSet(
       systemInput: null,
       ...(editCompany ? { editCompany } : {}),
     },
-    { relinked: written.linkSet!.relationId, fill },
+    { ...how, fill },
   );
   if (!Object.keys(started.patch).length) return null;
   const derived = await deriveStoredDecimals(
@@ -7806,30 +8038,11 @@ async function refillAfterLinkSet(
     expandDateTimeInputs(entity, prepared.input),
   );
   await keepPartsOut();
-  const lines = await rederiveHeaderLines(
-    client,
-    storage,
+  return {
     asEdit,
-    prepare,
-    entity,
-    recordId,
-    prepared.input.patch,
-    verifying,
-    writeInvariants,
-  );
-  const own = lines.length
-    ? await refreshOwnTotals(
-        client,
-        storage,
-        asEdit,
-        prepare,
-        entity,
-        written,
-        verifying,
-        writeInvariants,
-      )
-    : [];
-  return { changes: [...mergeFieldChanges(prepared.changes, own), ...lines] };
+    patch: prepared.input.patch,
+    changes: prepared.changes,
+  };
 }
 
 /** What the field starts as, from the linked records of the writer's company. */
@@ -7844,7 +8057,20 @@ async function readStartingValue(
   otherwiseOnly: boolean,
   /** The record itself, where the source stands on it. */
   own: Readonly<Record<string, ImmutableJsonValue>> | null,
+  view: SemanticOperationExecutionRequest['view'],
 ): Promise<StartingValue> {
+  if (rule.prices)
+    return readStartingPrice(
+      client,
+      storage,
+      entity,
+      rule,
+      rule.prices,
+      input,
+      update,
+      own ?? {},
+      view,
+    );
   const reads = new Map<string, Set<string>>(
     rule.relationId === undefined
       ? []
@@ -7909,6 +8135,173 @@ async function readStartingValue(
       ? { bands: await readMarkUpRows(client, storage, entity, rule, input) }
       : {}),
   });
+}
+
+/**
+ * PRICE-LIST-ANY-1: the price a line starts from. The record its lines belong
+ * to is held as for any value read there, so a line never takes the price of a
+ * customer who is being changed at that moment. What is missing leaves the
+ * price empty, and the note says what it is.
+ */
+async function readStartingPrice(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  prices: StartingPrices,
+  input: MutationInput,
+  update: boolean,
+  own: Readonly<Record<string, ImmutableJsonValue>>,
+  view: SemanticOperationExecutionRequest['view'],
+): Promise<StartingValue> {
+  const nothing = (basis: string): StartingValue => ({ value: null, basis });
+  const parents = new Set([
+    ...prices.party.via,
+    ...(prices.day?.via ?? []),
+    ...('via' in prices.currency ? prices.currency.via : []),
+  ]);
+  const { day: dayAt } = prices;
+  const held = await readHeaderOperands(
+    client,
+    storage,
+    entity,
+    input,
+    update,
+    new Map(
+      [...parents].map((relationId) => [
+        relationId,
+        new Set(
+          dayAt && dayAt.via[0] === relationId ? [dayAt.fieldId] : [],
+        ),
+      ]),
+    ),
+  );
+  const linked = (via: readonly string[], relationId: string) =>
+    linkedAt(client, storage, entity, via, relationId, input, update);
+  const itemId = await linked([], rule.relationId!);
+  if (itemId === null) return nothing('No item yet, so no price');
+  const quantity = own[prices.quantityFieldId] ?? null;
+  if (quantity === null || quantity === '')
+    return nothing('No quantity yet, so no price');
+  const company =
+    input.editCompany ??
+    writerCompany(entity, input) ??
+    (definitionCreates(input)
+      ? null
+      : await readRecordCompany(client, entity, input.recordId));
+  const currency = await currencyAt(
+    client,
+    storage,
+    entity,
+    prices.currency,
+    input,
+    update,
+  );
+  if (currency === null) return nothing('No currency yet, so no price');
+  if (
+    prices.unitFieldId !== undefined &&
+    (await inAnotherUnit(client, storage, rule, itemId, own[prices.unitFieldId]))
+  )
+    return nothing('Counted in another unit than the item, so no price');
+  let day: unknown;
+  if (dayAt === null) {
+    const { rows } = await client.query<{ day: string }>(
+      'SELECT day::text FROM north_star_internal.module_civil_days($1::uuid, statement_timestamp(), ARRAY[0])',
+      [company],
+    );
+    day = rows[0]?.day;
+  } else if (dayAt.via.length)
+    day = held[pathOperandKey(dayAt.via[0]!, dayAt.fieldId)];
+  else
+    day = Object.hasOwn(input.patch, dayAt.fieldId)
+      ? input.patch[dayAt.fieldId]
+      : own[dayAt.fieldId];
+  if (typeof day !== 'string' || !isValidIsoDate(day))
+    return nothing('No day yet, so no price');
+  const ask = {
+    itemId,
+    partyId: await linked(prices.party.via, prices.party.relationId),
+    currency,
+    day,
+    quantity: String(quantity),
+    company,
+  };
+  const found = await findStartingPrice(client, storage, rule, prices, ask);
+  const last =
+    'none' in found &&
+    prices.source.kind === 'offers' &&
+    prices.source.lastPaid
+      ? await lastPaidPrice(
+          client,
+          storage,
+          view,
+          rule,
+          ask,
+          definitionCreates(input) ? null : input.recordId,
+        )
+      : null;
+  return startingPriceOf(rule, last ?? found);
+}
+
+/** Whether a line counts in something else than one of the item. */
+async function inAnotherUnit(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  rule: CompiledStartingValue,
+  itemId: string,
+  unit: ImmutableJsonValue | undefined,
+): Promise<boolean> {
+  const entered = typeof unit === 'string' ? unit.trim() : '';
+  const item = requiredEntity(
+    storage,
+    resolvedRelation(storage, rule.relationId!).targetEntityId,
+  );
+  const counted = item.columns.find(
+    (one) => one.canonicalFieldId === baseUnitOf(storage, rule),
+  );
+  if (!entered || !counted) return false;
+  const { rows } = await client.query<{ unit: string | null }>(
+    `SELECT ${quoted(counted.physicalName)}::text AS unit FROM ${resolvedTable(item)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(item.recordIdentity.column)} = $1::uuid`,
+    [itemId],
+  );
+  return rows[0]?.unit?.trim().toLowerCase() !== entered.toLowerCase();
+}
+
+/** The record a link names, of this record or of the one its lines are on. */
+async function linkedAt(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  via: readonly string[],
+  relationId: string,
+  input: MutationInput,
+  update: boolean,
+): Promise<string | null> {
+  let of = entity;
+  let recordId: string | null = null;
+  let found: string | null = null;
+  for (const id of [...via, relationId]) {
+    const relation = resolvedRelation(storage, id);
+    found = recordId === null ? (input.relations[id] ?? null) : null;
+    if (found === null && (recordId !== null || update)) {
+      const stored: QueryResult<{ id: string | null }> = await client.query(
+        `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS id
+           FROM ${resolvedTable(of)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(of.recordIdentity.column)} = $1::uuid`,
+        [recordId ?? input.recordId],
+      );
+      found = stored.rows[0]?.id ?? null;
+    }
+    if (found === null) return null;
+    recordId = found;
+    of = requiredEntity(storage, relation.targetEntityId);
+  }
+  return found;
 }
 
 /**
@@ -8970,6 +9363,7 @@ async function refreshStoredTotals(
         update,
         derived.input,
         prior,
+        request.view,
       )),
       totalsOnly: true,
     },
@@ -10039,30 +10433,13 @@ async function rederiveHeaderLines(
     const company = header.legalEntity
       ? await readRecordCompany(client, header, headerRecordId)
       : null;
-    const values: unknown[] = [headerRecordId];
-    let ids: string[];
-    try {
-      const rows = await client.query<{ id: string }>(
-        `SELECT ${quoted(line.recordIdentity.column)}::text AS id
-           FROM north_star_module.${quoted(line.physicalTableName)}
-          WHERE tenant_id = north_star_internal.trusted_tenant_id()
-            AND environment_id = north_star_internal.trusted_environment_id()
-            AND ${quoted(relation.relationColumn.physicalName)} = $1${approvalCompanyPredicate(line, company, values)}
-            AND ${quoted(line.archive.archivedAtColumn)} IS NULL
-          ORDER BY ${quoted(line.recordIdentity.column)}
-          FOR UPDATE NOWAIT`,
-        values,
-      );
-      ids = rows.rows.map((row) => row.id);
-    } catch (error) {
-      if ((error as { code?: unknown }).code === '55P03')
-        throw failure(
-          HEADER_LINES_BUSY,
-          'A line of this record is being changed by someone else. Try again.',
-          line.entityId,
-        );
-      throw error;
-    }
+    const ids = await heldLines(
+      client,
+      line,
+      relation,
+      headerRecordId,
+      company,
+    );
     for (const id of ids)
       changes.push(
         ...(await rederiveLine(
@@ -10231,6 +10608,7 @@ async function rederiveLine(
       lineUpdate,
       derived.input,
       prior,
+      request.view,
     ),
     verifying,
     new Set(),

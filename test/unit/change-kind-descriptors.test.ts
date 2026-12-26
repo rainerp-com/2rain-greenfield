@@ -141,6 +141,7 @@ for (const descriptor of CHANGE_KINDS as readonly ChangeKindDescriptor[]) {
       identityOnly: false,
       changeSetBefore: [],
       addField: () => assert.fail('a refused member adds no field'),
+      make: () => assert.fail('a refused member makes nothing'),
     });
     for (const { patch, previous } of probes) {
       const viaRegistry = outcome(() =>

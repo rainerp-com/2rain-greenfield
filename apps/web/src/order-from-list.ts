@@ -4,6 +4,8 @@ import {
   itemFlowFigureIds,
   orderLineAmount,
   proposedQuantity,
+  type AnsweredPrice,
+  type AskedPrice,
   type BuyingFacts,
   type BuyingPress,
   type BuyingRead,
@@ -45,6 +47,13 @@ export interface BuyingOrdersGateway {
     company: string,
     items: BuyingRead['items'],
   ): Promise<BuyingRead['answer']>;
+  /** PRICE-LIST-ANY-1: what each line would start from; null when the order's
+   * price starts from no price, or this person may not see it. */
+  asked?(
+    view: RequestRuntimeView,
+    company: string,
+    asks: readonly AskedPrice[],
+  ): Promise<readonly AnsweredPrice[] | null>;
   /** The orders this very form made already, or null. */
   made(
     view: RequestRuntimeView,
@@ -210,6 +219,8 @@ export interface TypedLine {
   readonly quantity: string;
   readonly price: string;
   readonly basis: string;
+  /** The quantity and the price that was proposed for it: "50 2.5". */
+  readonly asked: string;
 }
 export interface TypedOrder {
   readonly supplierId: string;
@@ -246,7 +257,7 @@ export function typedOrders(submission: Submission) {
     for (const [match, value] of matching(
       submission,
       new RegExp(
-        `^${kind}(${ID})_(supplier|quantity|price|basis|name|currency|place|expected)$`,
+        `^${kind}(${ID})_(supplier|quantity|price|basis|asked|name|currency|place|expected)$`,
         'u',
       ),
     ))
@@ -260,6 +271,7 @@ export function typedOrders(submission: Submission) {
     quantity: line.quantity ?? '',
     price: line.price ?? '',
     basis: line.basis ?? '',
+    asked: line.asked ?? '',
   }));
   const heads: TypedOrder[] = [...orders].map(([supplierId, order]) => ({
     supplierId,
@@ -274,6 +286,24 @@ export function typedOrders(submission: Submission) {
     ? { lines: typed, orders: heads }
     : null;
 }
+
+/** PRICE-LIST-ANY-1: what was proposed for a quantity, kept on the form. */
+export const askedFor = (quantity: string, price: string) =>
+  `${quantity} ${price}`;
+/** Whether the proposed price still stands beside another quantity: nobody
+ * typed over it, so it is asked for that quantity before anything is made. */
+export const priceToAsk = ({ asked, quantity, price }: TypedLine): boolean => {
+  const [before = '', proposed = ''] = asked.split(' ');
+  return (
+    QUANTITY.test(before) &&
+    QUANTITY.test(quantity) &&
+    exactUnits(quantity) !== 0n &&
+    exactUnits(before) !== exactUnits(quantity) &&
+    (proposed === ''
+      ? price === ''
+      : PRICE.test(price) && exactUnits(price) === exactUnits(proposed))
+  );
+};
 
 const QUANTITY = /^\d{1,20}(?:\.\d{1,9})?$/u;
 const PRICE = /^\d{1,15}(?:\.\d{1,18})?$/u;
@@ -292,6 +322,8 @@ export interface ReviewedOrder {
     readonly price: string;
     /** Where the price comes from, in words. */
     readonly priceNote: string;
+    /** For which quantity it was proposed, and what. */
+    readonly asked?: string;
   }[];
 }
 

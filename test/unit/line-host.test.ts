@@ -84,6 +84,7 @@ import { LINKED_STEP_STOCK_OPERATION_READER } from '../../packages/canonical-mod
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
 import {
   MARKED_UP_OPERATION_READER,
+  PRICED_START_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
 } from '../../packages/canonical-model/src/starting-value-schema.js';
 import { STAYS_FINISHED_OPERATION_READER } from '../../packages/canonical-model/src/record-stays.js';
@@ -333,6 +334,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLING_STARTED_DAYS_SURFACE_READER,
     // MARKUP-1, in the family of operations.
     MARKED_UP_OPERATION_READER,
+    // PRICE-LIST-ANY-1, in the family of operations.
+    PRICED_START_OPERATION_READER,
     // SMALL-GAPS-275: one in the family of pages, two of operations.
     DOCGEN_READY_SURFACE_READER,
     LINKED_RECORD_OPERATION_READER,
