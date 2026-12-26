@@ -1,4 +1,37 @@
-Verdict: REVISE
+Verdict: ACCEPT
+05d2c1759d4235fda52bac45a1e2737f0e70f1a7
+
+Second read of COST-HOME-1: the difference a17fc4750..05d2c1759 (cure ce64081b2, test fbd2397f3). By reading only; no test was run, so "red" and "green" below are the lane's record, checked against the text. B1 is cured and nothing new blocks.
+
+## B1, answered
+
+- **Works again.** `stock_book_document_v8` (0327:110) asks `inventory_press_route`. After the rollback 1 of the 8.00 leaves: 192.00 for 19. A billed one leaves too, 184.00, and comes in again, 192.00. The review before it and `stock_check_document` already asked the press question, so all three steps now agree.
+- **For whom.** The owner, and everybody who holds every read the action names. In that state all of them press without seeing the amount.
+- **Nothing lost.** The body equals 0250:226-250 but for the new name and that one word. 0250 is its last text: 0288 only renamed it, and no later migration here, on BATCH-275 (5c234d349) or in 0328 of BILL-PRICE-1 (ce8c1e7ce) restates it. Not a definer function before or after, same search_path; CREATE OR REPLACE keeps owner and grants.
+- **No cost shown, tick not wider.** The function returns nothing. The take-stock tick counts in `stock_read_held` for `issue` and `return` only, so not for send back or take back. The one widening is the filed one: a role that sees items by the "Sees items" tick can now send back with stock books, as the role page says.
+- **Other bookings.** I went through every function in the schema snapshot that still asks `inventory_valued_route`. Takes, put backs, arrivals, unit moves and counts do not ask it in order to book. What remains shows a cost (history, value, slip facts, freight, credits waiting, billed returns), and finishing goods with its undo, and a merge of items, which need the right to see costs on purpose. Those stay as filed.
+- **Red without the cure.** The control puts back the old word. The first send back then ends in `valuedRefused` and the test fails at "goods cannot go back"; the two later steps fail with it. The world has stock books and enables the second type's receiving action, which the older tests did not combine with a rollback.
+
+## What else changed
+
+- The sentence before a rollback (`costSourceRollbackSentence`, `#costsHiddenBy`, customize-screen.ts). It appears only when the live and the earlier design are both without built-in receipts and an arrival type goes. It names the types, holds no figure, is escaped, and blocks nothing. This answers the first filed point below.
+- Test helper with an optional place, shard 597, CLASSIFIED 2286, snapshot, record. No other product change.
+
+## Filed (no round)
+
+- The sentence reads and parses two whole designs each time Customize opens, only without built-in types. Measure it with a large design.
+- The new test presses as one person. A role with the "Sees items" tick sending back in a company with stock books has no test of its own; read as right.
+- The packet has ten controls in all, the new one included; the first read below said ten plus one.
+
+## At the join
+
+As below, with these additions. BILL-PRICE-1 was cut from a17fc4750 and still carries 0327 without the cure: merge this head into it (clean today). Keep the restated `stock_book_document_v8` when 0327 is renumbered after BATCH-275's 0331. CLASSIFIED and shard 597 move with the join. BATCH-275 is now at 5c234d349 and PRICES-HOME-1 at b9007ba28; the lists of conflicts are unchanged. Run `cost-home-books-rollback` with the others.
+
+---
+
+# Earlier text: first read, of a17fc4750
+
+First verdict, answered above. Verdict: REVISE
 a17fc4750203c2f46e20c8523c2ace3a9fb6bced
 
 Independent code review of COST-HOME-1, slices 1 to 3, against 610cd3762 (packet/BATCH-274). By reading only (git show, grep, diff, merge-tree); no test was run and no gate result was read. One blocking point, with a small cure. Everything else holds or is filed.
