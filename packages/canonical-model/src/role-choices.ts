@@ -25,6 +25,7 @@ export const ROLE_CHOICES = [
   'items',
   'locations',
   'openFiles',
+  'ownResult',
   'reportFigures',
   'takeStock',
 ] as const;
@@ -38,6 +39,13 @@ const MARK = 'northstar.roles:permission.';
 export const STOCK_COST_UNSEEN_PERMISSION_ID = `${MARK}stock_cost_unseen`;
 export const STOCK_COST_UNSEEN_RESOURCE_ID =
   'northstar.roles:scope.stock-cost' as const;
+
+/** ONE-SHOP-ROLE-1: the result of the one shop, department or place that names
+ * this person, and nothing else of the books. */
+export const OWN_RESULT_GRANT = [
+  'northstar.ledger:permission.own_result_read',
+  'northstar.ledger:capability.own_result',
+] as const;
 
 const COST_SOURCES: ReadonlySet<string> = new Set(
   Object.values(costInputs.sources).map((source) => source.family),
@@ -272,6 +280,7 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_PERMISSION_ID,
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
+  if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
   if (has('openFiles'))
     for (const action of ['view', 'download'])
       grants.push([`northstar.documents:permission.${action}`, DOCUMENTS]);

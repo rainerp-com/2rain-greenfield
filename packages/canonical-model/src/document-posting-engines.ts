@@ -329,7 +329,9 @@ import {
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import {
   declaresGoodsMarks,
+  declaresOwnResults,
   GOODS_MARK_OPERATION_READER,
+  OWN_RESULT_OPERATION_READER,
   LEDGER_DIMENSION_OPERATION_READER,
 } from './ledger-dimension.js';
 import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
@@ -696,6 +698,8 @@ export function postingOperationReaderFloors(
     declared.push(RESULT_MARK_OPERATION_READER);
   // SHOP-RESULT-2: nor that goods name one.
   if (declaresGoodsMarks(revision)) declared.push(GOODS_MARK_OPERATION_READER);
+  // ONE-SHOP-ROLE-1: nor whose shop it is, nor who may read only their own.
+  if (declaresOwnResults(revision)) declared.push(OWN_RESULT_OPERATION_READER);
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);

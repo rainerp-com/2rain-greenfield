@@ -18,6 +18,7 @@ import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.j
 import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
+import type { OwnResultGateway } from './own-result-read.js';
 import type { StepLateGateway } from './step-late-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { PressTold } from './press-told.js';
@@ -345,6 +346,8 @@ export interface ComposedApplicationRuntime {
   readonly dueAgain: DueAgainGateway;
   readonly stepLate: StepLateGateway;
   readonly heldRoles: HeldRolesGateway;
+  /** ONE-SHOP-ROLE-1: the result of the one shop that names a person. */
+  readonly ownResult: OwnResultGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
@@ -671,6 +674,7 @@ export async function createComposedApplicationRuntime(
       dueAgain,
       stepLate,
       heldRoles,
+      ownResult,
       recordChanges,
       pressTold,
       recordMerges,
@@ -737,6 +741,7 @@ export async function createComposedApplicationRuntime(
       dueAgain,
       stepLate,
       heldRoles,
+      ownResult,
       recordChanges,
       pressTold,
       recordMerges,

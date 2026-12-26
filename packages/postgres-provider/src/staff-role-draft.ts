@@ -12,6 +12,7 @@ import {
 import {
   ROLE_CHOICE_LABELS,
   composeStaffRole,
+  offeredRoleChoices,
   ownFieldsNotShown,
   rolesMissingRead,
   staffRoleChoices,
@@ -71,6 +72,7 @@ export type StaffRoleDraftResult =
       readonly saved?: StaffRoleDraftRequest;
       readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly ticksOpen?: boolean;
+      readonly ticksOffered?: readonly RoleChoice[];
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
@@ -85,6 +87,7 @@ export type StaffRoleDraftResult =
       };
       readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly ticksOpen?: boolean;
+      readonly ticksOffered?: readonly RoleChoice[];
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
@@ -356,6 +359,7 @@ export function staffRoleDraft(
     );
     const beside = {
       ticksOpen,
+      ticksOffered: offeredRoleChoices(definition),
       anyTicked: ticked.size > 0,
       ownFields: ownFieldsNotShown(definition),
       // Who was not given a role's newer version yet, for a role with a tick: a

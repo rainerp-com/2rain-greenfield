@@ -1,4 +1,5 @@
 import routes from './stock-accounting-routes.json' with { type: 'json' };
+import { personLinks } from './role-reads.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 /** ME-3a: a release declaring ledger dimension kinds or a v3 journal binding. */
@@ -11,6 +12,12 @@ export const LEDGER_DIMENSION_QUERY_READER = 20;
  */
 export const GOODS_MARK_OPERATION_READER = 241;
 
+/**
+ * ONE-SHOP-ROLE-1: a kind whose records name their person, or a role that may
+ * read the result of its own one. A runtime below this rung knows neither.
+ */
+export const OWN_RESULT_OPERATION_READER = 261;
+
 type Rows = readonly Readonly<Record<string, unknown>>[];
 const rowsOf = (definition: unknown, key: string): Rows => {
   const rows = (definition as Record<string, unknown> | null)?.[key];
@@ -22,6 +29,17 @@ const targetOf = (reference: unknown) =>
 export function declaresGoodsMarks(definition: unknown): boolean {
   return rowsOf(definition, 'ledgerDimensions').some(
     (kind) => kind.goodsLinks !== undefined,
+  );
+}
+
+export function declaresOwnResults(definition: unknown): boolean {
+  return (
+    rowsOf(definition, 'ledgerDimensions').some(
+      (kind) => kind.personLink !== undefined,
+    ) ||
+    rowsOf(definition, 'staffRoles').some(
+      ({ choices }) => Array.isArray(choices) && choices.includes('ownResult'),
+    )
   );
 }
 
@@ -112,6 +130,45 @@ export function goodsLinksProblem(
   return undefined;
 }
 
+/**
+ * Why a link cannot say whose shop it is, if it cannot: it must be a link of
+ * the list itself to the one type a sign-in can be linked to.
+ */
+export function personLinkProblem(
+  revision: VersionedNormalizedApplicationPackage,
+): string | undefined {
+  for (const { entityId, personLink } of rowsOf(revision, 'ledgerDimensions'))
+    if (
+      personLink !== undefined &&
+      !personLinks(revision, String(entityId)).includes(String(personLink))
+    )
+      return String(personLink);
+  return undefined;
+}
+
+/**
+ * Every right by which the person a record of the list names could be changed.
+ * Who holds one could name themselves on any of them, so nothing is shown to
+ * them as their own (`ledger_own_result`).
+ */
+function personWriters(
+  revision: VersionedNormalizedApplicationPackage,
+  entityId: string,
+  personLink: string,
+): readonly string[] {
+  const names = JSON.stringify(personLink);
+  return [
+    ...new Set([
+      ...revision.permissions
+        .filter((p) => p.resource.targetId === entityId && p.action !== 'read')
+        .map((p) => String(p.permissionId)),
+      ...revision.operations
+        .filter((o) => JSON.stringify(o).includes(names))
+        .map((o) => String(o.permission.targetId)),
+    ]),
+  ].sort();
+}
+
 /** The cost-object kind plus the declared kinds: at most four per release. */
 export const LEDGER_DIMENSION_KIND_LIMIT = 4;
 
@@ -191,7 +248,7 @@ export function ledgerDimensionCatalog(
   }
   return {
     kinds: revision.ledgerDimensions.map(
-      ({ dimensionId, entityId, label, goodsLinks }) => ({
+      ({ dimensionId, entityId, label, goodsLinks, personLink }) => ({
         dimensionId,
         entityId,
         ...(label !== undefined && { label }),
@@ -209,6 +266,12 @@ export function ledgerDimensionCatalog(
                 }),
             };
           }),
+        }),
+        ...(personLink !== undefined && {
+          person: {
+            relationId: personLink,
+            writers: personWriters(revision, entityId, personLink),
+          },
         }),
         shared: shared(entityId) === true,
         read: read(entityId),

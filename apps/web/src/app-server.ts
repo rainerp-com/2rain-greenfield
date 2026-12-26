@@ -62,6 +62,7 @@ import {
   withTaskCookieToken,
   withTimeClockIndicator,
 } from './surface-runtime.js';
+import { MY_RESULT_PARAMETER } from './my-result.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
 import {
@@ -141,6 +142,7 @@ import {
   renderLate,
   renderTaxSettings,
   loadShellMenu,
+  renderMyResult,
   renderOpenAccounts,
   renderMyTime,
   timeCorrectionPage,
@@ -1547,6 +1549,27 @@ async function handleRequest(
     ) {
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderOpenAccounts(view, url, gateways),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    // ONE-SHOP-ROLE-1.
+    if (
+      gateways?.ownResult &&
+      request.method === 'GET' &&
+      url.searchParams.has(MY_RESULT_PARAMETER)
+    ) {
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderMyResult(view, url, gateways),
       );
       writeHtml(
         response,

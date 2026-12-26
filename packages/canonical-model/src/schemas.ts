@@ -3732,6 +3732,9 @@ const ledgerDimensions = z
        * or scrapped, sorted: of a stock document's lines, of the document, of
        * the record the goods are for, and of the place they lie at. */
       goodsLinks: z.array(CanonicalIdSchema).min(1).max(32).optional(),
+      /** ONE-SHOP-ROLE-1: the link by which one of them names its person, who
+       * reads its result alone where a role allows it. */
+      personLink: CanonicalIdSchema.optional(),
     }),
   )
   .min(1)

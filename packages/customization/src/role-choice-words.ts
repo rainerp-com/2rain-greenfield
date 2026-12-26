@@ -20,6 +20,7 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
       'Takes stock for a record and puts it back, without seeing what it cost',
     openFiles: 'Opens and downloads files and photos',
     addFiles: 'Adds files and photos',
+    ownResult: 'May read the result of its own shop, department or place only',
     reportFigures: 'Reads figures in reports',
   });
 
@@ -32,7 +33,23 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'openFiles',
   'addFiles',
   'reportFigures',
+  'ownResult',
 ]);
+
+/** ONE-SHOP-ROLE-1: the kinds whose records name their person. */
+const ownKinds = (definition: unknown): readonly string[] =>
+  rows(definition, 'ledgerDimensions').flatMap((kind) =>
+    kind.personLink === undefined ? [] : [String(kind.label)],
+  );
+
+/** The boxes this company can use. One that needs a part the company has not
+ * added is not on its form. */
+export const offeredRoleChoices = (
+  definition: unknown,
+): readonly RoleChoice[] =>
+  ROLE_CHOICE_ORDER.filter(
+    (choice) => choice !== 'ownResult' || ownKinds(definition).length > 0,
+  );
 
 export const ROLE_CHOICES_CLOSED =
   'These boxes decide who sees and does what, so they are not open here yet. The owner can ask whoever set this system up to open them.';
@@ -130,6 +147,7 @@ export function roleChoiceOpens(
 ): string {
   if (choice === 'takeStock' && !namesTake(definition, permissionIds))
     return TAKE_NEEDS_ITS_BUTTON;
+  if (choice === 'ownResult') return ownResultOpens(definition);
   if (isListChoice(choice)) {
     const hidden = keptHidden(definition, choice);
     const own = hidden.length
@@ -158,6 +176,14 @@ export function roleChoiceOpens(
     reportFigures:
       'Reads the figures of reports and totals, only over records and fields this role has the view permission for; a report over a list that only a box above shows stays closed. Not the export to a file, and never an item’s standard cost. The role has to be given again after each new field or report, because each makes a wider version of it.',
   }[choice];
+}
+
+function ownResultOpens(definition: unknown): string {
+  const kinds = ownKinds(definition);
+  if (kinds.length === 0)
+    return 'No list says yet which person a shop, department or place belongs to, so this box gives it nothing. Choose the link in “Result by...” first.';
+  const which = kinds.map((kind) => `“${kind}”`).join(' and of the ');
+  return `Reads, on a page of its own (“My result”), the income, the costs and the entries of the one ${which} that names the person, by its name, in the company where they hold the role. Never another one, what is not marked, the total of the company, how many there are, the balance sheet, the cash flow or the bank. An entry that names another one too shows only the lines of theirs and says that there are others. Where goods stand in its costs and the role may not read what items cost, the goods, the total cost and the result are not shown. Wages and other costs booked for it are, also when only one person works there. A person whom none names, or two, reads nothing, nor does one who may change that list. With another role that reads the books a person reads them as before.`;
 }
 
 /** For the approver: every tick of the role, in words. */

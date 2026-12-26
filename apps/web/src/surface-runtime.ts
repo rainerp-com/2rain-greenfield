@@ -362,6 +362,12 @@ import type {
 } from '../../../packages/runtime/src/record-template-library.js';
 import { recordInquirySection } from './record-inquiries.js';
 import {
+  MY_RESULT_TITLE,
+  myResultHref,
+  readMyResultAsk,
+  type MyResultPageGateway,
+} from './my-result.js';
+import {
   askedBands,
   OPEN_ACCOUNTS_WORDS,
   groupedAmount,
@@ -730,6 +736,7 @@ import {
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
   mergedNoticeHtml,
+  myResultBody,
   openAccountsBody,
   taxReportBody,
   duePageBody,
@@ -1683,6 +1690,8 @@ export interface SurfaceRuntimeGateways {
   /** FIRST-PAGE-1: what is late, and which roles this person holds. */
   readonly stepLate?: LatePageGateway;
   readonly heldRoles?: HeldRolesPageGateway;
+  /** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
+  readonly ownResult?: MyResultPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
@@ -4660,6 +4669,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                   choices: shown.choices,
                   ...(shown.unread?.length && { unread: shown.unread }),
                   ticksOpen: shown.ticksOpen === true,
+                  ...(shown.ticksOffered && { ticksOffered: shown.ticksOffered }),
                   anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
@@ -4682,6 +4692,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 role: {
                   choices: shown.choices,
                   ticksOpen: shown.ticksOpen === true,
+                  ...(shown.ticksOffered && { ticksOffered: shown.ticksOffered }),
                   anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
@@ -20077,6 +20088,83 @@ export function renderWorkflowApprovals(
   };
 }
 
+/** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
+export async function renderMyResult(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'ownResult' | 'queryGateway' | 'taxSettings'
+  >,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  await loadShellMenu(view, gateways);
+  const asked = readMyResultAsk(url);
+  const offers = (await gateways.ownResult?.offered(view as never)) ?? [];
+  const only =
+    asked && !asked.company && !asked.kind && offers.length === 1
+      ? { company: offers[0]!.company, kind: offers[0]!.kind.id }
+      : {};
+  const ask = asked && { ...asked, ...only };
+  const chosen =
+    ask &&
+    offers.find((o) => o.company === ask.company && o.kind.id === ask.kind);
+  // Without the right, and for what is not theirs, as if there were no page.
+  if (
+    !ask ||
+    !gateways.ownResult ||
+    offers.length === 0 ||
+    ((ask.company || ask.kind) && !chosen)
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const found = !chosen
+    ? null
+    : ask.account
+      ? await gateways.ownResult.entries(
+          view as never,
+          chosen.company,
+          chosen.kind.id,
+          {
+            from: ask.from!,
+            through: ask.through!,
+            account: ask.account,
+            currency: ask.currency!,
+            after: ask.after,
+          },
+        )
+      : await gateways.ownResult.read(
+          view as never,
+          chosen.company,
+          chosen.kind.id,
+          ask,
+        );
+  if (chosen && !found)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = new Map(
+    offers.length > 1
+      ? (await openAccountsCompanies(view, gateways.queryGateway)).map(
+          ({ recordId, label }) => [recordId, label] as const,
+        )
+      : [],
+  );
+  const { title, html } = myResultBody(ask, offers, companies, found);
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel open-accounts">${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode: 200,
+  });
+}
+
 /** AGEING-STATEMENTS-1: who owes what at a day, or one account's statement. */
 export async function renderOpenAccounts(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -22217,6 +22305,10 @@ function shellDocument(
   const taxReport = loadedShellMenus.get(view)?.taxReport
     ? `<a href="${escapeHtml(taxReportHref({ company: workspaceContext?.selectedRecordId ?? null }))}">${TAX_REPORT_TITLE}</a>`
     : '';
+  // ONE-SHOP-ROLE-1: named only for a person whose role has it.
+  const myResult = loadedShellMenus.get(view)?.myResult
+    ? `<a href="${escapeHtml(myResultHref())}">${MY_RESULT_TITLE}</a>`
+    : '';
   // SHOP-STOCK-1: named only where they are open.
   const daily = loadedShellMenus.get(view)?.dailyStock;
   const dailyStock = `${daily && leadsTo(daily, 'pickList') ? `<a href="${escapeHtml(pickListHref())}">${PICK_LIST_TITLE}</a>` : ''}${daily && leadsTo(daily, 'lotExpiry') ? `<a href="${escapeHtml(lotExpiryHref(null))}">${LOT_EXPIRY_TITLE}</a>` : ''}`;
@@ -22260,7 +22352,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${late}${salesTax}${taxReport}${dailyStock}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${late}${salesTax}${taxReport}${myResult}${dailyStock}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
@@ -22813,6 +22905,7 @@ interface ShellMenu {
   readonly salesTax: boolean;
   /** SALES-TAX-T8: who may read the ledger reports, where tax is on. */
   readonly taxReport: boolean;
+  readonly myResult: boolean;
   /** The built-in list of one-rate tax codes, where it has no record. */
   readonly unusedList: string | null;
   /** SHOP-STOCK-1: absent where neither is open. */
@@ -22829,7 +22922,7 @@ export async function loadShellMenu(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: Pick<
     SurfaceRuntimeGateways,
-    'dailyStock' | 'queryGateway' | 'taxReport' | 'taxSettings'
+    'dailyStock' | 'ownResult' | 'queryGateway' | 'taxReport' | 'taxSettings'
   >,
 ): Promise<void> {
   if (loadedShellMenus.has(view)) return;
@@ -22842,6 +22935,11 @@ export async function loadShellMenu(
       (await gateways.taxSettings?.offered(view).catch(() => false)) ?? false,
     taxReport:
       (await gateways.taxReport?.offered(view).catch(() => false)) ?? false,
+    myResult:
+      (await gateways.ownResult
+        ?.offered(view as never)
+        .then((offers) => offers.length > 0)
+        .catch(() => false)) ?? false,
     // Where the new page is not offered the list is the only door, so it stays.
     unusedList: gateways.taxSettings
       ? await unusedTaxCodes(view, gateways.queryGateway).catch(() => null)

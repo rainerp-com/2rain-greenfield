@@ -13,6 +13,7 @@ import { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-o
 import {
   goodsLinksProblem,
   ledgerDimensionCatalog,
+  personLinkProblem,
 } from '../../canonical-model/src/ledger-dimension.js';
 import {
   documentStockDependencies,
@@ -428,6 +429,9 @@ export function documentPostingReleaseProblem(
   // SHOP-RESULT-2: what goods give a kind by.
   const goods = goodsLinksProblem(revision, familyOf(revision));
   if (goods !== undefined) return { operationId: goods, reason: 'goodsLinks' };
+  const person = personLinkProblem(revision);
+  if (person !== undefined)
+    return { operationId: person, reason: 'personLink' };
   const dimensions = ledgerDimensionCatalogOf(revision);
   if (
     canonicalize(dimensions ?? null) !==

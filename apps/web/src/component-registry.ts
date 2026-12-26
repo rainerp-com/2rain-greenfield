@@ -246,6 +246,22 @@ import {
   type NumberingSum,
 } from './give-numbers.js';
 import {
+  COSTS_NOT_SHOWN,
+  entryKindWords,
+  minorAmount,
+  MY_RESULT_PARAMETER,
+  MY_RESULT_TITLE,
+  myResultHref,
+  noOwnResult,
+  NOT_SHOWN,
+  ONLY_ITS_OWN,
+  SHARED_ENTRY,
+  type MyResultAsk,
+  type OwnResultEntries,
+  type OwnResultOffer,
+  type OwnResultPage,
+} from './my-result.js';
+import {
   currencyName,
   groupedAmount,
   OPEN_ACCOUNTS_PARAMETER,
@@ -4068,7 +4084,11 @@ function roleTicks(role: StaffRoleScreen): string {
   return (
     '<fieldset><legend>What this role may see and do beside its permissions</legend>' +
     (role.ticksOpen
-      ? ROLE_CHOICE_ORDER.map(
+      ? ROLE_CHOICE_ORDER.filter(
+          (tick) =>
+            ticked.includes(tick) ||
+            (role.ticksOffered ?? ROLE_CHOICE_ORDER).includes(tick),
+        ).map(
           (tick) =>
             `<label><input type="checkbox" name="previewRoleChoice" value="${tick}"${ticked.includes(tick) ? ' checked' : ''}> ${escapeHtml(ROLE_CHOICE_LABELS[tick])}</label>`,
         ).join('') +
@@ -11364,6 +11384,111 @@ export function openAccountsBody(
   return {
     title,
     html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}`,
+  };
+}
+
+/* ONE-SHOP-ROLE-1: the result of one's own shop. Its words are in `my-result.ts`. */
+function myResultFigures(
+  page: Extract<OwnResultPage, { state: 'own' }>,
+  ask: MyResultAsk,
+): string {
+  const at = { ...ask, from: page.from, through: page.through };
+  return [...Map.groupBy(page.rows, (row) => row.currency)]
+    .map(([currency, rows]) => {
+      const money = (value: bigint | null) =>
+        value === null
+          ? `<em>${NOT_SHOWN}</em>`
+          : escapeHtml(
+              groupedAmount(minorAmount(value.toString(), rows[0]!.minorUnit)),
+            );
+      const line = (label: string, value: bigint | null) =>
+        `<tr><th scope="row" colspan="3">${escapeHtml(label)}</th><td class="print-amount">${money(value)}</td></tr>`;
+      const side = (type: 'income' | 'expense', label: string) => {
+        const of = rows.filter((row) => row.class === type);
+        return {
+          total: of.some((row) => row.amount === null)
+            ? null
+            : of.reduce((sum, row) => sum + BigInt(row.amount!), 0n),
+          html: of
+            .map(
+              (row) =>
+                `<tr><td>${label}</td><td>${escapeHtml(row.code)}</td><th scope="row">${escapeHtml(row.label)}</th><td class="print-amount">${
+                  row.amount === null
+                    ? money(null)
+                    : `<a href="${escapeHtml(myResultHref({ ...at, account: row.account, currency, after: undefined }))}">${money(BigInt(row.amount))}</a>`
+                }</td></tr>`,
+            )
+            .join(''),
+        };
+      };
+      const income = side('income', 'Income');
+      const costs = side('expense', 'Cost');
+      return `<section class="print-section" data-currency="${escapeHtml(currency)}"><h2>${escapeHtml(currency)}</h2><div class="print-table"><table><thead><tr><th scope="col">Type</th><th scope="col">Account code</th><th scope="col">Account name</th><th scope="col" class="print-amount">${escapeHtml(page.name)}</th></tr></thead><tbody>${income.html}${line('Total income', income.total)}${costs.html}${line('Total costs', costs.total)}</tbody><tfoot>${line(
+        'Result',
+        income.total === null || costs.total === null
+          ? null
+          : income.total - costs.total,
+      )}</tfoot></table></div></section>`;
+    })
+    .join('');
+}
+
+function myResultLines(found: OwnResultEntries, ask: MyResultAsk): string {
+  if (found.state !== 'own') return '';
+  const back = `<p><a href="${escapeHtml(myResultHref({ company: ask.company, kind: ask.kind, from: ask.from, through: ask.through }))}">Back to ${MY_RESULT_TITLE.toLowerCase()}</a></p>`;
+  if ('costHidden' in found)
+    return `${back}<p role="note">${COSTS_NOT_SHOWN}</p>`;
+  if (!('total' in found)) return `${back}<p>Nothing is booked there.</p>`;
+  const money = (value: string) =>
+    escapeHtml(groupedAmount(minorAmount(value, found.minorUnit)));
+  return `${back}<h2>${escapeHtml(`${found.code} ${found.accountLabel}`)}</h2><p>${escapeHtml(ask.from!)} to ${escapeHtml(ask.through!)}: ${escapeHtml(ask.currency!)} ${money(found.total)}</p><div class="print-table"><table><thead><tr><th scope="col">Date</th><th scope="col">Kind</th><th scope="col">Paper</th><th scope="col" class="print-amount">Amount</th><th scope="col">Note</th></tr></thead><tbody>${found.rows
+    .map(
+      (row) =>
+        `<tr><td>${escapeHtml(row.day)}</td><td>${escapeHtml(entryKindWords(row.kind))}</td><td>${escapeHtml(row.paper ?? '')}</td><td class="print-amount">${money(row.amount)}</td><td>${row.others ? SHARED_ENTRY : ''}</td></tr>`,
+    )
+    .join(
+      '',
+    )}</tbody></table></div>${found.next ? `<p><a href="${escapeHtml(myResultHref({ ...ask, after: found.next }))}">More</a></p>` : ''}`;
+}
+
+export function myResultBody(
+  ask: MyResultAsk,
+  offers: readonly OwnResultOffer[],
+  /** The companies this person may read by name. */
+  companies: ReadonlyMap<string, string>,
+  found: OwnResultPage | OwnResultEntries | null,
+): { readonly title: string; readonly html: string } {
+  const title =
+    found?.state === 'own'
+      ? `${MY_RESULT_TITLE}: ${found.name}`
+      : MY_RESULT_TITLE;
+  const others = offers.length > 1 ? offers : [];
+  const choice = others.length
+    ? `<nav aria-label="${MY_RESULT_TITLE}"><ul>${others
+        .map(({ company, kind }) => {
+          const name = [
+            kind.state === 'own' ? kind.name : kind.label,
+            companies.get(company),
+          ]
+            .filter(Boolean)
+            .join(', ');
+          return `<li>${company === ask.company && kind.id === ask.kind ? `<strong>${escapeHtml(name)}</strong>` : `<a href="${escapeHtml(myResultHref({ company, kind: kind.id }))}">${escapeHtml(name)}</a>`}</li>`;
+        })
+        .join('')}</ul></nav>`
+    : '';
+  const head = `<header><h1>${escapeHtml(title)}</h1></header>${choice}`;
+  if (!found) return { title, html: `${head}<p>Choose one.</p>` };
+  if (found.state !== 'own')
+    return {
+      title,
+      html: `${head}<p role="note" data-my-result="${found.state}">${escapeHtml(noOwnResult(found.state, found.label))}</p>`,
+    };
+  if (!('from' in found))
+    return { title, html: head + myResultLines(found, ask) };
+  const hidden = found.rows.some((row) => row.amount === null);
+  return {
+    title,
+    html: `${head}<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${MY_RESULT_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}"><input type="hidden" name="kind" value="${escapeHtml(ask.kind ?? '')}"><label>From <input type="date" name="from" value="${escapeHtml(found.from)}"></label><label>Through <input type="date" name="through" value="${escapeHtml(found.through)}"></label><button type="submit">Show</button></form><p>${escapeHtml(ONLY_ITS_OWN(found.name))}</p>${hidden ? `<p role="note">${COSTS_NOT_SHOWN}</p>` : ''}${found.rows.length ? myResultFigures(found, ask) : `<p>Nothing is booked for ${escapeHtml(found.name)} in this period.</p>`}`,
   };
 }
 
