@@ -13,6 +13,7 @@ import type {
 } from '../../../packages/postgres-provider/src/open-item-voids.js';
 
 export type ItemVoidsGateway = OpenItemVoids;
+export type { VoidDue };
 
 /** The posted fields of the question. */
 export const VOID_REASON_FIELD = 'voidReason';

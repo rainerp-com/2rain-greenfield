@@ -256,12 +256,12 @@ import {
   type ListSending,
   type SendingState,
 } from './document-send.js';
-import type { VoidDue } from '../../../packages/postgres-provider/src/open-item-voids.js';
 import {
   VOID_AGAIN_FIELD,
   VOID_REASON_FIELD,
   voidAnswerWords,
   type ItemVoidsGateway,
+  type VoidDue,
 } from './void-asks.js';
 import {
   BILL_AGAIN_LABEL,
