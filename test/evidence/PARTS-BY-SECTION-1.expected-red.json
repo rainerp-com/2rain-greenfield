@@ -115,7 +115,7 @@
         {
           "file": "test/postgres/parts-by-section-moved.test.ts",
           "name": "books closed up to today: the move counts on the first open day",
-          "expected": "strictly deep-equal"
+          "expected": "the day the yes was given to"
         }
       ]
     },

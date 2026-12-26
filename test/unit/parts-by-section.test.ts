@@ -229,18 +229,22 @@ test('A9 stays for every other link of a line, and for another right', () => {
     );
     return () => compile(authored);
   };
-  // The same action on the line's product: another link of the same line.
+  // The same action on another optional link of a line: the section of a task.
   assert.throws(
-    changed((setter, all) =>
+    changed((setter, all) => {
+      const task = 'northstar.app:operation.custom_jobs_tasks_update';
+      const edit = all.find((o) => o.operationId === task)!;
       all.push({
-        ...setter,
-        operationId: 'northstar.app:operation.custom_jobs_lines_product_set',
+        ...edit,
+        operationId: 'northstar.app:operation.custom_jobs_tasks_section_set',
+        confirmation: 'humanRequired',
         effect: {
           ...(setter.effect as Row),
-          relationId: 'northstar.app:relation.custom_jobs_lines_product',
+          entity: (edit.effect as Row).entity,
+          relationId: 'northstar.app:relation.custom_jobs_tasks_of_section',
         },
-      }),
-    ),
+      });
+    }),
     /COMPILER_SET_RELATION_UNSUPPORTED/u,
     'A9: a link of a line got an action',
   );
