@@ -235,3 +235,24 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     -- LINK-DAYS-1: a customer link that stays open for days.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && @.maximumLifetimeHours > 24)')
 $$;
+
+-- BATCH-272: 0301's text, the answer unchanged. The mark of the record type hangs
+-- only on the question, so it is asked once. It was asked again for every right
+-- the store holds (over 1,200), 12 to 15 questions a press: more than half of
+-- the time of a press that takes, gives or receives stock.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_read_held(c uuid,need jsonb,effect text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.current_policy_memberships member
+    JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
+    JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+    WHERE (member.tenant_id,member.environment_id,member.principal_id)=(north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(),nullif(current_setting('north_star.principal_id',true),'')::uuid)
+      AND (member.legal_entity_id IS NULL OR member.legal_entity_id=c) AND member.revoked_at IS NULL AND role.revoked_at IS NULL
+      AND g.revoked_at IS NULL AND ((g.permission_id,g.resource_id)=(need->>'permissionId',need->>'resourceId')
+        OR (need->>'permissionId' IS NOT NULL AND (g.permission_id,g.resource_id)=
+          ((SELECT north_star_internal.staff_record_mark(need->>'resourceId')),need->>'resourceId'))
+        OR (effect IN ('issue','return') AND need->>'permissionId' IS NOT NULL
+          AND split_part(need->>'resourceId',':entity.',2) IN ('inventory_movement','goods_receipt','goods_receipt_line',
+            'vendor_bill','vendor_bill_line','purchase_order','purchase_order_line')
+          AND (g.permission_id,g.resource_id)=('northstar.roles:permission.stock_cost_unseen','northstar.roles:scope.stock-cost'))))
+$$;

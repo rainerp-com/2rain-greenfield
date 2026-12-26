@@ -89,6 +89,11 @@
           "file": "test/postgres/direct-delivery-doors.test.ts",
           "name": "one order, one address",
           "expected": "another record"
+        },
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "two people add to one order",
+          "expected": "an order has two addresses"
         }
       ]
     },
@@ -238,6 +243,11 @@
           "file": "test/postgres/direct-delivery-freight.test.ts",
           "name": "what came back before the freight takes its own part of it",
           "expected": "342\\.00"
+        },
+        {
+          "file": "test/postgres/direct-delivery-freight.test.ts",
+          "name": "BATCH-271: of two deliveries side by side each pays its own freight",
+          "expected": "half the freight went back to the shelf with its unit"
         }
       ]
     },

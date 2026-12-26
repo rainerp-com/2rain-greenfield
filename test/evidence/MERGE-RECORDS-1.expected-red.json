@@ -772,7 +772,7 @@
       "kills": [
         {
           "file": "test/unit/stock-difference-live-bodies.test.ts",
-          "name": "what the stock differences state again keeps every clause of the last live body",
+          "name": "what opening stock states again of the check of stock against the books loses no clause",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
