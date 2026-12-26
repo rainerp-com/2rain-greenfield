@@ -152,6 +152,12 @@ import {
   readPairedPress,
 } from './direct-delivery.js';
 import type { PairedPress } from '../../runtime/src/paired-press.js';
+import type { LinePutBackPlan } from '../../runtime/src/line-put-back.js';
+import {
+  lineBelowBilled,
+  openLinePutBack,
+  readLinePutBack,
+} from './line-put-back.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import { FOLLOW_UP_OPEN, openFollowUpOfNew } from './due-follow-up.js';
 import {
@@ -5907,6 +5913,59 @@ export class PostgresModuleRuntimeInterpreter
   }
 
   /**
+   * LINES-FOLLOW-1: what has to go back when this write lowers a line below what
+   * is out; null for any other write. With `open` everything the returns and the
+   * line touch is locked here first, and read again under those locks.
+   */
+  readLinePutBack(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['readLinePutBack']>
+    >[0],
+  ): Promise<LinePutBackPlan | 'done' | null> {
+    const { view, context, definition, input, chosen, open } = request;
+    return withRecordWrite(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const { effect } = definition;
+      if (!('entity' in effect) || typeof input.recordId !== 'string')
+        return null;
+      const entity = requiredEntity(storage, effect.entity.targetId);
+      const company = await withModuleRuntimeRole(client, () =>
+        readRecordCompany(client, entity, input.recordId as string),
+      );
+      if (request.company !== null && request.company !== company) return null;
+      if (!(await request.mayPutBack(company))) return null;
+      const grant = this.#quantityGrant(context, view, view.entryPolicyVersion);
+      const asked = {
+        context,
+        company,
+        write: {
+          operationId: definition.operationId,
+          effectKind: effect.kind,
+          entityId: entity.entityId,
+          recordId: input.recordId,
+          patch: isRecord(input.patch) ? input.patch : {},
+        },
+        reader: {
+          company: () => Promise.resolve(company),
+          mayOpen: (queryId: string, of: string) => grant(client, queryId, of),
+        },
+        ...(chosen && { chosen }),
+      };
+      if (!open)
+        return withModuleRuntimeRole(client, () =>
+          readLinePutBack(client, storage, view, asked),
+        );
+      if (!recordWriterAttempt(this.pool, context)?.whole || !chosen)
+        throw new Error('A put-back with its line needs one transaction');
+      return openLinePutBack(client, storage, view, {
+        ...asked,
+        chosen,
+        idempotencyKey: open.idempotencyKey,
+      });
+    });
+  }
+
+  /**
    * LINKED-STEP-MOVE (note §3.4, amendment 1): B's move, run as the by-hand
    * press runs it, inside A's transaction. The derived request is exactly:
    * B's pinned definition and admitted read-back, input `{recordId,
@@ -10971,6 +11030,32 @@ async function prepareMutationOnClient(
       },
       (code, message) => failure(code, message, request.definition.operationId),
     );
+    // LINES-FOLLOW-1: where stock follows its line, no line goes below what is
+    // billed of it, whatever billed it.
+    const belowBilled = await lineBelowBilled(
+      client,
+      storage,
+      request.view,
+      {
+        operationId: request.definition.operationId,
+        effectKind: effect.kind,
+        entityId: entity.entityId,
+        recordId: prepared.input.recordId,
+        patch: prepared.input.patch,
+      },
+      {
+        company: async () =>
+          prepared.input.editCompany ??
+          (await readRecordCompany(client, entity, prepared.input.recordId)),
+        mayOpen: (queryId, company) => grant(client, queryId, company),
+      },
+    );
+    if (belowBilled)
+      throw failure(
+        'DOCGEN_LINE_INVOICED',
+        `${belowBilled} Nothing was changed.`,
+        request.definition.operationId,
+      );
     // BILLED-STANDS-1: nor is work that is billed cancelled, turned back or
     // closed half billed, or what its bill rests on taken away.
     if (

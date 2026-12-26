@@ -101,6 +101,15 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
+import {
+  linePutBackChoice,
+  linePutBackForm,
+  type SetAsidePlace,
+} from './line-put-back-form.js';
+import {
+  LINE_PUT_BACK_CHANGED,
+  type LinePutBackAsk,
+} from '../../../packages/runtime/src/line-put-back.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
@@ -130,6 +139,8 @@ type SaveStep = {
   templateReview?: string;
   /** RECORD-FOLLOWS-1: a digest of what the person read this step also does. */
   follows?: string | undefined;
+  /** LINES-FOLLOW-1: what goes back with this step, as the person read it. */
+  putBack?: { ask: LinePutBackAsk; places: readonly SetAsidePlace[] };
   operation: CompiledSurfaceOperationBinding;
   input: Values;
   key: string;
@@ -3042,6 +3053,83 @@ async function editorResponse(
     if (quantities.size) await followQuantities(new Map([[draft.id, before]]));
     return answer([['editor-create-slot', slot(await createDialog(true))]]);
   };
+  /** LINES-FOLLOW-1: the question for a line left below what is out, or why it
+   * cannot go back this way; null for every other refusal. */
+  const askPutBack = async (
+    step: SaveStep,
+    error: unknown,
+    typed: Readonly<Record<string, string | undefined>>,
+  ): Promise<{ notice: string } | { refused: unknown } | null> => {
+    const code = String((error as { code?: unknown } | null)?.code);
+    const changed = [
+      LINE_PUT_BACK_CHANGED,
+      'SEMANTIC_OPERATION_CONFIRMATION_STALE',
+    ].includes(code);
+    const before = step.putBack;
+    if (code !== 'LINE_STOCK_PARTS_OUT' && !(before && changed)) return null;
+    if (before && !changed)
+      return {
+        notice: linePutBackForm(before.ask, before.places, {
+          choice: linePutBackChoice(before.ask, typed),
+          why: plainRefusalSentence(error),
+        }),
+      };
+    delete step.putBack;
+    let ask: LinePutBackAsk | null;
+    try {
+      ask = await gateways.operationGateway.previewLinePutBack(
+        view,
+        step.operation.operationId,
+        step.input,
+        scope,
+      );
+    } catch (refused) {
+      return { refused };
+    }
+    if (!ask) return null;
+    const namespace = ask.placesQueryId?.split(':')[0];
+    const places = ask.placesQueryId
+      ? await workspaceList(
+          view,
+          gateways.queryGateway,
+          ask.placesQueryId,
+          scope,
+        ).catch(() => [])
+      : [];
+    step.putBack = {
+      ask,
+      places: places
+        .flatMap(({ recordId: id, values }): SetAsidePlace[] => {
+          const status = values[`${namespace!}:field.location_status`];
+          const name = values[`${namespace!}:field.location_name`];
+          return typeof status === 'string' &&
+            status !== `${namespace!}:option.location_status_usable` &&
+            typeof name === 'string'
+            ? [{ id, name }]
+            : [];
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    };
+    return {
+      notice: linePutBackForm(
+        ask,
+        step.putBack.places,
+        changed
+          ? {
+              choice: {
+                told: ask.told,
+                rows: ask.rows.map((row) => ({
+                  slipLineId: row.slipLineId,
+                  quantity: row.suggested,
+                  place: null,
+                })),
+              },
+              why: 'What is out changed since you read it. Nothing was saved. Read it again:',
+            }
+          : undefined,
+      ),
+    };
+  };
   let statusCode = 200;
   if (mode === 'fragment') return fragmentResponse();
   if (submission) {
@@ -3326,6 +3414,18 @@ async function editorResponse(
               }
             }
           }
+          // LINES-FOLLOW-1: the person leaves the line as it stands; what is
+          // typed stays, and nothing of this step was saved.
+          if (buffer.pending && submission.draftAction === 'keepLines') {
+            const completed = buffer.pending.filter((step) => step.done);
+            reconcileCompletedRemovals(buffer, completed);
+            buffer.pending = null;
+            buffer.notice = `<p data-put-back-kept>${h(
+              completed.length
+                ? `Saved already: ${completed.map((step) => step.label).join(', ')}. The rest is as you typed it and not saved.`
+                : 'Nothing was put back and nothing was saved. The lines are as you typed them.',
+            )}</p>`;
+          }
           if (buffer.pending) {
             const removal = buffer.pending.some(
               (step) =>
@@ -3375,6 +3475,9 @@ async function editorResponse(
                       submission.draftAction === 'confirm'
                         ? step.follows
                         : undefined,
+                      submission.draftAction === 'confirm' && step.putBack
+                        ? linePutBackChoice(step.putBack.ask, submission)
+                        : undefined,
                     ),
                   );
                   if (result.outcome !== 'succeeded')
@@ -3400,7 +3503,16 @@ async function editorResponse(
                   if (step.row === buffer.header) {
                     buffer.recordId = result.readBack.recordId;
                   }
-                } catch (error) {
+                } catch (caught) {
+                  // LINES-FOLLOW-1: parts of this line are out. Where the
+                  // company chose it, the page asks what goes back.
+                  const asked = await askPutBack(step, caught, submission);
+                  if (asked && 'notice' in asked) {
+                    buffer.notice = asked.notice;
+                    statusCode = 422;
+                    break;
+                  }
+                  const error: unknown = asked ? asked.refused : caught;
                   // RECORD-FOLLOWS-1: each line that changes a record that
                   // follows it is read and confirmed; what stands before it
                   // in this save is saved, and the page says so.
@@ -3938,7 +4050,7 @@ async function editorResponse(
       }
     }
     const commands = buffer.pending
-      ? `<button form="draft-editor-form" name="draftAction" value="${buffer.pending.some((step) => (step.grant || step.templateReview || step.follows) && !step.done) ? 'confirm' : 'retry'}">${buffer.pending.some((step) => step.follows && !step.done) ? 'Confirm and save' : buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? (buffer.pending.some((step) => step.templateReview) ? 'Create from reviewed template' : 'Confirm removal and save') : 'Retry save'}</button>`
+      ? `<button form="draft-editor-form" name="draftAction" value="${buffer.pending.some((step) => (step.grant || step.templateReview || step.follows || step.putBack) && !step.done) ? 'confirm' : 'retry'}">${buffer.pending.some((step) => step.putBack && !step.done) ? 'Put back and save' : buffer.pending.some((step) => step.follows && !step.done) ? 'Confirm and save' : buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? (buffer.pending.some((step) => step.templateReview) ? 'Create from reviewed template' : 'Confirm removal and save') : 'Retry save'}</button>${buffer.pending.some((step) => step.putBack && !step.done) ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="keepLines">Do not put anything back</button>' : ''}`
       : saveThenOffered
         ? `<button form="draft-editor-form" class="secondary-action" name="draftAction" value="save">Save draft</button><button form="draft-editor-form" name="draftAction" value="saveThen">${h(definition.saveThen!.label)}</button>`
         : '<button form="draft-editor-form" name="draftAction" value="save">Save draft</button>' +

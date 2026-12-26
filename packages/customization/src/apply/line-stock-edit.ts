@@ -131,6 +131,8 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
       `No move of ${record} holds stock, so there is no hold that could follow its line. Say first which move holds stock.`,
     putBack: (record: string) =>
       `Only a whole slip of ${record} can come back now. Say first that part of a slip can come back (Add to ${record}).`,
+    putBackAlone: (record: string) =>
+      `Parts of ${record} can go back with the change of their line only where its held stock follows it. Tick that as well.`,
     help: (record: string) =>
       `Nothing is held for the lines of ${record}, so they have nothing to help each other with. Say first which move holds stock.`,
   },

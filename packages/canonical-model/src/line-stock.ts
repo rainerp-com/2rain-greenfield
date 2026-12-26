@@ -1105,9 +1105,11 @@ export function hasLinesFollow(value: unknown): boolean {
 export function linesFollowProblem(
   host: Pick<LineStockBinding['host'], 'linesFollow' | 'hold'>,
   partReturns: boolean,
-): 'held' | 'putBack' | 'help' | null {
+): 'held' | 'putBack' | 'putBackAlone' | 'help' | null {
   const said = host.linesFollow;
   if (said?.held && !host.hold) return 'held';
+  // What is held beside the parts that are out would still refuse the line.
+  if (said?.putBack && !said.held) return 'putBackAlone';
   if (said?.putBack && !partReturns) return 'putBack';
   return said?.help && !host.hold ? 'help' : null;
 }

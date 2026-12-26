@@ -482,6 +482,8 @@ interface LiveHold {
   readonly reason: string | null;
   /** WAITING-STOCK-1: made of free stock, not of what its own order brought. */
   readonly given?: boolean;
+  /** LINES-FOLLOW-1: which hold of its line it is, the first one 1. */
+  readonly sequence?: number;
 }
 
 /**
@@ -511,6 +513,11 @@ const SAVED = 'Held when its line was saved';
 /** TAKEN-LINE-1: made by a put-back. It follows its line too: a person puts
  * parts back to lower the line, and the hold may not stand in the way then. */
 const RETURNED = 'Held again when it was put back';
+/** LINES-FOLLOW-1: a hold a move had placed, all of it given up by its line. No
+ * move released it, so the record still holds: what the line asks for next is
+ * held for it as far as it is free. A later move settles it. */
+const FOLLOWED = 'Released with its line; the record still holds';
+const FOLLOW_SETTLED = 'Released with its line; settled by a later move';
 /** Whether a move of the record placed it: its line then waits for a release. */
 const placedByMove = (hold: Pick<LiveHold, 'reason'>) =>
   hold.reason !== ARRIVED && hold.reason !== SAVED && hold.reason !== RETURNED;
@@ -549,8 +556,13 @@ async function liveHolds(
     ...r,
     quantity: fulfillmentQuantity(r.quantity),
     given: GIVEN.test(number),
+    sequence: Number(/-(\d+) [0-9a-f]{8}(?: from |$)/u.exec(number)?.[1] ?? 0),
   }));
 }
+
+/** LINES-FOLLOW-1: the newest hold of a line gives first, always the same. */
+const oldestFirst = (a: LiveHold, b: LiveHold) =>
+  (a.sequence ?? 0) - (b.sequence ?? 0) || (a.id < b.id ? -1 : 1);
 
 /**
  * Every release of a hold is a transition row of its own (Active ->
@@ -624,10 +636,11 @@ async function settleDeclines(
 ): Promise<void> {
   await client.query(
     `UPDATE ${cols.table}
-        SET ${cols.reason} = $7, revision = revision + 1
+        SET ${cols.reason} = CASE ${cols.reason} WHEN $6 THEN $7 ELSE $9 END,
+            revision = revision + 1
       WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
         AND ${cols.record} = $4 ${cols.own}
-        AND ${cols.state} = $5 AND ${cols.reason} = $6
+        AND ${cols.state} = $5 AND ${cols.reason} IN ($6, $8)
         AND archived_at IS NULL`,
     [
       scope.tenantId,
@@ -637,6 +650,9 @@ async function settleDeclines(
       cols.released,
       DECLINED,
       DECLINE_SETTLED,
+      // LINES-FOLLOW-1: a move answers what a line gave up before it, too.
+      FOLLOWED,
+      FOLLOW_SETTLED,
     ],
   );
 }
@@ -940,7 +956,9 @@ export async function lineStockHoldIdentities(
   takes: readonly TakenSlip[] = [],
   /** DELIVER-UNIT-1: the stock of the units its steps move, in the same plan. */
   units: readonly ScopedStockIdentityV1[] = [],
-): Promise<void> {
+  /** LINES-FOLLOW-1: false where the caller takes them with others of its own. */
+  take = true,
+): Promise<readonly ScopedStockIdentityV1[]> {
   const identities: ScopedStockIdentityV1[] = [...units];
   for (const write of writes) {
     // TAKEN-LINE-1: a line that can hold more after its write.
@@ -1033,7 +1051,8 @@ export async function lineStockHoldIdentities(
     takes,
   ))
     identities.push(...identitiesOf(scope, company, lines));
-  await takeIdentities(client, identities);
+  if (take) await takeIdentities(client, identities);
+  return identities;
 }
 
 /** The stock a line of a record that holds asks for, as it is being saved. */
@@ -1049,7 +1068,8 @@ async function savedLineIdentities(
   // The lines first: a release whose holds name no record has none that hold.
   const holding = holdingBindings(catalog).filter(
     ({ binding: { host } }) =>
-      host.lineEntity === write.entityId && host.hold.holdingStates?.length,
+      host.lineEntity === write.entityId &&
+      (host.hold.holdingStates?.length || host.linesFollow?.held),
   );
   if (
     write.effectKind === 'archiveRecordEffect' ||
@@ -1087,12 +1107,14 @@ async function savedLineIdentities(
          FROM ${storage.table(header)} h
          ${stored ? `JOIN ${storage.table(line)} l ON l.${storage.relation(line, host.lines)} = h.${storage.id(header)} AND l.${storage.company(line)} = h.${storage.company(header)}` : ''}
         WHERE ${stored ? `l.${storage.id(line)}` : `h.${storage.id(header)}`}::text = $1
-          AND h.${storage.column(header, field)}::text = ANY($4::text[])`,
+          AND ($5 OR h.${storage.column(header, field)}::text = ANY($4::text[]))`,
       [
         stored ? write.recordId : at(host.lines),
         at(host.item),
         host.location.on === 'line' ? at(host.location.relation) : null,
-        host.hold.holdingStates,
+        host.hold.holdingStates ?? [],
+        // LINES-FOLLOW-1: it may hold in any stage, by a hold a move placed.
+        host.linesFollow?.held === true,
       ],
     );
     for (const { company, item, location } of rows)
@@ -1726,14 +1748,26 @@ export async function planLineStockPutBackHold(
   );
   if (
     locked.rowCount !== 1 ||
-    !(await lineStockRecordHolds(
-      client,
-      target,
-      catalog,
-      binding,
-      company,
-      hostId,
-    ))
+    // LINES-FOLLOW-1: by the question every save asks, where holds follow.
+    !(await (binding.host.linesFollow?.held
+      ? holdsByMove(
+          client,
+          target,
+          catalog,
+          binding,
+          cols,
+          scope,
+          company,
+          hostId,
+        )
+      : lineStockRecordHolds(
+          client,
+          target,
+          catalog,
+          binding,
+          company,
+          hostId,
+        )))
   )
     return null;
   const lines = await client.query<{ id: string; host_line: string }>(
@@ -2433,9 +2467,9 @@ export async function settleArrivedHolds(
     );
     const hostId = locked.rows[0]?.id;
     if (hostId === undefined) continue;
-    const mine = (await liveHolds(client, cols, scope, company, hostId)).filter(
-      (h) => h.line === lineId && h.state === cols.active,
-    );
+    const mine = (await liveHolds(client, cols, scope, company, hostId))
+      .filter((h) => h.line === lineId && h.state === cols.active)
+      .sort(oldestFirst);
     if (!mine.length) continue;
     const { lines } = await readLines(
       client,
@@ -2497,7 +2531,9 @@ export async function settleArrivedHolds(
           scope,
           company,
           hold,
-          'Released when the line changed',
+          binding.host.linesFollow?.held && placedByMove(hold)
+            ? FOLLOWED
+            : 'Released when the line changed',
         );
     }
   }
@@ -2516,7 +2552,8 @@ function bookedBeyond(error: unknown): bigint | null {
 
 /**
  * TAKEN-LINE-1: whether a record holds for its lines as they are saved: it
- * stands where it holds, or a move of it holds already. After a declined
+ * stands where it holds, or a move of it holds already. LINES-FOLLOW-1: also
+ * where a move held and its lines gave all of it up since. After a declined
  * approval it does not, until the approved move holds for every line again
  * (rule C): a hold made in between would keep it from that.
  */
@@ -2533,27 +2570,65 @@ export async function holdsForSavedLines(
 ): Promise<boolean> {
   const cols = holdColumns(target);
   if (!cols) return false;
-  const reasons = async () =>
-    (
-      await client.query<Pick<LiveHold, 'reason'>>(
-        `SELECT ${cols.reason} AS reason FROM ${cols.table}
-          WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
-            AND ${cols.record} = $4 ${cols.own}
-            AND ${cols.state} = ANY($5::text[]) AND archived_at IS NULL`,
-        [scope.tenantId, scope.environmentId, company, hostId, cols.live],
-      )
-    ).rows;
   return (
-    ((await lineStockRecordHolds(
+    (await holdsByMove(
+      client,
+      target,
+      catalog,
+      binding,
+      cols,
+      scope,
+      company,
+      hostId,
+      live,
+    )) && !(await declinePending(client, cols, scope, company, hostId))
+  );
+}
+
+/** The question itself, whatever a declined approval says: the stage holds, or
+ * a move held and no later one let go. */
+async function holdsByMove(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  binding: LineStockBinding,
+  cols: HoldColumns,
+  scope: Scope,
+  company: string,
+  hostId: string,
+  live?: () => Promise<readonly Pick<LiveHold, 'reason'>[]>,
+): Promise<boolean> {
+  if (
+    await lineStockRecordHolds(
       client,
       target,
       catalog,
       binding,
       company,
       hostId,
-    )) ||
-      (await (live ?? reasons)()).some(placedByMove)) &&
-    !(await declinePending(client, cols, scope, company, hostId))
+    )
+  )
+    return true;
+  const at = [scope.tenantId, scope.environmentId, company, hostId] as const;
+  const from = `FROM ${cols.table}
+        WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+          AND ${cols.record} = $4 ${cols.own} AND archived_at IS NULL`;
+  const reasons = async () =>
+    (
+      await client.query<Pick<LiveHold, 'reason'>>(
+        `SELECT ${cols.reason} AS reason ${from} AND ${cols.state} = ANY($5::text[])`,
+        [...at, cols.live],
+      )
+    ).rows;
+  if ((await (live ?? reasons)()).some(placedByMove)) return true;
+  return (
+    binding.host.linesFollow?.held === true &&
+    (
+      await client.query(
+        `SELECT 1 ${from} AND ${cols.state} = $5 AND ${cols.reason} = $6 LIMIT 1`,
+        [...at, cols.released, FOLLOWED],
+      )
+    ).rowCount === 1
   );
 }
 
@@ -3261,7 +3336,7 @@ async function helpFromOwnLines(
     const [item, location] = shelf.split('\u001f') as [string, string];
     const free = await freeAt(client, cols, scope, company, item, location);
     let lacks = wanted - (free > 0n ? free : 0n);
-    for (const hold of holds) {
+    for (const hold of [...holds].sort(oldestFirst).reverse()) {
       if (
         lacks <= 0n ||
         lineStockHoldIdentityKey(hold.item, hold.location) !== shelf
