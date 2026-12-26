@@ -11,6 +11,10 @@ import {
   ITEM_BUYING_LIST,
   ITEM_STOCK_LIST,
 } from '../../packages/domain/src/app/list-declarations.js';
+import {
+  itemCostSources,
+  VALUATION_ITEM_BINDING,
+} from '../../packages/domain/src/inventory/valuation.js';
 import { dropDanglingReadModels } from './drop-dangling-read-models.js';
 
 type Row = Record<string, unknown>;
@@ -178,6 +182,16 @@ export function withoutBuiltInOrders(
       mended.push(String(query.queryId));
       delete query.readModel;
     }
+  // As the product declares what an item costs for what is left (COST-HOME-1).
+  const costs = new Set(itemCostSources(NS, rows('queries')));
+  for (const query of rows('queries')) {
+    const model = query.readModel as
+      { binding: string; queries: Row } | undefined;
+    if (model?.binding === VALUATION_ITEM_BINDING)
+      model.queries = Object.fromEntries(
+        Object.entries(model.queries).filter(([local]) => costs.has(local)),
+      );
+  }
   const asked = new Set(rows('queries').map((q) => String(q.queryId)));
   dropDanglingReadModels(app);
   for (const { queryId } of rows('queries')) asked.delete(String(queryId));

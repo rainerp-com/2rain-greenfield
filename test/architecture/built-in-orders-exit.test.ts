@@ -23,10 +23,6 @@ const NS = 'northstar.app:';
 
 /** Pages and reads of other modules that go with the orders. */
 const GOES_WITH_THEM = [
-  // The average cost reads goods receipts and vendor bills (COST-HOME-1).
-  'query.inventory_value_get',
-  'query.inventory_value_list',
-  'surface.inventory_value_list',
   // The customer's page reads what the customer owes (CREDIT-LIMIT-1).
   'query.party_credit_get',
 ];
@@ -42,31 +38,6 @@ const HOLDS_NAME_ORDERS = [
   'surface.reservation_form',
   'surface.reservation_list',
 ];
-
-const COST = 'the average cost names goods receipts and vendor bills';
-/** Each step that cannot be taken, and the wire that stops it. */
-const STEPS_THAT_FAIL: Readonly<Record<string, string>> = {
-  'Goods receipts': COST,
-  'Supplier bills': `${COST}: no goods receipts to bill`,
-  'Supplier payments': `${COST}: no supplier bills to pay`,
-  'Sales orders': COST,
-  'Customer payments': `${COST}: no invoice to pay`,
-  'Customer refunds': `${COST}: no payment to give back`,
-  'Credit notes': `${COST}: no invoice to credit`,
-  'Credit refunds': `${COST}: no credit to pay back`,
-  Jobs: COST,
-  'Jobs bill onto the customer invoice': `${COST}: no jobs`,
-  'Pay rates on Jobs': `${COST}: no jobs`,
-  'Jobs bill their clocked time': `${COST}: no jobs`,
-  'A job may take a fleet unit out of service': `${COST}: no jobs`,
-  'A job does not close while its unit is in repair': `${COST}: no jobs`,
-  'Take unit in moves the unit too': `${COST}: no jobs`,
-  'Return unit to service moves the unit too': `${COST}: no jobs`,
-  'Time rates': `${COST}: no invoice to bill onto`,
-  'Delivery fee': `${COST}: no invoice to bill onto`,
-  'Deposits held': `${COST}: no payment to hold`,
-  'Staff role Technician': `${COST}: no jobs`,
-};
 
 /** What an owner asks for that no step above uses, with the platform's words. */
 const CHANGES_THAT_FAIL: Readonly<
@@ -118,24 +89,19 @@ test('HOLDS-HOME-1: what goes with the built-in orders is on the written list', 
   );
 });
 
-test('HOLDS-HOME-1: the steps of a company that fail without the built-in orders are on the written list', () => {
+test('HOLDS-HOME-1: every step of a company works without the built-in orders, and it compiles', () => {
   const { authored, failed } = tryStepsOn(without.authored);
-  exactly(
-    failed.map(({ name }) => name),
-    Object.keys(STEPS_THAT_FAIL),
-  );
-  // One wire stops them all, and no line may bring a second one.
-  for (const [name, wire] of Object.entries(STEPS_THAT_FAIL))
-    assert.ok(wire.startsWith(COST), `${name} names another wire`);
-  // What is left without either module is a company that compiles.
+  // COST-HOME-1 took the last wire of the steps off this list.
+  assert.deepEqual(failed, [], 'a step leans on the built-in orders again');
   const compiled = compileRental(
     authored as never,
     customPermissionBindings(authored),
   );
-  assert.equal(compiled.status, 'compiled');
-  // K1, the wire this packet cuts: planning no longer needs their lines.
-  for (const { name, why } of failed)
-    assert.doesNotMatch(why, /nothing to count on/u, name);
+  assert.equal(
+    compiled.status,
+    'compiled',
+    compiled.status === 'compiled' ? '' : JSON.stringify(compiled.diagnostics),
+  );
 });
 
 test('HOLDS-HOME-1: a change on the list works on the shipped application and fails without the orders', () => {
