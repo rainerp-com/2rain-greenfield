@@ -15,9 +15,9 @@ export const ACCENT_WORDS = {
   slate: 'Slate grey',
 } as const;
 export const CORNER_WORDS = {
-  soft: 'Slightly round',
+  soft: 'Rounded',
   square: 'Square',
-  round: 'Round',
+  round: 'Extra round',
 } as const;
 export const ROW_WORDS = {
   comfortable: 'Comfortable',

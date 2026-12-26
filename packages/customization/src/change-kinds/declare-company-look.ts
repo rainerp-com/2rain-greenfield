@@ -67,7 +67,7 @@ export const companyLookKind = defineChangeKind({
   drafter: {
     input: CompanyLookPatch,
     guidance:
-      'Use declareCompanyLook when the owner wants the whole application to look different ("make it blue", "rounder", "tighter rows", "start in dark"). State all four, taking what they did not mention from the listed look it has now. accent is teal, blue, indigo, green, plum, rust or slate: choose the nearest to a colour they name. corners is soft, square or round. rows is comfortable or compact. mode is what a person sees who has not chosen for themself: device follows their computer, or light, or dark. The standard look is teal, soft, comfortable, device.',
+      'Use declareCompanyLook when the owner wants the whole application to look different ("make it blue", "rounder", "tighter rows", "start in dark"). State all four, taking what they did not mention from the listed look it has now. accent is teal, blue, indigo, green, plum, rust or slate: choose the nearest to a colour they name. corners is soft (rounded, the standard), round (extra round) or square. rows is comfortable or compact. mode is what a person sees who has not chosen for themself: device follows their computer, or light, or dark. The standard look is teal, soft, comfortable, device.',
     examples: [
       {
         kind: 'declareCompanyLook',

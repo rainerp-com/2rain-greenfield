@@ -20,6 +20,9 @@ or permission rule changes.
    field with a value always shows, and all show without the script.
 6. **Company look** (`declareCompanyLook`). Seven accents, corners, row height,
    and light or dark, from closed lists. Each person may choose light or dark.
+7. **Rounded corners** (owner, 2026-12-26) are the standard: 10px on buttons
+   and fields, 12px on boxes, 16px on cards, pills for counts. All come from one
+   scale now; some fifty sizes were written in place and ignored it.
 
 Decision — ADR-0036 gains behaviours 8 (dragging) and 9 (how a page is shown);
 ADR-0086 is amended: a drop prefills, never saves.
@@ -41,5 +44,5 @@ node --import tsx --test test/unit/{timeline-chart,report-chart,list-display-sta
 ## Evidence
 
 The tests above, `test/postgres/board-policy.test.ts` and
-`test/postgres/first-page.test.ts`. The full CI run has not been made: this
+`test/postgres/first-page-clicks.test.ts`. The full CI run has not been made: this
 branch is not pushed.

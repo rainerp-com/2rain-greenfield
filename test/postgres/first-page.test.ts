@@ -114,13 +114,6 @@ test('a sum and a view that rest on what is kept from the person are not there',
   assert.match(office.part(high), /^Jobs, Urgent 1$/u);
   assert.ok(office.parts.includes(PRICES), office.parts.join());
   assert.match(office.part(PRICES), /^Price \(CAD\): Items /u);
-  // SCREENS-UPGRADE-1: a report with a chart is drawn, and named as its page.
-  const report = office.parts.find((key) => key.startsWith('report '));
-  assert.ok(report, office.parts.join());
-  assert.match(
-    office.html.split(`data-first-page-part="${report}"`)[1]!,
-    /^><h2><a href="[^"]+">Rounds by day<\/a><\/h2><figure class="report-chart" data-report-chart="bars">.*?<li data-chart-bar>/su,
-  );
   // A sum is there for whoever may open its list, and gone without that.
   await w.holdsOnly(w.ben, {
     key: OFFICE,

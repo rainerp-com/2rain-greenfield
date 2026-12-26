@@ -551,7 +551,7 @@ export const ASSISTANT_PANEL_CSP_HASH = `sha256-${createHash('sha256').update(AS
 // and buttons as the pages beside it, light and dark; a full-height sheet at
 // phone width. Markup and behaviour are AGENT-3's, unchanged.
 const PANEL_STYLES = `
-.assistant-toggle{display:inline-flex;align-items:center;gap:6px;height:32px;min-height:32px;padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font:500 13px/1 var(--f-ui);cursor:pointer}
+.assistant-toggle{display:inline-flex;align-items:center;gap:6px;height:32px;min-height:32px;padding:0 12px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:500 13px/1 var(--f-ui);cursor:pointer}
 .assistant-toggle:hover{background:var(--sunk)}
 .assistant-toggle[aria-expanded=true]{border-color:var(--accent);color:var(--accent-text)}
 .assistant-toggle--inline{margin-left:auto}
@@ -562,10 +562,10 @@ const PANEL_STYLES = `
 .assistant-panel .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .assistant-panel header{display:flex;align-items:center;gap:8px;min-height:48px;padding:8px 16px;border-bottom:1px solid var(--rule)}
 .assistant-panel header h2{flex:1;margin:0;color:var(--ink);font-size:14px;font-weight:600}
-.assistant-panel button{display:inline-flex;align-items:center;justify-content:center;height:30px;min-height:30px;padding:0 10px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font:500 12px/1 var(--f-ui);cursor:pointer}
+.assistant-panel button{display:inline-flex;align-items:center;justify-content:center;height:30px;min-height:30px;padding:0 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:500 12px/1 var(--f-ui);cursor:pointer}
 .assistant-panel button:hover{background:var(--sunk)}
 .assistant-log{flex:1;display:flex;flex-direction:column;gap:12px;overflow:auto;padding:14px 16px;background:var(--paper)}
-.assistant-me{align-self:flex-end;max-width:85%;padding:8px 12px;border-radius:6px;background:var(--accent-soft);color:var(--ink);white-space:pre-wrap}
+.assistant-me{align-self:flex-end;max-width:85%;padding:8px 12px;border-radius:var(--r-md);background:var(--accent-soft);color:var(--ink);white-space:pre-wrap}
 .assistant-reply{max-width:100%;color:var(--ink-2)}
 .assistant-reply p{margin:0 0 6px}
 .assistant-reply ul{margin:0 0 6px;padding-left:18px}
@@ -578,9 +578,9 @@ const PANEL_STYLES = `
 .assistant-links{display:flex;flex-wrap:wrap;gap:6px 10px}
 .assistant-links a,.assistant-plan a{color:var(--accent-text);font-family:var(--f-mono);font-size:12px;text-decoration:none}
 .assistant-links a:hover,.assistant-plan a:hover{text-decoration:underline}
-.assistant-diff{margin:0 0 8px;padding:8px 10px;border-radius:4px;background:var(--sunk);color:var(--ink);font:400 12px/1.5 var(--f-mono);white-space:pre-wrap}
-.assistant-did{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 0;padding:8px 10px;border-radius:4px;background:var(--status-success-ground);color:var(--status-success-ink)}
-.assistant-plan{margin:6px 0 0;padding:10px 12px;border:1px solid var(--rule-2);border-radius:6px;background:var(--sheet)}
+.assistant-diff{margin:0 0 8px;padding:8px 10px;border-radius:var(--r-md);background:var(--sunk);color:var(--ink);font:400 12px/1.5 var(--f-mono);white-space:pre-wrap}
+.assistant-did{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 0;padding:8px 10px;border-radius:var(--r-md);background:var(--status-success-ground);color:var(--status-success-ink)}
+.assistant-plan{margin:6px 0 0;padding:10px 12px;border:1px solid var(--rule-2);border-radius:var(--r-md);background:var(--sheet)}
 .assistant-plan ol,.assistant-plan ul{margin:0 0 8px;padding-left:18px}
 .assistant-plan table.review-pairs,.assistant-plan table.review-pairs :is(tbody,tr){display:block}
 .assistant-plan table.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -594,7 +594,7 @@ const PANEL_STYLES = `
 .assistant-notice{margin:0;padding:8px 16px;border-top:1px solid var(--rule)}
 .assistant-status [data-assistant-elapsed]{margin-left:auto;font-family:var(--f-mono)}
 .assistant-panel form{display:flex;align-items:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--rule);background:var(--sheet)}
-.assistant-panel textarea{flex:1;min-height:44px;padding:8px 10px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font:inherit;resize:vertical}
+.assistant-panel textarea{flex:1;min-height:44px;padding:8px 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;resize:vertical}
 .assistant-panel form button[type=submit]{height:36px;border-color:var(--accent);background:var(--accent);color:var(--paper)}
 
 .assistant-resize{display:none}
