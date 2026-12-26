@@ -29,7 +29,7 @@ Schema `plannedWork` (`anyOf`, `also`, `clockedBy`, `whole`, `startFieldId`, `en
 **Refused in Customize:** one link twice; a choice without its hours field; a kind without working hours or readable bookings; a date the plan reads itself, or one that is held.
 
 ## Measured
-200 pieces of work, each with two welders of ten and some with a helper: through the database median 258 to 343 ms (5 reads each); the arithmetic alone 30 ms. **50 repairs with a handover each,** the most one press takes: read in 3.9 s, written in 3.6 s; the limit of a rehearsal is 15 s. 2,000 pieces with 60 people: 1.2 s of arithmetic. A count of steps ends it (120 million, some 3 s) with "too many machines and people to choose from"; it reads no clock, so the same input gives the same answer.
+200 pieces of work, each with two welders of ten and some with a helper: through the database median 258 to 343 ms (5 reads each); the arithmetic alone 30 ms. **50 repairs with a handover each,** the most one press takes: read in 2.6 to 3.9 s, written in 2.4 to 3.6 s; the limit of a rehearsal is 15 s. 2,000 pieces with 60 people: 1.2 s of arithmetic. A count of steps ends it (120 million, some 3 s) with "too many machines and people to choose from"; it reads no clock, so the same input gives the same answer.
 
 ## Company B
 A shop with SHOP-PLAN-1's plan, and one with "starts together": the authored design, its compiled size and the approver's sentences are the same as on the base. The planner of before is untouched for them; over 200 made-up shops the new one gives plain work the same days. Customer B's pinned texts moved in one place, the offer of a work plan (`says`, `written`): both texts compared, the pin taken again.
@@ -44,11 +44,15 @@ A shop with SHOP-PLAN-1's plan, and one with "starts together": the authored des
 
 ## Controls (`test/evidence/SHOP-PLAN-2.expected-red.json`, 9)
 `sp2-crew-held`, `sp2-booking-holds-crew`, `sp2-further-booking-once`, `sp2-behind-booking-all-places` (bookings); `sp2-people-need-their-right`, `sp2-elsewhere-unnamed`, `sp2-unseen-first` (permissions); `sp2-money-date-held`, `sp2-fee-behind-follower` (money). All red for the declared reason and restored.
-**Three older ones point at the new text,** red and restored: `shop-plan-booked-elsewhere`, `shop-plan-far-booking`, `shop-plan-nameless-said`. None deleted. The other older entries of the changed files still find their text once (validate: 7,967); they were not run again.
+**Three older ones point at the new text,** red and restored: `shop-plan-booked-elsewhere`, `shop-plan-far-booking`, `shop-plan-nameless-said`. None deleted. The other older entries of the changed files still find their text once (validate: 7,971); they were not run again.
 Hidden work of another company, "all or none", a typed date and two people at once are ordinary tests in `shop-several`.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
-@@GATES@@
+**Green on the code of eb17bcc32:** typecheck, ESLint and Prettier on the changed files, boundaries, the production build, `check:app-release`, the language-coverage and records checks, `regen-shared --check`, expected-red validate. Unit files nearest to the last change: 372 pass, 0 fail.
+**PostgreSQL, same code:** `shop-several` 17, `shop-several-stock` 1, `work-plan`, `plan-dates`, `record-follows`, `charge-so-far`, `record-invoiced`, `workflow-scheduled-field` (a real automation holds its date). The nine controls: three on this code, the other six on b0f115487; all red and restored.
+**Earlier in the lane, before the last two fixes:** all unit files (one failure, the history reader that handed out a value, since fixed and green), integration 483, compiler 246, the other `record-follows-*`, `record-pairs`, `opened-fills`, `dispatch-window`, `proof2-make-plan`. The two compile budgets first read "indeterminate" on a busy machine; alone they pass (7 of 7).
+**Architecture:** 449 pass, 8 fail here. Six need what this sandbox has not: four matrix tests `docker ps`, two a user other than root. Two (language-coverage digest, "the checker never writes") failed under load and pass alone.
+**Not verified:** hosted CI, `check:reachability`, a journey in a real browser (the pages are proven by rendered HTML and by clicking through the runtime), a real model call for the draft.
 
 ## Test it yourself
 1. Customize: a type Person (Name, "Can weld" yes/no) with working hours under bookings. On Job three links to it (Welder one, Welder two, Helper), "Welder hours", "Helper hours", "In one go", "Planned start", "Planned end".
