@@ -272,7 +272,7 @@
         {
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "X5-DOCGEN-3b permissions: purchase order create held only in another company is refused in the source company",
-          "expected": "current policy denied operation"
+          "expected": "purchase order create held only in company A is refused in company B"
         }
       ]
     },
