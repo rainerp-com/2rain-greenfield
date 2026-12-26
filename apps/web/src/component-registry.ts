@@ -380,7 +380,7 @@ import {
   type VoidAgain,
   type VoidSaid,
 } from '../../../packages/canonical-model/src/open-item-void.js';
-import type { VoidDue } from '../../../packages/postgres-provider/src/open-item-voids.js';
+import type { VoidDue } from './void-asks.js';
 import { escapeHtml, shortIdentity } from './html.js';
 import {
   amountText as voidAmountText,
