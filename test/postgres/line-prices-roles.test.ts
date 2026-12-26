@@ -24,10 +24,10 @@ import {
   orderPrice,
   ORDERS,
   PRICE_SETUP,
-  pricesWorld,
   SUPPLIER_PRICES,
   worksOut,
 } from '../helpers/line-prices-fixture.js';
+import { pricesWorld } from '../helpers/line-prices-world.js';
 import { withProofWorld } from '../helpers/proof-world.js';
 import {
   hide,
