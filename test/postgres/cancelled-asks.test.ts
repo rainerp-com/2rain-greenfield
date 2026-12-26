@@ -200,6 +200,15 @@ test(
                 /Nothing more comes on this line\./u,
                 'a dropped purchase says that goods arrive',
               );
+              // Also where the job is dropped as well: no goods arrive for it,
+              // and none are free stock.
+              await w.moved(JOB, job.recordId, 'drop');
+              assert.match(
+                await w.page(ORDER, order.recordId),
+                /Nothing more comes on this line\./u,
+                'a dropped purchase says that goods arrive as free stock',
+              );
+              await w.moved(JOB, job.recordId, 'take_up_again');
               // So the job has to order them again.
               assert.deepEqual(toOrder(await w.page(JOB, job.recordId)), [
                 '6 NUT',

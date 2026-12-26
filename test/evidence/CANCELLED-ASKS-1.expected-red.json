@@ -123,7 +123,7 @@
         {
           "file": "test/postgres/cancelled-asks.test.ts",
           "name": "a dropped purchase brings nothing to anybody",
-          "expected": "a dropped purchase says that goods arrive"
+          "expected": "a dropped purchase says that goods arrive as free stock"
         }
       ]
     },
