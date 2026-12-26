@@ -1,4 +1,40 @@
 Verdict: ACCEPT
+eaf393fb83dc70ac8591eafdf53d442df7264507
+
+Second read of the join: PRICES-HOME-1, MOVE-IN-BOOKS-1, LOST-UNIT-2, the ruling (0345) and the merges of BATCH-275 up to e46a474a8, against the ACCEPT at cbb12a54e. By reading only; nothing was run. After 9a9e3d08f only `test/helpers/unit-part-seconds.json` and the record `LOST-UNIT-2.md` changed: tests and record, no code.
+
+## Blocking
+None.
+
+## Checked
+1. **The two closed-part functions.** `staff_member_closed_part` 0343 → 0345 (`eachAccount`) → 0346 (`placeChanges`) → 0347 (`losses`, and the words of the new steps: `asks`, `right`, `booked`, `onDay`, `addLine`, `whenNothing`, `undoes`, `above`). `staff_part_waits` 0343 → 0345 → 0346 → 0347. Each step only adds rows; every row of 0332, 0334, 0341 and 0343 stands in 0347. The worker's list and `onNoForm` hold the same. `eachAccount` cannot be left out: the change is refused without the word (`open-item-role.ts`), and refused with it where all lines went to one account.
+2. **Booking functions.** `booking_fulfil` and `booking_linked_state` start from 0343, `booking_live_answer` too, `booking_owner_corrections` from 0336, `unit_place_counts` from 0346; only lines about a loss are added. `booking_owner_live` is not stated again and reads the one live answer. `booking_apply`, `booking_stock_paired` (0293), `booking_stock_booked` (0254) and `stock_finish_legacy` (0164) start from their true last texts.
+3. **Locks.** A loss, an undo, an exchange, a move of place and a sale all take the stock keys first, then diaries, then rows; lines before their record. The change of a place holds the item's keys at both places and asks again under the row. One order differs for lists with followers: see Filed 1.
+4. **Undo of a press beside "Report lost".** `madeBySteps` lets only steps that make a record or a slip through, so an action with `addLine`, a loss or a move of the booked one has no press undo, in the form and in the compiler; `batch-276-undo-line` asserts both ways. The undo of a loss is one transaction and refuses an action that did steps it does not know. `PressUndoPlan` and `TakeBackPlan` are apart everywhere.
+5. **Money by my own hand; the tests assert each figure.**
+   - `lost-beside`: out 3 days ago at 09:00, charged to yesterday's 24:00: 2 days 15 hours, 3 days at 100.00 = 300.00; + 25.00 + 8,800.00 = 9,125.00. Yard, out, second yard: 9/1/10, 9/0/10, 9/1/10. With L-1 lost, 9 pieces stand for 9 units; with the lost one counted it would be 9 for 10 beside 10 loose pieces, and L-3 would be refused: the control is real.
+   - `lost-money`: 14 days = 400.00 + 400.00; then 1 day 15 hours = 2 days, 200.00; + 25.00 + 11,300.00 = 11,525.00. 9,400.00 of cost with North, gone after the undo; at the end the same as its twin, the delivery once.
+   - `lost-of-several`: 3 × 90.00 = 270.00, 2 × 90.00 = 180.00, 9,400.00 on one bill; the third 4 × 90.00 = 360.00; stock 17/3, then 18/1.
+   - `rhythm`: 840.00 + 840.00 + 330.00 and 1,020.00 + 990.00, both 2,010.00; 4500 stays 120.55. `undo-order`: 120.00 + 80.00 + 16.50 = 216.50. `finish-rollback`: (40 × 80.00 + 40 × 40.00) / 80 = 60.00, 78 parts = 4,680.00.
+   - The minimums dropped at a loss work on every new path of 275's `quote.ts` (one `floorOf`, also for units added in between).
+6. **Numbers.** Migrations 0335 to 0347 once each; operation readers 246 to 255 and page readers 246 and 247 once each. All 78 functions the wave states stand in the schema picture with their last text. New functions: search_path, PUBLIC revoked, grants only to the runtime roles that ask. The merges of 275 change no file under packages, apps or db.
+7. **Older controls.** All of them compared by program, not only ten: 7,962 names, none double, each text found exactly once in its file. 58 of the 70 changed since cbb12a54e changed only the file. Twelve compared by hand from 275 to here: same text, same protection (`swap-resource`, `pause-resume`, `correction-age`, `hc1-stock-alone`, `ue1-exchange-without-stock`, `credit-forgets-an-earlier-credit`, `icra-race-guard-lock`, `ss1-yes-used-twice`, `unit-stock-pairing`, `books-unknown-cost`, `clock-fix-credit-waits-in-sql`, `allocation-other-company-resource`). Gone: four about unit parts (275) and `loser-at-the-invoice` (a wording). New ones lie in the five areas.
+8. **Hand-merged files.** No line of a piece or of 275 is lost or doubled; what is missing was moved or renamed.
+
+## Tests the join still owes
+None before the merge. The older controls in money, stock, bookings and rights run red once on this tree, as the record says.
+
+## Filed
+1. A list with followers takes the diary of a linked booking before the coverage of its charges (`record-follows-host.ts`, `lockFollows`); a list without followers the other way round (`step-locks.ts`, `lockStepKeys`). Two different actions on one order that both move a linked booking and generate charges, only one of them with followers, could make PostgreSQL end one of the two at the same moment: it is tried again, never wrong money. Cure: `lockFirst` before the diaries.
+2. BATCH-276-older-controls.md says "the text it changes is the same". That holds for all but two of its list: `steward` and `pbs-through-line-closed` have a new text. Eight more older controls outside the list have one too, because the code around them changed: `bc13-touched-under-lock`, `du-stock-locked-late`, `lsl-c5-required`, `pr1-older-runtime-reads-it`, `billing-early-return-rules-only`, `step-actions-refusal-undoes-all`, `priced-lines-default`, `undo-read-before-locks`. I read all ten: each still removes the protection it names. Those of them in money, stock, bookings and rights should run red with the rest.
+3. The place of a lost unit cannot be changed while the pieces at its yard match the units there: the page says its stock is still there, which is not the reason.
+4. BATCH-276.md point 1 still names 0346 as the last text of both functions; it is 0347.
+
+---
+
+# First read, at cbb12a54e
+
+First verdict: ACCEPT
 cbb12a54e291ee01d2c77b03acab14e08123887a
 Join review of the fourteen pieces on `packet/BATCH-275` 5c234d349. Only what the join can break; the pieces were not reviewed again. Git texts, by reading; nothing was run. PRICES-HOME-1, MOVE-IN-BOOKS-1 and LOST-UNIT-2 are not in it.
 
