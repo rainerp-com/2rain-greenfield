@@ -275,7 +275,7 @@
     {
       "name": "x14-task-address",
       "claim": "A session for the second job cannot serve the first job’s task.",
-      "file": "db/migrations/0295_link_days.sql",
+      "file": "db/migrations/0353_cancelled_asks.sql",
       "original": "IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();\n  IF g.grant_id IS NULL OR observed IS NULL",
       "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();\n  IF g.grant_id IS NULL OR observed IS NULL",
       "test": {

@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "packet": "CANCELLED-ASKS-1",
+  "entries": [
+    {
+      "name": "cancelled-asks-to-order",
+      "file": "packages/postgres-provider/src/ordered-for-read.ts",
+      "claim": "A cancelled record is not said to need goods ordered: somebody would buy them.",
+      "original": "toOrder: over ? '0' : toOrder[k]!",
+      "replacement": "toOrder: toOrder[k]!",
+      "test": {
+        "files": ["test/postgres/cancelled-asks.test.ts"],
+        "namePattern": "^CANCELLED-ASKS-1: a dropped record asks for nothing, and taken up again for all of it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "a repair: 16 and 4, then nothing, then 16 and 4",
+          "expected": "a dropped record still asks for parts to be ordered"
+        },
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "a hire: 16 and 4, then nothing, then 16 and 4",
+          "expected": "a dropped record still asks for parts to be ordered"
+        },
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "a frame to be made: 16 and 4, then nothing, then 16 and 4",
+          "expected": "a dropped record still asks for parts to be ordered"
+        },
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "what was taken and ordered stays, and is to come back",
+          "expected": "a dropped record with goods on the way still asks to order"
+        }
+      ]
+    },
+    {
+      "name": "cancelled-asks-still-owed",
+      "file": "apps/web/src/line-position.ts",
+      "claim": "A cancelled record is owed nothing, and what is out for it is said to come back.",
+      "original": "owedCell(cancelled ? toPutBack(line) : line.owed)",
+      "replacement": "owedCell(line.owed)",
+      "test": {
+        "files": ["test/postgres/cancelled-asks.test.ts"],
+        "namePattern": "^CANCELLED-ASKS-1: a dropped record asks for nothing, and taken up again for all of it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "what was taken and ordered stays, and is to come back",
+          "expected": "a dropped record is still owed goods, or what is out went out of sight"
+        }
+      ]
+    },
+    {
+      "name": "cancelled-asks-take",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "claim": "No goods are taken for a cancelled record, also where the owner named no stages for Take.",
+      "original": "cancelledStagesIn(input.view, input.target, host.entityId).includes(",
+      "replacement": "([] as string[]).includes(",
+      "test": {
+        "files": ["test/postgres/cancelled-asks.test.ts"],
+        "namePattern": "^CANCELLED-ASKS-1: a dropped record asks for nothing, and taken up again for all of it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "what was taken and ordered stays, and is to come back",
+          "expected": "more was taken for a dropped record"
+        }
+      ]
+    },
+    {
+      "name": "cancelled-asks-planned",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A cancelled record counts neither as Committed nor as On order, also where it can be taken up again.",
+      "original": "? askingStagesIn(view, storage, parent.entityId, within.values)",
+      "replacement": "? within.values",
+      "test": {
+        "files": ["test/postgres/cancelled-asks.test.ts"],
+        "namePattern": "^CANCELLED-ASKS-1: a dropped record asks for nothing, and taken up again for all of it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "a repair: 16 and 4, then nothing, then 16 and 4",
+          "expected": "a dropped record still counts as Committed"
+        },
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "a hire: 16 and 4, then nothing, then 16 and 4",
+          "expected": "a dropped record still counts as Committed"
+        },
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "a frame to be made: 16 and 4, then nothing, then 16 and 4",
+          "expected": "a dropped record still counts as Committed"
+        },
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "what was taken and ordered stays, and is to come back",
+          "expected": "the rest of a dropped record still counts as Committed"
+        },
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "a dropped purchase brings nothing to anybody",
+          "expected": "a dropped purchase still counts as On order"
+        }
+      ]
+    },
+    {
+      "name": "cancelled-asks-order-brings-nothing",
+      "file": "packages/postgres-provider/src/ordered-for-read.ts",
+      "claim": "A cancelled order is not said to bring goods for a record.",
+      "original": "if (mine?.status === 'closed') return { kind: 'done' };",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/cancelled-asks.test.ts"],
+        "namePattern": "^CANCELLED-ASKS-1: a dropped record asks for nothing, and taken up again for all of it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancelled-asks.test.ts",
+          "name": "a dropped purchase brings nothing to anybody",
+          "expected": "a dropped purchase says that goods arrive"
+        }
+      ]
+    },
+    {
+      "name": "cancelled-asks-to-bill",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "claim": "A cancelled record that no button bills is not said to be still to bill.",
+      "original": "...(cancelled && { cancelled: true as const }),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/cancelled-asks-billed.test.ts"],
+        "namePattern": "^CANCELLED-ASKS-1: a dropped record has nothing still to bill, and what was billed stays$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancelled-asks-billed.test.ts",
+          "name": "CANCELLED-ASKS-1: a dropped record has nothing still to bill, and what was billed stays",
+          "expected": "a dropped record still asks to be billed"
+        }
+      ]
+    },
+    {
+      "name": "cancelled-asks-to-arrive",
+      "file": "packages/postgres-provider/src/commercial-read-model.ts",
+      "claim": "A cancelled built-in purchase order waits for no goods.",
+      "original": ": over\n",
+      "replacement": "  : false\n",
+      "test": {
+        "files": ["test/postgres/purchase-order-ending.test.ts"],
+        "namePattern": "^PURCHASING-PARITY: "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/purchase-order-ending.test.ts",
+          "name": "PURCHASING-PARITY: a received order is never cancelled; a line’s open remainder closes with a reason, then the order closes",
+          "expected": "a cancelled purchase order still waits for goods"
+        }
+      ]
+    },
+    {
+      "name": "cancelled-asks-to-ship",
+      "file": "packages/postgres-provider/src/fulfillment-read-model.ts",
+      "claim": "A cancelled built-in sales order has nothing to ship.",
+      "original": "over ? 0n : ordered - shipped",
+      "replacement": "ordered - shipped",
+      "test": {
+        "files": ["test/postgres/purchase-order-ending.test.ts"],
+        "namePattern": "^PURCHASING-PARITY: "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/purchase-order-ending.test.ts",
+          "name": "PURCHASING-PARITY: a received order is never cancelled; a line’s open remainder closes with a reason, then the order closes",
+          "expected": "a cancelled sales order still has goods to ship"
+        }
+      ]
+    },
+    {
+      "name": "cancelled-asks-an-answer",
+      "file": "db/migrations/0353_cancelled_asks.sql",
+      "claim": "The page of a customer asks for no approval of a cancelled record.",
+      "original": "WHEN stands IS NULL AND NOT EXISTS",
+      "replacement": "WHEN false AND NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/cancelled-asks-link.test.ts"],
+        "namePattern": "^CANCELLED-ASKS-1: the customer of a dropped record is asked for nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancelled-asks-link.test.ts",
+          "name": "CANCELLED-ASKS-1: the customer of a dropped record is asked for nothing",
+          "expected": "the customer of a dropped record is still asked for an answer"
+        }
+      ]
+    },
+    {
+      "name": "cancelled-asks-a-signature",
+      "file": "db/migrations/0353_cancelled_asks.sql",
+      "claim": "The page of a customer asks for no signature on a cancelled record.",
+      "original": "CASE WHEN o.status='open' AND NOT EXISTS",
+      "replacement": "CASE WHEN false AND NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/cancelled-asks-link.test.ts"],
+        "namePattern": "^CANCELLED-ASKS-1: the customer of a dropped record is asked for nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancelled-asks-link.test.ts",
+          "name": "CANCELLED-ASKS-1: the customer of a dropped record is asked for nothing",
+          "expected": "the customer of a dropped record is still asked to sign"
+        }
+      ]
+    }
+  ]
+}

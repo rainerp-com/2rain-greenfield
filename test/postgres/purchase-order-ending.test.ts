@@ -232,6 +232,54 @@ test(
         'succeeded',
       );
       assert.equal((await order(untouched.orderId)).state, 'cancelled');
+      // CANCELLED-ASKS-1: nothing of it is still to arrive.
+      assert.deepEqual(
+        await progress(untouched.orderId),
+        [['5', '0', '0']],
+        'a cancelled purchase order still waits for goods',
+      );
+
+      // The same of a sales order: 5 to ship, cancelled 0.
+      const sale = await fixture.create('sales_order', {
+        customer_party_id: fixture.customer,
+        order_date: new Date().toISOString(),
+        currency: 'CAD',
+      });
+      await fixture.create(
+        'sales_order_line',
+        { line_number: '1', item_id: fixture.item, ordered_quantity: '5' },
+        { order: sale.recordId },
+      );
+      const toShip = async () =>
+        (
+          await query('fulfillment_order_lines', {
+            includeArchived: false,
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor: null,
+              matchMode: 'substring',
+              pageSize: 100,
+              search: '',
+              sort: [],
+              relationLabels: [],
+              parentScope: {
+                relationId: `${ns}:relation.sales_order_line_order`,
+                recordId: sale.recordId,
+              },
+            },
+          })
+        ).records.map((record) => metric(record, 'open_to_ship'));
+      assert.deepEqual(await toShip(), ['5']);
+      const dropped = await fixture.invoke('sales_order_draft_cancel', {
+        recordId: sale.recordId,
+        expectedRevision: sale.revision,
+      });
+      assert.equal(dropped.outcome, 'succeeded');
+      assert.deepEqual(
+        await toShip(),
+        ['0'],
+        'a cancelled sales order still has goods to ship',
+      );
 
       // What has arrived re-enters current authority over the receiving
       // projection: withheld, neither received nor open is stated.

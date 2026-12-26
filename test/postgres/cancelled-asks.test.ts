@@ -141,7 +141,11 @@ test(
                   `${CANCELLED} What is still out is to be put back.`,
                 ),
               );
-              assert.deepEqual(toOrder(over), []);
+              assert.deepEqual(
+                toOrder(over),
+                [],
+                'a dropped record with goods on the way still asks to order',
+              );
               const taking = await w
                 .takeSlip(job.recordId)
                 .then(() => 'taken', String);
@@ -155,7 +159,11 @@ test(
                 /5 EA still to come, and this record is cancelled\. What comes is free stock\./u,
                 'what still comes is said to be needed',
               );
-              assert.deepEqual(await w.planned(bolt), ['0', '5']);
+              assert.deepEqual(
+                await w.planned(bolt),
+                ['0', '5'],
+                'the rest of a dropped record still counts as Committed',
+              );
               await w.moved(JOB, job.recordId, 'take_up_again');
               assert.match(await w.page(JOB, job.recordId), /EA 10 3 0 7 /u);
             },
