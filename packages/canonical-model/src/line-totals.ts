@@ -5,9 +5,15 @@ import {
   startingValueFields,
   type StartingCurrency,
   startingValues,
+  startsByPlaces,
   type CompiledStartingValue,
   type StartingValueDeclaration,
 } from './starting-value-schema.js';
+import {
+  fieldIsWorkedWith,
+  linkIsMoreThanAName,
+  startingLinksInOrder,
+} from './link-start.js';
 import { givesTimeBack } from './document-generation-schema.js';
 import {
   displayArithmeticType,
@@ -3130,7 +3136,17 @@ export function bindLineTotals(
   // LOOKUP-KEEP-1: a starting value and its evidence have one writer too.
   for (const start of starts)
     for (const id of startingValueFields(start)) {
-      if (owned.has(id) || createOnlyIds.has(id))
+      if (
+        owned.has(id) &&
+        // LINK-START-1: a currency may, once: `placesBinding` says which.
+        !(
+          id === start.fieldId &&
+          createOnlyIds.has(id) &&
+          startsByPlaces(start) &&
+          !derivedTargets.has(id) &&
+          !coreWritten.has(id)
+        )
+      )
         return refuse(
           '$.resolvedValues',
           id,
@@ -3181,8 +3197,16 @@ export function bindLineTotals(
   // through other stored values of its row (`headerExposed` below).
   const exposureRefusal = (
     lineEntityId: string,
-    target: Field,
-    source: Field,
+    target: Pick<Field, 'classification'> & {
+      readonly fieldId: string;
+      readonly label: string;
+    },
+    // LINK-START-1: a link has no `fieldId` here: each read of its record
+    // states it.
+    source: Pick<Field, 'classification'> & {
+      readonly fieldId?: string;
+      readonly label: string;
+    },
     header: PackageV6['entities'][number],
     // LOOKUP-KEEP-1: a total is no selected field; every read of the record
     // it is on is asked instead.
@@ -3229,9 +3253,10 @@ export function bindLineTotals(
             query.filter?.kind === 'booleanPredicate' &&
             query.filter.value &&
             'selections' in query &&
-            query.selections.some(
-              (selection) => selection.field.targetId === source.fieldId,
-            ),
+            (source.fieldId === undefined ||
+              query.selections.some(
+                (selection) => selection.field.targetId === source.fieldId,
+              )),
         )
         .map(permissionOf),
     );
@@ -3435,7 +3460,7 @@ export function bindLineTotals(
       (one as { companyOwnership?: string }).companyOwnership;
     const owner = live(entityId);
     const basis = fieldOf(entityId, start.basisFieldId);
-    const kept = fieldOf(entityId, start.referenceValueFieldId);
+    const kept = fieldOf(entityId, start.referenceValueFieldId ?? '');
     if (!owner || numbered(target))
       return 'A field that starts from a linked record is an active stored field a person may fill.';
     if (
@@ -3689,8 +3714,264 @@ export function bindLineTotals(
           ? {}
           : { atLeastFieldId: start.atLeastFieldId }),
         basisFieldId: start.basisFieldId,
-        referenceValueFieldId: start.referenceValueFieldId,
+        referenceValueFieldId: start.referenceValueFieldId!,
         names: start.names,
+        ...(amount
+          ? { decimal: { precision: amount.precision, scale: amount.scale } }
+          : {}),
+      },
+    };
+  };
+
+  /**
+   * LINK-START-1: a link, a choice, a text and the like, or a value from
+   * several places or from one link further on. Every place holds the same
+   * kind of value; every role that reads the target reads each record on the
+   * way. A link starts only while it is no more than a name.
+   */
+  const placesBinding = (
+    start: StartingValueDeclaration,
+  ):
+    | string
+    | {
+        readonly compiled: CompiledStartingValue;
+        readonly shows: ReadonlyMap<string, string>;
+      } => {
+    const { entityId, fieldId, names } = start;
+    const live = (id: string) =>
+      activeEntity(id) ? entities.get(id) : undefined;
+    const link = (id: string, of: string) =>
+      v6.relations.find(
+        (one) =>
+          one.relationId === id &&
+          one.lifecycle === 'active' &&
+          one.ownership === 'reference' &&
+          one.cardinality === 'manyToOne' &&
+          one.sourceEntity.targetId === of,
+      );
+    const owned = (one: PackageV6['entities'][number]) =>
+      (one as { companyOwnership?: string }).companyOwnership === 'entityOwned';
+    const owner = live(entityId);
+    const target = fieldOf(entityId, fieldId);
+    const own = target ? undefined : link(fieldId, entityId);
+    if (!owner || (!target && !own) || (target && numbered(target)))
+      return 'A field that starts from a linked record is an active field or link a person may fill.';
+    if (invoiceTypes.has(entityId))
+      return `${String(owner.label)} are made from what is billed; let the field start on the record that is billed.`;
+    const label = target
+      ? String(target.label)
+      : `The link to ${String(live(own!.targetEntity.targetId)?.label ?? 'another record')}`;
+    const closed = own
+      ? linkIsMoreThanAName(v6, fieldId)
+      : target && !decimalTypeOf(v6, target)
+        ? fieldIsWorkedWith(v6, fieldId)
+        : null;
+    if (closed)
+      return `${label} is given by a person and does not start by itself, because ${closed}.`;
+    if (own && owned(live(own.targetEntity.targetId) ?? owner) && !owned(owner))
+      return `${label} belongs to one company, and ${String(owner.label)} is shared by all of them.`;
+    if (target && 'businessKey' in target && target.businessKey !== undefined)
+      return `${label} must be different on every record, so it cannot start as the value of another one.`;
+    const logical = (field: Field) =>
+      v6.logicalFields?.find((one) => one.fieldId === field.fieldId);
+    /** Two fields with one text hold the same kind of value. */
+    const kindOf = (field: Field): string | null => {
+      const type = decimalTypeOf(v6, field);
+      if (type === undefined || storedBindingField(type?.binding ?? null))
+        return null;
+      if (type) return `amount ${String(type.currency)} ${String(type.unit)}`;
+      if (field.fieldType.kind === 'dateTimeFieldType') {
+        const zone = dateTimeZones.get(field.fieldId);
+        return zone === undefined ? null : `dateTime ${zone}`;
+      }
+      return `${field.fieldType.kind} ${logical(field)?.logicalType ?? ''}`;
+    };
+    const currencyCode =
+      !!target && logical(target)?.logicalType === 'currencyCode';
+    const fixed = !!target && createOnlyIds.has(fieldId);
+    if (fixed && !currencyCode)
+      return 'A field that starts from a linked record is not also computed, numbered or fixed at creation.';
+    const kind = target ? kindOf(target) : `link ${own!.targetEntity.targetId}`;
+    if (kind === null)
+      return `${label} keeps its currency in another field. Let it start from one linked record, with nothing after it.`;
+    const amount = target ? decimalTypeOf(v6, target) : null;
+    const basis = fieldOf(entityId, start.basisFieldId);
+    const kept =
+      start.referenceValueFieldId === undefined
+        ? undefined
+        : fieldOf(entityId, start.referenceValueFieldId);
+    if (
+      basis?.fieldType.kind !== 'textFieldType' ||
+      basis.presence !== 'optional' ||
+      (start.referenceValueFieldId !== undefined &&
+        (!target ||
+          !kept ||
+          kept.presence !== 'optional' ||
+          canonicalize(kept.fieldType) !== canonicalize(target.fieldType) ||
+          kindOf(kept) !== kind)) ||
+      new Set(startingValueFields(start)).size !==
+        startingValueFields(start).length
+    )
+      return 'Where it came from is kept in an optional text field, and what was looked up in an optional field of the same kind.';
+    if (start.bands || start.percent !== undefined || start.atLeastFieldId)
+      return 'A mark-up or a lowest value fits a value from one record this one links to. Leave out the other places.';
+    if (start.relationId === undefined)
+      return `${label} starts from a linked record.`;
+    if (start.next && start.names.next?.length !== start.next.length)
+      return 'Every place has a name.';
+
+    const shows = new Map<string, string>();
+    const seen = new Set<string>();
+    const places: NonNullable<CompiledStartingValue['places']> = [];
+    const words = (text: string) =>
+      text.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+    for (const [place, name] of [
+      [
+        {
+          relationId: start.relationId,
+          through: start.through,
+          fieldId: start.sourceFieldId,
+        },
+        names.source,
+      ] as const,
+      ...(start.next ?? []).map(
+        (one, at) => [one, start.names.next![at]!] as const,
+      ),
+      ...(start.otherwise?.kind === 'linked'
+        ? [[start.otherwise, names.otherwise ?? ''] as const]
+        : []),
+    ]) {
+      const { relationId, through } = place;
+      const key = `${relationId} ${through ?? ''} ${place.fieldId}`;
+      if (seen.has(key)) return `“${name}” is named twice.`;
+      seen.add(key);
+      const first = link(relationId, entityId);
+      const via = first && live(first.targetEntity.targetId);
+      if (!first || !via || relationId === fieldId)
+        return `${label} can only start from a record this one links to.`;
+      const second =
+        through === undefined ? undefined : link(through, via.entityId);
+      const last =
+        through === undefined
+          ? via
+          : second && live(second.targetEntity.targetId);
+      if (!last)
+        return `“${name}”: ${String(via.label)} has no such link to follow.`;
+      if ((owned(via) || owned(last)) && !owned(owner))
+        return `“${name}” belongs to one company, and ${String(owner.label)} is shared by all of them.`;
+      const from = fieldOf(last.entityId, place.fieldId);
+      const fromLink = from ? undefined : link(place.fieldId, last.entityId);
+      if (!from && !fromLink)
+        return `“${name}” is not a field of the record this link points to.`;
+      if (
+        from
+          ? kindOf(from) !== kind
+          : `link ${fromLink!.targetEntity.targetId}` !== kind
+      )
+        return own
+          ? `“${name}” does not point to the same record type as ${label}.`
+          : amount
+            ? `“${name}” is not in the currency or unit of ${label}; nothing is converted.`
+            : `“${name}” and ${label} are different kinds of field.`;
+      if (
+        from &&
+        from.classification !== 'public' &&
+        from.classification !== 'internal'
+      )
+        return `“${name}” is restricted, so nothing can start from it.`;
+      // A list the source has and the target has not.
+      let options: Record<string, string> | undefined;
+      if (
+        from?.fieldType.kind === 'enumFieldType' &&
+        target?.fieldType.kind === 'enumFieldType'
+      ) {
+        const mine = new Map(
+          target.fieldType.options.map((one) => [
+            words(String(one.label)),
+            one.optionId as string,
+          ]),
+        );
+        options = {};
+        for (const one of from.fieldType.options) {
+          const same = mine.get(words(String(one.label)));
+          if (same === undefined)
+            return `${label} does not have the choice “${String(one.label)}” of “${name}”. Add it to ${label} first.`;
+          options[one.optionId] = same;
+        }
+      }
+      const allowed = (field: Field | undefined) =>
+        field &&
+        (logical(field) as { allowedValues?: readonly string[] })
+          ?.allowedValues;
+      const mine = allowed(target);
+      const missing = allowed(from)?.find((one) => !mine?.includes(one));
+      if (mine && (!allowed(from) || missing !== undefined))
+        return `${label} takes only some values, and “${name}” may hold another one.`;
+      const at = from ?? {
+        label: name,
+        classification: 'internal' as const,
+      };
+      for (const shown of [target, basis, kept]) {
+        if (!shown) continue;
+        const problem =
+          exposureRefusal(entityId, shown, at, last) ??
+          (second
+            ? exposureRefusal(
+                entityId,
+                shown,
+                { label: name, classification: 'internal' },
+                via,
+              )
+            : null);
+        if (problem) return problem;
+      }
+      // Every read of the record states its links.
+      if (own) {
+        const reader = { fieldId, label, classification: 'internal' as const };
+        const problem =
+          exposureRefusal(entityId, reader, at, last, true) ??
+          (second ? exposureRefusal(entityId, reader, at, via, true) : null);
+        if (problem) return problem;
+      }
+      if (from) shows.set(from.fieldId, last.entityId);
+      places.push({
+        relationId,
+        ...(through === undefined ? {} : { through }),
+        viaEntityId: via.entityId,
+        entityId: last.entityId,
+        fieldId: place.fieldId,
+        name,
+        ...(options ? { options } : {}),
+      });
+    }
+    if (start.otherwise?.kind === 'fixed') {
+      const literal = literalType(start.otherwise.value);
+      if (
+        !amount ||
+        !literal ||
+        literal.scale > amount.scale ||
+        literal.precision - literal.scale > amount.precision - amount.scale
+      )
+        return `The set amount does not fit ${label}.`;
+    }
+    return {
+      shows,
+      compiled: {
+        kind: start.kind,
+        fieldId,
+        relationId: start.relationId,
+        ...(start.through === undefined ? {} : { through: start.through }),
+        sourceFieldId: start.sourceFieldId,
+        ...(start.next ? { next: start.next } : {}),
+        ...(start.otherwise ? { otherwise: start.otherwise } : {}),
+        places,
+        ...(own ? { linkTo: own.targetEntity.targetId } : {}),
+        ...(currencyCode ? { once: true as const } : {}),
+        basisFieldId: start.basisFieldId,
+        ...(start.referenceValueFieldId === undefined
+          ? {}
+          : { referenceValueFieldId: start.referenceValueFieldId }),
+        names,
         ...(amount
           ? { decimal: { precision: amount.precision, scale: amount.scale } }
           : {}),
@@ -3760,13 +4041,27 @@ export function bindLineTotals(
   // one shows, by field, for the formulas and totals made of it.
   const startShows = new Map<string, ReadonlyMap<string, string>>();
   // A cost may itself be looked up through a link: that one comes first.
+  // LINK-START-1: and before it a link that starts, which others look through.
+  const linksFirst = startingLinksInOrder(starts, (id) =>
+    v6.relations.some(({ relationId }) => relationId === id),
+  );
+  if (typeof linksFirst === 'string')
+    return refuse(
+      '$.resolvedValues',
+      linksFirst,
+      'This link starts from a link that starts from this one, round in a circle. Take one of the rules off.',
+    );
+  const isLink = new Set(linksFirst);
   for (const start of [
-    ...starts.filter(({ relationId }) => relationId !== undefined),
+    ...linksFirst,
+    ...starts.filter((one) => one.relationId !== undefined && !isLink.has(one)),
     ...starts.filter(({ relationId }) => relationId === undefined),
   ]) {
     const { entityId } = start;
     const target = fieldOf(entityId, start.fieldId);
-    const bound = target && startBinding(start, target);
+    const bound = startsByPlaces(start)
+      ? placesBinding(start)
+      : target && startBinding(start, target);
     if (typeof bound !== 'object')
       return refuse(
         '$.resolvedValues',
@@ -3786,7 +4081,8 @@ export function bindLineTotals(
       );
     if (loose) return loose;
     startShows.set(start.fieldId, bound.shows);
-    startShows.set(start.referenceValueFieldId, bound.shows);
+    if (start.referenceValueFieldId !== undefined)
+      startShows.set(start.referenceValueFieldId, bound.shows);
     resolved.set(entityId, [...(resolved.get(entityId) ?? []), bound.compiled]);
   }
 

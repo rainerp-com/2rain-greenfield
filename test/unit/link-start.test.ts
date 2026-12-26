@@ -1,0 +1,407 @@
+/**
+ * LINK-START-1: every kind of field a person fills in may start from a linked
+ * record, as Customize and the compiler see it. What it does on PostgreSQL is
+ * in test/postgres/link-start.test.ts.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
+import { linkIsMoreThanAName } from '../../packages/canonical-model/src/link-start.js';
+import { CUSTOM_FIELD_TYPES } from '../../packages/canonical-model/src/record-members.js';
+import { FieldTypeSchema } from '../../packages/canonical-model/src/schemas.js';
+import {
+  START_PLACES_OPERATION_READER,
+  type CompiledStartingValue,
+} from '../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  chosenByPerson,
+  LEFT_EMPTY,
+  nothingInPlaces,
+  samePlaceValue,
+  saysChosen,
+} from '../../packages/canonical-model/src/starting-value.js';
+import * as customization from '../../packages/customization/src/index.js';
+import {
+  changeKindFormInput,
+  startingValueKind,
+} from '../../packages/customization/src/change-kinds/index.js';
+import {
+  startingValueChangeSentences,
+  startingValueOffers,
+} from '../../packages/customization/src/starting-value-offers.js';
+import {
+  changeSet,
+  CONTRACTS,
+  entity,
+  EVERY_LOCAL,
+  field,
+  fromSite,
+  JOBS,
+  LEAD,
+  leadRule,
+  link,
+  LINK_START_TYPES,
+  PEOPLE,
+  relation,
+  SALESPERSON,
+  salesRule,
+  SITES,
+} from '../helpers/link-start-fixture.js';
+
+type Json = Record<string, unknown>;
+const base = JSON.parse(
+  readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+) as Json;
+const parse = (input: unknown) => {
+  const parsed = customization.parseCustomizationPatch(input);
+  assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
+  return (parsed as { patch: customization.CustomizationPatch }).patch;
+};
+let typed: Json | undefined;
+const apply = (...changes: unknown[]) => {
+  if (!typed) {
+    const made = customization.applyCustomizationPatches(base, [
+      parse(LINK_START_TYPES),
+    ]);
+    assert.equal(made.status, 'applied', JSON.stringify(made).slice(0, 500));
+    typed = (made as unknown as { authored: Json }).authored;
+  }
+  const from = typed;
+  return changes.length
+    ? customization.applyCustomizationPatches(from, changes.map(parse))
+    : { status: 'applied' as const, authored: from };
+};
+const authored = (...changes: unknown[]) => {
+  const applied = apply(...changes);
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied).slice(0, 500),
+  );
+  return (applied as { authored: Json }).authored;
+};
+const refused = (...changes: unknown[]) => {
+  const outcome = apply(...changes);
+  assert.equal(outcome.status, 'refused', 'nothing was refused');
+  return (outcome as { message: string }).message;
+};
+const normal = (source: Json) =>
+  normalizeApplicationPackage(structuredClone(source) as never);
+const rulesOf = (source: Json, of: string) => {
+  const bound = bindLineTotals(normal(source) as never);
+  assert.equal(bound.status, 'bound', JSON.stringify(bound).slice(0, 400));
+  const { binding } = bound as unknown as {
+    binding: { resolved: ReadonlyMap<string, CompiledStartingValue[]> };
+  };
+  return binding.resolved.get(entity(of)) ?? [];
+};
+const offerOf = (source: Json, fieldId: string) =>
+  startingValueOffers(source).find((one) => one.fieldId === fieldId);
+
+/** What each kind of change adds: a field a person fills in, a value nobody
+ * types, or no field at all. A new kind is in none of them, and fails here
+ * until somebody says which. */
+const FILLED = [
+  'addField',
+  'addRecordType',
+  'addLineTable',
+  'addLink',
+  'addDateTimeField',
+  'addAddressField',
+];
+const NEVER: Readonly<Record<string, string>> = {
+  addDerivedValue: 'a total or a formula',
+  addCalculatedDisplayField: 'a formula',
+  declareNumbering: 'an automatic number',
+  declareLifecycle: 'a stage',
+  extendLifecycle: 'a stage',
+  addDocumentField: 'a file, or a signature a person gives',
+  addUploadCategory: 'files and photos',
+  declareStartingValue: 'the evidence of a value that starts',
+  addMeterReading: 'a reading of the day it is taken',
+  addTimeEntries: 'clocked time',
+  addWorkLog: 'the log of one day',
+  declareOpenItem: 'a bill, written from what is billed',
+  declareOpenItemApplication: 'a payment, written to the books',
+  declareOpenItemCarryIn: 'an opening bill',
+  declareDocumentTax: 'a tax amount',
+  declareLineStock: 'stock',
+  bindRatePlan: 'what is billed for a rate',
+  declareDueTerms: 'the day a bill is due',
+  declareOpenItemPosting: 'the books',
+  declareBookingSlot: 'a booking',
+};
+
+test('every kind of field Customize knows starts, or is on the list of never', () => {
+  const kinds = JSON.parse(
+    readFileSync(resolve('test/helpers/kinds-without-fields.json'), 'utf8'),
+  ) as string[];
+  const ruled = new Set([...FILLED, ...Object.keys(NEVER), ...kinds]);
+  assert.deepEqual(
+    customization.CUSTOMIZATION_PATCH_KINDS.filter((kind) => !ruled.has(kind)),
+    [],
+    'a kind of change nobody has ruled on: does it add a field a person fills in?',
+  );
+  // Each kind of field, in a design that has all of them on two linked types.
+  const design = authored();
+  const held = new Set(
+    (design.fields as { fieldId: string; fieldType: { kind: string } }[])
+      .filter(({ fieldId }) => fieldId.includes(`${CONTRACTS}_`))
+      .map(({ fieldType }) => fieldType.kind),
+  );
+  assert.deepEqual(
+    FieldTypeSchema.options
+      .map((one) => one.shape.kind.value)
+      .filter((kind) => !held.has(kind)),
+    // The language has them; Customize cannot add them.
+    ['moneyFieldType', 'timeFieldType'],
+  );
+  assert.equal(EVERY_LOCAL.length, CUSTOM_FIELD_TYPES.length + 2);
+  for (const local of EVERY_LOCAL) {
+    const rule = fromSite(local);
+    const offer = offerOf(design, rule.fieldId);
+    assert.ok(
+      offer?.sources.some(({ value }) => value === rule.from),
+      `${local} is not offered: ${JSON.stringify(offer)}`,
+    );
+  }
+  const all = authored(changeSet([...EVERY_LOCAL.map(fromSite), salesRule]));
+  assert.equal(rulesOf(all, CONTRACTS).length, EVERY_LOCAL.length + 1);
+});
+
+test('a link starts from a link to the same record type', () => {
+  const offer = offerOf(authored(), SALESPERSON)!;
+  assert.deepEqual(
+    offer.sources.map(({ label }) => label),
+    [
+      'Salesperson of the Customer',
+      'Keyholder of the Site',
+      'Salesperson of the Owner of the Site',
+    ],
+  );
+  assert.deepEqual(
+    changeKindFormInput(startingValueKind, offer, { from: salesRule.from }),
+    salesRule,
+  );
+  const [rule] = rulesOf(authored(salesRule), CONTRACTS);
+  assert.equal(rule!.linkTo, entity(PEOPLE));
+  assert.equal(rule!.referenceValueFieldId, undefined);
+  assert.deepEqual(
+    rule!.places!.map(({ name }) => name),
+    ['Salesperson of Customer'],
+  );
+  assert.match(
+    refused({
+      ...salesRule,
+      from: `${relation(`${CONTRACTS}_site`)} ${relation(`${SITES}_owner`)}`,
+    }),
+    /does not point to the same record type as Salesperson|does not point to the same record type/u,
+  );
+});
+
+test('several places in the owner’s order, one of them two links away', () => {
+  const design = authored(leadRule);
+  const [rule] = rulesOf(design, JOBS);
+  assert.deepEqual(
+    rule!.places!.map(({ name, through }) => [name, through ?? null]),
+    [
+      ['Salesperson of Customer', null],
+      ['Keyholder of Site', null],
+      ['Salesperson of Owner of Site', relation(`${SITES}_owner`)],
+    ],
+  );
+  assert.match(
+    refused({ ...leadRule, otherwise: leadRule.from }),
+    /is named twice/u,
+  );
+  const { otherwise: _left, ...without } = leadRule;
+  void _left;
+  assert.match(refused(without), /Say first what it starts as/u);
+});
+
+test('a choice fits when the list has every word of the other one', () => {
+  const [rule] = rulesOf(authored(fromSite('terms')), CONTRACTS);
+  const option = (of: string, words: string) =>
+    `northstar.app:option.${of}_terms_${words}`;
+  assert.deepEqual(rule!.places![0]!.options, {
+    [option(SITES, 'weekly')]: option(CONTRACTS, 'weekly'),
+    [option(SITES, 'monthly')]: option(CONTRACTS, 'monthly'),
+  });
+  const more = {
+    kind: 'addChoice',
+    enumField: field(`${SITES}_terms`),
+    option: 'Never',
+  };
+  const wider = customization.applyCustomizationPatches(authored(), [
+    parse(more),
+    parse(fromSite('terms')),
+  ]);
+  assert.equal(wider.status, 'refused');
+  assert.match(
+    (wider as { message: string }).message,
+    /Terms does not have the choice “Never” of “Terms of Site”\. Add it to Terms first/u,
+  );
+});
+
+test('a link that is more than a name is closed, and says why', () => {
+  const customer = relation(`${JOBS}_customer`);
+  const fromOwner = {
+    kind: 'declareStartingValue',
+    entity: entity(JOBS),
+    fieldId: customer,
+    from: `${relation(`${JOBS}_site`)} ${relation(`${SITES}_owner`)}`,
+  };
+  assert.equal(offerOf(authored(), customer)!.closed, undefined);
+  authored(fromOwner);
+  // Whose records a role sees.
+  const design = structuredClone(authored());
+  design.roleReads = [
+    {
+      schemaVersion: 'v6',
+      roleKey: 'x',
+      entityId: entity(JOBS),
+      ownRelationId: LEAD,
+    },
+  ];
+  const offer = offerOf(design, LEAD)!;
+  assert.deepEqual(offer.sources, []);
+  assert.equal(offer.closed, 'it decides whose records a role sees');
+  assert.match(
+    startingValueKind.builder.offerLabel!(offer),
+    /^Lead of Jobs: does not start by itself, because it decides whose/u,
+  );
+  // A place nobody has ruled on closes it as well.
+  assert.equal(
+    linkIsMoreThanAName({ somethingNew: [{ by: LEAD }] }, LEAD),
+    'another part of the application works by it',
+  );
+  assert.match(
+    linkIsMoreThanAName(
+      {
+        documentGenerations: [
+          { target: { header: [{ from: LEAD, to: 'x' }] } },
+        ],
+        openItems: [{ counterpartyRelationId: 'x' }],
+      },
+      LEAD,
+    )!,
+    /copies it to a record where bills or the books read that link|copies it to a record where bills/u,
+  );
+});
+
+test('a circle of links, a unique text and a picked record are refused in words', () => {
+  const site = {
+    kind: 'declareStartingValue',
+    entity: entity(JOBS),
+    fieldId: relation(`${JOBS}_site`),
+    from: `${relation(`${JOBS}_customer`)} ${relation('custom_party_main_site')}`,
+  };
+  const customer = {
+    ...site,
+    fieldId: relation(`${JOBS}_customer`),
+    from: `${relation(`${JOBS}_site`)} ${relation(`${SITES}_owner`)}`,
+  };
+  const shop = changeSet([
+    { ...type('Shops'), companyOwnership: 'tenantShared' },
+    link('custom_shops', 'party', 'Runs for'),
+    link('party', 'custom_shops', 'Main site'),
+    link(JOBS, 'custom_shops', 'Shop'),
+  ]);
+  const shopRule = {
+    ...site,
+    fieldId: relation(`${JOBS}_shop`),
+  };
+  authored(shop, shopRule);
+  assert.match(
+    refused(shop, shopRule, {
+      ...customer,
+      from: `${relation(`${JOBS}_shop`)} ${relation('custom_shops_runs_for')}`,
+    }),
+    /round in a circle/u,
+  );
+  const unique = {
+    kind: 'addField',
+    entity: entity(CONTRACTS),
+    field: { label: 'Reference', type: 'text', unique: 'company' },
+  };
+  assert.match(
+    refused(unique, {
+      ...fromSite('access_note'),
+      fieldId: field(`${CONTRACTS}_reference`),
+    }),
+    /must be different on every record/u,
+  );
+});
+const type = (label: string) => ({
+  kind: 'addRecordType',
+  label,
+  fields: [{ label: 'Name', type: 'text', required: true }],
+});
+
+test('the rule asks for its own reader; one that existed keeps its own', () => {
+  const reader = (...changes: unknown[]) =>
+    Math.max(0, ...postingOperationReaderFloors(normal(authored(...changes))));
+  assert.ok(reader(salesRule) >= START_PLACES_OPERATION_READER);
+  assert.ok(reader(fromSite('access_note')) >= START_PLACES_OPERATION_READER);
+  assert.ok(reader(fromSite('day_price')) < START_PLACES_OPERATION_READER);
+  assert.equal(
+    rulesOf(authored(fromSite('day_price')), CONTRACTS)[0]!.places,
+    undefined,
+  );
+});
+
+test('a currency is looked up once, when the record is made', () => {
+  const [rule] = rulesOf(authored(fromSite('paid_in')), CONTRACTS);
+  assert.equal(rule!.once, true);
+});
+
+test('the approver reads the places, what stays and what a link may not become', () => {
+  const text = startingValueChangeSentences(
+    normal(authored()) as unknown as Json,
+    normal(authored(leadRule)) as unknown as Json,
+  ).join('\n');
+  assert.match(
+    text,
+    /“Lead” on Jobs starts as “Salesperson of Customer”; where there is none, “Keyholder of Site”; where there is none, “Salesperson of Owner of Site”\. It is filled in/u,
+  );
+  assert.match(text, /what they chose stays/u);
+  assert.match(text, /the page says so without naming the record/u);
+  assert.match(text, /it cannot be made to decide what somebody sees/u);
+});
+
+test('what the evidence says decides who chose it, and names no record', () => {
+  const names = ['Salesperson of Customer'];
+  const chosen = chosenByPerson(names[0]!, names);
+  assert.equal(chosen, 'Chosen by a person, not “Salesperson of Customer”');
+  for (const said of [chosen, chosenByPerson(null, []), LEFT_EMPTY])
+    assert.ok(saysChosen(said), said);
+  for (const said of [names[0], 'Nothing in “Salesperson of Customer”', null])
+    assert.ok(!saysChosen(said), String(said));
+  assert.equal(
+    nothingInPlaces([{ name: names[0]!, why: 'unseen' }], names),
+    'Not filled in: “Salesperson of Customer” is not shown to you',
+  );
+  assert.equal(
+    nothingInPlaces([{ name: 'A' }, { name: 'B' }], []),
+    'Nothing in “A” or “B”',
+  );
+  assert.ok(
+    nothingInPlaces(
+      [{ name: 'x'.repeat(170) }, { name: 'y'.repeat(170) }],
+      ['x'.repeat(170), 'y'.repeat(170)],
+    ).length <= 240,
+  );
+  assert.ok(
+    samePlaceValue(
+      { revision: '1', a: { b: 1, c: 2 } },
+      { a: { c: 2, b: 1 }, revision: '2' },
+    ),
+  );
+  assert.ok(!samePlaceValue({ a: 1 }, { a: 2 }));
+  assert.ok(!samePlaceValue({ a: 1 }, null));
+});

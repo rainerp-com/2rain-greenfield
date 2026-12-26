@@ -17,6 +17,7 @@ import {
 } from '../../canonical-model/src/role-reads.js';
 import {
   pricedValues,
+  startingEvidence,
   startingValueFields,
   startingValues,
   type CompiledStartingValue,
@@ -26,7 +27,14 @@ import {
   inAnotherCurrency,
   namesOf,
   notTypedOver,
+  chosenByPerson,
+  LEFT_EMPTY,
+  nothingInPlaces,
   sameStartingValue,
+  samePlaceValue,
+  saysChosen,
+  type PlaceAnswer,
+  type PlaceRefusal,
   saysSince,
   sinceThen,
   startingValueOf,
@@ -480,6 +488,7 @@ import {
   throughRefusal,
 } from './credit-limit-fact.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
+import { hasOwnRecords, ownRecordsFor } from '../../runtime/src/role-reads.js';
 import { countsOthersRecords, creditLimitRules } from './credit-exposure.js';
 import { requireAgreedWithinLimit } from './credit-limit-kept.js';
 import {
@@ -786,7 +795,34 @@ interface MutationInput {
     target: string | null;
     targetReadable?: boolean;
   }>;
+  /**
+   * LINK-START-1: the links of a saved record that start from a linked record
+   * and are filled, or follow it, in this write. Set only by
+   * `resolveStartingValues`; never parsed from a caller.
+   */
+  startedLinks?: Readonly<Record<string, StartedLink>>;
+  /** LINK-START-1: the link a person has just changed on this record. */
+  relinked?: string;
 }
+
+interface StartedLink {
+  readonly column: string;
+  readonly target: string | null;
+  readonly before: string | null;
+}
+
+/** LINK-START-1: whether the writer may read this record, and these fields of
+ * it, as a page of it would show them to them. */
+type StartReads = (
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  read: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly fieldIds: readonly string[];
+    readonly company: string | null;
+  },
+) => Promise<boolean>;
 
 interface MutationPreparation {
   changes: readonly BusinessFieldChangeInput[];
@@ -1941,6 +1977,53 @@ export class PostgresModuleRuntimeInterpreter
     });
   }
 
+  /**
+   * LINK-START-1: each place a value starts from is read by the writer's own
+   * right: the record type and its company as a get of the record is, the
+   * fields as the page withholds them, and whose record it is.
+   */
+  #startReads(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'>,
+  ): StartReads {
+    return async (
+      client,
+      storage,
+      { entityId, recordId, fieldIds, company },
+    ) => {
+      if (this.#documentNumbers === 'verificationSentinel') return true;
+      const { view, context } = request;
+      const companies = company === null ? [] : [company];
+      const own = await this.#decideOnWrite(client, context, async () => {
+        if (
+          !this.#validationReadPolicy ||
+          !(await this.#authorizeLinkTargetRead(
+            { view, policyVersion: null },
+            company,
+            entityId,
+          ))
+        )
+          return null;
+        const policy = await this.#validationReadPolicy(view.release.releaseId);
+        const hidden = await fieldsWithheldFrom(
+          policy,
+          view,
+          fieldIds,
+          undefined,
+          companies,
+        );
+        if (fieldIds.some((id) => hidden.has(id))) return null;
+        return hasOwnRecords(view)
+          ? ((await ownRecordsFor(policy, view, companies)).get(entityId) ?? [])
+          : [];
+      });
+      return (
+        own !== null &&
+        (own.length === 0 ||
+          (await isOwnRecord(client, storage, recordId, own)))
+      );
+    };
+  }
+
   #quantityGrant(
     context: SemanticOperationExecutionRequest['context'],
     view: SemanticOperationExecutionRequest['view'],
@@ -2276,6 +2359,7 @@ export class PostgresModuleRuntimeInterpreter
                 request.create,
                 view,
                 numbered,
+                { reads: this.#startReads({ view, context }) },
               ),
             );
             await lockTotalledParents(
@@ -3749,6 +3833,7 @@ export class PostgresModuleRuntimeInterpreter
                     surfacePayload,
                     authorizeOverride,
                     fill,
+                    this.#startReads(request),
                   ),
                 );
                 await lockTotalledParents(
@@ -3872,6 +3957,7 @@ export class PostgresModuleRuntimeInterpreter
                         verifier,
                         this.#boundWriteInvariants(currentStorage),
                         fill,
+                        this.#startReads(request),
                       )
                     : null;
                 if (refilled) mutationResult = await readBackNow();
@@ -4025,6 +4111,8 @@ export class PostgresModuleRuntimeInterpreter
                         request.context.principalId,
                         surfacePayload,
                         authorizeOverride,
+                        undefined,
+                        this.#startReads(request),
                       ),
                     );
                     const derivedSeed = await prepareMutation(
@@ -5501,7 +5589,10 @@ export class PostgresModuleRuntimeInterpreter
    * (review N2).
    */
   async #authorizeLinkTargetRead(
-    request: SemanticOperationExecutionRequest,
+    request: Pick<SemanticOperationExecutionRequest, 'view'> & {
+      /** Null: as decided now. */
+      readonly policyVersion: string | null;
+    },
     company: string | null,
     targetEntityId: string | null,
   ): Promise<boolean> {
@@ -5547,7 +5638,8 @@ export class PostgresModuleRuntimeInterpreter
     const policy = await this.#validationReadPolicy(view.release.releaseId);
     const current = (decision: { decision: string; policyVersion: string }) =>
       decision.decision === 'ALLOW' &&
-      decision.policyVersion === request.policyVersion;
+      (request.policyVersion === null ||
+        decision.policyVersion === request.policyVersion);
     for (const definition of definitions) {
       if (!definition) return false;
       const scope = definition.legalEntityScope?.operand.parameterId;
@@ -6889,7 +6981,7 @@ function withoutUnseen(
         ({ entityId }) =>
           entityId === request.definition.effect.entity.targetId,
       )
-      .flatMap((rule) => [rule.basisFieldId, rule.referenceValueFieldId]),
+      .flatMap(startingEvidence),
   ]);
   if (!left.size) return input;
   const patch = Object.fromEntries(
@@ -6911,7 +7003,8 @@ function formerEvidenceOf(
   const former = (request.view.formerStarts ?? []).filter(
     (rule) =>
       rule.entityId === entity.entityId &&
-      [rule.fieldId, rule.basisFieldId, rule.referenceValueFieldId].every(
+      // A link is no column of its own here; its evidence says enough.
+      (rule.places ? startingEvidence(rule) : startingValueFields(rule)).every(
         (id) => entity.columns.some((column) => column.canonicalFieldId === id),
       ),
   );
@@ -6983,19 +7076,26 @@ function startingUpdateOf(
   request: Pick<SemanticOperationExecutionRequest, 'view'>,
   entityId: string,
 ): RegisteredRecordOperationDefinition | undefined {
-  return parsePinnedOperationCatalog(
+  return updatesOf(request, entityId).find(
+    (op) => startingValues(op.inputContract?.resolvedValues).length > 0,
+  );
+}
+const anyUpdateOf = (
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  entityId: string,
+) => updatesOf(request, entityId)[0];
+const updatesOf = (
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  entityId: string,
+) =>
+  parsePinnedOperationCatalog(
     request.view.projections.operation.payload,
-  ).find(
+  ).filter(
     (op): op is RegisteredRecordOperationDefinition =>
       op.lifecycle === 'active' &&
       op.effect.kind === 'updateRecordEffect' &&
-      op.effect.entity.targetId === entityId &&
-      startingValues(
-        (op as RegisteredRecordOperationDefinition).inputContract
-          ?.resolvedValues,
-      ).length > 0,
+      op.effect.entity.targetId === entityId,
   );
-}
 
 /** A read of more rows than this is no mark-up table. */
 const MAXIMUM_MARK_UP_ROWS = 1_000;
@@ -7030,9 +7130,11 @@ async function resolveStartingValues(
   {
     relinked = null,
     fill,
+    reads,
   }: {
     readonly relinked?: string | null;
     readonly fill?: StartingFill | undefined;
+    readonly reads?: StartReads | undefined;
   } = {},
 ): Promise<MutationInput> {
   const rules = startingValues(definition.inputContract?.resolvedValues);
@@ -7054,6 +7156,9 @@ async function resolveStartingValues(
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   const old = prior?.values;
   const patch = { ...input.patch };
+  /** The links changed in this transaction, by a person or because they start
+   * from one that was. */
+  const relinks = new Set(relinked === null ? [] : [relinked]);
   /** D1: a record or a line that stands on an invoice is not filled in. */
   let mayFill: boolean | undefined;
   const fillable = async () =>
@@ -7082,9 +7187,20 @@ async function resolveStartingValues(
     return { ...old, ...written };
   };
   for (const rule of rules) {
-    const { fieldId, basisFieldId, referenceValueFieldId } = rule;
-    delete patch[basisFieldId];
-    delete patch[referenceValueFieldId];
+    for (const id of startingEvidence(rule)) delete patch[id];
+    if (rule.places) {
+      input = await startFromPlaces(client, storage, entity, rule, input, {
+        prior,
+        patch,
+        relinks,
+        fill,
+        fillable,
+        reads,
+      });
+      continue;
+    }
+    const { fieldId, basisFieldId } = rule;
+    const referenceValueFieldId = rule.referenceValueFieldId!;
     const own =
       rule.relationId === undefined
         ? await image([
@@ -7099,13 +7215,12 @@ async function resolveStartingValues(
     const kept = old?.[referenceValueFieldId] ?? null;
     // Only the link the value came from: a change of the other one is no
     // reason to read a price again that nobody touched.
+    const moved = rule.relationId !== undefined && relinks.has(rule.relationId);
     const otherwiseMoved =
-      relinked !== null &&
-      rule.relationId !== relinked &&
+      !moved &&
       rule.otherwise?.kind === 'linked' &&
-      rule.otherwise.relationId === relinked &&
+      relinks.has(rule.otherwise.relationId) &&
       notTypedOver(old?.[basisFieldId]) === rule.names.otherwise;
-    const moved = relinked !== null && rule.relationId === relinked;
     if (old && !moved && !otherwiseMoved && current !== null) {
       // Nothing is looked up again: only what the evidence says can change.
       // It is also put right where it was left behind: the value was edited
@@ -7252,6 +7367,383 @@ async function resolveStartingValues(
   return { ...input, patch };
 }
 
+interface PlacesWrite {
+  readonly prior: RawRecord | null;
+  /** The patch of this write; the value and its evidence are put in it. */
+  readonly patch: Record<string, ImmutableJsonValue>;
+  readonly relinks: Set<string>;
+  readonly fill: StartingFill | undefined;
+  readonly fillable: () => Promise<boolean>;
+  readonly reads: StartReads | undefined;
+}
+
+/**
+ * LINK-START-1: one link, choice, text and the like, or a value from several
+ * places. The same promises as above, with one difference: whether a person
+ * chose it is told by the evidence alone.
+ *
+ * - Empty: the first place that has a value the writer may read.
+ * - Chosen by a person: it stays, and so does a link a person took away.
+ * - The link it came through was changed: what nobody chose follows, from that
+ *   place on, also to empty. A place after the one it came from moves nothing.
+ */
+async function startFromPlaces(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  input: MutationInput,
+  { prior, patch, relinks, fill, fillable, reads }: PlacesWrite,
+): Promise<MutationInput> {
+  const { fieldId, basisFieldId, referenceValueFieldId, linkTo } = rule;
+  const places = rule.places!;
+  // Fixed when the record was made: nobody writes it afterwards.
+  if (prior && rule.once) return input;
+  const old = prior?.values;
+  const links = prior
+    ? await storedLinks(client, storage, entity, input, [
+        ...places.map(({ relationId }) => relationId),
+        ...(linkTo === undefined ? [] : [fieldId]),
+      ])
+    : input.relations;
+  const before =
+    linkTo === undefined ? (old?.[fieldId] ?? null) : (links[fieldId] ?? null);
+  const wanted: ImmutableJsonValue =
+    linkTo !== undefined
+      ? before
+      : Object.hasOwn(patch, fieldId)
+        ? (patch[fieldId] ?? null)
+        : before;
+  const current = wanted === '' ? null : wanted;
+  const said = old?.[basisFieldId] ?? null;
+  const names = namesOf(rule);
+  const look = (from: number) =>
+    readPlaces(client, storage, entity, rule, input, links, from, reads);
+  const say = (basis: string | null, value: ImmutableJsonValue) => {
+    patch[basisFieldId] = basis;
+    if (referenceValueFieldId !== undefined)
+      patch[referenceValueFieldId] = value;
+  };
+  // A person has just set or taken away this very link.
+  const setNow = linkTo !== undefined && relinks.has(fieldId);
+  if (setNow && current === null) {
+    if (fill) fill.made = true;
+    say(LEFT_EMPTY, null);
+    return input;
+  }
+  const cameFrom = places.findIndex(({ name }) => name === said);
+  const movedAt = setNow
+    ? -1
+    : places.findIndex(({ relationId }) => relinks.has(relationId));
+  const chosen = saysChosen(said) || (said === null && current !== null);
+  const follows =
+    prior !== null &&
+    movedAt >= 0 &&
+    !chosen &&
+    samePlaceValue(current, before) &&
+    (cameFrom < 0 || movedAt <= cameFrom);
+  if (current !== null && !follows) {
+    if (prior && !setNow && samePlaceValue(current, before)) return input;
+    const found = await look(0);
+    if (fill && setNow) fill.made = true;
+    say(
+      found.value !== null && samePlaceValue(found.value, current)
+        ? found.basis
+        : chosenByPerson(found.value === null ? null : found.basis, names),
+      found.value === null || typeof found.value === 'object'
+        ? null
+        : found.value,
+    );
+    return input;
+  }
+  // Emptied in this very write by a person, or taken away before.
+  const emptied =
+    linkTo === undefined &&
+    before !== null &&
+    current === null &&
+    Object.hasOwn(input.patch, fieldId) &&
+    !fill?.staged;
+  if (prior && !emptied) {
+    if (said === LEFT_EMPTY) return input;
+    if (!(await fillable())) {
+      if (before !== null && current === null) say(null, null);
+      return input;
+    }
+  }
+  const found = await look(follows && cameFrom >= 0 ? movedAt : 0);
+  const required =
+    linkTo === undefined
+      ? entity.columns.some(
+          (column) => column.canonicalFieldId === fieldId && !column.nullable,
+        )
+      : !resolvedRelation(storage, fieldId).relationColumn.nullable;
+  if (found.value === null && required)
+    throw failure(
+      'MODULE_STARTING_VALUE_REFUSED',
+      `${found.basis ?? 'Nothing was found'}, and this must be filled in. Choose it yourself.`,
+      fieldId,
+    );
+  // A person who changes something else is told nothing new.
+  if (
+    prior &&
+    samePlaceValue(found.value, before) &&
+    found.basis === said &&
+    !emptied
+  )
+    return input;
+  if (prior && !emptied && fill) fill.made = true;
+  say(found.basis, typeof found.value === 'object' ? null : found.value);
+  if (linkTo === undefined) {
+    patch[fieldId] = found.value;
+    return input;
+  }
+  const target = found.value as string | null;
+  if (!prior)
+    return target === null
+      ? input
+      : {
+          ...input,
+          relations: Object.freeze({ ...input.relations, [fieldId]: target }),
+        };
+  if (samePlaceValue(target, before)) return input;
+  const relation = resolvedRelation(storage, fieldId);
+  if (target !== null)
+    await requireRelationTarget(
+      client,
+      storage,
+      relation,
+      target,
+      [],
+      await startCompany(client, entity, input),
+    );
+  relinks.add(fieldId);
+  return {
+    ...input,
+    startedLinks: Object.freeze({
+      ...input.startedLinks,
+      [fieldId]: Object.freeze({
+        column: relation.relationColumn.physicalName,
+        target,
+        before: before as string | null,
+      }),
+    }),
+  };
+}
+
+/** The company of the record that is written; null on a shared one. */
+const startCompany = async (
+  client: PoolClient,
+  entity: StorageEntity,
+  input: MutationInput,
+): Promise<string | null> =>
+  !entity.legalEntity
+    ? null
+    : (input.editCompany ??
+      writerCompany(entity, input) ??
+      (definitionCreates(input)
+        ? null
+        : await readRecordCompany(client, entity, input.recordId)));
+
+/** The links of a saved record, as this write leaves them. */
+async function storedLinks(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  relationIds: readonly string[],
+): Promise<Readonly<Record<string, string | null>>> {
+  const wanted = [...new Set(relationIds)];
+  const values: unknown[] = [input.recordId];
+  const { rows } = await client.query<Record<string, string | null>>(
+    `SELECT ${wanted
+      .map(
+        (id, at) =>
+          `${quoted(resolvedRelation(storage, id).relationColumn.physicalName)}::text AS l${String(at)}`,
+      )
+      .join(', ')}
+       FROM ${resolvedTable(entity)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(entity.recordIdentity.column)} = $1::uuid
+        ${editCompanyClause(entity, values, input.editCompany)}`,
+    values,
+  );
+  return Object.fromEntries(
+    wanted.map((id, at) => {
+      const started = input.startedLinks?.[id];
+      return [
+        id,
+        started ? started.target : (rows[0]?.[`l${String(at)}`] ?? null),
+      ];
+    }),
+  );
+}
+
+/** What the places give, asked in the owner's order from `from` on. */
+async function readPlaces(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  input: MutationInput,
+  links: Readonly<Record<string, string | null>>,
+  from: number,
+  reads: StartReads | undefined,
+): Promise<{
+  readonly value: ImmutableJsonValue;
+  readonly basis: string | null;
+}> {
+  const company = await startCompany(client, entity, input);
+  const asked: { name: string; why?: PlaceRefusal }[] = [];
+  const amount = (source: ImmutableJsonValue) =>
+    rule.decimal
+      ? startingValueOf(rule, { source: source as string | number }).value
+      : source;
+  for (const place of rule.places!.slice(from)) {
+    const answer = await readPlace(
+      client,
+      storage,
+      rule,
+      place,
+      links[place.relationId] ?? null,
+      company,
+      reads,
+    );
+    if (answer.value !== null && answer.value !== '')
+      return {
+        value: amount(answer.value as ImmutableJsonValue),
+        basis: place.name,
+      };
+    asked.push({
+      name: place.name,
+      ...(answer.why === undefined ? {} : { why: answer.why }),
+    });
+    // The next place is only for where this one has nothing, and that is not
+    // known to this person.
+    if (answer.why === 'unseen')
+      return { value: null, basis: nothingInPlaces(asked, namesOf(rule)) };
+  }
+  return rule.otherwise?.kind === 'fixed'
+    ? {
+        value: startingValueOf(rule, {
+          source: null,
+          otherwise: rule.otherwise.value,
+        }).value,
+        basis: rule.names.otherwise ?? null,
+      }
+    : { value: null, basis: nothingInPlaces(asked, namesOf(rule)) };
+}
+
+/** One place: the linked record, or the one it links to in turn. */
+async function readPlace(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  rule: CompiledStartingValue,
+  place: NonNullable<CompiledStartingValue['places']>[number],
+  linked: string | null,
+  company: string | null,
+  reads: StartReads | undefined,
+): Promise<PlaceAnswer> {
+  const { linkTo } = rule;
+  /** Null: not in this company, or not theirs to read. */
+  const open = async (
+    entityId: string,
+    recordId: string,
+    fieldIds: readonly string[],
+    relationIds: readonly string[],
+  ): Promise<
+    | { readonly why: PlaceRefusal }
+    | {
+        readonly record: RawRecord;
+        readonly links: Readonly<Record<string, string | null>>;
+      }
+  > => {
+    const entity = requiredEntity(storage, entityId);
+    if (
+      !reads ||
+      !(await reads(client, storage, { entityId, recordId, fieldIds, company }))
+    )
+      return { why: 'unseen' };
+    const values: unknown[] = [recordId];
+    const predicates = [
+      'tenant_id = north_star_internal.trusted_tenant_id()',
+      'environment_id = north_star_internal.trusted_environment_id()',
+      `${quoted(entity.recordIdentity.column)} = $1::uuid`,
+    ];
+    if (entity.legalEntity)
+      predicates.push(
+        `${quoted(entity.legalEntity.column)} = ${parameter(values, company)}::uuid`,
+      );
+    const columns = relationIds.map(
+      (id) => resolvedRelation(storage, id).relationColumn.physicalName,
+    );
+    const { rows } = await client.query<QueryResultRow>(
+      selectSql(
+        entity,
+        predicates,
+        // As a linked record a formula reads (`readHeaderOperands`).
+        entity.confirmedFact ? 'LIMIT 1' : 'LIMIT 1 FOR KEY SHARE',
+        columns,
+      ),
+      values,
+    );
+    const row = rows[0];
+    if (!row) return { why: 'company' };
+    return {
+      record: rawRecord(entity, row),
+      links: Object.fromEntries(
+        relationIds.map((id, at) => {
+          const value: unknown = row[columns[at]!];
+          return [id, typeof value === 'string' ? value : null];
+        }),
+      ),
+    };
+  };
+  if (linked === null) return { value: null };
+  const fieldIds = linkTo === undefined ? [place.fieldId] : [];
+  const wanted = linkTo === undefined ? [] : [place.fieldId];
+  let at = await open(
+    place.viaEntityId,
+    linked,
+    place.through === undefined ? fieldIds : [],
+    place.through === undefined ? wanted : [place.through],
+  );
+  if ('why' in at) return { value: null, why: at.why };
+  if (place.through !== undefined) {
+    const further = at.links[place.through] ?? null;
+    if (further === null) return { value: null };
+    at = await open(place.entityId, further, fieldIds, wanted);
+    if ('why' in at) return { value: null, why: at.why };
+  }
+  if (linkTo !== undefined) {
+    const target = at.links[place.fieldId] ?? null;
+    if (target === null) return { value: null };
+    const named = await open(linkTo, target, [], []);
+    if ('why' in named) return { value: null, why: named.why };
+    return named.record.archivedAt === null
+      ? { value: target }
+      : { value: null, why: 'archived' };
+  }
+  const value = at.record.values[place.fieldId] ?? null;
+  if (value === null) return { value: null };
+  if (place.options) return { value: place.options[String(value)] ?? null };
+  const moment = SavedDateTimeSchema.safeParse(value);
+  if (moment.success) {
+    const { zoneSource } = moment.data;
+    return zoneSource.kind === 'companyBusinessCalendar' &&
+      company !== null &&
+      zoneSource.companyId !== company
+      ? { value: null, why: 'company' }
+      : { value: value as PlaceAnswer['value'] };
+  }
+  const address = SavedAddressSchema.safeParse(value);
+  return {
+    value: (address.success
+      ? addressJson({ ...address.data, revision: randomUUID() })
+      : value) as PlaceAnswer['value'],
+  };
+}
+
 /**
  * MARKUP-1: the evidence of a price whose cost on the same record changed: the
  * price stays, and what it would be now is said with it, or that it is what
@@ -7286,7 +7778,7 @@ async function sinceSaid(
   if (now.value !== null && sameStartingValue(now.value, current))
     return {
       [rule.basisFieldId]: now.basis,
-      [rule.referenceValueFieldId]: now.value,
+      [rule.referenceValueFieldId!]: now.value,
     };
   return {
     [rule.basisFieldId]: sinceThen(
@@ -7356,11 +7848,21 @@ async function withSinceSaid(
  * looked-up one again when it is the same amount, else typed over it.
  */
 function basisOfTyped(
-  rule: Pick<CompiledStartingValue, 'basisFieldId' | 'referenceValueFieldId'>,
+  rule: Pick<
+    CompiledStartingValue,
+    'fieldId' | 'basisFieldId' | 'referenceValueFieldId'
+  > & { readonly places?: unknown },
   old: RawRecord['values'],
   current: ImmutableJsonValue,
 ): string | null {
-  const kept = old[rule.referenceValueFieldId] ?? null;
+  if (rule.places) {
+    const said = old[rule.basisFieldId];
+    if (current === null) return null;
+    if (samePlaceValue(current, old[rule.fieldId]))
+      return typeof said === 'string' ? said : null;
+    return chosenByPerson(null, []);
+  }
+  const kept = old[rule.referenceValueFieldId!] ?? null;
   const before = notTypedOver(old[rule.basisFieldId]);
   if (current === null) return null;
   if (kept === null) return TYPED_ONLY;
@@ -7392,7 +7894,11 @@ async function evidenceOfMoved(
         )
       : []),
     ...former,
-  ].filter((rule) => Object.hasOwn(input.patch, rule.fieldId));
+  ].filter(
+    (rule) =>
+      Object.hasOwn(input.patch, rule.fieldId) ||
+      input.relinked === rule.fieldId,
+  );
   if (!written.length) return {};
   const old = (
     prior ??
@@ -7410,12 +7916,14 @@ async function evidenceOfMoved(
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   return Object.fromEntries(
     written.flatMap((rule) => {
-      const basis = basisOfTyped(rule, old, input.patch[rule.fieldId]!);
+      const basis =
+        input.relinked === rule.fieldId
+          ? chosenByPerson(null, [])
+          : basisOfTyped(rule, old, input.patch[rule.fieldId]!);
       // Nothing was ever looked up for this record: nothing to explain.
       if (
         former.some(({ fieldId }) => fieldId === rule.fieldId) &&
-        old[rule.referenceValueFieldId] == null &&
-        old[rule.basisFieldId] == null
+        startingEvidence(rule).every((id) => old[id] == null)
       )
         return [];
       return sameStartingValue(basis, old[rule.basisFieldId] ?? null)
@@ -7443,10 +7951,19 @@ async function refillAfterLinkSet(
   verifying: boolean,
   writeInvariants: BoundWriteInvariants,
   fill: StartingFill | undefined,
+  reads: StartReads,
 ): Promise<{
   readonly changes: readonly BusinessFieldChangeInput[];
 } | null> {
-  const update = startingUpdateOf(request, entity.entityId);
+  const { relationId } = written.linkSet!;
+  // LINK-START-1: while the rule is off, what the evidence says of a link a
+  // person changes is put right all the same: put on again, it would follow.
+  const evidence = formerEvidenceOf(request, entity).some(
+    (rule) => rule.fieldId === relationId,
+  );
+  const update =
+    startingUpdateOf(request, entity.entityId) ??
+    (evidence ? anyUpdateOf(request, entity.entityId) : undefined);
   if (!update) return null;
   const { recordId, editCompany } = written;
   const prior = await loadRawRecord(
@@ -7472,11 +7989,12 @@ async function refillAfterLinkSet(
       patch: {},
       relations: {},
       systemInput: null,
+      relinked: relationId,
       ...(editCompany ? { editCompany } : {}),
     },
-    { relinked: written.linkSet!.relationId, fill },
+    { relinked: relationId, fill, reads },
   );
-  if (!Object.keys(started.patch).length) return null;
+  if (!Object.keys(started.patch).length && !evidence) return null;
   const derived = await deriveStoredDecimals(
     client,
     storage,
@@ -7510,6 +8028,8 @@ async function refillAfterLinkSet(
     prepared.input,
     verifying,
   );
+  // The evidence said it already.
+  if (!Object.keys(prepared.input.patch).length) return null;
   await updateRecord(
     client,
     entity,
@@ -7652,7 +8172,11 @@ async function currencyAt(
   };
   for (const relationId of where.via) {
     const relation = resolvedRelation(storage, relationId);
+    const started: StartedLink | undefined =
+      recordId === null ? input.startedLinks?.[relationId] : undefined;
+    if (started && started.target === null) return null;
     const next: string | null =
+      started?.target ??
       (recordId === null ? input.relations[relationId] : null) ??
       (await stored(quoted(relation.relationColumn.physicalName)));
     if (next === null) return null;
@@ -7733,6 +8257,7 @@ async function resolveStoredValues(
     company: string | null,
   ) => Promise<void>,
   fill?: StartingFill,
+  reads?: StartReads,
 ): Promise<MutationInput> {
   input = await resolveStartingValues(
     client,
@@ -7741,7 +8266,7 @@ async function resolveStoredValues(
     definition,
     view,
     input,
-    { fill },
+    { fill, reads },
   );
   const rules: readonly CompiledPricedValue[] | undefined = pricedValues(
     definition.inputContract?.resolvedValues,
@@ -9612,7 +10137,8 @@ async function readHeaderOperands(
             ${editCompanyClause(entity, rowValues, input.editCompany)}`,
         rowValues,
       );
-      const value = row.rows[0]?.parent_record_id;
+      const started = input.startedLinks?.[relationId];
+      const value = started ? started.target : row.rows[0]?.parent_record_id;
       parentId = typeof value === 'string' ? value : null;
       const owner = row.rows[0]?.owner;
       company = typeof owner === 'string' ? owner : null;
@@ -10191,7 +10717,7 @@ async function prepareMutationOnClient(
   let kept: KeptAfter | null = null;
   let billed: KeptAfter | null = null;
   let dropped: BusinessFieldChangeInput | null = null;
-  const prepared = await prepareMutationBody(
+  let prepared = await prepareMutationBody(
     grant,
     client,
     request,
@@ -10203,6 +10729,23 @@ async function prepareMutationOnClient(
     writeInvariants,
     authorizeAggregate,
   );
+  // LINK-START-1: a link that starts is told in the history as a chosen one.
+  const started = Object.entries(prepared.input.startedLinks ?? {});
+  if (started.length)
+    prepared = {
+      ...prepared,
+      changes: [
+        ...prepared.changes,
+        ...started.sort(compareEntry).map(([relationId, link]) =>
+          Object.freeze({
+            classification: 'INTERNAL' as const,
+            fieldId: auditFieldId(relationId),
+            newState: valueState(link.target),
+            oldState: valueState(link.before),
+          }),
+        ),
+      ],
+    };
   if (!verifying && entity.legalEntity) {
     const { effect } = request.definition;
     // SERVICE-DUE-1: an automation waits as the button does: while one
@@ -14178,6 +14721,8 @@ async function updateRecord(
   }
   const values: unknown[] = [];
   const assignments = columnAssignments(entity, input, values);
+  for (const { column, target } of Object.values(input.startedLinks ?? {}))
+    assignments.push(`${quoted(column)} = ${parameter(values, target)}::uuid`);
   assignments.push(
     `${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1`,
   );
