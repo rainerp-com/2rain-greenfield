@@ -143,9 +143,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       VALUES(t,e,a.company_id,tx,'neutralTransfer'); END IF; END $$;
 
 -- What stands where of one item, and of one lot or serial number where it is followed by one:
--- the pieces the movements put there, and the units that name the place and are not out. The
--- piece of a unit that is out stands at its out place; one that left before its role moved
--- stock left its piece behind, and counts (booking_stock_booked). goes_out: a place that units
+-- the pieces the movements put there, and the units that stand there: one that is out at the
+-- place it was taken to, where its piece is, any other at the place it names. One that left
+-- before its role moved stock left its piece behind (booking_stock_booked). goes_out: a place that units
 -- of this item name as the one they are at when they are out. moves: how often it moved there.
 CREATE FUNCTION north_star_internal.unit_place_counts(t uuid,e uuid,r uuid,c uuid,of_item uuid,own text)
 RETURNS TABLE(place uuid,pieces numeric,units bigint,goes_out boolean,moves bigint)
@@ -162,6 +162,8 @@ DECLARE fact record; link jsonb; away uuid[]; parts text[]; BEGIN
       AND u.archived_at IS NULL AND u.record_id<>ALL($6) %s',link->>'place',link->>'tab',link->>'item',
       CASE WHEN own IS NULL THEN '' WHEN link->'numbers'='[]' THEN 'AND false'
         ELSE format('AND north_star_internal.stock_number_key(u.%I::text)=$5',link#>>'{numbers,0}') END); END LOOP;
+  parts:=parts||format('SELECT h.location_id,0,1,false,0 FROM north_star_internal.%s h WHERE h.is_out AND h.item_id=$4',
+    CASE WHEN own IS NULL THEN 'booking_stock_held($1,$2,$7,$3,NULL,NULL)' ELSE 'booking_stock_numbers($1,$2,$7,$3,NULL,NULL,$5)' END);
   FOR link IN SELECT DISTINCT jsonb_build_object('tab',ent->>'physicalTableName','item',i#>>'{relationColumn,physicalName}','out',o#>>'{relationColumn,physicalName}')
       FROM (SELECT north_star_internal.inventory_stock_plan(t,e,r) AS doc) plan, jsonb_array_elements(plan.doc#>'{documentStock,operations}') op,
         jsonb_array_elements(plan.doc->'entities') ent,jsonb_array_elements(plan.doc->'relations') i,jsonb_array_elements(plan.doc->'relations') o
@@ -170,7 +172,7 @@ DECLARE fact record; link jsonb; away uuid[]; parts text[]; BEGIN
     parts:=parts||format('SELECT DISTINCT u.%I,0::numeric,0,true,0 FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.%I)=($1,$2,$3,$4)
       AND u.archived_at IS NULL',link->>'out',link->>'tab',link->>'item'); END LOOP;
   RETURN QUERY EXECUTE 'SELECT x.place,sum(x.piece),sum(x.unit),bool_or(x.outs),sum(x.moved) FROM ('||array_to_string(parts,' UNION ALL ')||') x(place,piece,unit,outs,moved)
-    WHERE x.place IS NOT NULL GROUP BY 1' USING t,e,c,of_item,own,away; END $$;
+    WHERE x.place IS NOT NULL GROUP BY 1' USING t,e,c,of_item,own,away,r; END $$;
 
 -- One unit as its links say it now, by the link that names its place: its item, that place, its
 -- out place, whether the item is followed by lot or serial number, and the unit's own number.

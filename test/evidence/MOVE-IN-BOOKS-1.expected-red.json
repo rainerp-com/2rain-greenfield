@@ -103,6 +103,33 @@
       ]
     },
     {
+      "name": "mib-place-out-piece",
+      "claim": "The piece of a unit that is out is not free at the place where it is out.",
+      "file": "db/migrations/0327_move_in_books.sql",
+      "original": " h WHERE h.is_out AND h.item_id=$4'",
+      "replacement": " h WHERE false AND h.item_id=$4'",
+      "test": {
+        "files": ["test/postgres/kept-at-change.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "the piece of a unit that is out is not free at the place where it is out",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "no unit is kept on the piece of another one that is out there",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/kept-at-change.test.ts",
+          "name": "by number: a serial is asked for itself, a lot is counted",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
       "name": "mib-place-number",
       "claim": "An item followed by number is asked by that number, not by how many there are.",
       "file": "db/migrations/0327_move_in_books.sql",
