@@ -277,7 +277,7 @@ test(
           // Renamed while the link is open: the same paper, still to be signed.
           const customer = await f.world.read('party', f.morgan);
           const was = String(customer.values[PARTY_NAME]);
-          assert.ok(text.includes(`Customer · Name: ${was}`), text);
+          assert.ok(text.includes(`Customer · Party name: ${was}`), text);
           await update('party', f.morgan, { name: 'Maple Farm' });
           assert.ok(
             Buffer.from((await f.read(invite.handle)).rows[0]!.bytes).equals(
