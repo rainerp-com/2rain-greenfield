@@ -29,8 +29,8 @@ A button that makes a record at every press (no tie is stored); one that makes a
 ## Design read: REVISE at 22208232f, five points, cured
 1 which press: claim 1. 2 stored facts: claim 1, `press_made`. 3 missing facts: claim 2, `press_touched`. 4 locks and order: claim 3. 5 what is told: claim 4. Its small points: both closed lists hold the row; a kept cost plan is said below.
 
-## Code review: REVISE at 04deecccb, one point, cured
-B1, what was called off by hand stopped the undo of the others: a slip counts as over by the call-off the design names for it; `namedBy` and `press_touched` leave out all that the press made. Red first in `start-undo-stock.test.ts`.
+## Code review: REVISE at 04deecccb, one point, cured; ACCEPT at 4ea77774b
+B1, what was called off by hand stopped the undo of the others: a slip counts as over by the call-off the design names for it; `namedBy` and `press_touched` leave out all that the press made. Red first in `start-undo-stock.test.ts`. After the ACCEPT only the written type of `parentOf` (the production build asked for it) and this record changed.
 
 ## Decisions
 - One of the records called off by hand before: said in the list, the others are taken back; so too a slip discarded or a follower cancelled by hand.
@@ -42,7 +42,7 @@ B1, what was called off by hand stopped the undo of the others: a slip counts as
 - When a call-off's own rule refuses, the page shows that rule's words, not which record it was.
 - A cost plan kept by the pressed record's own move stays the baseline after an undo and a new press.
 - `press_made` matches the transaction number; after a logical restore of a database those start anew.
-- From the code review: a way back that itself releases holds takes stock keys after the rows (at worst a deadlock and a retry); a record of another press that is called off but not archived still stops the undo.
+- From the code review: a way back that itself releases holds takes stock keys after the rows (at worst a deadlock and a retry); a record of another press that is called off but not archived still stops the undo; one brought back by hand between the second read and the commit stays standing.
 - Papers, signatures, messages and stock are not named by their kind, only that something stands there.
 
 ## Controls
