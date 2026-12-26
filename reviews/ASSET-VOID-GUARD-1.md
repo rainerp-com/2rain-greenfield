@@ -1,4 +1,22 @@
 Verdict: ACCEPT
+Read at b19cdbc2684f6a538599e1a0ce65a440fe37e256 (second, short read of a8643fb93..b19cdbc26). Read only with git; nothing was run.
+
+## Second read: no blocking point
+1. **Last texts, nothing lost.** Compared line by line: `fixed_asset_review` is 0206's text (its only one, also on BATCH-275) plus one line, for `put`; `fixed_asset_register` is 0206's plus one line; `fixed_asset_source_guard` is 0212's plus the guard already read, with new words. The new `fixed_asset_cost_stays` only reads and refuses, by tenant, environment and company; closed to PUBLIC and called only from the two definer functions. Grants, owner and `search_path` stay.
+2. **The migration stops on the right thing only:** an asset that is not withdrawn AND whose own journal still waits for its reversal. Asset in service: it should stop too, because it could be scrapped afterwards. Withdrawn asset, or reversal already posted: goes through. The runner rolls the whole migration back, so nothing is half done.
+   - **A bill voided already, with its asset disposed of (-1,200.00): may still install.** A bill has no scheduled reversal, so it is not counted. The -1,200.00 stays until a bookkeeper's journal (old F4).
+3. **Supplier credit words:** true; they hold no amount and no company. The asset's number is still told only to who may read the register of the entry's company.
+4. **Tests and controls loosen nothing.** `fa-wiring-scrap-review` changes only its file; its text stands exactly once in 0327. All ten controls that point at 0327 find their text once, and none that still points at 0191, 0206, 0211 or 0212 lies in one of the three restated texts. `posting-rule-mirror-guards` still asks for the whole sentence, only the new one.
+5. **Locks:** unchanged. The new function takes none, and the register calls it after the source lock, so it reads fresh rows. The review took none before and takes none now.
+
+### Filed (no round)
+- The stop says "settle those sold or scrapped by hand". What that means: on the OLD version post the waiting reversal once its day has come, then correct the asset account by journal. If the day is still ahead, that database waits until then. One sentence in the record is enough; a kept database is expected to give 0.
+- The same words also answer an intercompany reversal, a posting rule's reverse and a waiting reversal, where perhaps no supplier is owed. Harmless.
+- Record: `@@GATES@@` is still open; "No table, grant or new function" and "only the two functions" are out of date (three restated, one new); the first item under its Filed (one more sentence) is done.
+- Join, in addition to the list below: `FIXED-ASSETS-WIRING-1.expected-red.json` (tenth control entry) and `test/postgres/fixed-assets.test.ts` also name the file 0327; run `test/postgres/fixed-assets-product` for the changed review.
+
+---
+# First read, at a8643fb93 (F1, F2, F3 and F5 are answered since)
 Read at a8643fb931f93de9fb77af3531aeac9a9c9b99b6, base e581dd90f (packet/BATCH-274). Read only with git; nothing was run.
 
 ## Blocking points
