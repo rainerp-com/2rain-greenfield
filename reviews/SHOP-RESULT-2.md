@@ -1,5 +1,33 @@
-Verdict: REVISE
-29ce202490995eb0fe2e83f10d0523e8d6aaa097
+Verdict: ACCEPT
+e91edda585f011206fec2b8e68918cc98e4a4399
+
+Reread, read only; nothing was run. Read from 29ce202490 (first round, REVISE with one point) to this commit: 14 files. No change in packages, apps or scripts; the only product change is in 0326.
+
+## Reread
+
+**B1 is cured at the cause.** The proof of the price difference now stands in `ledger_mark_copied` (0326:143-153), which the writer asks before it asks whether the live release knows the kind (0325, `ledger_write_entry`). It holds only for an issue with a `credit.issue` claim of the same record, made in the same transaction (the claim is written before the entry, 0317:1022), and only for a mark that stands on goods of this company that went back; tenant, environment and company are in both reads. A job is never among these marks, so a job is still asked. The restated `ledger_mark_derived` is gone and 0325's text stands; the schema picture has the new text of the one and 0325's text of the other.
+- Test: `goods-marks-credit`, "the owner rolled the kind back". It turns the kind on and rolls it back through Customize, not by a shortcut. Goods of 100.00 from North, 90.00 credited: North 10.00; void: 0.00. By reading, without the new branch the press ends in `ledger.dimensionKind`; the control `goods-credit-copied` removes it and declares exactly that word.
+
+**Every path that asks for the kind.** In force at this commit are: the one writer; the check of months at an issue; the hand-made journal; the page of a journal's reversal by hand (0278, it says "Not shown" and refuses nothing); the trigger and the page's name (0326).
+- Release of held goods, part back, count, later cost, finish and months: proved as copied first. Whole undos and voids use the stored sets; the writer asks no mark when it has the original entry. The trigger with no kind in the release returns without a mark. The months at an issue and the journal work with the marks of the live release itself, so there is nothing old to ask.
+- No other writer of this packet is stopped by a rollback.
+- One older path is, see the first filed point. It is in the base (slice 1a) and not touched here; my first round said by mistake that it was fine.
+
+**The rest of the change.** `goods-marks-taken` proves with figures that the link on a slip's own line comes before the job and the shelf (7.00 to South, both others North): a filed point of round 1 is settled. The CI file only moves shards between jobs. All 44 controls on 0326 have their original exactly once. `job-chosen-is-still-asked` now opens the new branch for every issue, which is the danger that branch brings: right.
+
+**`late-cost-on-its-record` fails for the right reason.** The planted fault books the later cost of goods gone without their record. The put back then finds 15.00 out and 15.00 back on the record, but not the 6.00 and its undo: "the put back did not net the part on its record". That follows from the planted fault only. The earlier words ("did not reconcile") were out of date before this packet: since BATCH-261 (45eadf4b66) the test undoes the later cost before it asserts, so the books agree again when the put back is checked.
+
+## Filed at the reread (no round)
+- Follow-up for slice 1a, worth its own small packet: after a rollback, a customer's credit of invoice lines finds the marks by the live release's links (`open_item_marked_facts`, 0325:84). Such a credit is booked without the mark, so the income stays on North; and where the invoice has marked months it is refused (`recognition.creditRecord`, 0325:238). The lane found this and wrote it down.
+- Still open and harmless, all listed in the record: no test with two kinds at once, or with the link on the slip or on a count's own paper; no shop column on the page of a count's undo; the proof of a later cost can walk all movements of an item.
+- 29 older controls that now point at 0326 were not run red by the lane; they can run.
+
+## Test wanted
+None beyond the full CI run of the batch.
+
+---
+
+# First round, at 29ce202490995eb0fe2e83f10d0523e8d6aaa097: REVISE
 
 Read only; nothing was run. Base 4305e55481, 56 files, one migration (0326). One blocking point, small. Everything else holds by reading.
 
