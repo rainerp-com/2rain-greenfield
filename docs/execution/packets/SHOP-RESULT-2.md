@@ -1,6 +1,6 @@
 # SHOP-RESULT-2 — The marks on goods: sold, used, back, counted, scrapped, later costs, price difference, finished
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/SHOP-RESULT-2` from `packet/SHOP-RESULT-1A` 4305e5548. Critical: money, one migration (0326, provisional). Design: SHOP-RESULT-1, slice 2, whole. "Shop" is only an example; the company names its own kind. No question is open here; no role, permission, account kind, table or tax rule is new. One new question of the stock pages is granted to the runtime: `platform.stock_marks_shown`, which answers only names this person may read.
 
