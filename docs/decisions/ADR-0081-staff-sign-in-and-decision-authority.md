@@ -540,5 +540,8 @@ in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held o
   above). Closing one stops a prepared change too.
 - APPROVE-BY-AMOUNT-1 (0300): `approvalAmount`, who approves depends on the amount, waits for a row of its
   own the same way, and its author needs the owner seat, as naming an approver does.
+- SOLE-GIVER-1 (0353, owner 2026-12-26): the only person of a company who may give roles may give themself
+  a role that holds a right to correct clocked time and nothing else. Who counts as a second person is
+  0209's rule. Every other decision about oneself stays refused, and the history names each of these.
 - **Unchanged.** Who approves a design (another person, or the sole owner under 0209), who decides a
   record (0222), every permission, grant, limit and timeout.
