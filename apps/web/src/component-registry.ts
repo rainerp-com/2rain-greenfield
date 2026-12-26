@@ -4088,10 +4088,12 @@ function roleTicks(role: StaffRoleScreen): string {
           (tick) =>
             ticked.includes(tick) ||
             (role.ticksOffered ?? ROLE_CHOICE_ORDER).includes(tick),
-        ).map(
-          (tick) =>
-            `<label><input type="checkbox" name="previewRoleChoice" value="${tick}"${ticked.includes(tick) ? ' checked' : ''}> ${escapeHtml(ROLE_CHOICE_LABELS[tick])}</label>`,
-        ).join('') +
+        )
+          .map(
+            (tick) =>
+              `<label><input type="checkbox" name="previewRoleChoice" value="${tick}"${ticked.includes(tick) ? ' checked' : ''}> ${escapeHtml(ROLE_CHOICE_LABELS[tick])}</label>`,
+          )
+          .join('') +
         `<p>${escapeHtml(ROLE_CHOICES_BESIDE)}</p>` +
         (role.ownFields ? `<p>${escapeHtml(role.ownFields)}</p>` : '')
       : `<p>${escapeHtml(ROLE_CHOICES_CLOSED)}</p>`) +
