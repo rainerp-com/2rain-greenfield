@@ -496,6 +496,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'what work starts together with is read live each time a work plan is worked out; nothing is stored',
   },
+  'surfaces[].calendarResourceRows.body.sources[].also[].relationId': {
+    class: 'emit',
+    reason:
+      'what work needs beside its first machine or person is read live each time a work plan is worked out; nothing is stored',
+  },
   'surfaces[].composition.actions[].inputs[].eligibility.relationId': {
     class: 'emit',
     reason: 'picker eligibility, read live',

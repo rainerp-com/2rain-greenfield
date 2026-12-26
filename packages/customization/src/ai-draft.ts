@@ -862,18 +862,23 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               entity: o.entityId,
               label: o.label,
               links: o.links.map(
-                ({ id, label, resourceLabel, hasHours, hours }) => ({
+                ({ id, label, resourceLabel, hasHours, hours, says }) => ({
                   id,
                   label,
                   resourceLabel,
                   hasHours,
                   hours,
+                  ...(says.length && {
+                    says: says.map((c) => ({ id: c.id, label: c.label })),
+                  }),
                 }),
               ),
               neededFields: o.hours,
               dates: o.dates,
               wholeNumbers: o.numbers,
               waitsFor: o.waits,
+              writtenDates: o.written.map((d) => d.id),
+              says: o.says.map((c) => ({ id: c.id, label: c.label })),
               stages: o.stages,
               plan: o.plan
                 ? {

@@ -3,6 +3,8 @@ import { z } from 'zod';
 import {
   CanonicalIdSchema,
   SurfaceTimelineSchema,
+  datesHeldElsewhere,
+  planPlaces,
   TimelineBodySchema,
   derivedStateFieldId,
   normalizeApplicationPackage,
@@ -13,6 +15,7 @@ import {
   workPlansOf,
   type BoardSource,
   type PlannedWorkSource,
+  type PlanSays,
   type TimelineBody,
 } from '@north-star/canonical-model';
 import { collectionOffer, type BoardCheck } from './board-revision.js';
@@ -58,7 +61,11 @@ export const WORK_PLAN_OPTIONS = [
   'priorityFieldId',
   'sinceFieldId',
   'resourceHoursFieldId',
+  'startFieldId',
+  'endFieldId',
 ] as const;
+/** SHOP-PLAN-2: how many machines or people beside the first one. */
+export const WORK_PLAN_ALSO = 5;
 const optional = z.string().max(240).optional();
 /** What the Customize form and the AI drafter both submit. */
 export const WorkPlanDraft = z.strictObject({
@@ -77,6 +84,26 @@ export const WorkPlanDraft = z.strictObject({
   priorityFieldId: optional,
   sinceFieldId: optional,
   resourceHoursFieldId: optional,
+  startFieldId: optional,
+  endFieldId: optional,
+  /** SHOP-PLAN-2: a listed `says` of the machine or person: the plan chooses
+   * one of them where nobody is chosen. */
+  anyOf: optional,
+  /** What each piece needs beside it, all at the same time; empty: nothing. */
+  also: z
+    .array(
+      z.strictObject({
+        relationId: id,
+        hoursFieldId: optional,
+        anyOf: optional,
+        resourceHoursFieldId: optional,
+      }),
+    )
+    .max(WORK_PLAN_ALSO)
+    .optional(),
+  clockedBy: z.enum(['', 'first', 'also', 'all']).optional(),
+  /** `all`, or a listed `says` of the work: it is not cut by a shift's end. */
+  whole: optional,
   stages: stages.optional(),
   lifecycle: z.enum(['active', 'retired']).optional(),
 });
@@ -98,6 +125,12 @@ export const WORK_PLAN_REFUSALS = {
     'Choose two different links: one for what it waits for, one for what it starts together with.',
   stages:
     'Give each stage one meaning at most, with at least one stage that means done and one that means agreed or started.',
+  places:
+    'Choose each link once: one for the first machine or person, one for each further one, and others for what it waits for or starts together with.',
+  anyHours:
+    'Choose the hours for {Link}: where the plan chooses who does it, the hours say on each {Owner} whether anybody is needed.',
+  written:
+    'The planned start and end need two dates of their own: not one the plan reads itself, and not one that a booking, a price or another rule uses.',
   second: '{Owner} already has a work plan. Change that one.',
   compile: 'The work plan does not fit the published app: {subject}.',
 } as const;
@@ -132,6 +165,9 @@ interface Choice {
   readonly id: string;
   readonly label: string;
 }
+interface SaysChoice extends Choice {
+  readonly says: PlanSays;
+}
 export interface WorkPlanOffer {
   readonly frame: Omit<TimelineBody, 'version' | 'sources' | 'axis' | 'facts'>;
   readonly entityId: string;
@@ -142,6 +178,10 @@ export interface WorkPlanOffer {
   /** Number fields that can say how many hours. */
   readonly hours: readonly Choice[];
   readonly dates: readonly Choice[];
+  /** SHOP-PLAN-2: dates the plan may write, for nothing else uses them. */
+  readonly written: readonly Choice[];
+  /** What a record of it can say: a yes/no, or one option of a choice. */
+  readonly says: readonly SaysChoice[];
   readonly numbers: readonly Choice[];
   /** Single links to its own type. */
   readonly waits: readonly Choice[];
@@ -157,6 +197,8 @@ export interface WorkPlanOffer {
     /** False: the resource type has no working hours to plan with yet. */
     readonly hasHours: boolean;
     readonly hours: readonly Choice[];
+    /** What the machine or person can say of itself, such as "Can weld". */
+    readonly says: readonly SaysChoice[];
   }[];
   /** The type records time, so hours done come from its clock. */
   readonly clocked: boolean;
@@ -185,6 +227,35 @@ function fieldsOf(
     )
     .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
 }
+/** Every yes/no and every option of a choice among the fields a read shows. */
+function saysOf(
+  source: Catalog,
+  entityId: string,
+  among: readonly string[],
+): SaysChoice[] {
+  return fieldsOf(
+    source,
+    entityId,
+    ['booleanFieldType', 'enumFieldType'],
+    among,
+  ).flatMap(({ id: fieldId, label }): SaysChoice[] => {
+    const type = source.fields!.find((f) => f.fieldId === fieldId)!
+      .fieldType as Row;
+    return type.kind === 'booleanFieldType'
+      ? [{ id: fieldId, label: `${label}: yes`, says: { fieldId } }]
+      : ((type.options ?? []) as Row[])
+          .filter((o) => o.lifecycle !== 'retired')
+          .map((o) => {
+            const optionId = String(o.optionId);
+            return {
+              id: optionId,
+              label: `${label}: ${String(o.label ?? optionId)}`,
+              says: { fieldId, optionId },
+            };
+          });
+  });
+}
+const saysId = (says: PlanSays) => says.optionId ?? says.fieldId;
 const HOURS = ['exactDecimalFieldType', 'integerFieldType'] as const;
 
 /** The type's plan, a live one before a retired one. */
@@ -208,12 +279,18 @@ function planOf(source: Catalog, entityId: string): WorkPlanOffer['plan'] {
   return plans.find((p) => p.lifecycle !== 'retired') ?? plans.at(-1) ?? null;
 }
 
+const selectedIn = (source: Catalog, queryId: string): readonly string[] => {
+  const query = source.queries.find((q) => q.queryId === queryId);
+  return query ? selectedFieldIds(query) : [];
+};
+
 /** Every record type a work plan can be made for, with what it may name. */
 export function workPlanOffers(
   definition: Readonly<Record<string, unknown>>,
 ): WorkPlanOffer[] {
   const source = definition as unknown as Catalog;
   const seen = new Set<string>();
+  let held: ReadonlySet<string> | undefined;
   return source.surfaces.flatMap((s): WorkPlanOffer[] => {
     const offer = s.list ? collectionOffer(source, String(s.surfaceId)) : null;
     if (!offer) return [];
@@ -243,6 +320,11 @@ export function workPlanOffers(
         found: calendar ? `${calendar.from} to ${calendar.to}` : null,
         hasHours: !!calendar,
         hours: fieldsOf(source, l.rowEntity, HOURS),
+        says: saysOf(
+          source,
+          l.rowEntity,
+          selectedIn(source, (diary?.row ?? l.row).resourceGetQueryId),
+        ),
       };
     });
     const hours = fieldsOf(source, entityId, HOURS, reads);
@@ -254,6 +336,8 @@ export function workPlanOffers(
     )
       return [];
     seen.add(entityId);
+    const dates = fieldsOf(source, entityId, ['dateFieldType'], reads);
+    held ??= datesHeldElsewhere(source);
     return [
       {
         frame,
@@ -266,7 +350,9 @@ export function workPlanOffers(
           label: String(x.label ?? x.stateId),
         })),
         hours,
-        dates: fieldsOf(source, entityId, ['dateFieldType'], reads),
+        dates,
+        written: dates.filter((d) => !held!.has(d.id)),
+        says: saysOf(source, entityId, reads),
         numbers: fieldsOf(source, entityId, ['integerFieldType'], reads),
         waits: (source.relations ?? [])
           .filter(
@@ -307,6 +393,19 @@ export function workPlanChoices(body: TimelineBody) {
     ...Object.fromEntries(
       WORK_PLAN_OPTIONS.flatMap((key) => (s[key] ? [[key, s[key]]] : [])),
     ),
+    ...(s.anyOf && { anyOf: saysId(s.anyOf) }),
+    ...(s.also && {
+      also: s.also.map((p) => ({
+        relationId: p.relationId,
+        ...(p.hoursFieldId && { hoursFieldId: p.hoursFieldId }),
+        ...(p.anyOf && { anyOf: saysId(p.anyOf) }),
+        ...(p.resourceHoursFieldId && {
+          resourceHoursFieldId: p.resourceHoursFieldId,
+        }),
+      })),
+    }),
+    ...(s.clockedBy && { clockedBy: s.clockedBy }),
+    ...(s.whole && { whole: s.whole === 'all' ? 'all' : saysId(s.whole) }),
     stages: { quoted, agreed, started, done },
   } as Omit<WorkPlanDraftInput, 'kind' | 'label'> & {
     stages: Record<(typeof WORK_PHASES)[number], string[]>;
@@ -318,25 +417,29 @@ function bodyFor(
   draft: Omit<WorkPlanDraftInput, 'kind' | 'label'>,
 ): TimelineBody | WorkPlanProblem {
   const Owner = offer.label;
-  const link = offer.links.find((l) => l.id === draft.relationId);
-  if (!link)
-    return {
-      cause: 'link',
-      subject: draft.relationId || offer.entityId,
-      words: { Owner },
-    };
-  if (!link.hasHours)
-    return {
-      cause: 'hours',
-      subject: link.row.resourceEntityId,
-      words: { Resource: link.resourceLabel },
-    };
-  if (!link.windowQueryId)
-    return {
-      cause: 'diary',
-      subject: link.row.resourceEntityId,
-      words: { Resource: link.resourceLabel },
-    };
+  const place = (
+    relationId: string | undefined,
+  ):
+    | (WorkPlanOffer['links'][number] & { windowQueryId: string })
+    | WorkPlanProblem => {
+    const link = offer.links.find((l) => l.id === relationId);
+    if (!link)
+      return {
+        cause: 'link',
+        subject: relationId || offer.entityId,
+        words: { Owner },
+      };
+    const { windowQueryId } = link;
+    if (!link.hasHours || !windowQueryId)
+      return {
+        cause: link.hasHours ? 'diary' : 'hours',
+        subject: link.row.resourceEntityId,
+        words: { Resource: link.resourceLabel },
+      };
+    return { ...link, windowQueryId };
+  };
+  const link = place(draft.relationId);
+  if ('cause' in link) return link;
   const listed: Record<string, readonly [readonly Choice[], string]> = {
     neededFieldId: [offer.hours, 'the hours it needs'],
     afterRelationId: [offer.waits, 'what it waits for'],
@@ -347,6 +450,8 @@ function bodyFor(
     priorityFieldId: [offer.numbers, 'the priority'],
     sinceFieldId: [offer.dates, 'the date its age is counted from'],
     resourceHoursFieldId: [link.hours, 'the hours a day'],
+    startFieldId: [offer.dates, 'the planned start'],
+    endFieldId: [offer.dates, 'the planned end'],
   };
   const chosen: Record<string, string> = {};
   for (const [key, [choices, what]] of Object.entries(listed)) {
@@ -362,6 +467,75 @@ function bodyFor(
   }
   if (chosen.withRelationId && chosen.withRelationId === chosen.afterRelationId)
     return { cause: 'links', subject: chosen.withRelationId };
+  const written = [chosen.startFieldId, chosen.endFieldId].filter(
+    (fieldId) => fieldId !== undefined,
+  );
+  const read = [
+    'earliestFieldId',
+    'fixedFieldId',
+    'dueFieldId',
+    'sinceFieldId',
+  ];
+  const taken = written.find(
+    (fieldId, n) =>
+      written.indexOf(fieldId) !== n ||
+      read.some((key) => chosen[key] === fieldId) ||
+      !offer.written.some((d) => d.id === fieldId),
+  );
+  if (taken) return { cause: 'written', subject: taken };
+  const wrong = (what: string, subject = offer.entityId): WorkPlanProblem => ({
+    cause: 'field',
+    subject,
+    words: { what },
+  });
+  const saysIn = (choices: readonly SaysChoice[], value: string | undefined) =>
+    value ? (choices.find((c) => c.id === value)?.says ?? null) : undefined;
+  const anyOf = saysIn(link.says, draft.anyOf);
+  if (anyOf === null) return wrong('who can do it', draft.anyOf);
+  const whole = draft.whole === 'all' ? 'all' : saysIn(offer.says, draft.whole);
+  if (whole === null) return wrong('what is not cut', draft.whole);
+  const also: NonNullable<PlannedWorkSource['also']> = [];
+  for (const one of draft.also ?? []) {
+    const further = place(one.relationId);
+    if ('cause' in further) return further;
+    const can = saysIn(further.says, one.anyOf);
+    if (can === null) return wrong('who can do it', one.anyOf);
+    if (one.hoursFieldId && !offer.hours.some((c) => c.id === one.hoursFieldId))
+      return wrong(`the hours of ${further.label}`, one.hoursFieldId);
+    if (
+      one.resourceHoursFieldId &&
+      !further.hours.some((c) => c.id === one.resourceHoursFieldId)
+    )
+      return wrong('the hours a day', one.resourceHoursFieldId);
+    if (can && !one.hoursFieldId)
+      return {
+        cause: 'anyHours',
+        subject: one.relationId,
+        words: { Link: `“${further.label}”`, Owner },
+      };
+    also.push({
+      ...further.row,
+      relationId: further.id,
+      windowQueryId: further.windowQueryId,
+      ...(one.hoursFieldId && { hoursFieldId: one.hoursFieldId }),
+      ...(can && { anyOf: can }),
+      ...(one.resourceHoursFieldId && {
+        resourceHoursFieldId: one.resourceHoursFieldId,
+      }),
+    });
+  }
+  const links = [
+    link.id,
+    ...also.map((p) => p.relationId),
+    chosen.afterRelationId,
+    chosen.withRelationId,
+  ].filter((relationId) => relationId !== undefined);
+  const twice = links.find((one, n) => links.indexOf(one) !== n);
+  if (twice) return { cause: 'places', subject: twice };
+  const clockedBy =
+    also.length && (draft.clockedBy === 'also' || draft.clockedBy === 'all')
+      ? draft.clockedBy
+      : undefined;
   const meaning = (phase: (typeof WORK_PHASES)[number]) => [
     ...(draft.stages?.[phase] ?? []),
   ];
@@ -384,6 +558,10 @@ function bodyFor(
         relationId: link.id,
         windowQueryId: link.windowQueryId,
         ...chosen,
+        ...(anyOf && { anyOf }),
+        ...(also.length && { also }),
+        ...(clockedBy && { clockedBy }),
+        ...(whole && { whole }),
         stages: {
           machineId: offer.machineId,
           quoted: meaning('quoted'),
@@ -493,23 +671,19 @@ export function applyWorkPlanRevision(
     );
     if (other)
       return { cause: 'second', subject: other.surfaceId, words: { Owner } };
-    if (
-      !active(
-        source.relations?.find((r) => r.relationId === planned.relationId),
+    for (const { relationId, resourceEntityId } of planPlaces(planned)) {
+      if (!active(source.relations?.find((r) => r.relationId === relationId)))
+        return { cause: 'link', subject: relationId, words: { Owner } };
+      if (
+        !resourcePlanOf((source as BoardSource).operations, resourceEntityId)
+          ?.calendar
       )
-    )
-      return { cause: 'link', subject: planned.relationId, words: { Owner } };
-    if (
-      !resourcePlanOf(
-        (source as BoardSource).operations,
-        planned.resourceEntityId,
-      )?.calendar
-    )
-      return {
-        cause: 'hours',
-        subject: planned.resourceEntityId,
-        words: { Resource: labelOf(source, planned.resourceEntityId) },
-      };
+        return {
+          cause: 'hours',
+          subject: resourceEntityId,
+          words: { Resource: labelOf(source, resourceEntityId) },
+        };
+    }
   }
   if (full && check === 'authoring') {
     const offer = workPlanOffers(authored).find(
@@ -521,15 +695,16 @@ export function applyWorkPlanRevision(
     if (timelineDigest(built) !== resultDigest)
       return { cause: 'revision', subject: revisionId };
   }
-  if (full) {
-    const diary = bookingDiary(source, planned.resourceEntityId, body.entityId);
-    if (!diary || diary.ensure() !== null)
-      return {
-        cause: 'diary',
-        subject: planned.windowQueryId,
-        words: { Resource: labelOf(source, planned.resourceEntityId) },
-      };
-  }
+  if (full)
+    for (const { resourceEntityId, windowQueryId } of planPlaces(planned)) {
+      const diary = bookingDiary(source, resourceEntityId, body.entityId);
+      if (!diary || diary.ensure() !== null)
+        return {
+          cause: 'diary',
+          subject: windowQueryId,
+          words: { Resource: labelOf(source, resourceEntityId) },
+        };
+    }
   if (!writeRowsSurface(source, patch, current))
     return { cause: 'noType', subject: body.listSurfaceId };
   if (full) {
@@ -602,8 +777,59 @@ export function workPlanSentences(
     ...(s.sinceFieldId ? [`the oldest ${name(s.sinceFieldId)}`] : []),
     'name',
   ];
+  const says = ({ fieldId, optionId }: PlanSays) => {
+    const type = source.fields?.find((f) => f.fieldId === fieldId)
+      ?.fieldType as Row | undefined;
+    const option = ((type?.options ?? []) as Row[]).find(
+      (o) => o.optionId === optionId,
+    );
+    return `${name(fieldId)} is ${optionId === undefined ? 'yes' : `“${String(option?.label ?? optionId)}”`}`;
+  };
+  const places = (s.also ?? []).map((p) => {
+    const type = labelOf(source, p.resourceEntityId);
+    return (
+      `Beside it, the ${type} in ${link(p.relationId, type)}` +
+      (p.hoursFieldId
+        ? ` for the first hours of the work, as many as ${name(p.hoursFieldId)} says; empty: as long as the work`
+        : ' as long as the work') +
+      (p.anyOf
+        ? `. Where nobody is chosen there and ${name(p.hoursFieldId!)} is filled in, the plan chooses a ${type} whose ${says(p.anyOf)}`
+        : '') +
+      '. Nobody chosen' +
+      (p.anyOf ? ' and no hours' : '') +
+      ': none is needed.' +
+      (p.resourceHoursFieldId
+        ? ` ${name(p.resourceHoursFieldId)} on a ${type} lowers its hours a day where it is filled in.`
+        : '')
+    );
+  });
   return [
     `Each ${Owner} takes the hours in ${name(s.neededFieldId)}, day by day, on the ${Resource} in ${link(s.relationId, Resource)}.`,
+    ...(s.anyOf
+      ? [
+          `Where no ${Resource} is chosen, the plan chooses one whose ${says(s.anyOf)}. A chosen one stays, and nothing the plan chooses is saved.`,
+        ]
+      : []),
+    ...places,
+    ...(places.length
+      ? [
+          'It starts only when all it needs are free at the same time, goes on only while all it still needs are free, and none of them is planned elsewhere meanwhile.',
+          ...(clocked
+            ? [
+                {
+                  first: 'Hours clocked on it are counted one after the other.',
+                  also: `Hours clocked on it are those of all it needs beside the ${Resource}, added up.`,
+                  all: 'Hours clocked on it are those of all it needs, added up.',
+                }[s.clockedBy ?? 'first'],
+              ]
+            : []),
+        ]
+      : []),
+    ...(s.whole
+      ? [
+          `${s.whole === 'all' ? `A ${Owner}` : `A ${Owner} whose ${says(s.whole)}`} is not cut: where it does not fit before the end of a shift it waits for one that holds all of it, and one that fits into no shift is not planned.${s.whole === 'all' ? '' : ' Any other goes on over the end of the shift.'}`,
+        ]
+      : []),
     clocked
       ? `Hours clocked on the ${Owner} are taken off; running clocks and hours clocked on its lines are not. A person who may not see its time sees the plan with the full hours, and the page says so.`
       : `${Owner} records no time, so no hours are taken off until it is done.`,
@@ -640,5 +866,19 @@ export function workPlanSentences(
     `Work a person may not read still takes its hours and shows only as “Other work”, one sum a day. A person who may not see when a ${Resource} is free gets no plan.`,
     'Every kind of work planned on the same machine or person is placed in one order, so priority 1 of one is equal to priority 1 of another.',
     'It is worked out each time the page opens. It stores and changes nothing and adds no permissions.',
+    ...(s.startFieldId || s.endFieldId
+      ? [
+          `“Use these dates”: a person who may edit a ${Owner} ticks some, reads old and new, and with one yes writes ${[
+            ...(s.startFieldId
+              ? [`the planned start into ${name(s.startFieldId)}`]
+              : []),
+            ...(s.endFieldId
+              ? [`the planned end into ${name(s.endFieldId)}`]
+              : []),
+          ].join(
+            ' and ',
+          )}. Only an empty date, or one this button wrote last, is changed; a date typed or set by anything else stays.`,
+        ]
+      : []),
   ];
 }

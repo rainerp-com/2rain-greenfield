@@ -27,6 +27,9 @@ const interval = resource.extend({
   interval: CalendarSourceSchema.options[2],
 });
 const stateIds = z.array(id).max(64);
+/** SHOP-PLAN-2: a yes/no that says yes, or one option of a choice. */
+const says = z.strictObject({ fieldId: id, optionId: id.optional() });
+export type PlanSays = z.infer<typeof says>;
 /**
  * SHOP-PLAN-1: the work of a type planned day by day on the one resource its
  * link names, by `planWork`. It names fields, stages and links only; the
@@ -53,6 +56,32 @@ const planned = resource.extend({
   sinceFieldId: id.optional(),
   /** The resource's own hours a day, where they differ within the type. */
   resourceHoursFieldId: id.optional(),
+  /** SHOP-PLAN-2: where nobody is chosen, the plan chooses one of the resources
+   * that say this. */
+  anyOf: says.optional(),
+  /** What it needs beside the first resource, all at the same time. */
+  also: z
+    .array(
+      resource.extend({
+        relationId: id,
+        windowQueryId: id,
+        /** How long from the start; empty on a record: as long as the work, or
+         * not needed where nobody is chosen. */
+        hoursFieldId: id.optional(),
+        anyOf: says.optional(),
+        resourceHoursFieldId: id.optional(),
+      }),
+    )
+    .min(1)
+    .max(5)
+    .optional(),
+  /** Whose hours the clock of the work adds up; absent: one at a time. */
+  clockedBy: z.enum(['also', 'all']).optional(),
+  /** Not cut by the end of a shift: all of this work, or what says so. */
+  whole: z.union([z.literal('all'), says]).optional(),
+  /** The dates a person may have the plan write onto the work. */
+  startFieldId: id.optional(),
+  endFieldId: id.optional(),
   stages: z.strictObject({
     machineId: id,
     quoted: stateIds,

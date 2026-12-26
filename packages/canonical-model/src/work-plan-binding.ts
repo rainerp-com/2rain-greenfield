@@ -5,6 +5,7 @@ import {
 } from './board.js';
 import type {
   PlannedWorkSource,
+  PlanSays,
   SurfaceTimeline,
   TimelineBody,
 } from './resource-timeline-schema.js';
@@ -18,12 +19,57 @@ const ref = (value: unknown) =>
 const active = (row: Row | undefined): row is Row =>
   !!row && row.lifecycle !== 'retired';
 
+const SAYS = ['booleanFieldType', 'enumFieldType'];
+/** SHOP-PLAN-2: every place of the work: its first resource, then the others. */
+export type PlanPlace = Pick<
+  PlannedWorkSource,
+  | 'resourceEntityId'
+  | 'resourceListQueryId'
+  | 'resourceGetQueryId'
+  | 'resourceTitle'
+  | 'relationId'
+  | 'windowQueryId'
+  | 'resourceHoursFieldId'
+  | 'anyOf'
+> & { readonly hoursFieldId?: string | undefined };
+export const planPlaces = (source: PlannedWorkSource): readonly PlanPlace[] => [
+  source,
+  ...(source.also ?? []),
+];
+/** Whether the plan has to know the time of day of its work. */
+export const plansByTime = (source: PlannedWorkSource): boolean =>
+  !!(source.also ?? source.anyOf ?? source.whole);
+
+/** Dates that something else reads or writes: a booking, a price or billing
+ * rule, or a rule by which this record follows another. */
+export function datesHeldElsewhere(model: unknown): ReadonlySet<string> {
+  const held = new Set<string>();
+  const all = (value: unknown): void => {
+    if (typeof value === 'string') held.add(value);
+    else if (value !== null && typeof value === 'object')
+      Object.values(value).forEach(all);
+  };
+  const look = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') return;
+    for (const [key, below] of Object.entries(value)) {
+      if (['billingPlans', 'periodFrom', 'booking'].includes(key)) all(below);
+      else if (key === 'recordFollowers' && Array.isArray(below))
+        for (const one of below as { date?: { to?: string } }[])
+          all(one.date?.to);
+      else look(below);
+    }
+  };
+  look(model);
+  return held;
+}
+
 /** The fields a plan reads of the work itself, each with the kinds it takes. */
 export function workPlanFields(
   source: PlannedWorkSource,
 ): { readonly fieldId: string; readonly kinds: readonly string[] }[] {
   const hours = ['exactDecimalFieldType', 'integerFieldType'];
   const day = ['dateFieldType'];
+  const whole = typeof source.whole === 'object' ? source.whole : undefined;
   return (
     [
       [source.neededFieldId, hours],
@@ -32,6 +78,10 @@ export function workPlanFields(
       [source.dueFieldId, day],
       [source.priorityFieldId, ['integerFieldType']],
       [source.sinceFieldId, day],
+      [source.startFieldId, day],
+      [source.endFieldId, day],
+      [whole?.fieldId, SAYS],
+      ...(source.also ?? []).map((p) => [p.hoursFieldId, hours] as const),
     ] as const
   ).flatMap(([fieldId, kinds]) => (fieldId ? [{ fieldId, kinds }] : []));
 }
@@ -121,14 +171,68 @@ export function workPlanProblem(
   for (const { fieldId, kinds } of workPlanFields(source))
     if (!fieldOf(fieldId, body.entityId, kinds) || !reads.includes(fieldId))
       return fieldId;
-  if (
-    source.resourceHoursFieldId !== undefined &&
-    !fieldOf(source.resourceHoursFieldId, source.resourceEntityId, [
-      'exactDecimalFieldType',
-      'integerFieldType',
-    ])
-  )
-    return source.resourceHoursFieldId;
+  const optionIn = ({ fieldId, optionId }: PlanSays) => {
+    const type = model.fields?.find((f) => f.fieldId === fieldId)?.fieldType as
+      Row | undefined;
+    return type?.kind === 'enumFieldType'
+      ? ((type.options ?? []) as Row[]).some((o) => o.optionId === optionId)
+      : optionId === undefined;
+  };
+  if (typeof source.whole === 'object' && !optionIn(source.whole))
+    return source.whole.fieldId;
+  const links = [
+    source.afterRelationId,
+    source.withRelationId,
+    ...planPlaces(source).map((p) => p.relationId),
+  ].filter((relationId) => relationId !== undefined);
+  const twice = links.find((one, n) => links.indexOf(one) !== n);
+  if (twice !== undefined) return twice;
+  for (const [n, place] of planPlaces(source).entries()) {
+    const { resourceEntityId: type } = place;
+    if (type === body.entityId || !single(place.relationId, type))
+      return place.relationId;
+    if (
+      place.resourceHoursFieldId !== undefined &&
+      !fieldOf(place.resourceHoursFieldId, type, [
+        'exactDecimalFieldType',
+        'integerFieldType',
+      ])
+    )
+      return place.resourceHoursFieldId;
+    if (place.anyOf) {
+      // Who can do it is read as the machine or person itself is.
+      const get = model.queries.find(
+        (q) => q.queryId === place.resourceGetQueryId,
+      );
+      if (
+        !fieldOf(place.anyOf.fieldId, type, SAYS) ||
+        !optionIn(place.anyOf) ||
+        !get ||
+        !selectedFieldIds(get).includes(place.anyOf.fieldId) ||
+        (n > 0 && place.hoursFieldId === undefined)
+      )
+        return place.anyOf.fieldId;
+    }
+  }
+  const written = [source.startFieldId, source.endFieldId].filter(
+    (fieldId) => fieldId !== undefined,
+  );
+  if (written.length) {
+    const held = datesHeldElsewhere(model);
+    const read = [
+      source.earliestFieldId,
+      source.fixedFieldId,
+      source.dueFieldId,
+      source.sinceFieldId,
+    ];
+    const bad = written.find(
+      (fieldId, n) =>
+        read.includes(fieldId) ||
+        held.has(fieldId) ||
+        written.indexOf(fieldId) !== n,
+    );
+    if (bad !== undefined) return bad;
+  }
   const { machineId, quoted, agreed, started, done } = source.stages;
   const machine = model.stateMachines?.find((m) => m.machineId === machineId);
   if (
@@ -146,22 +250,24 @@ export function workPlanProblem(
     if (seen.has(stateId) || !states.includes(stateId)) return stateId;
     seen.add(stateId);
   }
-  // The diary its booked time is read from, of this very resource type.
-  const diary = model.queries.find((q) => q.queryId === source.windowQueryId);
-  const diaryReads = diary?.readModel as
-    { binding?: string; queries?: Row } | undefined;
-  if (
-    !active(diary) ||
-    diaryReads?.binding !== BOOKING_WINDOW_BINDING ||
-    ref(diary.sourceEntity) !== source.resourceEntityId ||
-    ref(diaryReads.queries?.resource) !== source.resourceListQueryId ||
-    ref(diaryReads.queries?.resourceGet) !== source.resourceGetQueryId ||
-    !selectedFieldIds(diary).includes(source.resourceTitle.fieldId)
-  )
-    return source.windowQueryId;
-  // Without working hours nothing says what a day holds.
-  if (!resourcePlanOf(model.operations, source.resourceEntityId)?.calendar)
-    return source.resourceEntityId;
+  for (const place of planPlaces(source)) {
+    // The diary its booked time is read from, of this very resource type.
+    const diary = model.queries.find((q) => q.queryId === place.windowQueryId);
+    const diaryReads = diary?.readModel as
+      { binding?: string; queries?: Row } | undefined;
+    if (
+      !active(diary) ||
+      diaryReads?.binding !== BOOKING_WINDOW_BINDING ||
+      ref(diary.sourceEntity) !== place.resourceEntityId ||
+      ref(diaryReads.queries?.resource) !== place.resourceListQueryId ||
+      ref(diaryReads.queries?.resourceGet) !== place.resourceGetQueryId ||
+      !selectedFieldIds(diary).includes(place.resourceTitle.fieldId)
+    )
+      return place.windowQueryId;
+    // Without working hours nothing says what a day holds.
+    if (!resourcePlanOf(model.operations, place.resourceEntityId)?.calendar)
+      return place.resourceEntityId;
+  }
   // One plan per record type: two would plan the same work twice.
   if (
     workPlansOf(model.surfaces).filter((p) => p.body.entityId === body.entityId)
