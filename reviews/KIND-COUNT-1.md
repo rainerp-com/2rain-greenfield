@@ -1,4 +1,47 @@
 Verdict: REVISE
+782c504a363e21f11fd1b2f9a024e4ee8508bf34
+
+Second reread, of the difference from 953b04e65 only, by git reads; no test and no database was run, figures by hand. (b930cfaca, pushed since, touches one test and the evidence file only.) Lines without a file are of `db/migrations/0345_kind_count.sql`. R1 is cured. R2 is cured for serial numbers; for lots the new rule goes too far, and that comes from my own cure, which was worded for serials only. One small point; once it is in with its test, the join may take the code and I read those lines there.
+
+## Blocking
+
+**L1. One reserved piece of a lot takes every thing of that lot out of the count (149-154, 178-181).** `promised` asks only whether some reservation of that number has anything left. For a serial that is right: there is one piece. A lot has many. BOOKED-NUMBER-1 promises (its claim 3, tested in `booked-number`): of a lot, one stays for each booked unit, beside what orders reserve of that lot; the rest may go. MOVE-IN-BOOKS-1 counts a lot by lot too.
+- Lot L-7, 10 panels at the depot, three things of the kind with the number L-7, nothing asked. An order reserves 4 of L-7. 6 are left for three things. The page says 0 free and a hold by kind is refused.
+- The same with Birk asking for 1 by kind, "stop": the reservation of 4, even of 1, is refused with `stock.askedByKind`, though 9 would be left. Booked by name the same reservation goes through. At 953b04e65 both were right.
+- The other way round, older than this difference: 1 piece of L-7 left beside 5 of L-8, three things with L-7: all three count as there (`here` is only "more than 0"), and two of them cannot go out with their number.
+- Cure, one rule for both: per number, pieces lying of it, less what is reserved of it, plus `back` where the number is in `numbers`; the things of that number stand in line for these (booked by name first, stopped last), and whoever finds none is out. The line against all pieces of the item stays as it is. For a serial that gives 1 - 1 = 0, out, as now.
+- Red tests: the three figures above with an item followed by lot, beside the serial ones in `kind-count-apart`.
+
+## Checked and right
+- **R1.** Hold, confirm, page and short list all go through `booking_kind_corners`, which gives the largest day sum (`booking_kind_days`) to the solver as the least that is missing. 8 pumps, 11 June, 7 asked, 6 free: least 1, served 7 of 8, so 1 missing and proved: refused, 0 free on the page. The page's upper limit is now the smallest free number of those hours, which no save can pass. The new way of moving bookings about (353-367) only ever stands for a real way of handing out, so what it serves is served, and it stops at what is proved.
+- **R2, serials.** P-1 to P-3 and S-9, 3 asked: P-2 is refused to the order, S-9 is given. P-2 reserved, P-3 lost, P-2 shipped: before and after 1 usable, it goes; the same without numbers.
+- **After asking has ended** more is refused in the database (`booking.kindEnded`), fewer goes through.
+
+## Filed (no round)
+- **The frequency of "too many different bookings" is not in the record.** Neither the record nor a commit has figures for fleets of 50 and 200; there is only a test that a full fleet of 50 leaves some answers unproved. Owed: how many of the holds of an ordinary month are unproved, and page and hold in seconds with the new steps (the speed figures in the record are of the code before them).
+- `booking_kind_days` counts all requests near by, not only those of the corner. Where shops share some things, a shortage beside a corner can be read as its own. It cannot refuse anything, because before and after both have it; the short list may say "more may be missing". Cure: only the corner's claims when the least is asked for.
+- Record: "14 controls" are 20, GATES_NOTE and RERUN_NOTE are open.
+
+## For the join into batch 277 (when L1 is in)
+What gives neither a conflict nor a red test of today:
+1. **LOST-UNIT-2: a lost one still counts as there.** Its loss ends the use as 'returned' and sets no stage, so for the count it is a free thing again: a kind that is no stock shows 3 instead of 2. As stock without numbers the number is right by luck (3 things, 2 pieces), but which one is out goes by record ID: P-1 may be refused and the lost P-3 offered, and with two shops the wrong shop is short. Join `booking_unit_lost(resource_key)` to `stopped` in `booking_kind_blocked`, and leave a lost one out of the line for pieces, as 0347 does in `unit_place_counts`. Test with a unit that has NO stage for lost: once without stock, once without numbers, and taken back.
+2. **PICK-LIST-1:** as in the notes of the batch. `unitsOut` gives a request by kind the name of the kind and `take: '1'` whatever was asked, and looks for the kind's place among the things. Needed: number asked less picked, "not chosen yet". Free stock less what is asked by kind.
+3. **MOVE-IN-BOOKS-1:** first the transfer, then "Kept at". Between the two the thing has no piece where it is kept and is not free. With all of a kind asked for under "stop", the transfer itself is refused, and the place cannot go first: say in the refusal what to do. "Kept at" asks only for bookings by name; where the shop must match, moving P-2 from North to South makes North short without a refusal. It must then be named in the short list: one test. Lots there and here by one rule (L1).
+4. **EXCHANGE-ASKS-1** is in the base already and was read with it: nothing new, but its test with the last one asked for belongs in the joined run.
+5. **Locks, the full order:** request and stock keys; coverage; the bookings' diaries up to the kind; bill, order and arrival rows; items, ascending; clearing rows; the company's books; and at commit, for goods that leave, the things' rows (never waited for) and the kinds' rows (at most 0.7 s). The last step is against the order of a hand-over (kind, then item) and is safe ONLY by that time limit, below PostgreSQL's 1 s: nobody may lengthen it or put the check into a function with its own `lock_timeout`. A bill at another price moves no goods and never asks the kind; goods sent back to the supplier do.
+   A list of steps takes the keys, then `platform.lock_record_allocations` (0088:1352): for the record it locks the things booked by name, but NOT their kind; the booking step takes the kind later, with items, company and numbers already held. A hand-over by its own button takes the kind first. So two people with two different pumps of one kind can now stop each other, where before only the same pump did. PostgreSQL ends one, "try again", nothing wrong is written. Cure: that function also takes the kinds of the things it locks (`booking_diaries`), in key order; a race test of a list beside a button on two pumps of one kind.
+   LOST-UNIT-2 filed that its undo takes the unit's diary after the item. With a kind that diary includes the kind's row: an undo now meets a hand-over of ANY pump of that kind, not only of the same one. One of the two reads "try again", nothing wrong is written. Its filed cure (`keysOfTakeBack` names the unit too) is worth doing in the join.
+6. **Closed parts.** From KIND-COUNT-1 only two things go into the last texts: `('addBookingSlotTasks','$.**.byKind')` in `staff_member_closed_part`, and `exists(@.byKind)` in `staff_part_waits`. Its own whole texts would drop ten rows of LOST-UNIT-2, `via`, `placeChanges`, `billPrice`, `eachAccount`, and in the second function `placeChanges`, `losses` and `creditsLines.eachAccount`. Nothing else 0345 states again was changed by 0345 to 0349 of the batch.
+7. **Renumbering 0345:** the 57 older controls that point at it, its own 20, tests that read it by file name, and readers 253 to the next free one. A control left on an older text survives.
+
+## Tests owed
+L1's three; the measured frequency and speed; the reruns and gates with counts; in the join 1, 2 and 3 above.
+
+---
+
+# First reread, at 953b04e65
+
+Verdict: REVISE
 953b04e6542f296f5699cb4ca5cf3136dcd8ced4
 
 Reread of the difference from 903b1dc09, by git reads only; no test and no database was run. The figures of the solver were worked with a copy of `booking_kind_fill` and of the per-day sum written out in Python; the rest by hand from the text. Lines without a file are of `db/migrations/0345_kind_count.sql`. (a88cbd055, the two controls whose expected text was still open, only touches the evidence file.)
