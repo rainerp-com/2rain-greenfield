@@ -125,6 +125,11 @@
           "file": "test/postgres/role-papers.test.ts",
           "name": "a line, a linked name or a type that is not read makes no paper and opens none",
           "expected": "409"
+        },
+        {
+          "file": "test/postgres/role-papers.test.ts",
+          "name": "by clicking, on the page of the hire",
+          "expected": "Timeout"
         }
       ]
     },
