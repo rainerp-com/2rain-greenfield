@@ -113,6 +113,38 @@ test('PICK-LIST-1: a lot chosen by hand is served before the older line', () => 
   );
 });
 
+for (const why of ['expired', 'gone'] as const)
+  test(`PICK-LIST-1: a chosen lot that is ${why} is served to nobody, and nobody first`, () => {
+    // OLD 3 is named on the younger one's slip; NEW 4 is all that is there.
+    const shared = sharePicks(
+      [
+        need('1', '4'),
+        need('2', '3', { chosen: [{ number: 'OLD', quantity: n('3') }] }),
+      ],
+      {
+        free: n('4'),
+        lots: [{ number: 'NEW', left: n('4'), expires: null }],
+        ...(why === 'expired' && {
+          unusable: new Map([['OLD', 'expired' as const]]),
+        }),
+      },
+    );
+    assert.deepEqual(
+      shared.lines.map(({ gets, lots }) => [
+        unitsDecimal(gets),
+        ...lots.map(
+          (lot) =>
+            `${unitsDecimal(lot.quantity)} ${lot.number} ${lot.not ?? 'here'}`,
+        ),
+      ]),
+      [
+        ['4', '4 NEW here'],
+        ['0', `3 OLD ${why}`],
+      ],
+    );
+    assert.equal(unitsDecimal(shared.short), '3');
+  });
+
 test('PICK-LIST-1: a lot chosen on a slip stands, and nobody else is sent to it', () => {
   assert.deepEqual(
     said(

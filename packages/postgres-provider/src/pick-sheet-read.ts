@@ -14,9 +14,12 @@ import {
 } from '../../canonical-model/src/line-stock.js';
 import {
   sharePicks,
+  type NotUsable,
   type PickedLot,
   type PickLot,
 } from '../../canonical-model/src/pick-sheet.js';
+import { LISTED_STOCK_NUMBERS } from '../../canonical-model/src/stock-numbers.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
   cancelledStagesOf,
@@ -115,6 +118,7 @@ export interface PickSheetLine {
     readonly quantity: string;
     readonly expires: string | null;
     readonly chosen: boolean;
+    readonly not?: NotUsable;
   }[];
   /** The item is followed by number and nothing says which goes first. */
   readonly choose: 'lot' | 'serial' | null;
@@ -422,7 +426,10 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
     return new Map(
       rows.map(({ id, number, quantity }) => [
         id,
-        { number, quantity: decimalUnits(quantity) },
+        {
+          number: canonicalStockTrackingNumber(number),
+          quantity: decimalUnits(quantity),
+        },
       ]),
     );
   };
@@ -725,11 +732,27 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
         followed.map(([, shelf]) => shelf),
       );
       const lots = new Map<string, readonly PickLot[]>();
+      const unusable = new Map<string, Map<string, 'expired' | 'kept'>>();
+      const askedFor = Map.groupBy(
+        rows.flatMap(({ shelf, waiting }) =>
+          waiting.flatMap((id) => {
+            const lot = chosenLots.get(id);
+            return shelf && lot ? [{ shelf, number: lot.number }] : [];
+          }),
+        ),
+        ({ shelf }) => shelf,
+      );
       let hidden = false;
       await inBatches(followed, async ([shelf, { item, location }]) => {
         const onHand: StockNumbersAtPlace | 'withheld' = await numbers.onHand(
           view,
-          { company, itemId: item, locationId: location },
+          {
+            company,
+            itemId: item,
+            locationId: location,
+            // Looked up however many others there are.
+            asked: (askedFor.get(shelf) ?? []).map(({ number }) => number),
+          },
         );
         if (onHand === 'withheld') {
           hidden = true;
@@ -742,32 +765,51 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
             (free.get(shelf) ?? 0n) - decimalUnits(onHand.expired),
           );
         const usable = onHand.rows.filter(({ expired }) => !expired);
+        unusable.set(
+          shelf,
+          new Map(
+            onHand.rows.flatMap<[string, 'expired' | 'kept']>(
+              ({ number, expired, free: quantity }) =>
+                expired
+                  ? [[number, 'expired']]
+                  : decimalUnits(quantity) <= 0n
+                    ? [[number, 'kept']]
+                    : [],
+            ),
+          ),
+        );
         const dated = usable.filter(({ expires }) => expires);
         const first = (number: string) =>
           `${came.get(`${shelf}/${number}`) ?? '9'} ${number}`;
         const alike = usable
           .filter(({ expires }) => !expires)
           .toSorted((a, b) => (first(a.number) < first(b.number) ? -1 : 1));
+        // More than one read lists: which of those alike came first is not known.
+        const all = onHand.total <= LISTED_STOCK_NUMBERS;
         lots.set(
           shelf,
-          // Not all of them were read: which came first is not known.
-          (onHand.total > onHand.rows.length
-            ? dated
-            : [...dated, ...alike]
-          ).map(({ number, free: quantity, expires }) => ({
+          [...dated, ...alike].map(({ number, free: quantity, expires }) => ({
             number,
             left: decimalUnits(quantity),
             expires: expires ?? null,
+            ...(!all && !expires && { chosenOnly: true as const }),
           })),
         );
       });
       if (hidden) return { withheld: NO_STOCK };
 
-      const lotOf = ({ number, quantity, expires, chosen }: PickedLot) => ({
+      const lotOf = ({
+        number,
+        quantity,
+        expires,
+        chosen,
+        not,
+      }: PickedLot) => ({
         number,
         quantity: unitsDecimal(quantity),
         expires,
         chosen,
+        ...(not && { not }),
       });
       const itemOf = (of: readonly Row[]): PickSheetItem => {
         const { line, shelf, own } = of[0]!;
@@ -804,7 +846,11 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
             held: row.held,
             chosen: row.waiting.flatMap((id) => chosenLots.get(id) ?? []),
           })),
-          { free: free.get(shelf) ?? 0n, lots: lots.get(shelf) ?? [] },
+          {
+            free: free.get(shelf) ?? 0n,
+            lots: lots.get(shelf) ?? [],
+            unusable: unusable.get(shelf) ?? new Map(),
+          },
         );
         return {
           what,
@@ -819,8 +865,10 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
             lots: picked.lots.map(lotOf),
             choose:
               choose &&
-              picked.lots.reduce((sum, lot) => sum + lot.quantity, 0n) <
-                picked.gets
+              picked.lots.reduce(
+                (sum, lot) => (lot.not ? sum : sum + lot.quantity),
+                0n,
+              ) < picked.gets
                 ? choose
                 : null,
             inUnit: inUnit(of[index]!),

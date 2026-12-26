@@ -188,6 +188,7 @@ export interface PickSheetLineView {
     readonly quantity: string;
     readonly expires: string | null;
     readonly chosen: boolean;
+    readonly not?: 'expired' | 'kept' | 'gone';
   }[];
   readonly choose: 'lot' | 'serial' | null;
   readonly inUnit: string | null;
@@ -699,13 +700,18 @@ export const noPlaceSaid = {
   none: 'Its kind has no link to a place.',
   empty: 'Its place is not filled in.',
 } as const;
+const NOT_USABLE = {
+  expired: 'expired',
+  kept: 'kept for something else',
+  gone: 'not here any more',
+} as const;
 /** What one record takes of an item: "Order 102 takes 1 of 3". */
 export function pickLineSaid(line: PickSheetLineView): string {
   const { take, gets, lots, choose, inUnit, notYet } = line;
   const from = [
     ...lots.map(
-      ({ number, quantity, expires, chosen }) =>
-        `${quantity} of ${number}${expires ? `, expires ${expires}` : ''}${chosen ? ', chosen' : ''}`,
+      ({ number, quantity, expires, chosen, not }) =>
+        `${quantity} of ${number}${expires ? `, expires ${expires}` : ''}${chosen ? ', chosen' : ''}${not ? `, ${NOT_USABLE[not]}` : ''}`,
     ),
     ...(choose
       ? [

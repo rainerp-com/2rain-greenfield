@@ -627,6 +627,31 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
                 'Job 1 takes 4 (4 of A-NEW, expires 2098-01-31); Job 2 takes 3 (3 of B-NEW, chosen)',
               ],
             );
+            // The chosen one ends too: it goes before nobody any more.
+            assert.equal(
+              (
+                await fetch(expiry, {
+                  method: 'POST',
+                  redirect: 'manual',
+                  headers: { ...MANAGER.headers, origin: base },
+                  body: new URLSearchParams({
+                    act: 'date',
+                    lot: 'B-NEW',
+                    expires: rows[0]!.day,
+                  }),
+                })
+              ).status,
+              303,
+            );
+            assert.deepEqual(
+              sheetRows((await page({ from: WED, to: WED })).html)[0]!.slice(2),
+              [
+                `7 ${EA}`,
+                '5',
+                '2',
+                'Job 1 takes 4 (4 of A-NEW, expires 2098-01-31); Job 2 takes 1 of 3 (3 of B-NEW, chosen, expired, 1 of A-NEW, expires 2098-01-31)',
+              ],
+            );
           },
         );
 
