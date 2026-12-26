@@ -74,7 +74,7 @@ test(
         const early = await run(DELIVERY, 'Run 1');
         await assert.rejects(
           w.move(DELIVERY, early, 'delivered'),
-          /refused at the review: .*"outcome":"noBooking"/u,
+          /refused at the review/u,
         );
         assert.notEqual(
           await w.tried(
@@ -157,7 +157,7 @@ test(
         await w.ship([LOADER_RULE]);
         await assert.rejects(
           w.move(LATER, await run(LATER, 'Run 4'), 'delivered_late'),
-          /refused at the review/u,
+          /refused at the review: .*"outcome":"noBooking"/u,
         );
       },
     ),
