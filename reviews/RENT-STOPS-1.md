@@ -1,66 +1,59 @@
 Verdict: REVISE
-225f8653a1bafc6b5f25297f87ae1f3453bbdc17
+05627f5159c868d1735a4ea84fcb629d66c75097
 
-Design read, by reading only; nothing was run. Read against 0347, 0293, 0282, PAUSE-RENT-1, HIRE-CORRECT-1, RECORD-FOLLOWS-1 and -2, SEVERAL-UNITS-1, PRICE-DAYS-1.
-The shape is right and stays: "collected" as a third reason of the same stretch, no price code, no table, no state, no stock movement. All prices read one union of stretches, so there is one meaning of when charging ends. No new role, permission, ledger role, account or tax rule comes in. Four points, each a few lines. All amounts: 30.00 a day, handed over 1 June 09:00.
+Code review, reading only (git show, diff, grep); nothing was run. The figures below are worked out from the code. Examples: 30.00 a day, out on day 0.
+
+The base is right: one meaning of when a charge ends, the union of the stretches, the same bill to the cent for a company without the choice. My design blockers B1 to B4 and rulings (a) to (k) are kept, (d) in part as the record says. Four points remain. Three are small and sit around the planned stop that a collection takes off; the fourth is company separation.
 
 ## Blocking
-**B1. A stop that is moved or taken back leaves the down time closed that it had ended.** Pressing Stop ends open down time (`booking_fulfil`: `booking_close_pause(f,'serviceInterrupted',...)`). Point 3 says a correction "touches nothing else".
-Mixer 3 is down since 6 June 09:00. Stopped 8 June 09:00 for the wrong record, taken back 9 June. It never worked again and is home 12 June 09:00. Charged: 11 days less 2 = 9 days, 270.00. Right: 5 days, 150.00. 120.00 too much and no sentence says so. Moved to 10 June instead: 210.00, right is 150.00.
-Cure: the down time which that very stop ended (same booking revision, same end) goes on again when the stop is taken back, and ends at the new time when it is moved; the review says it. If a collection ends down time too, the same there. HIRE-CORRECT-1 does this for a return already.
+**1. A planned stop is lost when the collection is taken back before the return (money, silent).**
+Stop planned for day 11. The driver books the wrong hire: collected on day 8, back on day 10. The office takes back the collection first (the page offers it: the last of the two moments), then the return. The unit really comes home on day 14.
+- `booking_correct_moment` puts the stop back only where it lies before the return (`x.effective_start<until`, and until = day 10), so it stays off.
+- Then `correctActuals takeBack` asks `booking_stop_passed`, which wants a use written in the same booking revision as the stop was taken off. A collection writes no use, so the answer is no.
+- Billed 14 days, 420.00, instead of 330.00: 90.00 too much, and nothing says so. In the other order (return first, tested) it is 330.00. The same loss where the return is moved from day 10 to day 14 instead.
+- Cure: a stop that a collection took off, where that collection stands no more, counts as taken off by the return too; both the take-back and the corrected return then find it.
 
-**B2. A planned stop that a collection took off does not come back with the correction.** `booking_stop_passed` knows only a stop that a RETURN took off: it asks for a `use` that ended in the same revision, and a collection writes none.
-Stop planned for 12 June 09:00. "Collected" pressed by mistake on 9 June, taken back the same day. Home 15 June 09:00. Charged 14 days, 420.00. Right 11 days, 330.00. The job of 12 June loses its day as well. The same when the collection is corrected to 13 June: 360.00 instead of 330.00.
-Cure: `booking_stop_passed` also knows a stop that a collection took off; taking the collection back, or moving it past that day, plans the stop again. The later return and its own correction use the same function.
+**2. The page tells a wrong amount before the yes (money).**
+Stop planned for day 11, collected on day 8, home on day 14. "The stop or collection never happened": the database puts day 11 back, so the bill is 330.00. `momentReview` and `putRight` (`billing-quote.ts`) know only the pauses that stand, so the page says "Time is charged until it came back" and prices 14 days, 420.00. The same with "Correct when it was collected" to day 12: it reads 360.00, billed 330.00. While the unit is still out the price at the agreed end is wrong the same way. Down time that the collection ended is priced to the return too, not to the stop that comes back.
+- For a corrected return this is solved already (`last.stop` in `booking-correction-review.ts`: "It counts again").
+- Cure: the read of the pauses gives the stop that the collection took off; the review says that it counts again and prices with it, as there.
 
-**B3. The day "of the collection" makes a job to fetch what is on the truck already.** By point 4 a first record without a stop gets a day the moment it is collected; `followAct` then answers `make` (or `takeUp`).
-Pump 14, nobody called; the driver brings it along on 9 June and presses "Collected". The page says "Collection for 9 June is planned", and a second truck goes. The same when a stop of 8 June is typed on 10 June, after the collection. Pressed from the job itself, the press would also change the day of the job it is in.
-Cure: once it is collected or back, a rule with `stopOf` never makes a job and never takes one up. One that stands and is not started may get the day of the collection, or is named as still planned; the job whose own action records the collection is left alone.
+**3. A collection booked by mistake cannot be taken back (booking, dead end).**
+Stop planned for day 11, collected on day 8 by mistake. The office hears that the customer called on day 7 and records that stop (allowed, your ruling "heard of after it"). Now the collection is taken back: day 11 is put back beside the open stop of day 7, two stretches of one reason overlap, `booking.inconsistentTimeline`. The page takes back only the last moment, the collection, so there is no way out: no exchange, no "Charge again", and the unit reads "On its way back" while the customer has it. After the return it is refused as well.
+- The new late entry opens the same at the return: planned day 11, back on day 8 by mistake, stop of day 7 entered after it; taking the return back, or moving it to day 13, is refused. There the way round exists (undo the stop first), but nobody names it.
+- Cure, one condition in all three places: a stop comes back only where no other stop stands.
 
-**B4. The job is made with the record's date, not with the day of the stop.** The button copies fields of the first record (`date.from` to `date.to`), and the design rightly never copies the stop onto that record. `make` in `record-follows-press.ts` writes no day of its own; only `takeUp` and `move` do.
-Line "Ends" 12 June, stopped 8 June 17:00: the page says "planned for 8 June", the job is made for 12 June. The stop is then corrected to 10 June: `otherDay`, so the job is left on 12 June. Without `date.from` the job has no day at all, or the press is refused where Day is required. The unit stands four days unbilled and unbookable.
-Cure: under a `stopOf` rule the day is written in the same press after `make`, through the job's own Edit, as `takeUp` does it. The button pressed by hand (the page tells people to do so after a return) gives the same day. Customize no longer asks that the button copies the date there.
+**4. Another company's collection is told on a shared unit (company separation).**
+Unit types may be shared by two companies; only what books must belong to one. Company B rents out the shared "Loader 7" and it is collected on day 9 at 15:00. A person of company A, who may read A's hires and not B's, opens the unit: "On its way back since ..., 15:00". `bookingPlacesRead.maySee` asks the right to the bookings for the company of the page, not for the company of the hire; `booking_places` does not return that company. On the same page "Who has it now" hides name and time exactly there, and the file's own header promises it. The unit list and the unit's page both do it.
+- Cure: `booking_places` returns the company of the hire; "on its way" and "since" only where the person may read bookings in that company, else the plain "With the customer".
 
-## Answers to the design's question
-A plain date of the record may stay a plain date: one truth, one right. Condition: where the job got its day from that date and nothing is stopped, the same sentence says "It is charged until it is collected or back; press Stop the charge". Else "Stops on 8 June", fetched 9 June 10:00, bills 270.00 where the customer expects 240.00, and nobody is told. The agreed end counts only where the record keeps it in a date: say so in Customize.
+## Checked, in order
+- **Money:** weeks, 28 days, calendar month, clock change, readings, a last bill already issued, more to bill and credit owed, billed ahead refused beside "collected" in both orders of Customize, loss before the collection refused. Early price on day 21, deposit and exchange go through the same union; nothing special needed. Nothing is billed twice.
+- **Unit:** stays `inUse` until Return; swap, "Charge again" and a second collection are refused; neither moment moves stock; hand-over taken back voids both.
+- **Locks:** a booking press with a follower takes diaries, company, series, rows; the driver's step takes the diary of the linked hire's unit before its rows. No circle found. A press sent again answers from its receipt.
+- **Rights:** Collected asks Return, corrections ask the right that exists; assistant refused where a job would move; both Customize walls closed. No new role, permission, ledger role, account or tax rule.
+- **Older hires and releases:** no such stretch, same answers; choice taken off while one is on the truck is tested; the reader floor stands also for a rule by the stop.
 
-## What the design forgets (each would be silent or found late; no new round, settle in the record)
-1. **Several stretches.** "The stop" is the one that is open or that the return ended. One that ended with "Charge again" is none: its job is called off.
-2. **A second stop after a job that was started or done.** Stop 8 June, driver sent home, job Done; charged again; stop 20 June. Today: "is started already, so it stays on 8 June", no new job, and the button refuses a second one. "Each stop makes one job" does not hold there. At least say "no Collection is planned for 20 June" and how to make one.
-3. **Two rules on one stop.** Two entries that name the same role in `stopOf` and make the same type give two trucks for one pump. Refuse in Customize. Delivery and collection stay two rules.
-4. **The records below a header** are picked with `date.from IS NOT NULL` (`sourceIds`), twice, for the locks and for the press. A line with a stop and no typed date is passed over without a word when its order changes stage. Ask for the stop there too.
-5. **A role whose units are stock.** `booking_apply` refuses `correctActuals` with `booking.stockLinkedRole` unless it records `pauses` or `losses`; `document-posting.ts` (`correctsUse`) and `booking.ts` hold the same list. None is named under "Doors". Without them no fleet in stock can correct a stop. With them, `moments` must refuse everything but a pause of its two reasons, or the use moves without its stock.
-6. **A stop heard of after the return.** Customer called on 8 June, home 10 June 11:00, entered on 11 June. "Whichever is entered first" says it works; today `booking.closed`, and a stop takes no `until`. 300.00 stays instead of 240.00 unless the return is taken back. Let it end at the return, under the correction right, or say that it is refused and the way.
-7. **Who may press "Collected".** Cloned from Hand over it asks that right; a driver who holds only Return is refused on his own job. Name the existing right (Return fits best) and say it before the yes.
-8. **The sentence after a bill.** Billed 28 days (840.00), then stopped back to 26 June 17:00 (780.00): while it is out the page says "The next bills are smaller: do not credit it". Once it is collected no later bill comes, so say the credit of 60.00 from then on.
-9. **Told once.** `toldOnce` cuts down time only out of stops. Down, stopped and collected overlap, so the invoice line would add up more days than were left out. Stop first, then collection, then down time.
-10. **Lists.** Point 5 of the brief also names the delivery and collection list and the late list. The design leaves both out.
+## Join notes: merges without a conflict and is wrong
+- **277 and 278, database:** 0348 to 0353 are taken there, so this one goes behind them. `staff_member_closed_part` and `staff_part_waits` here are 0347 whole: run last as they are, they silently open again what 0348, 0349, 0350 and 0352 of 277 closed for a signed-in owner. Take the newest text and add the three marked lines. The same between every 279 piece that restates them (STAGE-BILLS-1, LINES-FOLLOW-1, LINES-MOVE-1, FACTS-OF-DATES-1).
+- **Readers:** 256 is the bill price in 277, 257 to 261 are taken in 277 and 278; CLOCKS-1, STAGE-BILLS-1, LINES-FOLLOW-1 and FACTS-OF-DATES-1 say 256 too. With one number for two things an older runtime would accept a release it cannot read.
+- **LOST-SAYS-1 (278), money:** it makes the undo of a list work and refuses what has no way back, but its question skips every step with `acts` (`!step.acts` in `whatStays`). "Picked up" with this piece's step `collect` would be undone, the collection would stand, and the charge would stay ended without a word: collected day 9 by mistake, home day 14, 150.00 not billed. `collect` belongs among the steps it names, or it takes the collection back too.
+- **LOST-SAYS-1, gateway:** the new branch for "done already" (`own.input === null`) must take its `stepName`, or two steps read "A step".
+- **KIND-COUNT-1 (277):** one that is on its way back must stay counted as out there; a test with one collected unit of a kind, 0 free, then 1 after the return.
+- **LINK-SET-LATER-S3 (278):** rewrites the frame of a press with followers; `dayOfOwnStop` sits inside `pressed`, so it holds. Prove the hand-pressed button once more after the join.
+- **FACTS-OF-DATES-1:** its months, weeks and days run from hand-over to return and leave stops out, and it says the join changes that. Out on 3 June, stopped on 10 July, home on 20 July: 264 hours allowed, but the charge ended on 10 July. Decide it once (I advise: to the moment the charge ended, named so) and write the figure as a test.
+- **STAGE-BILLS-1:** "waits until all is back" must go on meaning the return, not the collection; as it reads the booking's state, it does. One test.
+- **LINES-MOVE-1, LINES-FOLLOW-1, CLOCKS-1, SHOP-PLAN-2:** no rule of theirs meets this; a booked line is refused there. Only the frame of `record-follows-press.ts` and the lists meet.
+- **Lists:** shards 675 to 682 and the count of classified controls (2364) are taken by others as well.
 
-## Hunted, and sound as designed
-- Stop on 8 June 17:00, collected 9 June 10:00, home 10 June 11:00: 7 d 8 h, 240.00. Without the stop 270.00, without both 300.00.
-- The later booking from 9 June: refused at its hand-over until the return, by the unit's own index; no stock moves.
-- Future stop, 28-day bill between stop and return, reached price, months by the calendar: running total over charged time, nothing twice.
-- Exchange between stop and collection keeps the stop; after the collection it is refused. A loss after the stop ends both; dated before the collection it must be refused with a sentence, for the design voids stops only.
-- One of three units: each has its own line and booking, so one stops alone. If the rule stands on the order, its role must be the order's own.
-- Recurring fees as the form writes them end with the stop. Days begin at the hand-over by the local clock; the 04:00 of the business day moves none.
-- Locks: diaries, company, series, rows, then the owner's cursor is the order of Change dates and of Issue; I see no circle. The driver's job must take the diary of the FIRST record before its own row.
-- A company without the choice: no new branch is reached. Shared units: the place may say no more than "held" says today to somebody who may not read the holder.
-
-## Tests owed, with figures by hand
-1. The three above (240.00, 270.00, 300.00), also with a stop at 8 June 08:00: 7 days, 210.00.
-2. Out 11 June 09:00, 930.00 a month, stop 5 July 08:00, collected 7 July 10:00, home 8 July 11:00: 620.00 + 120.00 = 740.00; without the stop 830.00; without both 860.00. A week and a 28-day price with the stop before, on and after the edge.
-3. Billed 29 June to day 28, stopped 26 June 17:00: 780.00, home 1 July, next press nothing. Then the stop corrected to 29 June 17:00: 29 days, 870.00, next bill 90.00, nothing issued changed.
-4. Home, 240.00 issued as the last bill, then the stop taken back: next press bills 30.00 (collected 9 June) or says so.
-5. B1 (150.00, twice) and B2 (330.00, twice), also after the return and after the return was taken back.
-6. A rule to the agreed end, for a least time, on agreed dates or in advance beside "collected", refused in BOTH orders of adding.
-7. Hours by readings: stop, collected and home overlap; the reading at the collection is not asked for inside the stop. Hours run after the stop are not charged, and the page says how many.
-8. Clock change: out 24 October 09:00, stop 25 October 09:00 (25 hours) 30.00, 09:30 60.00. A stop at 00:30 on 9 June gives a job for 9 June, not for 8 June by UTC.
-9. Jobs: made on the day of the stop by button, by a day to come and by correction; moved; called off; started and left; none after a collection (B3); B4 with the corrected day.
-10. Each wrong order from both sides, in words; "Charge again" and exchange after the collection refused.
-11. Two connections: driver's "Collected" beside the office's Stop, a correction, Generate and Issue. None ended by the database, both orders.
-12. A design without the choice: bytes, page and bills the same. Company B reads neither moment nor place. Removing the choice while one is on the truck: still not charged, still held.
-Controls (money, bookings, rights): B1, B2, order, charge after collection, `moments` touching a use, correction without the right.
+## Tests owed (figures by hand)
+1. Planned day 11, collected 8, back 10; collection taken back, then the return, home on 14: 330.00. The same with the return moved to 14.
+2. The page of both corrections names 330.00 and the stop that counts again, before the return and after it; the bill is the same figure.
+3. Planned day 11, collected 8, stop entered for 7, collection taken back: goes through, 210.00. The same after a return on day 8 that is taken back, and moved to 13.
+4. A unit shared by two companies: A reads "With the customer" while B's is on its way.
+5. After the join: undo of a driver's action with `collect`.
 
 ## Filed
-- An advance fee written out in a plan runs on during a stop: 40.00 every 28 days ahead, stopped 26 June, still 40.00 on 29 June. As today; the page should not say "nothing is charged" there.
-- LOST-SAYS-1 also restates `booking_apply`; add it under "Meets".
+- The neighbours that ran out of time (44 of 134 run) and the 58 re-pointed controls are proven only by the full run of the batch.
+- The button cannot make a second job after a done one (ruling (d)); said on the page, accepted for now.
+- An order of three moves (collected moved past the planned stop, then back) asks to correct the stop first; the sentence helps enough.
