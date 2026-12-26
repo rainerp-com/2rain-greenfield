@@ -377,9 +377,11 @@ export async function linkRestsNow(
   if (bills.size) found.push(...(await billsOf(client, storage, view, bills)));
   if (asked.has('billed') || asked.has('made') || asked.has('paid'))
     found.push(...(await namedByPapers(client, storage, view, own)));
+  // Who is out for a record is held for it too: the booking says it.
+  const booked = found.some(({ how }) => how === 'booked' || how === 'out');
   const once = new Map<string, FoundRest>();
   for (const one of found)
-    if (asked.has(one.kind)) once.set(`${one.how}/${one.recordId ?? ''}`, one);
+    if (asked.has(one.kind) && !(booked && one.how === 'held')) once.set(`${one.how}/${one.recordId ?? ''}`, one);
   return { rests: [...once.values()], waits };
 }
 

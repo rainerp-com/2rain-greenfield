@@ -6,6 +6,7 @@
  * nothing goes by changes beside all of it.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
@@ -40,10 +41,16 @@ test('what stands on an order keeps its customer', async (t) => {
     gateway: w.world.runtime.linkChanges,
   });
   const party = async (name: string) => {
-    const { recordId } = await w.world.create('party', {
-      name,
-      number: name.slice(0, 20),
+    const recordId = randomUUID();
+    const made = await w.world.invoke('party_create', {
+      recordId,
+      values: {
+        [`${NS}:field.party_name`]: name,
+        [`${NS}:field.party_number`]: name,
+      },
+      relations: {},
     });
+    assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
     return recordId;
   };
   const oak = await party('Oak Hill');

@@ -360,6 +360,7 @@ export const reachabilityProducers = [
     'test/unit/settled-plan.test.ts',
     'test/unit/made-unit.test.ts',
     'test/unit/cost-home-sources.test.ts',
+    'test/unit/link-later.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',
