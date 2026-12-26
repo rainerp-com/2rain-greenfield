@@ -9,6 +9,7 @@
 6. STOCK-SPEED-1: ACCEPTED, BUILT at c7ae8942d (only tests and the record since the accepted 6974a2b84; review: origin/claude/review-STOCK-SPEED-1). Join that commit; migration 0327 there, shard tags provisional.
 7. SHOP-RESULT-2: ACCEPTED at e91edda58, BUILT (review: origin/claude/review-SHOP-RESULT-2). It stands on 1B's base 4305e5548; its migration (0326 there) gets the next free number. It restates ledger_mark_copied and stock functions: STOCK-SPEED-1 restates ledger_mark_copied too, so whichever comes second starts from the other's text and keeps BOTH changes (the proof through taken_from, and each row finding the next by its key). Same for every other function both name: list them in the record. The 29 older controls its lane did not run go into the controls list.
 8. MARKUP-1: ACCEPTED at dd2dc4ff5 (review: origin/claude/review-MARKUP-1). Its "Gates" are still from round 1: run the eight PostgreSQL and four unit files the review lists on the joined tree. This replaces any line below that calls it still at work.
+9. SMALL-GAPS-275: code ACCEPTED at 21006a67c (review: origin/claude/review-SMALL-GAPS-275). Join its newest commit; only tests or the record may follow. If its record still says that wide gates run (billing neighbours, wide lists, the ready-list control), run those on the joined tree. This replaces any line below that calls it still at work.
 
 ## Still at work: join when this file says accepted
 CREDIT-FREES-1 (0327), MARKUP-1, SMALL-GAPS-275 (0327), PARTS-BY-SECTION-1 (0327).
