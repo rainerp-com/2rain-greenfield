@@ -318,18 +318,23 @@ test('what the page cannot count is said, and never that nothing is ordered', ()
   ]);
 });
 
+const parts = orderedPartsBase();
+const byQuantity = changed(parts, countsByQuantity);
+
 test('without the right to one list the figure is made of, or with only their own of it, nothing is read and nothing told', async () => {
+  // The credits a figure leaves out are a part of it like the bills.
+  const authored = byQuantity;
   const { compiled } = parseCompiledApplication(
     nextPlatformRelease(
       readCompiledRelease('apps/web/release/app.compiled'),
       {
-        ...both,
+        ...authored,
         package: {
-          ...(both.package as Json),
+          ...(authored.package as Json),
           provenance: 'firstParty',
         },
       },
-      customization.customPermissionBindings(both),
+      customization.customPermissionBindings(authored),
     ),
   ).application;
   const pinned = (familyId: string, family: string) => {
@@ -352,9 +357,10 @@ test('without the right to one list the figure is made of, or with only their ow
       ),
     },
   } as never;
-  const [bound] = bindOrderedCosts(normalized(both));
-  const list =
-    bound!.bills[0]!.lineEntityId.replace(':entity.', ':query.') + '_list';
+  const [bound] = bindOrderedCosts(normalized(authored));
+  const listOf = (id: string) => id.replace(':entity.', ':query.') + '_list';
+  const list = listOf(bound!.bills[0]!.lineEntityId);
+  const credits = listOf(bound!.credits![0]!.lineEntityId);
   const told = async (refused: string | null, own: string | null) => {
     let reads = 0;
     const answer = await recordOrderedRead({
@@ -384,6 +390,11 @@ test('without the right to one list the figure is made of, or with only their ow
     await told(null, list),
     nothing,
     'somebody who sees only their own bills was told a part as the whole',
+  );
+  assert.deepEqual(
+    [await told(credits, null), await told(null, credits)],
+    [nothing, nothing],
+    'somebody who may not read every credit was told what they leave out',
   );
 });
 
@@ -424,9 +435,6 @@ test('what is still to come goes by quantity, or by the amounts, never by a mix'
   assert.equal(rest('-10', null, [part('-4')]), cad('-6'));
   assert.equal(rest('-10', '2', [part('-5', '1')]), cad('-5'));
 });
-
-const parts = orderedPartsBase();
-const byQuantity = changed(parts, countsByQuantity);
 
 test('the quantities and units are the owner’s own choice, all four or none', () => {
   const offer = targetsOf(parts).orderedCostOffers!.find(

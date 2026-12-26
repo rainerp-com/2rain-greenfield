@@ -1,4 +1,4 @@
-// postgres-suite: postgres-277 (estimate 420 s)
+// postgres-suite: postgres-594 (estimate 420 s)
 /**
  * ORDERED-PARTS-1 on PostgreSQL: an order that is billed in parts. By hand:
  *
@@ -209,6 +209,23 @@ test(
             assert.match(
               await page(JOB, job),
               /1 line of a supplier’s credit gives nothing back to what is ordered/u,
+            );
+            // Its cost is taken off another job, so nothing is off this one.
+            const other = await ordered('GRIND-2', '1', '1');
+            await paper(OUTSIDE_CREDIT, [
+              [
+                { quantity: '1', unit: 'EA', amount: '13' },
+                { job: other.job, bill_line: first.lines[0]! },
+              ],
+            ]);
+            assert.deepEqual(
+              await figures(JOB, job),
+              ['29.00', '84.00', '113.00'],
+              'a credit of another job gave back what is ordered for this one',
+            );
+            assert.match(
+              await page(JOB, job),
+              /2 lines of a supplier’s credit give nothing back/u,
             );
           });
 

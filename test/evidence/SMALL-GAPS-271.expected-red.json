@@ -6,8 +6,8 @@
       "name": "small-gaps-271-ordered-twice",
       "claim": "A standing bill takes the ordered line's place (silent harm: 255.00 for work that cost 135.00).",
       "file": "packages/postgres-provider/src/record-ordered-read.ts",
-      "original": "          else if (fact.here)\n",
-      "replacement": "          else if (fact.here && !fact.line)\n",
+      "original": "const rest = fact.otherCurrency ? 0n : fact.rest;",
+      "replacement": "const rest = decimalUnits(fact.line.amount);",
       "test": {
         "files": ["test/postgres/ordered-cost.test.ts"]
       },
@@ -133,7 +133,7 @@
     },
     {
       "name": "small-gaps-271-ordered-part-bill",
-      "claim": "A bill for a part never reads as if nothing more were to come (silent harm: 60.00 still on its way and the page says nothing is).",
+      "claim": "Lines the page cannot count never read as if nothing were ordered (silent harm: work without an amount is on its way and the page says nothing is).",
       "file": "apps/web/src/record-ordered.ts",
       "original": "        : whole\n",
       "replacement": "        : whole || !ordered.lines.length\n",
@@ -141,11 +141,6 @@
         "files": ["test/unit/declare-ordered-cost-customize.test.ts"]
       },
       "kills": [
-        {
-          "file": "test/unit/declare-ordered-cost-customize.test.ts",
-          "name": "a bill for a part never reads as if nothing more were to come",
-          "expected": "the page says that nothing is to come while 60.00 may be"
-        },
         {
           "file": "test/unit/declare-ordered-cost-customize.test.ts",
           "name": "what the page cannot count is said, and never that nothing is ordered",

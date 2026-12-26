@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "ORDERED-PARTS-1",
+  "entries": [
+    {
+      "name": "ordered-parts-1-rest-by-amount",
+      "claim": "A bill for a part leaves the rest ordered (silent harm: 60.00 still to come is in no figure).",
+      "file": "packages/canonical-model/src/ordered-cost.ts",
+      "original": "return { rest: within(amount - billed, amount), billed };",
+      "replacement": "return { rest: 0n, billed };",
+      "test": {
+        "files": ["test/unit/declare-ordered-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "what is still to come goes by quantity, or by the amounts, never by a mix",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ordered-parts-1-rest-by-quantity",
+      "claim": "By quantity, the price of what is billed never changes what is still to come (silent harm: 55.00 for five pieces ordered at 60.00).",
+      "file": "packages/canonical-model/src/ordered-cost.ts",
+      "original": "    parts.some((part) => part.quantity === null)\n",
+      "replacement": "    parts.length > 0\n",
+      "test": {
+        "files": ["test/unit/declare-ordered-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "what is still to come goes by quantity, or by the amounts, never by a mix",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ordered-parts-1-no-mix",
+      "claim": "One line without a quantity puts the whole ordered line on the amounts.",
+      "file": "packages/canonical-model/src/ordered-cost.ts",
+      "original": "    parts.some((part) => part.quantity === null)\n",
+      "replacement": "    parts.every((part) => part.quantity === null)\n",
+      "test": {
+        "files": ["test/unit/declare-ordered-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "what is still to come goes by quantity, or by the amounts, never by a mix",
+          "expected": "Cannot mix BigInt|strictly equal|Cannot convert"
+        }
+      ]
+    },
+    {
+      "name": "ordered-parts-1-same-unit",
+      "claim": "Quantities are compared in one unit only (silent harm: five hours read as five pieces).",
+      "file": "packages/postgres-provider/src/record-ordered-read.ts",
+      "original": "own && own === unit",
+      "replacement": "own && unit",
+      "test": {
+        "files": ["test/postgres/ordered-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ordered-parts.test.ts",
+          "name": "another unit, or none, goes by the amounts until the order is closed",
+          "expected": "five hours were taken for five pieces"
+        }
+      ]
+    },
+    {
+      "name": "ordered-parts-1-credit-gives-back",
+      "claim": "What a supplier credits of a bill line is ordered again (silent harm: 24.00 still to come is in no figure).",
+      "file": "packages/postgres-provider/src/record-ordered-read.ts",
+      "original": "quantity === null || less === null ? null : quantity - less;",
+      "replacement": "quantity === null || less === null ? null : quantity;",
+      "test": {
+        "files": ["test/postgres/ordered-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ordered-parts.test.ts",
+          "name": "grinding by quantity: 10 at 12.00",
+          "expected": "what the supplier credited did not come back"
+        }
+      ]
+    },
+    {
+      "name": "ordered-parts-1-credit-of-another",
+      "claim": "A credit booked on another record gives nothing back here (silent harm: work counted as posted and as ordered).",
+      "file": "packages/postgres-provider/src/record-ordered-read.ts",
+      "original": "                  given.forRecord !== record.recordId ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ordered-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ordered-parts.test.ts",
+          "name": "grinding by quantity: 10 at 12.00",
+          "expected": "a credit of another job gave back what is ordered for this one"
+        }
+      ]
+    },
+    {
+      "name": "ordered-parts-1-credit-rights",
+      "claim": "Whoever may not read every credit is told no figure.",
+      "file": "packages/postgres-provider/src/record-ordered-read.ts",
+      "original": "...[...bound.bills, ...(bound.credits ?? [])].flatMap(",
+      "replacement": "...[...bound.bills].flatMap(",
+      "test": {
+        "files": ["test/unit/declare-ordered-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "without the right to one list the figure is made of, or with only their own of it, nothing is read and nothing told",
+          "expected": "somebody who may not read every credit was told what they leave out"
+        }
+      ]
+    }
+  ]
+}
