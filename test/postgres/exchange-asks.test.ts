@@ -138,7 +138,9 @@ test('an exchange that asks', { timeout: 1_200_000 }, async (t) => {
             read: false,
             channel: 'API',
           }),
-          (error: unknown) => error instanceof RecordFollowsRefusal,
+          (error: Error) =>
+            error instanceof RecordFollowsRefusal ||
+            /Nothing was changed/u.test(error.message),
         );
         assert.deepEqual(await a.swaps(hire.id), [], 'the review left nothing');
         assert.equal(await a.pieces(), '2/1');

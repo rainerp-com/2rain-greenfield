@@ -62,7 +62,10 @@ export const slotExchangeDraft = [
         /** to the one that comes back, and to the one that goes out. */
         cameBack: id,
         wentOut: id.optional(),
-        copies: z.array(z.strictObject({ to: id, from: id })).max(24).optional(),
+        copies: z
+          .array(z.strictObject({ to: id, from: id }))
+          .max(24)
+          .optional(),
         day: id.optional(),
         reason: id.optional(),
         /** The listed action that calls it off when it is undone. */
@@ -216,6 +219,10 @@ export interface ExchangeRecordOffer extends Named {
 
 /** The record types an exchange of this role can be written down as. */
 function recordOffers(source: unknown, start: Row): ExchangeRecordOffer[] {
+  // Only a normalized design names the field of each stage, which nothing may
+  // fill; what is drafted on an authored one lists no record types.
+  if (!rows(source, 'stateMachines').every((machine) => machine.stateField))
+    return [];
   const step: Row = {
     ...start,
     booking: { ...bookingOf(start), operation: 'swap' },
