@@ -1,45 +1,58 @@
 Verdict: REVISE
-94126959844d778fe6fade4bed8c0afd6f97a317
+31e059b01d1786ebf24d702c60918bff86f6e70c
 
-# Design read
-Read with git show, diff and grep only. No test was run. The core is right: the invoice's own issue says the account kind of each line, its entry must agree to the cent, and otherwise the credit is refused. Two gaps are to be closed in the record and the code; the lane can go on meanwhile.
+Code review by reading, against base 610cd3762. No test was run. One blocking point; everything else asked about holds.
 
 ## Blocking
-**1. As listed, the 15.00 on 4500 is refused, and a changed or rolled back setting does matter.**
-- The next plan down, `open_item_post_account_plan` (last text 0238, line 76), refuses every line whose kind is not in the allowed kinds of the CREDIT's own rule in today's release (`openItemPost.lineRoleInvalid`). The drafted credit allows one kind (`openDocument`: `allowedRoleIds: [role]`). The design names neither this check nor what the credit's own rule holds.
-- Example: 30.00 on 4000 and 15.00 on 4500 are billed, then the setting goes back to one account. The credit of the second line now carries the 4500 kind, today's credit allows only the 4000 kind: refused. What is left is the typed credit, 45.00 off 4000, which is the fault itself.
-- The place of the choice has the same weakness. `open_item_credit_names` gets TODAY's storage. After a roll back that has no "Posting role" field, the column is not found, the kind is empty, and the credit is refused.
-- Smallest cure, all inside the functions already restated:
-  a. After rule 2 holds, `open_item_post_base_plan` hands the next plan a binding whose allowed kinds are exactly the kinds proven from the invoice's entry (the way `open_item_post_scheduled_plan` adds the deferred kind). Never more: tax and control accounts stay refused below.
-  b. `open_item_credited_roles` finds the line's column in the storage of the release the invoice was ISSUED with, not in the one passed in.
-  c. `bindOpenItems`: the credit type keeps one default kind and gets NO account choice of its own. A choice field would be a second answer beside the invoice's, and `suppliedLineCells` would refuse the drafted credits (`openItem.supplyRoleInvalid`).
-- Red tests: 45.00 billed on two accounts, setting back to one, credit whole (30.00 / 15.00) and 5.00 of the second line (4500 only); the same with the account map changed.
 
-**2. The supplier's side is missing from the doors, and there the wrong account stays silent.**
-- A supplier's bill may let its lines choose between cost accounts, and it has no credit line by line. 30.00 on Expense and 15.00 on Other expense, credited 45.00 against Expense, takes all 45.00 off Expense. PROOF-3's review named this as the same fault. The design lists only "credit of a supplier's goods", which is another path (one account by rule, unchanged).
-- Smallest cure: list the typed credit of a supplier's bill as a door with the account it lowers, say that no line by line credit exists there, and show the planned sentence in both directions. No new block is asked for in this packet; a credit line by line for supplier bills is a later one.
+**B1. A credit line by line takes a fixed asset off its account while the asset register keeps it.**
+
+Where:
+- `db/migrations/0327_credit_line_accounts.sql:52-104` gives each credited line the role its bill line was booked on, also `fixed_asset`; lines 264-270 then allow exactly that role.
+- `packages/customization/src/open-item-posting.ts:21` offers `fixed_asset` to the lines of a supplier's bill, so Customize alone can build this.
+- The guard that protects a registered purchase, `fixed_asset_source_guard` (newest text `db/migrations/0212_intercompany_reversal_asset.sql:94-122`), returns at once unless the entry is a void, a mirror or a reversal. A credit's entry is `openItem.issue`, so it passes.
+
+Figures, first order:
+1. A supplier's bill has a line of 1,200.00 on Fixed asset. The machine is registered from that entry, cost 1,200.00.
+2. A credit line by line of 1,200.00 books Dr payable, Cr fixed asset. The account is 0.00; the register still says 1,200.00 and goes on writing it down.
+3. Disposal takes the whole registered cost off the account (`0191_fixed_asset_register.sql:550-551`): the account ends at -1,200.00.
+
+A part does the same: a credit of 200.00 ends at -200.00.
+
+Other order: credit first, register afterwards. `fixed_asset_entry_stands` (0212:70-89) looks for voids and mirrors only, so registration (`0206_fixed_asset_gateway.sql:212` on) still accepts the bill's line at its full 1,200.00, although the account holds 0.00.
+
+Why this packet: a void of that bill is refused (`fixedAsset.sourceCapitalized`), and a typed supplier credit books on expense, other expense or price difference. Before this packet no credit reached an asset account.
+
+Cure, the smallest: refuse in words a credited line that was booked on `fixed_asset`, as lines with months or a job are refused, in `open_item_credited_roles` after the comparison with the entry. That closes both orders and needs no lock. Suggested meaning: this line bought a fixed asset; correct it through the asset, not by a credit line. Other lines of the same bill stay creditable. If the lane wants to allow it, it must refuse while an asset of that entry is not withdrawn (a disposed one too, its cost has already left the account), under `fixed_asset_source_lock`, AND make registration take live credits into account. That is more than this packet needs.
+
+Red test: a bill of 1,200.00 on Fixed asset and 30.00 on 6000. The credit of the asset line is refused, registered or not, with nothing posted; the credit of the 30.00 goes through. One control (money).
 
 ## Checked, no fault found
-- Whole: 45.00 to 30.00 off 4000 and 15.00 off 4500. Part: 12.00 of the first line, 4000 only.
-- One after another: 10.00 + 10.00 + 10.00 on line 1, then 7.50 + 7.50 on line 2; the next is refused by the limit per line. Amounts are whole cents, so nothing is rounded per account.
-- Tax 10 %: 4.50 on the bill; credits give back 3.00 and 1.50 on the tax account. It is counted per tax over the whole bill, not per income account, so two accounts or several rates change nothing. The program has no price including tax.
-- Discounts: lines are never below zero and hold the net amount; a discount is not a line of its own.
-- Money held and deposits: never an account a bill line may choose. Unchanged.
-- Income by month: still refused at compile. A bill issued with months and a setting without them today: the entry shows deferred income, rule 2 refuses.
-- Shop marks: the kind is set before the marks are read, which is needed, as `open_item_marked_facts` looks the mark up by kind.
-- Lines cannot change after Issue (draft-only guard), so two equal lines, 30.00 and 30.00, cannot be swapped unseen.
-- Void of a credit mirrors its own entry. Void of the bill stays refused while a credit lives.
-- Older bills: a one-account release gives the default kind, the entry confirms it. Bills from before the books and opening bills have no issue entry and stay refused.
-- Shares: each line is counted up to a percent. 33.33 %: 10.00 + 5.00; up to 66.67 %: 10.00 + 5.00 more; to 100 %: the rest; 30.00 and 15.00 to the cent. `lineBillingMember` already carries the account; only the try-out in `billingTargets` leaves it out.
-- One-account companies: same legs, same digest. No new role, right, account kind or tax rule. The new function reads only and takes no lock.
 
-## Filed
-- An old and a new credit on one bill: together never above 45.00, but not per account. Old typed 10.00 off 4000, then line 1 whole: 40.00 off 4000 where 30.00 was billed. That follows the rule (the line's own account); name it in the record with a test. The way to put an old one right: void it, then credit line by line.
-- The typed credit is posted at Issue, before it is used on a bill, so a sentence at its use comes after the entry. Say it also in the form that sets up such a credit, for a bill type with several accounts.
-- `open_item_credited_roles` must answer, not fail, when the bill has no entry or grant, so `creditInvoiceNotPosted` keeps its own words.
-- One account out of use refuses the credit of a line on the other account too (0297, `retired`). Safe, wider than needed.
-- `creditInvoiceAccounts`, `LINE_CREDIT_LEFT_OUT` and the assistant's texts ("its own account", "untaxed") need new words. The guarantees file, the credit row, still says that an entry on several accounts is refused.
-- A share button has one account for all its lines, like a whole-line button: two accounts need two buttons.
+1. Money: limits per line, per invoice and for tax are the old ones. Parts, several credits, shares, void of the credit and a bill with a live credit hold, now for supplier bills too. Supplier tax: the last credit takes exactly the rest.
+2. Entry and lines: the sums are compared per kind of account, so by themselves they would not see two equal lines swapped. Lines cannot change after issue (only drafts can be updated, archived or restored), so there is no way to swap them. A zero line cannot be credited. A line without an account, two accounts of one kind, a retired account, a changed kind: refused.
+3. Shop and department come from the links the bill was issued with, checked against its entry, also after the kind was taken back.
+4. Bills of an older release are read by that release; bills without an entry are refused in words.
+5. Locks unchanged: customer, then both papers in record order; the plan is worked out again under them.
+6. 0327: search_path pinned, no SECURITY DEFINER added, EXECUTE revoked, every read keyed by tenant, environment and company; it starts from the newest texts (0326 and 0297). `staff_member_closed_part` unchanged.
+7. Existing customer credit drafts give the same patches; the supplier choice is new. Judged from the code, not by comparing compiled bytes.
+9. The tests carry the figures of the brief, and the three new controls remove what they name. Missing: B1.
 
-## Runs wanted
-None for the design.
+## Filed (no round)
+
+- FREIGHT-COST: a credit after the bill's cost went into stock can take the cost account below zero. The lane filed it; the typed credit does it today.
+- A bill whose lines named a job, the job link removed later: the credit is booked without the job (older gap).
+- Two active accounts of one kind and none chosen for it: refused with `ledger.ambiguousRole`, although the entry names the account.
+- The test "setting put back" removes the field from storage in SQL; it is not a real rollback through Customize. The marks tests do a real one.
+
+## The join with CREDIT-FREES-1 (read at 3a288b393a)
+
+- Both bring a migration 0327, and STOCK-SPEED-1 has one too: renumber this one, with every control that names the file.
+- No SQL function is restated by both.
+- Both change: `open-item-capability-executor.ts`, `component-registry.ts`, `surface-runtime.ts`, `schema.snapshot.json`, `ci.yml`, `posting-kernel-guarantees.md`, `PROOF-2-list.md`, `expected-red-live-target.test.ts`.
+- Executor, keep both: the `direction` handed to `#post` and `#creditWarnings`, and `ofDirection` around the refusals; and from CREDIT-FREES-1 `#creditFrees`, its choice of sentence, `#creditDocuments` and `#creditTakesBack` in the void.
+- **Customer only:** CREDIT-FREES-1 asks "Bill it again?" for every credit with `credits`. After the join that includes supplier credits, in customer words. Ask it only for `direction === 'receivable'`, with a test.
+- `component-registry.ts`: keep the supplier branch and the words per line, and CREDIT-FREES-1's sentence for a line credited in full in the customer branch.
+- `ledger_mark_copied`: this migration renames and wraps it. SHOP-RESULT-2 and STOCK-SPEED-1 restate it, so they must come before this one; a later full restatement would drop the wrapper.
+
+Run at the join: credit-line-accounts, credit-line-accounts-taxed, result-marks-taken-back, result-marks-credit, credit-invoice-after, credit-invoice-lines, credit-frees*, supplier-credit*, fixed-assets, sales-tax-live, the repointed controls of the four older packets, the schema snapshot.
