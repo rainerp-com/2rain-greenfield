@@ -1,3 +1,46 @@
+Verdict: ACCEPT
+0a352f14cb35f0c6874a0c898c85301134f06d79
+
+Reread of the difference from 444142c3c, with the ruling in ad0050d3b. By reading alone; nothing was run. The blocking point is cured and nothing new blocks.
+
+## The cure
+- `staysUntold` is gone. `recordWithoutFields` and the whole of `packages/runtime/src/item-costs.ts` read again as on the base 3042aa2e4: a withheld field is left out whole and named as withheld. No fixed sentence was added, which the ruling allows.
+- Fields are no longer known by an ending. What is withheld comes from the rules of the design, the live ones and those that were live before (`startTells`, `startingEvidence`). The words are hidden when the price, or any one place it is made of, is hidden.
+
+## Every door for the stored words
+| Door | Why nothing gets out |
+|---|---|
+| answer of a save, a button, a retry, steps in one press | all pass `#invokeOne`, which withholds the field whole; a record given to somebody else in that save shows nothing |
+| page, form, list, export of a list | the field leaves the query before it is read; a form cannot write it either |
+| search, sort, filter | built from the fields that are left; another part of the search key cannot match |
+| "Changes" | the field is named as withheld and is in no value, so the old words of the change documents are left out too |
+| report and its file | a report that names the field is withheld whole |
+| assistant | reads and saves through the same two gateways |
+| import | keeps a digest of the answer and names no value |
+| paper, and the email that carries it | who may not see a printed field does not open the paper |
+| approval card | proposed values are withheld by the same question |
+| notes after a press | hold what a step stored of itself, never another field's value |
+| refusals of a starting value | name fields and record types, no amount |
+
+Papers through a link (PAPER-NAMES-1) and the words of a price list (PRICE-LIST-ANY-1) are not on this branch; they are read at the join.
+
+## The test
+A real save by a role without cost and price, on a record whose words read "Stays at 85.00 ... Since then: Cost 60.00 plus 25 %, which makes 75.00, 10.00 less". The office is shown to read them first, so the test cannot pass on empty words. The answer holds none of the figures and names cost, price and words as withheld; the record as it is read tells nothing either. The control lets the words through in the answer and is red for that sentence.
+
+## The unrelated edit
+Right: an empty optional amount with several places no longer refuses an edit of something else. One that a person empties in that save, and a new record, are answered as before.
+
+## Owed before "code final" (no further read)
+1. A test of the unrelated edit; none came with it.
+2. The record was not touched: the limit (on a page nothing is said of a value that stayed to who may not see it), fifteen controls instead of thirteen, shard 621 (it says 618 to 620), and the gates with their counts.
+
+## Filed
+- At the join: run the same test once with the words of a price list ("The price is 0.125, more decimal places than this field keeps ...").
+
+---
+
+# Earlier: the reread of 444142c3c
+
 Verdict: REVISE
 444142c3c93ddf18fd9bcca78eeb7944b0d95fcc
 
