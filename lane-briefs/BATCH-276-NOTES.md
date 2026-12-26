@@ -46,8 +46,8 @@ Base: packet/BATCH-275 at `3042aa2e4` (main 0f43a8347 in it; its last read is AC
 - PRICES-HOME-1: ACCEPT also at `2f4465d0d` (own invoices not counted); one more line follows, take the head when BUILT. Keep `openAccounts` above the query gateway in serving-gateways.ts; run bill-taken-credits and customer-credit on the joined tree.
 - SELL-HOME-1: BUILT, take `2891660af`.
 - COST-HOME-1: ACCEPT at `05d2c1759`; code may be joined now, its record follows with BUILT. Its migration is restated from the last texts and runs after 0331 (yours from 0335).
-- COST-HOME-1's lane is asleep: you write the end of its record while joining (second read ACCEPT at `05d2c1759`; filed: a test for a role that sees items but not costs, Customize reads two whole designs on each open without built-in types), Status BUILT.
 - ASSET-VOID-GUARD-1: ACCEPT also at `b19cdbc26`; its code may be joined now. When you renumber its migration, also change FIXED-ASSETS-WIRING-1.expected-red.json and test/postgres/fixed-assets.test.ts; run fixed-assets-product on the joined tree.
 - LOST-UNIT-2: code ACCEPT at `59b1c0318`; a regenerated schema snapshot follows. Join it LAST, and only after I write here that the hidden examples are read.
 - EXCHANGE-ASKS-1: BUILT, take `8c9dd61dd`.
 - SCAN-CLEAN-2: ACCEPT, take `6b38cb614` (four later one-line trims read by the orchestrator, 08:25Z).
+- COST-HOME-1: BUILT, its record is final: take `eaba82a15`.
