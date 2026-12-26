@@ -44,6 +44,30 @@ const listed = (words: readonly string[]) =>
     ? words.join('')
     : `${words.slice(0, -1).join(', ')} and ${words.at(-1)!}`;
 
+/**
+ * What a rollback that takes out a record type that brought goods in at a cost
+ * hides, said before it is pressed. Null: it takes out none, or the built-in
+ * records say what goods cost.
+ */
+export function costSourceRollbackSentence(
+  live: Definition,
+  target: Definition,
+): string | null {
+  const now = ownCostSources(live as unknown as Model);
+  const then = new Set(
+    ownCostSources(target as unknown as Model)?.map((r) => r.entityId),
+  );
+  const labels = (now ?? [])
+    .filter(({ entityId }) => !then.has(entityId))
+    .map(
+      ({ entityId }) =>
+        `“${String(live.entities.find((e) => e.entityId === entityId)?.label ?? entityId)}”`,
+    );
+  return labels.length
+    ? `This takes out ${listed(labels)}. If goods came in by ${labels.length > 1 ? 'them' : 'it'} at a cost, average costs and stock values are then shown to nobody, you included, until the change is activated again. Goods still move, and stock and books stay right to the cent.`
+    : null;
+}
+
 export function costSourceSentences(from: Definition, to: Definition) {
   const after = ownCostSources(to as unknown as Model);
   if (!after?.length) return [];

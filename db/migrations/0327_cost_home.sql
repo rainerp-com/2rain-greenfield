@@ -104,4 +104,29 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       AND NOT EXISTS (SELECT FROM page CROSS JOIN LATERAL jsonb_each(page.q#>'{readModel,queries}') x
         WHERE NOT EXISTS (SELECT FROM queries need WHERE need.q->>'queryId'=x.value->>'targetId'))
 $$;
+-- 0250 whole (its body has this name since 0288), with one word: booking goods sent
+-- back to a supplier, or taken in again, asks who may PRESS, as a take and its put
+-- back do since 0301. It shows no cost; the tick for a take opens neither of them.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_book_document_v8(a platform.inventory_document_grants) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF NOT a.reviewed ?| ARRAY['sendBack','takeBack'] THEN PERFORM north_star_internal.stock_book_document_v7(a); RETURN; END IF;
+  IF EXISTS (SELECT FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(a.tenant_id,a.environment_id,a.company_id)) THEN
+    IF NOT a.reviewed @> '{"stockJournal":true}' OR north_star_internal.inventory_press_route(a.operation_id,a.company_id,a.release_id) IS NULL
+      OR NOT EXISTS (SELECT FROM platform.stock_document_routes WHERE
+        (tenant_id,environment_id,company_id,release_id,operation_id)=(a.tenant_id,a.environment_id,a.company_id,a.release_id,a.operation_id))
+      THEN RAISE EXCEPTION 'stockAccounting.valuedRefused'; END IF;
+  ELSIF a.reviewed ? 'stockJournal' THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF;
+  -- The order lines this document opened again are those the goods arrived for.
+  IF EXISTS (WITH live AS (SELECT x.* FROM platform.progress_allocations x WHERE (x.tenant_id,x.environment_id,x.company_id)=(a.tenant_id,a.environment_id,a.company_id)
+        AND x.compensates IS NULL AND NOT EXISTS (SELECT FROM platform.progress_allocations u WHERE u.compensates=x.allocation_id)),
+      own AS (SELECT source_line_id AS line,sum(abs(quantity)) AS q FROM live WHERE target_header_id=a.source_record_id GROUP BY 1),
+      due AS (SELECT o.source_line_id AS line,sum(abs(m.quantity_delta)) AS q FROM platform.inventory_movement_facts m
+        JOIN live o ON o.target_line_id=m.source_line_id AND NOT o.reduces
+        WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(a.tenant_id,a.environment_id,a.company_id,a.transaction_id) GROUP BY 1)
+    SELECT FROM own FULL JOIN due USING(line) WHERE own.q IS DISTINCT FROM due.q AND EXISTS (SELECT FROM own)) THEN
+    RAISE EXCEPTION 'stockAccounting.returnOrderLine'; END IF;
+  PERFORM north_star_internal.stock_books_send_back(a.release_id,a.company_id,a.transaction_id,a.grant_id,
+    (a.reviewed->>'effectiveAt')::timestamptz,a.source_revision+1,
+    ARRAY(SELECT (l->>'originalMovementId')::uuid FROM jsonb_array_elements(a.reviewed->'lines') l WHERE l->'billed'='true'::jsonb)); END $$;
+
 REVOKE ALL ON FUNCTION north_star_internal.stock_cost_source_gone(uuid,text[]),north_star_internal.inventory_valued_route(text,uuid,uuid) FROM PUBLIC;

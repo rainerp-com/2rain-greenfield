@@ -141,6 +141,7 @@ import {
   startProblem,
   withNotCounted,
 } from '../../customization/src/own-numbering.js';
+import { costSourceRollbackSentence } from '../../customization/src/cost-source-words.js';
 import {
   PROJECTION_FAMILY_IDS,
   SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS,
@@ -1383,6 +1384,8 @@ export interface CustomizationStatus {
     readonly fence: string;
   };
   readonly rollbackAvailable: boolean;
+  /** COST-HOME-1: what nobody is told any more once it is rolled back. */
+  readonly rollbackHides?: string;
   /** RETURN-PART-2: why the latest change cannot be rolled back, in words. */
   readonly rollbackRefused?: string;
   readonly historyUnavailable?: true;
@@ -2326,6 +2329,45 @@ export class PostgresCustomizationService {
     };
   }
 
+  /** COST-HOME-1: the costs nobody is told once the latest change is out. */
+  async #costsHiddenBy(
+    context: TrustedRequestContext,
+    liveReleaseId: MintedUuid,
+    targetReleaseId: MintedUuid,
+  ): Promise<string | null> {
+    // Read from the stored designs, and only where the built-in receipts are not
+    // there to say what goods cost: this page is opened often.
+    const designs = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ id: string; design: Buffer }>(
+            `SELECT release.release_id::text AS id, revision.desired_state AS design
+               FROM platform.tenant_releases AS release
+               JOIN platform.app_package_revisions AS revision
+                 ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
+              WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = ANY($3::uuid[])
+                AND position(convert_to(':entity.goods_receipt"', 'UTF8') IN revision.desired_state) = 0`,
+            [
+              context.tenantId,
+              context.environmentId,
+              [liveReleaseId, targetReleaseId],
+            ],
+          )
+        ).rows,
+    );
+    const [live, target] = [liveReleaseId, targetReleaseId].map((id) =>
+      designs.find((one) => one.id === (id as string)),
+    );
+    return live && target
+      ? costSourceRollbackSentence(
+          parseNormalizedApplicationPackageJson(live.design),
+          parseNormalizedApplicationPackageJson(target.design),
+        )
+      : null;
+  }
+
   async status(actor?: TrustedRequestContext): Promise<CustomizationStatus> {
     const context = await this.#context(actor);
     const pointer = await this.#livePointer(context);
@@ -2357,8 +2399,17 @@ export class PostgresCustomizationService {
             reverse.targetReleaseId,
           )
         : null;
+    const hides =
+      reverse && !refused
+        ? await this.#costsHiddenBy(
+            context,
+            pointer.releaseId,
+            reverse.targetReleaseId,
+          )
+        : null;
     const rollback = {
       rollbackAvailable: !!reverse && !refused,
+      ...(hides && { rollbackHides: hides }),
       ...(refused && { rollbackRefused: refused.message }),
     };
     const disclose =
