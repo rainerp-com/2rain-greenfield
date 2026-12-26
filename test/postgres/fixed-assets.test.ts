@@ -1,6 +1,7 @@
 // postgres-suite: postgres-156 (estimate 7 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import pg, { type PoolClient } from 'pg';
 
@@ -953,6 +954,16 @@ test('fixed assets and depreciation', async (t) => {
             `INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id, original_entry_id,
                currency_code, reverse_on, state) VALUES ($1,$2,$3,$4,'CAD','2026-04-06','due')`,
             [tenant, environment, a.id, typed],
+          );
+          // Books in that state stop the migration, instead of a month that
+          // can never be closed.
+          const stop = /^DO \$\$[\s\S]*?END \$\$;/mu.exec(
+            readFileSync('db/migrations/0327_asset_void_guard.sql', 'utf8'),
+          );
+          assert.ok(stop);
+          await assert.rejects(
+            admin.query(stop[0]),
+            /fixedAsset\.reversalWaits: 1 asset/u,
           );
           await assert.rejects(
             writeEntry(

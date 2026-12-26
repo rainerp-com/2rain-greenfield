@@ -399,7 +399,7 @@ test(
               const again = await settled(reverse(step.transactionId));
               assert.match(
                 again,
-                /fixedAsset\.sourceDisposed: .*journal entry instead\./u,
+                /fixedAsset\.sourceDisposed: .*with a journal entry\./u,
                 'the cost of a scrapped asset left the books a second time',
               );
               assert.doesNotMatch(again, /[Ww]ithdraw/u);

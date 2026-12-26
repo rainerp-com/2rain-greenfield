@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import type { PoolClient } from 'pg';
+import { bookkeepingFixedAssetActions } from '../../packages/domain/src/bookkeeping/fixed-assets.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
 // ASSET-VOID-GUARD-1: what bought an asset is not undone once the asset was sold
@@ -161,7 +162,7 @@ test(
             );
             assert.match(
               told,
-              /fixed asset \(#1\), which was since sold or scrapped.*bookkeeper to correct it with a journal entry/su,
+              /fixed asset \(#1\), which was since sold or scrapped.*lowered with a supplier credit.*bookkeeper corrects the rest with a journal entry/su,
             );
             assert.doesNotMatch(told, /[Ww]ithdraw|fixedAsset\./u);
           },
@@ -359,6 +360,30 @@ test(
               told,
               /is to be reversed on 2025-04-01.*without a reversal date/su,
               'a cost that will be reversed was put in service',
+            );
+            // The review of the Task says it before anything is confirmed.
+            const action = bookkeepingFixedAssetActions(
+              (kind, name) => `northstar.app:${kind}.${name}`,
+            ).find((x) =>
+              String(x.actionId).endsWith('_fixed_asset_register'),
+            )!;
+            const input = (name: string) =>
+              `northstar.app:input.bookkeeping_fixed_asset_register_${name}`;
+            const review = await w.app.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                w.app.taskInputReview.review(view, action as never, owner, {
+                  [input('description')]: 'Van',
+                  [input('entry_number')]: number,
+                  [input('line_number')]: line!,
+                  [input('in_service')]: '2025-03-01',
+                  [input('life_months')]: '12',
+                }),
+            );
+            assert.equal(review?.kind, 'refused');
+            assert.match(
+              JSON.stringify(review),
+              /is to be reversed on 2025-04-01.*without a reversal date/u,
             );
             const plain = await w.journal(owner, [
               ['1500', 'debit', '1200'],

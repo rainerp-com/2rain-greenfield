@@ -597,7 +597,7 @@ async function proof(
     'admitted',
   );
   const inService =
-    'The cost booked here is registered as a fixed asset in service. Withdraw that asset first (reverse its posted depreciation before that), or leave this as it is and ask your bookkeeper to correct it with a journal entry.';
+    'The cost booked here is registered as a fixed asset in service. Withdraw that asset first (reverse its posted depreciation before that), or leave this as it is: what you owe the supplier is lowered with a supplier credit, not on the Fixed asset account, and your bookkeeper corrects the rest with a journal entry.';
   const refusedMirror = await stepOf('asset_purchase', 'cancel', capitalized);
   assert.ok(
     refusedMirror.includes(inService),

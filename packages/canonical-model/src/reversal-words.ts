@@ -8,9 +8,9 @@ export function reversalRefusalWords(reason: string): string {
   if (closed)
     return `The books are closed${closed[1] ? ` through ${closed[1]}` : ' for that day'}. Reopen them to a day before the reversal’s own day first.`;
   if (reason.includes('fixedAsset.sourceCapitalized'))
-    return 'A fixed asset in service was registered from this entry. Withdraw that asset first, or ask your bookkeeper to correct the entry with another journal entry.';
+    return 'A fixed asset in service was registered from this entry. Withdraw that asset first, or ask your bookkeeper to correct the rest with another journal entry.';
   if (reason.includes('fixedAsset.sourceDisposed'))
-    return 'A fixed asset was registered from this entry and has since been sold or scrapped, so its cost has left the books already. Ask your bookkeeper to correct what is still wrong with a journal entry.';
+    return 'A fixed asset was registered from this entry and has since been sold or scrapped, so its cost has left the books already. What you owe the supplier is lowered with a supplier credit, not on the Fixed asset account; your bookkeeper corrects the rest with a journal entry.';
   if (reason.includes('ledger.controlRoleRefused'))
     return 'One of its accounts is now kept by documents only, such as what customers owe. Ask your bookkeeper to check the accounts of this entry.';
   if (reason.includes('ledger.accountUnavailable'))
