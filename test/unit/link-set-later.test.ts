@@ -218,6 +218,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
     'packages/postgres-provider/src/give-numbers.ts',
+    // PARTS-BY-SECTION-1: for the one move of a saved line whose two records,
+    // day and cost the page showed, spent at the person's press.
+    'packages/postgres-provider/src/line-cost-move.ts',
     'packages/postgres-provider/src/opening-bills.ts',
     'packages/postgres-provider/src/record-merge.ts',
     'packages/postgres-provider/src/release-verification-service.ts',

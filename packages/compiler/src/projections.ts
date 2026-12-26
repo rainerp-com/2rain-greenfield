@@ -1,3 +1,4 @@
+import { lineCostSetters } from '../../canonical-model/src/line-stock.js';
 import {
   bindMonthlyBooks,
   declaresMonthlyBooks,
@@ -3400,15 +3401,19 @@ export const AGENT_WITHHELD_NOT_YET_EXECUTABLE = 'notYetExecutable';
  * OO-2a: operations the release declares but no executor runs yet stay out of
  * agent discovery, so the assistant is never offered a dead action. The
  * declared carry-in is withheld until OO-2b registers its executor.
+ * PARTS-BY-SECTION-1: so does the action that puts a saved line on another
+ * record its parts are for: only the page of the line's record runs it.
  */
 function notYetExecutable(
   revision: VersionedNormalizedApplicationPackage,
 ): ReadonlySet<string> {
-  return new Set(
-    [...openItemsOf(revision).operations].flatMap(([operationId, binding]) =>
-      isOpenItemCarryIn(binding) ? [operationId] : [],
+  return new Set([
+    ...[...openItemsOf(revision).operations].flatMap(
+      ([operationId, binding]) =>
+        isOpenItemCarryIn(binding) ? [operationId] : [],
     ),
-  );
+    ...lineCostSetters(revision).keys(),
+  ]);
 }
 
 function hasSavedListLayouts(original: VersionedNormalizedApplicationPackage) {

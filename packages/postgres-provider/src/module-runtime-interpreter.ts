@@ -457,6 +457,7 @@ import {
   linePartsOutRefusal,
 } from './line-stock-out.js';
 import {
+  activeLineCostMove,
   costForKept,
   LINE_COST_OTHER_RECORD,
   newLineCostFor,
@@ -13784,6 +13785,18 @@ export const LINK_SET_REFUSALS = Object.freeze({
     code: 'MODULE_LINK_SET_UNCHANGED',
     message: 'This link already points there, so nothing was changed.',
   },
+  // PARTS-BY-SECTION-1 (A9): a link of a saved line, from any door but the
+  // page of its record.
+  line: {
+    code: 'MODULE_LINK_SET_LINE',
+    message:
+      'A saved line goes to another record only from the page of its record, where a person reads what moves and says yes. Nothing was changed.',
+  },
+  changed: {
+    code: 'MODULE_LINK_SET_CHANGED',
+    message:
+      'Something changed since you looked. Nothing was moved. Check it again.',
+  },
   // Review N3: on a company-owned type the entry must name the record's
   // company; a set is never addressed as "whichever row has the id".
   company: {
@@ -13886,6 +13899,7 @@ async function prepareLinkSet(
       'MODULE_REVISION_CONFLICT',
       'module record revision does not match expectedRevision',
     );
+  await requireLineMoveAgreed(client, request, storage, entity, input);
   // A required link is create-only (note §3.4): never cleared, never moved.
   if (!relation.relationColumn.nullable)
     throw linkSetRefusal('required', relation.relationId);
@@ -14023,6 +14037,71 @@ async function prepareLinkSet(
     projectedRevision: prior.revision + 1,
     recordId: input.recordId,
   };
+}
+
+/**
+ * PARTS-BY-SECTION-1, A9's header guard: a line that is held is followed by
+ * its record (ADR-0094 point 9: line, then header), and only then is what the
+ * person agreed to read again, the revision of that record with it. A line
+ * goes where an edit of it is allowed: not while a slip waits, nor once it is
+ * billed. The record's own states are asked with the write itself.
+ */
+async function requireLineMoveAgreed(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+): Promise<void> {
+  const parent = storage.relations.find(
+    (relation) =>
+      relation.sourceEntityId === entity.entityId &&
+      relation.ownership === 'parentScopedChild',
+  );
+  if (!parent) return;
+  const { linkSet, recordId, editCompany } = input;
+  const { operationId } = request.definition;
+  const move = activeLineCostMove({
+    entityId: entity.entityId,
+    recordId,
+    operationId,
+    target: linkSet!.target,
+  });
+  if (!move || !editCompany) throw linkSetRefusal('line', linkSet!.relationId);
+  const header = requiredEntity(storage, parent.targetEntityId);
+  const held = await client.query(
+    `SELECT FROM north_star_module.${quoted(header.physicalTableName)} h
+      WHERE h.${quoted(header.legalEntity!.column)} = $2::uuid
+        AND h.${quoted(header.recordIdentity.column)} =
+          (SELECT l.${quoted(parent.relationColumn.physicalName)}
+             FROM north_star_module.${quoted(entity.physicalTableName)} l
+            WHERE l.${quoted(entity.recordIdentity.column)} = $1
+              AND l.${quoted(entity.legalEntity!.column)} = $2::uuid)
+      FOR SHARE`,
+    [recordId, editCompany],
+  );
+  if (held.rowCount !== 1 || !(await move.agreed(client)))
+    throw linkSetRefusal('changed', linkSet!.relationId);
+  const asEdit = {
+    operationId,
+    effectKind: 'updateRecordEffect',
+    entityId: entity.entityId,
+    recordId,
+    relations: {},
+    company: () => Promise.resolve(editCompany),
+  };
+  const refuse = (code: string, message: string) =>
+    failure(code, message, operationId);
+  const catalog = request.view.projections.operation.payload;
+  await requireNothingWaiting(client, storage, catalog, asEdit, refuse);
+  await requireNotInvoiced(
+    client,
+    storage,
+    request.view.projections.surface.payload,
+    catalog,
+    asEdit,
+    refuse,
+  );
 }
 
 /**

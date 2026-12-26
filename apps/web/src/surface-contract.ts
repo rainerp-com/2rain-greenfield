@@ -829,6 +829,9 @@ function bindSurfaceData(
     }
   }
   for (const value of operationCatalog) {
+    // PARTS-BY-SECTION-1: a link is changed on a page of its own, which reads
+    // what moves; no form or command of a record binds it.
+    if (value.effect.kind === 'setRelationEffect') continue;
     const operation = operationBinding(value);
     const item = 'openItem' in value ? value.openItem : undefined;
     const hold = operation.entityId && holdTypes.get(operation.entityId);

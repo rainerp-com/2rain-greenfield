@@ -1,0 +1,258 @@
+// postgres-suite: postgres-598 (estimate 200 s)
+/**
+ * PARTS-BY-SECTION-1 on PostgreSQL: the button that puts a saved line on another
+ * section. A9 of LINK-SET-LATER is lifted for this one link: only the page of
+ * the work order carries the action, a person reads both sections, the day and
+ * the cost and says yes, and what was read is read again under the locks.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { SECTION_STEPS, sectionWorld } from '../helpers/parts-by-section.js';
+import { JOB, PART, SECTION } from '../helpers/proof2-make-build.js';
+import { withMakeWorld } from '../helpers/proof2-make-open.js';
+import { refused, workshop } from '../helpers/proof2-make-world.js';
+import { N, entity, words } from '../helpers/proof-world.js';
+
+const MANAGER = { cookie: 'northstar-demo-actor=manager' };
+
+test('a saved line goes to another section by one button and one yes', (t) =>
+  withMakeWorld('parts-by-section-button', SECTION_STEPS, async (company) => {
+    const w = await workshop(company);
+    await w.enableAll();
+    const s = sectionWorld(w);
+    const bracket = await w.item('BRACKET');
+    const bought = await (await w.buy([[bracket, '10', '7.25']])).receive();
+    const p = await s.project('Stairs');
+    const frame = await s.section('Frame', p);
+    const gate = await s.section('Gate', p);
+    const rail = await s.section('Rail', await s.project('Fence'));
+    const job = await w.job('W-1', [], {}, { project: p }, false);
+    const first = await s.line(job.id, 1, bracket, '3', frame);
+    await s.line(job.id, 2, bracket, '1', gate);
+    await w.move(JOB, job.id, 'open');
+    await w.take(job.id);
+    const { runtime, baseUrl } = w.app;
+    const stands = async (on: string) =>
+      assert.equal(await s.sectionOf(first), on);
+    const preview = async (to: string) => {
+      const seen = await s.lookAt(first, to);
+      assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+      return seen.confirmation;
+    };
+
+    /** A work order of its own with one line for the frame. */
+    const alone = async (name: string) => {
+      const { id } = await w.job(name, [], {}, { project: p }, false);
+      return { id, line: await s.line(id, 1, bracket, '1', frame) };
+    };
+
+    await t.test('no other door carries it, a valid yes included', async () => {
+      const { line } = await alone('W-0');
+      const input = {
+        recordId: line,
+        expectedRevision: await w.revision(PART, line),
+        target: gate,
+      };
+      const operationId = `${N}operation.${PART}_for_section_set`;
+      for (const channel of ['UI', 'API', 'AGENT'] as const)
+        assert.match(
+          await refused(
+            runtime.entry.run({ headers: MANAGER }, (view) =>
+              runtime.operationGateway.invoke(
+                view,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId,
+                  input,
+                  idempotencyKey: randomUUID(),
+                  confirmationGrant:
+                    runtime.operationMediation.issueConfirmationGrant(
+                      view,
+                      operationId,
+                      input,
+                    ),
+                },
+                runtime.operationMediation.issueInvocation(
+                  view,
+                  channel,
+                  COMPANY,
+                ),
+              ),
+            ),
+          ),
+          /only from the page of its record/u,
+        );
+      assert.equal(await s.sectionOf(line), frame);
+    });
+    await t.test(
+      'a work order that changes after the last look moves nothing',
+      async () => {
+        const { id, line } = await alone('W-00');
+        const seen = await s.lookAt(line, gate);
+        assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+        const table = await s.scoped(async (db, release) => {
+          const { rows } = await db.query<{ host_tab: string }>(
+            'SELECT host_tab FROM north_star_internal.line_cost_rules($1)',
+            [release],
+          );
+          return rows[0]!.host_tab;
+        });
+        const other = await w.pool.connect();
+        try {
+          await other.query('BEGIN');
+          const { rows } = await other.query<{ pid: number }>(
+            'SELECT pg_backend_pid() AS pid',
+          );
+          await other.query(
+            `UPDATE north_star_module."${table}" SET revision=revision+1 WHERE record_id=$1`,
+            [id],
+          );
+          // The last look still reads the work order as it was; the write waits.
+          const answer = s.agree(line, gate, seen.confirmation);
+          for (let turn = 0; ; turn += 1) {
+            const { rows: waiting } = await w.pool.query(
+              'SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',
+              [rows[0]!.pid],
+            );
+            if (waiting.length) break;
+            assert.ok(turn < 200, 'the move never waited for its work order');
+            await new Promise((done) => setTimeout(done, 50));
+          }
+          await other.query('COMMIT');
+          assert.deepEqual(await answer, {
+            kind: 'refused',
+            reason: 'changed',
+          });
+        } finally {
+          await other.query('ROLLBACK');
+          other.release();
+        }
+        assert.equal(await s.sectionOf(line), frame);
+      },
+    );
+    await t.test(
+      'only sections of the same job are offered, and no other is taken',
+      async () => {
+        const seen = await s.lookAt(first, null);
+        assert.ok(seen.kind === 'choose', JSON.stringify(seen));
+        assert.deepEqual(
+          seen.choices.map((one) => one.label),
+          ['Sections Gate'],
+        );
+        assert.deepEqual(await s.agree(first, rail, await preview(gate)), {
+          kind: 'refused',
+          reason: 'changed',
+        });
+        await stands(frame);
+      },
+    );
+    await t.test(
+      'a cost that came since, or a changed work order, is looked at again',
+      async () => {
+        const costed = await preview(gate);
+        await s.addCost(await w.outside(null, '1'), '1', bought);
+        assert.deepEqual(await s.agree(first, gate, costed), {
+          kind: 'refused',
+          reason: 'changed',
+        });
+        const before = await preview(gate);
+        await w.edit(JOB, job.id, { name: 'W-1b' });
+        assert.deepEqual(await s.agree(first, gate, before), {
+          kind: 'refused',
+          reason: 'changed',
+        });
+        await stands(frame);
+      },
+    );
+    await t.test(
+      'the button, the page and the yes, as a person presses them',
+      async () => {
+        const html = async (path: string) =>
+          (await fetch(new URL(path, baseUrl), { headers: MANAGER })).text();
+        const record = await (
+          await fetch(w.urlOf(JOB, job.id), { headers: MANAGER })
+        ).text();
+        const href = [
+          ...record.matchAll(/data-line-move href="([^"]+)"[^>]*>([^<]+)</gu),
+        ].find((m) => m[1]!.includes(first))!;
+        assert.equal(href[2], 'Change “For section”');
+        const plain = (path: string) => path.replaceAll('&amp;', '&');
+        const choose = await html(plain(href[1]!));
+        assert.match(words(choose), /Line 1 of .*counts for: Sections Frame/u);
+        const to = /data-line-move-choices><li><a href="([^"]+)"/u.exec(
+          choose,
+        )![1]!;
+        const review = await html(plain(to));
+        assert.match(
+          words(review),
+          /CAD 22\.05, what its parts have cost so far, leaves Sections Frame and comes to Sections Gate\. It counts from \d+ \w+ \d{4}\. The months before stay/u,
+        );
+        const form = new URLSearchParams(
+          [...review.matchAll(/name="(lineMove\w+)" value="([^"]+)"/gu)].map(
+            (m) => [m[1]!, m[2]!],
+          ),
+        );
+        const post = (origin: string) =>
+          fetch(new URL(plain(to), baseUrl), {
+            method: 'POST',
+            headers: {
+              ...MANAGER,
+              origin,
+              'content-type': 'application/x-www-form-urlencoded',
+            },
+            body: form.toString(),
+          });
+        assert.equal((await post('https://elsewhere.example')).status, 400);
+        await stands(frame);
+        const done = await (await post(new URL(baseUrl).origin)).text();
+        assert.match(words(done), /Line 1 of .* counts for Sections Gate now/u);
+        await stands(gate);
+        assert.deepEqual(await s.parts(SECTION, gate), ['29.40']);
+        // Pressed twice: nothing moves again.
+        assert.match(
+          words(await (await post(new URL(baseUrl).origin)).text()),
+          /stands there already/u,
+        );
+      },
+    );
+    await t.test(
+      'where an edit of the line is refused, so is this',
+      async () => {
+        const next = await w.job('W-2', [], {}, { project: p }, false);
+        const line = await s.line(next.id, 1, bracket, '1', frame);
+        await w.move(JOB, next.id, 'open');
+        await w.press(`${PART}_stock_draft_take`, { recordId: next.id });
+        const seen = await s.lookAt(line, gate);
+        assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+        const waits = await s.agree(line, gate, seen.confirmation);
+        assert.ok(waits.kind === 'refused', JSON.stringify(waits));
+        assert.match(waits.sentence!, /slip .* is waiting/u);
+        await w.move(JOB, job.id, 'close');
+        const closed = await s.agree(first, frame, await preview(frame));
+        assert.deepEqual(closed, { kind: 'refused', reason: 'state' });
+        await stands(gate);
+      },
+    );
+    await t.test('without the right to edit the line: no button', async () => {
+      const permission = `${N}permission.${PART}_update`;
+      const set = (at: string) =>
+        w.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
+          [permission],
+        );
+      await set('now()');
+      try {
+        assert.deepEqual(await s.lookAt(first, frame), {
+          kind: 'refused',
+          reason: 'notAllowed',
+        });
+      } finally {
+        await set('NULL');
+      }
+      assert.equal(entity(PART), `${N}entity.${PART}`);
+    });
+  }));

@@ -11,6 +11,7 @@
  *     moves once, on the day it is moved.
  * The database works all of it out from the stored rows.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
@@ -20,6 +21,40 @@ import { frozenLineStockBindings } from './line-stock-guard.js';
 export const LINE_COST_OTHER_RECORD = 'LINE_COST_OTHER_RECORD';
 
 type View = Pick<RequestRuntimeView, 'projections' | 'release'>;
+
+/**
+ * LINK-SET-LATER, A9: a link of a saved line is never set, because a line's
+ * states and approvals are its record's. It is lifted for this one link, and
+ * only for the one confirmed move a request carries: the page of the line's
+ * record sets it around the operation gateway's own call, so the action keeps
+ * its right, its confirmation and its audit. The assistant, a link, a workflow
+ * or a set reaches the same action without it, and is refused. `agreed` runs
+ * in the write's transaction, once the line and its record are held.
+ */
+export interface LineCostMove {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly operationId: string;
+  readonly target: string;
+  readonly agreed: (client: PoolClient) => Promise<boolean>;
+}
+const moving = new AsyncLocalStorage<LineCostMove>();
+export const runLineCostMove = <T>(move: LineCostMove, run: () => Promise<T>) =>
+  moving.run(move, run);
+export function activeLineCostMove(write: {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly operationId: string;
+  readonly target: string | null;
+}): LineCostMove | undefined {
+  const move = moving.getStore();
+  return move?.entityId === write.entityId &&
+    move.operationId === write.operationId &&
+    move.recordId === write.recordId.toLowerCase() &&
+    move.target === write.target?.toLowerCase()
+    ? move
+    : undefined;
+}
 
 const rulesOf = (view: View) =>
   frozenLineStockBindings(view.projections.operation.payload).flatMap(

@@ -122,11 +122,21 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       JOIN platform.stock_cost_additions a ON (a.tenant_id,a.environment_id,a.company_id,a.addition_id)=($1,$2,$3,z.addition_id)',slip_line,slip_tab)
     USING t,e,c,slip_line_entity,lines; END $$;
 
+-- The day from which a move of a line counts: today, or the first open day; never before it last moved.
+CREATE FUNCTION north_star_internal.line_cost_day(company uuid,stood date) RETURNS date
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE closed date; today date:=statement_timestamp()::date; BEGIN
+  SELECT closed_through INTO closed FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=
+    (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company);
+  IF FOUND THEN today:=north_star_internal.ledger_business_day(company,statement_timestamp()); END IF;
+  -- Never into a month that is closed, also not when the books are closed up to today.
+  RETURN greatest(today,closed+1,stood); END $$;
+
 -- Where a line stands now, kept when it differs from where it stood. Asked before and after each write of a line.
 CREATE FUNCTION north_star_internal.line_cost_place(released uuid,entity text,line uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); rule record; company uuid; now_at uuid;
-  last platform.line_cost_places; known boolean; closed date; today date:=statement_timestamp()::date; BEGIN
+  last platform.line_cost_places; known boolean; BEGIN
   IF t IS NULL OR e IS NULL OR line IS NULL THEN RAISE EXCEPTION 'lineCost.unbound'; END IF;
   SELECT * INTO rule FROM north_star_internal.line_cost_rules(released) r WHERE r.line_entity=entity LIMIT 1;
   IF NOT FOUND THEN RETURN; END IF;
@@ -136,11 +146,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   SELECT * INTO last FROM platform.line_cost_places p WHERE (p.tenant_id,p.environment_id,p.company_id,p.line_id)=(t,e,company,line) ORDER BY p.position DESC LIMIT 1;
   known:=FOUND;
   IF known AND last.part_id IS NOT DISTINCT FROM now_at THEN RETURN; END IF;
-  -- Never into a month that is closed, also not when the books are closed up to today.
-  SELECT closed_through INTO closed FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,company);
-  IF FOUND THEN today:=north_star_internal.ledger_business_day(company,statement_timestamp()); END IF;
   INSERT INTO platform.line_cost_places(tenant_id,environment_id,company_id,line_entity_id,line_id,part_entity_id,part_id,day,placed_at,principal_id)
-    VALUES (t,e,company,entity,line,rule.part_entity,now_at,greatest(today,closed+1,last.day),clock_timestamp(),nullif(current_setting('north_star.principal_id',true),'')::uuid); END $$;
+    VALUES (t,e,company,entity,line,rule.part_entity,now_at,north_star_internal.line_cost_day(company,last.day),clock_timestamp(),nullif(current_setting('north_star.principal_id',true),'')::uuid); END $$;
 
 -- What a new line of `host` is for. A line that is copied keeps what it named (`wanted`) where that still fits.
 -- Else the one its record names itself, else the only one there is, when this person may read it; else none.
@@ -159,6 +166,33 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       rule.host_tab,(SELECT string_agg(format('h.%I',k),',') FROM unnest(rule.host_names) k)) INTO own USING t,e,c,host;
     IF cardinality(own)>0 THEN RETURN CASE WHEN cardinality(own)=1 AND own[1]=ANY(near) THEN own[1] END; END IF; END IF;
   RETURN CASE WHEN cardinality(near)=1 THEN near[1] END; END $$;
+
+-- What a person says yes to before a saved line goes to another record: where it stands, which ones it may go to,
+-- the day it counts from and what it has cost by then. The writer reads the same again under its locks.
+-- The revision of the line's record is part of it, so a record changed meanwhile is looked at again.
+CREATE FUNCTION north_star_internal.line_cost_move(released uuid,entity text,line uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); rule record; own record; near uuid[]; stood date; counts date;
+  shown boolean; cost jsonb; waits integer; BEGIN
+  SELECT * INTO rule FROM north_star_internal.line_cost_rules(released) r WHERE r.line_entity=entity LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  EXECUTE format('SELECT l.legal_entity_id AS company,l.%I::text AS number,l.revision,l.archived_at IS NOT NULL AS archived,l.%I AS part,h.record_id AS host,h.revision AS host_revision,h.%I AS above
+      FROM north_star_module.%I l JOIN north_star_module.%I h ON (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=(l.tenant_id,l.environment_id,l.legal_entity_id,l.%I)
+      WHERE (l.tenant_id,l.environment_id,l.record_id)=($1,$2,$3)',rule.line_number,rule.line_part,coalesce(rule.host_above,'record_id'),rule.line_tab,rule.host_tab,rule.line_host)
+    INTO own USING t,e,line;
+  IF own.company IS NULL THEN RETURN NULL; END IF;
+  EXECUTE format('SELECT ARRAY(SELECT p.record_id FROM north_star_module.%I p WHERE (p.tenant_id,p.environment_id,p.legal_entity_id,p.%I)=($1,$2,$3,$4) AND p.archived_at IS NULL ORDER BY 1 LIMIT 1000)',
+    rule.part_tab,rule.part_above) INTO near USING t,e,own.company,own.above;
+  SELECT p.day INTO stood FROM platform.line_cost_places p WHERE (p.tenant_id,p.environment_id,p.company_id,p.line_id)=(t,e,own.company,line) ORDER BY p.position DESC LIMIT 1;
+  counts:=north_star_internal.line_cost_day(own.company,stood);
+  shown:=north_star_internal.stock_cost_right(own.company,released) AND north_star_internal.stock_cost_reads(own.company,released,rule.host_entity);
+  IF shown THEN
+    SELECT coalesce(jsonb_agg(jsonb_build_object('currency',currency,'amount',round(minor/power(10::numeric,digits),digits)::text) ORDER BY currency) FILTER (WHERE minor<>0),'[]'),coalesce(sum(waiting),0)
+      INTO cost,waits FROM (SELECT v.currency,max(v.digits) AS digits,coalesce(sum(v.minor) FILTER (WHERE NOT v.waits AND v.day<=counts),0) AS minor,count(*) FILTER (WHERE v.waits) AS waiting
+        FROM north_star_internal.line_cost_events(own.company,rule.slip_line_entity,rule.slip_tab,rule.slip_line,ARRAY[line]) v GROUP BY 1) c; END IF;
+  RETURN jsonb_build_object('company',own.company,'number',own.number,'revision',own.revision::text,'archived',own.archived,'hostEntity',rule.host_entity,'host',own.host,'hostRevision',own.host_revision::text,
+    'partEntity',rule.part_entity,'from',own.part,'near',to_jsonb(near),'names',north_star_internal.stock_cost_names(own.company,released,rule.part_entity,near||ARRAY(SELECT own.part WHERE own.part IS NOT NULL)),
+    'day',counts::text,'cost',cost,'waiting',waits); END $$;
 
 -- The first line that names a record of another job, after a write of the line, of its record or of what it names.
 -- What a line names is held until the write is done, so neither side can leave the other behind.
@@ -261,5 +295,5 @@ DO $$ DECLARE f regprocedure; BEGIN
       WHERE n.nspname='north_star_internal' AND (p.proname LIKE 'line\_cost\_%' OR p.proname='stock_cost_taken_keep') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,north_star_runtime,north_star_module_runtime',f); END LOOP; END $$;
 -- Called by the writer of a line in its own transaction, and beside a record's profit and loss.
-GRANT EXECUTE ON FUNCTION north_star_internal.line_cost_place(uuid,text,uuid),north_star_internal.line_cost_only(uuid,text,uuid,uuid,uuid),
+GRANT EXECUTE ON FUNCTION north_star_internal.line_cost_place(uuid,text,uuid),north_star_internal.line_cost_only(uuid,text,uuid,uuid,uuid),north_star_internal.line_cost_move(uuid,text,uuid),
   north_star_internal.line_cost_stray(uuid,text,uuid),north_star_internal.line_cost_read(uuid,text,uuid,uuid) TO north_star_module_runtime;

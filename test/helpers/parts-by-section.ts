@@ -4,6 +4,7 @@
  * change of Customize; nothing of it is known to the program.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 
@@ -229,9 +230,9 @@ export function sectionWorld(w: Workshop) {
       );
     });
   /**
-   * The link of a saved line or section set to another record, or to none, with
-   * what the writer asks before and after it (`line-cost-for.ts`). No page does
-   * it yet: the compiler refuses such an action on lines (LINK-SET-LATER, A9).
+   * The link of a saved line set to none, or of a section to another project,
+   * with what the writer asks before and after it (`line-cost-for.ts`). No page
+   * does either: a line only goes to another section (`moveLine`).
    */
   const set = (
     what: 'line' | 'section',
@@ -268,7 +269,45 @@ export function sectionWorld(w: Workshop) {
         throw new Error(`stray ${JSON.stringify(after[0]!.stray)}`);
       await place();
     });
+  const moves = w.app.runtime.lineCostMoves;
+  const asManager = <T>(run: (view: never) => Promise<T>) =>
+    w.app.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      (view) => run(view as never),
+    );
+  const ask = (lineId: string, to: string | null) => ({
+    entityId: entity(PART),
+    lineId,
+    to,
+  });
+  /** What the page of the move shows. */
+  const lookAt = (lineId: string, to: string | null) =>
+    asManager((view) => moves.preview(view, ask(lineId, to)));
+  /** The yes to what was shown. */
+  const agree = (
+    lineId: string,
+    to: string,
+    seen: { readonly token: string; readonly digest: string },
+  ) =>
+    asManager((view) =>
+      moves.confirm(view, {
+        ...ask(lineId, to),
+        ...seen,
+        requestKey: randomUUID(),
+      }),
+    );
+  /** Looked at and agreed to; what was shown. */
+  const moveLine = async (lineId: string, to: string) => {
+    const seen = await lookAt(lineId, to);
+    assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+    const done = await agree(lineId, to, seen.confirmation);
+    assert.equal(done.kind, 'moved', JSON.stringify(done));
+    return seen;
+  };
   return {
+    lookAt,
+    agree,
+    moveLine,
     project,
     section,
     line,

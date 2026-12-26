@@ -1,9 +1,7 @@
 // postgres-suite: postgres-596 (estimate 200 s)
 /**
- * PARTS-BY-SECTION-1 on PostgreSQL: a line goes to another section, and its cost
- * goes along once, on that day. No page moves a
- * saved line yet, so the link is set by the test, with what the writer asks
- * before and after it.
+ * PARTS-BY-SECTION-1 on PostgreSQL: a line goes to another section, by the yes
+ * its page takes, and its cost goes along once, on that day.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -51,7 +49,16 @@ test('a line moved to another section takes its cost along once', (t) =>
       'next month: 21.75 leaves the frame and comes to the gate, this month stays',
       async () => {
         await w.clock(`${month(1)}-15T17:00:00Z`);
-        await s.set('line', first, gate);
+        const seen = await s.moveLine(first, gate);
+        assert.deepEqual(
+          [seen.from?.label, seen.to.label, seen.day.slice(0, 7), seen.cost],
+          [
+            'Sections Frame',
+            'Sections Gate',
+            month(1),
+            [{ currency: 'CAD', amount: '21.75' }],
+          ],
+        );
         assert.deepEqual(await s.parts(SECTION, gate), ['29.00']);
         assert.deepEqual(await s.months(frame), [
           `${month()} 21.75`,
@@ -86,7 +93,7 @@ test('a line moved to another section takes its cost along once', (t) =>
     await t.test(
       'moved back in the same month it stands as before; to none it stands apart',
       async () => {
-        await s.set('line', first, frame);
+        await s.moveLine(first, frame);
         assert.deepEqual(await s.parts(SECTION, gate), ['7.25']);
         assert.deepEqual(await s.parts(SECTION, frame), ['14.50']);
         await s.set('line', first, null);
@@ -94,7 +101,7 @@ test('a line moved to another section takes its cost along once', (t) =>
           'Sections Gate 7.25',
           'null 14.50',
         ]);
-        await s.set('line', first, frame);
+        await s.moveLine(first, frame);
       },
     );
     await t.test(
@@ -110,7 +117,8 @@ test('a line moved to another section takes its cost along once', (t) =>
           [COMPANY, end.toISOString().slice(0, 10)],
         );
         const before = await s.months(frame);
-        await s.set('line', first, gate);
+        const { day: counts } = await s.moveLine(first, gate);
+        assert.equal(counts, `${month(2)}-01`, 'the day the yes was given to');
         assert.deepEqual(await s.months(frame), [
           ...before,
           `${month(2)} -14.50`,
@@ -127,10 +135,10 @@ test('a line moved to another section takes its cost along once', (t) =>
           /stray \{"line":"[12]","part":"Sections","above":"Projects"\}/u,
         );
         const rail = await s.section('Rail', q);
-        assert.match(
-          await refused(s.set('line', first, rail)),
-          /stray \{"line":"[12]","part":"Sections","above":"Projects"\}/u,
-        );
+        assert.deepEqual(await s.lookAt(first, rail), {
+          kind: 'refused',
+          reason: 'otherRecord',
+        });
         assert.deepEqual(await s.parts(SECTION, gate), ['21.75']);
       },
     );

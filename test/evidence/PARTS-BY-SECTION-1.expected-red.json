@@ -106,8 +106,8 @@
       "name": "pbs-into-closed-month",
       "claim": "A move never counts in a month that is closed.",
       "file": "db/migrations/0327_line_cost_places.sql",
-      "original": "greatest(today,closed+1,last.day)",
-      "replacement": "greatest(today,last.day)",
+      "original": "greatest(today,closed+1,stood)",
+      "replacement": "greatest(today,stood)",
       "test": {
         "files": ["test/postgres/parts-by-section-moved.test.ts"]
       },
@@ -167,6 +167,91 @@
           "file": "test/postgres/parts-by-section.test.ts",
           "name": "a section with a work order of its own counts each part once",
           "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "pbs-other-door",
+      "claim": "A saved line goes to another section only by the page of its record (A9, a wider right).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!move || !editCompany) throw linkSetRefusal('line', linkSet!.relationId);",
+      "replacement": "  if (!move || !editCompany) return;",
+      "test": {
+        "files": ["test/postgres/parts-by-section-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section-button.test.ts",
+          "name": "no other door carries it, a valid yes included",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "pbs-agreed-again",
+      "claim": "What was agreed to, the revision of the work order with it, is read again under the locks before the cost moves.",
+      "file": "packages/postgres-provider/src/line-cost-move.ts",
+      "original": "return now !== null && agreedDigest(now, ask) === ask.digest;",
+      "replacement": "return now !== null;",
+      "test": {
+        "files": ["test/postgres/parts-by-section-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section-button.test.ts",
+          "name": "a work order that changes after the last look moves nothing",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pbs-a9-others",
+      "claim": "No other link of a line gets an action that sets it (A9).",
+      "file": "packages/compiler/src/conformance.ts",
+      "original": "(sourceIsLine && !setsWhatALineIsFor)",
+      "replacement": "(sourceIsLine && false && !setsWhatALineIsFor)",
+      "test": {
+        "files": ["test/unit/parts-by-section.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-by-section.test.ts",
+          "name": "A9 stays for every other link of a line, and for another right",
+          "expected": "A9: a link of a line got an action"
+        }
+      ]
+    },
+    {
+      "name": "pbs-same-right",
+      "claim": "The move of a line asks for the right that edits it, and no other.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "target(setter.permission) !== target(edit.permission)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/parts-by-section.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-by-section.test.ts",
+          "name": "A9 stays for every other link of a line, and for another right",
+          "expected": "asks for another right than its edit"
+        }
+      ]
+    },
+    {
+      "name": "pbs-slip-waits",
+      "claim": "While a slip of the work order waits, its line does not go to another section, as no edit of it is made.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  await requireNothingWaiting(client, storage, catalog, asEdit, refuse);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/parts-by-section-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section-button.test.ts",
+          "name": "where an edit of the line is refused, so is this",
+          "expected": "{\"kind\":\"moved\""
         }
       ]
     }

@@ -2,6 +2,10 @@ import {
   lineStockBindings,
   type LineStockBinding,
 } from '../../../canonical-model/src/line-stock.js';
+import {
+  classifyLinkDependents,
+  linkSetMayBeEmitted,
+} from '../../../canonical-model/src/link-set-dependents.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { collectCosts } from './ledger-cost-object.js';
 import { relationLabels } from '../relation-labels.js';
@@ -38,6 +42,8 @@ export interface CostPlanHost {
     readonly label: string;
   }[];
   readonly chosen: string | null;
+  /** The button that puts a saved line on another one, in words. */
+  readonly moves: string | null;
 }
 
 type Row = Readonly<Json>;
@@ -139,9 +145,53 @@ export function costPlanHosts(def: Row): CostPlanHost[] {
         chosen: now
           ? (ways.find((way) => way.value === now)?.label ?? now)
           : null,
+        moves:
+          rows(def, 'operations')
+            .find((o) => o.operationId === costFor?.setBy)
+            ?.label?.toString() ?? null,
       },
     ];
   });
+}
+
+/**
+ * LINK-SET-LATER, A9 lifted for this one link: the action that puts a saved
+ * line on another record its parts are for. It asks for the right that edits
+ * the line today and no other, and always for a person's yes. None where
+ * something else in the design holds the link in place.
+ */
+function lineMover(def: Json, relation: string, lineEntity: string) {
+  const edit = rows(def, 'operations').find(
+    (o) =>
+      (o.effect as Row).kind === 'updateRecordEffect' &&
+      target((o.effect as Row).entity) === lineEntity,
+  );
+  const operationId = `${relation.replace(':relation.', ':operation.')}_set`;
+  if (
+    !edit ||
+    list(def, 'operations').some((o) => o.operationId === operationId) ||
+    !linkSetMayBeEmitted(classifyLinkDependents(def, relation))
+  )
+    return null;
+  const { module, permission, readBack, schemaVersion, tier } = edit;
+  const { entity } = edit.effect as Row;
+  return {
+    confirmation: 'humanRequired',
+    effect: {
+      entity,
+      kind: 'setRelationEffect',
+      relationId: relation,
+      schemaVersion,
+    },
+    kind: 'operationDefinition',
+    label: `Change “${relationLabels(def)(relation)}”`.slice(0, 80),
+    module,
+    operationId,
+    permission,
+    readBack,
+    schemaVersion,
+    tier,
+  };
 }
 
 const fail = (sentence: string) =>
@@ -195,7 +245,11 @@ export function applyCostPlan(
     const refused = collectCosts(authored, named);
     if (refused) return refused;
   }
-  authored.operations = list(authored, 'operations').map((operation) => {
+  const lines = lineStockBindings(authored).find(
+    ({ operationId }) => operationId === host.operationId,
+  )!.binding.host.lineEntity;
+  const mover = relation ? lineMover(authored, relation, lines) : null;
+  const next = list(authored, 'operations').map((operation) => {
     if (operation.operationId !== host.operationId) return operation;
     const lineStock = operation.lineStock as Json;
     const next = { ...(lineStock.host as Json) };
@@ -206,7 +260,12 @@ export function applyCostPlan(
           ...lineStock,
           host: {
             ...next,
-            costFor: { relation, part, ...(above && { host: above }) },
+            costFor: {
+              relation,
+              part,
+              ...(above && { host: above }),
+              ...(mover && { setBy: mover.operationId }),
+            },
           },
         },
       };
@@ -224,6 +283,7 @@ export function applyCostPlan(
       },
     };
   });
+  authored.operations = mover ? [...next, mover] : next;
   return null;
 }
 
@@ -236,6 +296,9 @@ export function costPlanSentences(from: Row, to: Row): string[] {
         ? [
             `The parts of each line of “${host.label}” count for what the line names: ${host.chosen}. A line that names one of another record is refused, wherever it is written, and a new line that names none gets the only one there is, where there is only one. Lines that name none stand apart.`,
             `The cost stays posted on “${host.label}”, as before: nothing is posted for this, and no closed month changes. What is put back, put right, scrapped or costs more later follows its line. A line that goes to another one takes its cost along once, on that day; the months before stay. The pages show it only to people who may see what items cost, it cannot be taken off again, and no permission is added.`,
+            host.moves === null
+              ? `A line that is saved keeps what it names: something else in this design holds that link in place.`
+              : `On the page of a “${host.label}” each line gets “${host.moves}”. Whoever may edit the line may use it: they read from which record to which one it goes, the day it counts from and the cost that goes along, and say yes. Where an edit of the line is refused, this is too. The assistant, links and automatic steps cannot use it.`,
           ]
         : [];
     return [...counts, ...planSentences(host, before.get(host.entityId))];

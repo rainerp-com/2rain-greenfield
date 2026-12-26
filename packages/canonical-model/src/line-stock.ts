@@ -244,9 +244,16 @@ export const LineStockBinding = z.strictObject({
      * repair). `part`, a link of that record, says what it belongs to: what
      * `host`, a link of the line's record, names, or that record itself.
      * Told beside the books (migration 0327); nothing is posted for it.
+     * `setBy` is the one action that puts a saved line on another such record
+     * (LINK-SET-LATER, A9: lifted for this link only).
      */
     costFor: z
-      .strictObject({ relation: id, part: id, host: id.optional() })
+      .strictObject({
+        relation: id,
+        part: id,
+        host: id.optional(),
+        setBy: id.optional(),
+      })
       .optional(),
   }),
   slip: z.strictObject({
@@ -1072,6 +1079,19 @@ export function hasCostPlan(value: unknown): boolean {
 
 /** PARTS-BY-SECTION-1: an older runtime would keep no place of a line. */
 export const LINE_COST_OPERATION_READER = 240;
+/** The actions that put a saved line on another record its parts are for, by
+ * the link they change. Only the page of the line's record carries them. */
+export function lineCostSetters(value: unknown): ReadonlyMap<string, string> {
+  return new Map(
+    rows(value, 'operations').flatMap(({ lineStock }) => {
+      const host = record(lineStock) && lineStock.host;
+      const costFor = record(host) && host.costFor;
+      return record(costFor) && typeof costFor.setBy === 'string'
+        ? [[costFor.setBy, String(costFor.relation)] as const]
+        : [];
+    }),
+  );
+}
 export function hasLineCostFor(value: unknown): boolean {
   return rows(value, 'operations').some(
     ({ lineStock }) =>
@@ -1924,7 +1944,7 @@ export function lineStockDeclarationProblem(
     // PARTS-BY-SECTION-1: the line names a record of its own company that
     // belongs to this record, or to the one this record belongs to.
     if (b.host.costFor !== undefined) {
-      const { relation: names, part, host: above } = b.host.costFor;
+      const { relation: names, part, host: above, setBy } = b.host.costFor;
       const named = target(relation(names)?.targetEntity);
       const shared =
         above === undefined
@@ -1938,6 +1958,25 @@ export function lineStockDeclarationProblem(
         !link(names, b.host.lineEntity, named) ||
         !link(part, named, shared) ||
         (above !== undefined && !link(above, b.host.entity, shared))
+      )
+        return fail('lineStock.costFor');
+      // The action changes this link of these lines and asks for no other
+      // right than the lines' own edit.
+      const of = (kind: string) => (o: Row) => {
+        const effect = o.effect as Row | undefined;
+        return (
+          effect?.kind === kind && target(effect.entity) === b.host.lineEntity
+        );
+      };
+      const setter = operations.find((o) => o.operationId === setBy);
+      const edit = operations.find(of('updateRecordEffect'));
+      if (
+        setBy !== undefined &&
+        (!setter ||
+          !edit ||
+          !of('setRelationEffect')(setter) ||
+          (setter.effect as Row).relationId !== names ||
+          target(setter.permission) !== target(edit.permission))
       )
         return fail('lineStock.costFor');
     }
