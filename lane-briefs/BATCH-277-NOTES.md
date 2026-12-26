@@ -28,3 +28,7 @@ Base: the head of packet/BATCH-276. Merge its later commits when they come; once
   7. STARTER-2 with all: its journeys stay green; the ready-made company gets nothing new by itself.
 - **LINK-START-1** starts from 275, the others from 276: its conflicts in module-runtime-interpreter.ts and the form code are to be read by meaning; PRICE-LIST-ANY-1 changes the same save.
 - LINK-SET-LATER-S3 (278) follows LINK-START-1: nothing of it here.
+
+## News
+- STARTER-2: BUILT, its record is final: merge `3a49edf79` (your 60855a2a6 plus its record).
+- BATCH-276 will push six repaired controls and the cure of test/unit/sell-home.test.ts (it read 0341, not the last text): merge its head when it does.
