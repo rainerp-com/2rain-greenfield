@@ -141,6 +141,7 @@ import {
   timeTotalNote,
 } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
+import { lateStockSentence } from '../../../packages/runtime/src/refusal-sentences.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
   FOLLOWS_AGAIN,
@@ -8536,7 +8537,9 @@ async function submitTaskStage(
         const words =
           current.next === 0
             ? (engineRefusalSentence(failure) ??
-              stockDifferenceRefusal(failure))
+              stockDifferenceRefusal(failure) ??
+              // PICK-LIST-1: stock typed in later than the company allows.
+              lateStockSentence(failure))
             : null;
         if (words)
           return taskDocument(
@@ -8548,7 +8551,8 @@ async function submitTaskStage(
           ? validationRefusalForOperation(view, runningOperationId, failure)
           : undefined;
         // COUNT-BOOKS-1: Reverse makes and reviews its count before it posts.
-        const later = stockDifferenceRefusal(failure);
+        const later =
+          stockDifferenceRefusal(failure) ?? lateStockSentence(failure);
         if (later)
           return taskDocument(
             () =>
