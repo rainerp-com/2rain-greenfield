@@ -9,7 +9,7 @@ Branch `packet/BATCH-277` from `packet/BATCH-276` `396cceaa4`. Integrator lane: 
 |---|---|---|---|
 | BILL-PRICE-1 | `a5a25c313` | 0348, operation 256 | A supplier's bill may say another price than the goods came in at. The difference goes to the goods still here and to the jobs that used the rest, and voiding the bill takes it back to the cent. |
 | PAPER-NAMES-1 | `ec45fe853` | 0349, page 257 | A printed paper can show the name, address or number of a linked record. Who may not see that record is told which place stays empty, and never the name. |
-| STARTER-2 | `25e622ae3` | none | The ready-made company can take fifteen more steps, such as holding stock, credit limits, returns and papers. Each is an ordinary change with its own review, and nothing is added by itself. |
+| STARTER-2 | `3a49edf79` | none | The ready-made company can take fifteen more steps, such as holding stock, credit limits, returns and papers. Each is an ordinary change with its own review, and nothing is added by itself. |
 
 ## Where they meet
 1. **The parts closed in the sign-in.** `staff_member_closed_part` is stated by BILL-PRICE-1 (0348) and PAPER-NAMES-1 (0349); 0349 starts from 0348's text and adds its row, so every row of 0347 stands. `staff_part_waits`: last text 0347.
