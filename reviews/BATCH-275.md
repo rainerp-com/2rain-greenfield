@@ -1,4 +1,36 @@
-Verdict: REVISE
+Verdict: ACCEPT
+5c234d349d17ec2399f4d886119cb6e794738f56
+Fifth read: only `b2635504e` to `5c234d349`, the cure of B1 (`8e46dfc98`) as money code. Git texts and figures by hand, nothing was run. The earlier reads stand below.
+
+## Blocking
+None. B1 is cured.
+
+## Checked
+1. **The three cases, by hand.** The review of a hire that is over now goes on to its last period (`arrears.ts`, `reviewCharges`):
+   - 840.00 stands, every 7 days, back after 10 days: 330.00 + 270.00 = 600.00, **240.00** back.
+   - 1,550.00 stands, every 7 days, back on 10 July: 620.00 + 270.00 = 890.00, **660.00** back.
+   - June freed, 930.00 stands, every 28 days, the same return: **40.00** back.
+2. **When is a hire over?** My cure named the service's end; the button asks whether every unit is back. They could differ for a rule that charges to the agreed end, or with a minimum term that still runs. There the time after the return is charged on, and a bill can be issued only for days that have passed, so nothing is over-billed by an early return. For "only until it is returned" both are the same moment. No gap.
+3. **Unchanged.** A running hire: the condition is then the one read before. One rhythm: an ended hire is reviewed at its last period already. A period that adds something or comes to zero never enters.
+4. **Beside other rules.**
+   - *An earlier end entered later:* the amount too much is now that of the whole hire. A rule that gives nothing back by itself still refuses until a credit covers it.
+   - *Down time:* its own loop went on to the last period already; the result is the same.
+   - *A freed month beside a real over-billing:* the third case.
+   - *Prices changed on the way, a minimum charge:* the last period's quote is the whole running total under the same kept prices, the same sum that says whether anything is over-billed.
+5. **Never more than billed, never twice.** Each credit is capped by its line less what was credited on it. While a draft credit stands a second press is refused; once it is issued it counts as not billed, the difference is zero, and neither the button nor Generate makes anything more.
+6. **Days, digest, end.** At Issue the same review gives the same last period. The loop moves forward through ended periods and stops at the last.
+7. **Tests and controls.** The unit test holds the three cases, and 19 return days under five rhythms against the whole price. The PostgreSQL case presses the button: 240.00, then nothing more from Generate. The controls' text stands once. `rc-earlier-bill-freed-under-another-rhythm` runs only its own test. `rc-given-back-by-the-whole-hire` runs the whole unit file, but by reading only its own test goes red (-510 instead of -240).
+8. **The rest of the difference.** `result-report.test.ts` takes only ids out before it looks for 777 and 333, and asks for the other shop's id apart: not looser. PARTS-BY-SECTION-1 brings its record only.
+
+## Filed
+- The PostgreSQL case does not issue the 240.00 and press again; point 5 says by reading what happens then.
+
+## Still owed before the pull request
+Both controls red and restored, `billing-rhythm-ahead`, `batch-275-rhythm` and `result-report` green on this tree, and `result-unmarked-stays` again; what the third read lists and is not done; the record, which still says BUILDING, with this round in it.
+
+---
+# Below: the fourth read, as it stood
+Verdict then: REVISE
 b2635504ed64f315f8c25de09f4dd9115d93e6a4
 Fourth read: only the commit `b2635504e`, as money code. Git texts and figures by hand, nothing was run. The earlier reads stand below.
 
