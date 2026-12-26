@@ -90,7 +90,8 @@ async function shop() {
   /** The lines the fill added, as somebody who sees everything reads them. */
   const lines = async (added: readonly string[]) =>
     (await Promise.all(added.map((one) => w.get(w.ana, `${SHEET}_lines`, one))))
-      .map(({ values }: any) => [
+      .map((one) => one!.values)
+      .map((values) => [
         values[field('sheet_lines_note')],
         Number(values[field('sheet_lines_amount')]),
         values[PRICE_TO] == null ? null : Number(values[PRICE_TO]),

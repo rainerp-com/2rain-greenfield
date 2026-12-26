@@ -296,7 +296,6 @@ const before = normalized(applied(extras()));
 const targets = customizationTargets(before as never) as CustomizationTargets;
 const target = targets.guardMoves!.find((t) => t.entityId === EXTRAS)!;
 const conditions = (design: Row) =>
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-return
   (design.stateMachines as Row[]).find(
     (m) => (m.entity as Row).targetId === EXTRAS,
   )!.transitions as Row[];
