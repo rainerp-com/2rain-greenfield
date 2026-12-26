@@ -4,3 +4,4 @@
 2. SHOP-PLAN-2's sentence on running clocks becomes untrue: correct it.
 3. `company-rule-pins.json` and `staff-kind-fields.json` are made again; never pick one side.
 4. Reader 248 and shard 675 are provisional.
+5. SHOP-PLAN-2, second read: keep `clocking` and the order "unseen first, then the stage" in `readWorkPlan`; run the begun-work test again on the joined text; add a test of `clockedBy` with two running clocks. Page reader 248 and shards 675, 676 are provisional.
