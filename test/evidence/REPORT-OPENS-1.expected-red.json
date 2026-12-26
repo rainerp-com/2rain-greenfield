@@ -80,8 +80,8 @@
       "name": "ro1-several-is-of-none",
       "claim": "An invoice of two machines is not given to one of them.",
       "file": "db/migrations/0353_report_opens.sql",
-      "original": "RETURNS TABLE(id uuid,source_id uuid,several boolean)\nLANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$\n  SELECT w.id,min(w.source_id COLLATE \"C\")::uuid,count(DISTINCT w.source_id)>1",
-      "replacement": "RETURNS TABLE(id uuid,source_id uuid,several boolean)\nLANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$\n  SELECT w.id,min(w.source_id COLLATE \"C\")::uuid,false",
+      "original": ",count(DISTINCT w.source_id)>1\n    FROM (SELECT CASE",
+      "replacement": ",false\n    FROM (SELECT CASE",
       "test": {
         "files": ["test/postgres/report-opens.test.ts"]
       },
