@@ -357,10 +357,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     NOBODY_HAS_OPERATION_READER,
     EXCHANGE_ASKS_OPERATION_READER,
     SET_STOCK_PLACE_OPERATION_READER,
-    LINK_LATER_OPERATION_READER,
-    START_PLACES_OPERATION_READER,
     // PRICE-LIST-ANY-1, in the family of operations.
     PRICED_START_OPERATION_READER,
+    START_PLACES_OPERATION_READER,
+    LINK_LATER_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
