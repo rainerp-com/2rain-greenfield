@@ -33,7 +33,8 @@ import {
   worksOut,
 } from './line-prices-fixture.js';
 import { pricesWorld } from './line-prices-world.js';
-import { linkLaterPages, mayChange } from './link-later-world.js';
+import { mayChange } from './link-later-change.js';
+import { linkLaterPages } from './link-later-world.js';
 import * as follow from './record-follows-fixture.js';
 import type { ProofWorld } from './proof-world.js';
 import { typed } from './starting-values-world.js';

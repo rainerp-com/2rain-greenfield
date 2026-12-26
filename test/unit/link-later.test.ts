@@ -27,7 +27,7 @@ import {
   state,
 } from '../helpers/part-pairs-company.js';
 import { partOf, tryParts } from '../helpers/part-pairs-run.js';
-import { mayChange } from '../helpers/link-later-world.js';
+import { mayChange } from '../helpers/link-later-change.js';
 
 type Json = Record<string, unknown>;
 const parts = tryParts(

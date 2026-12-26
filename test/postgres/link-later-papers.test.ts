@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { mayChange } from '../helpers/link-later-change.js';
 import {
   linkLaterPages,
-  mayChange,
   reasonOf,
   type Preview,
 } from '../helpers/link-later-world.js';

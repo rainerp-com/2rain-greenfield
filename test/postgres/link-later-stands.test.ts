@@ -12,11 +12,8 @@ import test from 'node:test';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { BILL, JOB, ORDER, UNIT } from '../helpers/part-pairs-company.js';
-import {
-  linkLaterPages,
-  mayChange,
-  reasonOf,
-} from '../helpers/link-later-world.js';
+import { mayChange } from '../helpers/link-later-change.js';
+import { linkLaterPages, reasonOf } from '../helpers/link-later-world.js';
 import { pairsReleaseWith, worldOn } from '../helpers/part-pairs-world.js';
 import { timeWorld } from '../helpers/time-clock-world.js';
 

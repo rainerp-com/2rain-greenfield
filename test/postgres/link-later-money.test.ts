@@ -9,11 +9,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import {
-  linkLaterPages,
-  mayChange,
-  reasonOf,
-} from '../helpers/link-later-world.js';
+import { mayChange } from '../helpers/link-later-change.js';
+import { linkLaterPages, reasonOf } from '../helpers/link-later-world.js';
 import {
   BILL,
   EXTRA,

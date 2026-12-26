@@ -12,7 +12,7 @@ import {
   SWAP,
   writeDown,
 } from './exchange-asks-steps.js';
-import { mayChange } from './link-later-world.js';
+import { mayChange } from './link-later-change.js';
 import { entity, relation } from './proof-names.js';
 import { link, set, type Step } from './three-in-one-setup.js';
 

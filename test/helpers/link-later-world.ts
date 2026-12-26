@@ -13,20 +13,6 @@ import type {
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 
-type Json = Record<string, unknown>;
-/** "May be changed later", as the Customize form saves it. */
-export const mayChange = (
-  type: string,
-  links: readonly string[],
-  more: Json = {},
-) => ({
-  kind: 'declareLinkLater',
-  entity: `${NS}:entity.${type}`,
-  links: links.map((link) => `${NS}:relation.${type}_${link}`),
-  change: 'yes',
-  ...more,
-});
-
 interface Runs {
   readonly run: <T>(
     actor: DemoActor,
