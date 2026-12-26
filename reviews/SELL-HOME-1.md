@@ -1,4 +1,59 @@
 Verdict: REVISE
+3b457823f8e3da3317b05a5d2daab156cf112256
+
+# SELL-HOME-1, code review
+Read: the whole diff 610cd3762..3b457823f8, the record, the brief and the design read, against the code it calls. By reading only: nothing was run. The question, its place, its lock and the migration are right and stay. Three points, each small. No new design.
+
+## Blocking
+**B1. The stock note can tell a person to make a wrong slip.** `packages/canonical-model/src/stock-beside-move.ts:46-71, 94-97`.
+(a) *A step onward is told as a way back.* Every action that starts in the stage a ruled action leads to gets `way: 'returns'`; where it leads is not looked at. Sell (rule, slip of a sale) goes to Sold; the slip is made: 2 in the yard, books 2. Then "Collected" goes from Sold to Gone. Its review says: "“Collected” puts nothing back in stock. If a slip of the sale took this one out, reverse that slip." Who does so has 3 in the books where 2 is true, and the cost of the sale is gone too. The same for Written off to "Fetched by the scrap dealer". The file says that nothing is read from the shape of the design; this is.
+(b) *Only one kind of slip counts.* The words for "leaves" ask only about the slip that this rule names. Sold (slip of the sale made), later Written off (rule, adjustment): "If no stock adjustment of -1 has taken this one out yet, make one." None has, the sale did: books 1, true 2. With LOST-UNIT-2 this becomes ordinary: "Report lost" takes the unit out by an issue of its own and writes it off in the same press, and the review of that press would ask for an adjustment as well.
+*Cure, words only:* leaves: "If no slip of any kind has taken this one out yet, make a {slip}. If one has, do not make a second." Way out of such a stage: "“X” changes no stock. Only if the thing itself comes back with this, and a slip took it out, reverse that slip. If it stays away, leave stock as it is." These are true whichever way it goes. Under Limits: a way back over a stage in between (Sold, Collected, back in the yard) says nothing.
+*Tests:* a move from Sold to a further stage does not say "reverse that slip" without the condition; Written off from Sold does not ask for a second slip.
+
+**B2. A record of another company is named before the yes.** `module-runtime-interpreter.ts:14229-14250` (`recordNames`), used by `record-facts.ts:453, 464`; doors: `session.ts:1833`, `surface-composition.ts:7059`.
+A bookable type may be shared by all companies (`bookableResourceTargets`; the diary's company is empty then). Neither `booking_move_open.booked` nor `hasNow` filters by company. The preview decides the reads in the company that the caller passes; the title is then read by record ID alone, and row security knows only the tenant. So: a vehicle shared by A and B, out on a hire of B. Somebody with rights in A only asks the assistant to retire it: the plan says "Hires H-12, handed over, 2027-03-02 09:00 to ...", B's record, type and days. The press itself is right: the stored company is empty, so nothing is readable and it says "a record that is not shown to you". The older rule with "warn" has the same hole through the assistant; the new rule promises the opposite and brings checks and repairs into it.
+*Cure:* `recordNames` gets the company the reads were decided in; the title of another record is read with `approvalCompanyPredicate(of, company, values)` where its type belongs to a company. Another company's gives null, so it falls under "not shown to you". One place, and it cures the older sentences too.
+*Test and control (company separation):* a shared thing held in B, a person of A only: preview and press both without name, type and day; still refused.
+
+**B3. A shared thing with a time out of service cannot be retired from its page at all.** `record-facts.ts:50-58, 122`.
+`calendarZone` asks `platform.business_calendar_read(company)`, which raises `calendar.readUnavailable` for an empty company (0073:284-292). The page of a shared type has no company (`surface-runtime.ts:11646-11652`, `company ?? null`). As soon as one time out of service is recorded, `outagesOfRecord` throws inside the review; the page answers that the review could not be kept (`surface-runtime.ts:13109-13124`), each time again. The design wanted this time SAID and not to stop anything: a broken thing is often just what is retired. The same call at line 89 turns the refusal of a shared thing booked "from now" into a bare database error; nothing is sold then, but no reason is given.
+*Cure:* without a company do not ask that function; take the tenant's own zone (`hasNow` answers `zone`, `record_has_now`), and where there is none say "UTC" beside the hour.
+*Test:* a shared type, one outage, company null: the review gives the sentence; a booking "from now" gives the refusal in words.
+
+## The four points of the design read
+1. **Cured.** `pressedOn` holds the pressing record for its own linked move only (`module-runtime-interpreter.ts:5273-5282`); `bookedFact` leaves out its step, exchange and opening, never its booking, and compares type and ID. The preview of a linked move passes the same. Red cases are there: check and repair by their own button, a deal on a free unit, a deal on a unit in a check.
+2. Cured as asked for the way out and the direct way back. B1 is what was not seen then, by me either.
+3. **Cured.** `holdersSentence` names what counts and what does not, with the reason, from the same `stepDoes`; out of service is said (B3 for the shared type).
+4. **Cured.** Clocks left out; the holder types' reads are asked. Task page and approval list say the refusal before the yes, for the new word only.
+
+## Checked and right
+- **Every door.** `transitionRecordState` asks after the UPDATE has locked the row and before the move's own occurrence is written. That order matters: `record_hold_counts` drops a hold once its thing has stood in a bookable stage, so a "Sold" that does not stop bookings does not hide the check either. Page, list, board, linked step, follower, daily run, API, assistant and an approval given earlier all end there; a refusal rolls back the spent approval too. No new lock, ADR-0094 point 9 untouched. Booking read first, with its READ COMMITTED guard.
+- **Who has it.** Called off or archived lets go; handed over is told once; a set and a kind chosen to a unit are found by the unit's own booking row; an exchange passes on.
+- **Rights.** Nothing readable gives one sentence without number, name, type or day, and the value is null; several hidden ones are told once. "Own records only": a type kept so may have no booking, no linked step and no opened record (`role-reads.ts`), so it can never be a holder.
+- **Migration 0327.** Both functions start from their last text (0325 and 0265), compared line by line: two rows, and `outages`. Owner, search_path, time zone and grants stay with CREATE OR REPLACE. Tenant and environment stand in the new read.
+- **Older designs.** Both words are left out when not said, the compiled condition is copied as it is, and `previewMoveStop` answers `notBooked` only with `nobodyHas`. Both words closed in worker and database. No trade word in the code.
+- **Tests** ask the figures of S31 (2/1 stays, then 2/0), the race of Hold and Scrap, and hidden records. The seven controls bite where they say.
+
+## Filed
+- The new sentence shows a booking's hours to who may read the record but not its list of bookings, as the older one does. The record says this only of the older rule.
+- The words about a time out of service have no test through a review (only the SQL answer); B3 brings one.
+- 20 bookings and 5 times out of service at most are read; a longer list does not say "and more".
+- On the page of a shared type the refusal comes only at the press, since `previewMoveStop` needs a company.
+- A rule once made cannot be given its slip, or be turned from warn to refuse, by the same form ("already looks at this").
+
+## At the join
+**Run:** `sell-home`, `sell-home-doors`, `booking-edges-moves` and `-stages`, `has-now`, `has-now-finish`, `cancel-effects` and `-lines`, `booking-class-reservation`, `staff-open-kinds`, `credit-limit-together`; unit `sell-home`, `credit-limit`, `line-host`, role reads; the seven `sh-` controls, and those of `staff_member_closed_part` and `booking_move_open` that were only pointed at 0327.
+**Every packet:** 0327 is taken in all of them: the next free number after 0333. `staff_member_closed_part` starts from the LAST text of the joined branch plus the two rows here, never from this file: its 0325 text would open again what the others closed. `booking_move_open` is stated again by none of the four: take it whole. Reader 240 is taken in all four. Shards 593 and 594 are taken. Controls that point at 0327 follow the new number; `CLASSIFIED` is counted again.
+- **BATCH-275** (8260d5b66): starting text 0332, nine rows more than here (`mark`, `moments`, `kind=ready`, `onMoves`, `rhythm` twice, `closingDay`, `linkedActive`, `linksAgree`). Readers 240 to 244 taken: 245 or later. Two code conflicts, keep both sides: the import from `record-facts.js` (`asRuntime`, `factCatalogs`, `outagesOfRecord`) and `guardMove` in `staff-review-kinds.ts` (five entries). `record-facts.ts` then has an `asRuntime` of its own beside the alias `withRuntimeLogin`: keep the alias.
+- **LOST-UNIT-2** (0b8c985c7): eight closed rows; readers 240, 241. No code conflict, but the meaning meets: B1 (b) before this join. Its step over `booked` moves a unit without a link of the record's own: look whether `holdersSentence` and `holderReads` name it. Try: rule on Write off, then Report lost on a hire that is out: goes through, one piece leaves, and the review asks for no second slip; its undo gives one back.
+- **EXCHANGE-ASKS-1** (068d3aada): rows `asks`, `mark`, `moments`; readers 240, 241. Try: an exchanged unit in a check is refused for sale; the one that went out is refused by its hire.
+- **MOVE-IN-BOOKS-1** (e306baa70): row `placeChanges`; reader 240. The note reads the place from the unit's own field, which this packet lets a person change: "by its own record" stays true.
+
+---
+
+# The design read, kept
+Verdict: REVISE
 c438ab6e8685c56eb47c541e5cb184cd3271aef4
 
 # SELL-HOME-1, design read
