@@ -1,6 +1,7 @@
 import {
   BUTTON_ICONS,
   BUTTON_PURPOSES,
+  COLUMN_OVERFLOWS,
   COLUMN_WIDTHS,
   FIELD_SPANS,
   MAX_BUTTON_MENUS,
@@ -326,7 +327,7 @@ const overflowSelect = (name: string, label: string, now = 'wrap') =>
     `Long text of ${label}`,
     [
       ['wrap', 'On more lines'],
-      ['truncate', 'Cut off with …'],
+      [COLUMN_OVERFLOWS[1], 'Cut off with …'],
     ],
     now,
     true,
@@ -477,8 +478,8 @@ const sized = (form: Form, n: string, fieldId: string) =>
           overflow: form[`long${n}`] ?? 'wrap',
         },
       ]
-    : form[`long${n}`] === 'truncate'
-      ? [{ fieldId, width: 'normal', overflow: 'truncate' }]
+    : form[`long${n}`] === COLUMN_OVERFLOWS[1]
+      ? [{ fieldId, width: 'normal', overflow: COLUMN_OVERFLOWS[1] }]
       : [];
 
 function listDraft(target: PresentationTarget, form: Form) {

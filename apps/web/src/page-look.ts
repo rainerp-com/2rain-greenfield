@@ -4,10 +4,11 @@ import {
   type AppliedTone,
   type PageJudgement,
 } from '../../../packages/canonical-model/src/surface-presentation.js';
-import type {
-  ButtonIcon,
-  ButtonLook,
-  ButtonMenu,
+import {
+  COLUMN_OVERFLOWS,
+  type ButtonIcon,
+  type ButtonLook,
+  type ButtonMenu,
 } from '../../../packages/canonical-model/src/surface-presentation-schema.js';
 import {
   evaluateRegisteredOperationPrecondition,
@@ -352,7 +353,7 @@ export function lineTableLook(
         : '';
     },
     clip: (fieldId, html) =>
-      widths.get(fieldId)?.overflow === 'truncate'
+      widths.get(fieldId)?.overflow === COLUMN_OVERFLOWS[1]
         ? `<span class="cell-clip">${html}</span>`
         : html,
     judge: (values) => {
