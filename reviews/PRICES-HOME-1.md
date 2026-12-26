@@ -1,4 +1,33 @@
-Verdict: REVISE
+Verdict: ACCEPT
+8f5327edcce1818da57d007aa479d18036106f1d
+# PRICES-HOME-1: second code review (`git diff ebc7c0faa 8f5327edc`; read only, nothing was run)
+B1 is cured, on the customer's page and in the rule's sentence. No blocking point is left. One request of the lane's note is neither built nor answered in the record (the false 0.00, below); it is older than this packet and not in this diff. The new test and the two new controls still have to be seen green, and red.
+
+## B1: cured
+- **The page** (`own-credit-read.ts` `readsAllThatCounts`, `credit-limit.ts` `builtInCreditReads`). To the invoice and the order it adds every read that the customer's page itself declares, so `commercial_lines`, whose right is `sales_order_line_read`. One "no" gives the limit and four blanks: no sum, no count, no order, no status. The built-in part is not left out of a sum, so no figure looks complete and is not.
+- **It does not say in words** that something is left out. It is blank, as it always was for who may not read a part; a sentence there would be other bytes. No wrong total, so no finding.
+- **The rule's sentence** (`credit-limit-fact.ts`, and the reads that are granted for it in `record-fact.ts`). Both take the same function, so the right is fetched and asked, and nobody who holds it loses the figures. Who lacks it reads "goes over the credit limit of its customer. You cannot see the figures. Ask somebody who may." The action is still stopped, and such a person still cannot let one through.
+- **The right company.** The page asks in every company on the list, each by name. The rule asks in the company of the record, and tells figures only when all that counts is of that company.
+- **Bytes.** `compileCreditLimit` and every definition are untouched. The added function reads the published catalog at run time only, so a rule that is live already is cured too, with its bytes unchanged.
+- **Red without the cure.** The test takes the line right away with an own 90.00 and a built-in 5.00. At c4f17befb the page has to say 95.00 where blanks are asked. Each control takes the lines out of one of the two places, and the text it expects is what that place would then say. The older test of the sentence now also refuses `commercial_lines` by name.
+- **Anything else changed?** Only the coverage decision for `catalogPricing` (a test file). No other product file.
+
+## The other requests
+- **The same gap in the rule's sentence (my Filed 2): stands**, in a commit of its own, with a control.
+- **The false 0.00 (my Filed 1, third in the note): does not stand.** A company with the sales module that bills with its own invoices and has no rule still reads open 0.00 and the whole limit as available. The note allowed leaving it only if the record says so; the record says nothing and "Filed" says "Nothing". Blanks need no other bytes: the release already says at run time which types are open amounts and whom they name, and `readCreditPosition` can answer `position(null, null)` there. Only words such as "not counted" would change the shipped page. **To do before CODE FINAL: build the blanks with one test, or write it under Limits and Filed as a packet of its own.** If it is built, that commit wants a short read.
+- **Speed (my Filed 3): not done**, and it was not asked.
+
+## Filed (no round)
+- The record does not yet tell of B1, the older gap, the two controls or this verdict.
+
+## At the join, beside what stands below
+- `record-fact.ts` and `record-facts.ts` are changed in BATCH-275 and in SELL-HOME-1 as well. Keep `builtInCreditReads(c, queries)` in the `creditLimit` entry, and the export `factCatalogs`.
+- Keep the two uses of `builtInCreditReads` in `own-credit-read.ts` and `credit-limit-fact.ts` together with that entry: with the entry alone lost, everybody would read "You cannot see the figures".
+- Controls: eight in PRICES-HOME-1 now.
+
+---
+# Below: the first code review, as it stood
+Code verdict then: REVISE
 ebc7c0faa86144ff7c3f6f772ffa5715e497f369
 # PRICES-HOME-1: code review (`git diff 610cd3762 ebc7c0faa8`; read only, nothing was run)
 FOR THE LANE. The prices are sound and the figures on the page are the rule's. One point blocks: a right that the page kept until now is no longer asked. The cure is one line, one test and one control. The next read is of that alone.
