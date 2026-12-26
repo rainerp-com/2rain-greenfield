@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "packet": "IMPORT-FILE-1",
+  "entries": [
+    {
+      "name": "import-currency-unsaid",
+      "claim": "Amounts of a file are never stored in a currency nobody stated.",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "original": "if (!stated) return [`Say in which currency ${column} are.`];",
+      "replacement": "if (!stated) return [];",
+      "test": {
+        "files": ["test/unit/file-import-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-plan.test.ts",
+          "name": "nobody guesses a currency: unsaid, or another than the field has, nothing of the file is offered",
+          "expected": "did not match|must be of type|undefined"
+        }
+      ]
+    },
+    {
+      "name": "import-currency-heading",
+      "claim": "A heading that names another currency, in any case or with any separator, stops the file.",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "original": "  if (other.length)\n    stops.push(\n      `You said ${column} are in ${stated}, and the heading",
+      "replacement": "  if (other.length > 9)\n    stops.push(\n      `You said ${column} are in ${stated}, and the heading",
+      "test": {
+        "files": ["test/unit/file-import-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-plan.test.ts",
+          "name": "another currency anywhere in the file is refused: heading, cell, currency column, total",
+          "expected": "monthly_fee_usd|did not match"
+        }
+      ]
+    },
+    {
+      "name": "import-currency-total",
+      "claim": "A total in another currency stops the file though the row itself is left out.",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "original": "if (stated[i] && other.length)",
+      "replacement": "if (stated[i] && other.length > 9)",
+      "test": {
+        "files": ["test/unit/file-import-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-plan.test.ts",
+          "name": "another currency anywhere in the file is refused: heading, cell, currency column, total",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "import-currency-column",
+      "claim": "A currency column with any heading, matched or not, is compared row by row.",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "original": "    return codes * 2 >= values.length ? [column] : [];",
+      "replacement": "    return codes * 2 >= values.length && !kind ? [column] : [];",
+      "test": {
+        "files": ["test/unit/file-import-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-plan.test.ts",
+          "name": "another currency anywhere in the file is refused: heading, cell, currency column, total",
+          "expected": "Devise|deep-equal|did not match"
+        }
+      ]
+    },
+    {
+      "name": "import-rows-twice",
+      "claim": "A file brought again, or its rows corrected in the file given back, adds nothing twice.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "        content,\n        same,\n        ...(taken",
+      "replacement": "        view.requestId,\n        content,\n        same,\n        ...(taken",
+      "test": {
+        "files": ["test/postgres/file-import.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-import.test.ts",
+          "name": "the two wrong rows are named, and the ten good ones saved",
+          "expected": "Nothing to add"
+        }
+      ]
+    },
+    {
+      "name": "import-press-in-company",
+      "claim": "What was checked for one company adds nothing to another.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "          t.input.company,\n          t.input.entityId,\n          terms,",
+      "replacement": "          t.input.entityId,\n          terms,",
+      "test": {
+        "files": ["test/postgres/file-import-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-import-rights.test.ts",
+          "name": "a file for one company makes nothing in another",
+          "expected": "200 !== 409|went into another company|409"
+        }
+      ]
+    },
+    {
+      "name": "import-return-uses",
+      "claim": "A record that something uses is never archived with its import, in whatever company it is used.",
+      "file": "packages/postgres-provider/src/file-import-return.ts",
+      "original": "                const use = uses.get(one.recordId);",
+      "replacement": "                const use = uses.get('');",
+      "test": {
+        "files": [
+          "test/postgres/file-import-rights.test.ts",
+          "test/postgres/file-import.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-import.test.ts",
+          "name": "taking it back archives what nothing uses and names what stays",
+          "expected": "1 record stays|did not match"
+        },
+        {
+          "file": "test/postgres/file-import-rights.test.ts",
+          "name": "what another company uses stays, and is not told by name",
+          "expected": "a record you cannot open|did not match"
+        }
+      ]
+    },
+    {
+      "name": "import-return-right",
+      "claim": "Without the right to archive a record nobody takes an import back.",
+      "file": "packages/postgres-provider/src/file-import-return.ts",
+      "original": "        !(await mayReturn(view, input, t.owned))",
+      "replacement": "        !(await mayReturn(view, input, t.owned).then(() => true))",
+      "test": {
+        "files": ["test/postgres/file-import-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-import-rights.test.ts",
+          "name": "without the right to add there is no page; without the right to archive no way back",
+          "expected": "404"
+        }
+      ]
+    },
+    {
+      "name": "import-return-other-company",
+      "claim": "The database answers an import only for the company it was made in.",
+      "file": "db/migrations/0353_file_imports.sql",
+      "original": "        north_star_internal.trusted_environment_id(),import,entity)\n      AND f.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)\n    ORDER BY r.file_row,r.entity_id",
+      "replacement": "        north_star_internal.trusted_environment_id(),import,entity)\n      AND north_star_internal.file_import_reader(permission,entity,company)\n    ORDER BY r.file_row,r.entity_id",
+      "test": {
+        "files": ["test/postgres/file-import-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-import-rights.test.ts",
+          "name": "the doors refuse what no press of this person made",
+          "expected": "told to another company"
+        }
+      ]
+    },
+    {
+      "name": "import-door-without-press",
+      "claim": "The database keeps no import whose records this person did not make in this very transaction.",
+      "file": "db/migrations/0353_file_imports.sql",
+      "original": "WHERE m.transaction_id=pg_current_xact_id() AND m.mode='commit'\n      AND (m.tenant_id",
+      "replacement": "WHERE m.mode='commit'\n      AND (m.tenant_id",
+      "test": {
+        "files": ["test/postgres/file-import-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-import-rights.test.ts",
+          "name": "the doors refuse what no press of this person made",
+          "expected": "."
+        }
+      ]
+    }
+  ]
+}

@@ -230,6 +230,33 @@ test('own rights, one company, and nothing behind a door without a press', async
             /import\.reviewChanged/u,
           );
           await door('DELETE FROM platform.file_imports', [], /import\.kept/u);
+          // The rows of an import are told for its own company alone.
+          for (const [company, rows] of [
+            [w.f.scope, 2],
+            [second, 0],
+          ] as const) {
+            await client.query('BEGIN');
+            for (const [name, value] of [
+              ['north_star.tenant_id', tenantId],
+              ['north_star.environment_id', environmentId],
+              ['north_star.principal_id', w.principals.manager],
+            ] as const)
+              await client.query('SELECT set_config($1,$2,true)', [
+                name,
+                value,
+              ]);
+            const told = await client.query(
+              'SELECT FROM platform.file_import_rows($1,$2,$3,$4)',
+              [
+                `${NS}:permission.custom_pump_read`,
+                PUMP,
+                company,
+                ours.importId,
+              ],
+            );
+            await client.query('ROLLBACK');
+            assert.equal(told.rowCount, rows, 'told to another company');
+          }
         } finally {
           client.release();
         }
