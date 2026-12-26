@@ -63,10 +63,21 @@ test(
              JOIN platform.billing_charge_sets s USING (tenant_id,environment_id,charge_set_id)
              JOIN platform.open_item_supplied_lines i USING (tenant_id,environment_id,line_id)
             WHERE s.service_record=$1 AND i.released_at IS NULL
-            ORDER BY l.period_start,l.component_id`,
+            ORDER BY l.cents`,
           [order],
         )
       ).rows.map(({ cents }) => Number(cents));
+    /** Generate, and issue what it drafted: the next period waits for that. */
+    const billed = async (order: string) => {
+      const known = new Set((await w.bills()).map(({ id }) => id));
+      await w.generate(order);
+      const drafted = await w.bills(known);
+      for (const { id } of drafted) {
+        await w.date(id);
+        await w.post(TYPES.invoice, id);
+      }
+      return drafted.length;
+    };
 
     await w.receive(['9400']);
     const [lost, twin] = [await w.unit('M-1'), await w.unit('M-2')];
@@ -94,13 +105,10 @@ test(
       'two weeks are billed by the rhythm: 400.00 twice',
       async () => {
         for (const order of [one, two]) {
-          const known = new Set((await w.bills()).map(({ id }) => id));
-          await w.generate(order);
+          assert.equal(await billed(order), 1);
+          assert.deepEqual(await charged(order), [40000]);
+          assert.equal(await billed(order), 1);
           assert.deepEqual(await charged(order), [40000, 40000]);
-          for (const { id } of await w.bills(known)) {
-            await w.date(id);
-            await w.post(TYPES.invoice, id);
-          }
         }
         // A drafted invoice names no shop, so its income is told as not marked.
         assert.deepEqual(await byShop(), { '-': -160000 });
@@ -118,7 +126,7 @@ test(
           bills[0]!.lines.map(({ amount }) => Number(amount)),
           [11300, 200, 25],
         );
-        assert.deepEqual(await charged(one), [40000, 40000, 2500, 20000]);
+        assert.deepEqual(await charged(one), [2500, 20000, 40000, 40000]);
         assert.deepEqual(await byShop(), {
           North: 940000,
           '-': -160000 - 1152500,
@@ -149,14 +157,14 @@ test(
       async () => {
         for (const order of [one, two]) {
           await w.moveUnit(order, 'return');
-          await w.generate(order);
+          await billed(order);
         }
         const [mine, its] = [await charged(one), await charged(two)];
         assert.deepEqual(mine, its, 'the loss changed what the time costs');
-        assert.deepEqual(mine.slice(0, 2), [40000, 40000]);
-        assert.ok(mine.includes(2500), 'the delivery is billed once');
+        assert.deepEqual(mine.slice(-2), [40000, 40000]);
+        assert.equal(mine.filter((cents) => cents === 2500).length, 1);
         const known = mine.length;
-        await w.generate(one).catch(() => undefined);
+        await billed(one).catch(() => undefined);
         assert.equal((await charged(one)).length, known);
       },
     );
