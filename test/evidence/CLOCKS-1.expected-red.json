@@ -8,7 +8,10 @@
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "        value,\n        ...(runs && {",
       "replacement": "        value: runs?.with ?? value,\n        ...(runs && {",
-      "test": { "files": ["test/postgres/clocks-fabrication.test.ts"] },
+      "test": {
+        "files": ["test/postgres/clocks-fabrication.test.ts"],
+        "namePattern": "^planned against real counts the running clock on the page: 4\\.00 planned, 2\\.75 worked, 1\\.25 left; ended stays 2\\.25$"
+      },
       "kills": [
         {
           "file": "test/postgres/clocks-fabrication.test.ts",
@@ -24,7 +27,8 @@
       "original": "    if (priced !== null)",
       "replacement": "    if (priced !== null && false)",
       "test": {
-        "files": ["test/unit/declare-clock-start-customize.test.ts"]
+        "files": ["test/unit/declare-clock-start-customize.test.ts"],
+        "namePattern": "^refused in words: nothing to change, no field, no answer for the end, a price that fills itself in$"
       },
       "kills": [
         {
@@ -40,7 +44,10 @@
       "file": "db/migrations/0348_clocks.sql",
       "original": "    OR NOT north_star_internal.time_holds(t,e,principal,at_day.company_id,op->>'permissionId',at_day.entity_id,coalesce(op->'excludedRoleKeys','[]'))\n",
       "replacement": "",
-      "test": { "files": ["test/postgres/clocks-repair.test.ts"] },
+      "test": {
+        "files": ["test/postgres/clocks-repair.test.ts"],
+        "namePattern": "^corrected time moves both clocks where they began or ended together, else it is refused, for whoever may correct both$"
+      },
       "kills": [
         {
           "file": "test/postgres/clocks-repair.test.ts",
@@ -55,7 +62,10 @@
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "original": "      throw part.refusal(error) ?? error;",
       "replacement": "      if (!part.refusal(error)) throw error;",
-      "test": { "files": ["test/postgres/clocks-repair.test.ts"] },
+      "test": {
+        "files": ["test/postgres/clocks-repair.test.ts"],
+        "namePattern": "^who may not add a day cannot clock in on a job either: told so, and nothing is left behind$"
+      },
       "kills": [
         {
           "file": "test/postgres/clocks-repair.test.ts",
@@ -70,7 +80,10 @@
       "file": "db/migrations/0348_clocks.sql",
       "original": "          AND principal_id=principal AND state='open' AND NOT is_day;",
       "replacement": "          AND state='open' AND NOT is_day;",
-      "test": { "files": ["test/postgres/clocks-fabrication.test.ts"] },
+      "test": {
+        "files": ["test/postgres/clocks-fabrication.test.ts"],
+        "namePattern": "^named work has no price until somebody gives it one, and stays in its company$"
+      },
       "kills": [
         {
           "file": "test/postgres/clocks-fabrication.test.ts",

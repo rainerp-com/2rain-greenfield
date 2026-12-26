@@ -335,6 +335,25 @@ test('corrected time moves both clocks where they began or ended together, else 
     [w.tenant, own.entry_id],
   );
   assert.equal(told[0]!.n, 2);
+  // While the day still runs its start moves, and it runs on.
+  await w.clock(at('2031-05-16', '08:00'));
+  await w.clockIn(w.ben, TASK, line);
+  await w.clock(at('2031-05-16', '10:00'));
+  await c.stop(w.ben, false);
+  const [open, first] = (await c.entryRows(w.ben)).filter(
+    (one) => one.from >= '2031-05-16',
+  );
+  await correct(w.ana, TASK, line, 'correct', {
+    entryId: first!.entry_id,
+    entryRevision: first!.revision,
+    startedAt: '2031-05-16T07:45',
+    endedAt: '2031-05-16T10:00',
+  });
+  assert.deepEqual(await c.days(w.ben, '2031-05-16'), [
+    ['2031-05-16 07:45', null],
+  ]);
+  assert.equal(open!.is_day, true);
+  await c.stop(w.ben, true);
 });
 
 test('an action that clocks the person in on the task it names starts their day too', async () => {
