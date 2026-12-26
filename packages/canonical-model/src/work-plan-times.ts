@@ -81,10 +81,16 @@ const outside = (list: readonly Stretch[], cut: readonly Stretch[]) =>
     list,
   );
 
+/** What the days of a resource still give, where its own hours a day are less
+ * than its shift: seconds by day. Null: a day gives all its free time. */
+type Budget = ReadonlyMap<number, number> | null;
+
 /** The free time of one resource: stretches in order, each with its places. */
 class Free {
   constructor(
     readonly gaps: readonly WorkGap[],
+    private readonly budget: Budget,
+    private readonly dayAt: (t: number) => number,
     private readonly count: () => void,
   ) {}
   /** The first stretch that ends after `t`. */
@@ -98,8 +104,13 @@ class Free {
     }
     return low;
   }
-  /** Until when this many places stay free from `t` on; null: not free then. */
-  until(t: number, places = 1): number | null {
+  /** Seconds that the day of `t` still gives. */
+  gives(t: number): number {
+    return this.budget?.get(this.dayAt(t)) ?? (this.budget ? 0 : Infinity);
+  }
+  /** Until when this many places stay free from `t` on; null: not free then.
+   * `used`: what the same work had of this day already. */
+  until(t: number, places = 1, used = 0): number | null {
     let n = this.at(t);
     let end: number | null = null;
     for (; n < this.gaps.length; n += 1) {
@@ -107,15 +118,21 @@ class Free {
       const g = this.gaps[n]!;
       if (g.places < places || g.from > (end ?? t)) break;
       end = g.until;
+      // The next day has hours of its own.
+      if (this.budget) break;
     }
-    return end;
+    if (end === null || !this.budget) return end;
+    const last = Math.min(end, t + this.gives(t) - used);
+    return last > t ? last : null;
   }
   /** The first moment from `t` on with this many places; null: never. */
-  next(t: number, places = 1): number | null {
+  next(t: number, places = 1, used = 0): number | null {
     for (let n = this.at(t); n < this.gaps.length; n += 1) {
       this.count();
       const g = this.gaps[n]!;
-      if (g.places >= places) return Math.max(t, g.from);
+      const from = Math.max(t, g.from);
+      const had = this.budget && this.dayAt(from) === this.dayAt(t) ? used : 0;
+      if (g.places >= places && this.gives(from) > had) return from;
     }
     return null;
   }
@@ -124,6 +141,34 @@ class Free {
     let n = this.at(t);
     if (n < this.gaps.length && this.gaps[n]!.from <= t) n += 1;
     return this.gaps[n]?.from ?? null;
+  }
+  /** Whether one place is free in all of these stretches. */
+  covers(list: readonly Stretch[]): boolean {
+    const days = new Map<number, number>();
+    for (const s of list) {
+      let t = s.from;
+      for (let n = this.at(t); t < s.until; n += 1) {
+        this.count();
+        const g = this.gaps[n];
+        if (!g || g.from > t) return false;
+        t = g.until;
+      }
+      const day = this.dayAt(s.from);
+      days.set(day, (days.get(day) ?? 0) + s.until - s.from);
+    }
+    return (
+      this.budget === null ||
+      [...days].every(([day, seconds]) => seconds <= this.budget!.get(day)!)
+    );
+  }
+  private spend(list: readonly Stretch[], sign: 1 | -1): Budget {
+    if (!this.budget) return null;
+    const budget = new Map(this.budget);
+    for (const s of list) {
+      const day = this.dayAt(s.from);
+      budget.set(day, (budget.get(day) ?? 0) + sign * (s.until - s.from));
+    }
+    return budget;
   }
   /** One place less in each of these stretches. */
   without(taken: readonly Stretch[]): Free {
@@ -145,7 +190,7 @@ class Free {
       if (from < g.until) out.push({ ...g, from });
     }
     out = out.filter((g) => g.until > g.from);
-    return new Free(out, this.count);
+    return new Free(out, this.spend(taken, -1), this.dayAt, this.count);
   }
   /** With the work's own booked time free as well. */
   with(own: readonly Stretch[]): Free {
@@ -155,30 +200,36 @@ class Free {
     );
     return new Free(
       [...this.gaps, ...added].sort((a, b) => a.from - b.from),
+      this.spend(added, 1),
+      this.dayAt,
       this.count,
     );
   }
 }
 
-/** The free stretches of a resource over all days, each day cut at its end to
- * the hours it has left, so that its own hours a day are never exceeded. */
-function freeOf(resource: WorkResource, count: () => void): Free {
-  const gaps: WorkGap[] = [];
-  for (const day of resource.days) {
-    const free = day.free ?? [];
-    let over =
-      free.reduce((sum, g) => sum + (g.until - g.from) * g.places, 0) -
-      day.left;
-    const kept: WorkGap[] = [];
-    for (const g of [...free].reverse()) {
-      const cut = Math.min(g.until - g.from, Math.max(0, over) / g.places);
-      over -= cut * g.places;
-      const until = Math.floor(g.until - cut);
-      if (until > g.from) kept.push({ ...g, until });
-    }
-    gaps.push(...kept.reverse());
-  }
-  return new Free(gaps, count);
+/** The free stretches of a resource over all days. */
+function freeOf(
+  resource: WorkResource,
+  dayAt: (t: number) => number,
+  count: () => void,
+): Free {
+  const gaps = resource.days.flatMap((day) => day.free ?? []);
+  const less = resource.days.some(
+    (day) =>
+      (day.free ?? []).reduce(
+        (sum, g) => sum + (g.until - g.from) * g.places,
+        0,
+      ) >
+      day.left + 1,
+  );
+  return new Free(
+    gaps,
+    less
+      ? new Map(resource.days.map((day, at) => [at, day.left] as const))
+      : null,
+    dayAt,
+    count,
+  );
 }
 
 /** One place as it is searched: named, or among several. */
@@ -193,6 +244,8 @@ interface Place {
 interface Chosen {
   readonly place: Place;
   readonly id: string;
+  /** Its time, where that is not the first part of the run (a booking). */
+  readonly time?: readonly Stretch[];
 }
 interface Found {
   readonly start: number;
@@ -203,13 +256,14 @@ interface Found {
 /** Work with a booking of its own: that time stands, and who else it needs
  * is held for it. Agreed work does this before anything is placed. */
 interface Held {
-  readonly lead: string;
-  readonly run: readonly Stretch[];
   readonly booked: readonly Stretch[];
   readonly chosen: readonly Chosen[];
-  readonly missing: readonly string[];
-  readonly short: number;
+  /** Places whose machine or person is not free then, and those with nobody. */
+  readonly missing: readonly Place[];
 }
+const timeOf = (c: Chosen, run: readonly Stretch[]) =>
+  c.time ?? firstOf(run, c.place.length);
+
 /** What the plan says of the machines and people of one piece of work. */
 export interface WorkPlaces {
   /** When it begins and ends, on the clock of `WorkDayRoom.free`. */
@@ -312,8 +366,19 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     steps += 1;
     if (steps > most) throw new WorkPlanTooLarge();
   };
+  const { midnights } = host;
+  /** The day (0 is today) of a moment. */
+  const dayAt = (t: number) => {
+    let [low, high] = [0, midnights.length - 1];
+    while (low + 1 < high) {
+      const middle = (low + high) >> 1;
+      if (midnights[middle]! <= t) low = middle;
+      else high = middle;
+    }
+    return low;
+  };
   let free = new Map(
-    [...host.resources.values()].map((r) => [r.id, freeOf(r, count)]),
+    [...host.resources.values()].map((r) => [r.id, freeOf(r, dayAt, count)]),
   );
   const usable = (id: string) => host.resources.get(id)?.down === false;
   const bookedOf = (w: WorkItem) => {
@@ -414,16 +479,13 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     roomOf: (id: string) => Free,
     t: number,
     whole: boolean,
-    /** Seconds of it that are placed already. */
-    before = 0,
   ): Stretch[] | null => {
-    const ends = [
-      ...new Set(
-        chosen.map((c) => c.place.length).filter((end) => end > before),
-      ),
-    ].sort((a, b) => a - b);
+    const ends = [...new Set(chosen.map((c) => c.place.length))].sort(
+      (a, b) => a - b,
+    );
     const run: Stretch[] = [];
-    let [at, done] = [t, before];
+    let [at, done] = [t, 0];
+    let [day, today] = [dayAt(t), 0];
     for (const end of ends) {
       const ids = [
         ...new Set(
@@ -437,36 +499,40 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
         let until = Infinity;
         let moved = at;
         for (const [room, places] of need) {
-          const stop = room.until(at, places);
+          const stop = room.until(at, places, today);
           if (stop !== null) {
             until = Math.min(until, stop);
             continue;
           }
-          const next = room.next(at, places);
+          const next = room.next(at, places, today);
           if (next === null) return null;
           moved = Math.max(moved, next);
         }
         if (moved > at) {
           // It begins at `t` or not at all, and `whole` has no break.
-          if (!run.length && before === 0) return null;
-          if (whole) return null;
+          if (!run.length || whole) return null;
           at = moved;
+          if (dayAt(at) !== day) [day, today] = [dayAt(at), 0];
           continue;
         }
         const stop = Math.min(until, at + end - done);
         run.push({ from: at, until: stop });
         done += stop - at;
+        today += stop - at;
         at = stop;
+        if (dayAt(at) !== day) [day, today] = [dayAt(at), 0];
       }
     }
     return joined(run);
   };
 
   /** Everybody the work needs from exactly `t` on, or null. */
-  const startAt = (w: WorkItem, t: number): Found | null => {
-    const places = openPlaces(w);
-    const whole = w.whole === true;
-    const roomOf = (id: string) => free.get(id)!;
+  const startAt = (
+    places: readonly Place[],
+    t: number,
+    whole: boolean,
+    roomOf: (id: string) => Free = (id) => free.get(id)!,
+  ): Found | null => {
     const ready = (id: string, seconds: number, n = 1) => {
       const until = roomOf(id).until(t, n);
       return until !== null && (!whole || until >= t + seconds);
@@ -478,7 +544,10 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
       !chosen.every((c) => ready(c.id, c.place.length, times(chosen, c.id, 0)))
     )
       return null;
-    const open = places.filter((p) => p.named === null);
+    // The longest first: whoever can stay longest is not given a short part.
+    const open = places
+      .filter((p) => p.named === null)
+      .sort((a, b) => b.length - a.length || a.at - b.at);
     let able = open.map((p) => p.of.filter((id) => ready(id, p.length)));
     if (matched(able).includes(null)) return null;
     for (const [n, place] of open.entries()) {
@@ -508,21 +577,9 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     if (stretches.length) free.set(id, free.get(id)!.without(stretches));
   };
   const reserve = (found: Found) => {
-    for (const { id, place } of found.chosen)
-      take(id, firstOf(found.run, place.length));
+    for (const one of found.chosen) take(one.id, timeOf(one, found.run));
   };
 
-  const { midnights } = host;
-  /** The day (0 is today) of a moment. */
-  const dayAt = (t: number) => {
-    let [low, high] = [0, midnights.length - 1];
-    while (low + 1 < high) {
-      const middle = (low + high) >> 1;
-      if (midnights[middle]! <= t) low = middle;
-      else high = middle;
-    }
-    return low;
-  };
   const daysOf = (stretches: readonly Stretch[]) => {
     const days = new Map<number, number>();
     for (const s of stretches)
@@ -549,27 +606,23 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     moment: Parameters<TimedHost['finish']>[2],
   ) => {
     const first = found.chosen.find((c) => c.place.at === 0);
-    const main = first ?? {
-      id: w.resourceId ?? found.chosen[0]!.id,
-      place: { length: 0 },
-    };
+    const mainId = first?.id ?? w.resourceId ?? found.chosen[0]!.id;
+    const mainTime = first ? timeOf(first, found.run) : [];
     const own = bookedOf(w);
     /** The part of a place's time that is the work's own booking of it. */
-    const mine = (id: string, seconds: number) => {
-      const time = firstOf(found.run, seconds);
-      return daysOf(outside(time, outside(time, own.get(id) ?? [])));
-    };
+    const mine = (id: string, time: readonly Stretch[]) =>
+      daysOf(outside(time, outside(time, own.get(id) ?? [])));
     const wasNamed = (at: number) =>
       at === 0 ? w.resourceId !== null : w.also![at - 1]!.resourceId !== null;
     const ends = joined(found.run).at(-1)!.until;
     host.finish(
       w,
       {
-        resourceId: main.id,
-        days: daysOf(firstOf(found.run, main.place.length)),
+        resourceId: mainId,
+        days: daysOf(mainTime),
         first: dayAt(found.start),
         last: dayAt(ends - 1),
-        booked: mine(main.id, main.place.length),
+        booked: mine(mainId, mainTime),
         promised: more.booked?.length ? dayAt(found.start) : null,
         remaining: remaining(w),
         places: {
@@ -582,8 +635,8 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
             .map((c) => ({
               resourceId: c.id,
               chosen: !wasNamed(c.place.at),
-              days: daysOf(firstOf(found.run, c.place.length)),
-              booked: mine(c.id, c.place.length),
+              days: daysOf(timeOf(c, found.run)),
+              booked: mine(c.id, timeOf(c, found.run)),
             })),
           waited: more.waited ?? false,
           heldBy: more.heldBy ?? [],
@@ -604,17 +657,13 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     const leading = places.find((p) => p.named !== null && own.has(p.named));
     let result: Held | null = null;
     if (leading) {
-      const lead = leading.named!;
-      const booked = firstOf(own.get(lead)!, remaining(w));
-      const during = (id: string, place: Place) => {
-        const mine = outside(firstOf(booked, place.length), own.get(id) ?? []);
-        return mine.every((s) => {
-          const until = free.get(id)!.until(s.from);
-          return until !== null && until >= s.until;
-        });
-      };
+      const booked = firstOf(own.get(leading.named!)!, remaining(w));
+      const during = (id: string, place: Place) =>
+        free
+          .get(id)!
+          .covers(outside(firstOf(booked, place.length), own.get(id) ?? []));
       const chosen: Chosen[] = [];
-      const missing: string[] = [];
+      const missing: Place[] = [];
       for (const place of places) {
         if (place.named === null) continue;
         if (
@@ -623,65 +672,77 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
             !chosen.some((c) => c.id === place.named))
         )
           chosen.push({ place, id: place.named });
-        else missing.push(place.named);
+        else missing.push(place);
       }
       const open = places.filter((p) => p.named === null);
       const got = matched(open.map((p) => p.of.filter((id) => during(id, p))));
       open.forEach((place, n) => {
         if (got[n]) chosen.push({ place, id: got[n] });
+        else missing.push(place);
       });
       for (const { id, place } of chosen)
         take(id, outside(firstOf(booked, place.length), own.get(id) ?? []));
-      result = {
-        lead,
-        run: booked,
-        booked,
-        chosen,
-        missing,
-        short: got.filter((id) => id === null).length,
-      };
+      result = { booked, chosen, missing };
     }
     held.set(w.id, result);
     return result;
   };
-  const placeBooked = (w: WorkItem, floor: number): number | null => {
+  const placeBooked = (w: WorkItem, floor: number): void => {
     const h = holdBooked(w)!;
-    const done = length(h.run);
-    const start = h.run[0]!.from;
-    let run: readonly Stretch[] = h.run;
-    if (done < remaining(w)) {
-      // The rest goes behind the beginning of its booking, never before it.
-      const own = bookedOf(w);
+    const start = h.booked[0]!.from;
+    const done = length(h.booked);
+    const own = bookedOf(w);
+    // Behind the beginning of its booking the work needs all its places again:
+    // the rest of those who were there, and all the hours of whoever was not.
+    const there = h.chosen.map((c) => ({
+      ...c,
+      time: firstOf(h.booked, c.place.length),
+    }));
+    const names = new Set(h.chosen.map((c) => c.id));
+    const open = [
+      ...h.chosen.map((c): Place => ({
+        ...c.place,
+        named: c.id,
+        length: c.place.length - done,
+      })),
+      ...h.missing.map((p): Place => ({
+        ...p,
+        of: p.of.filter((id) => !names.has(id)),
+      })),
+    ].filter((p) => p.length > 0);
+    let rest: Found | null = null;
+    if (open.length) {
       const roomOf = (id: string) =>
-        free.get(id)!.with(outside(own.get(id) ?? [], h.run));
-      const rest = runFrom(
-        h.chosen,
-        roomOf,
-        Math.max(start, floor),
-        false,
-        done,
-      );
+        free.get(id)!.with(outside(own.get(id) ?? [], h.booked));
+      rest = firstStart(open, Math.max(start, floor), false, roomOf);
       if (!rest) {
-        host.refuse(w.id, 'noRoom');
-        return null;
+        host.refuse(w.id, open.length > 1 ? 'placesNever' : 'noRoom');
+        return;
       }
-      for (const { id, place } of h.chosen)
-        take(
-          id,
-          outside(firstOf([...h.run, ...rest], place.length), [
-            ...h.run,
-            ...(own.get(id) ?? []),
-          ]),
-        );
-      run = [...h.run, ...rest];
     }
+    const chosen = [
+      ...there.map((c): Chosen => {
+        const later = rest?.chosen.find((x) => x.place.at === c.place.at);
+        return later
+          ? { ...c, time: [...c.time, ...timeOf(later, rest!.run)] }
+          : c;
+      }),
+      ...(rest?.chosen ?? [])
+        .filter((x) => !there.some((c) => c.place.at === x.place.at))
+        .map((x): Chosen => ({ ...x, time: timeOf(x, rest!.run) })),
+    ];
+    for (const c of rest?.chosen ?? [])
+      take(c.id, outside(timeOf(c, rest!.run), own.get(c.id) ?? []));
     report(
       w,
-      { start, chosen: h.chosen, run },
-      { booked: h.booked, missing: h.missing, short: h.short },
+      { start, chosen, run: [...h.booked, ...(rest?.run ?? [])] },
+      {
+        booked: h.booked,
+        missing: h.missing.flatMap((p) => (p.named === null ? [] : [p.named])),
+        short: h.missing.filter((p) => p.named === null).length,
+      },
       null,
     );
-    return start;
   };
 
   /** Why the work cannot be placed at all, whatever the time. */
@@ -710,20 +771,58 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
   }
 
   /** The first moment from `t` at which one of these alone could begin. */
-  const alone = (place: Place, w: WorkItem, t: number): number | null => {
+  const alone = (
+    place: Place,
+    whole: boolean,
+    t: number,
+    roomOf: (id: string) => Free = (id) => free.get(id)!,
+  ): number | null => {
     let best: number | null = null;
     for (const id of place.named === null ? place.of : [place.named]) {
-      const room = free.get(id)!;
+      const room = roomOf(id);
       let at = room.next(t);
-      while (
-        at !== null &&
-        w.whole === true &&
-        room.until(at)! < at + place.length
-      )
-        at = room.change(at);
+      while (at !== null && whole && room.until(at)! < at + place.length) {
+        const later = room.change(at);
+        at = later === null ? null : room.next(later);
+      }
       if (at !== null && (best === null || at < best)) best = at;
     }
     return best;
+  };
+  /** The next moment after `t` at which any of these has more free time. */
+  const nextChange = (rooms: readonly Free[], t: number) => {
+    let next: number | null = null;
+    for (const room of rooms) {
+      const change = room.change(t);
+      if (change !== null && (next === null || change < next)) next = change;
+    }
+    return next;
+  };
+  const whoOf = (places: readonly Place[]) => [
+    ...new Set(places.flatMap((p) => (p.named === null ? p.of : [p.named]))),
+  ];
+  /** The first moment from `t` at which all of these places begin together. */
+  const firstStart = (
+    places: readonly Place[],
+    from: number,
+    whole: boolean,
+    roomOf: (id: string) => Free,
+  ): Found | null => {
+    const rooms = new Map(whoOf(places).map((id) => [id, roomOf(id)]));
+    const room = (id: string) => rooms.get(id)!;
+    for (let t: number | null = from; t !== null;) {
+      const soonest = places.map((p) => alone(p, whole, t!, room));
+      if (soonest.includes(null)) return null;
+      const sure = Math.max(...soonest.map((x) => x!));
+      if (sure > t) {
+        t = sure;
+        continue;
+      }
+      const found = startAt(places, t, whole, room);
+      if (found) return found;
+      t = nextChange([...rooms.values()], t);
+    }
+    return null;
   };
 
   /** Work that begins at one moment: one piece, or several that go together. */
@@ -736,7 +835,7 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
       host.finish(
         w,
         {
-          resourceId: w.resourceId ?? w.of![0] ?? '',
+          resourceId: w.resourceId ?? '',
           days: [],
           first: -1,
           last: -1,
@@ -751,16 +850,11 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
       placeBooked(w, Math.max(...host.floorsOf([w], []).map((f) => f.t)));
     if (host.holdBack(ids) || !open.length) return;
     const floor = Math.max(...host.floorsOf(open, booked).map((f) => f.t));
-    const involved = [
-      ...new Set(
-        open.flatMap((w) =>
-          openPlaces(w).flatMap((p) => (p.named === null ? p.of : [p.named])),
-        ),
-      ),
-    ];
+    const involved = whoOf(open.flatMap(openPlaces));
+    const whole = (w: WorkItem) => w.whole === true;
     // Said afterwards: who of them could not begin as soon as the others.
     const waits = open.map((w) =>
-      openPlaces(w).map((p) => ({ p, t: alone(p, w, floor) })),
+      openPlaces(w).map((p) => ({ p, t: alone(p, whole(w), floor) })),
     );
     const known = waits.flat();
     const owners = open.flatMap((w, n) => waits[n]!.map(() => w));
@@ -772,7 +866,9 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     while (t !== null) {
       // Nothing is tried before each place alone has somebody.
       const from: number = t;
-      const soonest = known.map(({ p }, n) => alone(p, owners[n]!, from));
+      const soonest = known.map(({ p }, n) =>
+        alone(p, whole(owners[n]!), from),
+      );
       if (soonest.includes(null)) {
         t = null;
         break;
@@ -786,19 +882,17 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
       free = new Map(free);
       found = [];
       for (const w of open) {
-        const one = startAt(w, t);
+        const one = startAt(openPlaces(w), t, whole(w));
         if (!one) break;
         reserve(one);
         found.push(one);
       }
       if (found.length === open.length) break;
       free = before;
-      let next: number | null = null;
-      for (const id of involved) {
-        const change = free.get(id)!.change(t);
-        if (change !== null && (next === null || change < next)) next = change;
-      }
-      t = next;
+      t = nextChange(
+        involved.map((id) => free.get(id)!),
+        t,
+      );
     }
     if (t === null) {
       for (const w of open)

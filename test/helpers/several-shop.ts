@@ -5,6 +5,7 @@
  * shop (a Repair by a Technician in one of its bays).
  */
 import {
+  CustomizationPatchSchema,
   bookableResourceTargets,
   bookingOwnerTargets,
   customizationTargets,
@@ -310,7 +311,9 @@ export const handovers = (): Row[] => [
 ];
 
 /** A second kind of work of the fabrication shop, on its people alone: a Visit
- * with a plan of its own, which never names a machine. */
+ * with a plan of its own, which never names a machine. It has stops of its own,
+ * so it is edited only before it is ordered, and its amount goes by its planned
+ * end: 90.00 for each day from its "not before" day. */
 export function withVisits(
   base: Row,
   chain: readonly CustomizationPatch[],
@@ -324,7 +327,30 @@ export function withVisits(
       (m.label === 'Visit' || m.entity === id('entity', 'visit'))
     );
   });
-  const typed = [...chain, ...members];
+  const of = (name: string) => field('visit', name);
+  const added = [
+    { label: 'Planned start', type: 'date' },
+    { label: 'Planned end', type: 'date' },
+    { label: 'Days', type: 'decimal', scale: 0 },
+    { label: 'Amount', type: 'decimal', scale: 2 },
+  ].map((one) => ({
+    kind: 'addField',
+    entity: id('entity', 'visit'),
+    field: one,
+  }));
+  const typed = [
+    ...chain,
+    ...members,
+    ...[
+      ...added,
+      {
+        kind: 'addLineTable',
+        entity: id('entity', 'visit'),
+        label: 'Stops',
+        fields: [{ label: 'Street', type: 'text', required: true }],
+      },
+    ].map((one) => CustomizationPatchSchema.parse(one)),
+  ];
   const now = applied(base, typed) as never;
   typed.push(
     draftBookingSlot(
@@ -347,9 +373,41 @@ export function withVisits(
     ...planInput(visit),
     resourceHoursFieldId: '',
     anyOf: field('person', 'can_weld'),
+    startFieldId: of('planned_start'),
+    endFieldId: of('planned_end'),
   });
+  // Added after the plan: from now on the end decides an amount.
+  const amount = [
+    {
+      fieldId: of('days'),
+      expression: {
+        kind: 'duration',
+        unit: 'days',
+        from: { kind: 'field', fieldId: of('not_before') },
+        to: { kind: 'field', fieldId: of('planned_end') },
+        scale: 0,
+        rounding: 'ceiling',
+      },
+    },
+    {
+      fieldId: of('amount'),
+      expression: {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'field', fieldId: of('days') },
+        right: { kind: 'decimalLiteral', value: '90' },
+      },
+    },
+  ].map((value) =>
+    CustomizationPatchSchema.parse({
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: id('entity', 'visit'),
+      value: { kind: 'derived', ...value },
+    }),
+  );
   return {
-    chain: [...typed, revision as unknown as CustomizationPatch],
+    chain: [...typed, revision as unknown as CustomizationPatch, ...amount],
     revision,
   };
 }

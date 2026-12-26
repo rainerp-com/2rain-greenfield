@@ -81,6 +81,13 @@ export interface WorkPlanLine {
     readonly revision: number;
     /** Its stage is closed for editing. */
     readonly closed?: true;
+    /** It has begun, so its start is neither compared nor written: `yes` by its
+     * stage or its own clock; `below`: time stands on what belongs to it, or
+     * this reader may not see whether; `unseen`: this reader may not see its
+     * time, so its end is not known here either. */
+    readonly begun?: 'yes' | 'below' | 'unseen';
+    /** All its hours are used: there is no date to compare or to write. */
+    readonly used?: true;
     readonly fits: boolean;
   };
 }
@@ -152,7 +159,17 @@ export type PlanDateStays =
   /** Somebody typed it, or something else than this press set it. */
   | 'typed'
   /** The record is in a stage in which it is not edited. */
-  | 'closed';
+  | 'closed'
+  /** It has begun: its start stays. */
+  | 'begun'
+  /** It may have begun: time stands on what belongs to it, or is not seen. */
+  | 'maybeBegun'
+  /** This person may not see its time, so nobody can say from here. */
+  | 'timeUnseen'
+  /** All its hours are used. */
+  | 'hoursUsed'
+  /** An amount, a booking or another rule goes by this date. */
+  | 'held';
 export interface PlanDate {
   readonly from: string | null;
   readonly to: string;
@@ -190,7 +207,8 @@ export type PlanDatesAnswer =
     }
   | {
       readonly status: 'refused';
-      readonly label: string;
+      /** Null: it was refused before the first of them. */
+      readonly label: string | null;
       readonly error: unknown;
       readonly review: Omit<PlanDatesReview, 'follows'>;
     }

@@ -7,18 +7,21 @@
  * accepted change is kept, and the request key of a write from here is made of
  * the record and the revision it changed. So a date is the plan's own only
  * where the last change of that field has that very key; it needs no mark that
- * could be wrong.
+ * could be wrong. A date that decides an amount, a booking or another rule is
+ * never written here (`datesHeldElsewhere`), whenever that rule was added.
  */
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
-import type {
-  PlanDate,
-  PlanDatesAnswer,
-  PlanDatesAsk,
-  PlanDatesRow,
-  SurfaceTimeline,
-  WorkPlanLine,
-  WorkPlanPage,
+import {
+  datesHeldElsewhere,
+  type PlanDate,
+  type PlanDatesAnswer,
+  type PlanDatesAsk,
+  type PlanDatesRow,
+  type PlanDateStays,
+  type SurfaceTimeline,
+  type WorkPlanLine,
+  type WorkPlanPage,
 } from '@north-star/canonical-model';
 import {
   trustedContextForRequestRuntimeView,
@@ -137,70 +140,79 @@ export function workPlanDates(
     return plan;
   };
 
-  /** Of these records and fields, those whose value the plan wrote last. */
+  /** Of these dates, those the plan wrote last, as `record field`. The
+   * history is asked whether its last change of the field left this very date;
+   * no value of a change leaves it. */
   const ownDates = async (
     view: RequestRuntimeView,
     into: Into,
-    recordIds: readonly string[],
+    dates: readonly (readonly [
+      recordId: string,
+      fieldId: string,
+      date: string,
+    ])[],
   ): Promise<ReadonlySet<string>> => {
-    const fields = [into.source.startFieldId, into.source.endFieldId].filter(
-      (fieldId) => fieldId !== undefined,
-    );
-    const audits = new Map(fields.map((id) => [auditFieldId(id), id]));
+    if (!dates.length) return new Set();
     return withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
       async (client) => {
         const { rows } = await client.query<{
-          record: string;
-          field: string;
+          at: string;
           revision: string;
-          value: string | null;
           document: string;
         }>(
-          `SELECT DISTINCT ON (d.record_id, c.change->>'fieldId')
-                  d.record_id::text AS record, c.change->>'fieldId' AS field,
-                  d.revision::text AS revision,
-                  c.change->'newState'->>'value' AS value,
+          `SELECT asked.at::text AS at, d.revision::text AS revision,
                   d.change_document_id::text AS document
-             FROM platform.trust_business_change_documents d
-             CROSS JOIN LATERAL jsonb_array_elements(d.changes) AS c(change)
-            WHERE d.tenant_id = $1 AND d.environment_id = $2
-              AND d.record_type = $3 AND d.record_id = ANY($4)
-              AND c.change->>'fieldId' = ANY($5::text[])
-              AND c.change->'oldState' IS DISTINCT FROM c.change->'newState'
-            ORDER BY d.record_id, c.change->>'fieldId', d.revision DESC`,
+             FROM unnest($4::text[], $5::text[], $6::text[])
+                  WITH ORDINALITY AS asked(record, field, date, at)
+             CROSS JOIN LATERAL (
+               SELECT t.revision, t.change_document_id,
+                      c->'newState'->>'value' = asked.date AS stands
+                 FROM platform.trust_business_change_documents t,
+                      jsonb_array_elements(t.changes) c
+                WHERE t.tenant_id = $1 AND t.environment_id = $2
+                  AND t.record_type = $3 AND t.record_id = asked.record
+                  AND c->>'fieldId' = asked.field
+                  AND c->'oldState' IS DISTINCT FROM c->'newState'
+                ORDER BY t.revision DESC LIMIT 1) d
+            WHERE d.stands`,
           [
             view.tenantId,
             view.environmentId,
             into.entityId,
-            [...recordIds],
-            [...audits.keys()],
+            dates.map(([recordId]) => recordId),
+            dates.map(([, fieldId]) => auditFieldId(fieldId)),
+            dates.map(([, , date]) => date),
           ],
         );
-        const keys = new Map(
-          rows.map((row) => [
-            row.document,
-            planDatesKey(row.record, Number(row.revision) - 1),
-          ]),
-        );
-        if (!keys.size) return new Set();
+        const found = rows.map((row) => {
+          const [recordId, fieldId] = dates[Number(row.at) - 1]!;
+          return {
+            name: `${recordId} ${fieldId}`,
+            document: row.document,
+            key: planDatesKey(recordId, Number(row.revision) - 1),
+          };
+        });
+        if (!found.length) return new Set();
         const mine = await client.query<{ document: string; key: string }>(
           `SELECT change_document_id::text AS document, idempotency_key::text AS key
              FROM platform.semantic_operation_receipts
             WHERE (tenant_id, environment_id, action_id) = ($1, $2, $3)
               AND idempotency_key = ANY($4::uuid[])`,
-          [view.tenantId, view.environmentId, into.editId, [...keys.values()]],
-        );
-        const written = new Set(
-          mine.rows.flatMap(({ document, key }) =>
-            keys.get(document) === key ? [document] : [],
-          ),
+          [
+            view.tenantId,
+            view.environmentId,
+            into.editId,
+            found.map(({ key }) => key),
+          ],
         );
         return new Set(
-          rows.flatMap((row) =>
-            written.has(row.document)
-              ? [`${row.record} ${audits.get(row.field)!} ${row.value ?? ''}`]
+          found.flatMap((one) =>
+            mine.rows.some(
+              (row) => row.document === one.document && row.key === one.key,
+            )
+              ? [one.name]
               : [],
           ),
         );
@@ -214,40 +226,63 @@ export function workPlanDates(
     ask: PlanDatesAsk,
     lines: readonly WorkPlanLine[],
   ) => {
-    const own = await ownDates(view, into, ask.recordIds);
+    const { startFieldId, endFieldId } = into.source;
+    const own = await ownDates(
+      view,
+      into,
+      lines.flatMap((line) =>
+        [
+          [startFieldId, line.written?.start] as const,
+          [endFieldId, line.written?.end] as const,
+        ].flatMap(([fieldId, date]) =>
+          fieldId && date ? [[line.recordId, fieldId, date] as const] : [],
+        ),
+      ),
+    );
+    const { projections } = view;
+    const held = datesHeldElsewhere(
+      projections.surface.payload,
+      projections.operation.payload,
+      projections.query.payload,
+    );
+    /** Why a date stays; null: it is written. */
+    const why = (
+      line: WorkPlanLine,
+      which: 'start' | 'end',
+      fieldId: string,
+      from: string | null,
+      to: string,
+    ): PlanDateStays | null => {
+      const { begun, closed, used } = line.written!;
+      if (begun === 'unseen') return 'timeUnseen';
+      if (which === 'start' && begun)
+        return begun === 'yes' ? 'begun' : 'maybeBegun';
+      if (used) return 'hoursUsed';
+      if (from === to) return 'same';
+      if (held.has(fieldId)) return 'held';
+      if (closed) return 'closed';
+      return from === null || own.has(`${line.recordId} ${fieldId}`)
+        ? null
+        : 'typed';
+    };
     const date = (
       line: WorkPlanLine,
+      which: 'start' | 'end',
       fieldId: string | undefined,
-      from: string | null | undefined,
-      to: string | null,
-    ): PlanDate | null =>
-      fieldId === undefined || from === undefined || to === null
+    ): PlanDate | null => {
+      const from = line.written?.[which];
+      const to = line[which];
+      return fieldId === undefined || from === undefined || to === null
         ? null
-        : {
-            from,
-            to,
-            stays:
-              from === to
-                ? 'same'
-                : line.written!.closed
-                  ? 'closed'
-                  : from === null ||
-                      own.has(`${line.recordId} ${fieldId} ${from}`)
-                    ? null
-                    : 'typed',
-          };
-    const { startFieldId, endFieldId } = into.source;
+        : { from, to, stays: why(line, which, fieldId, from, to) };
+    };
     const rows = lines.map((line): PlanDatesRow => {
       const planned = line.notPlanned === null;
       return {
         recordId: line.recordId,
         label: line.label,
-        start: planned
-          ? date(line, startFieldId, line.written?.start, line.start)
-          : null,
-        end: planned
-          ? date(line, endFieldId, line.written?.end, line.end)
-          : null,
+        start: planned ? date(line, 'start', startFieldId) : null,
+        end: planned ? date(line, 'end', endFieldId) : null,
         planned: planned ? { start: line.start!, end: line.end! } : null,
         due: line.due,
         spare: line.spare,
@@ -327,7 +362,7 @@ export function workPlanDates(
         (line) => ask.recordIds.includes(line.recordId) && line.written,
       );
       const { review, requests } = await reviewed(view, into, ask, lines);
-      let at = 0;
+      let at = -1;
       const press = async (read: string | null) => {
         if (!requests.length) return { sentences: [], digest: '' };
         return operations.invokeAll(
@@ -368,20 +403,19 @@ export function workPlanDates(
         const { sentences } = await press(yes.follows);
         return { status: 'written', review, told: sentences };
       } catch (error) {
-        if (error instanceof RecordFollowsReview) return show('changed');
-        // Somebody else changed or wrote one of them in between: all of this
-        // press went back, and the person reads what stands now.
-        if (yes && meanwhile(error)) {
-          const now = await this.use(view, ask, null);
-          return now.status === 'review' ? { ...now, status: 'changed' } : now;
-        }
-        if (!requests.length) throw error;
-        return {
+        const refused: PlanDatesAnswer = {
           status: 'refused',
-          label: requests[at]!.label,
+          label: requests[at]?.label ?? null,
           error,
           review,
         };
+        // Somebody else changed or wrote one of them in between: all of this
+        // press went back, and the person reads what stands now.
+        if (yes && (error instanceof RecordFollowsReview || meanwhile(error))) {
+          const now = await this.use(view, ask, null);
+          return now.status === 'review' ? { ...now, status: 'changed' } : now;
+        }
+        return refused;
       }
     },
   };

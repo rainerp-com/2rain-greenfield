@@ -35,6 +35,7 @@ import {
   withVisits,
 } from '../helpers/several-shop.js';
 import {
+  ENTRIES_PERMISSION,
   headers,
   memberships,
   timeWorld,
@@ -46,7 +47,7 @@ const H = 3600;
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
 ) as Row;
-const shop = severalShop(base, FABRICATION);
+const shop = severalShop(base, FABRICATION, { clock: true });
 const visits = withVisits(base, shop.chain);
 const repairs = severalShop(base, BAYS);
 /** Two weeks ahead, a Monday in any zone. */
@@ -68,7 +69,7 @@ const world = () =>
       ]),
     );
     authored.package = base.package;
-    return timeWorld(
+    const w = await timeWorld(
       'shop-several',
       nextPlatformRelease(
         readCompiledRelease('apps/web/release/app.compiled'),
@@ -76,6 +77,8 @@ const world = () =>
         customPermissionBindings(authored),
       ),
     );
+    await w.link(w.ana);
+    return w;
   })());
 
 const field = (type: string, name: string) => id('field', `${type}_${name}`);
@@ -771,11 +774,11 @@ test('all of them or none, only with the right to edit, and only work one may se
       `CREATE TRIGGER stop_b BEFORE UPDATE ON north_star_module."${t}" FOR EACH ROW EXECUTE FUNCTION public.stop_b()`,
     );
   try {
-    const refused = await use(w, [a, b, theirs], yesTo(shown)).catch(
-      (error: unknown) => ({ status: 'refused' as const, label: 'B', error }),
-    );
-    assert.equal(refused.status, 'refused');
-    assert.equal(refused.status === 'refused' && refused.label, 'B');
+    const refused = await use(w, [a, b, theirs], yesTo(shown));
+    assert.ok(refused.status === 'refused', JSON.stringify(refused));
+    assert.equal(refused.label, 'B');
+    // What the trigger above raised, and nothing else.
+    assert.match(String(refused.error), /sqlstate=P0001/u);
     assert.deepEqual(await dates(w, 'job', a), [null, null]);
   } finally {
     for (const t of tables)
@@ -858,6 +861,232 @@ test('two people press at once: the dates are written once, and the other reads 
   }
 });
 
+test('two tabs at one moment: no repair gets its dates without what follows it', async () => {
+  const w = await world();
+  await clear(w);
+  const tech = await thing(w, 'technician', 'Two tabs');
+  for (let n = 0; n < 4; n += 1) {
+    const [a, b, c] = [
+      await work(
+        w,
+        'repair',
+        `Tab A${String(n)}`,
+        { hours_needed: '1' },
+        { technician: tech },
+      ),
+      await work(
+        w,
+        'repair',
+        `Tab B${String(n)}`,
+        { hours_needed: '1' },
+        { technician: tech },
+      ),
+      await work(
+        w,
+        'repair',
+        `Tab C${String(n)}`,
+        { hours_needed: '1' },
+        { technician: tech },
+      ),
+    ];
+    const one = await use(w, [a, b], null, repairs.revision);
+    const two = await use(w, [a, c], null, repairs.revision);
+    const both = await Promise.all([
+      use(w, [a, b], yesTo(one), repairs.revision),
+      use(w, [a, c], yesTo(two), repairs.revision),
+    ]);
+    assert.deepEqual(both.map((x) => x.status).sort(), ['changed', 'written']);
+    const handed = (await w.world.list(`${NS}:query.custom_handover_list`)).map(
+      (x) => x.values[field('handover', 'name')],
+    );
+    for (const [letter, recordId] of [
+      ['A', a],
+      ['B', b],
+      ['C', c],
+    ] as const) {
+      const [start] = await dates(w, 'repair', recordId);
+      assert.equal(
+        handed.filter((name) => name === `Tab ${letter}${String(n)}`).length,
+        start === null ? 0 : 1,
+        `${letter} has ${start === null ? 'no date' : 'a date'}`,
+      );
+    }
+  }
+});
+
+test('50 repairs with a handover each, read and written in one press', async () => {
+  const w = await world();
+  await clear(w);
+  const ids: string[] = [];
+  for (let n = 0; n < 50; n += 1)
+    ids.push(
+      await work(
+        w,
+        'repair',
+        `Fifty ${String(n).padStart(2, '0')}`,
+        { hours_needed: '1' },
+        { technician: await thing(w, 'technician', `Fifty ${String(n)}`) },
+      ),
+    );
+  const timed = async <T>(run: () => Promise<T>) => {
+    const from = performance.now();
+    return [await run(), performance.now() - from] as const;
+  };
+  const [shown, read50] = await timed(() =>
+    use(w, ids, null, repairs.revision),
+  );
+  assert.equal(read(shown).follows.sentences.length, 50);
+  const [written, wrote50] = await timed(() =>
+    use(w, ids, yesTo(shown), repairs.revision),
+  );
+  assert.equal(
+    written.status,
+    'written',
+    JSON.stringify(written).slice(0, 900),
+  );
+  console.log(
+    `# 50 repairs and 50 handovers: read in ${read50.toFixed(0)} ms, written in ${wrote50.toFixed(0)} ms`,
+  );
+  // One more than fits is refused before anything is worked out.
+  assert.equal(
+    (await use(w, [...ids, randomUUID()], null, repairs.revision)).status,
+    'tooMany',
+  );
+});
+
+test('work that has begun keeps its start; only its end is compared and written', async () => {
+  const w = await world();
+  await clear(w);
+  const at = await thing(w, 'station', 'Line five');
+  const press12 = async (name: string) => {
+    const recordId = await work(
+      w,
+      'job',
+      name,
+      { hours_needed: '12' },
+      { station: at },
+    );
+    assert.equal(
+      (await use(w, [recordId], yesTo(await use(w, [recordId])))).status,
+      'written',
+    );
+    return recordId;
+  };
+  // By its stage: it goes on today, two weeks before its written start.
+  const gate = await press12('Gate');
+  assert.deepEqual(await dates(w, 'job', gate), [MONDAY, day(1)]);
+  await press(w, 'job', 'start', gate);
+  open.delete(gate);
+  let line = lineOf(await plan(w), gate);
+  assert.ok(line.start! < MONDAY);
+  assert.deepEqual(
+    [line.written!.begun, line.written!.fits],
+    ['yes', false],
+    'its end is earlier now, and that is said',
+  );
+  let shown = read(await use(w, [gate])).rows[0]!;
+  assert.deepEqual([shown.start!.stays, shown.end!.stays], ['begun', null]);
+  assert.equal(
+    (await use(w, [gate], yesTo(await use(w, [gate])))).status,
+    'written',
+  );
+  assert.deepEqual(await dates(w, 'job', gate), [MONDAY, line.end]);
+  // Everything goes to plan: nothing "no longer fits", whatever its start.
+  assert.equal(lineOf(await plan(w), gate).written!.fits, true);
+  await press(w, 'job', 'finish', gate);
+
+  // By a clock that runs, on work that nobody moved to "started".
+  const rail = await press12('Rail');
+  await w.clockIn(w.ana, 'custom_job', rail);
+  line = lineOf(await plan(w), rail);
+  assert.deepEqual([line.written!.begun, line.written!.fits], ['yes', true]);
+  shown = read(await use(w, [rail])).rows[0]!;
+  assert.deepEqual([shown.start!.stays, shown.end!.stays], ['begun', 'same']);
+  await w.settle();
+  // Without the right to its time nobody can tell: nothing is written.
+  const right = (on: boolean) =>
+    w.admin.query(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=${on ? 'NULL' : 'statement_timestamp()'}
+        WHERE permission_id=$1`,
+      [ENTRIES_PERMISSION('custom_job')],
+    );
+  assert.ok((await right(false)).rowCount);
+  try {
+    line = lineOf(await plan(w), rail);
+    assert.deepEqual(
+      [line.written!.begun, line.written!.fits],
+      ['unseen', true],
+    );
+    const answer = read(await use(w, [rail]));
+    assert.equal(answer.changes, 0);
+    assert.deepEqual(
+      [answer.rows[0]!.start!.stays, answer.rows[0]!.end!.stays],
+      ['timeUnseen', 'timeUnseen'],
+    );
+  } finally {
+    await right(true);
+  }
+});
+
+test('a date that decides an amount is never written, and says so; nor one in a closed stage', async () => {
+  const w = await world();
+  await clear(w);
+  const { cem } = await people(w);
+  // 90.00 for each day from Monday to its end, which the plan would write.
+  const quote = await make(
+    w,
+    'visit',
+    {
+      name: 'Survey',
+      not_before: MONDAY,
+      hours_needed: '8',
+    },
+    { person: cem },
+    COMPANY,
+  );
+  const amount = async () => {
+    const { values } = await w.world.read('custom_visit', quote);
+    const now = values[field('visit', 'amount')];
+    return now === null || now === undefined ? 'none' : String(Number(now));
+  };
+  const first = await use(w, [quote], null, visits.revision);
+  assert.equal(
+    (await use(w, [quote], yesTo(first), visits.revision)).status,
+    'written',
+  );
+  assert.equal(await amount(), 'none', 'the press made an amount');
+  assert.deepEqual(read(first).rows[0]!.end, {
+    from: null,
+    to: day(1),
+    stays: 'held',
+  });
+  await edit(w, 'visit', quote, { planned_start: null, planned_end: day(2) });
+  assert.equal(await amount(), '180');
+  const shown = await use(w, [quote], null, visits.revision);
+  assert.deepEqual(
+    [read(shown).rows[0]!.start, read(shown).rows[0]!.end],
+    [
+      { from: null, to: MONDAY, stays: null },
+      { from: day(2), to: day(1), stays: 'held' },
+    ],
+  );
+  assert.equal(
+    (await use(w, [quote], yesTo(shown), visits.revision)).status,
+    'written',
+  );
+  const after = (await w.world.read('custom_visit', quote)).values;
+  assert.equal(after[field('visit', 'planned_start')], MONDAY);
+  assert.equal(after[field('visit', 'planned_end')], day(2));
+  assert.equal(await amount(), '180');
+  // Ordered, a visit cannot be edited any more: nothing is offered for it.
+  await edit(w, 'visit', quote, { planned_start: null });
+  await press(w, 'visit', 'accept', quote);
+  open.set(quote, ['visit', COMPANY]);
+  const closed = read(await use(w, [quote], null, visits.revision));
+  assert.equal(closed.changes, 0);
+  assert.equal(closed.rows[0]!.start!.stays, 'closed');
+});
+
 test('what follows a repair follows its planned day with the same yes', async () => {
   const w = await world();
   await clear(w);
@@ -884,6 +1113,7 @@ test('what follows a repair follows its planned day with the same yes', async ()
         r.values[field('handover', 'name')],
         r.values[field('handover', 'day')],
       ])
+      .filter(([name]) => name === 'Pump' || name === 'Motor')
       .sort();
   const shown = await use(w, [a, b], null, repairs.revision);
   assert.equal(read(shown).follows.sentences.length, 2);

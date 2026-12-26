@@ -6,8 +6,8 @@
       "name": "sp2-crew-held",
       "claim": "Nobody a piece of work needs is planned elsewhere meanwhile. Red: only its first machine is held, and the helper is given to other work in the same hour.",
       "file": "packages/canonical-model/src/work-plan-times.ts",
-      "original": "    for (const { id, place } of found.chosen)\n      take(id, firstOf(found.run, place.length));",
-      "replacement": "    for (const { id, place } of found.chosen.slice(0, 1))\n      take(id, firstOf(found.run, place.length));",
+      "original": "    for (const one of found.chosen) take(one.id, timeOf(one, found.run));",
+      "replacement": "    for (const one of found.chosen.slice(0, 1)) take(one.id, timeOf(one, found.run));",
       "test": {
         "files": ["test/unit/work-plan-times.test.ts"],
         "namePattern": "^the helper only for the first hour is free for other work after it$"
@@ -42,7 +42,7 @@
       "name": "sp2-further-booking-once",
       "claim": "A booking of a further person by the work itself counts once. Red: it stands there as other work beside the work.",
       "file": "packages/canonical-model/src/work-plan-times.ts",
-      "original": "              booked: mine(c.id, c.place.length),",
+      "original": "              booked: mine(c.id, timeOf(c, found.run)),",
       "replacement": "              booked: [],",
       "test": {
         "files": ["test/postgres/shop-several.test.ts"],
@@ -89,6 +89,42 @@
           "file": "test/postgres/shop-several.test.ts",
           "name": "a plan of the same people alone counts the work on the machines, and names no machine",
           "expected": "HIDDEN-BOOTH"
+        }
+      ]
+    },
+    {
+      "name": "sp2-behind-booking-all-places",
+      "claim": "Whoever was not free during a booking of the work is needed behind it with all his hours. Red: the work ends without the booth, whose six hours stand on no day.",
+      "file": "packages/canonical-model/src/work-plan-times.ts",
+      "original": "      ...h.missing.map((p): Place => ({",
+      "replacement": "      ...h.missing.slice(0, 0).map((p): Place => ({",
+      "test": {
+        "files": ["test/unit/work-plan-times.test.ts"],
+        "namePattern": "^behind a booking the work needs all its places again, with all their hours$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-times.test.ts",
+          "name": "behind a booking the work needs all its places again, with all their hours",
+          "expected": "11-03 08:00 to 11-03 10:00"
+        }
+      ]
+    },
+    {
+      "name": "sp2-money-date-held",
+      "claim": "A date by which an amount goes is never written by the plan. Red: one press makes an amount of 90.00.",
+      "file": "packages/postgres-provider/src/work-plan-dates.ts",
+      "original": "      if (held.has(fieldId)) return 'held';",
+      "replacement": "      if (held.has(fieldId) && fieldId === '') return 'held';",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^a date that decides an amount is never written, and says so; nor one in a closed stage$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "a date that decides an amount is never written, and says so; nor one in a closed stage",
+          "expected": "90"
         }
       ]
     }

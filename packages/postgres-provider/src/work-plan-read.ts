@@ -66,6 +66,7 @@ export interface WorkRow {
     readonly end?: string | null;
     readonly revision: number;
     readonly closed?: true;
+    readonly begun?: 'yes' | 'below' | 'unseen';
   };
 }
 export interface WorkResourceRow {
@@ -545,7 +546,7 @@ export function workPlanPage(
       recordId: id,
       label: w.label,
       phase: w.phase,
-      resourceId: p?.resourceId ?? w.resourceId,
+      resourceId: (p?.resourceId || null) ?? w.resourceId,
       start: p?.start ?? null,
       end: p?.end ?? null,
       remaining:
@@ -595,12 +596,16 @@ export function workPlanPage(
       ...(w.written && {
         written: {
           ...w.written,
+          ...(p?.remaining === 0 && { used: true as const }),
           fits: (
             [
-              [w.written.start, p?.start],
-              [w.written.end, p?.end],
+              [w.written.begun ? null : w.written.start, p?.start],
+              [w.written.begun === 'unseen' ? null : w.written.end, p?.end],
             ] as const
-          ).every(([is, planned]) => is == null || is === planned),
+          ).every(
+            ([is, planned]) =>
+              is == null || is === planned || p?.remaining === 0,
+          ),
         },
       }),
     } satisfies WorkPlanLine;

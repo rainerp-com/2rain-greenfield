@@ -405,7 +405,8 @@ test('a booking stands, and those the work needs then are held for it first', ()
     '9-weld':
       '11-03 08:00 to 11-04 10:00: booth 11-03 4, 11-04 2 | ann 11-03 4, 11-04 2 | bob 11-03 4, 11-04 2',
   });
-  // Ann is away then: the booking stays, and it is said.
+  // Ann is away then: the booking stays, it is said, and all her six hours
+  // come behind it, beside the rest of the others.
   const away = plan(
     [weld],
     [booth, resource('ann', { booked: [[1, 9, 10]] }), ...PEOPLE.slice(1)],
@@ -413,6 +414,109 @@ test('a booking stands, and those the work needs then are held for it first', ()
   assert.equal(away.start, '2026-11-03');
   assert.deepEqual(away.marks, ['bookedAlone']);
   assert.deepEqual(away.places!.missing, ['ann']);
+  assert.deepEqual(
+    away.places!.also.map((a) => `${a.resourceId} ${days(a.days)}`),
+    ['ann 11-03 4, 11-04 2', 'bob 11-03 6'],
+  );
+});
+
+const tuesday = (from: number, to: number) => ({
+  at: 1,
+  seconds: (to - from) * H,
+  from: DAY + from * H,
+});
+test('behind a booking the work needs all its places again, with all their hours', () => {
+  // Ann is booked for Frame on Tuesday 8 to 10; the booth is taken then.
+  const first = plan(
+    [
+      work('frame', 'booth', 6, {
+        also: [named('ann', 2)],
+        booked: [{ ...tuesday(8, 10), resourceId: 'ann' }],
+        due: '2026-11-03',
+      }),
+    ],
+    [
+      resource('booth', { booked: [[1, 8, 10]] }),
+      resource('ann', { booked: [[1, 8, 10]] }),
+    ],
+  );
+  assert.deepEqual(table(first), {
+    frame: '11-03 08:00 to 11-03 16:00: booth 11-03 6 | ann 11-03 2',
+  });
+  assert.deepEqual(first.planned[0]!.places!.missing, ['booth']);
+  // Booth and Ann 12 h each; the booth is booked all Tuesday, Ann is away.
+  const hull = work('hull', 'booth', 12, {
+    also: [named('ann')],
+    booked: [tuesday(8, 16)],
+  });
+  const booth = resource('booth', { booked: [[1, 8, 16]] });
+  assert.deepEqual(
+    table(
+      plan(
+        [hull, work('later', 'ann', 1)],
+        [
+          booth,
+          resource('ann', {
+            booked: [
+              [0, 8, 16],
+              [1, 8, 16],
+            ],
+          }),
+        ],
+      ),
+    ),
+    {
+      hull: '11-03 08:00 to 11-05 12:00: booth 11-03 8, 11-04 4 | ann 11-04 8, 11-05 4',
+      later: '11-05 12:00 to 11-05 13:00: ann 11-05 1',
+    },
+  );
+  // Never free together again: not planned, with the reason.
+  assert.deepEqual(
+    table(plan([hull], [booth, resource('ann', { from: 18, to: 22 })])),
+    { hull: 'placesNever' },
+  );
+  // Nobody of two was free then: one is chosen anew behind it.
+  assert.deepEqual(
+    table(
+      plan(
+        [
+          work('coat', 'booth', 6, {
+            also: [any(['bob', 'cem'], 3)],
+            booked: [tuesday(8, 12)],
+          }),
+        ],
+        [
+          resource('booth', { booked: [[1, 8, 12]] }),
+          resource('bob', { booked: [[1, 8, 14]] }),
+          resource('cem', { booked: [[1, 8, 13]] }),
+        ],
+      ),
+    ),
+    { coat: '11-03 08:00 to 11-03 16:00: booth 11-03 6 | cem 11-03 3' },
+  );
+});
+
+test('the longest place is filled first', () => {
+  // Bob is free all day, Zoe until 9: she helps, and he welds.
+  assert.deepEqual(
+    table(
+      plan(
+        [
+          work('gate', 'booth', 1, {
+            also: [any(['bob', 'zoe'], 1), any(['bob', 'zoe'], 4)],
+          }),
+        ],
+        [
+          resource('booth'),
+          resource('bob'),
+          resource('zoe', { booked: [[0, 9, 16]] }),
+        ],
+      ),
+    ),
+    {
+      gate: '11-02 08:00 to 11-02 12:00: booth 11-02 1 | zoe 11-02 1 | bob 11-02 4',
+    },
+  );
 });
 
 test('hours done: one clock at a time, or the clocks of all who do it added up', () => {
@@ -468,6 +572,30 @@ test('its own hours a day are never exceeded', () => {
     table(plan([work('a', 'saw', 14)], [resource('saw', { own: 6 })])),
     { a: '11-02 08:00 to 11-04 10:00: saw 11-02 6, 11-03 6, 11-04 2' },
   );
+  // Ann works 4 h of a shift from 8 to 16, at whatever time of it.
+  const ann = resource('ann', { own: 4 });
+  assert.deepEqual(
+    table(
+      plan(
+        [work('1', 'booth', 5, { also: [named('ann')] }), work('2', 'ann', 1)],
+        [resource('booth', { booked: [[0, 8, 13]] }), ann],
+      ),
+    ),
+    {
+      1: '11-02 13:00 to 11-03 10:00: booth 11-02 3, 11-03 2 | ann 11-02 3, 11-03 2',
+      2: '11-02 08:00 to 11-02 09:00: ann 11-02 1',
+    },
+  );
+  const booked = plan(
+    [
+      work('w', 'booth', 2, {
+        also: [named('ann')],
+        booked: [{ at: 0, seconds: 2 * H, from: 13 * H }],
+      }),
+    ],
+    [resource('booth', { booked: [[0, 13, 15]] }), ann],
+  ).planned[0]!;
+  assert.deepEqual([booked.marks, booked.places!.missing], [[], []]);
 });
 
 /** Numbers that are the same at every run. */
@@ -517,9 +645,68 @@ function madeUp(seed: number, pieces: number, people: number) {
   return { resources, items };
 }
 
+/** Every sixth piece gets a booking of its own, of its booth or of a person it
+ * names; some people have fewer hours a day than their shift. */
+function withBookings(
+  seed: number,
+  { resources, items }: ReturnType<typeof madeUp>,
+) {
+  const roll = dice(seed * 7);
+  const all = new Map<string, WorkResource>(
+    resources.map((one) => [
+      one.id,
+      one.id.startsWith('p') && !roll(3)
+        ? {
+            ...one,
+            days: one.days.map((d) => ({
+              ...d,
+              left: Math.min(d.left, 5 * H),
+            })),
+          }
+        : one,
+    ]),
+  );
+  let at = 14;
+  const booked = items.map((w, n): WorkItem => {
+    if (n % 6 !== 3) return w;
+    at += at % 7 === 4 ? 3 : 1;
+    const person = roll(2) ? `p${String(roll(6))}` : null;
+    const id = person ?? w.resourceId!;
+    const [from, seconds] = [at * DAY + (9 + roll(3)) * H, (1 + roll(3)) * H];
+    const until = from + seconds;
+    const one = all.get(id)!;
+    all.set(id, {
+      ...one,
+      days: one.days.map((d, day) =>
+        day !== at
+          ? d
+          : {
+              ...d,
+              left: Math.min(
+                d.left - seconds,
+                d.free![0]!.until - d.free![0]!.from - seconds,
+              ),
+              free: d
+                .free!.flatMap((g) => [
+                  { ...g, until: from },
+                  { ...g, from: until },
+                ])
+                .filter((g) => g.until > g.from),
+            },
+      ),
+    });
+    return {
+      ...w,
+      booked: [{ at, seconds, from, resourceId: id }],
+      ...(person && { also: [named(person), ...w.also!.slice(1)] }),
+    };
+  });
+  return { resources: [...all.values()], items: booked };
+}
+
 test('in many made-up shops nobody is in two places, and all of a piece go on together', () => {
   for (let seed = 1; seed <= 60; seed += 1) {
-    const { resources, items } = madeUp(seed, 40, 6);
+    const { resources, items } = withBookings(seed, madeUp(seed, 40, 6));
     const result = plan(items, resources);
     const again = plan([...items].reverse(), [...resources].reverse());
     assert.deepEqual(table(again), table(result), `seed ${String(seed)}`);
@@ -536,15 +723,36 @@ test('in many made-up shops nobody is in two places, and all of a piece go on to
       assert.equal(new Set(all).size, all.length, 'nobody twice in one piece');
       for (const a of p.places!.also) add(a.resourceId, a.days);
       const w = items.find((x) => x.id === p.id)!;
-      if (w.whole) assert.equal(p.places!.ends - p.places!.starts, p.remaining);
+      // Every place got all its hours, also behind a booking.
+      const full = (list: PlannedWork['days']) =>
+        list.reduce((sum, d) => sum + d.seconds, 0);
+      assert.equal(full(p.days), w.needed, `${p.id}, seed ${String(seed)}`);
+      assert.deepEqual(
+        p.places!.also.map((a) => full(a.days)).sort((a, b) => a - b),
+        w.also!.map((a) => a.needed ?? w.needed!).sort((a, b) => a - b),
+        `${p.id}, seed ${String(seed)}`,
+      );
       const before = result.planned.find((x) => x.id === w.after?.id);
-      if (before) assert.ok(p.places!.starts >= before.places!.ends);
+      if (w.booked)
+        assert.equal(p.start, workDayAfter(MONDAY, w.booked[0]!.at));
+      else {
+        if (w.whole)
+          assert.equal(p.places!.ends - p.places!.starts, p.remaining);
+        if (before) assert.ok(p.places!.starts >= before.places!.ends);
+      }
     }
     for (const [key, seconds] of used) {
       const [id, day] = key.split(' ') as [string, string];
       const at = workDaysBetween(MONDAY, day);
+      // What is left of a day leaves the work's own bookings out already.
+      const own = result.planned
+        .flatMap((p) => [p, ...p.places!.also])
+        .filter((one) => one.resourceId === id)
+        .flatMap((one) => one.booked)
+        .filter((d) => d.day === day)
+        .reduce((sum, d) => sum + d.seconds, 0);
       assert.ok(
-        seconds <= resources.find((r) => r.id === id)!.days[at]!.left,
+        seconds - own <= resources.find((r) => r.id === id)!.days[at]!.left,
         `${key}: ${String(seconds / H)} h, seed ${String(seed)}`,
       );
     }

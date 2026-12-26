@@ -40,26 +40,67 @@ export const planPlaces = (source: PlannedWorkSource): readonly PlanPlace[] => [
 export const plansByTime = (source: PlannedWorkSource): boolean =>
   !!(source.also ?? source.anyOf ?? source.whole);
 
-/** Dates that something else reads or writes: a booking, a price or billing
- * rule, or a rule by which this record follows another. */
-export function datesHeldElsewhere(model: unknown): ReadonlySet<string> {
+/** Where a design only shows a date, prints it, lets a person type it, or hands
+ * it on where a person reads that before the yes; as written and as served. */
+const ONLY_SHOWN = [
+  'fields',
+  'storageMappings',
+  'impactAnalyses',
+  'queries.fieldIds',
+  'queries.filter',
+  'queries.selections',
+  'surfaces.board',
+  'surfaces.calendar',
+  'surfaces.calendarResourceRows',
+  'surfaces.composition.children.columns',
+  'surfaces.composition.children.sort',
+  'surfaces.composition.fields',
+  'surfaces.documentEditor.headerFields',
+  'surfaces.fieldIds',
+  'surfaces.fields',
+  'surfaces.form',
+  'surfaces.layouts',
+  'surfaces.list.columns',
+  'surfaces.list.filters',
+  'surfaces.list.sort',
+  'surfaces.list.views',
+  'surfaces.map',
+  'operations.inputContract.fields',
+  'operations.inputContract.writableFieldIds',
+  'documentTemplateRevisions.layout',
+  'customerLinks.purpose.disclosedFieldIds',
+  'documentGenerations.target.header.from',
+  'documentGenerations.target.moments.from',
+  'recordFollowers.date.from',
+  'stepDeadlines',
+  'calculatedDisplayFields',
+  'formulaRules',
+];
+/**
+ * Every other place decides something by it: a booking, a price or billing
+ * rule, an invoice that collects what was earned by a date, a stored
+ * calculation or total, an automation, a rule by which this record follows
+ * another. A date named in any of them is held: a new kind of rule holds its
+ * dates until somebody finds here that it only shows them.
+ */
+export function datesHeldElsewhere(
+  ...models: readonly unknown[]
+): ReadonlySet<string> {
   const held = new Set<string>();
-  const all = (value: unknown): void => {
-    if (typeof value === 'string') held.add(value);
+  const shown = (path: string) =>
+    ONLY_SHOWN.some((one) => path === one || path.startsWith(one + '.'));
+  const look = (value: unknown, path: string): void => {
+    if (typeof value === 'string') {
+      if (value.includes(':field.')) held.add(value);
+    } else if (Array.isArray(value)) for (const one of value) look(one, path);
     else if (value !== null && typeof value === 'object')
-      Object.values(value).forEach(all);
+      for (const [key, below] of Object.entries(value)) {
+        const here = path ? `${path}.${key}` : key;
+        if (key.includes(':field.')) held.add(key);
+        if (!shown(here)) look(below, here);
+      }
   };
-  const look = (value: unknown): void => {
-    if (value === null || typeof value !== 'object') return;
-    for (const [key, below] of Object.entries(value)) {
-      if (['billingPlans', 'periodFrom', 'booking'].includes(key)) all(below);
-      else if (key === 'recordFollowers' && Array.isArray(below))
-        for (const one of below as { date?: { to?: string } }[])
-          all(one.date?.to);
-      else look(below);
-    }
-  };
-  look(model);
+  for (const model of models) look(model, '');
   return held;
 }
 
@@ -232,7 +273,6 @@ export function workPlanProblem(
     (fieldId) => fieldId !== undefined,
   );
   if (written.length) {
-    const held = datesHeldElsewhere(model);
     const read = [
       source.earliestFieldId,
       source.fixedFieldId,
@@ -240,10 +280,7 @@ export function workPlanProblem(
       source.sinceFieldId,
     ];
     const bad = written.find(
-      (fieldId, n) =>
-        read.includes(fieldId) ||
-        held.has(fieldId) ||
-        written.indexOf(fieldId) !== n,
+      (fieldId, n) => read.includes(fieldId) || written.indexOf(fieldId) !== n,
     );
     if (bad !== undefined) return bad;
   }

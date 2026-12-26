@@ -621,3 +621,67 @@ test('days off typed the wrong way round are still off; other work is one sum', 
   );
   assert.ok(!JSON.stringify(page).includes('HIDDEN'));
 });
+
+test('work that has begun: its written start stays, and nothing “no longer fits” while all goes to plan', async () => {
+  // Gate needs 12 h on a machine of 8 h a day; its dates were written on Friday:
+  // Monday 2 to Tuesday 3 November. Eight hours are clocked on Monday.
+  const gate = async (
+    now: string,
+    clocked: number | null,
+    begun: 'yes' | 'below' | 'unseen' | undefined,
+    more: Partial<WorkRow> = {},
+  ) => {
+    const page = await planned(
+      facts(
+        [
+          row('gate', '12', {
+            clocked,
+            written: {
+              start: '2026-11-02',
+              end: '2026-11-03',
+              revision: 3,
+              ...(begun && { begun }),
+            },
+            ...more,
+          }),
+        ],
+        { now: at(now), calendar: { ...calendar, to: '16:00' } },
+      ),
+      diary([]).read,
+    );
+    const { start, end, written } = page.lines[0]!;
+    return [start, end, written!.fits, written!.used ?? false];
+  };
+  const tuesday = '2026-11-03T05:00:00Z';
+  assert.deepEqual(await gate(tuesday, 8 * H, 'yes', { phase: 'started' }), [
+    '2026-11-03',
+    '2026-11-03',
+    true,
+    false,
+  ]);
+  // Four hours were clocked only: the end is a day late, and that is said.
+  assert.deepEqual(await gate(tuesday, 2 * H, 'yes', { phase: 'started' }), [
+    '2026-11-03',
+    '2026-11-04',
+    false,
+    false,
+  ]);
+  // Not begun at all: now the start no longer fits either.
+  assert.deepEqual(await gate(tuesday, 0, undefined), [
+    '2026-11-03',
+    '2026-11-04',
+    false,
+    false,
+  ]);
+  // All hours used and not closed: no date to compare, on this day or later.
+  for (const now of [tuesday, '2026-11-05T05:00:00Z'])
+    assert.deepEqual(
+      (await gate(now, 12 * H, 'yes', { phase: 'started' })).slice(2),
+      [true, true],
+    );
+  // Who may not see its time is told no day that would follow from guessing.
+  assert.deepEqual((await gate(tuesday, null, 'unseen')).slice(2), [
+    true,
+    false,
+  ]);
+});

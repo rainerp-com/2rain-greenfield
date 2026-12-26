@@ -131,7 +131,7 @@ export const WORK_PLAN_REFUSALS = {
   anyHours:
     'Choose the hours for {Link}: where the plan chooses who does it, the hours say on each {Owner} whether anybody is needed.',
   written:
-    'The planned start and end need two dates of their own: not one the plan reads itself, and not one that a booking, a price or another rule uses.',
+    'The planned start and end need two dates of their own: not one the plan reads itself, and not one by which an amount, an invoice, a booking or another rule goes.',
   second: '{Owner} already has a work plan. Change that one.',
   compile: 'The work plan does not fit the published app: {subject}.',
 } as const;
@@ -884,7 +884,7 @@ export function workPlanSentences(
               : []),
           ].join(
             ' and ',
-          )}. Only an empty date, or one this button wrote last, is changed; a date typed or set by anything else stays.` +
+          )}. Only an empty date, or one this button wrote last, is changed; a date typed or set by anything else stays. Once work has begun its start stays, and a date by which an amount, an invoice, a booking or another rule goes is never written.` +
             (closed.length
               ? ` In the stages ${closed.map(stage).join(', ')} a ${Owner} cannot be edited, so nothing is written there.`
               : ''),

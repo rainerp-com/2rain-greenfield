@@ -1102,6 +1102,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/verification-leftovers.ts',
     // WAITING-STOCK-1: when a line was made, for “the one that waits longest”.
     'packages/postgres-provider/src/waiting-stock.ts',
+    // SHOP-PLAN-2: whether the plan's own press left a date; see below.
+    'packages/postgres-provider/src/work-plan-dates.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
@@ -1123,6 +1125,26 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     corrected,
     /`SELECT 1 FROM platform\.trust_business_change_documents d\n/u,
     'the correction of a bill returns something of a change document',
+  );
+  // SHOP-PLAN-2: it compares the last value of a date with the one the person's
+  // own plan read, and answers with the revision and the ID of that change.
+  const planned = source('work-plan-dates');
+  assert.deepEqual(
+    [planned.match(/\bt\.changes\b[^\n]*/gu), planned.match(/\bc->[^\n]*/gu)],
+    [
+      ['t.changes) c'],
+      [
+        "c->'newState'->>'value' = asked.date AS stands",
+        "c->>'fieldId' = asked.field",
+        "c->'oldState' IS DISTINCT FROM c->'newState'",
+      ],
+    ],
+    'the dates of a plan read a change document’s values elsewhere',
+  );
+  assert.match(
+    planned,
+    /`SELECT asked\.at::text AS at, d\.revision::text AS revision,\n\s+d\.change_document_id::text AS document\n\s+FROM unnest/u,
+    'the dates of a plan return something of a change document but its number',
   );
   // FIRST-PAGE-1: it compares the stage field, chosen by a parameter, with the
   // stage the record is in now, and answers with a day and the record's ID.

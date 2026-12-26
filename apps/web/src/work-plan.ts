@@ -1,5 +1,6 @@
 import type {
   PlanDate,
+  PlanDateStays,
   PlanDatesAnswer,
   PlanDatesAsk,
   PlanDatesReview,
@@ -234,14 +235,26 @@ const said = (day: string) => `${weekday(day)} ${day}`;
 const dueMissed = (due: string, end: string) =>
   `Due ${said(due)}, planned ${said(end)}`;
 
+const STAYS: Record<Exclude<PlanDateStays, 'same'>, string> = {
+  typed: 'it was typed or set by something else',
+  closed: 'it cannot be edited in the stage it is in',
+  begun: 'the work has begun',
+  maybeBegun:
+    'the work may have begun: time stands on what belongs to it, or you may not see it',
+  timeUnseen:
+    'you may not see its time, so it cannot be told here whether it has begun and how much is left',
+  hoursUsed: 'all its hours are used and it is not done',
+  held: 'an amount, a booking or another rule goes by this date. Change it on the record itself, or choose another date for the plan under Customize',
+};
 const stayWords = (one: PlanDate) =>
-  one.stays === 'typed'
-    ? `stays ${h(said(one.from!))}: it was typed or set by something else (the plan says ${h(said(one.to))})`
-    : one.stays === 'closed'
-      ? `stays ${one.from ? h(said(one.from)) : 'empty'}: it cannot be edited in the stage it is in (the plan says ${h(said(one.to))})`
-      : one.stays === 'same'
-        ? `${h(said(one.to))}, as it is`
-        : `${one.from ? h(said(one.from)) : 'empty'} → <strong>${h(said(one.to))}</strong>`;
+  one.stays === null
+    ? `${one.from ? h(said(one.from)) : 'empty'} → <strong>${h(said(one.to))}</strong>`
+    : one.stays === 'same'
+      ? `${h(said(one.to))}, as it is`
+      : `stays ${one.from ? h(said(one.from)) : 'empty'}: ${h(STAYS[one.stays])}` +
+        (['begun', 'maybeBegun', 'timeUnseen', 'hoursUsed'].includes(one.stays)
+          ? ''
+          : ` (the plan says ${h(said(one.to))})`);
 
 function datesTable(
   rows: PlanDatesReview['rows'],
@@ -307,7 +320,7 @@ export function planDatesPage(
     );
   if (answer.status === 'refused')
     return page(
-      `<p role="alert">Nothing was written. ${h(answer.label)}: ${h(words.refusal(answer.error))}</p>${table}`,
+      `<p role="alert">Nothing was written. ${answer.label === null ? '' : h(answer.label) + ': '}${h(words.refusal(answer.error))}</p>${table}`,
     );
   const { follows } = answer.review;
   const changed =
@@ -387,7 +400,11 @@ export function workPlanBody(
   /** What stands on the work, where the plan says something else. */
   const wrote = (l: WorkPlanLine, key: 'start' | 'end') => {
     const is = l.written?.[key];
-    return is && is !== l[key]
+    return is &&
+      is !== l[key] &&
+      !l.written!.used &&
+      l.written!.begun !== 'unseen' &&
+      !(key === 'start' && l.written!.begun)
       ? `<p><strong>Written: ${h(said(is))}</strong>, which no longer fits</p>`
       : '';
   };

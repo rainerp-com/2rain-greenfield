@@ -548,6 +548,15 @@ export function planWork(input: {
         : 'today';
   }
 
+  /** With times: what is placed on each day of a resource, beside bookings. */
+  const used = new Map<string, number>();
+  /** Nothing is left of this day; with times, once all that is placed counts. */
+  function isFull(resourceId: string, day: string): boolean {
+    const at = workDaysBetween(today, day);
+    const rest = left.get(resourceId)![at]!;
+    return placer ? (used.get(`${resourceId} ${day}`) ?? 0) >= rest : rest <= 0;
+  }
+
   function finish(
     w: WorkItem,
     given: readonly Given[],
@@ -615,10 +624,7 @@ export function planWork(input: {
         places.has(p.resourceId) &&
         p.days.some(
           ({ day }) =>
-            day >= floor &&
-            day < startDay &&
-            (placer !== null ||
-              left.get(p.resourceId)![workDaysBetween(today, day)]! <= 0),
+            day >= floor && day < startDay && isFull(p.resourceId, day),
         )
           ? [p.id]
           : [],
@@ -643,6 +649,20 @@ export function planWork(input: {
     };
     starts.set(w.id, begins);
     lastDay.set(w.id, last);
+    if (timed)
+      for (const one of [
+        { resourceId, days: given, booked: kept },
+        ...(timed.places?.also ?? []),
+      ])
+        for (const [list, sign] of [
+          [one.days, 1],
+          [one.booked, -1],
+        ] as const)
+          for (const d of list) {
+            const day = 'day' in d ? d.day : workDayAfter(today, d.at);
+            const key = `${one.resourceId} ${day}`;
+            used.set(key, (used.get(key) ?? 0) + sign * d.seconds);
+          }
     planned.set(w.id, {
       id: w.id,
       resourceId,

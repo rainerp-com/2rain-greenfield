@@ -2793,7 +2793,7 @@ export class PostgresModuleRuntimeInterpreter
           context.principalId,
           // A change of dates leaves the receipt of the record's own edit; an
           // exchange that of the record it is written down as, or calls off.
-          [
+          press.edits?.map((one) => one.idempotencyKey) ?? [
             press.idempotencyKey,
             ownerDatesKey(press.idempotencyKey),
             ...['create', 'move'].map((part) =>
@@ -2802,6 +2802,18 @@ export class PostgresModuleRuntimeInterpreter
           ],
         ],
       );
+      // SHOP-PLAN-2: carried out before only where every edit was. Where some
+      // were, another press wrote them in between.
+      if (
+        press.edits &&
+        before.rowCount &&
+        before.rowCount < press.edits.length
+      )
+        throw failure(
+          'MODULE_REVISION_CONFLICT',
+          'some of these records were changed meanwhile',
+          press.operationId,
+        );
       if (before.rowCount) return 'done';
       const booked =
         own &&
@@ -18115,6 +18127,8 @@ async function readWorkPlan(
   // record whose time the reader may not see is not answered for.
   const clocked = new Map<string, number>();
   const running = new Set<string>();
+  /** Those of them whose own clock runs. */
+  const clocking = new Set<string>();
   const timed = new Set<string>();
   const queries = req.view.projections.query.payload as {
     queries?: readonly Record<string, unknown>[];
@@ -18157,7 +18171,10 @@ async function readWorkPlan(
         WHERE clocks > 0`,
       these,
     );
-    for (const row of open.rows) running.add(body.entityId + ' ' + row.record);
+    for (const row of open.rows) {
+      running.add(body.entityId + ' ' + row.record);
+      clocking.add(body.entityId + ' ' + row.record);
+    }
     for (const row of rows)
       clocked.set(
         body.entityId + ' ' + row.record,
@@ -18185,6 +18202,31 @@ async function readWorkPlan(
       late.map((w) => w.storedId),
     ))
       running.add(body.entityId + ' ' + recordId);
+  }
+  // SHOP-PLAN-2: whether work with dates to write has begun, by its stage, its
+  // own clock (stopped or running), or time on what belongs to it. Where this
+  // reader may not see its time, that is said and never guessed.
+  const begunOf = new Map<string, 'yes' | 'below' | 'unseen'>();
+  const dated = read.work.filter((w) => w.written);
+  for (const w of dated) {
+    const key = w.entityId + ' ' + w.storedId;
+    const seconds = clocked.get(key);
+    if (w.phase === 'started' || (seconds ?? 0) > 0 || clocking.has(key))
+      begunOf.set(w.recordId, 'yes');
+    else if (timed.has(w.entityId) && seconds === undefined)
+      begunOf.set(w.recordId, 'unseen');
+  }
+  const waiting = dated.filter((w) => !begunOf.has(w.recordId));
+  if (waiting.length) {
+    const below = await begunBelow(
+      client,
+      storage,
+      req,
+      timeline.body.entityId,
+      waiting.map((w) => w.storedId),
+    );
+    for (const w of waiting)
+      if (below.has(w.storedId)) begunOf.set(w.recordId, 'below');
   }
   // Each plan's own diary names the bookings its own records made; the first
   // is this page's, and its joined stretches say when anything else is booked.
@@ -18248,6 +18290,10 @@ async function readWorkPlan(
           diary: diaryNamed(place.windowQueryId),
         })),
         ...(plan.clockedBy && { clockedBy: plan.clockedBy }),
+        ...(w.written &&
+          begunOf.has(w.recordId) && {
+            written: { ...w.written, begun: begunOf.get(w.recordId)! },
+          }),
         clocked:
           clocked.get(w.entityId + ' ' + w.storedId) ??
           (timed.has(w.entityId) ? null : 0),

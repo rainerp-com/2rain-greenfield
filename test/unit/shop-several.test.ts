@@ -12,6 +12,7 @@ import {
   workPlanSubmission,
 } from '../../apps/web/src/work-plan-form.js';
 import {
+  datesHeldElsewhere,
   normalizeApplicationPackage,
   timelineDigest,
   timelineReader,
@@ -158,6 +159,92 @@ test('each refusal names what to choose', () => {
       .written.map((x) => x.id);
   assert.ok(written(followed).includes(id('field', 'repair_planned_start')));
   assert.ok(!written(handover).includes(id('field', 'repair_planned_start')));
+});
+
+test('a date by which money, a booking or another rule goes is held; one that is only shown is not', () => {
+  const start = id('field', 'job_planned_start');
+  const end = id('field', 'job_planned_end');
+  const [entity] = [id('entity', 'job')];
+  const path = { kind: 'field', fieldId: end };
+  // Each rule names the date where the schema of its kind has it.
+  const rules: Record<string, Row> = {
+    'an invoice that collects what was earned by it': {
+      documentGenerations: [
+        { target: { sources: [{ entityId: entity, earnedFieldId: end }] } },
+      ],
+    },
+    'a stored amount': {
+      derivedDecimals: [
+        {
+          expression: { kind: 'duration', from: { fieldId: start }, to: path },
+        },
+      ],
+    },
+    'the same amount as it is served': {
+      operations: [
+        { inputContract: { derivedFields: [{ expression: { to: path } }] } },
+      ],
+    },
+    'a price list chosen by it': {
+      catalogPricing: { lists: [{ headerDateFieldId: end }] },
+    },
+    'a billing rule': {
+      billingPlans: [{ bindings: { agreedInterval: { endFieldId: end } } }],
+    },
+    'a booking that starts from it': {
+      surfaces: [
+        { composition: { actions: [{ inputs: [{ periodFrom: { end } }] }] } },
+      ],
+    },
+    'a posting dated by it': {
+      operations: [{ documentPosting: { roles: { effectiveAt: end } } }],
+    },
+    'an automation': { workflows: [{ trigger: { fieldId: end } }] },
+    'a follow rule that writes it': {
+      recordFollowers: [{ date: { from: 'x', to: end } }],
+    },
+    'a kind of rule nobody has built yet': { newKind: [{ [end]: 'by' }] },
+  };
+  for (const [what, rule] of Object.entries(rules))
+    assert.ok(datesHeldElsewhere(rule).has(end), what);
+  const shown: Row = {
+    fields: [{ fieldId: end }],
+    queries: [{ selections: [{ field: { targetId: end } }] }],
+    surfaces: [
+      {
+        form: { fields: [{ fieldId: end }] },
+        list: { columns: [{ field: end }], filters: [{ field: end }] },
+        composition: { fields: [{ field: end }] },
+      },
+    ],
+    recordFollowers: [{ date: { from: end } }],
+    documentGenerations: [{ target: { header: [{ from: end }] } }],
+  };
+  assert.equal(datesHeldElsewhere(shown).has(end), false);
+  assert.equal(datesHeldElsewhere(fab.after).has(end), false);
+  // In Customize such a date is not offered, and a draft that names it anyway
+  // is refused by its name.
+  const billed = structuredClone(fab.before);
+  (billed.derivedDecimals as Row[] | undefined) ??= [];
+  (billed.derivedDecimals as Row[]).push({ expression: path });
+  const offers = workPlanOffers(billed);
+  assert.deepEqual(
+    offers[0]!.written.map((d) => d.id),
+    workPlanOffers(fab.before)[0]!
+      .written.map((d) => d.id)
+      .filter((d) => d !== end),
+  );
+  assert.throws(
+    () =>
+      draftWorkPlan(offers, {
+        ...planInput(FABRICATION.shop),
+        ...FABRICATION.choices,
+      }),
+    new RegExp(
+      `not one by which an amount, an invoice, a booking or another rule goes\\. \\(${end.replaceAll('.', '\\.')}\\)`,
+      'u',
+    ),
+  );
 });
 
 test('the form, the draft and a plan opened again say the same', () => {
