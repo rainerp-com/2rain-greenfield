@@ -181,7 +181,7 @@ export function clockRules() {
 }
 /** S2 h, cured by CREDIT-LINE-ACCOUNT-1: a credit "line by line" also where
  * the lines choose between two accounts; where they name a job it is refused. */
-export function noLineCredit() {
+export function lineCredit() {
   const offer = (steps: readonly Step[]) =>
     draftSettlement(composeSteps(steps).authored, 'Credit notes', {
       target: entity(TAXED),
