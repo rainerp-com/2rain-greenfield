@@ -104,7 +104,7 @@
     },
     {
       "name": "le1-receipt-past-a-refused-day",
-      "claim": "Goods are not received when the day typed for a lot could not be kept. The mutant goes on.",
+      "claim": "Goods are not received when the day typed for a lot could not be kept. The mutant goes on. The stock and the days it leaves behind are wrong in the later steps too.",
       "file": "apps/web/src/surface-composition.ts",
       "original": "      if (problem !== null)\n        return taskDocument(",
       "replacement": "      if (problem === '')\n        return taskDocument(",
@@ -116,6 +116,11 @@
           "file": "test/postgres/lot-expiry-arrival.test.ts",
           "name": "a day that is none, or another one than somebody just gave the lot, stops the receipt before anything moves",
           "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/lot-expiry-arrival.test.ts",
+          "name": "days from a spreadsheet: all rows or none, each wrong one by its row",
+          "expected": "ERR_ASSERTION|did not match|Expected values"
         }
       ]
     },
