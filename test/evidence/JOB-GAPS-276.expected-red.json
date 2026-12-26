@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "packet": "JOB-GAPS-276",
+  "entries": [
+    {
+      "name": "jg-other-currency-left-empty",
+      "file": "packages/canonical-model/src/line-fill.ts",
+      "claim": "An amount is copied with a filled line only where both sides have the same currency: 18.50 CAD never becomes 18.50 USD.",
+      "original": "  return from !== null && from === to\n",
+      "replacement": "  return from !== null\n",
+      "test": { "files": ["test/unit/job-gaps-276.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/job-gaps-276.test.ts",
+          "name": "18.50 CAD goes to a CAD record as 18.50; to a USD record, or without a currency, it stays empty",
+          "expected": "another currency was copied"
+        }
+      ]
+    },
+    {
+      "name": "jg-no-currency-is-not-the-same",
+      "file": "packages/canonical-model/src/line-fill.ts",
+      "claim": "Two records on which no currency is chosen do not have the same one: the amount stays empty.",
+      "original": "  return from !== null && from === to\n",
+      "replacement": "  return from === to\n",
+      "test": { "files": ["test/unit/job-gaps-276.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/job-gaps-276.test.ts",
+          "name": "18.50 CAD goes to a CAD record as 18.50; to a USD record, or without a currency, it stays empty",
+          "expected": "no currency was read as the same"
+        }
+      ]
+    },
+    {
+      "name": "jg-hidden-price-not-copied",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "At the press the policy is asked which amounts this person may not see, and those are neither copied nor told.",
+      "original": "        return amounts.length\n          ? fieldsHiddenFromRoles",
+      "replacement": "        return amounts.length < 0\n          ? fieldsHiddenFromRoles",
+      "test": {
+        "files": ["test/postgres/job-gaps-276.test.ts"],
+        "namePattern": "who may not see the price"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/job-gaps-276.test.ts",
+          "name": "who may not see the price adds the lines without it, and reads neither the price nor its currency",
+          "expected": "the price was told to somebody who may not see it"
+        }
+      ]
+    },
+    {
+      "name": "jg-hidden-price-not-copied-where-seen",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "claim": "An amount cannot be hidden from a role while a fill copies it into a field that role still sees.",
+      "original": "    if (copy !== undefined) {\n",
+      "replacement": "    if (copy === '') {\n",
+      "test": { "files": ["test/unit/job-gaps-276.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/job-gaps-276.test.ts",
+          "name": "a price may be hidden from a role once the price it is copied into is hidden too",
+          "expected": "it was allowed"
+        }
+      ]
+    },
+    {
+      "name": "jg-amounts-older-reader",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "claim": "A release whose fill copies amounts is refused by a runtime that cannot compare the two currencies.",
+      "original": "  if (declaresLineFillAmounts(revision))\n",
+      "replacement": "  if (declaresLineFillAmounts(revision) && !revision)\n",
+      "test": { "files": ["test/unit/job-gaps-276.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/job-gaps-276.test.ts",
+          "name": "a fill keeps its amounts apart, asks for a newer reader, and one without them keeps its bytes",
+          "expected": "an older runtime would fill without looking at the currency"
+        }
+      ]
+    },
+    {
+      "name": "jg-closed-in-sign-in",
+      "file": "db/migrations/0327_job_gaps_closed.sql",
+      "claim": "The database, not only the worker, keeps amounts of a fill closed for a signed-in owner until their own review.",
+      "original": "      ('declareLineFill','$.**.amounts'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "the worker and SQL close the same parts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}
