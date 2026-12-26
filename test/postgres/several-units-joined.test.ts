@@ -53,7 +53,7 @@ test('units beside what else an order bills', { timeout: 1_200_000 }, (t) =>
         await x.back();
         assert.equal(await generate(o.id), 'succeeded');
         const [invoice] = await invoicesOf(x.line);
-        await issue(invoice!, new Date().toISOString().slice(0, 10));
+        await issue(invoice!, wall(Date.now()).slice(0, 10));
         await letGo(w.world, INVOICE, invoice!);
         await s.neverOut(x.line);
         await w.clock(Date.now());
