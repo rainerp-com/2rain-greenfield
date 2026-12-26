@@ -387,6 +387,7 @@ import {
                     unit: 'month',
                     also: [],
                     schedule: 'calendarMonth',
+                    rhythm: { ahead: true },
                   }),
                 ),
             }
