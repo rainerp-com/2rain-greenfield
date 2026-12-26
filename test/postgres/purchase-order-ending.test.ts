@@ -243,11 +243,26 @@ test(
       const sale = await fixture.create('sales_order', {
         customer_party_id: fixture.customer,
         order_date: new Date().toISOString(),
+        requested_date: null,
         currency: 'CAD',
+        notes: null,
+        payment_terms: `${ns}:option.sales_order_payment_terms_net_30`,
+        ship_to_name: 'Receiving dock',
+        ship_to_street: '100 Industrial Way',
+        ship_to_city: 'Calgary',
+        ship_to_region: 'AB',
+        ship_to_postal_code: 'T2P 0A1',
+        ship_to_country: 'Canada',
       });
       await fixture.create(
         'sales_order_line',
-        { line_number: '1', item_id: fixture.item, ordered_quantity: '5' },
+        {
+          line_number: '1',
+          item_id: fixture.item,
+          unit_id: 'EA',
+          ordered_quantity: '5',
+          unit_price: '12.5',
+        },
         { order: sale.recordId },
       );
       const toShip = async () =>
