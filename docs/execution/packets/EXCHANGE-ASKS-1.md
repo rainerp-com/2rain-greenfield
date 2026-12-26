@@ -1,6 +1,6 @@
 # EXCHANGE-ASKS-1 — An exchange that asks what the company wants to know
 
-Status: BUILDING (code complete; the last gates run)
+Status: CODE FINAL (BUILT EXCHANGE-ASKS-1; code review ACCEPT at 30190d8201b4c3c38db4a0e60b9b101375709c62)
 CI tier: pending full
 Branch `packet/EXCHANGE-ASKS-1` from 610cd3762 (BATCH-274), with RECORD-FOLLOWS-2 eade228d1 merged in. Critical by content: bookings, stock, records. PROOF-3 rows (7), (8), (6). No new permission, role, account, grant or tax rule. Migration 0328, operation reader 241 (provisional). No question to the owner.
 
@@ -38,10 +38,16 @@ The record of an exchange is found by the request that made the exchange, never 
 `ea1-other-kind-taken`, `ea1-reason-not-asked`, `ea1-review-leaves-an-approval`: bookings and stock, the only ones of the five areas it touches. All three red with exactly the tests they name, and restored. 35 older ones on the five functions point at 0328, two have their new text (`gt-exchange-before-the-hand-over`, `pairs-booking-leaves-nothing-behind`); all 7,759 find their text once. Those were not run red again.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
-@@GATES@@
+- Types, lint, the format of the changed files, the production build, `regen-shared --check`: pass. `check:schema`: 328 migrations, no drift.
+- PostgreSQL after the cure of B1, all pass: exchange-asks 8, -page 5, -shared 5; returned-unit-exchange 2, -check 1, -holds 6, -rules 6, -recorded 1, -assistant 8, -repair 1; delivered-unit 24; unit-exchange 20; proof3-long-run 21.
+- PostgreSQL before that cure, all pass, not run again: record-pairs 7, record-pairs-booked 5, record-follows 9, -steps 5, -doors 5, returned-unit-stock 3, several-units 26, proof-hire-stock 21, hire-corrections 7, hire-dates 6, hire-right 8, pause-rent 1, pause-rent-exchange 3, billing-exchange 1, owner-clicks-unit-exchange 1, whole-shops-exchange 1, staff-finished-goods-closed 1, booking-edges-exchange 3, -exchange-return 12.
+- Every unit file ran and passes; those that were red at first (own pins and counts, or memory and load) pass when run again.
+- Every architecture, compiler and integration file ran. Red here only: dependency-boundaries 3 and repository-hygiene 1 (no Docker), test-lock-observability 2 (the sandbox user is root), the compiler's performance-budget 2 (needs an idle machine). CI must show these green.
+- Not run: the other PostgreSQL files, the whole matrix, the full `check:language-coverage`, a click through the new Customize form in a browser (its posts are tested).
 
 ## Review
 Code review of e18a51c96 (`origin/claude/review-EXCHANGE-ASKS-1`): REVISE, one point. B1: with units of a type that all companies share and "written down", every exchange failed at the yes. Red first (`exchange-asks-shared`), then cured where it arose: `opened-records.ts` asks a company of the record of the step alone, never of what it books. That mends the older Return that opens a record too (GREEN-TAG-1).
+Second read of 30190d820: ACCEPT, no blocking point. After it only a named return type for the build and where proof3-long-run reads the reason (0b9b1a5f3).
 
 ## Filed
 - A followed exchange takes the row of the unit that goes out before that unit's diary, a Hold the diary first: the two at once can deadlock. One is rolled back, tried again, then told it is busy; no wrong data. Better: both diaries, in key order, before the company.
