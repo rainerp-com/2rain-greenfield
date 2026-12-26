@@ -742,7 +742,7 @@ export const TECHNICIAN = {
  * out, so that the company goes live in three changes.
  */
 const NOT_NEEDED =
-  /paper|What was agreed stays|What a project comes to|[Ww]ork order|^Payments$|^Deposits held|^Credit notes|^A filled-in credit|^The bill of another shop|says why it was closed|^The dates of a hire|^Down time|^The rent can stop|^The price rule|^Delivered |^Collected |^A collection job|^An invoice says|^Collect charges|^Repairs$|^Rule: |^Damaged opens/u;
+  /paper|What was agreed stays|What a project comes to|[Ww]ork order|^Payments$|^Deposits held|^Credit notes|^A filled-in credit|^The bill of another shop|^What is ordered for a job counts|says why it was closed|^The dates of a hire|^Down time|^The rent can stop|^The price rule|^Delivered |^Collected |^A collection job|^An invoice says|^Collect charges|^Repairs$|^Rule: |^Damaged opens/u;
 const needed = (steps: readonly Step[]) =>
   steps.filter(({ name }) => !/ waits: /u.test(name) && !NOT_NEEDED.test(name));
 /** Without the lists nobody writes in here. */
