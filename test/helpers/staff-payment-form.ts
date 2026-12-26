@@ -198,6 +198,9 @@ export async function checkStaffPostingReview(
       await question
         .locator('input[name="voidReason"]')
         .fill('Entered by mistake');
+      // Asked only where its lines would become due again.
+      const again = question.locator('input[name="voidAgain"][value="bill"]');
+      if (await again.count()) await again.check();
       offered = await visit(action, await controls(question));
       assert.equal(offered.status, 200, type + ' void answer refused');
     }

@@ -1046,19 +1046,23 @@ async function savedLineIdentities(
   },
   scope: Scope,
 ): Promise<ScopedStockIdentityV1[]> {
-  if (write.effectKind === 'archiveRecordEffect' || !holdColumns(target))
+  // The lines first: a release whose holds name no record has none that hold.
+  const holding = holdingBindings(catalog).filter(
+    ({ binding: { host } }) =>
+      host.lineEntity === write.entityId && host.hold.holdingStates?.length,
+  );
+  if (
+    write.effectKind === 'archiveRecordEffect' ||
+    !holding.length ||
+    !holdColumns(target)
+  )
     return [];
   const storage = new LineStockStorage(target);
   const found: ScopedStockIdentityV1[] = [];
-  for (const { binding } of holdingBindings(catalog)) {
+  for (const { binding } of holding) {
     const { host } = binding;
     const field = recordStateField(catalog, binding);
-    if (
-      host.lineEntity !== write.entityId ||
-      !host.hold.holdingStates?.length ||
-      field === undefined
-    )
-      continue;
+    if (field === undefined) continue;
     const header = storage.entity(host.entity);
     const line = storage.entity(host.lineEntity);
     const at = (relationId: string) => {
@@ -1112,15 +1116,14 @@ async function savedRecordIdentities(
   write: Pick<HoldWrite, 'entityId' | 'recordId'>,
   scope: Scope,
 ): Promise<ScopedStockIdentityV1[]> {
-  if (!holdColumns(target)) return [];
+  const holding = holdingBindings(catalog).filter(
+    ({ binding: { host } }) =>
+      host.entity === write.entityId && host.hold.holdingStates?.length,
+  );
+  if (!holding.length || !holdColumns(target)) return [];
   const storage = new LineStockStorage(target);
   const found: ScopedStockIdentityV1[] = [];
-  for (const { binding } of holdingBindings(catalog)) {
-    if (
-      binding.host.entity !== write.entityId ||
-      !binding.host.hold.holdingStates?.length
-    )
-      continue;
+  for (const { binding } of holding) {
     const host = storage.entity(binding.host.entity);
     const { rows } = await client.query<{ company: string }>(
       `SELECT ${storage.company(host)}::text AS company FROM ${storage.table(host)}
