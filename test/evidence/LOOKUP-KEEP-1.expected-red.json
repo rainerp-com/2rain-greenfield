@@ -101,8 +101,8 @@
       "name": "start-keeps-the-old-link",
       "claim": "When the customer of a job is changed, a value nobody typed over follows.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    const moved =\n      rule.relationId !== undefined && relinks.has(rule.relationId);",
-      "replacement": "    const moved =\n      rule.relationId !== undefined && relinks.has(`${rule.relationId}!`);",
+      "original": "    const moved = rule.relationId !== undefined && relinks.has(rule.relationId);",
+      "replacement": "    const moved = rule.relationId !== undefined && relinks.has(`${rule.relationId}!`);",
       "test": {
         "files": ["test/postgres/starting-values-links.test.ts"]
       },
