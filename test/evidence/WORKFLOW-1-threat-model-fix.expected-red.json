@@ -40,8 +40,8 @@
       "name": "workflow-revoked-automation-grant",
       "claim": "The workflow writer's live authority check prevents writes after a grant is revoked or the pinned operation excludes the actor's role.",
       "file": "packages/postgres-provider/src/workflow-gateway.ts",
-      "original": "          actorDecision.decision !== 'ALLOW'\n",
-      "replacement": "          (actorDecision.decision !== 'ALLOW' &&\n            (call.kind !== 'operation' ||\n              (binding.scopeMode !== 'membershipOnly' &&\n                !operations.some(\n                  (operation) =>\n                    operation.operationId === call.id &&\n                    operation.permissionId === request.permissionId,\n                ))))\n",
+      "original": "          (actorDecision.decision !== 'ALLOW' &&\n            !(ofRule && sharedRecord === true))\n",
+      "replacement": "          (actorDecision.decision !== 'ALLOW' &&\n            !(ofRule && sharedRecord === true) &&\n            (call.kind !== 'operation' ||\n              (binding.scopeMode !== 'membershipOnly' &&\n                !operations.some(\n                  (operation) =>\n                    operation.operationId === call.id &&\n                    operation.permissionId === request.permissionId,\n                ))))\n",
       "test": {
         "files": ["test/postgres/workflow-consumer.test.ts"]
       },

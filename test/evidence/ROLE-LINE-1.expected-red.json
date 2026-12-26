@@ -9,16 +9,14 @@
       "original": "      if (!mayReadForRule(authorizedQueries, path)) unseen.add(ruleField(path));\n",
       "replacement": "      void path;\n",
       "test": {
-        "files": [
-          "test/postgres/role-line.test.ts"
-        ],
+        "files": ["test/postgres/role-line.test.ts"],
         "namePattern": "^(each list the ticks know|a shared list no tick knows)"
       },
       "kills": [
         {
           "file": "test/postgres/role-line.test.ts",
           "name": "each list the ticks know: its own tick lets its rule read, and no other tick does",
-          "expected": "customers with the tick items|which you may not see"
+          "expected": "which you may not see"
         },
         {
           "file": "test/postgres/role-line.test.ts",
@@ -34,9 +32,7 @@
       "original": "            arguments: company === null ? {} : { legalEntityId: company },\n",
       "replacement": "            arguments: {},\n",
       "test": {
-        "files": [
-          "test/postgres/role-line.test.ts"
-        ],
+        "files": ["test/postgres/role-line.test.ts"],
         "namePattern": "^(a tick in one company|an edit is decided)"
       },
       "kills": [
@@ -59,9 +55,7 @@
       "original": "          (sharedRecordFieldIds(path.targetEntityId).has(path.fieldId) &&\n",
       "replacement": "          (path.fieldId !== '' &&\n",
       "test": {
-        "files": [
-          "test/postgres/role-line.test.ts"
-        ],
+        "files": ["test/postgres/role-line.test.ts"],
         "namePattern": "^the tick reads no field"
       },
       "kills": [
@@ -79,9 +73,7 @@
       "original": "        if (!hidden.has(path.fieldId)) read.add(ruleField(path));\n",
       "replacement": "        read.add(ruleField(path));\n",
       "test": {
-        "files": [
-          "test/postgres/role-line.test.ts"
-        ],
+        "files": ["test/postgres/role-line.test.ts"],
         "namePattern": "^a field that is withheld"
       },
       "kills": [
@@ -99,9 +91,7 @@
       "original": "            ...((human.decision === 'ALLOW' || human.sharedRecord === true) &&\n",
       "replacement": "            ...(human.decisionVersion &&\n",
       "test": {
-        "files": [
-          "test/postgres/role-line-automation.test.ts"
-        ]
+        "files": ["test/postgres/role-line-automation.test.ts"]
       },
       "kills": [
         {
