@@ -57,8 +57,9 @@ const reading = (type: string, on: string) => ({
   reasonField: field(`${type}_reason`),
 });
 
-export const SHOP_STEPS: readonly Step[] = [
-  // Orders and arrivals (the first two of the jobs), bills and payments.
+/** Task 2, the short way: the ready-made company's own buying steps, there
+ * when the company opens. Orders and arrivals, bills and payments. */
+export const READY_MADE: readonly Step[] = [
   ...STEPS.slice(0, 4),
   {
     name: 'Goods can go back to the supplier, as the ready-made company says',
@@ -73,6 +74,9 @@ export const SHOP_STEPS: readonly Step[] = [
       return made;
     },
   },
+];
+/** What the owner drafts, saves, has approved and makes live, as one change. */
+export const SHOP_STEPS: readonly Step[] = [
   step('Jobs'),
   {
     name: 'A job is changed while it is open',
@@ -300,7 +304,7 @@ export const OFFICE = {
     ...may(CASE, 'action_close', 'action_open_again'),
     ...may(RATE, 'read'),
     ...writes(ORDER, `${ORDER}_lines`, ARRIVAL, `${ARRIVAL}_lines`),
-    ...may(ORDER, 'action_open'),
+    ...may(ORDER, 'action_open', 'action_close'),
     ...may(ARRIVAL, 'action_mark_ready', 'action_receive_stock'),
     ...writes(SENT, `${SENT}_lines`),
     ...may(SENT, 'action_mark_ready', 'action_move_goods'),

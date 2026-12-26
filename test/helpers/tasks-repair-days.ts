@@ -50,7 +50,7 @@ const same = (from: Record<string, string>, to: Record<string, string>) =>
 
 /** Tasks 1 to 3 the short way, and the few names the tasks speak of. */
 export async function arranged(s: Shop) {
-  const { books, w } = s;
+  const { books } = s;
   await s.on(1, '08:00');
   const main = await books.create('location', {
     code: 'MAIN',
@@ -89,9 +89,9 @@ export async function arranged(s: Shop) {
         permanent: 'yes',
       }),
     );
-  const casey = await w.party('Casey Lund');
-  const ruben = await w.party('Ruben Oak');
-  const supplier = await w.party('Supplier A');
+  const casey = await s.party('Casey Lund');
+  const ruben = await s.party('Ruben Oak');
+  const supplier = await s.party('Supplier A');
   const hers = await s.worker(s.ilse.principal, 'Ilse Crane');
   await books.create(
     RATE,
@@ -166,6 +166,7 @@ const PIXEL = Buffer.from(
 export async function takeIn(s: Shop, n: Names) {
   const { ilse, priya } = s;
   await s.on(6, '09:00');
+  const before = await s.ledger();
   const documents = s.files.documents!;
   const at = (recordId: string) => ({
     surfaceId: `${N}surface.${JOB}_detail`,
@@ -210,7 +211,7 @@ export async function takeIn(s: Shop, n: Names) {
   await ilse.move(JOB, first, 'cancel');
   assert.equal(await ilse.state(JOB, first), 'cancelled');
   const j1 = await taken('J-1');
-  assert.deepEqual(await s.ledger(), {});
+  same(await s.ledger(), before);
   return j1;
 }
 /** 15, its undo: what the files of a record can do, for anybody. */
@@ -220,8 +221,18 @@ export const waysOfFiles = (s: Shop) =>
   );
 
 /** 17. */
-export async function pumpsForAJob(s: Shop, n: Names, j1: string) {
+export async function pumpsForAJob(
+  s: Shop,
+  n: Names,
+  j1: string,
+  /** The hour of the first arrival; stock is written down in its order. */
+  hour = 10,
+) {
   const { priya } = s;
+  const at = (later: number) => ({
+    schemaVersion: 'northstar.date-time-value/v1',
+    civil: `${dayOf(8)}T${String(hour + later)}:00:00.000`,
+  });
   await s.on(8);
   const part = await priya.create(
     PART,
@@ -234,7 +245,7 @@ export async function pumpsForAJob(s: Shop, n: Names, j1: string) {
     },
     { parent: j1, product: n.pump },
   );
-  const bought = async () => {
+  const bought = async (later: number) => {
     const order = await priya.create(
       ORDER,
       { name: 'Pumps for J-1', ...cad },
@@ -258,10 +269,7 @@ export async function pumpsForAJob(s: Shop, n: Names, j1: string) {
       {
         name: 'Pumps',
         ...cad,
-        received_at: {
-          schemaVersion: 'northstar.date-time-value/v1',
-          civil: `${dayOf(8)}T10:00:00.000`,
-        },
+        received_at: at(later),
       },
       { purchase_order: order, location: n.main },
     );
@@ -333,7 +341,10 @@ export async function pumpsForAJob(s: Shop, n: Names, j1: string) {
   const paidFor = { [BANK]: '-104.00', 1200: '104.00' };
   const before = await s.ledger();
   let one!: Awaited<ReturnType<typeof bought>>;
-  assert.deepEqual(await s.booked(async () => (one = await bought())), paidFor);
+  assert.deepEqual(
+    await s.booked(async () => (one = await bought(0))),
+    paidFor,
+  );
   // Undo: payment, bill, and the goods of the arrival go back.
   await priya.release(
     'custom_supplier_payment_uses',
@@ -347,10 +358,7 @@ export async function pumpsForAJob(s: Shop, n: Names, j1: string) {
     SENT,
     {
       name: 'Pumps back',
-      sent_back_at: {
-        schemaVersion: 'northstar.date-time-value/v1',
-        civil: `${dayOf(8)}T11:00:00.000`,
-      },
+      sent_back_at: at(1),
     },
     { arrival: one.arrival },
   );
@@ -363,9 +371,10 @@ export async function pumpsForAJob(s: Shop, n: Names, j1: string) {
   await priya.post(`${SENT}_action_move_goods`, sent);
   assert.equal(await s.shelf(n.pump), '0 / 0.00');
   same(await s.ledger(), before);
-  assert.deepEqual(await s.booked(bought), paidFor);
+  // The order still counts for the job until it is closed.
+  await priya.move(ORDER, one.order, 'close');
+  assert.deepEqual(await s.booked(() => bought(2)), paidFor);
   assert.equal(await s.shelf(n.pump), '2 / 104.00');
-  return part;
 }
 
 interface Entry {
@@ -810,3 +819,16 @@ const revenue = async (s: Shop, id: string) =>
   /Billed Posted cost All cost Margin CAD ([\d,.]+)/u.exec(
     await s.w.page(JOB, id),
   )?.[1] ?? '0.00';
+
+/** What all ten left: Ruben owes 190.00, and one pump lies on the shelf. */
+export async function atTheEnd(s: Shop, n: Names) {
+  assert.deepEqual(await s.ledger(), {
+    1010: '-149.00',
+    1050: '373.00',
+    1100: '190.00',
+    1200: '52.00',
+    4000: '-518.00',
+    5000: '52.00',
+  });
+  assert.equal(await s.shelf(n.pump), '1 / 52.00');
+}

@@ -12,7 +12,11 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 
 import { roleChoiceGrants } from '../../packages/canonical-model/src/index.js';
-import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
+import {
+  openComposedApplicationRuntime,
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
@@ -36,13 +40,20 @@ import {
   at,
   entity,
   field,
-  openProofWorld,
   relation,
+  words,
   type Json,
 } from './proof-world.js';
 import { withStaffOwner } from './staff-role-assignment.js';
 import { nameStockSetupForDemoManager } from './stock-setup-fixture.js';
-import { OFFICE, ROLES, SHOP_STEPS, TECHNICIAN } from './tasks-repair-steps.js';
+import {
+  OFFICE,
+  READY_MADE,
+  ROLES,
+  SHOP_STEPS,
+  TECHNICIAN,
+} from './tasks-repair-steps.js';
+import { composeSteps, initialOf } from './three-in-one-setup.js';
 
 /** What every role that is given to somebody lets them do: open the program. */
 const SIGNED_IN = [
@@ -75,13 +86,103 @@ const plain = (error: unknown) => {
   return `${String(code ?? '')} ${String(message)}`;
 };
 
+type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
+
+/** The company with the ready-made steps, then the owner's own change: each
+ * step drafted as its form sends it, saved, approved and made live as one. */
+async function liveCompany({ connection, pool }: Database, slug: string) {
+  const ready = composeSteps(READY_MADE);
+  const drafts: Json[] = [];
+  const whole = composeSteps([
+    ...READY_MADE,
+    ...SHOP_STEPS.map(({ name, draft }) => ({
+      name,
+      draft: (authored: Json) => {
+        const made = draft(authored) as Json;
+        drafts.push(made);
+        return made;
+      },
+    })),
+  ]);
+  const options = {
+    compiledApplication: initialOf(ready).compiled,
+    databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+    tenantSlug: slug,
+  };
+  const app = await startComposedApplication({ ...options, port: 0 });
+  const customize = await openCustomizeService(options);
+  const close = async () => {
+    await customize.close();
+    await app.close();
+  };
+  try {
+    const { service } = customize;
+    const patches = drafts.flatMap((one) =>
+      one.kind === 'changeSet' ? (one.patches as Json[]) : [one],
+    );
+    const change = await service.draft(
+      { kind: 'changeSet', patches } as never,
+      'visualBuilder',
+    );
+    assert.ok(change.status === 'drafted', JSON.stringify(change));
+    await service.approve(change.patchId);
+    const live = await service.activate(change.patchId);
+    assert.equal(live.status, 'activated', JSON.stringify(live));
+
+    // Every "today" of the books and of what is due is the test's own.
+    await pool.query(
+      'CREATE TABLE public.repair_clock(instant timestamptz NOT NULL)',
+    );
+    await pool.query('INSERT INTO public.repair_clock VALUES (now())');
+    await pool.query('GRANT SELECT ON public.repair_clock TO PUBLIC');
+    const { rows } = await pool.query<{ sql: string }>(
+      `SELECT pg_get_functiondef(p.oid) AS sql
+         FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname IN ('platform','north_star_internal') AND p.prokind='f'
+          AND p.prosrc ~ 'ledger_business_day\\(\\s*company\\s*,\\s*(statement|clock)_timestamp'`,
+    );
+    assert.ok(rows.length, 'no function of the books reads the day');
+    for (const { sql } of rows)
+      await pool.query(
+        sql.replace(
+          /(?<=ledger_business_day\(\s*company\s*,\s*)(?:statement|clock)_timestamp\(\)/gu,
+          '(SELECT instant FROM public.repair_clock)',
+        ),
+      );
+    /** The record's own page, as words, as the owner's screen shows it. */
+    const page = async (type: string, id: string) => {
+      const url = new URL('/', app.baseUrl);
+      url.searchParams.set('surface', `${N}surface.${type}_detail`);
+      url.searchParams.set('record', id);
+      url.searchParams.set(
+        `${N}parameter.${type}_get_legal_entity_scope`,
+        COMPANY,
+      );
+      const headers = { cookie: 'northstar-demo-actor=manager' };
+      return words(await (await fetch(url, { headers })).text());
+    };
+    return {
+      app,
+      service,
+      installed: options.compiledApplication,
+      authored: () => whole.authored,
+      page,
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+type Live = Omit<Awaited<ReturnType<typeof liveCompany>>, 'close'>;
+
 async function open(
-  database: Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0],
+  database: Database,
   slug: string,
   work: (shop: Shop) => Promise<void>,
 ) {
   const { connection, pool } = database;
-  const { close, ...w } = await openProofWorld(database, slug, SHOP_STEPS);
+  const { close, ...w } = await liveCompany(database, slug);
   try {
     // The form of a role takes both as they are.
     for (const one of ROLES) assert.ok(one.draft(w.authored() as Json));
@@ -95,7 +196,7 @@ async function shopOf(
   connection: pg.PoolConfig,
   pool: pg.Pool,
   slug: string,
-  w: Omit<Awaited<ReturnType<typeof openProofWorld>>, 'close'>,
+  w: Live,
   work: (shop: Shop) => Promise<void>,
 ) {
   const manager: Run = (run) =>
@@ -162,6 +263,7 @@ async function shopOf(
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
     tenantSlug: slug,
     documentDemoScanner: true,
+    compiledApplication: w.installed,
   });
   const runtimePool = new pg.Pool({
     ...connection,
@@ -392,7 +494,18 @@ async function shopOf(
         const books = person(manager);
         const company = (args: Json) =>
           books.onRecord('legal_entity', COMPANY, args);
-        await w.books();
+        await books.invoke(
+          'bookkeeping_books_start_set',
+          await company({ date: '2020-01-01', expectedPrior: '' }),
+        );
+        await books.invoke(
+          'bookkeeping_chart_setup',
+          await company({
+            starter: 'canada',
+            version: '3',
+            jurisdiction: 'CA',
+          }),
+        );
         await books.invoke(
           'bookkeeping_account_put',
           await company({
@@ -450,14 +563,22 @@ async function shopOf(
         /** The time clock, the books and what is due stand at this moment. */
         const on = async (day: number, time = '10:00') => {
           const instant = new Date(at(`${dayOf(day)}T${time}`)).toISOString();
-          await w.clock(at(`${dayOf(day)}T${time}`));
+          await pool.query('UPDATE public.repair_clock SET instant=$1', [
+            instant,
+          ]);
           await pool.query(
             `CREATE OR REPLACE FUNCTION north_star_internal.time_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT '${instant}'::timestamptz $$`,
           );
         };
+        let parties = 0;
+        const party = (name: string) =>
+          books.create('party', {
+            number: `C-${String((parties += 1))}`,
+            name,
+          });
         /** This person is this worker, as the owner's page of accounts says. */
         const worker = async (principal: string, name: string) => {
-          const record = await w.party(name);
+          const record = await party(name);
           await books.create(
             'party_role',
             { kind: `${N}option.worker`, status: `${N}option.active` },
@@ -487,6 +608,7 @@ async function shopOf(
           nora: person((run) => seat.run({}, run)),
           ilse: Object.assign(person(signedIn(ilse)), { principal: ilse }),
           priya: Object.assign(person(signedIn(priya)), { principal: priya }),
+          party,
           worker,
           ledger,
           booked,
@@ -557,7 +679,7 @@ interface Person {
   state(type: string, id: string): Promise<string | undefined>;
 }
 export interface Shop {
-  readonly w: Omit<Awaited<ReturnType<typeof openProofWorld>>, 'close'>;
+  readonly w: Live;
   readonly pool: pg.Pool;
   readonly files: Awaited<ReturnType<typeof openComposedApplicationRuntime>>;
   readonly books: Person;
@@ -565,6 +687,7 @@ export interface Shop {
   readonly ilse: Person & { readonly principal: string };
   readonly priya: Person & { readonly principal: string };
   company(args: Json): Promise<Json>;
+  party(name: string): Promise<string>;
   worker(principal: string, name: string): Promise<string>;
   ledger(): Promise<Record<string, string>>;
   booked(step: () => Promise<unknown>): Promise<Record<string, string>>;

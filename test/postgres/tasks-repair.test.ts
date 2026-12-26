@@ -1,4 +1,4 @@
-// postgres-suite: postgres-repair-tasks (estimate 540 s)
+// postgres-suite: postgres-729 (estimate 480 s)
 /**
  * TASKS-REPAIR: tasks 7, 15, 17, 19, 20, 21, 24, 26, 27 and 29 of the forty,
  * one after the other in one company that starts blank, each done, undone and
@@ -63,6 +63,9 @@ test('the ten repair tasks', { timeout: 1_500_000 }, (t) =>
     await t.test(
       '29 45.00 credited and paid back: 328.00; undone 373.00; again',
       () => days.complaint(s, n, { j1, bill }),
+    );
+    await t.test('the books and the shelf at the end', () =>
+      days.atTheEnd(s, n),
     );
   }),
 );
