@@ -33,7 +33,10 @@ import {
 } from '../../canonical-model/src/starting-value.js';
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 import { passOn } from './waiting-stock.js';
+import { datedOwner } from '../../runtime/src/booking-dates.js';
+import { ownerDatesKey } from './booking-capability-executor.js';
 import {
+  bookedStep,
   followersLetGo,
   followersOf,
   followSources,
@@ -2486,15 +2489,21 @@ export class PostgresModuleRuntimeInterpreter
       });
       const before = await client.query(
         `SELECT 1 FROM platform.semantic_operation_receipts
-          WHERE (tenant_id, environment_id, principal_id, idempotency_key) = ($1, $2, $3, $4)`,
+          WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3)
+            AND idempotency_key = ANY($4::uuid[])`,
         [
           context.tenantId,
           context.environmentId,
           context.principalId,
-          press.idempotencyKey,
+          // A change of dates leaves the receipt of the record's own edit.
+          [press.idempotencyKey, ownerDatesKey(press.idempotencyKey)],
         ],
       );
       if (before.rowCount) return 'done';
+      const booked =
+        own && definition && datedOwner(view, definition)
+          ? bookedStep(view, definition, own)
+          : undefined;
       if (
         !(await holdBusinessWriteFence(client, {
           pointerId: view.pointer.pointerId,
@@ -2519,7 +2528,7 @@ export class PostgresModuleRuntimeInterpreter
           : null);
       await lockFollows(
         scope,
-        { ...press, company },
+        { ...press, company, ...(booked ? { booked } : {}) },
         (id) => lockActiveCompany(client, storage, id),
         // SEVERAL-UNITS-1: what the removal of a line takes by itself comes
         // before its row here too, as in Generate and a booking; the draft it

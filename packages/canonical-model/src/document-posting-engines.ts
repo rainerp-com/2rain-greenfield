@@ -22,7 +22,9 @@ import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import { DUE_TERMS_OPERATION_READER, declaresDueTerms } from './due-terms.js';
 import {
   RECORD_FOLLOWER_OPERATION_READER,
+  RECORDS_APART_OPERATION_READER,
   declaresRecordFollowers,
+  declaresRecordsApart,
 } from './record-follower.js';
 import {
   OWN_NUMBERING_OPERATION_READER,
@@ -609,6 +611,9 @@ export function postingOperationReaderFloors(
   // and leave its follower as it was, without a word.
   if (declaresRecordFollowers(revision))
     declared.push(RECORD_FOLLOWER_OPERATION_READER);
+  // RECORD-FOLLOWS-2: nor would it tell what two buttons make apart.
+  if (declaresRecordsApart(revision))
+    declared.push(RECORDS_APART_OPERATION_READER);
   // HISTORY-1: a runtime below this rung shows no list of changes.
   if (declaresChangeHistory(revision))
     declared.push(CHANGE_HISTORY_OPERATION_READER);

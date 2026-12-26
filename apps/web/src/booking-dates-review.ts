@@ -116,6 +116,11 @@ export interface DatesReview {
   readonly lines: readonly string[];
   /** Added to the step's arguments when it is confirmed. */
   readonly arguments: Readonly<Record<string, ImmutableJsonValue>>;
+  /** RECORD-FOLLOWS-2: what it does to records that follow this one. */
+  readonly follows?: {
+    readonly sentences: readonly string[];
+    readonly digest: string;
+  };
   /** The record's own dates once it is confirmed, where they follow. */
   readonly record: Readonly<Record<string, string>>;
 }

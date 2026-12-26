@@ -460,6 +460,13 @@ export interface DocumentGenerationCreateTarget {
     | { readonly relationId: string; readonly stateIds: readonly string[] }
     | undefined;
   readonly repeat: 'once' | 'eachPress';
+  /**
+   * RECORD-FOLLOWS-2: what the button writes into a choice of the record it
+   * makes ("Direction": back). Two buttons that make one type from one record
+   * are told apart by it, and the once-store then keeps them apart.
+   */
+  readonly mark?:
+    { readonly fieldId: string; readonly optionId: string } | undefined;
 }
 
 export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
@@ -560,6 +567,9 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
           })
           .optional(),
         repeat: z.enum(['once', 'eachPress']),
+        mark: z
+          .strictObject({ fieldId: canonicalId, optionId: canonicalId })
+          .optional(),
       }),
       z.strictObject({
         kind: z.literal('bill'),

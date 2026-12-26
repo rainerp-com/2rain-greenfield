@@ -21,6 +21,8 @@ import {
   BookingSlotPatch,
   slotRevision,
 } from '../../packages/customization/src/booking-slot.js';
+import { followsAuthored } from '../helpers/record-follows-fixture.js';
+import { orderButtons, pairTypes } from '../helpers/record-pairs-fixture.js';
 import { compiledLinkedSteps } from '../../packages/canonical-model/src/linked-step.js';
 import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
@@ -1809,4 +1811,50 @@ test('a ZodError sentence is only for form actions', async () => {
     { action: 'approve', patchId: 'p' } as never,
   );
   assert.doesNotMatch(response.html, /missing or were not offered/u);
+});
+
+test('RECORD-FOLLOWS-2: the second button of a pair says on its form what each of the two writes', async () => {
+  const [first, second] = orderButtons();
+  const targets = customizationTargets(
+    normalizeApplicationPackage(
+      followsAuthored([...pairTypes(), first!]),
+    ) as never,
+  );
+  const offered = targets.documentGenerations!.find(
+    (t) => t.source.endsWith('custom_order') && t.entity.endsWith('custom_job'),
+  )!;
+  const form = formOf((await screen(targets, []).overview()).html, offered);
+  const { mark, header, backLink } = second!.target as {
+    mark: { field: string; option: string; first: string };
+    header: { from: string; to: string }[];
+    backLink: string;
+  };
+  assert.match(form, /Every Job it makes gets/u);
+  assert.match(form, /and every one “Plan delivery” makes from now on gets/u);
+  assert.ok(
+    selectOf(form, 'mark').includes(
+      `value="${mark.field} ${mark.option}">Direction: Back`,
+    ),
+    form,
+  );
+  const drafted: unknown[] = [];
+  const answers = {
+    kind: 'declareDocumentGeneration',
+    raiseFrom: offered.source,
+    creates: offered.entity,
+    label: 'Plan collection',
+    backLink,
+    repeat: 'once',
+    ...Object.fromEntries(header.map(({ from, to }) => [`copy ${to}`, from])),
+    mark: `${mark.field} ${mark.option}`,
+  };
+  const half = await screen(targets, drafted).submit(answers);
+  assert.match(half.html, /Say what “Plan delivery” writes into Direction/u);
+  assert.equal(drafted.length, 0);
+  const whole = await screen(targets, drafted).submit({
+    ...answers,
+    markFirst: `${mark.field} ${mark.first}`,
+  });
+  assert.equal(whole.statusCode, 200, whole.html);
+  assert.deepEqual((drafted[0] as Row).target, second!.target);
 });

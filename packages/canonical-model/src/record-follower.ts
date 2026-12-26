@@ -11,6 +11,7 @@ import type {
 import { sourceTitleFieldId } from './due-again-title.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { sameCalendar } from './copied-moment.js';
 import type { RecordFollower } from './record-follower-schema.js';
 
 export * from './record-follower-schema.js';
@@ -21,6 +22,12 @@ export * from './record-follower-schema.js';
  * Provisional; renumbered at integration.
  */
 export const RECORD_FOLLOWER_OPERATION_READER = 238;
+/**
+ * RECORD-FOLLOWS-2: a runtime below this rung would take two buttons that make
+ * one type for the same one, write no choice, and read a date with a time as
+ * an instant. Provisional; renumbered at integration.
+ */
+export const RECORDS_APART_OPERATION_READER = 240;
 /** A follower may have a follower, and that one another. */
 export const FOLLOWERS_DEEP = 3;
 
@@ -57,6 +64,11 @@ export interface BoundFollower extends RecordFollower {
   /** The record the first one is a line of: its Save may change the line. */
   readonly lineOf?: { readonly relationId: string; readonly entityId: string };
   readonly aboveEntityId?: string;
+  /** RECORD-FOLLOWS-2: its button writes a choice, so another rule may make
+   * the same type: only what this very button made follows. */
+  readonly apart?: true | undefined;
+  /** The date it follows has a time: its day counts, or the time as well. */
+  readonly moment?: 'day' | 'time';
   /** The date it follows is worked out from something else than its own
    * fields, so an Edit of a record above may change it. */
   readonly dateFromAbove?: true;
@@ -64,6 +76,27 @@ export interface BoundFollower extends RecordFollower {
   readonly sourceTitleFieldId?: string;
   readonly titleFieldId?: string;
 }
+
+const isMoment = (def: unknown, id: string | undefined): boolean =>
+  (
+    rows(def, 'fields').find((field) => field.fieldId === id)?.fieldType as
+      Row | undefined
+  )?.kind === 'dateTimeFieldType';
+
+/** RECORD-FOLLOWS-2: whether a design needs what that rung reads. */
+export const declaresRecordsApart = (def: unknown): boolean =>
+  recordFollowersOf(def).some(({ date }) => isMoment(def, date?.from)) ||
+  (
+    rows(
+      def,
+      'documentGenerations',
+    ) as unknown as readonly DocumentGenerationDeclaration[]
+  ).some(
+    ({ target }) =>
+      target.kind === 'create' &&
+      (target.mark !== undefined ||
+        target.header.some(({ from }) => isMoment(def, from))),
+  );
 
 /** The followers of a release, from its surface manifest. */
 export const boundFollowersOf = (payload: unknown): readonly BoundFollower[] =>
@@ -309,8 +342,8 @@ const workedOut = (def: unknown): ReadonlySet<string> =>
       .map((one) => String(one.fieldId)),
   );
 
-/** The plain dates of a type: `write`, only those a person may change; to
- * follow, all but a day worked out from a date with a time. */
+/** The dates of a type, with a time or without: `write`, only those a person
+ * may change; to follow, all but a day worked out from a date with a time. */
 export function followerDates(
   def: unknown,
   entityId: string,
@@ -322,7 +355,9 @@ export function followerDates(
       (field) =>
         active(field) &&
         ref(field.entity) === entityId &&
-        (field.fieldType as Row | undefined)?.kind === 'dateFieldType' &&
+        ['dateFieldType', 'dateTimeFieldType'].includes(
+          String((field.fieldType as Row | undefined)?.kind),
+        ) &&
         !kept.has(String(field.fieldId)),
     )
     .map((field) => ({
@@ -357,10 +392,18 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
       !followerDates(def, sourceEntityId, false).some((f) => f.id === date.from)
     )
       return unfit(
-        `Choose a date of ${sourceLabel}, without a time and not worked out from one with a time.`,
+        `Choose a date of ${sourceLabel} that is not worked out from one with a time.`,
       );
     if (!followerDates(def, entityId, true).some((f) => f.id === date.to))
       return unfit(`Choose a date of ${label} that a person may change.`);
+    if (isMoment(def, date.to) && !isMoment(def, date.from))
+      return unfit(
+        `The date of ${label} has a time and the date of ${sourceLabel} has none, so nobody would know the hour. Choose a date without a time to follow it.`,
+      );
+    if (isMoment(def, date.to) && !sameCalendar(def, [date.from, date.to]))
+      return unfit(
+        `Both dates must keep their time by the company's calendar, so that the ${label} is at the same time.`,
+      );
     if (!target.header.some((m) => m.from === date.from && m.to === date.to))
       return unfit(
         `“${buttonLabel}” does not copy that date into the ${label}. Let the button copy it, so the ${label} is made on the right day.`,
@@ -518,6 +561,11 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
         : undefined,
     );
   const fields = rows(def, 'fields');
+  const mark = target.mark;
+  const written = (
+    fields.find((field) => field.fieldId === mark?.fieldId)?.fieldType as
+      { readonly options?: readonly Row[] } | undefined
+  )?.options?.find((option) => option.optionId === mark?.optionId)?.label;
   const sourceTitle = sourceTitleFieldId(fields, sourceEntityId);
   const title = sourceTitleFieldId(fields, entityId);
   return {
@@ -526,9 +574,15 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
     sourceEntityId,
     sourceLabel,
     entityId,
-    label,
+    label: mark ? `${label} (${String(written)})` : label,
     backLinkRelationId,
     updateOperationId: update,
+    ...(mark ? { apart: true as const } : {}),
+    ...(date && isMoment(def, date.from)
+      ? {
+          moment: isMoment(def, date.to) ? ('time' as const) : ('day' as const),
+        }
+      : {}),
     ...(parent
       ? {
           lineOf: {

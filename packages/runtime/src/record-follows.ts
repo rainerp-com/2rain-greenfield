@@ -108,11 +108,15 @@ const MONTHS =
   'January February March April May June July August September October November December'.split(
     ' ',
   );
-/** 2031-06-12 as a person reads it, the same for everybody: 12 June 2031. */
+/** 2031-06-12 as a person reads it, the same for everybody: 12 June 2031; with
+ * its hour where the date has one (`momentText`): 12 June 2031, 09:00. */
 export function dayWords(day: string): string {
   const [year, month, date] = day.slice(0, 10).split('-').map(Number);
   const name = MONTHS[(month ?? 0) - 1];
-  return name ? `${String(date)} ${name} ${String(year)}` : day;
+  const hour = /T(\d{2}:\d{2})/u.exec(day)?.[1];
+  return name
+    ? `${String(date)} ${name} ${String(year)}${hour ? `, ${hour}` : ''}`
+    : day;
 }
 
 type Words = Pick<BoundFollower, 'label' | 'sourceLabel'>;

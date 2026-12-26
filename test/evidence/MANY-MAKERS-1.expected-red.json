@@ -59,7 +59,7 @@
     {
       "name": "mm-linked-made-twice",
       "claim": "A record one press made for a whole linked record stands for every button of that record. The mutant lets the phase's own button, which copies a line table, make a second job.",
-      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "file": "db/migrations/0327_records_apart.sql",
       "original": "coalesce(two.source_table, '')) THEN true\n",
       "replacement": "coalesce(two.source_table, '')) THEN false\n",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "mm-older-row-forgotten",
       "claim": "A record raised before the store kept the table stands for the button that made it. The mutant forgets it, so the first button raises again.",
-      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "file": "db/migrations/0327_records_apart.sql",
       "original": "      WHEN one.operation_id = two.operation_id THEN true\n",
       "replacement": "      WHEN one.operation_id = two.operation_id THEN false\n",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "mm-lost-button-doubt",
       "claim": "Such a row whose button is gone stands for every button: a doubt refuses. The mutant looks for nothing.",
-      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "file": "db/migrations/0327_records_apart.sql",
       "original": "        WHERE unknown.source_table IS NULL AND NOT EXISTS (SELECT\n",
       "replacement": "        WHERE false AND unknown.source_table IS NULL AND NOT EXISTS (SELECT\n",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "mm-lines-declared-later",
       "claim": "A button that copied no lines raised the whole record: with lines, under the same ID, it raises nothing more. The mutant tells the two apart.",
-      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "file": "db/migrations/0327_records_apart.sql",
       "original": " OR '' IN (one.source_table, two.source_table)\n",
       "replacement": "\n",
       "test": {

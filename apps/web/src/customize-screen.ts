@@ -8237,7 +8237,7 @@ function documentGenerationForms(
           t.forEach
             ? `<p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)} for every ${escapeHtml(t.forEach.entityLabel)} that names it through ${escapeHtml(t.forEach.linkLabel)} and has none yet. The names are shown first. All are made or none, at most 50 in one press; pressing again makes only the missing ones. One the person may not see is counted, never named. Where a ${escapeHtml(t.forEach.entityLabel)} has a button of its own that creates a ${escapeHtml(t.entityLabel)} with lines, the same lines go with each. One without lines, in a stage where that button is not available, or whose button the person may not press gets none and is named with the reason.</p><input type="hidden" name="forEachLink" value="${escapeHtml(t.forEach.link)}">`
             : `<p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)}${t.builtIn ? '' : ' that links back'}, with the values below copied. It never sets an amount you did not copy.</p>`
-        }${t.beside === undefined ? '' : `<p>“${escapeHtml(t.beside)}” is there already. This second button copies lines of its own, each button once per ${escapeHtml(t.sourceLabel)}.</p>`}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(t.forEach ? forEachName(t) : t.beside === undefined ? `Create ${t.entityLabel.toLowerCase()}` : secondButtonName(t, t.lineTables[0]))}"></label>${
+        }${t.beside === undefined ? '' : `<p>“${escapeHtml(t.beside)}” is there already. ${t.whole ? `This second button writes a choice of its own${t.lineTables.length ? ', or copies lines of its own' : ''}` : 'This second button copies lines of its own'}, each button once per ${escapeHtml(t.sourceLabel)}.</p>`}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(t.forEach ? forEachName(t) : t.beside === undefined ? `Create ${t.entityLabel.toLowerCase()}` : secondButtonName(t, t.lineTables[0]))}"></label>${
           // DOCUMENT-FROM-SOURCE-1: a built-in document needs no link back;
           // BUILTIN-LINKS-1: an owner link on it to the source may be one.
           t.builtIn && t.backLinks.length
@@ -8249,9 +8249,9 @@ function documentGenerationForms(
                   t.forEach?.entityLabel ?? t.sourceLabel,
                   (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
                 )}</select></label>`
-        }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
+        }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${generationMarkFields(t)}${
           t.lineTables.length
-            ? `<label>Copy lines <select name="lines">${t.beside === undefined ? '<option value="">No lines</option>' : ''}${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
+            ? `<label>Copy lines <select name="lines">${t.beside === undefined || t.whole ? '<option value="">No lines</option>' : ''}${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
                 .map(
                   (l) =>
                     `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}${
@@ -8273,6 +8273,23 @@ function documentGenerationForms(
         }${t.forEach ? '' : `<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option>${t.builtIn ? '' : '<option value="eachPress">Every press creates another</option>'}</select></label>`}${t.builtIn ? `<p class="hint">Once means once: lines added to the ${escapeHtml(t.sourceLabel)} after the press are not copied.</p>` : ''}<button>Review button</button></fieldset></form>`,
     )
     .join('');
+}
+
+/** RECORD-FOLLOWS-2: what the button writes into a choice of the new record,
+ * and what the first one writes where it writes nothing yet. */
+function generationMarkFields(t: DocumentGenerationTarget): string {
+  if (!t.marks?.length || t.builtIn || t.forEach) return '';
+  const choices = options(
+    t.marks.flatMap((m) =>
+      m.options.map(
+        (o) => [pair(m.field, o.id), `${m.label}: ${o.label}`] as const,
+      ),
+    ),
+  );
+  const needed = t.marks.some((m) => m.required);
+  const select = (name: string, label: string, none: string) =>
+    `<label>${escapeHtml(label)} <select name="${name}"><option value="">${none}</option>${choices}</select></label>`;
+  return `<fieldset><legend>Told apart from others in the same list</legend>${select('mark', `Every ${t.entityLabel} it makes gets`, needed || (t.whole && !t.lineTables.length) ? 'Choose...' : 'Nothing')}${t.whole?.writes === null ? select('markFirst', `and every one “${t.beside!}” makes from now on gets`, 'Choose...') : ''}</fieldset>`;
 }
 
 /** Every number any difference field takes, once, in field order. */
@@ -8312,6 +8329,8 @@ function documentGenerationSubmission(
       .filter(Boolean);
   const states = ticked('state ');
   const repeat = value('repeat');
+  const [markField, markOption] = unpair(value('mark'));
+  const [, markFirst] = unpair(value('markFirst'));
   return {
     kind: 'declareDocumentGeneration',
     label: value('label'),
@@ -8338,6 +8357,13 @@ function documentGenerationSubmission(
       },
     }),
     ...(repeat && { repeat }),
+    ...(markField && {
+      writesChoice: {
+        field: markField,
+        option: markOption,
+        ...(markFirst && { first: markFirst }),
+      },
+    }),
     ...(link && {
       forEachLinked: { link, states: ticked('linked state ') },
     }),

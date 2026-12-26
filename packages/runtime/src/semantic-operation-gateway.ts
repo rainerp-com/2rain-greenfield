@@ -1,5 +1,5 @@
 import { namesField } from '../../canonical-model/src/item-costs.js';
-import { ownerDatesInput } from './booking-dates.js';
+import { datedOwner, ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
 import {
@@ -3619,20 +3619,22 @@ export class SemanticOperationGateway {
     );
     if (!update) throw new NoSuchRegisteredOperationError('update', view);
     const input = ownerDatesInput(values, recordId, expectedRevision);
-    const edited = await this.invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: update.operationId,
-        input,
-        idempotencyKey,
-        confirmationGrant:
-          update.confirmation === 'humanRequired'
-            ? this.mediation.issueOrdinaryGrant(view, update.operationId, input)
-            : null,
-      },
-      this.mediation.issueInvocation(view, channel, company),
-    );
+    const request = {
+      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+      operationId: update.operationId,
+      input,
+      idempotencyKey,
+      confirmationGrant:
+        update.confirmation === 'humanRequired'
+          ? this.mediation.issueOrdinaryGrant(view, update.operationId, input)
+          : null,
+    };
+    const invocation = this.mediation.issueInvocation(view, channel, company);
+    // RECORD-FOLLOWS-2: what follows the record is done by the change of dates
+    // itself, which is the press; this edit is only a part of it.
+    const edited = this.#followedBy(view, change).length
+      ? await this.#invokeAlone(view, request, invocation, update)
+      : await this.invoke(view, request, invocation);
     if (edited.outcome !== 'succeeded')
       throw new SemanticOperationExecutionFailedError();
   }
@@ -3939,12 +3941,13 @@ export class SemanticOperationGateway {
       const target = generationTarget(view, operationId);
       return target ? [target] : [];
     };
+    const dated = datedOwner(view, definition);
     return entriesReached(entries, [
       ...('entity' in definition.effect
         ? [definition.effect.entity.targetId]
         : 'lineFill' in definition && definition.lineFill
           ? [definition.lineFill.targetEntity]
-          : made(definition.operationId)),
+          : [...made(definition.operationId), ...(dated ? [dated] : [])]),
       ...(definition.opens ? [definition.opens.entityId] : []),
       ...this.#linkedOpenings(view, definition).map(
         ({ opens }) => opens.entityId,
@@ -4010,10 +4013,14 @@ export class SemanticOperationGateway {
       const entityId =
         'entity' in definition.effect
           ? definition.effect.entity.targetId
-          : (fills?.targetEntity ?? postedType(definition));
+          : (fills?.targetEntity ??
+            postedType(definition) ??
+            datedOwner(view, definition));
       const change: FollowChange | undefined = fills
         ? { kind: 'lines' }
-        : followChange(definition);
+        : datedOwner(view, definition)
+          ? { kind: 'values' }
+          : followChange(definition);
       if (entityId)
         records.push({ entityId, recordId, ...(change ? { change } : {}) });
     }
