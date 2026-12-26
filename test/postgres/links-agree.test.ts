@@ -192,6 +192,40 @@ test(
           assert.equal(await w.state(JOB, job), 'draft');
         });
 
+        await t.test('a role that ends at the same moment', async () => {
+          const elm = await w.party('Elm');
+          const customer = await role(elm, 'customer');
+          const job = await w.create(JOB, { name: 'Pump' }, { customer: elm });
+          const other = await w.pool.connect();
+          try {
+            await other.query('BEGIN');
+            await other.query(
+              `UPDATE north_star_module.${physicalNameFor('table', entity('party_role'))}
+                  SET ${physicalNameFor('column', field('party_role_status'))} = $1
+                WHERE record_id = $2`,
+              [`${N}option.inactive`, customer],
+            );
+            let over = false;
+            const answer = agree(JOB, job).finally(() => {
+              over = true;
+            });
+            const waits = async () =>
+              (
+                await w.pool.query(
+                  `SELECT 1 FROM pg_stat_activity
+                    WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE%'`,
+                )
+              ).rows.length > 0;
+            while (!over && !(await waits()))
+              await new Promise((resolve) => setTimeout(resolve, 25));
+            await other.query('COMMIT');
+            assert.match(await answer, /Customer Elm has no Party role where/u);
+          } finally {
+            other.release(true);
+          }
+          assert.equal(await w.state(JOB, job), 'draft');
+        });
+
         await t.test('customers that are merged are one customer', async () => {
           const twice = await w.party('Birch twice');
           const mine = await w.create(

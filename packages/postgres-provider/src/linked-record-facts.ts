@@ -120,12 +120,15 @@ async function nameOf(
   return rows[0]?.name?.trim() || null;
 }
 
-/** Whether a record has a line that is there, with every one of the answers. */
+/** Whether a record has a line that is there, with every one of the answers.
+ * With the lock nobody ends that line before this move is over, and one that
+ * is being ended at this moment is waited for and then read again. */
 async function hasLine(
   client: PoolClient,
   storage: Storage,
   line: NonNullable<Rule<'linkedActive'>['line']>,
   recordId: string,
+  lock: '' | 'FOR SHARE',
 ): Promise<boolean> {
   const entity = typeOf(storage, line.entityId);
   const answers = line.answers.map(({ fieldId }, at) => {
@@ -138,7 +141,8 @@ async function hasLine(
       WHERE ${HERE} AND ${linkOf(storage, line.relationId, line.entityId)} = $1
         AND ${q(entity.archive.archivedAtColumn)} IS NULL
         ${answers.join(' ')}
-      LIMIT 1`,
+      LIMIT 1
+      ${lock}`,
     [recordId, ...line.answers.map(({ value }) => value)],
   );
   return rows.length > 0;
@@ -161,16 +165,17 @@ export async function linkedActiveFact(
   // It links to none: there is nothing to look at.
   if (!first) return null;
   const linked = await nowLinked(asked, link.relationId, link.entityId, first);
+  const lock = condition.otherwise === 'refuse' ? 'FOR SHARE' : '';
   const found = await linkedOf(
     client,
     storage,
     link.entityId,
     linked,
     [],
-    condition.otherwise === 'refuse' ? 'FOR SHARE' : '',
+    lock,
   );
   const there = found !== null && !found.archived;
-  if (there && (!line || (await hasLine(client, storage, line, linked))))
+  if (there && (!line || (await hasLine(client, storage, line, linked, lock))))
     return null;
   const name = found ? await nameOf(asked, link, linked) : null;
   const sentence =
