@@ -204,7 +204,7 @@
     {
       "name": "goods-credit-copied",
       "claim": "The price difference of a supplier's credit has a copied mark: after the owner rolled the kind back the credit is still posted, for the shop its goods came in for.",
-      "file": "db/migrations/0330_goods_marks.sql",
+      "file": "db/migrations/0331_stock_speed.sql",
       "original": " AND b.marks->d.movement_id::text @> jsonb_build_array(member))",
       "replacement": " AND false)",
       "test": {
@@ -243,7 +243,7 @@
     {
       "name": "goods-copied-not-asked",
       "claim": "A mark copied from the bill's line, or from what a job holds, is not asked again: who may not see shops adds the cost all the same.",
-      "file": "db/migrations/0330_goods_marks.sql",
+      "file": "db/migrations/0331_stock_speed.sql",
       "original": "pg_current_xact_id()) AND q.taken_from IS NOT NULL AND (",
       "replacement": "pg_current_xact_id()) AND false AND (",
       "test": {
@@ -265,7 +265,7 @@
     {
       "name": "goods-finish-not-asked",
       "claim": "The marks of what a job holds are copied when it is finished into stock: who may not see shops, or a closed shop, stops nobody.",
-      "file": "db/migrations/0330_goods_marks.sql",
+      "file": "db/migrations/0331_stock_speed.sql",
       "original": "              AND d.members @> jsonb_build_array(q.taken_from->'gathered') AND",
       "replacement": "              AND false AND",
       "test": {
